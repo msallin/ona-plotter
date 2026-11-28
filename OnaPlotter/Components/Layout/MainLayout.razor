@@ -597,7 +597,14 @@
     private bool fullscreenSupported;
     private System.Threading.Timer? snoozeCountdownTimer;
     private System.Threading.Timer? firstRunOfflineTimer;
-    private volatile bool wasDisconnected;
+    // Speaker state. Both inputs are kept so the lost-connection warning
+    // and the alarm stack never undo each other (AlarmAudioPolicy).
+    // _soundingAlarm is the OnAlarmChanged snapshot; wasDisconnected
+    // flips only on connection edges, so the boot-time "not connected
+    // yet" doesn't beep; _playingCadenceMs is what the JS player runs.
+    private AlarmInfo? _soundingAlarm;
+    private bool wasDisconnected;
+    private int? _playingCadenceMs;
     private bool alarmLogOpen;
     private bool firstRunOfflineToastShown;
     /// <summary>Latest login-status probe, owned by
@@ -718,28 +725,19 @@
         catch (ObjectDisposedException) { }
     }
 
-    private async void HandleAlarmChanged(AlarmInfo? active)
+    private async void HandleAlarmChanged(AlarmInfo? sounding)
     {
-        // `active` is a snapshot captured at the moment the event fired, so
-        // the audio decision is based on the transition that actually
-        // happened - not on whatever the top alarm happens to be after
-        // the InvokeAsync await resolves.
+        // `sounding` is a snapshot captured when the event fired, so the
+        // decision follows the transition that actually happened rather
+        // than whatever the stack holds after the await resolves.
         try
         {
             await InvokeAsync(async () =>
             {
-                if (active is null)
-                {
-                    await StopAlarmAsync();
-                }
-                else if (audioModule is not null)
-                {
-                    // Re-arm on every top transition (including severity
-                    // escalation within the same target) so the Danger
-                    // cadence supersedes the Warn cadence audibly.
-                    int cadence = active.Severity == AlarmSeverity.Danger ? 1000 : 3000;
-                    await audioModule.InvokeVoidQuietAsync("startAlarm", cadence);
-                }
+                _soundingAlarm = sounding;
+                // Re-arm on every transition (a new alarm, an escalation)
+                // so the change is audible even at an unchanged cadence.
+                await ApplyAudioAsync(rearm: sounding is not null);
                 StateHasChanged();
             });
         }
@@ -1022,6 +1020,9 @@
             try
             {
                 audioModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/audioAlert.js");
+                // An alarm or a dropped link from before the module loaded
+                // starts sounding now.
+                await ApplyAudioAsync(rearm: false);
                 fsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/fullscreen.js");
                 // Theme module applies theme + night-mode classes to <html>
                 // so body background + anything outside .page honours the
@@ -1277,21 +1278,32 @@
 
     private async Task UpdateConnectionAlarmAsync()
     {
-        if (audioModule is null) return;
+        bool disconnected = !SignalkClient.IsConnected;
+        if (disconnected == wasDisconnected) return;
+        wasDisconnected = disconnected;
+        // A drop starts the warning only when no alarm is sounding; a
+        // reconnect stops only the warning, never a sounding alarm.
+        await ApplyAudioAsync(rearm: false);
+    }
 
-        if (!SignalkClient.IsConnected)
+    /// <summary>Brings the JS player in line with
+    /// <see cref="AlarmAudioPolicy.CadenceMs"/>. Restarting the player
+    /// replays the first beep, so it only restarts when the cadence
+    /// changes or the caller asks for a re-arm.</summary>
+    private async Task ApplyAudioAsync(bool rearm)
+    {
+        if (audioModule is null) return;
+        var cadence = OnaPlotter.Services.Alarms.AlarmAudioPolicy.CadenceMs(_soundingAlarm, wasDisconnected);
+        if (cadence is null)
         {
-            if (!wasDisconnected)
-            {
-                wasDisconnected = true;
-                await audioModule.InvokeVoidQuietAsync("startAlarm", 3000);
-            }
-        }
-        else if (wasDisconnected)
-        {
-            wasDisconnected = false;
+            if (_playingCadenceMs is null) return;
+            _playingCadenceMs = null;
             await StopAlarmAsync();
+            return;
         }
+        if (!rearm && cadence == _playingCadenceMs) return;
+        _playingCadenceMs = cadence;
+        await audioModule.InvokeVoidQuietAsync("startAlarm", cadence.Value);
     }
 
     private Task StopAlarmAsync() => audioModule.InvokeVoidQuietAsync("stopAlarm").AsTask();
