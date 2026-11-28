@@ -40,7 +40,7 @@ export function observeBottomStack(mapElement) {
     detachBottomStack();
     const container = mapElement?.closest?.('.map-container');
     const stack = container?.querySelector?.('.hud-stack-bc');
-    if (!container || !stack || typeof ResizeObserver === 'undefined') return;
+    if (!container || !stack) return;
 
     const publish = () => {
         const gap = parseFloat(getComputedStyle(stack).rowGap) || 0;

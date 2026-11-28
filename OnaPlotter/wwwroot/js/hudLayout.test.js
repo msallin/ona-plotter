@@ -67,12 +67,6 @@ describe('observeBottomStack', () => {
         assert.doesNotThrow(() => observeBottomStack({}));
     });
 
-    it('is a no-op without ResizeObserver', () => {
-        const { mapElement, props } = fakeMap(72);
-        observeBottomStack(mapElement);
-        assert.deepEqual(props, {});
-    });
-
     it('publishes the stack offset at once and on resize', () => {
         const observers = installObserverStub();
         const { mapElement, stack, props } = fakeMap(72);
