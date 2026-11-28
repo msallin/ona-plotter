@@ -18,7 +18,7 @@
 
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="page theme-@EffectiveTheme @(Settings.NightMode ? "night-mode-global" : "") @(Settings.SidebarCollapsed ? "sidebar-collapsed" : "") @PageRouteClass @(alarmLogOpen ? "page-alarm-log-open" : "") @(_navDrawerOpen ? "nav-drawer-open" : "")">
-    <div class="sidebar" @onkeydown="OnSidebarKeyDown">
+    <div class="sidebar" @ref="_sidebarRef" tabindex="-1" @onkeydown="OnSidebarKeyDown">
         <NavMenu />
     </div>
 
@@ -37,6 +37,7 @@
             @* Compact devices only (CSS): opens the navigation drawer
                that replaces the sidebar rail on phones. *@
             <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-menu-btn"
+                    @ref="_menuBtnRef"
                     @onclick="ToggleNavDrawer"
                     aria-label="@(_navDrawerOpen ? "Close menu" : "Open menu")"
                     aria-expanded="@(_navDrawerOpen ? "true" : "false")"
@@ -960,13 +961,28 @@
     /// <summary>Shape of viewport.js screenProbe().</summary>
     private sealed record ScreenProbe(double Width, double Height, bool CoarsePrimaryPointer);
 
-    private void ToggleNavDrawer() => _navDrawerOpen = !_navDrawerOpen;
-    private void CloseNavDrawer() => _navDrawerOpen = false;
+    private ElementReference _sidebarRef;
+    private ElementReference _menuBtnRef;
+    // Set when the drawer opens or closes from the menu button, the
+    // backdrop or Esc; OnAfterRenderAsync then moves keyboard focus into
+    // the drawer, or back to the menu button. Closing by navigation
+    // leaves focus to the new page.
+    private bool? _navDrawerFocusPending;
+
+    private void ToggleNavDrawer() => SetNavDrawer(!_navDrawerOpen);
+    private void CloseNavDrawer() => SetNavDrawer(false);
+
+    private void SetNavDrawer(bool open)
+    {
+        if (_navDrawerOpen == open) return;
+        _navDrawerOpen = open;
+        _navDrawerFocusPending = open;
+    }
 
     /// <summary>Esc inside the open drawer closes it, like the backdrop.</summary>
     private void OnSidebarKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
     {
-        if (_navDrawerOpen && e.Key == "Escape") _navDrawerOpen = false;
+        if (_navDrawerOpen && e.Key == "Escape") CloseNavDrawer();
     }
 
     private void HandleLocationChanged(object? sender,
@@ -1032,6 +1048,17 @@
         // an external keyboard's first Tab cycles within the dialog,
         // not into the chart underneath. The latch resets on close so
         // re-renders while the panel is open don't steal focus.
+        if (_navDrawerFocusPending is { } drawerOpened)
+        {
+            _navDrawerFocusPending = null;
+            try
+            {
+                await (drawerOpened ? _sidebarRef : _menuBtnRef).FocusAsync(preventScroll: true);
+            }
+            catch (Microsoft.JSInterop.JSDisconnectedException) { }
+            catch (Microsoft.JSInterop.JSException) { }
+        }
+
         if (_alarmLogJustOpened)
         {
             _alarmLogJustOpened = false;

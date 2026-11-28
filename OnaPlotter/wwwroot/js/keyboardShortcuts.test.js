@@ -43,4 +43,12 @@ describe('shortcutKey', () => {
     it('keeps named keys', () => {
         assert.equal(shortcutKey({ key: 'Escape' }), 'escape');
     });
+
+    it('drops auto-repeat keydowns', () => {
+        // Holding A with the anchor watch on: the first keydown arms the
+        // raise, the repeats must not confirm it.
+        assert.equal(shortcutKey({ key: 'a', repeat: false }), 'a');
+        assert.equal(shortcutKey({ key: 'a', repeat: true }), null);
+        assert.equal(shortcutKey({ key: 'm', repeat: true }), null);
+    });
 });
