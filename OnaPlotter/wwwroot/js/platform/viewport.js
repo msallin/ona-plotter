@@ -13,6 +13,36 @@ export function isMobile() {
     }
 }
 
+/**
+ * True below 1024 px wide (iPad portrait, iPad mini, phones). The
+ * sidebar's first-run default is the collapsed rail there, so the
+ * expanded 10 rem labels don't cost the chart a fifth of its width.
+ */
+export function prefersCollapsedRail() {
+    try {
+        return window.matchMedia('(max-width: 1023px)').matches;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Raw screen facts for the large-touch-screen (24" helm) first-run
+ * default. The decision itself is C# (DisplayClass.IsLargeTouchScreen).
+ * @returns {{ width: number, height: number, coarsePrimaryPointer: boolean }}
+ */
+export function screenProbe() {
+    try {
+        return {
+            width: window.screen?.width ?? 0,
+            height: window.screen?.height ?? 0,
+            coarsePrimaryPointer: window.matchMedia('(pointer: coarse)').matches,
+        };
+    } catch {
+        return { width: 0, height: 0, coarsePrimaryPointer: false };
+    }
+}
+
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
 
 // Which element Tab / Shift+Tab should wrap to, or null to let the

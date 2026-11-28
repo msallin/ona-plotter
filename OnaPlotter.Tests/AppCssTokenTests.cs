@@ -25,10 +25,14 @@ public class AppCssTokenTests
 
     private static readonly string CssPath = Path.Combine(WebRoot, "wwwroot", "css", "app.css");
 
-    // Tokens defined outside app.css: Bootstrap's --bs-* palette, and
-    // the course-up properties mapRotation.js writes inline on the map
-    // container (--map-rot, --map-overscan-x / -y).
-    private static readonly Regex ExternallyDefined = new(@"^--(bs-|map-rot$|map-overscan-[xy]$)", RegexOptions.Compiled);
+    // Tokens defined outside app.css: Bootstrap's --bs-* palette, the
+    // course-up properties mapRotation.js writes inline on the map
+    // container (--map-rot, --map-overscan-x / -y), the bottom-centre
+    // HUD stack height hudLayout.js publishes there (--bc-stack-h), and
+    // the context-menu room ContextMenuPlacement writes inline
+    // (--ctx-room).
+    private static readonly Regex ExternallyDefined = new(
+        @"^--(bs-|map-rot$|map-overscan-[xy]$|bc-stack-h$|ctx-room$)", RegexOptions.Compiled);
 
     // "/* ... */" comments, including multi-line ones.
     private static readonly Regex Comment = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);

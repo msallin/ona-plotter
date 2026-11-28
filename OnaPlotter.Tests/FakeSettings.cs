@@ -173,11 +173,12 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetChartSaturationPercentAsync(int v) { ChartSaturationPercent = v; return Task.CompletedTask; }
     public Task SetChartBrightnessPercentAsync(int v) { ChartBrightnessPercent = v; return Task.CompletedTask; }
     public Task SetHarborModeAsync(bool v) { HarborMode = v; return Task.CompletedTask; }
-    public Task ApplyMobileFirstRunDefaultsAsync(bool isMobile)
+    public Task ApplyMobileFirstRunDefaultsAsync(bool collapseRail)
     {
-        if (isMobile) SidebarCollapsed = true;
+        if (collapseRail) SidebarCollapsed = true;
         return Task.CompletedTask;
     }
+    public Task ApplyLargeScreenFirstRunDefaultsAsync(bool isLargeTouchScreen) => Task.CompletedTask;
     public Task SetDepthAlarmThresholdAsync(double v) => Task.CompletedTask;
     public Task SetCpaAlarmNmAsync(double v) { CpaAlarmNm = v; return Task.CompletedTask; }
     public Task SetTcpaAlarmMinAsync(double v) { TcpaAlarmMin = v; return Task.CompletedTask; }

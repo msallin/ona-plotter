@@ -33,6 +33,7 @@ import { buildSelfPopupHtml } from './ownBoatPopup.js';
 import { makeBoatSvg } from './boatIcons.js';
 import * as routeLayerMod from './routeLayer.js';
 import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
+import { observeBottomStack, detachBottomStack } from './hudLayout.js';
 
 let map = null;
 // Module-scoped bounds-debounce timer so dispose() can cancel it.
@@ -299,8 +300,9 @@ let serverTrackLayer = null;
 
 // --- Icons ---
 
-function makeIcon(html, size) {
-    return L.divIcon({ className: 'boat-icon', html, iconSize: [size, size], iconAnchor: [size/2, size/2] });
+function makeIcon(html, size, extraClass = '') {
+    const className = extraClass ? `boat-icon ${extraClass}` : 'boat-icon';
+    return L.divIcon({ className, html, iconSize: [size, size], iconAnchor: [size/2, size/2] });
 }
 
 // --- Map colour palette -----------------------------------------
@@ -413,7 +415,7 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // palette tweak applied via :root takes effect without touching
     // the JS - the one edit site is app.css.
     readMapColors();
-    selfIcon = makeIcon(makeBoatSvg(MapColors.own, 30, true), 30);
+    selfIcon = makeIcon(makeBoatSvg(MapColors.own, 30, true), 30, 'own-boat-icon');
 
     // The slow-client flag is detected on the C# side
     // (ClientCapabilitiesService) and passed in here. Coercing to a
@@ -488,6 +490,9 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // Pointer input un-rotation and a clean north-up start: the
     // container is new, whatever a previous map left behind is gone.
     attachRotation(map);
+    // Publish the bottom-centre HUD stack height so app.css can lift
+    // the bottom corner cards clear of it on narrow maps.
+    observeBottomStack(map.getContainer());
 
     // Hook the newly-created Leaflet map into each MarkerLayer dict so
     // remove() / clear() can pull layers off the map. Done here rather
@@ -682,14 +687,16 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
         const cp = map.latLngToContainerPoint(latlng);
         const pt = toLayoutPoint(cp.x, cp.y);
         const sz = viewportSize();
+        // Horizontal clamp only; C# (ContextMenuPlacement) picks the
+        // vertical direction from the map height and caps the menu.
         const x = Math.min(pt.x, sz.x - 175);
-        const y = Math.min(pt.y, sz.y - 125);
+        const y = Math.min(Math.max(pt.y, 0), sz.y);
         // .catch: dotNetRef can be disposed between the null-check above
         // and the dispatch landing on the C# side. Same pattern across
         // every invokeMethodAsync callsite - silent-swallow is correct
         // because the target page is already unmounting.
         dotNetRef.invokeMethodAsync('OnMapContextMenu',
-            latlng.lat, latlng.lng, Math.max(x, 5), Math.max(y, 5)).catch(() => {});
+            latlng.lat, latlng.lng, Math.max(x, 5), y, sz.y).catch(() => {});
     }
 
     map.on('contextmenu', (e) => {
@@ -1948,6 +1955,7 @@ export function dispose() {
     // Clear any pending move-end debounce before tearing down so a
     // straggling setTimeout can't resume into a disposed map.
     if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null; }
+    detachBottomStack();
     // Detach the document-level alarm-banner pointerdown handler
     // attached in initMap. Without this, every Map mount/unmount cycle
     // (helm flipping pages) leaves a fresh listener attached to

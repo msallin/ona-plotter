@@ -17,10 +17,15 @@
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div class="page theme-@EffectiveTheme @(Settings.NightMode ? "night-mode-global" : "") @(Settings.SidebarCollapsed ? "sidebar-collapsed" : "") @PageRouteClass @(alarmLogOpen ? "page-alarm-log-open" : "")">
-    <div class="sidebar">
+<div class="page theme-@EffectiveTheme @(Settings.NightMode ? "night-mode-global" : "") @(Settings.SidebarCollapsed ? "sidebar-collapsed" : "") @PageRouteClass @(alarmLogOpen ? "page-alarm-log-open" : "") @(_navDrawerOpen ? "nav-drawer-open" : "")">
+    <div class="sidebar" @onkeydown="OnSidebarKeyDown">
         <NavMenu />
     </div>
+
+    @if (_navDrawerOpen)
+    {
+        <div class="nav-drawer-backdrop" @onclick="CloseNavDrawer"></div>
+    }
 
     <main id="main-content">
         @* data-status-chips + topbar-search-active feed the phone-width
@@ -29,6 +34,15 @@
            expanded search need the width. *@
         <div class="top-row px-4 @(_searchExpanded && IsMapRoute ? "topbar-search-active" : "")"
              data-status-chips="@StatusChipCount">
+            @* Compact devices only (CSS): opens the navigation drawer
+               that replaces the sidebar rail on phones. *@
+            <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-menu-btn"
+                    @onclick="ToggleNavDrawer"
+                    aria-label="@(_navDrawerOpen ? "Close menu" : "Open menu")"
+                    aria-expanded="@(_navDrawerOpen ? "true" : "false")"
+                    title="Menu">
+                @((MarkupString)OnaPlotter.Utilities.Icons.Small.Menu)
+            </button>
             <span class="connection-status @ConnectionClass" title="@ConnectionTooltip">
                 <span class="connection-dot @DotClass"></span>
                 @* Phone-only: the dot already conveys the state (green
@@ -60,11 +74,9 @@
                exactly when the helm is most likely to want to look
                back. The icon swap (warning vs history) + badge
                count already convey "is anything live?" without
-               needing to hide the chrome. On mobile the banner
-               stack is suppressed and this button is the helm's
-               only affordance for active alarms; the
-               alarm-log-btn-active class drives a per-mobile blink
-               animation so a stray eye sees the cue. *@
+               needing to hide the chrome. On phones the
+               alarm-log-btn-active class drives a blink animation
+               as a second cue next to the bottom-anchored banner. *@
             @{
                 var snoozedCount = Alarms.SnoozedTargets.Count;
                 var badgeCount = activeCount > 0 ? activeCount : historyCount;
@@ -307,7 +319,11 @@
                         }
                         else
                         {
-                            <div class="alarm-body" @onclick="() => DismissOne(a)">
+                            @* Warnings dismiss through an explicit button,
+                               never a tap anywhere on the banner: it drops
+                               in under the topbar exactly where the helm
+                               is tapping the chart. *@
+                            <div class="alarm-body">
                                 <strong>@a.Title</strong> @a.Message
                                 @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                             </div>
@@ -340,6 +356,13 @@
                                 Snooze @Alarms.SnoozeDurationMinutes m
                             </button>
                         }
+                        @if (a.Severity != AlarmSeverity.Danger)
+                        {
+                            <button class="alarm-action alarm-dismiss" @onclick="() => DismissOne(a)" @onclick:stopPropagation
+                                    title="Dismiss this warning">
+                                Dismiss
+                            </button>
+                        }
                     </div>
                 }
                 @if (hiddenAlarms > 0)
@@ -349,10 +372,20 @@
                        the alarm log where the full list lives. Matches the
                        banner styling so it doesn't draw more attention than
                        the actual alarms above it. *@
-                    <button class="alarm-overflow"
+                    <button class="alarm-overflow alarm-overflow-wide"
                             @onclick="ToggleAlarmLog"
                             title="Open notifications to see all @(activeAlarms.Count + hiddenAlarms) active">
                         +@hiddenAlarms more (tap to open)
+                    </button>
+                }
+                @if (activeAlarms.Count + hiddenAlarms > 1)
+                {
+                    @* Compact tier shows only the top banner, so the count
+                       of everything behind it lives here instead. *@
+                    <button class="alarm-overflow alarm-overflow-compact"
+                            @onclick="ToggleAlarmLog"
+                            title="Open notifications to see all @(activeAlarms.Count + hiddenAlarms) active">
+                        +@(activeAlarms.Count + hiddenAlarms - 1) more (tap to open)
                     </button>
                 }
             </div>
@@ -535,7 +568,7 @@
            behind a trailing success toast. *@
         @if (Toasts.Active.Count > 0)
         {
-            <div class="toast-stack" role="status" aria-live="polite">
+            <div class="toast-stack @(activeAlarms.Count > 0 ? "toast-stack-below-banner" : "")" role="status" aria-live="polite">
                 @foreach (var t in Toasts.Active)
                 {
                     <div class="toast-item toast-@(t.Level.ToString().ToLowerInvariant())"
@@ -919,9 +952,28 @@
         catch (JSDisconnectedException) { }
     }
 
+    /// <summary>Navigation drawer state on compact devices, where the
+    /// sidebar rail is replaced by a drawer opened from the topbar.
+    /// Wider layouts never render the menu button, so it stays false.</summary>
+    private bool _navDrawerOpen;
+
+    /// <summary>Shape of viewport.js screenProbe().</summary>
+    private sealed record ScreenProbe(double Width, double Height, bool CoarsePrimaryPointer);
+
+    private void ToggleNavDrawer() => _navDrawerOpen = !_navDrawerOpen;
+    private void CloseNavDrawer() => _navDrawerOpen = false;
+
+    /// <summary>Esc inside the open drawer closes it, like the backdrop.</summary>
+    private void OnSidebarKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (_navDrawerOpen && e.Key == "Escape") _navDrawerOpen = false;
+    }
+
     private void HandleLocationChanged(object? sender,
         Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
+        // Picking a page in the drawer closes it.
+        _navDrawerOpen = false;
         RefreshIsMapRoute();
         Rerender();
     }
@@ -996,9 +1048,9 @@
         if (firstRender)
         {
             await Settings.InitializeAsync();
-            // First-run-on-phone default: collapse the sidebar to the
-            // icon rail so a 600px-wide screen isn't half-eaten by
-            // labels the helm rarely needs. The check happens AFTER
+            // First-run default below 1024 px (iPad portrait and
+            // smaller): collapse the sidebar to the icon rail so the
+            // chart keeps room for the full control bar. The check happens AFTER
             // Settings.InitializeAsync so any persisted user choice
             // wins; ApplyMobileFirstRunDefaultsAsync is a no-op once
             // the helm has toggled the chevron at least once.
@@ -1008,8 +1060,13 @@
                 // its focus trap every time it opens.
                 viewportModule = await JS.InvokeAsync<IJSObjectReference>(
                     "import", "./js/platform/viewport.js");
-                bool isMobile = await viewportModule.InvokeAsync<bool>("isMobile");
-                await Settings.ApplyMobileFirstRunDefaultsAsync(isMobile);
+                bool collapseRail = await viewportModule.InvokeAsync<bool>("prefersCollapsedRail");
+                await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
+                // A 24" helm touchscreen starts in Big screen mode; the
+                // helm's own toggle wins on every later visit.
+                var screen = await viewportModule.InvokeAsync<ScreenProbe>("screenProbe");
+                await Settings.ApplyLargeScreenFirstRunDefaultsAsync(
+                    DisplayClass.IsLargeTouchScreen(screen.Width, screen.Height, screen.CoarsePrimaryPointer));
             }
             catch (JSDisconnectedException) { }
             StateHasChanged();

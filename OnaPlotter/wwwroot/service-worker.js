@@ -1279,7 +1279,10 @@
 //               rotation snap + AIS / measure / route-edit perf pass.
 // v124 -> v125: alarm Mute (banner + log), synced via SignalK silence;
 //               server silenced / visual-only notifications stay quiet.
-const CACHE_NAME = 'ona-plotter-v125';
+// v125 -> v126: multi-device layout: map size container, compact bar with
+//               MOB, phone nav drawer, bottom alarm banner, context-menu
+//               placement (OnMapContextMenu gains mapHeight), hudLayout.js.
+const CACHE_NAME = 'ona-plotter-v126';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

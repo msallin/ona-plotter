@@ -280,7 +280,7 @@
     @* === Context Menu (right-click) === *@
     @if (contextMenuVisible)
     {
-        <div class="map-context-menu" style="left:@(contextMenuX)px; top:@(contextMenuY)px;">
+        <div class="map-context-menu" style="@ContextMenuPlacement.Style(contextMenuX, contextMenuY, contextMenuMapHeight)">
             <button class="ctx-menu-item" @onclick="CreateWaypointHere">Create Waypoint</button>
             <button class="ctx-menu-item" @onclick="CreateNoteHere">Add Note</button>
             <button class="ctx-menu-item" @onclick="CreateRegionHere">Add Region</button>
@@ -438,9 +438,23 @@
        filled-accent style so "which chart is on the map" reads at
        a glance - a semi-transparent accent is ambiguous against a
        bright ocean tile. *@
-    @if (_charts is not null && _charts.QuickBarCharts.Count > 0)
+    @if (Settings.HarborMode || (_charts is not null && _charts.QuickBarCharts.Count > 0))
     {
         <div class="chart-quick-bar">
+            @* Harbor mode mutes the CPA alarm. A dot on More is too easy
+               to miss in sunlight or for a guest, so while it is on it
+               shows as a persistent chip here; tapping it turns Harbor
+               mode off. *@
+            @if (Settings.HarborMode)
+            {
+                <button class="harbor-chip" @onclick="ToggleHarborMode"
+                        title="Harbor mode is on: CPA alarm muted, moored vessels and guard ring hidden. Tap to turn off.">
+                    <span class="harbor-chip-label">Harbor</span>
+                    <span class="harbor-chip-detail">CPA muted</span>
+                </button>
+            }
+            @if (_charts is not null)
+            {
             @foreach (var chart in QuickBarChartsSorted())
             {
                 bool active = _charts.EnabledCharts.Contains(chart.Identifier);
@@ -460,6 +474,7 @@
                         title="@(active ? $"{chart.Name} - showing, tap to hide" : $"{chart.Name} - hidden, tap to show")">
                     @chart.Name
                 </button>
+            }
             }
         </div>
     }
@@ -784,7 +799,7 @@
     // Context menu and waypoint state.
     private bool contextMenuVisible;
     private double contextMenuLat, contextMenuLon;
-    private double contextMenuX, contextMenuY;
+    private double contextMenuX, contextMenuY, contextMenuMapHeight;
     private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
     // code-behind; they all share the context-menu -> dialog -> POST ->
@@ -1495,6 +1510,9 @@
         // tile/renderer choices flow from the same source the rest of
         // the C# perf gates use.
         await ClientCaps.InitializeAsync();
+        // A quick tap to another page during the awaits above removes
+        // #mapDiv; initMap would then throw "Map container not found".
+        if (_disposing) return;
         await module.InvokeVoidAsync("initMap", "mapDiv", lat, lon, zoom, dotNetRef,
             ClientCaps.IsSlowClient,
             new OnaPlotter.Services.Js.MapInitOptions(
@@ -1828,6 +1846,10 @@
         }
         catch (JSDisconnectedException) { /* circuit gone - no-op */ }
         catch (ObjectDisposedException) { /* navigated away during load */ }
+        // The page left while a bootstrap call was in flight, so the
+        // DOM it targets is gone. Any JSException while the page is
+        // still mounted is a real bug and keeps surfacing.
+        catch (JSException) when (_disposing) { }
     }
 
     // Parse ?focus= or ?edit= from the URL and act on it. Silent no-op
@@ -2075,8 +2097,30 @@
     Task IMapShortcutHandler.ToggleFollowAsync() => ToggleFollow();
     Task IMapShortcutHandler.CycleOrientationAsync() => CycleMapOrientation();
     Task IMapShortcutHandler.ToggleNightAsync() => ToggleNightMode();
-    Task IMapShortcutHandler.ToggleAnchorAsync() => ToggleAnchor();
-    Task IMapShortcutHandler.ToggleMobAsync() => ToggleMob();
+    // Drop is one keypress (same as the bar button); raise / clear need
+    // a second press inside the confirm window so a stray key on the
+    // planning notebook can't silently end an anchor watch or a live MOB.
+    private TwoStepConfirm? _anchorKeyConfirm;
+    private TwoStepConfirm? _mobKeyConfirm;
+
+    Task IMapShortcutHandler.ToggleAnchorAsync()
+    {
+        // A raise already sent: the watch stays "active" until the
+        // delta lands, so a further A must not prompt for another raise.
+        if (_anchorRaiseInFlight) return Task.CompletedTask;
+        _anchorKeyConfirm ??= new TwoStepConfirm(Time);
+        if (_anchorKeyConfirm.Allows(destructive: Data.AnchorActive)) return ToggleAnchor();
+        Toasts.Warning("Press A again to raise the anchor");
+        return Task.CompletedTask;
+    }
+
+    Task IMapShortcutHandler.ToggleMobAsync()
+    {
+        _mobKeyConfirm ??= new TwoStepConfirm(Time);
+        if (_mobKeyConfirm.Allows(destructive: mobActive)) return ToggleMob();
+        Toasts.Warning("Press M again to clear the MOB");
+        return Task.CompletedTask;
+    }
     Task IMapShortcutHandler.FitTrackAsync() => ZoomToTrack();
     Task IMapShortcutHandler.ToggleLaylinesAsync() => OnToggleLaylinesPersist(!Settings.LaylinesVisible);
     Task IMapShortcutHandler.ToggleMeasureAsync() => ToggleMeasure();
@@ -2108,7 +2152,15 @@
         fabMenuOpen = false;
         legendOpen = false;
         shortcutsVisible = false;
+        // Esc closes whatever floats over the chart, so a notebook user
+        // never has to hunt for the outside-click target.
+        moreMenuOpen = false;
+        chartPanelOpen = false;
+        contextMenuVisible = false;
     }
+
+    Task IMapShortcutHandler.ZoomInAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: true) ?? Task.CompletedTask;
+    Task IMapShortcutHandler.ZoomOutAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: false) ?? Task.CompletedTask;
 
     [JSInvokable]
     public void OnMapBoundsChanged(double west, double south, double east, double north,
@@ -3008,12 +3060,13 @@
     // --- Context Menu & Waypoints ---
 
     [JSInvokable]
-    public async Task OnMapContextMenu(double lat, double lon, double px, double py)
+    public async Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight)
     {
         contextMenuLat = lat;
         contextMenuLon = lon;
         contextMenuX = px;
         contextMenuY = py;
+        contextMenuMapHeight = mapHeight;
         contextMenuVisible = true;
         await InvokeAsync(StateHasChanged);
     }
@@ -4359,6 +4412,11 @@
     // RemoveEditNavGuard) lives in Map.Editing.razor.cs with the
     // edit flows it protects.
 
+    /// <summary>Set at the top of <see cref="DisposeAsync"/>; lets the
+    /// first-render bootstrap stop (and swallow the resulting
+    /// JSException) once the page has been navigated away from.</summary>
+    private bool _disposing;
+
     public async ValueTask DisposeAsync()
     {
         // Flip mapInitialized FIRST so any HandleDataChanged / Sync*Async
@@ -4370,6 +4428,7 @@
         // disposed module and throw "addLayer on null" in the browser
         // console.
         mapInitialized = false;
+        _disposing = true;
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;

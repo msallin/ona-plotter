@@ -74,8 +74,14 @@ public interface IThemeSettings
     Task SetShowKeyboardHintsAsync(bool value);
     Task SetKeepScreenAwakeAsync(bool value);
 
-    /// <summary>Apply a first-run sidebar default that depends on
-    /// the caller-supplied viewport hint. No-op once the user has
-    /// explicitly toggled the chevron.</summary>
-    Task ApplyMobileFirstRunDefaultsAsync(bool isMobile);
+    /// <summary>Collapse the sidebar rail on a first run when
+    /// <paramref name="collapseRail"/> is set (viewport below 1024 px,
+    /// phones and iPad portrait). No-op once the user has explicitly
+    /// toggled the chevron.</summary>
+    Task ApplyMobileFirstRunDefaultsAsync(bool collapseRail);
+
+    /// <summary>Turn Big screen mode on for a first run on a large touch
+    /// screen (the 24" helm display). No-op once Big screen mode was
+    /// ever stored, so the helm's own choice always wins.</summary>
+    Task ApplyLargeScreenFirstRunDefaultsAsync(bool isLargeTouchScreen);
 }

@@ -446,14 +446,22 @@
                or a brushed sleeve has audit trail of what the boat
                just got told to do, complementing the chime + visual
                heading change but surfacing it inline. *@
+            @* Port (minus) on the left, starboard (plus) on the right,
+               split by a wide gap and colour-coded, so a lurch can't
+               turn a +1 into a -1. *@
             <div class="ap-controls">
-                <button class="ap-btn" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-port" disabled="@(Data.AutopilotState == "standby")"
+                        aria-label="10 degrees to port"
                         @onclick="() => NudgeAutopilotHeading(-10)">-10</button>
-                <button class="ap-btn" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-port" disabled="@(Data.AutopilotState == "standby")"
+                        aria-label="1 degree to port"
                         @onclick="() => NudgeAutopilotHeading(-1)">-1</button>
-                <button class="ap-btn" disabled="@(Data.AutopilotState == "standby")"
+                <span class="ap-controls-gap" aria-hidden="true"></span>
+                <button class="ap-btn ap-btn-stbd" disabled="@(Data.AutopilotState == "standby")"
+                        aria-label="1 degree to starboard"
                         @onclick="() => NudgeAutopilotHeading(1)">+1</button>
-                <button class="ap-btn" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-stbd" disabled="@(Data.AutopilotState == "standby")"
+                        aria-label="10 degrees to starboard"
                         @onclick="() => NudgeAutopilotHeading(10)">+10</button>
             </div>
             @* Engaging the autopilot into any non-standby mode is potentially

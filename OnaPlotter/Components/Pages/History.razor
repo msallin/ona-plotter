@@ -203,15 +203,15 @@
                                        this trip". *@
                                     <tr class="history-trip-row" @onclick="@(() => OpenTripDetail(idx))"
                                         title="Click for trip detail">
-                                        <td>@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
-                                        <td>@s.EndUtc.ToLocalTime().ToString("HH:mm")</td>
-                                        <td class="text-end">@Format.TimeToGo(s.Duration.TotalSeconds)</td>
-                                        <td class="text-end">@Format.Nm(s.DistanceMetres) nm</td>
-                                        <td class="text-end">@(s.SogAvgMs is null ? "—" : Format.Speed(s.SogAvgMs))</td>
-                                        <td class="text-end">@(s.SogMaxMs is null ? "—" : Format.Speed(s.SogMaxMs))</td>
-                                        <td class="text-end">@(s.WindSpeedAvgMs is null ? "—" : Format.Speed(s.WindSpeedAvgMs))</td>
-                                        <td>@(s.IsStationary ? "Stationary" : "Moving")</td>
-                                        <td class="text-end">
+                                        <td data-label="From">@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
+                                        <td data-label="To">@s.EndUtc.ToLocalTime().ToString("HH:mm")</td>
+                                        <td class="text-end" data-label="Duration">@Format.TimeToGo(s.Duration.TotalSeconds)</td>
+                                        <td class="text-end" data-label="Distance">@Format.Nm(s.DistanceMetres) nm</td>
+                                        <td class="text-end" data-label="SOG avg">@(s.SogAvgMs is null ? "—" : Format.Speed(s.SogAvgMs))</td>
+                                        <td class="text-end" data-label="SOG max">@(s.SogMaxMs is null ? "—" : Format.Speed(s.SogMaxMs))</td>
+                                        <td class="text-end" data-label="TWS avg">@(s.WindSpeedAvgMs is null ? "—" : Format.Speed(s.WindSpeedAvgMs))</td>
+                                        <td data-label="Type">@(s.IsStationary ? "Stationary" : "Moving")</td>
+                                        <td class="text-end history-trip-actions">
                                             @* Action buttons. stopPropagation
                                                on each click handler so the
                                                row's open-detail handler

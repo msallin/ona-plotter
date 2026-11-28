@@ -25,6 +25,8 @@ public class MapKeyboardShortcutsTests
         public Task ToggleRaceTimerAsync() => Rec(nameof(ToggleRaceTimerAsync));
         public Task ToggleHelpAsync() => Rec(nameof(ToggleHelpAsync));
         public Task DismissAsync() => Rec(nameof(DismissAsync));
+        public Task ZoomInAsync() => Rec(nameof(ZoomInAsync));
+        public Task ZoomOutAsync() => Rec(nameof(ZoomOutAsync));
     }
 
     [Test]
@@ -64,6 +66,8 @@ public class MapKeyboardShortcutsTests
     [Arguments("d", MapShortcut.Measure)]
     [Arguments("?", MapShortcut.Help)]
     [Arguments("escape", MapShortcut.Dismiss)]
+    [Arguments("+", MapShortcut.ZoomIn)]
+    [Arguments("-", MapShortcut.ZoomOut)]
     public async Task TryParse_KnownKey(string key, MapShortcut expected)
     {
         await Assert.That(MapKeyboardShortcuts.TryParse(key, out var action)).IsTrue();

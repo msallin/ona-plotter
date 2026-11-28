@@ -62,6 +62,10 @@ public sealed class MapControlsJs : IMapControlsJs
     public Task ZoomToTrackAsync()
         => _js.InvokeVoidAsync("zoomToTrack");
 
+    /// <summary>One zoom step (the map's zoomDelta) in or out.</summary>
+    public Task ZoomByStepAsync(bool zoomIn)
+        => _js.InvokeVoidAsync(zoomIn ? "zoomIn" : "zoomOut");
+
     public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon)
         => _js.InvokeVoidAsync("fitBounds", minLat, minLon, maxLat, maxLon);
 
