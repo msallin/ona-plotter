@@ -251,8 +251,10 @@ jobs:
 
       # Stage the SignalK-webapp layout:
       #   signalk-onaplotter/
-      #     package.json   (from deploy/package.json.template)
+      #     package.json   (deploy/package.json, version stamped)
       #     index.js       (plugin shim: SPA fallback, error relay, br/gzip)
+      #     index.test.js  (the shim's tests; the App Store runs npm test)
+      #     screenshots/   (App Store images, signalk.screenshots)
       #     public/        (Blazor wwwroot)
       # Version = 0.0.0-ci.<run> so artifacts from different CI runs
       # don't collide. Real publish rewrites with the tag version.
@@ -262,8 +264,9 @@ jobs:
           stage=staging/signalk-onaplotter
           mkdir -p "$stage"
           version="0.0.0-ci.${{ github.run_number }}"
-          sed "s|__VERSION__|$version|" deploy/package.json.template > "$stage/package.json"
-          cp deploy/index.js "$stage/index.js"
+          cp deploy/package.json deploy/index.js deploy/index.test.js "$stage/"
+          (cd "$stage" && npm pkg set version="$version")
+          cp -r deploy/screenshots "$stage/screenshots"
           cp deploy/README.npm.md "$stage/README.md"
           cp LICENSE "$stage/LICENSE"
           cp -r publish/wwwroot "$stage/public"
@@ -279,6 +282,12 @@ jobs:
       - name: npm pack dry-run
         working-directory: staging/signalk-onaplotter
         run: npm pack --dry-run
+
+      # The App Store scores a package by running its npm test from the
+      # published tarball; run it here against the same staged layout.
+      - name: npm test (staged package)
+        working-directory: staging/signalk-onaplotter
+        run: npm test
 
       # Real tarball for the artifact. Named signalk-onaplotter-*.tgz
       # so a maintainer can `npm publish <tarball>` if they want.

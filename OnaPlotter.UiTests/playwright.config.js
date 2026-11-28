@@ -22,7 +22,9 @@ const BASE_URL = process.env.BASE_URL ?? 'https://openplotter.local/signalk-onap
 export default defineConfig({
     testDir: __dirname,
     testMatch: '**/*.spec.js',
-    testIgnore: ['**/node_modules/**'],
+    // screenshots.spec.js rewrites the committed App Store images; it
+    // runs only through playwright.screenshots.config.js.
+    testIgnore: ['**/node_modules/**', '**/screenshots.spec.js'],
     timeout: 60_000,
     expect: { timeout: 10_000 },
     fullyParallel: false, // one browser, one app - keep deterministic

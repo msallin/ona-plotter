@@ -35,6 +35,10 @@ BASE_URL=http://localhost:5282 npm test
   (`.ctrl-btn`, `.chart-quick-chip`, `.vessel-row`, etc.). Deliberately
   avoids destructive actions like starting route edit or activating MOB.
 
+- **screenshots.spec.js**: not a test. Renders the SignalK App Store
+  images into `deploy/screenshots/` at 1280x800. Runs only through
+  `npm run screenshots`; the header comment has the dev-stack setup.
+
 Traces, screenshots, and video are kept for failed runs under
 `test-results/`.
 

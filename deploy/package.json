@@ -1,5 +1,59 @@
 {
-  "private": true,
-  "description": "Marks deploy/ as CommonJS so node:test can load the SignalK plugin shim (index.js) the way signalk-server does; the repo root package.json is an ES module scope. Not staged; deploy/package.json.template is the published manifest.",
-  "type": "commonjs"
+  "name": "signalk-onaplotter",
+  "version": "0.0.0-dev",
+  "description": "Touch-first chartplotter webapp for SignalK: charts, AIS with CPA/TCPA alarms, anchor watch, MOB, routes and waypoints on helm screen, tablet and phone.",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "index.test.js",
+    "public/",
+    "screenshots/"
+  ],
+  "scripts": {
+    "test": "node --test index.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "signalk-webapp",
+    "signalk-node-server-plugin",
+    "signalk-category-chart-plotters",
+    "signalk",
+    "chartplotter",
+    "marine",
+    "ais"
+  ],
+  "author": "msallin (https://github.com/msallin)",
+  "license": "MIT",
+  "homepage": "https://msallin.github.io/ona-plotter/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/msallin/ona-plotter.git",
+    "directory": "deploy"
+  },
+  "bugs": {
+    "url": "https://github.com/msallin/ona-plotter/issues"
+  },
+  "signalk-plugin-enabled-by-default": true,
+  "signalk": {
+    "appIcon": "favicon.svg",
+    "displayName": "OnaPlotter",
+    "screenshots": [
+      "./screenshots/map.jpg",
+      "./screenshots/ais-target.jpg",
+      "./screenshots/night.jpg",
+      "./screenshots/layers.jpg",
+      "./screenshots/sailsteer.jpg",
+      "./screenshots/dashboard.jpg"
+    ],
+    "recommends": [
+      "signalk-anchoralarm-plugin",
+      "signalk-tides-api",
+      "signalk-buddylist-plugin",
+      "signalk-parquet",
+      "@marineyachtradar/signalk-plugin",
+      "signalk-flags"
+    ]
+  }
 }

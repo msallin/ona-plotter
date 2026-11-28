@@ -74,6 +74,9 @@ services:
       # lower for stress testing, higher for quiet sessions.
       - FAKE_TICK_MS=1000
       - FAKE_LISTEN_PORT=10111
+      # Scene centre; unset keeps the test default (43.2N / 7.6W).
+      - FAKE_CENTRE_LAT=${FAKE_CENTRE_LAT:-43.2}
+      - FAKE_CENTRE_LON=${FAKE_CENTRE_LON:--7.6}
     restart: unless-stopped
 
 volumes:

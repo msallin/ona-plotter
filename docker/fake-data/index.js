@@ -30,11 +30,13 @@ function mulberry32(a) {
 const rng = mulberry32(SEED);
 
 // --- Own-vessel state ---
-// Circle a small loop near the Caribbean (43.2N / 7.6W-ish). Gives a
-// track that exercises the TrackBuffer and makes AIS targets pass
-// within guard-zone distance.
-const CENTRE_LAT = 43.2;
-const CENTRE_LON = -7.6;
+// Circle a small loop around a fixed centre (default 43.2N / 7.6W).
+// Gives a track that exercises the TrackBuffer and makes AIS targets
+// pass within guard-zone distance. FAKE_CENTRE_LAT / FAKE_CENTRE_LON
+// move the whole scene, e.g. onto open water for the App Store
+// screenshots (OnaPlotter.UiTests/screenshots.spec.js).
+const CENTRE_LAT = parseFloat(process.env.FAKE_CENTRE_LAT || '43.2');
+const CENTRE_LON = parseFloat(process.env.FAKE_CENTRE_LON || '-7.6');
 const CIRCLE_RADIUS_DEG = 0.01;         // ~1 km
 const CIRCLE_PERIOD_SEC = 600;          // 10 min per lap
 const BOAT_SPEED_MS = 2.57;             // ~5 kn

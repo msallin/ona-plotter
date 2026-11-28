@@ -20,7 +20,7 @@
 # SignalK auto-discovers webapps at startup by scanning
 # node_modules for packages with the "signalk-webapp" keyword. Our
 # staged bundle has package.json with both signalk-webapp + plugin
-# keywords (see deploy/package.json.template), so the SK admin UI
+# keywords (see deploy/package.json), so the SK admin UI
 # shows OnaPlotter under Webapps and the SPA fallback (deploy/index.js)
 # is wired automatically.
 

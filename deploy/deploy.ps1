@@ -20,7 +20,6 @@ $ProjectPath = Join-Path $RepoRoot "OnaPlotter/OnaPlotter.csproj"
 $PublishDir = Join-Path $RepoRoot "deploy/publish"
 $WwwRootSrc = Join-Path $PublishDir "wwwroot"
 $StagingDir = Join-Path $RepoRoot "deploy/staging"
-$PackageJsonTemplate = Join-Path $PSScriptRoot "package.json.template"
 
 # 1. Build & publish Release.
 if (-not $SkipBuild) {
@@ -100,20 +99,18 @@ $csproj = Get-Content $ProjectPath -Raw
 $versionMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
 $version = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { (Get-Date -Format "1.0.yyyyMMdd.HHmm") }
 
-# Write package.json from template.
-$pkgJson = Get-Content $PackageJsonTemplate -Raw
-$pkgJson = $pkgJson -replace '__VERSION__', $version
-Set-Content -Path (Join-Path $WebappStaging "package.json") -Value $pkgJson
-
-# Copy index.js (the plugin shim that adds the SPA fallback so
-# Blazor client-routed URLs like /signalk-onaplotter/map return
-# index.html on reload instead of 404). The file is small and
-# dep-free; sits next to package.json at the package root.
-$PluginShim = Join-Path $PSScriptRoot "index.js"
-if (-not (Test-Path $PluginShim)) {
-    throw "Expected plugin shim at $PluginShim - deploy/index.js is required."
+# deploy/package.json is the published manifest; stamp this build's
+# version. index.js is the dep-free plugin shim (SPA fallback so client
+# routes like /signalk-onaplotter/map survive a reload, error relay,
+# br/gzip serving); its tests and the App Store screenshots ship too,
+# since the App Store runs npm test and shows the listed images.
+foreach ($f in "package.json", "index.js", "index.test.js") {
+    Copy-Item -Path (Join-Path $PSScriptRoot $f) -Destination (Join-Path $WebappStaging $f)
 }
-Copy-Item -Path $PluginShim -Destination (Join-Path $WebappStaging "index.js")
+Push-Location $WebappStaging
+try { npm pkg set "version=$version"; if ($LASTEXITCODE -ne 0) { throw "npm pkg set version failed" } }
+finally { Pop-Location }
+Copy-Item -Recurse -Path (Join-Path $PSScriptRoot "screenshots") -Destination (Join-Path $WebappStaging "screenshots")
 Copy-Item -Path (Join-Path $PSScriptRoot "README.npm.md") -Destination (Join-Path $WebappStaging "README.md")
 Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination (Join-Path $WebappStaging "LICENSE")
 

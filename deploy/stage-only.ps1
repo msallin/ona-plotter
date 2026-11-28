@@ -7,8 +7,6 @@ $WebappName = "signalk-onaplotter"
 $WwwRootSrc = Join-Path $RepoRoot "deploy/publish/wwwroot"
 $StagingDir = Join-Path $RepoRoot "deploy/staging"
 $WebappStaging = Join-Path $StagingDir $WebappName
-$PluginShim = Join-Path $PSScriptRoot "index.js"
-$PackageJsonTemplate = Join-Path $PSScriptRoot "package.json.template"
 $ProjectPath = Join-Path $RepoRoot "OnaPlotter/OnaPlotter.csproj"
 
 if (-not (Test-Path $WwwRootSrc)) { throw "Need $WwwRootSrc; run dotnet publish first." }
@@ -44,10 +42,16 @@ $csproj = Get-Content $ProjectPath -Raw
 $versionMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
 $version = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { (Get-Date -Format "1.0.yyyyMMdd.HHmm") }
 
-$pkgJson = Get-Content $PackageJsonTemplate -Raw
-$pkgJson = $pkgJson -replace '__VERSION__', $version
-Set-Content -Path (Join-Path $WebappStaging "package.json") -Value $pkgJson
-Copy-Item -Path $PluginShim -Destination (Join-Path $WebappStaging "index.js")
+# deploy/package.json is the published manifest; stamp this build's
+# version, ship the shim's tests (the App Store runs npm test) and the
+# App Store screenshots it lists.
+foreach ($f in "package.json", "index.js", "index.test.js") {
+    Copy-Item -Path (Join-Path $PSScriptRoot $f) -Destination (Join-Path $WebappStaging $f)
+}
+Push-Location $WebappStaging
+try { npm pkg set "version=$version"; if ($LASTEXITCODE -ne 0) { throw "npm pkg set version failed" } }
+finally { Pop-Location }
+Copy-Item -Recurse -Path (Join-Path $PSScriptRoot "screenshots") -Destination (Join-Path $WebappStaging "screenshots")
 Copy-Item -Path (Join-Path $PSScriptRoot "README.npm.md") -Destination (Join-Path $WebappStaging "README.md")
 Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination (Join-Path $WebappStaging "LICENSE")
 Copy-Item -Recurse -Path $WwwRootSrc -Destination (Join-Path $WebappStaging "public")

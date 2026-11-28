@@ -114,6 +114,16 @@ into one hashed module (`scripts/bundle-interop.mjs`), stamps
 `.gz` siblings and regenerates them (`scripts/precompress.mjs`) for
 `deploy/index.js` to serve. Debug serves the unbundled modules.
 
+**App Store package.** `deploy/` is the npm package root:
+`deploy/package.json` is the published manifest (staging stamps the
+version), `index.js` the plugin shim, `screenshots/` the images listed
+under `signalk.screenshots`; staging adds the Blazor bundle as
+`public/`. The App Store score runs the package's `npm test` from the
+tarball and expects the shared SignalK plugin CI
+(`.github/workflows/signalk-ci.yml`, `working-directory: deploy`) on
+the released commit. Regenerate the screenshots with `npm run
+screenshots` in `OnaPlotter.UiTests` (setup in `screenshots.spec.js`).
+
 **CSS tokens.** Stacking uses the `--z-*` tiers in `app.css :root`
 (map-layer, hud, quick-bar, controls, popup, topbar, alarm, toast,
 modal); safe-area insets come from `--safe-top` / `--safe-bottom` and

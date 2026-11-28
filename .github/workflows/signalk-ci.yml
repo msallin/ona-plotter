@@ -1,0 +1,29 @@
+name: SignalK Plugin CI
+
+# The Signal K App Store's shared plugin CI: validates the package
+# manifest, loads the plugin shim and runs start/stop/start against a
+# mock server, runs npm test and checks the npm pack contents on Linux,
+# macOS and Windows. The App Store looks for this caller (the
+# unpinned @master reference included) when it scores the package, so
+# it runs on every push to master, which is where release tags are cut.
+#
+# deploy/ is the package root: deploy/package.json is the published
+# manifest and index.js the plugin entry. The Blazor bundle (public/)
+# is added at staging time and is not needed for these checks; start()
+# reports a plugin error without it and stays inert.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plugin-ci:
+    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@master
+    with:
+      working-directory: deploy
