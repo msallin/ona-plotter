@@ -188,3 +188,7 @@ article {
     opacity: 0.8;
     vertical-align: middle;
 }
+
+/* The drawer takes focus when it opens so Tab and Esc start inside it;
+   the container itself needs no ring, its links show their own. */
+.sidebar:focus { outline: none; }

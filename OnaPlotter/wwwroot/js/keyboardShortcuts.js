@@ -15,12 +15,16 @@ export function isTypingTarget(target) {
 }
 
 /**
- * Lower-cased key for a keydown, or null when the event carries none.
- * Autofill and some IME / virtual-keyboard paths dispatch keydown with
- * an undefined or empty `key`.
+ * Lower-cased key for a keydown, or null when the event carries none
+ * or is an auto-repeat. Autofill and some IME / virtual-keyboard paths
+ * dispatch keydown with an undefined or empty `key`. Repeats are
+ * dropped because A and M confirm on a second press: a held key must
+ * never count as that second press.
  *
- * Example: { key: 'F' } -> 'f'; { key: undefined } -> null
+ * Example: { key: 'F' } -> 'f'; { key: undefined } -> null;
+ * { key: 'a', repeat: true } -> null
  */
 export function shortcutKey(e) {
+    if (e.repeat) return null;
     return typeof e.key === 'string' && e.key.length > 0 ? e.key.toLowerCase() : null;
 }

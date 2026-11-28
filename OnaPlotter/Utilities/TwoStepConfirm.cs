@@ -14,12 +14,14 @@ public sealed class TwoStepConfirm
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(3);
 
     private readonly TimeProvider _time;
-    private DateTimeOffset? _armedAt;
+    // Monotonic timestamp of the pending arm: a wall-clock correction
+    // (NTP, GPS time sync) must not stretch or revive the window.
+    private long? _armedAt;
 
     public TwoStepConfirm(TimeProvider time) => _time = time;
 
     /// <summary>True while an arm is pending and still inside the window.</summary>
-    public bool IsArmed => _armedAt is { } at && _time.GetUtcNow() - at < Window;
+    public bool IsArmed => _armedAt is { } at && _time.GetElapsedTime(at) < Window;
 
     /// <summary>Registers a press. Returns true when this press confirms
     /// an earlier arm; false when it only armed the gate.</summary>
@@ -30,7 +32,7 @@ public sealed class TwoStepConfirm
             _armedAt = null;
             return true;
         }
-        _armedAt = _time.GetUtcNow();
+        _armedAt = _time.GetTimestamp();
         return false;
     }
 

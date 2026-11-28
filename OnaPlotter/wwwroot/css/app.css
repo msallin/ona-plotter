@@ -7707,6 +7707,13 @@ html[data-slow-client="1"] #mapDiv {
         overflow: hidden;
         text-overflow: ellipsis;
     }
+    /* The Harbor warning stays put while the chart chips scroll under
+       it: a muted CPA alarm must never scroll out of view. */
+    .map-container .harbor-chip {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+    }
 }
 
 .chart-quick-bar {
