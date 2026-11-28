@@ -125,19 +125,24 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # The tag-suffix conditional picks the right dist-tag for pre-release
+      # Publishes the tarball `npm pack` built above, the same file the
+      # GitHub Release carries. Publishing the folder instead would pack
+      # it again with that tarball inside, doubling every download. The
+      # tag-suffix conditional picks the right dist-tag for pre-release
       # versions; `--provenance` records the CI run in npm's registry so
       # installers can verify the build.
       - name: Publish to npm
         working-directory: ${{ steps.stage.outputs.stage }}
         run: |
-          tag="${GITHUB_REF#refs/tags/}"
-          if [[ "$tag" == *alpha* ]]; then
-            npm publish --provenance --access public --tag alpha
-          elif [[ "$tag" == *beta* ]]; then
-            npm publish --provenance --access public --tag beta
-          elif [[ "$tag" == *rc* ]]; then
-            npm publish --provenance --access public --tag rc
-          else
-            npm publish --provenance --access public
+          tarballs=(signalk-onaplotter-*.tgz)
+          if [[ ${#tarballs[@]} -ne 1 || ! -f "${tarballs[0]}" ]]; then
+            echo "expected exactly one packed tarball, found: ${tarballs[*]}" >&2
+            exit 1
           fi
+          tag="${GITHUB_REF#refs/tags/}"
+          dist_tag=latest
+          if [[ "$tag" == *alpha* ]]; then dist_tag=alpha
+          elif [[ "$tag" == *beta* ]]; then dist_tag=beta
+          elif [[ "$tag" == *rc* ]]; then dist_tag=rc
+          fi
+          npm publish "./${tarballs[0]}" --provenance --access public --tag "$dist_tag"
