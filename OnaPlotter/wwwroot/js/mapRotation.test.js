@@ -1,7 +1,7 @@
 // Tests for mapRotation.js coordinate transforms.
 // Run with: node --test OnaPlotter/wwwroot/js/mapRotation.test.js
 
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     normalizeDeltaDeg, unwrapRotation, rotateVector,
@@ -217,6 +217,13 @@ function fakeMap(vw, vh) {
 }
 
 describe('rotation state on a map', () => {
+    // Node has no ResizeObserver; the viewport size comes from the
+    // fake's clientWidth / clientHeight instead.
+    before(() => {
+        globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+    });
+    after(() => { delete globalThis.ResizeObserver; });
+
     it('attach moves the control corners into the unrotated viewport', () => {
         const f = fakeMap(390, 844);
         attachRotation(f.map);

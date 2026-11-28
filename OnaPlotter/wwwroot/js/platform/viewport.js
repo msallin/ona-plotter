@@ -6,11 +6,7 @@
 // so the JS-side and CSS-side notions of "mobile" stay in sync.
 
 export function isMobile() {
-    try {
-        return window.matchMedia('(max-width: 600px)').matches;
-    } catch {
-        return false;
-    }
+    return window.matchMedia('(max-width: 600px)').matches;
 }
 
 /**
@@ -19,11 +15,7 @@ export function isMobile() {
  * expanded 10 rem labels don't cost the chart a fifth of its width.
  */
 export function prefersCollapsedRail() {
-    try {
-        return window.matchMedia('(max-width: 1023px)').matches;
-    } catch {
-        return false;
-    }
+    return window.matchMedia('(max-width: 1023px)').matches;
 }
 
 /**
@@ -32,15 +24,11 @@ export function prefersCollapsedRail() {
  * @returns {{ width: number, height: number, coarsePrimaryPointer: boolean }}
  */
 export function screenProbe() {
-    try {
-        return {
-            width: window.screen?.width ?? 0,
-            height: window.screen?.height ?? 0,
-            coarsePrimaryPointer: window.matchMedia('(pointer: coarse)').matches,
-        };
-    } catch {
-        return { width: 0, height: 0, coarsePrimaryPointer: false };
-    }
+    return {
+        width: window.screen.width,
+        height: window.screen.height,
+        coarsePrimaryPointer: window.matchMedia('(pointer: coarse)').matches,
+    };
 }
 
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';

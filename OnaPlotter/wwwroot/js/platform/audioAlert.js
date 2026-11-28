@@ -17,9 +17,7 @@ const GESTURE_OPTS = { capture: true, passive: true };
 
 function ensureContext() {
     if (!audioCtx || audioCtx.state === 'closed') {
-        const Ctor = window.AudioContext || window.webkitAudioContext;
-        if (!Ctor) return null;
-        audioCtx = new Ctor();
+        audioCtx = new window.AudioContext();
         audioCtx.addEventListener('statechange', onStateChange);
     }
     return audioCtx;
@@ -51,9 +49,8 @@ function resumeContext(ctx) {
 function onGesture() {
     disarmGestureUnlock();
     try {
-        const ctx = ensureContext();
-        if (ctx) resumeContext(ctx);
-    } catch (_) { /* audio API unsupported in this context */ }
+        resumeContext(ensureContext());
+    } catch (_) { /* context creation refused (e.g. the browser's context limit) */ }
 }
 
 function armGestureUnlock() {
@@ -72,7 +69,6 @@ armGestureUnlock();
 
 function playBeep(frequency, durationMs) {
     const ctx = ensureContext();
-    if (!ctx) return;
     resumeContext(ctx);
 
     const osc = ctx.createOscillator();

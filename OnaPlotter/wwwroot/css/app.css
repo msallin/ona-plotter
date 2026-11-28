@@ -799,31 +799,19 @@ a, .btn-link {
     border-color: var(--sk-accent-dim);
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
+/* Inputs always show where typing goes; buttons only show a ring for
+   keyboard (or assistive-tech) focus, so a tap on the iPad leaves no
+   accent halo behind. Buttons use an outline rather than box-shadow
+   so the ring survives an `overflow:hidden` parent (chart-panel,
+   route-edit-bar). */
+.form-control:focus, .form-check-input:focus {
     box-shadow: 0 0 0 0.1rem var(--sk-bg), 0 0 0 0.25rem var(--sk-accent);
 }
-
-/* :focus-visible narrows the highlight to KEYBOARD focus (or
-   assistive-tech focus), suppressing the ring that otherwise
-   stuck around after every touch / mouse click. Without this,
-   tapping a button on an iPad leaves a persistent accent halo
-   until the next tap elsewhere. The :focus ring above stays as
-   a fallback for browsers that don't support :focus-visible,
-   but modern Chrome / Safari pick the narrower rule when both
-   match. Outline is used instead of box-shadow so it survives
-   an `overflow:hidden` parent (chart-panel, route-edit-bar). */
 .btn:focus-visible, .map-btn:focus-visible, .ctrl-btn:focus-visible,
 .chart-quick-chip:focus-visible, .route-action-btn:focus-visible,
 [role="button"]:focus-visible {
     outline: 2px solid var(--sk-accent);
     outline-offset: 2px;
-}
-/* Suppress the pre-focus-visible ring on mouse/touch for the
-   same set so we don't double-paint. Browsers that don't support
-   :focus-visible still get the box-shadow above. */
-.btn:focus:not(:focus-visible), .map-btn:focus:not(:focus-visible),
-.ctrl-btn:focus:not(:focus-visible), .chart-quick-chip:focus:not(:focus-visible) {
-    outline: none;
     box-shadow: none;
 }
 
@@ -1569,10 +1557,7 @@ h2 {
    bump the parent stack's z-index above --z-controls so the popped
    card can cover the bar + the route/anchor cards underneath. The
    helm reads it as "tap a corner -> details overlay everything;
-   tap again to collapse". Browser support: :has() is in Chromium
-   105+, Safari 15.4+, Firefox 121+ (Dec 2023). Older browsers
-   fall back to "expanded card stays underneath the bar", which is
-   acceptable. */
+   tap again to collapse". */
 .hud-stack:has(.hud-panel-expanded) {
     z-index: calc(var(--z-controls) + 5);
 }
@@ -3048,10 +3033,6 @@ html {
     user-select: none;
 }
 
-.chart-panel, .nav-scrollable {
-    -webkit-overflow-scrolling: touch;
-}
-
 /* Overscroll / rubber-band containment. Scoping this to html + body
    (not just .map-container) is what actually stops iOS Safari from
    reading a downward drag as "reveal URL bar" or "exit fullscreen".
@@ -3725,8 +3706,8 @@ html, body {
    depth alarm, and discover the long-press context menu. The card
    suppresses the touch coachmark on that first visit - the long-press
    tip is already covered by step 3. */
-/* Absolute, not fixed: .map-container is a size container, and engines
-   that apply layout containment make it the containing block anyway. */
+/* Absolute, not fixed: the card belongs to the chart, so it centres on
+   the map and leaves the topbar and sidebar usable. */
 .welcome-backdrop {
     position: absolute;
     inset: 0;
@@ -4388,7 +4369,6 @@ html, body {
     padding: 0;
     overflow-y: auto;
     flex: 1;
-    -webkit-overflow-scrolling: touch;
 }
 /* Desktop layout: four columns (time / title / reason / message) all
    on one line. Works for typical viewports >= 320px panel width. */
@@ -6201,7 +6181,6 @@ html.night-mode-global body {
    counting their padding. Disabled state at the route endpoints
    reads as "no further forward / back" rather than a no-op tap. */
 .route-wp-step-btn {
-    -webkit-appearance: none;
     appearance: none;
     background: transparent;
     border: 1px solid var(--sk-border);
@@ -7763,9 +7742,8 @@ html[data-slow-client="1"] #mapDiv {
 .chart-quick-chip {
     /* The chip is a <button>, which Safari + iOS give a default
        native look (rounded grey bevel, bold text, centered). Reset
-       -webkit-appearance so the custom rounded-pill style we draw
-       below is what the user actually sees on Safari. */
-    -webkit-appearance: none;
+       appearance so the custom rounded-pill style we draw below is
+       what the user actually sees on Safari. */
     appearance: none;
     font: inherit;
     box-sizing: border-box;
@@ -7846,7 +7824,6 @@ html[data-slow-client="1"] #mapDiv {
    (it mutes the CPA alarm). Warning-severity fill so it reads as a
    standing suppression, not as a chart toggle. */
 .harbor-chip {
-    -webkit-appearance: none;
     appearance: none;
     font: inherit;
     margin: 0;
@@ -10325,7 +10302,6 @@ html[data-slow-client="1"] #mapDiv {
    coarse pointers (iPad thumb) - a rename dialog shouldn't need
    precision clicks. */
 .confirm-input {
-    -webkit-appearance: none;
     appearance: none;
     width: 100%;
     box-sizing: border-box;

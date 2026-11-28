@@ -262,7 +262,7 @@ export function attachRotation(map) {
     // Leaflet removes the control container with DomUtil.remove (parent
     // agnostic) on map.remove(), so re-parenting it is safe.
     if (layer && map._controlContainer) layer.appendChild(map._controlContainer);
-    if (layer && typeof ResizeObserver !== 'undefined') {
+    if (layer) {
         viewportObserver = new ResizeObserver(() => {
             viewportCache = { x: layer.clientWidth, y: layer.clientHeight };
             applyOverscan();

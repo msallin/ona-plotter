@@ -39,7 +39,7 @@ function isStandalone() {
 }
 
 function apiFullscreen() {
-    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    return document.fullscreenElement != null;
 }
 
 function isFullscreen() {
@@ -58,16 +58,13 @@ function notify() {
 
 export function subscribe(ref) {
     dotnetRef = ref;
-    // Both event names for the standard + webkit-prefixed Fullscreen
-    // API. iOS won't fire either for our case but listening costs
-    // nothing and keeps the non-iOS path identical.
+    // iOS never fires this for our case (it uses the CSS full-bleed
+    // class), but listening costs nothing and keeps one path.
     document.addEventListener('fullscreenchange', notify);
-    document.addEventListener('webkitfullscreenchange', notify);
 }
 
 export function unsubscribe() {
     document.removeEventListener('fullscreenchange', notify);
-    document.removeEventListener('webkitfullscreenchange', notify);
     if (_attachedBtn && _nativeHandler) {
         _attachedBtn.removeEventListener('click', _nativeHandler);
     }
@@ -90,22 +87,11 @@ export function toggle() {
         return;
     }
     if (apiFullscreen()) {
-        const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        if (exit) {
-            try {
-                const p = exit.call(document);
-                if (p && p.catch) p.catch(() => { });
-            } catch { /* ignore */ }
-        }
+        // Rejects when the document already left fullscreen.
+        document.exitFullscreen().catch(() => { });
     } else {
-        const el = document.documentElement;
-        const req = el.requestFullscreen || el.webkitRequestFullscreen;
-        if (req) {
-            try {
-                const p = req.call(el);
-                if (p && p.catch) p.catch(() => { });
-            } catch { /* ignore */ }
-        }
+        // Rejects without a user gesture or when the embedder forbids it.
+        document.documentElement.requestFullscreen().catch(() => { });
     }
 }
 
