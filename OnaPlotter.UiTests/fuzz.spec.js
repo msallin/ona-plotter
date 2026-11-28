@@ -9,9 +9,25 @@ import { test } from '@playwright/test';
 import { collectErrors, waitForMapReady, seededRandom } from './helpers.js';
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
-// Local-default click budget. CI overrides via FUZZ_CLICKS in ci.yml -
-// see the per-click cost note above the test.setTimeout call below.
+// Local-default click budget. CI overrides via FUZZ_CLICKS in ci.yml.
 const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS ?? '40', 10);
+
+// The test timeout is derived from the click count so it bounds the
+// worst case instead of guessing an average. WebKit runs this walk
+// 2-3x slower than Chromium on a CI runner (and slower still while the
+// other WebKit specs share the CPU), so a fixed cap sized to Chromium's
+// pace times out on WebKit without any app fault.
+//   setup:     goto + waitForMapReady (30 s selector wait, ~8 s of
+//              overlay polling) with headroom.
+//   per click: click actionability timeout + the longest settle wait +
+//              locator enumeration and the error-UI check.
+const CLICK_TIMEOUT_MS = 2000;
+const SETTLE_MIN_MS = 80;
+const SETTLE_JITTER_MS = 120;
+const SETUP_BUDGET_MS = 60_000;
+const PER_CLICK_BUDGET_MS = CLICK_TIMEOUT_MS + SETTLE_MIN_MS + SETTLE_JITTER_MS + 500;
+// Logs pace every N clicks so a slow run shows how far it got.
+const PROGRESS_EVERY = 50;
 
 // Selectors the fuzzer is allowed to click. Each is considered
 // non-destructive: it never mutates server-side resources, never
@@ -46,33 +62,32 @@ const SAFE_CLICK_SELECTORS = [
 // Title kept static so Playwright's worker process can re-attach to the
 // test between retries. Seed is still deterministic via FUZZ_SEED, logged
 // below so a caught failure can be reproduced.
-test('fuzz map UI', async ({ page }) => {
-    // The per-click budget is bounded (timeout: 2000 + 80-200 ms wait).
-    // CI runs 200 clicks (FUZZ_CLICKS in ci.yml) which uses most of the
-    // 3-min cap on a healthy runner: average ~0.4 s per click since
-    // most selectors have 1-N candidates and click in well under the
-    // 2 s timeout. Worst case (every click chews its full 2 s) is
-    // bounded by this cap rather than Playwright's default 60 s.
-    test.setTimeout(3 * 60 * 1000);
-    console.log(`FUZZ_SEED=${FUZZ_SEED} FUZZ_CLICKS=${FUZZ_CLICKS}`);
+test('fuzz map UI', async ({ page, browserName }) => {
+    test.setTimeout(SETUP_BUDGET_MS + FUZZ_CLICKS * PER_CLICK_BUDGET_MS);
+    console.log(`[${browserName}] FUZZ_SEED=${FUZZ_SEED} FUZZ_CLICKS=${FUZZ_CLICKS}`);
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     const rng = seededRandom(FUZZ_SEED);
 
     await page.goto('map');
     await waitForMapReady(page);
 
+    const walkStart = Date.now();
     for (let i = 0; i < FUZZ_CLICKS; i++) {
+        if (i > 0 && i % PROGRESS_EVERY === 0) {
+            const elapsedS = (Date.now() - walkStart) / 1000;
+            console.log(`[${browserName}] fuzz ${i}/${FUZZ_CLICKS} clicks, ${elapsedS.toFixed(1)} s`);
+        }
         const selector = SAFE_CLICK_SELECTORS[Math.floor(rng() * SAFE_CLICK_SELECTORS.length)];
         const candidates = await page.locator(selector).all();
         if (candidates.length === 0) continue;
         const target = candidates[Math.floor(rng() * candidates.length)];
         try {
-            await target.click({ timeout: 2000, force: false });
+            await target.click({ timeout: CLICK_TIMEOUT_MS, force: false });
         } catch {
             // Element might have disappeared mid-click (common with panels that
             // re-render on toggle). Not a crash; continue.
         }
-        await page.waitForTimeout(80 + Math.floor(rng() * 120));
+        await page.waitForTimeout(SETTLE_MIN_MS + Math.floor(rng() * SETTLE_JITTER_MS));
         await assertBlazorErrorNotVisible();
     }
 
