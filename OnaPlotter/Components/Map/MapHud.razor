@@ -4,6 +4,7 @@
 @using OnaPlotter.Services.Api
 @inject IToastService Toasts
 @inject INavigationAverages Avg
+@inject TimeProvider Time
 
 @* All the floating HUD panels overlaid on the map:
    top-left (speed/course/position), top-right (wind), bottom-left (depth),
@@ -723,7 +724,7 @@
         WaypointArrivalRadiusMeters = live.WaypointArrivalRadiusMeters;
         CourseStopping = live.CourseStopping;
         ActiveRouteDistanceTotal = live.ActiveRouteDistanceTotal;
-        var snap = HudSnapshot.From(Data, live);
+        var snap = HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime);
         if (snap == _drawnSnapshot) return Task.CompletedTask;
         _drawnSnapshot = snap;
         return InvokeAsync(StateHasChanged);
@@ -1147,7 +1148,7 @@
     {
         get
         {
-            var now = DateTime.UtcNow;
+            var now = Time.GetUtcNow().UtcDateTime;
             DateTime? hi = Data.TideTimeHigh > now ? Data.TideTimeHigh : null;
             DateTime? lo = Data.TideTimeLow > now ? Data.TideTimeLow : null;
             if (hi is null && lo is null) return null;
@@ -1163,7 +1164,7 @@
     private string TideArrow => NextExtreme?.Label == "HW" ? "\u25B2" : "\u25BC";
     private string TideDirectionLabel => NextExtreme?.Label == "HW" ? "flooding" : "ebbing";
 
-    private static string FormatInterval(DateTime futureUtc) => Format.Interval(futureUtc, DateTime.UtcNow);
+    private string FormatInterval(DateTime futureUtc) => Format.Interval(futureUtc, Time.GetUtcNow().UtcDateTime);
 
     // Wind dial arrow rotations - 30 s circular mean once the
     // buffer warms up, falling back to the live angle during warmup.

@@ -116,6 +116,21 @@ let installed = false;
 let overscanEnabled = false;
 let overscan = { x: 0, y: 0 };
 let viewportObserver = null;
+// Viewport size as of the last ResizeObserver callback. Reading
+// clientWidth after a tick's DOM writes forces a layout; the observer
+// reads it once per real resize instead. Null until the first callback
+// (or without ResizeObserver): read live.
+let viewportCache = null;
+// Whether a rotation transform has ever been written since attach. The
+// tooltip / popup pivot patches read computed style, which forces a
+// style recalc per reposition; a north-up session never needs them.
+let rotationWritten = false;
+// Whether the container currently skips the --map-rot transition.
+let rotationSnapping = false;
+// Steps below this snap instead of easing: course-up / head-up follow
+// heading in small steps, and every frame of the transition restyles
+// the whole map subtree. Mode switches and tacks still ease.
+const SMOOTH_ROTATION_MIN_DEG = 10;
 
 function activeContainer() {
     return rotatedMap ? rotatedMap.getContainer() : null;
@@ -133,6 +148,7 @@ export function unrotatedLayer() {
 
 /** Visible map size: the viewport, not the oversized container. */
 export function viewportSize() {
+    if (viewportCache) return viewportCache;
     const vp = unrotatedLayer();
     return vp ? { x: vp.clientWidth, y: vp.clientHeight } : { x: 0, y: 0 };
 }
@@ -186,7 +202,7 @@ export function installRotationSupport(L) {
     L.Tooltip.prototype._setPosition = function (pos) {
         tooltipSetPosition.call(this, pos);
         const el = this._container;
-        if (!belongsToRotatedMap(this._map) || !el) return;
+        if (!rotationWritten || !belongsToRotatedMap(this._map) || !el) return;
         const placed = L.DomUtil.getPosition(el);
         const style = getComputedStyle(el);
         const x = pos.x - placed.x - (parseFloat(style.marginLeft) || 0);
@@ -201,7 +217,7 @@ export function installRotationSupport(L) {
     // margin-bottom 20px).
     const counterRotatePopup = (popup) => {
         const el = popup._container;
-        if (!belongsToRotatedMap(popup._map) || !el) return;
+        if (!rotationWritten || !belongsToRotatedMap(popup._map) || !el) return;
         const anchor = L.point(popup._getAnchor());
         const pivot = popup._zoomAnimated
             ? anchor.multiplyBy(-1)
@@ -234,6 +250,7 @@ export function installRotationSupport(L) {
 export function attachRotation(map) {
     rotatedMap = map;
     rotationDeg = 0;
+    viewportCache = null;
     overscanEnabled = false;
     overscan = { x: 0, y: 0 };
     const original = map.mouseEventToContainerPoint;
@@ -246,7 +263,10 @@ export function attachRotation(map) {
     // agnostic) on map.remove(), so re-parenting it is safe.
     if (layer && map._controlContainer) layer.appendChild(map._controlContainer);
     if (layer && typeof ResizeObserver !== 'undefined') {
-        viewportObserver = new ResizeObserver(() => applyOverscan());
+        viewportObserver = new ResizeObserver(() => {
+            viewportCache = { x: layer.clientWidth, y: layer.clientHeight };
+            applyOverscan();
+        });
         viewportObserver.observe(layer);
     }
     clearRotation();
@@ -256,6 +276,7 @@ export function attachRotation(map) {
 /** Forgets the map and clears every rotation trace it left behind. */
 export function detachRotation() {
     if (viewportObserver) { viewportObserver.disconnect(); viewportObserver = null; }
+    viewportCache = null;
     if (rotatedMap) {
         clearRotation();
         overscan = { x: 0, y: 0 };
@@ -326,8 +347,9 @@ export function setRotation(headingDeg, minStepDeg = 0) {
     // An unchanged angle writes nothing, so a north-up session never
     // puts a transform on the container.
     if (next === rotationDeg || Math.abs(next - rotationDeg) < minStepDeg) return false;
+    const step = Math.abs(next - rotationDeg);
     rotationDeg = next;
-    writeRotation(next);
+    writeRotation(next, step < SMOOTH_ROTATION_MIN_DEG);
     return true;
 }
 
@@ -335,12 +357,23 @@ export function setRotation(headingDeg, minStepDeg = 0) {
 // even back at north (--map-rot 0deg, or a full turn): clearing it while
 // --map-rot is still transitioning would snap the chart upright under
 // labels that are still turning. Only attach / detach clear it.
-function writeRotation(deg) {
+function writeRotation(deg, snap) {
     const container = activeContainer();
     if (!container) return;
+    if (snap !== rotationSnapping) {
+        container.classList.toggle('map-rot-snap', snap);
+        rotationSnapping = snap;
+    }
     container.style.transformOrigin = 'center center';
     container.style.transform = 'rotate(calc(-1 * var(--map-rot, 0deg)))';
     container.style.setProperty('--map-rot', `${deg}deg`);
+    if (!rotationWritten) {
+        rotationWritten = true;
+        // Overlays opened while north-up have no counter-rotation yet.
+        rotatedMap.eachLayer(layer => {
+            if ((layer instanceof L.Tooltip || layer instanceof L.Popup) && layer.isOpen()) layer.update();
+        });
+    }
 }
 
 function clearRotation() {
@@ -348,6 +381,9 @@ function clearRotation() {
     if (!container) return;
     container.style.transform = '';
     container.style.removeProperty('--map-rot');
+    container.classList.remove('map-rot-snap');
+    rotationSnapping = false;
+    rotationWritten = false;
 }
 
 /** Client coordinates -> container point of the rotatable map. */

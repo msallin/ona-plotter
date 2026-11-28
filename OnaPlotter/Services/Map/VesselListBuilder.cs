@@ -15,15 +15,17 @@ namespace OnaPlotter.Services.Map;
 /// band.</para>
 ///
 /// <para>Cached: the panel binding runs on every page render, so the list
-/// is rebuilt only when the AIS store changed, own ship moved more than
-/// ~50 m / 1 deg / 0.1 m/s, a threshold changed, or the 3 s
-/// dead-reckoning bucket rolled over. Sensor noise on own position then
-/// doesn't rebuild a 200-vessel list.</para>
+/// is rebuilt only when own ship moved more than ~50 m / 1 deg / 0.1 m/s,
+/// a threshold changed, or the 3 s bucket rolled over. AIS changes ride
+/// the bucket rather than the store version: in traffic the version
+/// moves on every AIS value, which would rebuild the 200-vessel list on
+/// every render; the bucket matches the chart's 3 s AIS push.</para>
 /// </summary>
 public sealed class VesselListBuilder
 {
     /// <summary>Dead-reckoned CPA drifts with time even when no input
-    /// changes; the list follows it at the AIS push cadence.</summary>
+    /// changes, and AIS targets update; the list follows both at the AIS
+    /// push cadence.</summary>
     internal static readonly TimeSpan TimeBucket = TimeSpan.FromSeconds(3);
 
     private IReadOnlyList<VesselListEntry>? _cached;
@@ -33,7 +35,6 @@ public sealed class VesselListBuilder
     /// 0.0005 deg (~55 m north-south), COG to whole degrees, SOG to
     /// 0.1 m/s.</summary>
     internal readonly record struct CacheKey(
-        int AisVersion,
         long OwnLat, long OwnLon, long OwnCog, long OwnSog,
         bool AnchorActive, double? AnchorMaxRadius,
         double CpaAlarmNm, double TcpaAlarmMin,
@@ -45,15 +46,14 @@ public sealed class VesselListBuilder
     public IReadOnlyList<VesselListEntry> Get(
         AisStore store, NavigationData own, IAppSettings settings, DateTime nowUtc)
     {
-        var key = KeyFor(store.Version, own, settings, nowUtc);
+        var key = KeyFor(own, settings, nowUtc);
         if (_cached is not null && key == _cachedKey) return _cached;
         _cached = Build(store.GetVessels(), own, settings, nowUtc);
         _cachedKey = key;
         return _cached;
     }
 
-    internal static CacheKey KeyFor(int aisVersion, NavigationData own, IAppSettings settings, DateTime nowUtc) => new(
-        aisVersion,
+    internal static CacheKey KeyFor(NavigationData own, IAppSettings settings, DateTime nowUtc) => new(
         Quantise(own.Latitude, 2000), Quantise(own.Longitude, 2000),
         Quantise(own.CourseOverGroundTrueResolved, 180.0 / Math.PI),
         Quantise(own.SpeedOverGround, 10),

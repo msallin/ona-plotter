@@ -141,6 +141,7 @@ function makeMeasureDotIcon(vessel) {
 // .measure-tooltip styling so the look stays consistent with the
 // running-total label on each segment.
 function bindMeasureMarker(marker, idx) {
+    let dragFrame = 0;
     attachDragGhost(marker, {
         container: () => mapRef,
         color: () => colors.measure,
@@ -151,10 +152,15 @@ function bindMeasureMarker(marker, idx) {
             if (idx < 0 || idx >= measurePoints.length) return false;
             measurePoints[idx].lat = ll.lat;
             measurePoints[idx].lon = ll.lng;
-            // Only the adjacent segments update live: a full redraw
-            // would tear down the marker mid-drag and break Leaflet's
-            // drag tracking.
-            updateMeasureSegmentsAround(idx);
+            // Live update keeps every layer alive (a full redraw would
+            // tear down the marker mid-drag and break Leaflet's drag
+            // tracking). Drag events outpace frames: once per frame.
+            if (!dragFrame) {
+                dragFrame = requestAnimationFrame(() => {
+                    dragFrame = 0;
+                    updateMeasureSegmentsLive();
+                });
+            }
         },
         // Canonical redraw so running totals reflect the new geometry.
         onEnd: redrawMeasure
@@ -175,38 +181,44 @@ function redrawMeasureLive() {
             marker.setLatLng([selfLat, selfLon]);
         }
     }
-    updateMeasureSegmentsAround(-1);
+    updateMeasureSegmentsLive();
 }
 
-// Update the geometry + tooltips of segments that touch point `idx`,
-// plus refresh every later tooltip's running total. Used during drag
-// where a full tear-down would interrupt Leaflet's drag tracking.
-function updateMeasureSegmentsAround(_idx) {
+// Live redraw that keeps every layer alive (a drag, or the boat moving
+// a vessel-anchored point). Touches only segments whose endpoints
+// moved and only tooltips whose text changed: each polyline update
+// reprojects and each tooltip move or content change is a layout.
+function updateMeasureSegmentsLive() {
     if (!mapRef || measurePoints.length < 2) return;
-    const positions = measurePoints.map(measurePointLatLng);
-
-    // Recompute the running total once and walk segments updating
-    // both the visible polyline geometry and each tooltip's content
-    // (only the affected ones strictly need geometry, but content
-    // depends on the running total which shifts when any earlier
-    // segment changed length).
     let runningM = 0;
-    for (let i = 1; i < positions.length; i++) {
-        const a = positions[i - 1];
-        const b = positions[i];
-        const segM = haversineMeters(a[0], a[1], b[0], b[1]);
-        const segBrg = bearingDeg(a[0], a[1], b[0], b[1]);
-        runningM += segM;
-
+    let a = measurePointLatLng(measurePoints[0]);
+    for (let i = 1; i < measurePoints.length; i++) {
+        const b = measurePointLatLng(measurePoints[i]);
         const segLayer = measureSegments[i - 1];
         const hitLayer = measureHitLines[i - 1];
         const tipLayer = measureTooltips[i - 1];
-        if (segLayer) segLayer.setLatLngs([a, b]);
-        if (hitLayer) hitLayer.setLatLngs([a, b]);
-        if (tipLayer) {
-            tipLayer.setLatLng(b);
-            tipLayer.setContent(`${segBrg.toFixed(0)}&deg; / ${measureDistance(segM)}<br/>total ${measureDistance(runningM)}`);
+        const moved = !segLayer || segLayer._a0 !== a[0] || segLayer._a1 !== a[1]
+            || segLayer._b0 !== b[0] || segLayer._b1 !== b[1];
+        const segM = haversineMeters(a[0], a[1], b[0], b[1]);
+        runningM += segM;
+        if (moved) {
+            if (segLayer) {
+                segLayer.setLatLngs([a, b]);
+                segLayer._a0 = a[0]; segLayer._a1 = a[1];
+                segLayer._b0 = b[0]; segLayer._b1 = b[1];
+            }
+            if (hitLayer) hitLayer.setLatLngs([a, b]);
+            if (tipLayer) tipLayer.setLatLng(b);
         }
+        if (tipLayer) {
+            const segBrg = bearingDeg(a[0], a[1], b[0], b[1]);
+            const text = `${segBrg.toFixed(0)}&deg; / ${measureDistance(segM)}<br/>total ${measureDistance(runningM)}`;
+            if (tipLayer._text !== text) {
+                tipLayer.setContent(text);
+                tipLayer._text = text;
+            }
+        }
+        a = b;
     }
 }
 
@@ -235,7 +247,7 @@ function insertMeasurePointOnSegment(ll) {
 // Tear down and rebuild every measure layer from the points array.
 // A redraw is simpler than tracking per-segment layer references and
 // avoids drift when points are added or cleared mid-update; the
-// updateMeasureSegmentsAround() helper above is the partial-redraw
+// updateMeasureSegmentsLive() helper above is the partial-redraw
 // path we take during a drag where we MUST keep the marker alive.
 function redrawMeasure() {
     if (!mapRef) return;

@@ -39,6 +39,10 @@ public sealed class ChartLayerController
     /// caveat as <see cref="EnabledCharts"/>.</summary>
     public HashSet<string> QuickBarCharts => _quickBar;
 
+    /// <summary>Bumps on every change to <see cref="QuickBarCharts"/>, so
+    /// a renderer can cache what it derives from the set.</summary>
+    public int QuickBarVersion { get; private set; }
+
     /// <summary>Optional hook invoked when the chart order or
     /// availability set changes. The page uses it to re-sort
     /// <c>availableCharts</c> via <see cref="ApplyOrder"/> and flush
@@ -65,6 +69,7 @@ public sealed class ChartLayerController
     {
         _quickBar.Clear();
         foreach (var id in _settings.QuickBarChartIds) _quickBar.Add(id);
+        QuickBarVersion++;
     }
 
     /// <summary>
@@ -145,7 +150,10 @@ public sealed class ChartLayerController
             // the quick bar, so the user couldn't tap to hide it
             // again.
             if (_quickBar.Add(chart.Identifier))
+            {
+                QuickBarVersion++;
                 await _settings.SetQuickBarChartsAsync(_quickBar);
+            }
         }
         else
         {
@@ -176,13 +184,13 @@ public sealed class ChartLayerController
     {
         if (inQuickBar)
         {
-            _quickBar.Add(chart.Identifier);
+            if (_quickBar.Add(chart.Identifier)) QuickBarVersion++;
             if (!_enabled.Contains(chart.Identifier))
                 await ToggleAsync(chart, true);
         }
         else
         {
-            _quickBar.Remove(chart.Identifier);
+            if (_quickBar.Remove(chart.Identifier)) QuickBarVersion++;
             if (_enabled.Contains(chart.Identifier))
                 await ToggleAsync(chart, false);
         }

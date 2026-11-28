@@ -32,6 +32,7 @@ import { isTypingTarget, shortcutKey } from './keyboardShortcuts.js';
 import { buildSelfPopupHtml } from './ownBoatPopup.js';
 import { makeBoatSvg } from './boatIcons.js';
 import * as routeLayerMod from './routeLayer.js';
+import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 
 let map = null;
 // Module-scoped bounds-debounce timer so dispose() can cancel it.
@@ -1081,23 +1082,13 @@ export function updatePosition(lat, lon, headingRad, cogRad, sogMs, headingTrueR
                 vectorLabel._lastEndLat = end[0];
                 vectorLabel._lastEndLon = end[1];
             }
-            // setContent reparses HTML on every call. The label string
-            // is `<minutes>min / <dist>nm`; minutes is a settings
-            // constant and dist rounds to 1 decimal, so at rest the
-            // string repeats tick after tick. Cache + diff so the
-            // tooltip DOM only re-renders on a real change.
-            if (vectorLabel._lastLabel !== label) {
-                vectorLabel.setContent(label);
-                vectorLabel._lastLabel = label;
-            }
+            // At rest the string repeats tick after tick; the helper
+            // skips the DOM write when it is unchanged.
+            setChartLabelHtml(vectorLabel, label);
         } else {
-            vectorLabel = L.tooltip({
-                permanent: true, direction: 'right', offset: [6, 0],
-                className: 'vector-label'
-            }).setLatLng(end).setContent(label).addTo(map);
+            vectorLabel = createChartLabel(L, end, label, 'vector-label', 'right').addTo(map);
             vectorLabel._lastEndLat = end[0];
             vectorLabel._lastEndLon = end[1];
-            vectorLabel._lastLabel = label;
         }
     } else {
         boatVector.setLatLngs([]);

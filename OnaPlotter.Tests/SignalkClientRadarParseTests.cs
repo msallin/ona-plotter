@@ -14,9 +14,9 @@ public class SignalkClientRadarParseTests
     {
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.t1.position");
         await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.radarId).IsEqualTo("r1");
-        await Assert.That(r.Value.targetId).IsEqualTo("t1");
-        await Assert.That(r.Value.field).IsEqualTo("position");
+        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("r1");
+        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("t1");
+        await Assert.That(r.Value.Field.ToString()).IsEqualTo("position");
     }
 
     [Test]
@@ -25,7 +25,7 @@ public class SignalkClientRadarParseTests
         // Fields like navigation.position arrive dotted; everything after
         // the target id must be preserved verbatim.
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.t1.navigation.position");
-        await Assert.That(r!.Value.field).IsEqualTo("navigation.position");
+        await Assert.That(r!.Value.Field.ToString()).IsEqualTo("navigation.position");
     }
 
     [Test]
@@ -34,9 +34,9 @@ public class SignalkClientRadarParseTests
         // Radar ID with dots, e.g. an IPv4 hardware identifier.
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.192.168.1.42.targets.T001.position");
         await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.radarId).IsEqualTo("192.168.1.42");
-        await Assert.That(r.Value.targetId).IsEqualTo("T001");
-        await Assert.That(r.Value.field).IsEqualTo("position");
+        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("192.168.1.42");
+        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("T001");
+        await Assert.That(r.Value.Field.ToString()).IsEqualTo("position");
     }
 
     [Test]
@@ -67,9 +67,9 @@ public class SignalkClientRadarParseTests
         // being rejected as before.
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.t1");
         await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.radarId).IsEqualTo("r1");
-        await Assert.That(r.Value.targetId).IsEqualTo("t1");
-        await Assert.That(r.Value.field).IsNull();
+        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("r1");
+        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("t1");
+        await Assert.That(r.Value.HasField).IsFalse();
     }
 
     [Test]
@@ -77,9 +77,16 @@ public class SignalkClientRadarParseTests
     {
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.192.168.1.42.targets.T001");
         await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.radarId).IsEqualTo("192.168.1.42");
-        await Assert.That(r.Value.targetId).IsEqualTo("T001");
-        await Assert.That(r.Value.field).IsNull();
+        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("192.168.1.42");
+        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("T001");
+        await Assert.That(r.Value.HasField).IsFalse();
+    }
+
+    [Test]
+    public async Task BuildContext_JoinsRadarAndTargetUnderTheStorePrefix()
+    {
+        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.192.168.1.42.targets.T001.position");
+        await Assert.That(r!.Value.BuildContext()).IsEqualTo($"{AisStore.RadarContextPrefix}192.168.1.42.T001");
     }
 
     [Test]

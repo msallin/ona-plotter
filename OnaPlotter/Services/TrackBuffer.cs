@@ -96,9 +96,11 @@ public sealed class TrackBuffer
             {
                 int idx = (_head - 1 - i + _buffer.Length) % _buffer.Length;
                 var p = _buffer[idx];
-                if (p.Depth is null) continue;
-                if (newest is null) newest = p;
+                // Window check first: without a depth feed every sample
+                // skips, and the walk would cover the whole ring each tick.
                 if (p.Timestamp < cutoff) break;
+                if (p.Depth is null) continue;
+                newest ??= p;
                 oldestInWindow = p;
             }
             if (newest is null || oldestInWindow is null) return null;

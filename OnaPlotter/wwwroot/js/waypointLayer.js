@@ -16,6 +16,7 @@
 // JSInvokable trust boundary in C#.
 
 import { MarkerLayer } from './markerLayer.js';
+import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
 import { latLonDms, latDms, lonDms, mobElapsed } from './format.js';
 import { haversineMeters, bearingDeg, NM_PER_METER } from './geoMath.js';
@@ -278,12 +279,8 @@ function buildActiveMobOverlays(id, lat, lon, createdAtIso, marker) {
     // return manoeuvre so the helm sees the closing geometry while
     // looking at the chart instead of a separate compass / range
     // readout.
-    overlay.midLabel = L.tooltip({
-        permanent: true, direction: 'center', className: 'mob-tooltip',
-    })
-        .setLatLng([(_selfLat + lat) / 2, (_selfLon + lon) / 2])
-        .setContent('MOB')
-        .addTo(mapRef);
+    overlay.midLabel = createChartLabel(L, [(_selfLat + lat) / 2, (_selfLon + lon) / 2],
+        'MOB', 'mob-tooltip', 'center').addTo(mapRef);
     // At-pin label: time-of-drop + T+ elapsed + lat / lon. Pinned to
     // the chart (not in a toast at the corner) so the helm can read the casualty fix straight off
     // the map while talking on the VHF mic. T+ ticks live via the
@@ -322,7 +319,7 @@ function refreshMobGeometry(ov) {
     if (ov.line) ov.line.setLatLngs([[_selfLat, _selfLon], [ov.lat, ov.lon]]);
     if (ov.midLabel) {
         ov.midLabel.setLatLng([(_selfLat + ov.lat) / 2, (_selfLon + ov.lon) / 2]);
-        ov.midLabel.setContent(`${brg.toFixed(0)}&deg; / ${dist.toFixed(2)} nm`);
+        setChartLabelHtml(ov.midLabel, `${brg.toFixed(0)}&deg; / ${dist.toFixed(2)} nm`);
     }
 }
 

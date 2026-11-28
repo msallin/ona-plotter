@@ -441,9 +441,7 @@
     @if (_charts is not null && _charts.QuickBarCharts.Count > 0)
     {
         <div class="chart-quick-bar">
-            @foreach (var chart in availableCharts
-                         .Where(c => _charts.QuickBarCharts.Contains(c.Identifier))
-                         .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
+            @foreach (var chart in QuickBarChartsSorted())
             {
                 bool active = _charts.EnabledCharts.Contains(chart.Identifier);
                 @* Full chart name is rendered here on every viewport;
@@ -616,8 +614,43 @@
     /// reload-recovered one) flips the bar-button state without us
     /// having to wire a second boolean. Settings.MobActive doesn't
     /// exist; this is purely a UI computed value.</summary>
-    private bool mobActive => NotificationStore.Active
-        .Any(n => n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal));
+    private bool mobActive
+    {
+        get
+        {
+            foreach (var n in NotificationStore.Active)
+                if (n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Quick-bar chips in name order, rebuilt only when the
+    /// chart list or the quick-bar set changed rather than on every page
+    /// render.</summary>
+    private List<SignalkChart> QuickBarChartsSorted()
+    {
+        if (_charts is null) return [];
+        if (_quickBarSorted is not null
+            && ReferenceEquals(_quickBarSortedFrom, availableCharts)
+            && _quickBarSortedVersion == _charts.QuickBarVersion)
+            return _quickBarSorted;
+        var list = new List<SignalkChart>();
+        foreach (var c in availableCharts)
+            if (_charts.QuickBarCharts.Contains(c.Identifier)) list.Add(c);
+        list.Sort(static (a, b) =>
+        {
+            int byName = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+            return byName != 0 ? byName : string.CompareOrdinal(a.Identifier, b.Identifier);
+        });
+        _quickBarSorted = list;
+        _quickBarSortedFrom = availableCharts;
+        _quickBarSortedVersion = _charts.QuickBarVersion;
+        return list;
+    }
+
+    private List<SignalkChart>? _quickBarSorted;
+    private List<SignalkChart>? _quickBarSortedFrom;
+    private int _quickBarSortedVersion;
     private bool mapInitialized;
     private bool chartPanelOpen;
     private System.Threading.Timer? aisTimer;
@@ -2205,6 +2238,29 @@
 
     private MapPageSnapshot _lastPageSnapshot;
 
+    /// <summary>Last frame sent to <c>applyFrame</c> and when. A wind or
+    /// depth delta produces a byte-identical frame; each send still pays
+    /// JSON serialisation and an interop crossing. An identical frame is
+    /// skipped for up to <see cref="FrameResendInterval"/>, so JS state
+    /// rebuilt behind C#'s back (map re-init, an overlay un-hidden) is
+    /// repainted within that interval without every such path having to
+    /// invalidate this cache.</summary>
+    private OnaPlotter.Utilities.FramePayload? _lastSentFrame;
+    private DateTimeOffset _lastFrameSentAt;
+    private static readonly TimeSpan FrameResendInterval = TimeSpan.FromSeconds(1);
+
+    private bool ShouldSendFrame(OnaPlotter.Utilities.FramePayload frame)
+    {
+        var now = Time.GetUtcNow();
+        if (frame.Track is null
+            && _lastSentFrame is { } last && frame.Equals(last)
+            && now - _lastFrameSentAt < FrameResendInterval)
+            return false;
+        _lastSentFrame = frame;
+        _lastFrameSentAt = now;
+        return true;
+    }
+
     private OnaPlotter.Components.Map.HudLiveInputs BuildHudLive() => new(
         LastHeadingRad: lastHeading,
         AnchorDragging: AnchorDragging,
@@ -2360,10 +2416,13 @@
                 Settings.ShipOrientationSource);
             var vectorSource = OnaPlotter.Utilities.CogSourceResolver.Parse(
                 Settings.OwnCogVectorSource);
+            // Each mean is a ~30-sample circular average; read each once.
+            double? cogTrueMean = Avg.CogTrueMean30Sec;
+            double? cogMagneticMean = Avg.CogMagneticMean30Sec;
             double? vectorCog = OnaPlotter.Utilities.CogSourceResolver.Resolve(
                 vectorSource, Data,
-                smoothedTrue: Avg.CogTrueMean30Sec,
-                smoothedMagnetic: Avg.CogMagneticMean30Sec);
+                smoothedTrue: cogTrueMean,
+                smoothedMagnetic: cogMagneticMean);
             double? smoothedSog = Avg.SogMean30Sec ?? Data.SpeedOverGround;
             // Boat-icon orientation has its own source (Heading vs
             // COG); when the helm picks a COG variant the smoothed
@@ -2371,8 +2430,8 @@
             // doesn't twitch with every wave.
             double? orientationSmoothedCog = orientationSource switch
             {
-                OnaPlotter.Utilities.ShipOrientationSource.CogTrue => Avg.CogTrueMean30Sec,
-                OnaPlotter.Utilities.ShipOrientationSource.CogMagnetic => Avg.CogMagneticMean30Sec,
+                OnaPlotter.Utilities.ShipOrientationSource.CogTrue => cogTrueMean,
+                OnaPlotter.Utilities.ShipOrientationSource.CogMagnetic => cogMagneticMean,
                 _ => null,
             };
             double? orientation = OnaPlotter.Utilities.ShipOrientationResolver.Resolve(
@@ -2381,7 +2440,7 @@
                 orientationOverride: orientation,
                 cogOverride: vectorCog,
                 sogOverride: smoothedSog);
-            if (_controlsJs is not null) await _controlsJs.ApplyFrameAsync(frame);
+            if (_controlsJs is not null && ShouldSendFrame(frame)) await _controlsJs.ApplyFrameAsync(frame);
 
             // Sync server-side anchor alarm to map visualization. Kept
             // out of applyFrame because it has its own diff-before-push
@@ -2420,7 +2479,7 @@
             var pageSnap = new MapPageSnapshot(
                 Data.HasActiveCourse,
                 Data.AnchorActive,
-                anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, live) : default);
+                anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default);
             if (!pageSnap.Equals(_lastPageSnapshot))
             {
                 _lastPageSnapshot = pageSnap;
@@ -2566,6 +2625,11 @@
     {
         await ais.PushAsync(Data);
         if (atons is not null) await atons.PushIfDirtyAsync();
+        // The HUD's time-derived state (depth stale / dead badge, tide
+        // countdown) changes with no delta arriving; this tick is what
+        // shows a silent depth sensor as dead.
+        try { await InvokeAsync(() => _hud?.RefreshAsync(BuildHudLive()) ?? Task.CompletedTask); }
+        catch (ObjectDisposedException) { }
         // The vessel list in the open Layers panel follows the AIS tick
         // (the page doesn't re-render for every HUD change).
         if (chartPanelOpen)

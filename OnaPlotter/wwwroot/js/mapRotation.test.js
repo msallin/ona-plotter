@@ -193,13 +193,19 @@ function fakeMap(vw, vh) {
     };
     const appended = [];
     const viewport = { clientWidth: vw, clientHeight: vh, appendChild: (el) => appended.push(el) };
-    const container = { style, parentElement: viewport, offsetWidth: vw, offsetHeight: vh };
+    const classes = new Set();
+    const classList = {
+        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+        remove: (c) => classes.delete(c),
+    };
+    const container = { style, classList, parentElement: viewport, offsetWidth: vw, offsetHeight: vh };
     const invalidations = [];
     const controls = { id: 'controls' };
     const map = {
         _controlContainer: controls,
         getContainer: () => container,
         mouseEventToContainerPoint: () => null,
+        eachLayer: () => {},
         invalidateSize: (opts) => {
             invalidations.push(opts);
             const o = getOverscan();
@@ -207,7 +213,7 @@ function fakeMap(vw, vh) {
             container.offsetHeight = vh + 2 * o.y;
         },
     };
-    return { map, props, style, viewport, appended, invalidations, controls };
+    return { map, props, style, classes, viewport, appended, invalidations, controls };
 }
 
 describe('rotation state on a map', () => {
@@ -252,6 +258,19 @@ describe('rotation state on a map', () => {
         // North-up angle with overscan: container centre is viewport centre.
         nearPt(toLayoutPoint(270 + 195, 43 + 422), 195, 422);
         detachRotation();
+    });
+
+    it('small heading-follow steps snap, large turns ease', () => {
+        const f = fakeMap(390, 844);
+        attachRotation(f.map);
+        setRotation(90);
+        assert.equal(f.classes.has('map-rot-snap'), false);
+        setRotation(93);
+        assert.equal(f.classes.has('map-rot-snap'), true);
+        setRotation(180);
+        assert.equal(f.classes.has('map-rot-snap'), false);
+        detachRotation();
+        assert.equal(f.classes.has('map-rot-snap'), false);
     });
 
     it('rotation writes the shared --map-rot and keeps it through north', () => {

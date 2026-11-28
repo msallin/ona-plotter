@@ -61,12 +61,14 @@ internal sealed class AisDeltaHandler
     /// </summary>
     public void ApplyRadar(string path, DeltaValue value)
     {
-        if (TryParseRadarTargetPath(path) is not var (radarId, targetId, field)) return;
-        string ctx = $"{AisStore.RadarContextPrefix}{radarId}.{targetId}";
+        if (TryParseRadarTargetPath(path) is not { } target) return;
+        // Per field value of every radar target: one allocation for the
+        // context key, none for the parse.
+        string ctx = target.BuildContext();
 
         // Spec shape: value is the whole target object (or null for
-        // deletion). Field is null because the path stops at target id.
-        if (field is null)
+        // deletion). No field because the path stops at target id.
+        if (!target.HasField)
         {
             if (value.IsNull)
             {
@@ -99,8 +101,18 @@ internal sealed class AisDeltaHandler
         }
 
         // Per-field shape: value is the field's primitive; pass through.
-        _ais.Apply(ctx, field, value);
+        _ais.Apply(ctx, FieldName(target.Field), value);
     }
+
+    // The fields AisVessel.Apply knows come back as literals, so the
+    // common per-field shape allocates nothing for the field name.
+    private static string FieldName(ReadOnlySpan<char> field) => field switch
+    {
+        "position" => "position",
+        "course" => "course",
+        "speed" => "speed",
+        _ => field.ToString(),
+    };
 
     /// <summary>
     /// Parses a radar-target delta path. Splits on the literal
@@ -113,31 +125,56 @@ internal sealed class AisDeltaHandler
     /// "radars.r1.status", "radars..targets.t1"     -> null
     /// </code>
     /// </summary>
-    internal static (string radarId, string targetId, string? field)? TryParseRadarTargetPath(string path)
+    internal static RadarTargetPath? TryParseRadarTargetPath(string path)
     {
-        if (!path.StartsWith("radars.", StringComparison.Ordinal)) return null;
+        if (!path.StartsWith(RadarTargetPath.Prefix, StringComparison.Ordinal)) return null;
 
         const string sep = ".targets.";
         int sepIdx = path.IndexOf(sep, StringComparison.Ordinal);
-        if (sepIdx < 0) return null;
+        if (sepIdx <= RadarTargetPath.Prefix.Length) return null;
 
-        string radarId = path.Substring("radars.".Length, sepIdx - "radars.".Length);
-        if (radarId.Length == 0) return null;
+        int targetStart = sepIdx + sep.Length;
+        if (targetStart >= path.Length) return null;
 
-        string after = path[(sepIdx + sep.Length)..];
-        if (after.Length == 0) return null;
-
-        int dot = after.IndexOf('.');
+        int dot = path.IndexOf('.', targetStart);
         if (dot < 0)
         {
             // Spec shape: path stops at the target id; value carries
             // the whole target object (or null for delete).
-            return (radarId, after, null);
+            return new RadarTargetPath(path, sepIdx, targetStart, path.Length);
         }
-        if (dot == 0 || dot == after.Length - 1) return null;
+        if (dot == targetStart || dot == path.Length - 1) return null;
+        return new RadarTargetPath(path, sepIdx, targetStart, dot);
+    }
 
-        string targetId = after[..dot];
-        string field = after[(dot + 1)..];
-        return (radarId, targetId, field);
+    /// <summary>A parsed radar-target path as offsets into the path, so
+    /// the parse allocates nothing.</summary>
+    internal readonly record struct RadarTargetPath(string Path, int RadarEnd, int TargetStart, int TargetEnd)
+    {
+        public const string Prefix = "radars.";
+
+        public ReadOnlySpan<char> RadarId => Path.AsSpan(Prefix.Length, RadarEnd - Prefix.Length);
+        public ReadOnlySpan<char> TargetId => Path.AsSpan(TargetStart, TargetEnd - TargetStart);
+        /// <summary>False for the spec shape (path ends at the target id).</summary>
+        public bool HasField => TargetEnd < Path.Length;
+        public ReadOnlySpan<char> Field => HasField ? Path.AsSpan(TargetEnd + 1) : default;
+
+        /// <summary><c>radar.&lt;rid&gt;.&lt;tid&gt;</c>, the AIS-store context.</summary>
+        public string BuildContext()
+        {
+            int radarLen = RadarEnd - Prefix.Length;
+            int targetLen = TargetEnd - TargetStart;
+            return string.Create(
+                AisStore.RadarContextPrefix.Length + radarLen + 1 + targetLen, this,
+                static (dst, p) =>
+                {
+                    AisStore.RadarContextPrefix.AsSpan().CopyTo(dst);
+                    dst = dst[AisStore.RadarContextPrefix.Length..];
+                    p.RadarId.CopyTo(dst);
+                    dst = dst[p.RadarId.Length..];
+                    dst[0] = '.';
+                    p.TargetId.CopyTo(dst[1..]);
+                });
+        }
     }
 }

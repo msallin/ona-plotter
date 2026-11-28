@@ -1274,7 +1274,10 @@
 //               counter, route-edit undo, duplicate download helper).
 // v122 -> v123: JS module reshuffle (dragGhost.js, wireClick, routeLayer.js;
 //               leafletInterop.js re-exports the layer entry points).
-const CACHE_NAME = 'ona-plotter-v123';
+// v123 -> v124: HUD / Dashboard re-render gates cover every shown field;
+//               chartLabel.js for per-fix labels; CPA-pulse marker fix;
+//               rotation snap + AIS / measure / route-edit perf pass.
+const CACHE_NAME = 'ona-plotter-v124';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

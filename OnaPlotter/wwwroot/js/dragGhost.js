@@ -26,6 +26,7 @@ export function attachDragGhost(marker, opts) {
     let ghostMarker = null;
     let ghostLine = null;
     let origLL = null;
+    let label = null;
 
     marker.on('dragstart', (e) => {
         const container = opts.container();
@@ -60,7 +61,13 @@ export function attachDragGhost(marker, opts) {
         if (opts.onDrag(ll) === false) return;
         if (ghostLine && origLL) {
             ghostLine.setLatLngs([origLL, ll]);
-            ghostLine.setTooltipContent(formatDelta(haversineMeters(origLL.lat, origLL.lng, ll.lat, ll.lng)));
+            // The text changes every metre or so of drag; setting it is
+            // a reparse plus a tooltip layout, so only on change.
+            const next = formatDelta(haversineMeters(origLL.lat, origLL.lng, ll.lat, ll.lng));
+            if (next !== label) {
+                ghostLine.setTooltipContent(next);
+                label = next;
+            }
             const tt = ghostLine.getTooltip();
             if (tt) tt.setLatLng(ll);
         }
@@ -72,7 +79,7 @@ export function attachDragGhost(marker, opts) {
             if (ghostMarker) container.removeLayer(ghostMarker);
             if (ghostLine) container.removeLayer(ghostLine);
         }
-        ghostMarker = null; ghostLine = null; origLL = null;
+        ghostMarker = null; ghostLine = null; origLL = null; label = null;
         opts.onEnd?.();
     });
 }

@@ -220,6 +220,11 @@ public sealed record AisVesselPayload
     /// <summary>Most recent AIS evidence, ISO 8601 UTC.</summary>
     [JsonPropertyName("lastAisSeen")] public string LastAisSeen { get; init; } = "";
 
+    /// <summary>Source instant of <see cref="LastAisSeen"/>, so the next
+    /// push can reuse the formatted text while it is unchanged. Not on
+    /// the wire.</summary>
+    [JsonIgnore] public long LastAisSeenTicks { get; init; }
+
     /// <summary>Whole trail as flat <c>[lat0, lon0, ...]</c>, replacing
     /// the renderer's copy. Set on a full snapshot.</summary>
     [JsonPropertyName("trail"), JsonIgnore(Condition = SkipNull)]

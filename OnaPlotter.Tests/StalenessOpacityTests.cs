@@ -108,4 +108,20 @@ public class StalenessOpacityTests
         // Fallback window is 30..31 s, so exactly 30 s is the ramp top.
         await Assert.That(StalenessOpacity.Compute(30, 0)).IsEqualTo("1.00");
     }
+
+    [Test]
+    public async Task Compute_TableText_MatchesDirectTwoDecimalFormatting()
+    {
+        // The wire text comes from a 101-entry table; it must equal what
+        // formatting the opacity directly produces, across the whole fade.
+        for (double age = StalenessOpacity.FreshSeconds; age <= 400; age += 0.37)
+        {
+            double op = age >= StalenessOpacity.StaleSeconds
+                ? StalenessOpacity.StaleOpacity
+                : 1.0 - StalenessOpacity.FadeSpan * (age - StalenessOpacity.FreshSeconds)
+                    / (StalenessOpacity.StaleSeconds - StalenessOpacity.FreshSeconds);
+            string expected = op.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            await Assert.That(StalenessOpacity.Compute(age)).IsEqualTo(expected);
+        }
+    }
 }

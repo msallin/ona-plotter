@@ -55,8 +55,8 @@ public class LeafletInteropAisLayerReexportParityTests
         var skipList = new HashSet<string>(StringComparer.Ordinal)
         {
             "init", "dispose", "setBoatPosition", "setFollow",
-            "unpackLatLonPairs", "applyTrailUpdate", "acceptsUpdate", "toneColor",
-            "tipDotParts", "isCollapsedDot", "cpaChipCompact", "buildAisPopupHtml",
+            "applyTrailUpdate", "acceptsUpdate", "toneColor",
+            "tipDotPartsByColor", "isCollapsedDot", "cpaChipCompact", "buildAisPopupHtml",
         };
 
         await Assert.That(aisLayerExports.Count)

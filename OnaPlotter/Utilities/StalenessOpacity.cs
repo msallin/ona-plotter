@@ -61,6 +61,17 @@ public static class StalenessOpacity
         double op = ageSeconds >= faded
             ? StaleOpacity
             : 1.0 - FadeSpan * (ageSeconds - FreshSeconds) / (faded - FreshSeconds);
-        return op.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        // Per vessel per push; the two-decimal wire text has 101 values.
+        return OpacityText[(int)Math.Round(Math.Clamp(op, 0, 1) * 100, MidpointRounding.AwayFromZero)];
+    }
+
+    private static readonly string[] OpacityText = BuildOpacityText();
+
+    private static string[] BuildOpacityText()
+    {
+        var text = new string[101];
+        for (int i = 0; i <= 100; i++)
+            text[i] = (i / 100.0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        return text;
     }
 }

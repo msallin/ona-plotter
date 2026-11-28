@@ -179,6 +179,15 @@ public class AtonTests
     }
 
     [Test]
+    public async Task UnknownPath_SameValueAgain_IsNotAChange()
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+        await Assert.That(a.Apply("plugin.custom.field", Parse("\"hello\""))).IsTrue();
+        await Assert.That(a.Apply("plugin.custom.field", Parse("\"hello\""))).IsFalse();
+        await Assert.That(a.Apply("plugin.custom.field", Parse("\"bye\""))).IsTrue();
+    }
+
+    [Test]
     public async Task ExtractMmsi_WellFormed()
     {
         await Assert.That(Aton.ExtractMmsi("atons.urn:mrn:imo:mmsi:992111234"))

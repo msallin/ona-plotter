@@ -60,13 +60,13 @@ public class MapHudTests
             => Task.FromResult<OnaPlotter.Models.TrackPoint[]?>(null);
     }
 
-    private static IRenderedComponent<MapHud> Render(Bunit.BunitContext ctx, NavigationData data)
+    private static IRenderedComponent<MapHud> Render(Bunit.BunitContext ctx, NavigationData data, TimeProvider? time = null)
     {
         // MapHud now @injects IToastService for the autopilot
         // heading-nudge audit toast; supply a real ToastService rather
         // than a fake since the assertions never read its state.
         ctx.Services.AddSingleton<IToastService, ToastService>();
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton(time ?? TimeProvider.System);
         ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
@@ -593,5 +593,71 @@ public class MapHudTests
         await Assert.That(HudSnapshot.Q(double.NaN, 2)).IsEqualTo(long.MinValue);
         await Assert.That(HudSnapshot.Q(1.004, 2)).IsEqualTo(HudSnapshot.Q(1.0, 2));
         await Assert.That(HudSnapshot.Q(1.006, 2)).IsNotEqualTo(HudSnapshot.Q(1.0, 2));
+    }
+
+    [Test]
+    public async Task Refresh_BelowKeelOnlyDepthChange_Repaints()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.Apply("environment.depth.belowKeel", 4.0);
+        var cut = Render(ctx, data);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        data.Apply("environment.depth.belowKeel", 2.0);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        await Assert.That(cut.Markup).Contains("2.0");
+    }
+
+    [Test]
+    public async Task Refresh_SilentDepthSensor_ShowsDeadBadge()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.Apply("environment.depth.belowTransducer", 4.0);
+        var cut = Render(ctx, data, time);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        time.Advance(TimeSpan.FromSeconds(31));
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        await Assert.That(cut.FindAll(".hud-dead-badge").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("navigation.position", "pos")]
+    [Arguments("navigation.speedThroughWater", "stw")]
+    [Arguments("steering.rudderAngle", "rudder")]
+    public async Task HudSnapshot_ChangesWithFieldsOutsideTheOldGate(string path, string kind)
+    {
+        var data = new NavigationData();
+        var avg = new StubNavigationAverages();
+        var now = TestClock.FixedUtcNow;
+        var before = HudSnapshot.From(data, avg, Live(), now);
+
+        if (kind == "pos")
+            data.ApplyPosition(47.0, 8.0);
+        else
+            data.Apply(path, 0.5);
+
+        await Assert.That(HudSnapshot.From(data, avg, Live(), now)).IsNotEqualTo(before);
+    }
+
+    [Test]
+    public async Task HudSnapshot_MinuteBucket_OnlyTicksWhileClockDrivenContentShows()
+    {
+        var data = new NavigationData();
+        var avg = new StubNavigationAverages();
+        var t0 = TestClock.FixedUtcNow;
+        var t1 = t0.AddMinutes(1);
+
+        await Assert.That(HudSnapshot.From(data, avg, Live(), t1))
+            .IsEqualTo(HudSnapshot.From(data, avg, Live(), t0));
+
+        data.Apply("environment.tide.heightNow", 1.2);
+        await Assert.That(HudSnapshot.From(data, avg, Live(), t1))
+            .IsNotEqualTo(HudSnapshot.From(data, avg, Live(), t0));
     }
 }

@@ -18,6 +18,7 @@ import { rangeRingLabel } from './format.js';
 import { esc } from './popupHelpers.js';
 import { makeBoatSvg, makeRadarSvg } from './boatIcons.js';
 import { toLayoutPoint, viewportSize } from './mapRotation.js';
+import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 
 let mapRef = null;
 let colors = null;
@@ -57,7 +58,8 @@ class VesselLayers {
         /** COG-vector tip drawn by the shared per-colour tip layer. */
         this.tipColor = null;
         this.tipEnd = null;
-        /** Trail points as [lat, lon] tuples; drawn once there are two. */
+        /** Trail points (L.LatLng); the trail polyline's own array once
+         *  it is drawn, which happens at two points. */
         this.trailPts = [];
         this.trail = null;
         this.cpaOwnLine = null;
@@ -170,29 +172,28 @@ function markTipDirty(color) {
 }
 
 /**
- * Tip-dot parts for the vessels drawing a tip in `color`: each tip as a
- * two-point part on itself (TipDotLine gives it length on screen).
+ * Tip-dot parts per dirty colour, in one pass over the vessels: each tip
+ * as a two-point part on itself (TipDotLine gives it length on screen).
+ * Every dirty colour gets an entry, empty when no vessel uses it.
  *
- * Example: tips [{color:'#a', end:[54,11]}, {color:'#b', end:[55,12]}], '#a'
- *       -> [[[54, 11], [54, 11]]]
+ * Example: recs [{tipColor:'#a', tipEnd:[54,11]}, {tipColor:'#b', tipEnd:[55,12]}],
+ *          dirty {'#a', '#z'}
+ *       -> Map { '#a' => [[[54, 11], [54, 11]]], '#z' => [] }
  */
-export function tipDotParts(tips, color) {
-    const parts = [];
-    for (const t of tips) {
-        if (t.color === color) parts.push([t.end, t.end]);
+export function tipDotPartsByColor(recs, dirtyColors) {
+    const byColor = new Map();
+    for (const c of dirtyColors) byColor.set(c, []);
+    for (const rec of recs) {
+        const parts = rec.tipColor ? byColor.get(rec.tipColor) : undefined;
+        if (parts) parts.push([rec.tipEnd, rec.tipEnd]);
     }
-    return parts;
+    return byColor;
 }
 
 // Redraws the tip layers of every colour touched by this update.
 function flushVectorTips() {
     if (dirtyTipColors.size === 0 || !mapRef) return;
-    const tips = [];
-    for (const rec of vessels.values()) {
-        if (rec.tipColor) tips.push({ color: rec.tipColor, end: rec.tipEnd });
-    }
-    for (const color of dirtyTipColors) {
-        const parts = tipDotParts(tips, color);
+    for (const [color, parts] of tipDotPartsByColor(vessels.values(), dirtyTipColors)) {
         let layer = tipLayers.get(color);
         if (parts.length === 0) {
             safeRemoveLayer(layer);
@@ -225,23 +226,28 @@ let labelZoomOk = true;
 let selectedAwarenessCtx = null;
 
 /**
- * Applies a C# trail update to the renderer's point list and returns
- * the new list. A full `trail` replaces the list; otherwise `trailTrim`
- * points (clamped to what is held) drop from the head and
- * `trailAppend` is appended. Flat [lat0, lon0, ...] arrays on the wire.
+ * Applies a C# trail update to the renderer's point list. A full `trail`
+ * returns a new list; otherwise `trailTrim` points (clamped to what is
+ * held) drop from the head and `trailAppend` is appended IN PLACE, so
+ * the list can be the trail polyline's own array and an update costs
+ * the changed points, not a copy and reconversion of the whole trail.
+ * Flat [lat0, lon0, ...] arrays on the wire; `makePoint` builds each
+ * held point (L.latLng in the renderer).
  *
  * Example: pts [[1,1],[2,2]], trailTrim 1, trailAppend [3,3]
- *       -> [[2,2],[3,3]]
+ *       -> pts is now [[2,2],[3,3]]
  */
-export function applyTrailUpdate(pts, trail, trailAppend, trailTrim) {
-    if (trail) return unpackLatLonPairs(trail);
-    let next = pts;
-    if (trailTrim > 0) next = next.slice(Math.min(trailTrim, next.length));
-    if (trailAppend && trailAppend.length >= 2) {
-        if (next === pts) next = pts.slice();
-        for (const p of unpackLatLonPairs(trailAppend)) next.push(p);
+export function applyTrailUpdate(pts, trail, trailAppend, trailTrim, makePoint = (lat, lon) => [lat, lon]) {
+    if (trail) {
+        const out = new Array(trail.length >> 1);
+        for (let i = 0, j = 0; i + 1 < trail.length; i += 2, j++) out[j] = makePoint(trail[i], trail[i + 1]);
+        return out;
     }
-    return next;
+    if (trailTrim > 0) pts.splice(0, Math.min(trailTrim, pts.length));
+    if (trailAppend) {
+        for (let i = 0; i + 1 < trailAppend.length; i += 2) pts.push(makePoint(trailAppend[i], trailAppend[i + 1]));
+    }
+    return pts;
 }
 
 /**
@@ -538,24 +544,6 @@ function flagImgHtml(mmsi) {
 }
 
 /**
- * Unpack a flat alternating [lat0, lon0, lat1, lon1, ...] array into
- * [[lat, lon], ...] tuples for Leaflet polyline/setLatLngs. Producer
- * is the C# AisTrailBuffer.GetCoords / AisVesselPayload.Trail wire
- * shape; length is expected even, a trailing odd element is silently
- * dropped.
- *
- * Input:  [54.0, 11.0, 54.1, 11.1, 54.2, 11.2]
- * Output: [[54.0, 11.0], [54.1, 11.1], [54.2, 11.2]]
- */
-export function unpackLatLonPairs(flat) {
-    const pairs = new Array(flat.length >> 1);
-    for (let i = 0, j = 0; i + 1 < flat.length; i += 2, j++) {
-        pairs[j] = [flat[i], flat[i + 1]];
-    }
-    return pairs;
-}
-
-/**
  * Builds the "Last update" row for the AIS popup table.
  *
  * Renders the C#-supplied LastAisSeen ISO instant as local 24h hh:mm,
@@ -785,8 +773,7 @@ function renderVessel(rec, v) {
     }
 
     if (v.trail || v.trailAppend || v.trailTrim) {
-        rec.trailPts = applyTrailUpdate(rec.trailPts, v.trail, v.trailAppend, v.trailTrim ?? 0);
-        renderTrail(rec);
+        renderTrail(rec, applyTrailUpdate(rec.trailPts, v.trail, v.trailAppend, v.trailTrim ?? 0, L.latLng));
     }
 
     renderVector(rec, v, s);
@@ -936,21 +923,29 @@ function renderLabel(rec, s) {
     }
 }
 
-function renderTrail(rec) {
-    if (rec.trailPts.length < 2) {
+// `pts` is rec.trailPts updated in place, or a new list for a full
+// snapshot. While drawn, rec.trailPts IS the polyline's latlng array, so
+// an in-place update only needs a redraw.
+function renderTrail(rec, pts) {
+    if (pts.length < 2) {
         safeRemoveLayer(rec.trail);
         rec.trail = null;
+        rec.trailPts = pts;
         return;
     }
     if (!rec.trail) {
         // Dashed slate: reads as "where it has been", distinct from the
         // dashed identity-coloured COG vector pointing ahead.
-        rec.trail = L.polyline(rec.trailPts, {
+        rec.trail = L.polyline(pts, {
             color: '#94a3b8', weight: 1.2, opacity: 0.5,
             dashArray: '2,4', interactive: false,
         }).addTo(mapRef);
+        rec.trailPts = rec.trail.getLatLngs();
+    } else if (pts !== rec.trailPts) {
+        rec.trail.setLatLngs(pts);
+        rec.trailPts = rec.trail.getLatLngs();
     } else {
-        rec.trail.setLatLngs(rec.trailPts);
+        rec.trail.redraw();
     }
 }
 
@@ -966,8 +961,9 @@ function renderVector(rec, v, s) {
             color, weight: 1.5, dashArray: '6,4', pane: 'aisCogVectors',
         }).addTo(mapRef);
         rec.vectorColor = color;
+        segmentChanged(rec.vector, v.lat, v.lon, end[0], end[1]);
     } else {
-        rec.vector.setLatLngs([[v.lat, v.lon], end]);
+        if (segmentChanged(rec.vector, v.lat, v.lon, end[0], end[1])) rec.vector.setLatLngs([[v.lat, v.lon], end]);
         if (rec.vectorColor !== color) {
             rec.vector.setStyle({ color });
             rec.vectorColor = color;
@@ -988,15 +984,26 @@ function cpaLabelHtml(rec) {
     return `<strong>${esc(rec.s.title)}</strong><br>${v.cpaNm.toFixed(2)}nm  T -${v.tcpaMin.toFixed(0)}′`;
 }
 
+// Whether a two-point line's geometry differs from what it last drew;
+// records the new geometry when it does. setLatLngs reprojects and
+// repaths, and most pushes leave the CPA geometry where it was.
+function segmentChanged(layer, a0, a1, b0, b1) {
+    if (layer._a0 === a0 && layer._a1 === a1 && layer._b0 === b0 && layer._b1 === b1) return false;
+    layer._a0 = a0; layer._a1 = a1; layer._b0 = b0; layer._b1 = b1;
+    return true;
+}
+
 function setCpaLine(line, from, to, color) {
     if (!line) {
         // Faint thin dashes: a 9-minute TCPA stretches half a mile of
         // line across the chart; the X and its label carry the emphasis.
-        return L.polyline([from, to], {
+        line = L.polyline([from, to], {
             color, weight: 0.8, dashArray: '2,7', opacity: 0.5
         }).addTo(mapRef);
+        segmentChanged(line, from[0], from[1], to[0], to[1]);
+        return line;
     }
-    line.setLatLngs([from, to]);
+    if (segmentChanged(line, from[0], from[1], to[0], to[1])) line.setLatLngs([from, to]);
     if (line.options.color !== color) line.setStyle({ color });
     return line;
 }
@@ -1017,13 +1024,19 @@ function setCpaX(m, latlon, severity, ctx) {
             keyboard: false,
         }).addTo(mapRef);
         m._severity = severity;
+        m._lat = latlon[0];
+        m._lon = latlon[1];
         m.on('click', () => {
             m.openTooltip();
             vessels.get(ctx)?.marker?.openPopup();
         });
         return m;
     }
-    m.setLatLng(latlon);
+    if (m._lat !== latlon[0] || m._lon !== latlon[1]) {
+        m.setLatLng(latlon);
+        m._lat = latlon[0];
+        m._lon = latlon[1];
+    }
     if (m._severity !== severity) {
         const el = m.getElement();
         if (el) {
@@ -1060,6 +1073,7 @@ function renderCpaOverlay(rec) {
     rec.cpaOwnX = setCpaX(rec.cpaOwnX, ownCpa, severity, rec.ctx);
 
     let segment = rec.cpaSegment;
+    let segmentMoved = false;
     if (!segment) {
         segment = L.polyline([ownCpa, tgtCpa], {
             color: lineColor, weight: 1.6, opacity: 0.85, interactive: true,
@@ -1068,11 +1082,13 @@ function renderCpaOverlay(rec) {
             const m = vessels.get(rec.ctx)?.marker;
             if (m) { m.openTooltip(); m.openPopup(); }
         });
+        segmentChanged(segment, ownCpa[0], ownCpa[1], tgtCpa[0], tgtCpa[1]);
         rec.cpaSegment = segment;
-    } else {
+    } else if (segmentChanged(segment, ownCpa[0], ownCpa[1], tgtCpa[0], tgtCpa[1])) {
         segment.setLatLngs([ownCpa, tgtCpa]);
-        if (segment.options.color !== lineColor) segment.setStyle({ color: lineColor });
+        segmentMoved = true;
     }
+    if (segment.options.color !== lineColor) segment.setStyle({ color: lineColor });
 
     // Chip on the segment when there's room, just above it when the two
     // CPA points sit closer than ~the chip width (zoomed out), so it
@@ -1098,6 +1114,9 @@ function renderCpaOverlay(rec) {
         if (isDanger) segment.openTooltip();
         return;
     }
+    // Leaflet anchors a path's tooltip where it opened and doesn't follow
+    // setLatLngs; keep the chip on the moving segment.
+    if (segmentMoved && tt.isOpen()) tt.setLatLng(mapRef.layerPointToLatLng(p1.add(p2).divideBy(2)));
     // setContent reparses HTML and classList writes invalidate style even
     // when unchanged; most pushes change neither.
     if (rec.cpaLabel !== labelText) {
@@ -1294,12 +1313,10 @@ function drawDistanceRings() {
         const text = rangeRingLabel(ringNm);
         if (i < distanceRingLabels.length) {
             distanceRingLabels[i].setLatLng([labelLat, selfLon]);
-            distanceRingLabels[i].setContent(text);
+            setChartLabelHtml(distanceRingLabels[i], text);
         } else {
-            distanceRingLabels.push(L.tooltip({
-                permanent: true, direction: 'center', interactive: false,
-                className: 'distance-ring-label',
-            }).setLatLng([labelLat, selfLon]).setContent(text).addTo(mapRef));
+            distanceRingLabels.push(createChartLabel(L, [labelLat, selfLon], text,
+                'distance-ring-label', 'center').addTo(mapRef));
         }
     }
 }

@@ -49,7 +49,10 @@ public sealed class AtonStore
     /// changes so <see cref="GetAtons"/> rebuilds its snapshot lazily.</summary>
     public void Apply(string context, string path, DeltaValue value)
     {
-        var aton = _atons.GetOrAdd(context, ctx => new Aton(ctx, _time));
+        // TryGetValue first: the factory captures `this`, so GetOrAdd with
+        // it would allocate a delegate on every value.
+        if (!_atons.TryGetValue(context, out var aton))
+            aton = _atons.GetOrAdd(context, static (ctx, time) => new Aton(ctx, time), _time);
         if (aton.Apply(path, value))
         {
             Interlocked.Increment(ref _version);

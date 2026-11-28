@@ -89,20 +89,34 @@ function clearLegLabels() {
     routeEditLegLabels = [];
 }
 
-// Rebuild the per-leg distance labels at each segment midpoint. Cheap
-// enough at route-editing scale (< 100 waypoints) to recreate every
-// redraw; the alternative (track per-segment tooltip refs and update
-// in place) would need to handle insert / remove / reverse which
-// already correctly trigger a full redraw via rebuildRouteEditMarkers.
+// Per-leg distance labels at each segment midpoint. Same leg count
+// (a vertex drag): update in place, and only the legs whose geometry
+// moved, since every tooltip move or content change is a layout. A
+// changed count (insert / remove) rebuilds.
 function rebuildLegLabels() {
-    clearLegLabels();
-    if (!routeEditLayer || routeEditCoords.length < 2) return;
-    for (let i = 1; i < routeEditCoords.length; i++) {
+    if (!routeEditLayer || routeEditCoords.length < 2) {
+        clearLegLabels();
+        return;
+    }
+    const legs = routeEditCoords.length - 1;
+    if (routeEditLegLabels.length !== legs) clearLegLabels();
+    for (let i = 1; i <= legs; i++) {
         const a = routeEditCoords[i - 1];
         const b = routeEditCoords[i];
         const midLat = (a[0] + b[0]) / 2;
         const midLng = (a[1] + b[1]) / 2;
-        const d = haversineMeters(a[0], a[1], b[0], b[1]);
+        const existing = routeEditLegLabels[i - 1];
+        if (existing) {
+            if (existing._midLat === midLat && existing._midLng === midLng) continue;
+            const text = formatLegDistance(haversineMeters(a[0], a[1], b[0], b[1]));
+            existing.setLatLng([midLat, midLng]);
+            if (existing._text !== text) existing.setContent(text);
+            existing._midLat = midLat;
+            existing._midLng = midLng;
+            existing._text = text;
+            continue;
+        }
+        const text = formatLegDistance(haversineMeters(a[0], a[1], b[0], b[1]));
         const t = L.tooltip({
             permanent: true,
             direction: 'center',
@@ -110,8 +124,11 @@ function rebuildLegLabels() {
             interactive: false,
         })
             .setLatLng([midLat, midLng])
-            .setContent(formatLegDistance(d))
+            .setContent(text)
             .addTo(routeEditLayer);
+        t._midLat = midLat;
+        t._midLng = midLng;
+        t._text = text;
         routeEditLegLabels.push(t);
     }
 }

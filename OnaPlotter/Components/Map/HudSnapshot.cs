@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 
 namespace OnaPlotter.Components.Map;
 
@@ -16,22 +17,56 @@ public sealed record HudLiveInputs(
 
 /// <summary>
 /// Everything the HUD displays, quantised to just below what the helm can
-/// see: angles to ~0.6 deg (0.01 rad), speeds to 0.1 m/s, distances to
-/// the displayed precision. Equal snapshots mean an identical HUD, so
-/// <see cref="MapHud"/> repaints only when this changes; sensor noise (a
-/// fluxgate compass wobbling 0.1 deg, GPS SOG jitter at rest) doesn't.
+/// see: angles to ~0.6 deg (0.01 rad), speeds to 0.1 m/s, positions to
+/// the displayed 0.001', distances to the displayed precision. Equal
+/// snapshots mean an identical HUD, so <see cref="MapHud"/> repaints only
+/// when this changes; sensor noise (a fluxgate compass wobbling 0.1 deg,
+/// GPS SOG jitter at rest) doesn't. Every value MapHud or its child cards
+/// read belongs in here, including the time-derived ones (depth
+/// freshness badge, tide countdown, ETA); a missing field is a HUD that
+/// silently stops updating.
 /// </summary>
 public readonly record struct HudSnapshot(
-    long Sog, long Cog, long Hdg, long Depth,
-    long Awa, long Aws, long Twa, long Tws, long Twd,
-    long NextDist, long NextBrg, long NextVmg, long NextTtg,
-    long AnchorCur, long AnchorMax, long AnchorLat,
-    long Xte, string? RouteHref,
-    int? RoutePtIdx, int? RoutePtTotal,
-    long RouteDistRem, long RouteTtg,
-    long LastHeading, bool AnchorDragging, long DepthTrend,
-    long ArrivalRadius, bool CourseStopping, long RouteDistTotal)
+    HudSnapshot.MotionPart Motion,
+    HudSnapshot.WindPart Wind,
+    HudSnapshot.DepthPart Depth,
+    HudSnapshot.CoursePart Course,
+    HudSnapshot.AnchorPart Anchor,
+    HudSnapshot.AutopilotPart Autopilot,
+    HudSnapshot.LivePart Live,
+    long MinuteBucket)
 {
+    public readonly record struct MotionPart(
+        long Sog, long SogMean, long Stw,
+        long Cog, long CogTrueMean, long CogMagneticMean,
+        long Hdg, long HdgTrue, long HdgMagnetic, bool PreferMagneticHeading,
+        long LatMinutes, long LonMinutes);
+
+    public readonly record struct WindPart(
+        long Awa, long AwaMean, long Aws, long AwsMean,
+        long Twa, long TwaMean, long Tws, long TwsMean, long Twd);
+
+    public readonly record struct DepthPart(
+        long BelowKeel, long BelowTransducer, FieldFreshness Freshness, long Draft,
+        long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
+        string? TideStation, long CurrentDrift, long CurrentSet);
+
+    public readonly record struct CoursePart(
+        bool Active, long NextDist, long NextBrg, long NextVmg, long NextTtg, long Xte,
+        string? RouteHref, string? RouteName, int? RoutePtIdx, int? RoutePtTotal,
+        long RouteDistRem, long RouteTtg);
+
+    public readonly record struct AnchorPart(
+        bool Active, long Current, long Max, long Peak, long Lat, long Lon);
+
+    public readonly record struct AutopilotPart(
+        string? State, long TargetHeading, long TargetHeadingMagnetic,
+        long TargetWindAngle, long Rudder);
+
+    public readonly record struct LivePart(
+        long LastHeading, bool AnchorDragging, long DepthTrend,
+        long ArrivalRadius, bool CourseStopping, long RouteDistTotal);
+
     /// <summary>Quantises a nullable value; <see cref="long.MinValue"/>
     /// stands in for null so value equality stays exact.</summary>
     public static long Q(double? v, int decimals)
@@ -40,35 +75,62 @@ public readonly record struct HudSnapshot(
         return (long)Math.Round(d * Math.Pow(10, decimals));
     }
 
-    public static HudSnapshot From(NavigationData data, HudLiveInputs live) => new(
-        Q(data.SpeedOverGround, 1),
-        Q(data.CourseOverGround, 2),
-        Q(data.Heading, 2),
-        Q(data.Depth, 1),
-        Q(data.WindAngleApparent, 2),
-        Q(data.WindSpeedApparent, 1),
-        Q(data.WindAngleTrue, 2),
-        Q(data.WindSpeedTrue, 1),
-        Q(data.WindDirectionTrue, 2),
-        Q(data.CourseNextPointDistance, 0),
-        Q(data.CourseNextPointBearing, 2),
-        Q(data.CourseNextPointVmg, 1),
-        Q(data.CourseNextPointTimeToGo, 0),
-        Q(data.AnchorCurrentRadius, 1),
-        Q(data.AnchorMaxRadius, 1),
-        Q(data.AnchorLatitude, 6),
-        Q(data.CrossTrackError, 1),
-        data.ActiveRouteHref,
-        // Route-level fields drive the "WP 3 of 7" chip and route-total
-        // row; without them a waypoint advance would lag.
-        data.ActiveRoutePointIndex,
-        data.ActiveRoutePointTotal,
-        Q(data.ActiveRouteDistanceRemaining, 0),
-        Q(data.ActiveRouteTimeToGo, 0),
-        Q(live.LastHeadingRad, 2),
-        live.AnchorDragging,
-        Q(live.DepthTrendMetersPerMinute, 1),
-        Q(live.WaypointArrivalRadiusMeters, 0),
-        live.CourseStopping,
-        Q(live.ActiveRouteDistanceTotal, 0));
+    private static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
+
+    public static HudSnapshot From(
+        NavigationData data, INavigationAverages avg, HudLiveInputs live, DateTime nowUtc)
+    {
+        bool hasTide = data.TideHeightNow is not null
+            || data.TideTimeHigh is not null
+            || data.TideTimeLow is not null;
+        // Tide countdown and ETA read the clock at minute precision; the
+        // bucket only ticks while one of them is on screen so an idle
+        // HUD doesn't repaint every minute.
+        long minute = hasTide || data.HasActiveCourse
+            ? nowUtc.Ticks / TimeSpan.TicksPerMinute
+            : 0;
+
+        return new(
+            new MotionPart(
+                Q(data.SpeedOverGround, 1), Q(avg.SogMean30Sec, 1), Q(data.SpeedThroughWater, 1),
+                Q(data.CourseOverGround, 2), Q(avg.CogTrueMean30Sec, 2), Q(avg.CogMagneticMean30Sec, 2),
+                Q(data.Heading, 2), Q(data.HeadingTrue, 2), Q(data.HeadingMagnetic, 2),
+                data.PreferMagneticHeading,
+                Q(data.Latitude * 60, 3), Q(data.Longitude * 60, 3)),
+            new WindPart(
+                Q(data.WindAngleApparent, 2), Q(avg.AwaMean30Sec, 2),
+                Q(data.WindSpeedApparent, 1), Q(avg.AwsMean1Min, 1),
+                Q(data.WindAngleTrue, 2), Q(avg.TwaMean30Sec, 2),
+                Q(data.WindSpeedTrue, 1), Q(avg.TwsMean1Min, 1),
+                Q(data.WindDirectionTrue, 2)),
+            new DepthPart(
+                Q(data.DepthBelowKeel, 1), Q(data.Depth, 1),
+                data.FreshnessOf(data.DepthUpdatedUtc), Q(data.DraftFromSignalK, 1),
+                Q(data.TideHeightNow, 1), Q(data.TideHeightHigh, 1), Q(data.TideHeightLow, 1),
+                Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),
+                data.TideStationName, Q(data.CurrentDrift, 1), Q(data.CurrentSet, 2)),
+            new CoursePart(
+                data.HasActiveCourse,
+                Q(data.CourseNextPointDistance, 0), Q(data.CourseNextPointBearing, 2),
+                Q(data.CourseNextPointVmg, 1), Q(data.CourseNextPointTimeToGo, 0),
+                Q(data.CrossTrackError, 1),
+                data.ActiveRouteHref, data.ActiveRouteName,
+                // Route-level fields drive the "WP 3 of 7" chip and route-total
+                // row; without them a waypoint advance would lag.
+                data.ActiveRoutePointIndex, data.ActiveRoutePointTotal,
+                Q(data.ActiveRouteDistanceRemaining, 0), Q(data.ActiveRouteTimeToGo, 0)),
+            new AnchorPart(
+                data.AnchorActive,
+                Q(data.AnchorCurrentRadius, 1), Q(data.AnchorMaxRadius, 1), Q(data.AnchorPeakRadius, 1),
+                Q(data.AnchorLatitude, 6), Q(data.AnchorLongitude, 6)),
+            new AutopilotPart(
+                data.AutopilotState,
+                Q(data.AutopilotTargetHeading, 2), Q(data.AutopilotTargetHeadingMagnetic, 2),
+                Q(data.AutopilotTargetWindAngle, 2), Q(data.RudderAngle, 2)),
+            new LivePart(
+                Q(live.LastHeadingRad, 2), live.AnchorDragging, Q(live.DepthTrendMetersPerMinute, 1),
+                Q(live.WaypointArrivalRadiusMeters, 0), live.CourseStopping,
+                Q(live.ActiveRouteDistanceTotal, 0)),
+            minute);
+    }
 }

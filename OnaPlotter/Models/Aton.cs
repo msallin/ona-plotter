@@ -127,8 +127,11 @@ public sealed class Aton
             case "virtual":
                 return ApplyVirtual(rawValue);
             default:
-                // Stash unknown paths for the popover. Replace any
-                // existing value - plugins re-publish on change.
+                // Stash unknown paths for the popover. The subscription
+                // re-broadcasts every AtoN path each minute; only a new
+                // value counts as a change, or each re-broadcast would
+                // force a full AtoN re-push.
+                if (Properties.TryGetValue(path, out var held) && held.Equals(rawValue)) return false;
                 Properties[path] = rawValue;
                 return true;
         }

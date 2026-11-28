@@ -149,7 +149,10 @@ public sealed class MooredVesselTracker : IMooredVesselTracker
     public void Cleanup(IReadOnlyCollection<string> activeContexts)
     {
         if (_lowSpeedSince.Count == 0) return;
-        RemoveExcept(activeContexts.Contains);
+        _scratch.Clear();
+        foreach (var k in _lowSpeedSince.Keys)
+            if (!activeContexts.Contains(k)) _scratch.Add(k);
+        RemoveScratch();
     }
 
     public void Cleanup(IEnumerable<AisVessel> activeVessels)
@@ -158,7 +161,10 @@ public sealed class MooredVesselTracker : IMooredVesselTracker
         // can skip the HashSet build entirely. Only when something is
         // tracked do we materialise a context set to do O(1) lookups.
         if (_lowSpeedSince.Count == 0) return;
-        var active = new HashSet<string>(StringComparer.Ordinal);
+        // Runs at 1 Hz (CPA rule) and per AIS push (harbour filter) in
+        // exactly the marinas with 200+ targets: reuse the set.
+        var active = _activeScratch;
+        active.Clear();
         try
         {
             foreach (var v in activeVessels) active.Add(v.Context);
@@ -170,7 +176,7 @@ public sealed class MooredVesselTracker : IMooredVesselTracker
             // Dictionary throws "collection was modified" in that
             // case) or if a future caller hands us a custom
             // IEnumerable whose enumerator faults. A partial `active`
-            // set would cause RemoveExcept to drop EVERY tracked
+            // set would make the cleanup drop EVERY tracked
             // vessel that wasn't enumerated yet - an over-cleanup
             // that re-starts the SOG-dwell ring on a vessel that
             // genuinely is still moored. Abandon this tick's cleanup
@@ -179,23 +185,23 @@ public sealed class MooredVesselTracker : IMooredVesselTracker
             Console.WriteLine($"[moored] Cleanup enumeration faulted, skipping tick: {ex.GetType().Name}: {ex.Message}");
             return;
         }
-        RemoveExcept(active.Contains);
+        _scratch.Clear();
+        foreach (var k in _lowSpeedSince.Keys)
+            if (!active.Contains(k)) _scratch.Add(k);
+        active.Clear();
+        RemoveScratch();
     }
 
-    /// <summary>Shared helper: drop every tracked entry whose key is
-    /// NOT in the active set (per the supplied predicate). Lazily
-    /// allocates the to-remove list only if a removal is actually
-    /// needed - the steady-state "no churn" path stays zero-alloc.</summary>
-    private void RemoveExcept(Func<string, bool> isActive)
+    // Reused across Cleanup calls (single-threaded like the rest of the
+    // tracker): the active-context set and the keys to drop. The
+    // steady-state "no churn" path stays allocation-free.
+    private readonly HashSet<string> _activeScratch = new(StringComparer.Ordinal);
+    private readonly List<string> _scratch = [];
+
+    private void RemoveScratch()
     {
-        List<string>? toRemove = null;
-        foreach (var k in _lowSpeedSince.Keys)
-        {
-            if (isActive(k)) continue;
-            (toRemove ??= []).Add(k);
-        }
-        if (toRemove is null) return;
-        foreach (var k in toRemove) _lowSpeedSince.Remove(k);
+        foreach (var k in _scratch) _lowSpeedSince.Remove(k);
+        _scratch.Clear();
     }
 
     /// <summary>Visible for tests.</summary>

@@ -87,33 +87,38 @@ public sealed class AisStore
         // any further deltas on that context are dropped so own-boat
         // can't re-emerge in the AIS list after a manual or late evict.
         if (_blocklist.ContainsKey(context)) return;
-        var vessel = _vessels.GetOrAdd(context, ctx =>
-        {
-            var v = new AisVessel(ctx, _time);
-            if (ctx.StartsWith(RadarContextPrefix, StringComparison.Ordinal))
-            {
-                v.Source = TargetSource.Radar;
-                // Name the radar target using its target-id portion so the
-                // map label shows something like "RDR-T123" instead of a
-                // raw context string.
-                v.Name = "RDR-" + ctx[(ctx.LastIndexOf('.') + 1)..];
-            }
-            else
-            {
-                v.Mmsi = AisVessel.ExtractMmsi(ctx);
-            }
-            lock (_buddyLock)
-            {
-                v.IsBuddy = _buddyContexts.Contains(ctx);
-            }
-            return v;
-        });
+        // TryGetValue first: the factory captures `this`, so GetOrAdd with
+        // it would allocate a delegate on every value of every frame.
+        if (!_vessels.TryGetValue(context, out var vessel))
+            vessel = _vessels.GetOrAdd(context, static (ctx, store) => store.CreateVessel(ctx), this);
 
         if (vessel.Apply(path, value, skTimestamp))
         {
             Interlocked.Increment(ref _version);
             OnAisUpdated?.Invoke();
         }
+    }
+
+    private AisVessel CreateVessel(string ctx)
+    {
+        var v = new AisVessel(ctx, _time);
+        if (ctx.StartsWith(RadarContextPrefix, StringComparison.Ordinal))
+        {
+            v.Source = TargetSource.Radar;
+            // Name the radar target using its target-id portion so the
+            // map label shows something like "RDR-T123" instead of a
+            // raw context string.
+            v.Name = "RDR-" + ctx[(ctx.LastIndexOf('.') + 1)..];
+        }
+        else
+        {
+            v.Mmsi = AisVessel.ExtractMmsi(ctx);
+        }
+        lock (_buddyLock)
+        {
+            v.IsBuddy = _buddyContexts.Contains(ctx);
+        }
+        return v;
     }
 
     /// <summary>

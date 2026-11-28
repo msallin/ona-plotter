@@ -53,6 +53,11 @@ public sealed class AisLayerController
     /// from; lets an unchanged vessel skip rebuilding its strings.</param>
     private sealed record SentVessel(AisVesselPayload Payload, AisVesselStatic Static, StaticKey StaticKey);
 
+    /// <summary>The other half of the <see cref="_sent"/> double buffer:
+    /// each tick fills this and swaps it in on acceptance, so a push
+    /// doesn't allocate a fresh dictionary per tick.</summary>
+    private Dictionary<string, SentVessel> _spare = new(StringComparer.Ordinal);
+
     /// <summary>Inputs to <see cref="AisVesselStatic"/>.</summary>
     private readonly record struct StaticKey(
         string? Name, string? Mmsi, string? Callsign, string? ShipType,
@@ -199,7 +204,8 @@ public sealed class AisLayerController
         var tick = BuildTickContext(ownship, nowUtc);
         var visible = HarborAisFilter.Apply(_aisStore.GetVessels(), _mooredTracker, _settings.HarborMode, nowUtc);
 
-        var next = new Dictionary<string, SentVessel>(visible.Count, StringComparer.Ordinal);
+        var next = _spare;
+        next.Clear();
         var changed = new List<AisVesselPayload>(full ? visible.Count : 8);
         foreach (var v in visible)
         {
@@ -213,8 +219,8 @@ public sealed class AisLayerController
             try
             {
                 var threat = ComputeVesselThreat(in tick, v);
-                var payload = BuildPayload(v, vLat, vLon, in threat, in tick);
                 _sent.TryGetValue(v.Context, out var prev);
+                var payload = BuildPayload(v, vLat, vLon, in threat, in tick, prev?.Payload);
                 var key = StaticKeyFor(v);
                 var stat = prev is not null && prev.StaticKey == key ? prev.Static : BuildStatic(v, key);
 
@@ -254,13 +260,11 @@ public sealed class AisLayerController
         }
         _trailBuffer.EndSweep();
 
-        string[] removed = full
-            ? []
-            : _sent.Keys.Where(ctx => !next.ContainsKey(ctx)).ToArray();
+        string[] removed = full ? [] : RemovedContexts(_sent, next);
 
         if (!full && changed.Count == 0 && removed.Length == 0)
         {
-            _sent = next;
+            SwapSent(next);
             return true;
         }
 
@@ -275,9 +279,29 @@ public sealed class AisLayerController
         if (accepted)
         {
             _seq = seq;
-            _sent = next;
+            SwapSent(next);
         }
         return accepted;
+    }
+
+    private void SwapSent(Dictionary<string, SentVessel> next)
+    {
+        _spare = _sent;
+        _sent = next;
+    }
+
+    private static string[] RemovedContexts(
+        Dictionary<string, SentVessel> sent, Dictionary<string, SentVessel> next)
+    {
+        int count = 0;
+        foreach (var ctx in sent.Keys)
+            if (!next.ContainsKey(ctx)) count++;
+        if (count == 0) return [];
+        var removed = new string[count];
+        int i = 0;
+        foreach (var ctx in sent.Keys)
+            if (!next.ContainsKey(ctx)) removed[i++] = ctx;
+        return removed;
     }
 
     private TickContext BuildTickContext(NavigationData ownship, DateTime nowUtc)
@@ -409,7 +433,8 @@ public sealed class AisLayerController
     /// <summary>Resolves every rendered field of one vessel. Static and
     /// trail fields are left unset; the diff fills them in.</summary>
     private static AisVesselPayload BuildPayload(
-        AisVessel v, double vLat, double vLon, in VesselThreat threat, in TickContext tick)
+        AisVessel v, double vLat, double vLon, in VesselThreat threat, in TickContext tick,
+        AisVesselPayload? prev)
     {
         bool radar = AisVesselPresentation.IsRadar(v);
         bool sart = AisSart.CategoryFromAny(v.Mmsi, v.Context) is not null;
@@ -481,7 +506,12 @@ public sealed class AisLayerController
             HeadingDeg = AisVesselPresentation.WholeDegrees(v.Heading),
             RangeNm = rangeNm,
             BearingDeg = bearingDeg,
-            LastAisSeen = v.LastAisSeen.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+            // Formatted once per new AIS report rather than per vessel per
+            // push; the wire text has whole-second precision.
+            LastAisSeen = prev is not null && prev.LastAisSeenTicks == v.LastAisSeen.Ticks
+                ? prev.LastAisSeen
+                : v.LastAisSeen.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+            LastAisSeenTicks = v.LastAisSeen.Ticks,
         };
     }
 

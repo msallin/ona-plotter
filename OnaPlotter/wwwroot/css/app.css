@@ -1391,7 +1391,6 @@ h2 {
     font-variant-numeric: var(--hud-tnum);
     pointer-events: none;
     user-select: none;
-    transition: padding var(--hud-dur-short) var(--hud-ease-spring);
     /* Full containment: layout + style + paint.
        The HUD numbers tick on every SignalK frame (SOG, COG, wind,
        depth, etc.); without containment each digit change participates
@@ -2593,6 +2592,34 @@ html:fullscreen .hud-stack-br {
 .leaflet-container .ais-label-slot {
     rotate: var(--map-rot, 0deg);
 }
+
+/* Chart labels that move per fix (chartLabel.js): a zero-size marker
+   icon at the point, the slot turns back against map rotation about
+   that point, and the text is offset by placement. Translate-only, so
+   a move never measures the label. The look comes from the label's own
+   class (.vector-label, .distance-ring-label, .mob-tooltip). */
+.chart-label-anchor {
+    background: none;
+    border: none;
+}
+.chart-label-slot {
+    position: absolute;
+    left: 0;
+    top: 0;
+}
+.leaflet-container .chart-label-slot {
+    rotate: var(--map-rot, 0deg);
+}
+.chart-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+}
+.chart-label--center { translate: -50% -50%; }
+.chart-label--right { translate: 6px -50%; }
 
 .mob-tooltip {
     background: rgba(239, 68, 68, 0.85) !important;
@@ -4029,7 +4056,9 @@ html, body {
     background: rgba(56, 189, 248, 0.35);
     box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.18),
                 0 0 8px rgba(56, 189, 248, 0.5);
-    animation: search-pin-pulse 1.4s ease-in-out infinite;
+    /* Bounded: the pin stays until the search clears, and an endless
+       pulse keeps the compositor busy the whole time. */
+    animation: search-pin-pulse 1.4s ease-in-out 6;
 }
 @keyframes search-pin-pulse {
     0%, 100% { transform: scale(1);   opacity: 1;   }
@@ -5010,7 +5039,7 @@ html.night-mode-global body {
        with `transition: opacity` would make the browser materialise
        a compositor layer for the 16-px-blur halo + 1-px stroke
        shadow even while invisible. .visible flips display:none ->
-       inline-flex AND transitions opacity for the fade-in; there is
+       inline-flex AND fades opacity in from @starting-style; there is
        no fade-out (instant clear is fine on a zoom-gesture chip that
        the helm isn't looking at anyway). */
     display: none;
@@ -5035,6 +5064,11 @@ html.night-mode-global body {
     display: inline-flex;
     opacity: 0.95;
     transition: opacity 0.12s ease-in;
+}
+/* A display:none -> inline-flex flip has no "before" opacity to
+   transition from; this supplies it. */
+@starting-style {
+    .ona-range-scale.visible { opacity: 0; }
 }
 .ona-range-scale-hidden {
     display: none !important;
@@ -5586,9 +5620,6 @@ html.night-mode-global body {
     color: #1e293b !important;
 }
 
-/* Hide AIS labels at low zoom to avoid clutter */
-.leaflet-zoom-anim .ais-label { transition: opacity 0.2s; }
-
 /* Raw stream path filter chips */
 .path-chip {
     cursor: pointer;
@@ -6104,11 +6135,10 @@ html.night-mode-global body {
    Cleaner UX than relying on colour alone (which fails colour-blind
    users and competes with chart tile blue).
    The ::after ring is rendered inside the marker element's local box,
-   so it tracks the marker's rotation + translation for free. */
-.boat-icon.cpa-pulse {
-    position: relative;
-    overflow: visible;
-}
+   so it tracks the marker's rotation + translation for free. Leaflet's
+   absolutely positioned marker icon is already the ring's containing
+   block; never override its `position`, or pulsing markers fall into
+   normal flow and stack below their true positions. */
 .boat-icon.cpa-pulse::after {
     content: "";
     position: absolute;
@@ -6910,7 +6940,10 @@ html.night-mode-global body {
    reads as "noticeably bigger" without colliding with the AIS
    labels at typical zoom levels. */
 .map-container.big-type .leaflet-marker-icon.boat-icon svg {
-    transform: scale(1.6);
+    /* The individual `scale` property composes with the inline
+       rotate() transform rotateMarker writes; `transform: scale()`
+       would lose to it on every moving target. */
+    scale: 1.6;
     transform-origin: center;
 }
 
@@ -6990,6 +7023,12 @@ html.night-mode-global body {
 #mapDiv {
     transition: --map-rot 0.5s ease-out;
     transform-origin: center center;
+}
+/* Small heading-follow steps snap (mapRotation.js sets the class):
+   each eased frame restyles the whole map subtree, and in head-up a
+   seaway restarts the ease almost continuously. */
+#mapDiv.map-rot-snap {
+    transition: none;
 }
 /* Slow-client (Raspi-class) override: the 500 ms ease-out restyles the
    map subtree every frame for half a second after each rotation step.
@@ -10092,9 +10131,9 @@ html[data-slow-client="1"] #mapDiv {
     /* Also cut scroll/transform smoothing that some users find
        nauseating. Leaflet's own map panning uses requestAnimationFrame
        regardless; this targets CSS transitions on app panels. */
-    .hud-panel,
-    .chart-quick-bar,
-    .map-controls,
+    #mapDiv,
+    .chart-quick-chip,
+    .ctrl-btn,
     .touch-coachmark,
     .welcome-card,
     .toast-item {

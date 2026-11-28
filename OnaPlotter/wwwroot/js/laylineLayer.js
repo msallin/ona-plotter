@@ -15,6 +15,12 @@ let laylineStarboard = null;    // Green polyline from boat
 let laylinePort = null;         // Red polyline from boat
 let laylineWpStarboard = null;  // Green polyline from waypoint (dimmer)
 let laylineWpPort = null;       // Red polyline from waypoint (dimmer)
+// Inputs each pair was last drawn from. The boat pair follows every
+// fix; the waypoint pair only depends on the waypoint and the wind, so
+// it mostly stays put. Unchanged inputs skip the projection math and
+// the setLatLngs reproject + repath.
+let lastBoatKey = null;
+let lastWpKey = null;
 
 export function init(map, deps) {
     mapRef = map;
@@ -40,6 +46,27 @@ export function setLaylines(selfLat, selfLon, twdRad, twaRad, wpLat, wpLon) {
     const stbdBrg = twdRad - absTwa;
     const portBrg = twdRad + absTwa;
 
+    const boatKey = `${selfLat},${selfLon},${stbdBrg},${portBrg}`;
+    if (boatKey !== lastBoatKey || !laylineStarboard) {
+        lastBoatKey = boatKey;
+        drawBoatLaylines(selfLat, selfLon, stbdBrg, portBrg, lineLen);
+    }
+
+    // Waypoint laylines (from waypoint back toward the wind).
+    if (wpLat != null && wpLon != null) {
+        const wpKey = `${wpLat},${wpLon},${stbdBrg},${portBrg}`;
+        if (wpKey !== lastWpKey || !laylineWpStarboard) {
+            lastWpKey = wpKey;
+            drawWaypointLaylines(wpLat, wpLon, stbdBrg, portBrg, lineLen);
+        }
+    } else {
+        lastWpKey = null;
+        if (laylineWpStarboard && mapRef) { mapRef.removeLayer(laylineWpStarboard); laylineWpStarboard = null; }
+        if (laylineWpPort && mapRef) { mapRef.removeLayer(laylineWpPort); laylineWpPort = null; }
+    }
+}
+
+function drawBoatLaylines(selfLat, selfLon, stbdBrg, portBrg, lineLen) {
     const stbdEnd = destPoint(selfLat, selfLon, stbdBrg, lineLen);
     const portEnd = destPoint(selfLat, selfLon, portBrg, lineLen);
 
@@ -56,31 +83,29 @@ export function setLaylines(selfLat, selfLon, twdRad, twaRad, wpLat, wpLon) {
             color: colors.mob, weight: 2, opacity: 0.7, dashArray: '10,6'
         }).addTo(mapRef);
     }
+}
 
-    // Waypoint laylines (from waypoint back toward the wind).
-    if (wpLat != null && wpLon != null) {
-        const wpStbdEnd = destPoint(wpLat, wpLon, stbdBrg + Math.PI, lineLen);
-        const wpPortEnd = destPoint(wpLat, wpLon, portBrg + Math.PI, lineLen);
+function drawWaypointLaylines(wpLat, wpLon, stbdBrg, portBrg, lineLen) {
+    const wpStbdEnd = destPoint(wpLat, wpLon, stbdBrg + Math.PI, lineLen);
+    const wpPortEnd = destPoint(wpLat, wpLon, portBrg + Math.PI, lineLen);
 
-        if (laylineWpStarboard) laylineWpStarboard.setLatLngs([[wpLat, wpLon], wpStbdEnd]);
-        else {
-            laylineWpStarboard = L.polyline([[wpLat, wpLon], wpStbdEnd], {
-                color: colors.anchorOk, weight: 1.5, opacity: 0.35, dashArray: '6,6'
-            }).addTo(mapRef);
-        }
-        if (laylineWpPort) laylineWpPort.setLatLngs([[wpLat, wpLon], wpPortEnd]);
-        else {
-            laylineWpPort = L.polyline([[wpLat, wpLon], wpPortEnd], {
-                color: colors.mob, weight: 1.5, opacity: 0.35, dashArray: '6,6'
-            }).addTo(mapRef);
-        }
-    } else {
-        if (laylineWpStarboard && mapRef) { mapRef.removeLayer(laylineWpStarboard); laylineWpStarboard = null; }
-        if (laylineWpPort && mapRef) { mapRef.removeLayer(laylineWpPort); laylineWpPort = null; }
+    if (laylineWpStarboard) laylineWpStarboard.setLatLngs([[wpLat, wpLon], wpStbdEnd]);
+    else {
+        laylineWpStarboard = L.polyline([[wpLat, wpLon], wpStbdEnd], {
+            color: colors.anchorOk, weight: 1.5, opacity: 0.35, dashArray: '6,6'
+        }).addTo(mapRef);
+    }
+    if (laylineWpPort) laylineWpPort.setLatLngs([[wpLat, wpLon], wpPortEnd]);
+    else {
+        laylineWpPort = L.polyline([[wpLat, wpLon], wpPortEnd], {
+            color: colors.mob, weight: 1.5, opacity: 0.35, dashArray: '6,6'
+        }).addTo(mapRef);
     }
 }
 
 export function clearLaylines() {
+    lastBoatKey = null;
+    lastWpKey = null;
     if (laylineStarboard && mapRef) { mapRef.removeLayer(laylineStarboard); laylineStarboard = null; }
     if (laylinePort && mapRef) { mapRef.removeLayer(laylinePort); laylinePort = null; }
     if (laylineWpStarboard && mapRef) { mapRef.removeLayer(laylineWpStarboard); laylineWpStarboard = null; }
@@ -88,6 +113,8 @@ export function clearLaylines() {
 }
 
 export function dispose() {
+    lastBoatKey = null;
+    lastWpKey = null;
     laylineStarboard = null;
     laylinePort = null;
     laylineWpStarboard = null;

@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    unpackLatLonPairs, applyTrailUpdate, acceptsUpdate, toneColor, cpaChipCompact, tipDotParts,
+    applyTrailUpdate, acceptsUpdate, toneColor, cpaChipCompact, tipDotPartsByColor,
     isCollapsedDot,
 } from './aisLayer.js';
 
@@ -37,10 +37,20 @@ describe('applyTrailUpdate', () => {
         assert.deepEqual(applyTrailUpdate([[1, 1], [2, 2]], undefined, undefined, 1), [[2, 2]]);
     });
 
-    it('does not mutate the input', () => {
+    it('updates a delta in place so the polyline array stays the store', () => {
         const held = [[1, 1], [2, 2]];
-        applyTrailUpdate(held, undefined, [3, 3], 1);
-        assert.deepEqual(held, [[1, 1], [2, 2]]);
+        const out = applyTrailUpdate(held, undefined, [3, 3], 1);
+        assert.equal(out, held);
+        assert.deepEqual(held, [[2, 2], [3, 3]]);
+    });
+
+    it('drops a trailing odd element of the flat wire array', () => {
+        assert.deepEqual(applyTrailUpdate([], [54.0, 11.0, 54.1], undefined, 0), [[54.0, 11.0]]);
+    });
+
+    it('builds points with the given factory', () => {
+        const pts = applyTrailUpdate([], [1, 2], undefined, 0, (lat, lon) => ({ lat, lon }));
+        assert.deepEqual(pts, [{ lat: 1, lon: 2 }]);
     });
 });
 
@@ -72,33 +82,6 @@ describe('toneColor', () => {
     });
 });
 
-// unpackLatLonPairs pins the wire-format contract for AIS trail coords:
-// AisTrailBuffer.GetCoords emits a flat alternating [lat,lon,...] array;
-// the JS-side unpacker must produce Leaflet-shaped [[lat,lon],...] pairs
-// in the same order. Any regression here silently corrupts trail
-// polylines on the chart.
-describe('unpackLatLonPairs', () => {
-    it('unpacks a three-point trail into ordered lat/lon tuples', () => {
-        const pairs = unpackLatLonPairs([54.0, 11.0, 54.1, 11.1, 54.2, 11.2]);
-        assert.deepEqual(pairs, [[54.0, 11.0], [54.1, 11.1], [54.2, 11.2]]);
-    });
-
-    it('unpacks the minimum two-point trail', () => {
-        const pairs = unpackLatLonPairs([54.0, 11.0, 54.1, 11.1]);
-        assert.deepEqual(pairs, [[54.0, 11.0], [54.1, 11.1]]);
-    });
-
-    it('returns an empty array for an empty input', () => {
-        assert.deepEqual(unpackLatLonPairs([]), []);
-    });
-
-    it('silently drops a trailing odd element so callers never observe a half pair', () => {
-        // The C# producer guarantees even length; this defends against
-        // a future wire-shape bug surfacing as a NaN lon on a fresh point.
-        assert.deepEqual(unpackLatLonPairs([54.0, 11.0, 54.1]), [[54.0, 11.0]]);
-    });
-});
-
 describe('cpaChipCompact', () => {
     it('goes compact under 70 px and back over 90 px', () => {
         assert.equal(cpaChipCompact(69, false), true);
@@ -124,19 +107,20 @@ describe('cpaChipCompact', () => {
     });
 });
 
-describe('tipDotParts', () => {
-    it('collects one two-point part on the tip per vessel of the colour', () => {
-        const parts = tipDotParts([
-            { color: '#a', end: [54, 11] },
-            { color: '#b', end: [55, 12] },
-            { color: '#a', end: [56, 13] },
-        ], '#a');
-        assert.deepEqual(parts, [[[54, 11], [54, 11]], [[56, 13], [56, 13]]]);
+describe('tipDotPartsByColor', () => {
+    it('collects one two-point part on the tip per vessel of each dirty colour', () => {
+        const parts = tipDotPartsByColor([
+            { tipColor: '#a', tipEnd: [54, 11] },
+            { tipColor: '#b', tipEnd: [55, 12] },
+            { tipColor: '#a', tipEnd: [56, 13] },
+            { tipColor: null, tipEnd: null },
+        ], new Set(['#a']));
+        assert.deepEqual([...parts], [['#a', [[[54, 11], [54, 11]], [[56, 13], [56, 13]]]]]);
     });
 
-    it('is empty when no vessel uses the colour', () => {
-        assert.deepEqual(tipDotParts([{ color: '#a', end: [0, 0] }], '#z'), []);
-        assert.deepEqual(tipDotParts([], '#a'), []);
+    it('gives a dirty colour no vessel uses an empty list', () => {
+        assert.deepEqual([...tipDotPartsByColor([{ tipColor: '#a', tipEnd: [0, 0] }], ['#z'])], [['#z', []]]);
+        assert.deepEqual([...tipDotPartsByColor([], [])], []);
     });
 });
 

@@ -342,11 +342,18 @@ function updateAnchorTrail(lat, lon) {
     // re-emitting the same N-point polyline still triggers a vector-
     // layer repaint on Leaflet.
     let trailChanged = false;
+    // The drawn polyline's own latlng array, mirrored op for op below so
+    // a fix moves one point instead of reconverting up to 360. Null when
+    // it is out of step with anchorTrail (or not drawn): rebuild.
+    const drawn = anchorTrailLayer && anchorTrailLayer.getLatLngs().length === anchorTrail.length
+        ? anchorTrailLayer.getLatLngs()
+        : null;
 
     const now = Date.now();
     const last = anchorTrail[anchorTrail.length - 1];
     if (!last || now - last.t >= ANCHOR_TRAIL_SAMPLE_MS) {
         anchorTrail.push({ lat, lon, t: now });
+        if (drawn) drawn.push(L.latLng(lat, lon));
         trailChanged = true;
     } else if (haversineMeters(last.lat, last.lon, lat, lon) >= ANCHOR_TRAIL_TAIL_EPSILON_M) {
         // Within the sample window - update the latest point so the
@@ -356,6 +363,7 @@ function updateAnchorTrail(lat, lon) {
         // ANCHOR_TRAIL_SAMPLE_MS will pick up any motion below the
         // epsilon as part of a fresh point anyway).
         last.lat = lat; last.lon = lon;
+        if (drawn) drawn[drawn.length - 1] = L.latLng(lat, lon);
         trailChanged = true;
     }
 
@@ -363,6 +371,7 @@ function updateAnchorTrail(lat, lon) {
     const cutoff = now - ANCHOR_TRAIL_MINUTES * 60_000;
     while (anchorTrail.length > 0 && anchorTrail[0].t < cutoff) {
         anchorTrail.shift();
+        if (drawn) drawn.shift();
         trailChanged = true;
     }
 
@@ -379,14 +388,15 @@ function updateAnchorTrail(lat, lon) {
 
     if (!trailChanged) return;
     if (anchorTrail.length < 2) return;
-    const coords = anchorTrail.map(p => [p.lat, p.lon]);
     if (!anchorTrailLayer) {
-        anchorTrailLayer = L.polyline(coords, {
+        anchorTrailLayer = L.polyline(anchorTrail.map(p => [p.lat, p.lon]), {
             color: colors.anchorOk, weight: 2, opacity: 0.55,
             dashArray: '2,4', interactive: false
         }).addTo(mapRef);
+    } else if (drawn) {
+        anchorTrailLayer.redraw();
     } else {
-        anchorTrailLayer.setLatLngs(coords);
+        anchorTrailLayer.setLatLngs(anchorTrail.map(p => [p.lat, p.lon]));
     }
 }
 

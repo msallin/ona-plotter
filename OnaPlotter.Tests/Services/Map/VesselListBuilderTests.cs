@@ -111,8 +111,8 @@ public class VesselListBuilderTests
         // ~5 m position noise and 0.2 deg COG wobble at rest.
         var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
         var s = new FakeSettings();
-        var a = VesselListBuilder.KeyFor(1, Own(47.00001, 8.00001, 0.100), s, now);
-        var b = VesselListBuilder.KeyFor(1, Own(47.00005, 8.00004, 0.103), s, now);
+        var a = VesselListBuilder.KeyFor(Own(47.00001, 8.00001, 0.100), s, now);
+        var b = VesselListBuilder.KeyFor(Own(47.00005, 8.00004, 0.103), s, now);
         await Assert.That(a).IsEqualTo(b);
     }
 
@@ -121,20 +121,19 @@ public class VesselListBuilderTests
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
         var s = new FakeSettings();
-        var a = VesselListBuilder.KeyFor(1, Own(47.0), s, now);
-        var b = VesselListBuilder.KeyFor(1, Own(47.001), s, now);   // ~110 m north
+        var a = VesselListBuilder.KeyFor(Own(47.0), s, now);
+        var b = VesselListBuilder.KeyFor(Own(47.001), s, now);   // ~110 m north
         await Assert.That(a).IsNotEqualTo(b);
     }
 
     [Test]
-    public async Task Key_AisVersionOrTimeBucket_Changes()
+    public async Task Key_TimeBucket_Changes()
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
         var s = new FakeSettings();
-        var a = VesselListBuilder.KeyFor(1, Own(), s, now);
-        await Assert.That(VesselListBuilder.KeyFor(2, Own(), s, now)).IsNotEqualTo(a);
-        await Assert.That(VesselListBuilder.KeyFor(1, Own(), s, now + VesselListBuilder.TimeBucket)).IsNotEqualTo(a);
-        await Assert.That(VesselListBuilder.KeyFor(1, Own(), s, now.AddMilliseconds(500))).IsEqualTo(a);
+        var a = VesselListBuilder.KeyFor(Own(), s, now);
+        await Assert.That(VesselListBuilder.KeyFor(Own(), s, now + VesselListBuilder.TimeBucket)).IsNotEqualTo(a);
+        await Assert.That(VesselListBuilder.KeyFor(Own(), s, now.AddMilliseconds(500))).IsEqualTo(a);
     }
 
     [Test]
