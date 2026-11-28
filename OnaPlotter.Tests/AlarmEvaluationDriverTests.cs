@@ -43,6 +43,7 @@ public class AlarmEvaluationDriverTests
         public Task DismissAsync(AlarmInfo alarm) => _inner.DismissAsync(alarm);
         public Task SnoozeActiveAsync() => _inner.SnoozeActiveAsync();
         public Task SnoozeAsync(AlarmInfo alarm) => _inner.SnoozeAsync(alarm);
+        public Task MuteAsync(AlarmInfo alarm) => _inner.MuteAsync(alarm);
         public Task UnsnoozeAsync(string targetKey) => _inner.UnsnoozeAsync(targetKey);
         public int SnoozeDurationMinutes => _inner.SnoozeDurationMinutes;
         public IReadOnlyList<AlarmRuleId> RegisteredRuleIds => _inner.RegisteredRuleIds;
@@ -68,7 +69,7 @@ public class AlarmEvaluationDriverTests
         IAlarmRule[] rules =
         [
             new DeadmanAlarmRule(deadman),
-            new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance),
+            new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create()),
         ];
         var manager = new RecordingManager(AlarmManagerFactory.Create(rules, time, settings));
         var signalk = new SignalkClient(

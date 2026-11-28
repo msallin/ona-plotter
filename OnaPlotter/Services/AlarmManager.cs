@@ -119,7 +119,12 @@ public sealed class AlarmManager : IAlarmManager
     private readonly Dictionary<AlarmKey, DismissCooldown> _dismissCooldown = [];
 
     private DateTime _lastEvaluation = DateTime.MinValue;
-    private AlarmInfo? _lastTop;
+    private AlarmInfo? _lastSounding;
+
+    // Alarms the helm muted, with the severity they were muted at. The
+    // entry lives exactly as long as the alarm stays active; an
+    // escalation drops it so the worse condition sounds again.
+    private readonly Dictionary<AlarmKey, AlarmSeverity> _muted = [];
 
     public AlarmInfo? ActiveAlarm => ActiveAlarms.Count > 0 ? ActiveAlarms[0] : null;
 
@@ -428,14 +433,16 @@ public sealed class AlarmManager : IAlarmManager
             {
                 LogHistory(_active[key].Info, now, DismissReason.AutoCleared);
                 _active.Remove(key);
+                _muted.Remove(key);
                 changed = true;
             }
             InvalidateActiveCache();
         }
 
         // Add-or-update from this tick's hits.
-        foreach (var (key, (info, rule)) in _thisTick)
+        foreach (var (key, (raw, rule)) in _thisTick)
         {
+            var info = ApplyMute(key, raw);
             if (_active.TryGetValue(key, out var existing))
             {
                 // Same rule + same target. A severity change or a message
@@ -486,6 +493,7 @@ public sealed class AlarmManager : IAlarmManager
                 pendingAcks.Add(ack);
         }
         _active.Clear();
+        _muted.Clear();
         InvalidateActiveCache();
         FireAlarmsChanged();
         FireAcknowledge(pendingAcks);
@@ -496,6 +504,7 @@ public sealed class AlarmManager : IAlarmManager
     {
         var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
         if (!_active.Remove(key, out var removed)) return Task.CompletedTask;
+        _muted.Remove(key);
         InvalidateActiveCache();
         var now = UtcNow();
         LogHistory(removed.Info, now, DismissReason.UserDismissed);
@@ -525,6 +534,42 @@ public sealed class AlarmManager : IAlarmManager
             // belongs to the acknowledger.
             _ = ack.AcknowledgeAsync();
         }
+    }
+
+    public Task MuteAsync(AlarmInfo alarm)
+    {
+        var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
+        // Re-check against the live entry rather than the caller's
+        // snapshot: a banner rendered a tick ago may show Mute on an
+        // alarm that has since escalated to an emergency or cleared.
+        if (!_active.TryGetValue(key, out var entry) || !entry.Info.CanMute)
+            return Task.CompletedTask;
+        _muted[key] = entry.Info.Severity;
+        _active[key] = entry with { Info = entry.Info with { Audible = false } };
+        InvalidateActiveCache();
+        FireAlarmsChanged();
+        // Sync to other plotters after the local klaxon has stopped, so
+        // a slow server never delays the silence the helm asked for.
+        if (entry.Info.Acknowledger is { CanSilence: true } ack)
+        {
+            _ = ack.SilenceAsync();
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Applies the helm's mute to a freshly evaluated alarm. A
+    /// rule rebuilds its alarm every tick with <c>Audible</c> set from its
+    /// own view (true for every local rule), so without this the mute
+    /// would last one tick. An escalation since the mute lifts it.</summary>
+    private AlarmInfo ApplyMute(AlarmKey key, AlarmInfo info)
+    {
+        if (!_muted.TryGetValue(key, out var mutedAt)) return info;
+        if (info.Severity > mutedAt)
+        {
+            _muted.Remove(key);
+            return info;
+        }
+        return info.Audible ? info with { Audible = false } : info;
     }
 
     public Task SnoozeActiveAsync()
@@ -570,6 +615,7 @@ public sealed class AlarmManager : IAlarmManager
             {
                 LogHistory(_active[key].Info, now, DismissReason.UserSnoozed);
                 _active.Remove(key);
+                _muted.Remove(key);
             }
             InvalidateActiveCache();
         }
@@ -612,22 +658,31 @@ public sealed class AlarmManager : IAlarmManager
     {
         OnAlarmsChanged?.Invoke();
 
-        // Audio-relevant change = top alarm identity (RuleId + TargetKey)
-        // or severity moved. Message-only updates (live CPA distance /
-        // TCPA every tick) reach the banner through OnAlarmsChanged above
-        // and must not restart the audio cadence.
-        var top = ActiveAlarm;
-        bool topChanged =
-            (_lastTop is null) != (top is null)
-            || (_lastTop is not null && top is not null && (
-                _lastTop.RuleId != top.RuleId
-                || _lastTop.TargetKey != top.TargetKey
-                || _lastTop.Severity != top.Severity));
-
-        if (topChanged)
+        // The audio follows the highest-ranked alarm that is still
+        // audible, so muting the top alarm lets a lower one sound
+        // instead of silencing everything. Audio-relevant change = that
+        // alarm's identity (RuleId + TargetKey) or severity moved.
+        // Message-only updates (live CPA distance / TCPA every tick)
+        // reach the banner through OnAlarmsChanged above and must not
+        // restart the audio cadence.
+        AlarmInfo? sounding = null;
+        foreach (var a in AllActiveAlarms)
         {
-            _lastTop = top;
-            OnAlarmChanged?.Invoke(top);
+            if (!a.Audible) continue;
+            sounding = a;
+            break;
+        }
+        bool changed =
+            (_lastSounding is null) != (sounding is null)
+            || (_lastSounding is not null && sounding is not null && (
+                _lastSounding.RuleId != sounding.RuleId
+                || _lastSounding.TargetKey != sounding.TargetKey
+                || _lastSounding.Severity != sounding.Severity));
+
+        if (changed)
+        {
+            _lastSounding = sounding;
+            OnAlarmChanged?.Invoke(sounding);
         }
     }
 

@@ -301,6 +301,7 @@
                                  @onkeyup="OnAlarmKeyUp"
                                  title="Hold (or hold Space) to dismiss">
                                 <strong>@a.Title</strong> @a.Message
+                                @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                                 <span class="alarm-hold-hint">hold to dismiss</span>
                             </div>
                         }
@@ -308,6 +309,7 @@
                         {
                             <div class="alarm-body" @onclick="() => DismissOne(a)">
                                 <strong>@a.Title</strong> @a.Message
+                                @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                             </div>
                         }
                         @if (a.RuleId == AlarmRuleId.Approach)
@@ -320,6 +322,15 @@
                             <button class="alarm-action" @onclick="() => AutoAdvance.NextWaypointAsync(a)" @onclick:stopPropagation
                                     title="Advance the active route to the next waypoint">
                                 Next WP
+                            </button>
+                        }
+                        @if (a.CanMute)
+                        {
+                            @* Stops the klaxon, keeps the banner. Synced to
+                               the other plotters when the server allows. *@
+                            <button class="alarm-snooze alarm-mute" @onclick="() => MuteOne(a)" @onclick:stopPropagation
+                                    title="Stop the alarm sound; the alarm stays on screen">
+                                Mute
                             </button>
                         }
                         @if (a.TargetKey is not null && a.Snoozeable)
@@ -408,12 +419,20 @@
                                     @key="(a.RuleId, a.TargetKey)">
                                     <span class="alarm-log-title">@a.Title</span>
                                     <span class="alarm-log-msg">@a.Message</span>
+                                    @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                                     <div class="alarm-log-active-actions">
                                         @if (a.RuleId == AlarmRuleId.Approach)
                                         {
                                             <button class="alarm-action" @onclick="() => AutoAdvance.NextWaypointAsync(a)" @onclick:stopPropagation
                                                     title="Advance the active route to the next waypoint">
                                                 Next WP
+                                            </button>
+                                        }
+                                        @if (a.CanMute)
+                                        {
+                                            <button class="alarm-snooze alarm-mute" @onclick="() => MuteOne(a)" @onclick:stopPropagation
+                                                    title="Stop the alarm sound; the alarm stays on screen">
+                                                Mute
                                             </button>
                                         }
                                         @if (a.TargetKey is not null && a.Snoozeable)
@@ -1105,6 +1124,7 @@
 
     private async Task DismissOne(AlarmInfo alarm) => await Alarms.DismissAsync(alarm);
     private async Task SnoozeOne(AlarmInfo alarm) => await Alarms.SnoozeAsync(alarm);
+    private async Task MuteOne(AlarmInfo alarm) => await Alarms.MuteAsync(alarm);
     private async Task UnsnoozeOne(string targetKey) => await Alarms.UnsnoozeAsync(targetKey);
 
     // --- Hold-to-dismiss for Danger alarms ---

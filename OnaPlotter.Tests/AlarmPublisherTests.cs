@@ -2,6 +2,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
 
@@ -105,6 +106,12 @@ public class AlarmPublisherTests
         }
         public Task SnoozeActiveAsync() => Task.CompletedTask;
         public Task SnoozeAsync(AlarmInfo a) => Task.CompletedTask;
+        public List<AlarmInfo> Muted { get; } = [];
+        public Task MuteAsync(AlarmInfo a)
+        {
+            Muted.Add(a);
+            return Task.CompletedTask;
+        }
         public Task UnsnoozeAsync(string targetKey) => Task.CompletedTask;
         public Task InitializeAsync() => Task.CompletedTask;
     }
@@ -140,8 +147,13 @@ public class AlarmPublisherTests
 
         public Task<ApiResult> AcknowledgeAsync(string id, CancellationToken ct = default)
             => Task.FromResult(ApiResult.Ok);
+        public List<string> Silenced { get; } = [];
+        public ApiResult SilenceResult { get; set; } = ApiResult.Ok;
         public Task<ApiResult> SilenceAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
+        {
+            Silenced.Add(id);
+            return Task.FromResult(SilenceResult);
+        }
         public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default)
         {
             Raised.Add((path, body));
@@ -185,12 +197,14 @@ public class AlarmPublisherTests
             CanAcknowledge = canAcknowledge;
         }
         public bool CanAcknowledge { get; }
+        public bool CanSilence => true;
         public int AcknowledgeCount { get; private set; }
         public Task AcknowledgeAsync()
         {
             AcknowledgeCount++;
             return Task.CompletedTask;
         }
+        public Task SilenceAsync() => Task.CompletedTask;
     }
 
     // -----------------------------------------------------------------
@@ -637,5 +651,175 @@ public class AlarmPublisherTests
         await Settle();
 
         await Assert.That(api.Raised.Count).IsEqualTo(2);
+    }
+
+    // --- Mute sync -----------------------------------------------------
+    // Muting a locally raised alarm silences our own server notification
+    // so the other plotters' speakers stop too.
+
+    private static AlarmInfo Shallow(AlarmSeverity sev = AlarmSeverity.Danger, bool audible = true) =>
+        new(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", sev, Audible: audible);
+
+    [Test]
+    public async Task MutedLocalAlarm_SilencesOwnNotificationOnce()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+
+        mgr.Set(Shallow());
+        await Task.Yield();
+        await Assert.That(api.Silenced).IsEmpty();
+
+        mgr.Set(Shallow(audible: false));
+        await Task.Yield();
+        await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-1" });
+
+        // Later ticks (message updates) don't repeat the silence, and
+        // the mute is not a reason to raise again.
+        mgr.Set(Shallow(audible: false) with { Message = "Depth 1.7m" });
+        await Task.Yield();
+        await Assert.That(api.Silenced.Count).IsEqualTo(1);
+        await Assert.That(api.Raised.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task MutedLocalAlarm_RejectedSilence_NotRetried()
+    {
+        // A read-only login gets 403 on every write; retrying on each
+        // CPA tick would hammer the server for nothing.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { SilenceResult = ApiResult.Fail("Unauthorized", 403) };
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+
+        mgr.Set(Shallow());
+        await Task.Yield();
+        mgr.Set(Shallow(audible: false));
+        await Task.Yield();
+        mgr.Set(Shallow(audible: false) with { Message = "Depth 1.7m" });
+        await Task.Yield();
+
+        await Assert.That(api.Silenced.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task MutedThenEscalated_ReRaisesUnsilenced_AndSilencesNewIdIfMutedAgain()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+        await Task.Yield();
+        mgr.Set(Shallow(AlarmSeverity.Warn, audible: false));
+        await Task.Yield();
+        await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-1" });
+
+        // Escalation lifts the mute: a fresh raise, which the server
+        // mints as a new, sounding notification.
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+        await Task.Yield();
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+        await Assert.That(api.Silenced.Count).IsEqualTo(1);
+
+        mgr.Set(Shallow(AlarmSeverity.Danger, audible: false));
+        await Task.Yield();
+        await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-1", "id-2" });
+    }
+
+    [Test]
+    public async Task MutedBeforeRaiseCompletes_SilencesOnceIdKnown()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var gate = new TaskCompletionSource<ApiResult<string>>();
+        api.AsyncRaiseHandler = (_, _) => gate.Task;
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+
+        mgr.Set(Shallow());
+        mgr.Set(Shallow(audible: false));
+        await Assert.That(api.Silenced).IsEmpty();
+
+        gate.SetResult(ApiResult<string>.Ok("id-late"));
+        await Task.Yield();
+        await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-late" });
+    }
+
+    // --- Silence from another plotter ---------------------------------
+
+    private static NotificationStatus SilencedStatus() =>
+        new(Silenced: true, Acknowledged: false, CanSilence: true, CanAcknowledge: true, CanClear: true);
+
+    [Test]
+    public async Task OwnNotificationSilencedElsewhere_MutesLocalAlarm()
+    {
+        // Plotter B muted the SHALLOW alarm this plotter raised: the
+        // server echo arrives with status.silenced on our id.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var store = new ServerNotificationStore();
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), store: store);
+
+        mgr.Set(Shallow());
+        await Task.Yield();
+        store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
+            id: "id-1", status: SilencedStatus(), methodIncludesSound: false);
+
+        await Assert.That(mgr.Muted.Count).IsEqualTo(1);
+        await Assert.That(mgr.Muted[0].RuleId).IsEqualTo(AlarmRuleId.Shallow);
+
+        // The manager now reports it muted; the server already holds the
+        // silence, so the publisher must not send it again.
+        mgr.Set(Shallow(audible: false));
+        await Task.Yield();
+        await Assert.That(api.Silenced).IsEmpty();
+    }
+
+    [Test]
+    public async Task SilencedNotificationWithOtherId_Ignored()
+    {
+        // A stale silenced notification (an id from before an escalation,
+        // or another plotter's own alarm on the same path) must not mute
+        // the alarm this plotter currently owns.
+        var mgr = new StubAlarmManager();
+        var store = new ServerNotificationStore();
+        await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
+
+        mgr.Set(Shallow());
+        await Task.Yield();
+        store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
+            id: "someone-else", status: SilencedStatus());
+
+        await Assert.That(mgr.Muted).IsEmpty();
+    }
+
+    [Test]
+    public async Task UnsilencedEchoOfOwnNotification_Ignored()
+    {
+        var mgr = new StubAlarmManager();
+        var store = new ServerNotificationStore();
+        await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
+
+        mgr.Set(Shallow());
+        await Task.Yield();
+        store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
+            id: "id-1", status: SilencedStatus() with { Silenced = false });
+
+        await Assert.That(mgr.Muted).IsEmpty();
+    }
+
+    [Test]
+    public async Task Dispose_StopsWatchingStore()
+    {
+        var mgr = new StubAlarmManager();
+        var store = new ServerNotificationStore();
+        var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
+        mgr.Set(Shallow());
+        await Task.Yield();
+        await pub.DisposeAsync();
+
+        store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
+            id: "id-1", status: SilencedStatus());
+        await Assert.That(mgr.Muted).IsEmpty();
     }
 }

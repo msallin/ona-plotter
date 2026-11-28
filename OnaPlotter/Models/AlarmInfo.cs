@@ -33,6 +33,15 @@ namespace OnaPlotter.Models;
 /// <c>Acknowledger.AcknowledgeAsync()</c> after the local clear when
 /// present and <c>Acknowledger.CanAcknowledge</c> is true; the banner
 /// hides the Acknowledge button otherwise.</param>
+/// <param name="Audible">False when the alarm stays on the banner without
+/// sounding: the helm muted it here, another plotter silenced it on the
+/// server, or a server notification asked for visual delivery only. The
+/// audio driver skips inaudible alarms and sounds the next audible one.</param>
+/// <param name="Muteable">False for alarms whose klaxon must not be muted
+/// from one station: SignalK emergency notifications (MOB, fire,
+/// collision), which the server also refuses to silence. Whether a mute
+/// syncs to other plotters is a separate question, answered by
+/// <see cref="IAlarmAcknowledger.CanSilence"/>.</param>
 public sealed record AlarmInfo(
     AlarmRuleId RuleId,
     string Title,
@@ -42,7 +51,15 @@ public sealed record AlarmInfo(
     string? TargetLabel = null,
     bool Snoozeable = true,
     double? TimeToEventMinutes = null,
-    IAlarmAcknowledger? Acknowledger = null);
+    IAlarmAcknowledger? Acknowledger = null,
+    bool Audible = true,
+    bool Muteable = true)
+{
+    /// <summary>True when the banner offers Mute: the alarm is sounding,
+    /// and neither the life-safety gate shared with snooze (SART / MOB /
+    /// EPIRB beacons) nor <see cref="Muteable"/> forbids it.</summary>
+    public bool CanMute => Audible && Snoozeable && Muteable;
+}
 
 public enum AlarmSeverity
 {

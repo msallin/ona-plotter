@@ -4,85 +4,113 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Focused tests for the SK v2 acknowledger's benign-rejection
-/// classifier. The transport plumbing lives in
-/// <see cref="NotificationsApiTests"/>; this file pins the
-/// "duplicate ack is not an error" UX contract the helm relies on
-/// for the multi-plotter alarm-sync race.
+/// The SK v2 acknowledger: each verb hits the matching endpoint for its
+/// id, results reach the <see cref="NotificationActionMonitor"/>, a
+/// throwing transport never faults the discarded task, and value
+/// equality keeps per-tick rebuilds from churning the alarm stack.
+/// Classification of the responses lives in
+/// <see cref="NotificationActionMonitorTests"/>.
 /// </summary>
 public class SignalKNotificationAcknowledgerTests
 {
     [Test]
-    public async Task IsBenignAckRejection_RecognisesAlreadyAcknowledged()
+    public async Task AcknowledgeAsync_PostsAcknowledgeForId()
     {
-        // The signalk-server message verbatim from alarm.ts -
-        // throw new Error('Alarm already acknowledged!'). Server
-        // wraps it as 400 + {state, statusCode, message}; the
-        // helper pattern-matches on the message text after
-        // ReadErrorAsync has extracted it.
-        var r = ApiResult.Fail("Alarm already acknowledged!", 400);
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(r)).IsTrue();
+        var api = new ScriptedApi();
+        var ack = New(api);
+        await ack.AcknowledgeAsync();
+        await Assert.That(api.Calls).IsEquivalentTo(new[] { "ack:id-1" });
     }
 
     [Test]
-    public async Task IsBenignAckRejection_RecognisesCannotBeAcknowledged()
+    public async Task SilenceAsync_PostsSilenceForId()
     {
-        // Second 400 shape - notification.canAcknowledge is false
-        // (server emitted the alarm with that flag off). Treated
-        // the same way: the helm's local dismiss already took
-        // effect and the server insists nothing to do server-side.
-        var r = ApiResult.Fail("Alarm cannot be acknowledged!", 400);
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(r)).IsTrue();
+        var api = new ScriptedApi();
+        var ack = New(api);
+        await ack.SilenceAsync();
+        await Assert.That(api.Calls).IsEquivalentTo(new[] { "silence:id-1" });
     }
 
     [Test]
-    public async Task IsBenignAckRejection_CaseInsensitive()
+    public async Task Result_ReachesMonitor()
     {
-        // Defensive: a future server change that lowercases the
-        // message wording shouldn't make this helper miss the
-        // pattern. The substring check is OrdinalIgnoreCase.
-        var r = ApiResult.Fail("alarm ALREADY acknowledged!", 400);
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(r)).IsTrue();
+        // A 403 on silence must surface as the read-only toast.
+        var api = new ScriptedApi { Result = ApiResult.Fail("Unauthorized", 403) };
+        var toasts = new FakeToastService();
+        var monitor = new NotificationActionMonitor(toasts, TimeProvider.System, new FakeSignalkClient());
+        var ack = new SignalKNotificationAcknowledger(api, monitor, "id-1", canAcknowledge: true, canSilence: true);
+        await ack.SilenceAsync();
+        await Assert.That(toasts.Warnings.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task IsBenignAckRejection_Rejects_OtherFailures()
+    public async Task ThrowingTransport_DoesNotFaultTask()
     {
-        // Anything that isn't the documented duplicate-ack shape
-        // must surface as a real error so the helm's SK log isn't
-        // hiding new failure modes behind the benign-rejection
-        // softening.
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(
-            ApiResult.Fail("server timed out", 504))).IsFalse();
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(
-            ApiResult.Fail("Not Found", 404))).IsFalse();
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(
-            ApiResult.Fail("Unauthorized", 401))).IsFalse();
-        // 400 with a different message (e.g. a future SK ack rule)
-        // must stay loud - we're not blanket-suppressing all 400s.
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(
-            ApiResult.Fail("Notification id is malformed", 400))).IsFalse();
+        var api = new ScriptedApi { Throw = new HttpRequestException("socket reset") };
+        var ack = New(api);
+        await ack.AcknowledgeAsync();
+        await ack.SilenceAsync();
+        await Assert.That(api.Calls.Count).IsEqualTo(2);
     }
 
     [Test]
-    public async Task IsBenignAckRejection_HandlesNullMessage()
+    public async Task Flags_AreExposed()
     {
-        // ApiResult.Fail normalises null/empty to null - the helper
-        // must short-circuit cleanly rather than NPE on the contains
-        // call. ReadErrorAsync returning null with a 400 status
-        // (empty body) is rare but possible.
-        var r = ApiResult.Fail((string?)null, 400);
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(r)).IsFalse();
+        var ack = new SignalKNotificationAcknowledger(new ScriptedApi(), TestNotificationMonitor.Create(),
+            "id-1", canAcknowledge: false, canSilence: true);
+        await Assert.That(ack.CanAcknowledge).IsFalse();
+        await Assert.That(ack.CanSilence).IsTrue();
+        await Assert.That(ack.Id).IsEqualTo("id-1");
     }
 
     [Test]
-    public async Task IsBenignAckRejection_RequiresStatus400()
+    public async Task Equality_CoversApiMonitorIdAndFlags()
     {
-        // The same message text in a non-400 (theoretically a
-        // misbehaving server) must NOT be softened - 400 is the
-        // documented duplicate-ack signal; other status codes
-        // are unexpected and worth surfacing.
-        var r = ApiResult.Fail("Alarm already acknowledged!", 500);
-        await Assert.That(SignalKNotificationAcknowledger.IsBenignAckRejection(r)).IsFalse();
+        var api = new ScriptedApi();
+        var monitor = TestNotificationMonitor.Create();
+        var a = new SignalKNotificationAcknowledger(api, monitor, "id-1", true, true);
+        var same = new SignalKNotificationAcknowledger(api, monitor, "id-1", true, true);
+        await Assert.That(a.Equals(same)).IsTrue();
+        await Assert.That(a.GetHashCode()).IsEqualTo(same.GetHashCode());
+
+        await Assert.That(a.Equals(new SignalKNotificationAcknowledger(api, monitor, "id-2", true, true))).IsFalse();
+        await Assert.That(a.Equals(new SignalKNotificationAcknowledger(api, monitor, "id-1", false, true))).IsFalse();
+        await Assert.That(a.Equals(new SignalKNotificationAcknowledger(api, monitor, "id-1", true, false))).IsFalse();
+        await Assert.That(a.Equals(new SignalKNotificationAcknowledger(new ScriptedApi(), monitor, "id-1", true, true))).IsFalse();
+        await Assert.That(a.Equals(new SignalKNotificationAcknowledger(api, TestNotificationMonitor.Create(), "id-1", true, true))).IsFalse();
+        await Assert.That(a.Equals(null)).IsFalse();
+    }
+
+    private static SignalKNotificationAcknowledger New(INotificationsApi api) =>
+        new(api, TestNotificationMonitor.Create(), "id-1", canAcknowledge: true, canSilence: true);
+
+    /// <summary>Records acknowledge / silence calls; returns
+    /// <see cref="Result"/> or throws <see cref="Throw"/>.</summary>
+    private sealed class ScriptedApi : INotificationsApi
+    {
+        public List<string> Calls { get; } = [];
+        public ApiResult Result { get; init; } = ApiResult.Ok;
+        public Exception? Throw { get; init; }
+
+        public Task<ApiResult> AcknowledgeAsync(string notificationId, CancellationToken ct = default) =>
+            Respond($"ack:{notificationId}");
+
+        public Task<ApiResult> SilenceAsync(string notificationId, CancellationToken ct = default) =>
+            Respond($"silence:{notificationId}");
+
+        private Task<ApiResult> Respond(string call)
+        {
+            Calls.Add(call);
+            return Throw is null ? Task.FromResult(Result) : Task.FromException<ApiResult>(Throw);
+        }
+
+        public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<ApiResult> ClearAsync(string notificationId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<ApiResult<string>> RaiseMobAsync(string? message, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }

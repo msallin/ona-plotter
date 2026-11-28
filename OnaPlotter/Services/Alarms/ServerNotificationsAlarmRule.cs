@@ -29,14 +29,17 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     private readonly ServerNotificationStore _store;
     private readonly INotificationsApi _api;
     private readonly IPublishedAlarmTracker _publishedTracker;
+    private readonly NotificationActionMonitor _monitor;
 
     public ServerNotificationsAlarmRule(ServerNotificationStore store,
         INotificationsApi api,
-        IPublishedAlarmTracker publishedTracker)
+        IPublishedAlarmTracker publishedTracker,
+        NotificationActionMonitor monitor)
     {
         _store = store;
         _api = api;
         _publishedTracker = publishedTracker;
+        _monitor = monitor;
     }
 
     /// <summary>Empty title - this rule never goes through the
@@ -90,7 +93,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // the same alarm twice in the banner stack - once from
             // the originating client rule, once from the bridge.
             if (_publishedTracker.IsOwnedPath(n.Path)) continue;
-            yield return BuildAlarmInfo(n, _api);
+            yield return BuildAlarmInfo(n, _api, _monitor);
         }
     }
 
@@ -104,8 +107,11 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// <c>AlarmManager.DismissAsync</c> can trigger the cross-plotter
     /// ack POST. On pre-v2.21 servers (no id) the
     /// <see cref="AlarmInfo.Acknowledger"/> field stays null and dismiss
-    /// falls back to local-only.</summary>
-    internal static AlarmInfo BuildAlarmInfo(ServerNotification n, INotificationsApi api)
+    /// falls back to local-only. The same applies once the server has
+    /// answered 501 (management off): dismiss and mute stay local
+    /// instead of failing on every tap.</summary>
+    internal static AlarmInfo BuildAlarmInfo(ServerNotification n, INotificationsApi api,
+        NotificationActionMonitor monitor)
     {
         // Skip the HumaniseTail StringBuilder build when the upstream
         // notification already carried a message (the typical case for
@@ -133,14 +139,16 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         // recognisable identifier instead of a 30-char garbage id.
         message = SanitiseUrnMmsi(message);
         // Build the acknowledger only when the server gave us an id to
-        // address. The CanAcknowledge field on the acknowledger then
-        // mirrors the server's status.canAcknowledge - false for
-        // emergency-state notifications the spec forbids silencing.
+        // address and manages notifications. Its flags mirror the
+        // server's status block; a missing block means "can't tell",
+        // so both actions stay local.
         IAlarmAcknowledger? ack = null;
-        if (n.Id is string id)
+        if (n.Id is string id && monitor.ServerManagesNotifications)
         {
             ack = new SignalKNotificationAcknowledger(
-                api, id, canAcknowledge: n.Status?.CanAcknowledge ?? false);
+                api, monitor, id,
+                canAcknowledge: n.Status?.CanAcknowledge ?? false,
+                canSilence: (n.Status?.CanSilence ?? false) && !IsEmergency(n));
         }
         return new AlarmInfo(
             RuleId: DeriveRuleId(n.Path),
@@ -155,8 +163,28 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // plugin is firing on a path the helm has already
             // acknowledged via VHF / radio.
             Snoozeable: true,
-            Acknowledger: ack);
+            Acknowledger: ack,
+            Audible: IsAudible(n),
+            Muteable: !IsEmergency(n));
     }
+
+    /// <summary>Whether this plotter should sound the notification.
+    /// signalk-server drops <c>sound</c> from <c>method</c> once any
+    /// plotter silences or acknowledges it, and plugins can raise
+    /// visual-only alerts; both are honoured so every plotter's speaker
+    /// follows the server. A missing method array counts as audible.
+    /// Emergency notifications always sound: the server never silences
+    /// them, and a stray flag from a misbehaving plugin must not quiet
+    /// an MOB.</summary>
+    internal static bool IsAudible(ServerNotification n)
+    {
+        if (IsEmergency(n)) return true;
+        if (n.Status is { Silenced: true }) return false;
+        return n.MethodIncludesSound ?? true;
+    }
+
+    private static bool IsEmergency(ServerNotification n) =>
+        string.Equals(n.State, "emergency", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Maps a SignalK notification path to a short banner
     /// title and a human-readable default message. Examples:

@@ -108,6 +108,9 @@ builder.Services.AddSingleton<IRegionStore>(
 builder.Services.AddSingleton<IAlarmRule, HazardousRegionAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, WindShiftAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, WaypointApproachAlarmRule>();
+// The bridge rule takes the action monitor for helm feedback when the
+// server refuses an acknowledge / silence.
+builder.Services.AddSingleton<NotificationActionMonitor>();
 builder.Services.AddSingleton<IAlarmRule, ServerNotificationsAlarmRule>();
 builder.Services.AddSingleton<DeadmanTracker>();
 builder.Services.AddSingleton<IAlarmRule, DeadmanAlarmRule>();

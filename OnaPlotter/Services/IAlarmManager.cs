@@ -67,13 +67,15 @@ public interface IAlarmManager
     IReadOnlyList<DismissedAlarm> DismissedHistory { get; }
 
     /// <summary>
-    /// Fires when the top-severity alarm transitions (set / cleared /
-    /// replaced / severity change). Message-only updates of the same
-    /// top alarm do NOT fire this; they arrive via
-    /// <see cref="OnAlarmsChanged"/>. The payload is the new top alarm captured at event-raise
-    /// time so handlers don't race with a later Evaluate/Dismiss
-    /// mutating state during their await. Use this for audio-cadence
-    /// decisions.
+    /// Fires when the alarm that should be sounding transitions (set /
+    /// cleared / replaced / severity change). That is the highest-ranked
+    /// alarm with <see cref="AlarmInfo.Audible"/> set, so a muted top
+    /// alarm hands the speaker to the next audible one, and null means
+    /// "stop". Message-only updates do NOT fire this; they arrive via
+    /// <see cref="OnAlarmsChanged"/>. The payload is captured at
+    /// event-raise time so handlers don't race with a later
+    /// Evaluate/Dismiss mutating state during their await. Use this for
+    /// audio-cadence decisions.
     /// </summary>
     event Action<AlarmInfo?>? OnAlarmChanged;
 
@@ -106,6 +108,13 @@ public interface IAlarmManager
     /// <summary>Clears one specific alarm from the active stack. Matches
     /// by (RuleId, TargetKey). Logs as <see cref="DismissReason.UserDismissed"/>.</summary>
     Task DismissAsync(AlarmInfo alarm);
+
+    /// <summary>Stops one alarm sounding while it stays on the banner.
+    /// No-op unless the live alarm has <see cref="AlarmInfo.CanMute"/>.
+    /// The mute lasts until the alarm clears, is dismissed or snoozed, or
+    /// escalates. When the alarm's acknowledger can silence, the mute is
+    /// also sent to the server so other plotters go quiet.</summary>
+    Task MuteAsync(AlarmInfo alarm);
 
     /// <summary>Snoozes the top-severity alarm's target for
     /// <see cref="SnoozeDurationMinutes"/> minutes and clears it from

@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Services.Alarms;
 
@@ -22,6 +23,11 @@ namespace OnaPlotter.Services.Alarms;
 /// <item>Raised at a different severity -> POST again (the server
 /// overlays the same path) so other plotters see the escalation.</item>
 /// <item>Previously raised + no longer active -> DELETE clear.</item>
+/// <item>Raised, then muted by the helm -> POST silence on our id, once
+/// per raise, so other plotters stop sounding too.</item>
+/// <item>Our notification silenced by another plotter (seen in
+/// <see cref="ServerNotificationStore"/>) -> mute the local alarm, so the
+/// plotter that raised it goes quiet as well.</item>
 /// <item>Active and raised at the same severity -> no-op.</item>
 /// </list>
 /// <para>
@@ -71,20 +77,24 @@ public sealed class AlarmPublisher : IAsyncDisposable
     private readonly PublishedAlarmTracker _tracker;
     private readonly ClientErrorRelay? _relay;
     private readonly ISignalkClient? _signalk;
+    private readonly ServerNotificationStore? _store;
     private readonly Dictionary<AlarmKey, RaisedEntry> _raised = [];
     private bool _disposed;
 
     public AlarmPublisher(IAlarmManager manager, INotificationsApi api,
         PublishedAlarmTracker tracker,
         ClientErrorRelay? relay = null,
-        ISignalkClient? signalk = null)
+        ISignalkClient? signalk = null,
+        ServerNotificationStore? store = null)
     {
         _manager = manager;
         _api = api;
         _tracker = tracker;
         _relay = relay;
         _signalk = signalk;
+        _store = store;
         _manager.OnAlarmsChanged += HandleAlarmsChanged;
+        if (_store is not null) _store.OnPathChanged += HandleServerPathChanged;
         // Reset our owned-paths view on WebSocket disconnect. After a
         // reconnect, ServerNotificationStore.Reset() has already dropped
         // the consume side; if we held onto _raised, the bridge rule
@@ -100,6 +110,27 @@ public sealed class AlarmPublisher : IAsyncDisposable
     }
 
     private void HandleAlarmsChanged() => Reconcile(allowRaise: true);
+
+    /// <summary>Another plotter muted an alarm this plotter raised. The
+    /// bridge rule skips our own paths, so without this the plotter that
+    /// raised the alarm would be the one still sounding. Only the id we
+    /// currently own counts: a silenced notification from before an
+    /// escalation must not mute the worse condition.</summary>
+    private void HandleServerPathChanged(string path)
+    {
+        if (_disposed || _store is null) return;
+        if (!_store.TryGet(path, out var n) || n.Status is not { Silenced: true } || n.Id is null) return;
+        foreach (var (a, _) in _manager.AllActiveEntries)
+        {
+            if (!a.Audible) continue;
+            var key = new AlarmKey(a.RuleId, a.TargetKey);
+            if (!_raised.TryGetValue(key, out var entry) || entry.Id != n.Id) continue;
+            // The server already holds the silence; don't send it back.
+            entry.SilenceSent = true;
+            _ = _manager.MuteAsync(a);
+            return;
+        }
+    }
 
     /// <summary>Diffs active vs raised and starts raise / clear requests
     /// for keys with nothing in flight. <paramref name="allowRaise"/> is
@@ -134,7 +165,15 @@ public sealed class AlarmPublisher : IAsyncDisposable
             if (_raised.TryGetValue(key, out var existing))
             {
                 if (existing.Busy) continue;
-                if (existing.Id is not null && existing.Severity == a.Severity) continue;
+                if (existing.Id is string raisedId && existing.Severity == a.Severity)
+                {
+                    if (!a.Audible && !existing.SilenceSent)
+                    {
+                        existing.Busy = true;
+                        _ = TrySilenceAsync(key, existing, raisedId);
+                    }
+                    continue;
+                }
             }
             if (!allowRaise) continue;
             var entry = existing ?? new RaisedEntry(path);
@@ -295,6 +334,8 @@ public sealed class AlarmPublisher : IAsyncDisposable
         if (entry.Id is string previous && previous != id) _ = TryClearAsync(previous);
         entry.Id = id;
         entry.Severity = a.Severity;
+        // Every raise mints a fresh, unsilenced notification.
+        entry.SilenceSent = false;
         entry.Busy = false;
         _ = LogInfoAsync($"alarm.publish ok rule={a.RuleId} path={path} id={id}");
         // Pick up anything that changed while the raise was in flight
@@ -330,6 +371,34 @@ public sealed class AlarmPublisher : IAsyncDisposable
         Reconcile(allowRaise: true);
     }
 
+    /// <summary>Silences the notification this plotter raised for a muted
+    /// alarm. Attempted once per raise whatever the outcome: a server
+    /// that refuses (no write access, management off) would otherwise be
+    /// retried on every manager change, which for a CPA alarm is every
+    /// tick. The local mute holds either way.</summary>
+    private async Task TrySilenceAsync(AlarmKey key, RaisedEntry entry, string id)
+    {
+        try
+        {
+            var r = await _api.SilenceAsync(id);
+            if (!r.Success)
+            {
+                _ = LogWarnAsync($"alarm.publish silence non-success for id={id}: {r.Error ?? "(no body)"}");
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException
+                                 || ex is System.Text.Json.JsonException
+                                 || ex is OperationCanceledException
+                                 || ex is ObjectDisposedException)
+        {
+            _ = LogErrorAsync($"alarm.publish silence failed for id={id}", ex);
+        }
+        if (!IsCurrent(key, entry)) return;
+        entry.SilenceSent = true;
+        entry.Busy = false;
+        Reconcile(allowRaise: true);
+    }
+
     private bool IsCurrent(AlarmKey key, RaisedEntry entry) =>
         !_disposed && _raised.TryGetValue(key, out var cur) && ReferenceEquals(cur, entry);
 
@@ -358,6 +427,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
         if (_disposed) return;
         _disposed = true;
         _manager.OnAlarmsChanged -= HandleAlarmsChanged;
+        if (_store is not null) _store.OnPathChanged -= HandleServerPathChanged;
         if (_signalk is not null)
         {
             _signalk.OnConnectionChanged -= HandleConnectionChanged;
@@ -416,8 +486,9 @@ public sealed class AlarmPublisher : IAsyncDisposable
 
     /// <summary>Per-key publish state. <c>Id</c> / <c>Severity</c> describe
     /// what the server last confirmed (Id null until the first raise
-    /// succeeds); <c>Busy</c> is true while a raise or clear for this key
-    /// is in flight. Mutable and compared by reference so a completion
+    /// succeeds); <c>SilenceSent</c> is true once a silence went out for
+    /// that id; <c>Busy</c> is true while a raise, silence or clear for
+    /// this key is in flight. Mutable and compared by reference so a completion
     /// can tell whether its entry was replaced (disconnect, dispose)
     /// while it awaited.</summary>
     private sealed class RaisedEntry(string path)
@@ -425,6 +496,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
         public string Path { get; } = path;
         public string? Id { get; set; }
         public AlarmSeverity Severity { get; set; }
+        public bool SilenceSent { get; set; }
         public bool Busy { get; set; }
     }
 }

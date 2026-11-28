@@ -129,7 +129,7 @@ public sealed class ServerNotificationStore
     public bool Apply(string path, string? state, string? message,
         string? id = null, NotificationStatus? status = null,
         double? latitude = null, double? longitude = null,
-        DateTime? createdAt = null)
+        DateTime? createdAt = null, bool? methodIncludesSound = null)
     {
         var severity = MapSeverity(state);
         if (severity is null)
@@ -144,15 +144,11 @@ public sealed class ServerNotificationStore
         // defeats the cross-plotter ack flow ("plotter A acks, plotter
         // B's banner stays up").
         //
-        // Defense-in-depth: refuse to honour status.acknowledged=true
-        // on emergency-state notifications. The SignalK v2 spec
-        // mandates canAcknowledge=false for state="emergency"; a
-        // spec-conformant server cannot produce "emergency + acked",
-        // but a buggy or compromised plugin could. Silencing an MOB
-        // / fire / collision banner because of a rogue ack flag is
-        // exactly the kind of safety failure the spec was designed to
-        // prevent. We trust the server's status block EXCEPT when state=emergency, where we keep the banner up
-        // regardless.
+        // Emergency notifications (MOB, fire, collision) stay in the
+        // active set even when acknowledged. signalk-server accepts an
+        // ack on an emergency and keeps it visual-only; a banner that
+        // vanished on every plotter because one crew member tapped
+        // Dismiss would hide a person in the water from the helm.
         if (status is { Acknowledged: true } && !IsEmergencyState(state))
         {
             bool removedAck = _byPath.Remove(path);
@@ -172,7 +168,8 @@ public sealed class ServerNotificationStore
         // pre-mapped to the AlarmSeverity coarse bucket the banner
         // actually uses.
         var notif = new ServerNotification(
-            path, state!, message, severity.Value, id, status, latitude, longitude, createdAt);
+            path, state!, message, severity.Value, id, status, latitude, longitude, createdAt,
+            methodIncludesSound);
         if (_byPath.TryGetValue(path, out var existing) && existing == notif)
         {
             // Idempotent: same exact notification re-applied. No state

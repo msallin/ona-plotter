@@ -155,3 +155,18 @@ article {
 .topbar-icon-btn svg {
     display: block;
 }
+
+/* Tag on a muted alarm: still on screen, no longer sounding. Inherits
+   the banner's ink so it reads on every severity and theme. */
+.alarm-muted {
+    display: inline-block;
+    margin-left: 0.4em;
+    padding: 0 0.35em;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    font-size: 0.75em;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.8;
+    vertical-align: middle;
+}

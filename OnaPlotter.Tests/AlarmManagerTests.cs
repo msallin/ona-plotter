@@ -158,7 +158,8 @@ public class AlarmManagerTests
         var clock = new MutableClock();
         var settings = new FakeSettings();
         IAlarmRule[] rules = [new OnaPlotter.Services.Alarms.ServerNotificationsAlarmRule(
-            store, NoopNotificationsApi.Instance, OnaPlotter.Services.Alarms.NoopPublishedAlarmTracker.Instance)];
+            store, NoopNotificationsApi.Instance, OnaPlotter.Services.Alarms.NoopPublishedAlarmTracker.Instance,
+            TestNotificationMonitor.Create())];
         var mgr = AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), settings);
 
         settings.DisabledAlarmRulesSet.Add("APPROACH");
@@ -1207,17 +1208,26 @@ public class AlarmManagerTests
     {
         public string Label { get; }
         public bool CanAcknowledge { get; }
+        public bool CanSilence { get; }
         public int AcknowledgeCount { get; private set; }
+        public int SilenceCount { get; private set; }
 
-        public FakeAcknowledger(string label, bool canAcknowledge = true)
+        public FakeAcknowledger(string label, bool canAcknowledge = true, bool canSilence = true)
         {
             Label = label;
             CanAcknowledge = canAcknowledge;
+            CanSilence = canSilence;
         }
 
         public Task AcknowledgeAsync()
         {
             AcknowledgeCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task SilenceAsync()
+        {
+            SilenceCount++;
             return Task.CompletedTask;
         }
     }
@@ -1321,5 +1331,207 @@ public class AlarmManagerTests
 
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(0);
         await Assert.That(ack.AcknowledgeCount).IsEqualTo(1);
+    }
+
+    // --- Mute ----------------------------------------------------------
+    // Mute stops the klaxon for one alarm, keeps it on the banner, hands
+    // the speaker to the next audible alarm, and lifts on escalation.
+
+    private static AlarmInfo Muteable(string target, AlarmSeverity sev = AlarmSeverity.Danger,
+        IAlarmAcknowledger? ack = null, bool audible = true, bool muteable = true, bool snoozeable = true) =>
+        new(AlarmRuleId.ServerNotification, "DEPTH", "shallow", sev,
+            TargetKey: target, Snoozeable: snoozeable, Acknowledger: ack, Audible: audible, Muteable: muteable);
+
+    [Test]
+    public async Task Mute_KeepsAlarmOnBannerAndStopsAudio()
+    {
+        AlarmInfo? sounding = null;
+        var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t") }));
+        mgr.OnAlarmChanged += a => sounding = a;
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(sounding).IsNotNull();
+
+        await mgr.MuteAsync(mgr.ActiveAlarms.Single());
+
+        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsFalse();
+        await Assert.That(sounding).IsNull();
+
+        // The rule keeps emitting Audible=true every tick; the mute holds.
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsFalse();
+        await Assert.That(sounding).IsNull();
+    }
+
+    [Test]
+    public async Task Mute_TopAlarm_HandsAudioToNextAudible()
+    {
+        AlarmInfo? sounding = null;
+        var alarms = new[] { Muteable("danger"), Muteable("warn", AlarmSeverity.Warn) };
+        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => alarms));
+        mgr.OnAlarmChanged += a => sounding = a;
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(sounding!.TargetKey).IsEqualTo("danger");
+
+        await mgr.MuteAsync(mgr.ActiveAlarms[0]);
+
+        // Banner order is unchanged; only the speaker moves.
+        await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo("danger");
+        await Assert.That(sounding!.TargetKey).IsEqualTo("warn");
+    }
+
+    [Test]
+    public async Task Mute_LiftsOnEscalation()
+    {
+        var sev = AlarmSeverity.Warn;
+        var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t", sev) }));
+        mgr.Evaluate(new NavigationData(), []);
+        await mgr.MuteAsync(mgr.ActiveAlarms.Single());
+
+        sev = AlarmSeverity.Danger;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
+
+        // De-escalating again doesn't bring the old mute back.
+        sev = AlarmSeverity.Warn;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
+    }
+
+    [Test]
+    public async Task Mute_SameSeverityReEmit_StaysMuted()
+    {
+        // Message-only update at the muted severity (live CPA numbers).
+        int n = 0;
+        var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() =>
+            new[] { Muteable("t") with { Message = $"tick {n++}" } }));
+        mgr.Evaluate(new NavigationData(), []);
+        await mgr.MuteAsync(mgr.ActiveAlarms.Single());
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms[0].Message).IsEqualTo("tick 1");
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsFalse();
+    }
+
+    [Test]
+    public async Task Mute_ForgottenWhenAlarmClears()
+    {
+        bool firing = true;
+        var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() =>
+            firing ? new[] { Muteable("t") } : Array.Empty<AlarmInfo>()));
+        mgr.Evaluate(new NavigationData(), []);
+        await mgr.MuteAsync(mgr.ActiveAlarms.Single());
+
+        firing = false;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+        firing = true;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+
+        // A fresh occurrence of the condition sounds again.
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
+    }
+
+    [Test]
+    public async Task Mute_ForgottenAfterDismiss()
+    {
+        var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t") }));
+        mgr.Evaluate(new NavigationData(), []);
+        await mgr.MuteAsync(mgr.ActiveAlarms.Single());
+        await mgr.DismissAsync(mgr.ActiveAlarms.Single());
+
+        // Past the dismiss cooldown the alarm re-fires, audible.
+        clock.Now = clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 2);
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
+    }
+
+    [Test]
+    public async Task Mute_ForgottenAfterSnooze()
+    {
+        var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t") }));
+        mgr.Evaluate(new NavigationData(), []);
+        await mgr.MuteAsync(mgr.ActiveAlarms.Single());
+        await mgr.SnoozeAsync(mgr.ActiveAlarms.Single());
+        await mgr.UnsnoozeAsync("t");
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
+    }
+
+    [Test]
+    public async Task Mute_SendsServerSilenceOnlyWhenTransportAllows()
+    {
+        var syncs = new FakeAcknowledger("a", canSilence: true);
+        var local = new FakeAcknowledger("b", canSilence: false);
+        var alarms = new[] { Muteable("a", ack: syncs), Muteable("b", ack: local) };
+        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => alarms));
+        mgr.Evaluate(new NavigationData(), []);
+
+        foreach (var a in mgr.ActiveAlarms.ToArray()) await mgr.MuteAsync(a);
+
+        await Assert.That(syncs.SilenceCount).IsEqualTo(1);
+        await Assert.That(local.SilenceCount).IsEqualTo(0);
+        // Both are muted here regardless of sync.
+        await Assert.That(mgr.ActiveAlarms.All(a => !a.Audible)).IsTrue();
+        // Mute never acknowledges.
+        await Assert.That(syncs.AcknowledgeCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Mute_RefusedForNonMuteableAndLifeSafety()
+    {
+        var emergency = Muteable("mob", muteable: false);
+        var beacon = Muteable("sart", snoozeable: false);
+        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { emergency, beacon }));
+        mgr.Evaluate(new NavigationData(), []);
+
+        await mgr.MuteAsync(emergency);
+        await mgr.MuteAsync(beacon);
+
+        await Assert.That(mgr.ActiveAlarms.All(a => a.Audible)).IsTrue();
+    }
+
+    [Test]
+    public async Task Mute_UnknownOrAlreadySilentAlarm_NoOp()
+    {
+        var ack = new FakeAcknowledger("x");
+        var silent = Muteable("x", ack: ack, audible: false);
+        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { silent }));
+        mgr.Evaluate(new NavigationData(), []);
+        int changes = 0;
+        mgr.OnAlarmsChanged += () => changes++;
+
+        await mgr.MuteAsync(silent);
+        await mgr.MuteAsync(Muteable("not-active"));
+
+        await Assert.That(changes).IsEqualTo(0);
+        await Assert.That(ack.SilenceCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ServerSilencedAlarm_DoesNotSound()
+    {
+        // Another plotter muted it on the server: the bridge emits it
+        // with Audible=false and nothing starts the klaxon here.
+        int fires = 0;
+        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t", audible: false) }));
+        mgr.OnAlarmChanged += _ => fires++;
+        mgr.Evaluate(new NavigationData(), []);
+        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
+        await Assert.That(fires).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CanMute_Truth()
+    {
+        await Assert.That(Muteable("t").CanMute).IsTrue();
+        await Assert.That(Muteable("t", audible: false).CanMute).IsFalse();
+        await Assert.That(Muteable("t", muteable: false).CanMute).IsFalse();
+        await Assert.That(Muteable("t", snoozeable: false).CanMute).IsFalse();
     }
 }

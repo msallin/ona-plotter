@@ -25,14 +25,17 @@ namespace OnaPlotter.Models;
 public interface IAlarmAcknowledger
 {
     /// <summary>True when the underlying transport will accept an ack
-    /// for this alarm. False on transports that explicitly forbid
-    /// acknowledgement (SignalK v2 spec mandates this for emergency-
-    /// state notifications - MOB, fire, collision - so the helm
-    /// can't silence the audible at one station and have the wheel-
-    /// side helm miss it). The banner hides the Acknowledge button
-    /// when this is false; local dismiss still clears the helm's own
-    /// view, but no cross-plotter sync.</summary>
+    /// for this alarm (SignalK v2: <c>status.canAcknowledge</c>). When
+    /// false, local dismiss still clears the helm's own view, but
+    /// nothing syncs to other plotters.</summary>
     bool CanAcknowledge { get; }
+
+    /// <summary>True when the transport will accept a silence (audible
+    /// off, banner stays; SignalK v2: <c>status.canSilence</c>). When
+    /// false a mute still applies on this plotter but doesn't sync.
+    /// Whether the helm may mute at all is
+    /// <see cref="AlarmInfo.Muteable"/>.</summary>
+    bool CanSilence { get; }
 
     /// <summary>Fire-and-forget remote acknowledge. Called by
     /// <c>AlarmManager.DismissAsync</c> after the local banner has
@@ -42,4 +45,10 @@ public interface IAlarmAcknowledger
     /// rolling the UI back on a flaky link is worse than a silent
     /// failure to propagate.</summary>
     Task AcknowledgeAsync();
+
+    /// <summary>Fire-and-forget remote silence. Called by
+    /// <c>AlarmManager.SilenceAsync</c> after the local banner has
+    /// already gone quiet; same failure contract as
+    /// <see cref="AcknowledgeAsync"/>.</summary>
+    Task SilenceAsync();
 }

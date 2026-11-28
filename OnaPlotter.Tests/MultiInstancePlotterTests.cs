@@ -86,7 +86,7 @@ public class MultiInstancePlotterTests
             // publications). Both are optional in production tests; the
             // multi-instance fixture wants them both for the full
             // round-trip.
-            var bridgeRule = new ServerNotificationsAlarmRule(Store, api, Tracker);
+            var bridgeRule = new ServerNotificationsAlarmRule(Store, api, Tracker, TestNotificationMonitor.Create());
             // Compose: client-side local rules + bridge rule. The bridge
             // is last so its emissions overlay if a (Title, TargetKey)
             // collides - matches the production rule order.

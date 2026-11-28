@@ -576,4 +576,60 @@ public class SignalkClientNotificationTests
         await Assert.That(n.Status.CanSilence).IsFalse();
         await Assert.That(n.Status.CanClear).IsFalse();
     }
+
+    // --- method array -> MethodIncludesSound -------------------------
+    // signalk-server sends ["visual","sound"] on a fresh alarm, drops
+    // "sound" when any plotter silences it and empties the array on
+    // acknowledge. Plugins may omit the array entirely.
+
+    private static string DepthDelta(string methodJson)
+    {
+        var method = methodJson.Length == 0 ? "" : $@"""method"":{methodJson},";
+        return $@"{{
+          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
+          ""updates"":[{{
+            ""timestamp"":""2026-04-22T22:00:00.000Z"",
+            ""values"":[{{ ""path"":""notifications.environment.depth.belowKeel"",
+                          ""value"":{{ ""state"":""alarm"", {method} ""message"":""Shallow"" }} }}]
+          }}]
+        }}";
+    }
+
+    [Test]
+    [Arguments(@"[""visual"",""sound""]", true)]
+    [Arguments(@"[""SOUND""]", true)]
+    [Arguments(@"[1, ""sound""]", true)]
+    [Arguments(@"[""visual""]", false)]
+    [Arguments("[]", false)]
+    public async Task Method_Array_MapsToMethodIncludesSound(string methodJson, bool expected)
+    {
+        var (c, store) = NewClientWithStore();
+        c.ProcessMessage(DepthDelta(methodJson));
+        await Assert.That(store.TryGet("notifications.environment.depth.belowKeel", out var n)).IsTrue();
+        await Assert.That(n.MethodIncludesSound).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(@"""sound""")]
+    [Arguments("null")]
+    public async Task Method_MissingOrNotArray_IsNull(string methodJson)
+    {
+        var (c, store) = NewClientWithStore();
+        c.ProcessMessage(DepthDelta(methodJson));
+        await Assert.That(store.TryGet("notifications.environment.depth.belowKeel", out var n)).IsTrue();
+        await Assert.That(n.MethodIncludesSound).IsNull();
+    }
+
+    [Test]
+    public async Task Method_SilenceOnAnotherPlotter_UpdatesStoredEntry()
+    {
+        // Same notification re-emitted with "sound" dropped: the store
+        // must see a change so the alarm pipeline stops the klaxon.
+        var (c, store) = NewClientWithStore();
+        c.ProcessMessage(DepthDelta(@"[""visual"",""sound""]"));
+        c.ProcessMessage(DepthDelta(@"[""visual""]"));
+        store.TryGet("notifications.environment.depth.belowKeel", out var n);
+        await Assert.That(n.MethodIncludesSound).IsFalse();
+    }
 }

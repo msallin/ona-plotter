@@ -43,6 +43,14 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// keeps every connected plotter in lockstep on "when did this
 /// happen". Null on pre-v2 servers / synthetic locally-raised
 /// entries that haven't reconciled yet.</param>
+/// <param name="MethodIncludesSound">Whether the value's <c>method</c>
+/// array contains <c>"sound"</c>. Null when the value carries no
+/// method array (older servers, plugins that omit it), which the alarm
+/// pipeline treats as audible. The server drops <c>sound</c> once a
+/// notification is silenced or acknowledged on any plotter, so this is
+/// what keeps every plotter's speaker in step. Stored as a flag rather
+/// than the raw array so record equality stays value-based and an
+/// identical re-emit stays a no-op in the store.</param>
 public sealed record ServerNotification(
     string Path,
     string State,
@@ -52,4 +60,5 @@ public sealed record ServerNotification(
     NotificationStatus? Status = null,
     double? Latitude = null,
     double? Longitude = null,
-    DateTime? CreatedAt = null);
+    DateTime? CreatedAt = null,
+    bool? MethodIncludesSound = null);

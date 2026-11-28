@@ -96,11 +96,29 @@ internal sealed class ServerNotificationDeltaHandler
         {
             createdAt = parsed;
         }
+        // Optional method array: ["visual", "sound"] on a fresh alarm,
+        // ["visual"] once silenced, [] once acknowledged. A missing or
+        // non-array method stays null (treated as audible downstream).
+        bool? methodIncludesSound = null;
+        if (el.TryGetProperty("method", out var methodEl)
+            && methodEl.ValueKind == JsonValueKind.Array)
+        {
+            methodIncludesSound = false;
+            foreach (var m in methodEl.EnumerateArray())
+            {
+                if (m.ValueKind == JsonValueKind.String
+                    && string.Equals(m.GetString(), "sound", StringComparison.OrdinalIgnoreCase))
+                {
+                    methodIncludesSound = true;
+                    break;
+                }
+            }
+        }
         // Missing-state-on-an-object: assume armed at "alarm" severity.
         // Clears require an explicit normal/cleared string OR a JSON
         // null payload.
         state ??= "alarm";
-        return _store.Apply(path, state, message, id, status, lat, lon, createdAt);
+        return _store.Apply(path, state, message, id, status, lat, lon, createdAt, methodIncludesSound);
     }
 
     /// <summary>Drops every cached notification. While disconnected we

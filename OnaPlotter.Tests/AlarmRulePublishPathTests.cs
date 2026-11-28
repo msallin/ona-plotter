@@ -149,7 +149,8 @@ public class AlarmRulePublishPathTests
         // alarm reach the publisher's pass-1 loop.
         IAlarmRule rule = new ServerNotificationsAlarmRule(
             new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance);
+            NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance,
+            TestNotificationMonitor.Create());
         var info = new AlarmInfo(AlarmRuleId.ServerNotification, "ANCHOR", "dragging",
             AlarmSeverity.Danger,
             TargetKey: "notifications.navigation.anchor");

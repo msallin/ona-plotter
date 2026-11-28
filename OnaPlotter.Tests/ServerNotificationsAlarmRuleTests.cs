@@ -17,7 +17,7 @@ public class ServerNotificationsAlarmRuleTests
     /// "yes, I have somewhere to dispatch acks".</summary>
     private static ServerNotificationsAlarmRule NewRule(
         ServerNotificationStore store, IPublishedAlarmTracker? tracker = null) =>
-        new(store, NoopApi(), tracker ?? NoopPublishedAlarmTracker.Instance);
+        new(store, NoopApi(), tracker ?? NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create());
 
     private static INotificationsApi NoopApi()
     {
@@ -241,7 +241,7 @@ public class ServerNotificationsAlarmRuleTests
             "alarm",
             "shallow",
             AlarmSeverity.Danger);
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi());
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
 
         await Assert.That(info.Title).IsEqualTo("DEPTH");
         await Assert.That(info.Message).IsEqualTo("shallow");
@@ -263,7 +263,7 @@ public class ServerNotificationsAlarmRuleTests
             "alarm",
             null,
             AlarmSeverity.Danger);
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi());
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
 
         await Assert.That(info.Message).IsEqualTo("below transducer");
     }
@@ -357,7 +357,7 @@ public class ServerNotificationsAlarmRuleTests
             "alarm", "Dragging anchor", AlarmSeverity.Danger,
             Id: "anchor-uuid-1", Status: status);
 
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi());
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
         var ack = info.Acknowledger as SignalKNotificationAcknowledger;
 
         await Assert.That(ack).IsNotNull();
@@ -376,7 +376,7 @@ public class ServerNotificationsAlarmRuleTests
             "notifications.environment.depth.belowTransducer",
             "alarm", "shallow", AlarmSeverity.Danger);
 
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi());
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
 
         await Assert.That(info.Acknowledger).IsNull();
     }
@@ -398,7 +398,7 @@ public class ServerNotificationsAlarmRuleTests
             AlarmSeverity.Danger,
             Id: "mob-1", Status: status);
 
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi());
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
         var ack = info.Acknowledger as SignalKNotificationAcknowledger;
 
         await Assert.That(ack).IsNotNull();
@@ -475,7 +475,7 @@ public class ServerNotificationsAlarmRuleTests
             "notifications.foo", "alarm", "msg", AlarmSeverity.Warn,
             Id: "id-1", Status: null);
 
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi());
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
         var ack = info.Acknowledger as SignalKNotificationAcknowledger;
 
         await Assert.That(ack).IsNotNull();
@@ -489,5 +489,103 @@ public class ServerNotificationsAlarmRuleTests
         var settings = new FakeSettings();
         return new AlarmEvaluationContext(
             data, [], settings, DateTime.UtcNow, _ => false);
+    }
+
+    // --- Audible / mute capability ------------------------------------
+
+    private static NotificationStatus Status(bool silenced = false, bool canSilence = true) =>
+        new(Silenced: silenced, Acknowledged: false,
+            CanSilence: canSilence, CanAcknowledge: true, CanClear: false);
+
+    private static ServerNotification Depth(string state = "alarm", NotificationStatus? status = null,
+        bool? sound = true, string? id = "depth-1") =>
+        new("notifications.environment.depth.belowKeel", state, "Shallow",
+            state is "warn" or "alert" ? AlarmSeverity.Warn : AlarmSeverity.Danger,
+            Id: id, Status: status, MethodIncludesSound: sound);
+
+    [Test]
+    public async Task IsAudible_FreshAlarmWithSound_True()
+    {
+        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(status: Status()))).IsTrue();
+    }
+
+    [Test]
+    public async Task IsAudible_SilencedOnServer_False()
+    {
+        // Another plotter muted it: this speaker follows.
+        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(status: Status(silenced: true)))).IsFalse();
+    }
+
+    [Test]
+    public async Task IsAudible_VisualOnlyMethod_False()
+    {
+        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(sound: false))).IsFalse();
+    }
+
+    [Test]
+    public async Task IsAudible_NoMethodNoStatus_True()
+    {
+        // Pre-2.21 server or a plugin that omits method: sound as before.
+        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(status: null, sound: null, id: null))).IsTrue();
+    }
+
+    [Test]
+    public async Task IsAudible_Emergency_AlwaysTrue()
+    {
+        // An MOB keeps sounding even if a misbehaving plugin marks it
+        // silenced and visual-only.
+        var mob = new ServerNotification("notifications.mob", "emergency", "MOB", AlarmSeverity.Danger,
+            Id: "mob-1", Status: Status(silenced: true), MethodIncludesSound: false);
+        await Assert.That(ServerNotificationsAlarmRule.IsAudible(mob)).IsTrue();
+    }
+
+    [Test]
+    public async Task BuildAlarmInfo_CarriesAudibleAndMuteFlags()
+    {
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(
+            Depth(status: Status(silenced: true)), NoopApi(), TestNotificationMonitor.Create());
+        await Assert.That(info.Audible).IsFalse();
+        await Assert.That(info.Muteable).IsTrue();
+        // Already silent: nothing to mute.
+        await Assert.That(info.CanMute).IsFalse();
+    }
+
+    [Test]
+    public async Task BuildAlarmInfo_CanSilenceMirrorsServer()
+    {
+        var monitor = TestNotificationMonitor.Create();
+        var yes = ServerNotificationsAlarmRule.BuildAlarmInfo(Depth(status: Status()), NoopApi(), monitor);
+        var no = ServerNotificationsAlarmRule.BuildAlarmInfo(Depth(status: Status(canSilence: false)), NoopApi(), monitor);
+        var missing = ServerNotificationsAlarmRule.BuildAlarmInfo(Depth(status: null), NoopApi(), monitor);
+
+        await Assert.That(yes.Acknowledger!.CanSilence).IsTrue();
+        await Assert.That(no.Acknowledger!.CanSilence).IsFalse();
+        await Assert.That(missing.Acknowledger!.CanSilence).IsFalse();
+        // The helm can still mute locally when the server can't sync it.
+        await Assert.That(no.CanMute).IsTrue();
+        await Assert.That(missing.CanMute).IsTrue();
+    }
+
+    [Test]
+    public async Task BuildAlarmInfo_Emergency_NotMuteableAndNoServerSilence()
+    {
+        var mob = new ServerNotification("notifications.mob", "emergency", "MOB", AlarmSeverity.Danger,
+            Id: "mob-1", Status: Status(canSilence: true), MethodIncludesSound: true);
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(mob, NoopApi(), TestNotificationMonitor.Create());
+        await Assert.That(info.Muteable).IsFalse();
+        await Assert.That(info.CanMute).IsFalse();
+        await Assert.That(info.Acknowledger!.CanSilence).IsFalse();
+    }
+
+    [Test]
+    public async Task BuildAlarmInfo_ServerNotManaging_NoAcknowledger()
+    {
+        // After a 501 the actions stay on this plotter instead of failing
+        // on every tap; the alarm itself still shows and can be muted.
+        var monitor = TestNotificationMonitor.Create();
+        monitor.Report(NotificationAction.Acknowledge, "depth-1", OnaPlotter.Services.Api.ApiResult.Fail(null, 501));
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(Depth(status: Status()), NoopApi(), monitor);
+        await Assert.That(info.Acknowledger).IsNull();
+        await Assert.That(info.CanMute).IsTrue();
     }
 }
