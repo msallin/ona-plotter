@@ -99,25 +99,26 @@
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Fit)</span>
                     <span>Fit Track</span>
                 </button>
-                <button class="ctrl-more-item ctrl-more-overflow @(AnchorActive ? "ctrl-more-active" : "")"
-                        @onclick="() => Select(OnAnchorClicked)"
-                        title="@(AnchorActive ? "Raise anchor" : "Drop anchor")">
+                @* Anchor raise and Stop arm a two-step confirm. The menu
+                   stays open while armed so the "Confirm?" state shows
+                   on the row the helm just tapped; it closes once the
+                   action runs. MOB is not in this menu: it keeps its
+                   own bar button on every viewport. *@
+                <button class="ctrl-more-item ctrl-more-overflow @(AnchorActive ? "ctrl-more-active" : "") @(anchorClearConfirming ? "ctrl-more-confirming" : "")"
+                        style="--confirm-window: @(ConfirmWindowMs)ms;"
+                        @onclick="() => SelectGuarded(OnAnchorClicked, () => anchorClearConfirming)"
+                        title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorActive ? "Raise anchor" : "Drop anchor")">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Anchor)</span>
-                    <span>@(AnchorActive ? "Raise Anchor" : "Drop Anchor")</span>
-                </button>
-                <button class="ctrl-more-item ctrl-more-overflow @(MobActive ? "ctrl-more-active" : "")"
-                        @onclick="() => Select(OnMobClicked)"
-                        title="@(MobActive ? "Clear MOB" : "Man overboard")">
-                    <span class="ctrl-more-ico">@((MarkupString)Icons.Mob)</span>
-                    <span>@(MobActive ? "Clear MOB" : "MOB")</span>
+                    <span>@(anchorClearConfirming ? "Confirm raise?" : AnchorActive ? "Raise Anchor" : "Drop Anchor")</span>
                 </button>
                 @if (RouteNavigating)
                 {
-                    <button class="ctrl-more-item ctrl-more-overflow"
-                            @onclick="() => Select(OnStopClicked)"
-                            title="Stop navigation - clear the active route / destination">
+                    <button class="ctrl-more-item ctrl-more-overflow @(stopConfirming ? "ctrl-more-confirming" : "")"
+                            style="--confirm-window: @(ConfirmWindowMs)ms;"
+                            @onclick="() => SelectGuarded(OnStopClicked, () => stopConfirming)"
+                            title="@(stopConfirming ? "Tap again to stop navigation" : "Stop navigation - clear the active route / destination")">
                         <span class="ctrl-more-ico">@((MarkupString)Icons.X)</span>
-                        <span>@(stopConfirming ? "Confirm?" : "Stop")</span>
+                        <span>@(stopConfirming ? "Confirm stop?" : "Stop")</span>
                     </button>
                 }
                 <button class="ctrl-more-item ctrl-more-overflow @(MeasureActive ? "ctrl-more-active" : "")"
@@ -205,9 +206,9 @@
     @* Follow / Free stays in the bar on every viewport (no
        .ctrl-btn-overflow). On a phone, the helm wants
        a one-tap "snap back to the boat" affordance without diving
-       into the More menu first. Mobile bar therefore renders
-       [More, Free/Follow, Layers] -- the three controls that earn
-       a permanent slot. *@
+       into the More menu first. The compact bar therefore renders
+       [More, Free/Follow, MOB, Layers] -- the controls that earn a
+       permanent slot. *@
     <button class="ctrl-btn @(Follow ? "active" : "")" @onclick="OnToggleFollow" title="Follow boat (F)">
         <span class="ctrl-ico">@((MarkupString)Icons.Follow)</span>
         <span class="ctrl-lbl">@(Follow ? "Follow" : "Free")@(ShowKeyboardHints ? " (F)" : "")</span>
@@ -263,8 +264,10 @@
     @* MOB: one-tap DROP (no confirm - every second matters in a real
        MOB event), two-tap CLEAR when already active. Matches the Stop
        button's confirm pattern so the two safety-critical red buttons
-       feel the same under stress. *@
-    <button class="ctrl-btn ctrl-btn-overflow ctrl-btn-danger @(MobActive ? "active" : "") @(mobClearConfirming ? "ctrl-btn-confirming" : "")"
+       feel the same under stress. Never folds into the More menu: on
+       every viewport MOB is one tap away. *@
+    <button class="ctrl-btn ctrl-btn-danger ctrl-btn-mob @(MobActive ? "active" : "") @(mobClearConfirming ? "ctrl-btn-confirming" : "")"
+            style="--confirm-window: @(ConfirmWindowMs)ms;"
             @onclick="OnMobClicked"
             title="@(mobClearConfirming ? "Tap again to clear MOB" : MobActive ? "Clear MOB (M)" : "Man overboard (M)")">
         <span class="ctrl-ico">@((MarkupString)Icons.Mob)</span>
@@ -437,7 +440,8 @@
     /// the C# timer AND the CSS countdown bar via a custom property
     /// passed inline as --confirm-window so the visual countdown
     /// reaches zero at the exact moment the timer fires.</summary>
-    private const int ConfirmWindowMs = 3000;
+    private static readonly int ConfirmWindowMs =
+        (int)OnaPlotter.Utilities.TwoStepConfirm.Window.TotalMilliseconds;
 
     private async Task OnStopClicked()
     {
@@ -560,15 +564,16 @@
     }
 
     /// <summary>
-    /// Same Select() pattern but for local methods that aren't EventCallback
-    /// parameters (Anchor / MOB live here because they own the two-step
-    /// confirm state). Lets More-menu items reuse the close-then-invoke
-    /// flow without duplicating the closing logic per call site.
+    /// More-menu path for the actions that own a two-step confirm
+    /// (Anchor raise, Stop). Runs the action first; if it only armed the
+    /// confirm, the menu stays open so the helm sees "Confirm?" on the
+    /// row and can tap it again. Once the action actually ran (or was a
+    /// one-tap drop), the menu closes like any other item.
     /// </summary>
-    private async Task Select(Func<Task> action)
+    private async Task SelectGuarded(Func<Task> action, Func<bool> armed)
     {
-        if (MoreMenuOpen) await OnToggleMore.InvokeAsync();
         await action();
+        if (!armed() && MoreMenuOpen) await OnToggleMore.InvokeAsync();
     }
 
     // Close the Add flyout then invoke the picked action. The owner toggles

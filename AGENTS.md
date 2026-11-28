@@ -6,7 +6,7 @@ SignalK setup.
 ## Scope
 
 Safety-critical marine chartplotter. Blazor WASM, net11.0, no server-side
-Blazor. Runs on iPad / phone / 21" helm touchscreen. Any exception reaching
+Blazor. Runs on iPad / phone / 24" helm touchscreen. Any exception reaching
 Blazor's error UI is a user-visible failure on a boat with flaky wifi.
 Benchmark UX against dedicated commercial chartplotter hardware.
 
@@ -127,8 +127,19 @@ screenshots` in `OnaPlotter.UiTests` (setup in `screenshots.spec.js`).
 **CSS tokens.** Stacking uses the `--z-*` tiers in `app.css :root`
 (map-layer, hud, quick-bar, controls, popup, topbar, alarm, toast,
 modal); safe-area insets come from `--safe-top` / `--safe-bottom` and
-the derived `--app-height` / `--content-height`. No hardcoded z-index
-or `env(safe-area-inset-*)` in new rules.
+the derived `--app-height` / `--content-height` (plus `--safe-left` /
+`--safe-right`). No hardcoded z-index or `env(safe-area-inset-*)` in new
+rules.
+
+**Layout tiers.** Chart overlays respond to the map's own size through
+the `map` size container on `.map-container` (`@container map ...`),
+never `vw` / `vh`: compact below 720 px wide or 440 px tall, bottom
+corners lift above the bar below 1280 px. Chrome outside the map uses
+the compact-device media query `(max-width: 600px), (max-height: 500px)
+and (pointer: coarse)`. `pointer: coarse` sizes targets, it never picks a
+layout: it matches the iPad and the 24" helm screen alike. The tier list
+heads `app.css`; `layout-matrix.spec.js` asserts no overlap, nothing
+clipped and 44 px targets across phones, iPads, notebooks and the helm.
 
 ## Design decisions
 

@@ -1,14 +1,31 @@
 /* Dark nautical theme for OnaPlotter.
 
-   Canonical media-query breakpoints (use these; don't add new ones):
-     (max-width: 640px)   - phone portrait
-     (max-width: 820px)   - tablet portrait / phone landscape
-     (max-width: 1024px)  - laptop small
-     (pointer: coarse)    - touch devices regardless of width
-     (max-height: 500px) and (orientation: landscape) - phone landscape
-   Non-canonical values (600, 641, 900) exist in a few rules for grandfathered
-   behaviour; migrating those carries regression risk without clear benefit,
-   so leave in place and use the canonical set for new rules. */
+   Layout tiers (use these; don't add new ones):
+     Chart overlays key on the MAP's size, not the viewport - the
+     `map` size container on .map-container:
+       @container map (max-width: 719px) or (max-height: 440px)
+                                        compact map: 4-button bar with
+                                        MOB, chip band, bottom sheets
+       @container map (min-width: 720px) and (max-width: 1023px)
+                                        medium map: full, slimmer bar
+       @container map (max-width: 1279px)
+                                        bottom corner cards lift above
+                                        the bar and the centre stack
+     Chrome outside the map (topbar, sidebar, alarm banner, toasts)
+     keys on the device:
+       @media (max-width: 600px), (max-height: 500px) and (pointer: coarse)
+                                        compact device: phones in either
+                                        orientation (nav drawer, bottom
+                                        alarm banner)
+       @media (max-width: 1023px)       icon-only topbar chips
+     Input, never layout:
+       (any-pointer: coarse)            44 px+ touch targets
+       (hover: hover)                   hover-only styling
+     Helm (24" touchscreen): .page-big-type / .map-container.big-type,
+     on by default the first time the app opens on a large touch
+     screen (DisplayClass.IsLargeTouchScreen).
+   A few legacy width-only rules (600 / 640) remain for page content
+   that only reflows; don't copy them for new layout rules. */
 
 /* ===== Inter Variable - self-hosted for offline use =====
    One file covers weight 100..900. font-display: swap so the page
@@ -214,6 +231,11 @@
                     everything interactive so nothing behind stays
                     tappable
          fullscreen Blazor error UI */
+    /* Side-of-boat colours (navigation lights) for port / starboard
+       controls such as the autopilot nudge buttons. */
+    --nav-port: #dc2626;
+    --nav-stbd: #16a34a;
+
     --z-map-layer: 10;
     --z-hud: 500;
     --z-quick-bar: 700;
@@ -232,6 +254,10 @@
        box in a standalone PWA. */
     --safe-top:      env(safe-area-inset-top, 0px);
     --safe-bottom:   env(safe-area-inset-bottom, 0px);
+    /* Left / right insets: the notch and rounded corners of a phone in
+       landscape. Viewport-fixed overlays pad by these. */
+    --safe-left:     env(safe-area-inset-left, 0px);
+    --safe-right:    env(safe-area-inset-right, 0px);
     --topbar-height: 3rem;
     --app-height:    calc(100dvh - var(--safe-top) - var(--safe-bottom));
     --content-height: calc(var(--app-height) - var(--topbar-height));
@@ -252,13 +278,12 @@
          pointer:coarse : ctrl-btn min-height 56 + 8/12 padding ->
                           .map-controls padding 6/6 + border 2 ->
                           ~70px (override below).
-         mobile phone   : ctrl-btn min-height 44 + 3/4 padding ->
-                          .map-controls inherits pointer:coarse 6/6
-                          padding -> 44 + 12 + 2 = 58px (override
-                          inside the phone @media block below).
-         big-type       : ctrl-btn min-height 56 + 10/14 padding ->
-                          rendered ~70px regardless of pointer
-                          (override under .page-big-type below).
+         compact map    : ctrl-btn min-height 48 + .map-controls
+                          padding 6/6 + border 2 -> 62px (override
+                          inside the compact map container block).
+         big-type       : ctrl-btn min-height 64 + bar padding 6/6 +
+                          border 2 -> 78px (override under
+                          .page-big-type below).
        Each config's override sets --ctrl-bar-height to the real
        rendered height so --panel-bottom = ctrl-bar-height +
        ctrl-bar-offset + panel-gap places the route HUD's bottom
@@ -267,6 +292,10 @@
        override must change with it, or the HUD spacing breaks on
        that config (mobile, iPad, big-type). */
     --ctrl-bar-height: 64px;
+    /* Bar height on a compact map (see the compact map block); Big
+       screen mode raises it. The phone alarm banner, outside the map,
+       reads the same token to clear the bar. */
+    --ctrl-bar-height-compact: 62px;
     --ctrl-bar-offset: 12px;  /* Distance of the bar from the viewport bottom. */
     /* Gap between the bottom action bar and the bc-stack cards
        (anchor watch + active route). Helm-tuned: 4 px reads as a
@@ -889,6 +918,40 @@ a, .btn-link {
        bloat the layout. */
     margin-bottom: 0;
 }
+/* A closed section has no row, so it brings its own gap. */
+.dashboard-section:not([open]) { margin-bottom: 0.75rem; }
+/* Metric tiles flow on a grid sized by the content area, not by
+   Bootstrap's viewport breakpoints (which ignore the sidebar): two
+   tiles per row on a phone, three or four on an iPad, as many as fit
+   on the 24" helm screen. The Bootstrap col-* classes stay in the
+   markup and are neutralised here. */
+.dashboard-section .row.g-3 {
+    display: grid;
+    /* 9 rem: two tiles fit side by side on a 360 px phone. */
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: 1rem;
+    margin-left: 0;
+    margin-right: 0;
+}
+.dashboard-section .row.g-3 > [class*="col-"] {
+    width: auto;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+}
+/* Wide tiles (charts) take two tracks, except on a phone narrow enough
+   for one track, where span 2 would add an implicit column and scroll
+   the page sideways. */
+.dashboard-section .row.g-3 > .col-md-6:not(.col-sm-6) { grid-column: span 2; }
+@media (max-width: 359px) {
+    .dashboard-section .row.g-3 > .col-md-6:not(.col-sm-6) { grid-column: auto; }
+}
+/* Lat / lon never break inside a coordinate. */
+.dash-position {
+    white-space: nowrap;
+    font-size: clamp(1.2rem, 2.2vw, 1.8rem);
+    font-variant-numeric: tabular-nums;
+}
 .dashboard-section-summary {
     list-style: none;
     cursor: pointer;
@@ -965,9 +1028,11 @@ a, .btn-link {
    programmatically on route change for screen-reader orientation,
    not by user keyboard input, so a visible ring would mislead
    helmsmen into thinking the heading is an interactive control.
-   :focus-visible (not :focus) lets us keep an outline if a user
-   actually tabs to a tabindex'd H1 with the keyboard. */
-h1:focus:not(:focus-visible) {
+   Plain :focus, not :not(:focus-visible): browsers may treat a
+   scripted focus as focus-visible and paint the ring anyway, and
+   FocusOnNavigate's tabindex="-1" keeps the heading out of the Tab
+   order, so no keyboard user ever lands on it. */
+h1:focus {
     outline: none;
 }
 
@@ -1071,6 +1136,10 @@ h2 {
 .connection-dot.connected { background-color: var(--sev-ok); }
 .connection-dot.disconnected { background-color: var(--sev-danger); }
 .connection-dot.stale { background-color: var(--sev-warn); }
+/* Shape as well as colour, so the state reads in sunlight and for
+   colour-blind crew: round = live, diamond = stale, square = down. */
+.connection-dot.stale { border-radius: 1px; transform: rotate(45deg); }
+.connection-dot.disconnected { border-radius: 1px; }
 
 /* Retry button - only rendered when offline. Compact so it fits
    inside the top-row beside the chip without bumping the layout. */
@@ -1224,6 +1293,51 @@ h2 {
    active one whispers. Force inactive tabs to muted slate; let the
    active one pick up regular text colour and the bottom-border accent
    carries the active state. */
+/* Compact tier: the History trip table stacks each trip into a card
+   (label: value pairs in two columns, actions full-width underneath)
+   instead of a nine-column row that only scrolls sideways. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .history-trip-table thead { display: none; }
+    .history-trip-table,
+    .history-trip-table tbody { display: block; }
+    .history-trip-table tr.history-trip-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2px 12px;
+        padding: 8px 4px;
+        border-bottom: 1px solid var(--sk-border);
+    }
+    .history-trip-table tr.history-trip-row > td {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        border: 0;
+        padding: 2px 0;
+        text-align: right;
+    }
+    .history-trip-table tr.history-trip-row > td::before {
+        content: attr(data-label);
+        color: var(--sk-text-muted);
+        text-align: left;
+    }
+    .history-trip-table tr.history-trip-row > td.history-trip-actions {
+        grid-column: 1 / -1;
+        justify-content: flex-start;
+    }
+    .history-trip-table tr.history-trip-row > td.history-trip-actions::before { content: none; }
+    .history-trip-table .trip-action-btn { min-height: 44px; padding: 6px 12px; font-size: 0.85rem; }
+}
+
+/* The resource type tabs scroll sideways on a narrow screen instead
+   of wrapping onto a second row. */
+.resources-tabs.nav-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+.resources-tabs.nav-tabs::-webkit-scrollbar { display: none; }
+.resources-tabs .nav-item { flex: 0 0 auto; }
 .resources-tabs .nav-link {
     color: var(--sk-text-muted);
 }
@@ -1320,6 +1434,12 @@ h2 {
     width: 100%;
     border-radius: 0;
     overflow: hidden;
+    /* Size container for every overlay on the chart: map-side layout
+       (compact control bar, chip band, lifted bottom corners, panel
+       heights) keys on how much chart is actually left after the
+       sidebar, not on the viewport. Sizes are set explicitly above,
+       so size containment changes nothing about the box itself. */
+    container: map / size;
 }
 
 /* Make the map article flush to the edges (no horizontal padding steal).
@@ -1583,23 +1703,47 @@ h2 {
     max-width: min(760px, calc(100% - 2 * var(--hud-edge)));
 }
 
+/* === Bottom row of the chart ===
+   The control bar owns the bottom edge; nothing else may share its
+   row unless there is room on either side. From 1280 px of map width
+   the bar and the bottom-centre stack fit between the bottom corner
+   cards, so the corners keep the bottom edge and the centre stack is
+   capped to the gap between them. Below that the corners move up,
+   above the bar AND above the bottom-centre stack (whose live height
+   hudLayout.js publishes as --bc-stack-h), so the three can never
+   overlap. */
+@container map (min-width: 1280px) {
+    .hud-stack-bc {
+        max-width: min(760px, calc(100% - 2 * (var(--hud-stack-max-w) + var(--hud-edge) + var(--hud-gap))));
+    }
+}
+@container map (max-width: 1279px) {
+    .hud-stack-bl,
+    .hud-stack-br {
+        bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 0px));
+    }
+}
+/* Compact map: the chart quick-chips take their own band along the
+   top edge (see the Quick Chart Switcher rules), so the two top
+   corner stacks start below it. */
+@container map (max-width: 719px) {
+    .map-container:has(> .chart-quick-bar) > .hud-stack-tl,
+    .map-container:has(> .chart-quick-bar) > .hud-stack-tr {
+        top: calc(var(--hud-edge) + 44px + var(--hud-gap));
+    }
+}
+
 /* Fullscreen safe-area: when the app is fullscreen the stacks need
    extra padding to clear iOS notches / home-indicator / Dynamic Island.
    Mirrors the html:fullscreen rules above but on the stacks. */
 html:fullscreen .hud-stack-tl,
 html:fullscreen .hud-stack-tr {
-    top: max(24px, env(safe-area-inset-top));
+    top: max(24px, var(--safe-top));
 }
-html:fullscreen .hud-stack-tl { left: max(24px, env(safe-area-inset-left)); }
-html:fullscreen .hud-stack-tr { right: max(24px, env(safe-area-inset-right)); }
-html:fullscreen .hud-stack-bl {
-    bottom: max(24px, env(safe-area-inset-bottom));
-    left: max(24px, env(safe-area-inset-left));
-}
-html:fullscreen .hud-stack-br {
-    bottom: max(24px, env(safe-area-inset-bottom));
-    right: max(24px, env(safe-area-inset-right));
-}
+html:fullscreen .hud-stack-tl { left: max(24px, var(--safe-left)); }
+html:fullscreen .hud-stack-tr { right: max(24px, var(--safe-right)); }
+html:fullscreen .hud-stack-bl { left: max(24px, var(--safe-left)); }
+html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 /* HUD card - direct children of .hud-stack. Inherits the unified shell
    from .hud-panel,.hud-card above; this rule just locks pointer-events
@@ -1975,11 +2119,11 @@ html:fullscreen .hud-stack-br {
     transition: opacity 0.15s ease;
 }
 
-.ctrl-btn:hover {
+@media (hover: hover) { .ctrl-btn:hover {
     background: rgba(255,255,255,0.06);
     color: #fff;
-}
-.ctrl-btn:hover .ctrl-ico { opacity: 1; }
+} }
+@media (hover: hover) { .ctrl-btn:hover .ctrl-ico { opacity: 1; } }
 
 .ctrl-btn:active {
     transform: scale(0.96);
@@ -2008,10 +2152,10 @@ html:fullscreen .hud-stack-br {
 :root .ctrl-btn.ctrl-btn-danger {
     color: var(--sev-danger);
 }
-:root .ctrl-btn.ctrl-btn-danger:hover {
+@media (hover: hover) { :root .ctrl-btn.ctrl-btn-danger:hover {
     background: rgba(var(--sev-danger-rgb), 0.15);
     color: var(--sev-danger);
-}
+} }
 :root .ctrl-btn.ctrl-btn-danger.active {
     background: rgba(var(--sev-danger-rgb), 0.35);
     color: var(--sk-text);
@@ -2110,10 +2254,10 @@ html:fullscreen .hud-stack-br {
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
 }
-.map-btn:hover {
+@media (hover: hover) { .map-btn:hover {
     background: rgba(45, 50, 62, 0.95);
     border-color: rgba(255,255,255,0.2);
-}
+} }
 /* Cap inline-SVG glyphs so a stray 24x24 icon doesn't blow the
    button height; the Icons class currently ships 20 px but a later
    author bumping the SVG shouldn't have to think about row
@@ -3093,14 +3237,43 @@ html, body {
 
 .toast-stack {
     position: fixed;
-    bottom: 20px;
-    right: 20px;
+    bottom: calc(var(--safe-bottom) + 20px);
+    right: calc(var(--safe-right) + 20px);
     z-index: var(--z-toast);
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-width: 360px;
+    max-width: min(360px, calc(100vw - var(--page-sidebar-width, 0px) - 40px));
     pointer-events: none;
+}
+/* On the chart the toasts drop in under the topbar: the bottom edge
+   holds the control bar, the route / anchor edit bars and the active
+   route card, all of which a toast would cover. */
+.page-map .toast-stack {
+    top: calc(var(--below-topbar) + 8px);
+    bottom: auto;
+    /* The alarm banner shares this band on wide maps; it must never be
+       covered, so toasts slip under it if they still meet. */
+    z-index: calc(var(--z-alarm) - 1);
+}
+/* With a banner up, start below it (one banner row plus the snooze
+   chips under it). */
+.page-map .toast-stack.toast-stack-below-banner {
+    top: calc(var(--below-topbar) + 96px);
+}
+/* Compact tier: toasts drop in from the top, full content width. The
+   bottom of a phone screen already holds the control bar, the alarm
+   banner and the route-edit sheet; a toast there covered Save. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .toast-stack,
+    .page-map .toast-stack,
+    .page-map .toast-stack.toast-stack-below-banner {
+        top: calc(var(--below-topbar) + 8px);
+        bottom: auto;
+        left: calc(var(--page-sidebar-width, 0px) + var(--safe-left) + 8px);
+        right: calc(var(--safe-right) + 8px);
+        max-width: none;
+    }
 }
 
 .toast-item {
@@ -3140,7 +3313,7 @@ html, body {
     .toast-action { min-height: 32px; padding: 6px 12px; }
 }
 
-.toast-item:hover { background: var(--sk-surface-hover); }
+@media (hover: hover) { .toast-item:hover { background: var(--sk-surface-hover); } }
 
 .toast-success { border-left: 3px solid var(--sk-green); }
 .toast-warning { border-left: 3px solid var(--sk-orange); }
@@ -3186,6 +3359,16 @@ html, body {
     justify-content: center;
     padding: 0.5rem;
 }
+/* Compact devices show the menu as a drawer with labels, never the
+   collapsed rail, so the rail centring above does not apply. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .page.sidebar-collapsed .nav-item { padding-left: 1rem; padding-right: 1rem; /* px-3 */ }
+    .page.sidebar-collapsed .nav-link {
+        justify-content: flex-start;
+        gap: 0.6rem;
+        padding: 0.4rem 0.75rem;
+    }
+}
 
 /* Alarm banner stack: always centered on the CONTENT area, never on
    the raw viewport. We offset by half the sidebar width so the
@@ -3230,29 +3413,36 @@ html, body {
     gap: 12px;
     flex-wrap: wrap;         /* narrow viewport: buttons drop below text */
 }
-/* On phones, stack Snooze + Next WP under the alarm message instead of
-   squeezing them in a row. Keeps both buttons full-width so they hit
-   the WCAG target size without fighting for horizontal space.
-   Note: at the time of writing, the .alarm-banner-stack itself is
-   hidden on phones below (the helm sees active alarms via the
-   blinking topbar button + the alarm-log overlay instead) so this
-   rule only applies if the banner is brought back for a phone-
-   bottom-of-screen variant. Kept as defence-in-depth. */
-@media (max-width: 600px) {
+/* Compact tier (phones, both orientations): the banner moves to the
+   bottom of the screen, in the thumb zone and just above the map's
+   control bar, and shows only the top alarm; "+N more" opens the
+   log. A phone must never be left with only the blinking topbar
+   icon for a DANGER alarm: a guest or co-skipper does not know what
+   that icon means. Actions go full-width under the message so each
+   one keeps a 44 px target. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .alarm-banner-stack {
+        top: auto;
+        bottom: calc(var(--safe-bottom) + 8px);
+        left: calc(var(--page-sidebar-width, 0px) + var(--safe-left) + 8px);
+        right: calc(var(--safe-right) + 8px);
+        transform: none;
+        width: auto;
+        max-width: none;
+        max-height: 50%;
+        overflow-y: auto;
+    }
+    /* On the chart, clear the bottom control bar (compact height +
+       its offset from the bottom edge). */
+    .page-map .alarm-banner-stack {
+        bottom: calc(var(--safe-bottom) + var(--ctrl-bar-height-compact) + var(--ctrl-bar-offset) + 8px);
+    }
+    .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
+    .alarm-banner-stack > .alarm-banner:not(:first-child) { display: none; }
+    .alarm-banner-stack > .alarm-overflow-wide { display: none; }
+    .alarm-banner-stack > .alarm-overflow-compact { display: block; min-height: 44px; }
     .alarm-banner .alarm-snooze,
-    .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 140px; }
-}
-
-/* Phone: suppress the banner stack entirely. On a 390-wide viewport
-   the floating banner crowds the chart while not being noticeably
-   more visible than a blinking topbar button. Active alarms move
-   into the alarm-log overlay (with the same Snooze / Next-WP /
-   Hold-to-dismiss affordances) and the topbar button blinks to draw the eye -- one tap opens the full
-   list, one more dismisses. Desktop / iPad still show the banner
-   because horizontal real estate is plentiful and the banner is
-   the more glanceable form there. */
-@media (max-width: 600px) {
-    .alarm-banner-stack { display: none !important; }
+    .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 120px; min-height: 44px; }
 }
 /* Within the stack, only the top alarm pulses. Lower entries stay
    steady so the viewport isn't a disco. */
@@ -3428,7 +3618,7 @@ html, body {
 
 /* On phones, collapse to two lines per row: path + live above, use +
    plugin below. Grid still works but reads vertically. */
-@media (max-width: 640px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .paths-table { grid-template-columns: 40px 1fr; }
     .paths-row-header { display: none; }
     .paths-row {
@@ -3484,6 +3674,9 @@ html, body {
     margin-top: 2px;
 }
 .alarm-overflow:hover { background: rgba(255, 255, 255, 0.08); }
+/* Only the compact tier collapses the stack to its top banner and
+   needs this count; its media block shows it with a stronger selector. */
+.alarm-overflow-compact { display: none; }
 @media (pointer: coarse) {
     .alarm-overflow { min-height: 40px; font-size: 0.85rem; }
 }
@@ -3532,20 +3725,27 @@ html, body {
    depth alarm, and discover the long-press context menu. The card
    suppresses the touch coachmark on that first visit - the long-press
    tip is already covered by step 3. */
+/* Absolute, not fixed: .map-container is a size container, and engines
+   that apply layout containment make it the containing block anyway. */
 .welcome-backdrop {
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.5);
     z-index: calc(var(--z-modal) - 1);
     animation: welcome-fade 0.2s ease-out;
 }
 .welcome-card {
-    position: fixed;
+    position: absolute;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: var(--z-modal);
-    width: min(92vw, 440px);
+    width: min(92cqi, 440px);
+    /* A landscape phone has ~340 px of height: scroll inside the card
+       so "Got it" is always reachable. */
+    max-height: calc(100cqb - 32px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid rgba(var(--ann-route-rgb), 0.5);
@@ -3557,25 +3757,27 @@ html, body {
 .welcome-card h3 {
     margin: 0 0 6px 0;
     font-size: 1.25rem;
-    color: #f0d49c;
+    color: var(--panel-text);
     letter-spacing: 0.01em;
 }
-.welcome-sub { color: #94a3b8; margin: 0 0 14px 0; font-size: 0.85rem; }
+/* Theme tokens only: the card sits on --panel-bg-strong, which is
+   white in the light theme. */
+.welcome-sub { color: var(--panel-text-muted); margin: 0 0 14px 0; font-size: 0.9rem; }
 .welcome-steps {
     margin: 0 0 18px 0;
     padding-left: 1.4em;
     font-size: 0.88rem;
     line-height: 1.5;
 }
-.welcome-steps li { margin-bottom: 10px; color: #cbd5e1; }
-.welcome-steps strong { color: #e2e8f0; }
+.welcome-steps li { margin-bottom: 10px; color: var(--panel-text); }
+.welcome-steps strong { color: inherit; font-weight: 700; }
 .welcome-kbd {
     display: inline-block;
     padding: 1px 6px;
     background: rgba(var(--ann-route-rgb), 0.18);
     border: 1px solid rgba(var(--ann-route-rgb), 0.5);
     border-radius: 3px;
-    color: #f0d49c;
+    color: var(--panel-text);
     font-family: var(--bs-font-monospace, monospace);
     font-size: 0.82em;
 }
@@ -3600,8 +3802,11 @@ html, body {
    device. Discoverability for the long-press context menu. */
 .touch-coachmark {
     display: none;
-    position: fixed;
-    bottom: 88px;
+    /* Inside .map-container: sits above the control bar and any
+       bottom-centre HUD card instead of a fixed 88 px that the bar
+       outgrows on touch screens. */
+    position: absolute;
+    bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 0px) + 8px);
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-toast);
@@ -3622,7 +3827,7 @@ html, body {
        say "this is a tip, tap to dismiss". */
     animation: coachmark-pop 0.3s ease-out, coachmark-breathe 3s ease-in-out 0.3s infinite;
     pointer-events: auto;
-    max-width: calc(100vw - 40px);
+    max-width: calc(100% - 2 * var(--hud-edge));
     text-align: center;
 }
 @media (pointer: coarse) {
@@ -3650,8 +3855,10 @@ html, body {
        the chips stay tucked under the topbar instead of floating over
        the HUD. */
     top: calc(var(--below-topbar) + 4px);
-    left: 0;
-    right: 0;
+    /* Start at the content edge, never under the sidebar or a
+       landscape notch. */
+    left: calc(var(--page-sidebar-width, 0px) + var(--safe-left));
+    right: var(--safe-right);
     z-index: calc(var(--z-alarm) - 1);
     display: flex;
     flex-wrap: wrap;
@@ -3681,8 +3888,10 @@ html, body {
 .snooze-chip-time { color: #94a3b8; font-variant-numeric: tabular-nums; }
 .snooze-chip-close { color: #94a3b8; font-size: 0.9em; margin-left: 2px; }
 
-@media (min-width: 641px) {
-    .snooze-chips { left: 220px; }
+/* Compact tier: the alarm banner sits at the bottom, so the chips stay
+   tucked under the topbar even while an alarm is showing. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .snooze-chips.snooze-chips-below-banner { top: calc(var(--below-topbar) + 4px); }
 }
 @media (pointer: coarse) {
     .snooze-chip { min-height: 32px; padding: 6px 12px; font-size: 0.78rem; }
@@ -3714,17 +3923,15 @@ html, body {
     align-items: center;
     gap: 6px;
 }
-.alarm-log-btn:hover {
+@media (hover: hover) { .alarm-log-btn:hover {
     background: rgba(var(--sk-accent-rgb), 0.10);
     color: var(--sk-text);
     border-color: var(--sk-accent);
-}
-@media (pointer: coarse) {
-    /* Touch: tighten typography for the icon-only mobile form;
-       height stays at 2 rem so the bottom border isn't clipped
-       by the topbar's own bottom-stroke and the button still
-       lines up with the search input next to it. */
-    .alarm-log-btn { padding: 0 8px; font-size: 0.78rem; }
+} }
+@media (any-pointer: coarse) {
+    /* Touch: 44 px target like every other topbar control; the 3 rem
+       topbar still clears its bottom stroke. */
+    .alarm-log-btn { padding: 0 8px; font-size: 0.78rem; height: 44px; min-height: 44px; }
 }
 
 /* Update-available chip. Sits in the topbar between the alarm log
@@ -4075,7 +4282,7 @@ html, body {
     z-index: calc(var(--z-alarm) - 1);
     background: transparent;
 }
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-backdrop { background: rgba(0, 0, 0, 0.35); }
 }
 
@@ -4097,7 +4304,7 @@ html, body {
        than clipping), and scales ~28% of the viewport between. */
     width: clamp(360px, 28vw, 560px);
     max-width: calc(100vw - 72px);
-    max-height: 70vh;
+    max-height: calc(var(--content-height) - 16px);
     z-index: calc(var(--z-alarm) + 1);
     background: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);
@@ -4118,7 +4325,7 @@ html, body {
    and the X button would feel like the only escape; starting at
    3 rem keeps the topbar visible so the helm can also tap the
    blinking alarm button to dismiss. */
-@media (max-width: 640px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-panel {
         top: var(--below-topbar);
         right: 0;
@@ -4130,7 +4337,7 @@ html, body {
         max-height: none;
         border-radius: 0;
         border: none;
-        padding-bottom: env(safe-area-inset-bottom);
+        padding-bottom: var(--safe-bottom);
         animation: alarm-log-slide-up 0.22s ease-out;
     }
 }
@@ -4147,7 +4354,7 @@ html, body {
    map doesn't slide around when the user swipes in the sheet.
    MainLayout sets .page-alarm-log-open while the log is open; the
    phone-only query leaves desktop-dropdown mode unaffected. */
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .page.page-alarm-log-open {
         overflow: hidden;
         height: var(--app-height);
@@ -4197,7 +4404,7 @@ html, body {
 /* Phone layout: stack to two rows. Top row: time + title + reason;
    bottom row: the message. Grid columns auto-size so the title stays
    bold and obvious, the reason stays in the meta line. */
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-item {
         grid-template-columns: auto 1fr auto;
         grid-template-areas:
@@ -4331,7 +4538,7 @@ html, body {
    seizure-inducing; reduced-motion users keep the steady tint and
    an outline (see the prefers-reduced-motion block). Desktop / iPad
    don't blink because they still render the banner. */
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-btn.alarm-log-btn-active {
         position: relative;
         background: rgba(var(--sev-danger-rgb), 0.25);
@@ -4537,81 +4744,73 @@ html.night-mode-global body {
    primary type). A phone is a reference device, not an active helm;
    the dials add real estate without adding info you can't read off
    the digit. */
-/* Phone breakpoint covers BOTH orientations of a typical handheld:
-     - portrait phone: max-width 600 (e.g. iPhone 14 Pro 390x844)
-     - landscape phone: max-height 500 + max-width 900 catches the
-       same device rotated (844x390) without dragging in iPad
-       landscape (1180x820, falls through to the regular layout)
-   Without the second condition the helm flipping their phone to
-   landscape got the desktop HUDs back - much too big for the
-   small viewport. */
-@media (max-width: 600px),
-       (max-height: 500px) and (max-width: 900px) {
+/* === Compact map ===
+   Keyed on the MAP's own size (the `map` size container on
+   .map-container), not the viewport: the sidebar, Split View and a
+   phone in either orientation all change how much chart is left, and
+   only the map knows. Below 720 px wide (phones, iPad mini portrait,
+   iPad portrait with the sidebar open) the full bar would cover the
+   bottom HUD cards, and below 440 px tall (phones in landscape) it
+   would eat the chart, so both collapse to the compact layout.
+
+   Tokens are redefined on the map's children because a container
+   query cannot style the container itself; --panel-bottom is
+   recomputed there for the same reason (it resolves where defined). */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container > * {
+        --ctrl-bar-height: var(--ctrl-bar-height-compact);
+        --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
+        --hud-font-value:   clamp(1.1rem, 3.2cqb, 1.4rem);
+        --hud-font-primary: clamp(1.4rem, 4.2cqb, 2.2rem);
+        --hud-font-label:   0.75rem;
+    }
     .map-controls {
-        max-width: 95%;
-        flex-wrap: wrap;
+        max-width: calc(100% - 2 * var(--hud-edge));
+        flex-wrap: nowrap;
         justify-content: center;
-        gap: 2px;
+        gap: 4px;
     }
-    /* Phone bar: shrink the buttons so the bar height matches the
-       bottom HUD card height (label + value, ~46-50px) instead of
-       inheriting the 56-tall touch-coarse rule. The icon stays
-       tappable through padding + the parent flex layout; the
-       smaller font + tighter padding bring the bar in line with
-       the corner cards visually. */
+    /* Compact bar: More / Follow / MOB / Layers (plus Stop while a
+       route is active). 48 px targets with 12 px labels: big enough
+       for a cold, wet thumb and still readable at arm's length. Bar
+       height = 48 + 12 (padding) + 2 (border) = 62 px, which the
+       --ctrl-bar-height token above must match. */
     .ctrl-btn {
-        padding: 3px 4px;
-        font-size: 0.55rem;
-        min-height: 44px;
-        min-width: 40px;
+        padding: 4px 6px;
+        font-size: 0.75rem;
+        min-height: 48px;
+        min-width: 56px;
     }
-    .ctrl-btn .ctrl-ico svg { width: 18px; height: 18px; }
+    .ctrl-btn .ctrl-ico svg { width: 20px; height: 20px; }
+    /* Big screen mode keeps its 64 px height but not its 72 px width:
+       four or five of those overrun a compact bar and clip MOB. */
+    .page.page-big-type .map-container .ctrl-btn { min-width: 56px; }
     .ctrl-sep { display: none; }
     .ctrl-btn-overflow { display: none !important; }
-    /* Bar-overflow items in the More menu: turn them on for phone
-       (the bar itself is collapsed so they need a home). The
-       default rule below the @media block keeps them hidden on
-       desktop / iPad. .ctrl-more-item uses display: flex; the
-       separator is a plain block element. */
+    /* Bar-overflow items in the More menu: turn them on here (the bar
+       is collapsed so they need a home). The default rule above keeps
+       them hidden on wider maps. .ctrl-more-item uses display: flex;
+       the separator is a plain block element. */
     .ctrl-more-overflow { display: flex !important; }
     div.ctrl-more-overflow { display: block !important; }
-    /* Items that are second-tier on a phone (Centre / Fit
-       Track / Legend / Tips). Tagged in MapControls.razor with
-       .ctrl-more-mobile-hide; suppressed here so the menu stays
-       short enough to fit a 390-wide viewport. The wins-by-source-
-       order rule applies (later !important rule beats earlier),
-       which is why this lives inside the @media block, after the
-       .ctrl-more-overflow re-enable above. */
+    /* Second-tier items on a compact map (Centre / Fit Track / Legend
+       / Tips), tagged .ctrl-more-mobile-hide in MapControls.razor. The
+       later !important rule wins by source order, which is why this
+       sits after the .ctrl-more-overflow re-enable above. */
     .ctrl-more-mobile-hide { display: none !important; }
-    /* Phone bar: ctrl-btn min-height 44 (WCAG floor, set in this
-       same @media block above) + .map-controls padding 6/6 inherited
-       from pointer:coarse + 2px border = ~58px rendered. Keeping this
-       in sync makes --panel-bottom = 58 + 12 + 4 = 74px so the HUD
-       sits exactly --panel-gap above the bar's top edge instead of
-       overlapping it. */
-    :root { --ctrl-bar-height: 58px; }
-    /* If the More menu still overflows after the mobile-hide trim
-       (long route name + race-mode timer + active-anchor row), let
-       it scroll inside its own bounds rather than running past the
-       viewport edge where some rows would be unreachable. dvh
-       includes the iOS bottom toolbar so the menu doesn't extend
-       behind it. */
+    .ctrl-more-item { min-height: 48px; font-size: 1rem; }
+    /* The More menu is sized to the map, never the viewport: anything
+       taller scrolls inside the menu instead of being clipped by the
+       map's overflow:hidden. */
     .ctrl-more-menu {
-        max-height: calc(100dvh - var(--ctrl-bar-height) - 24px);
+        max-height: calc(100cqb - var(--panel-bottom) - var(--hud-edge));
         overflow-y: auto;
-        max-width: calc(100vw - 24px);
+        max-width: calc(100cqi - 2 * var(--hud-edge));
         overflow-x: auto;
         overscroll-behavior: contain;
     }
 
-    /* Topbar: drop the fullscreen toggle on phones. The browser's
-       own fullscreen / immersive mode covers the same ergonomic
-       and Safari iOS doesn't expose requestFullscreen() on the
-       document anyway. Saves an icon-width in the (already busy)
-       phone topbar. */
-    .topbar-fullscreen-btn { display: none !important; }
-
-    /* === Phone HUD compact ===
+    /* === Compact HUD ===
        Cards stay anchored to their corners (same positions as desktop /
        tablet); only the CONTENT is trimmed:
        - dials hidden (wind + compass) - text only
@@ -4656,31 +4855,85 @@ html.night-mode-global body {
         display: none;
     }
 
-    /* Phone HUD: ~2pt smaller across the whole HUD typography
-       so an additional row (e.g. the active-route DTW / BRG /
-       VMG / TTG strip) fits in the same vertical budget. The
-       tokens cascade through every .hud-card-* / .hud-value /
-       .hud-label rule, so updating them once here covers SOG /
-       AW / COG / Depth / HDG and the route HUD card together.
-       Original tokens (defined at :root):
-         --hud-font-value:   clamp(1.2rem, 3.6dvh, 1.6rem)
-         --hud-font-primary: clamp(1.6rem, 4.8dvh, 2.5rem)
-         --hud-font-label:   0.75rem
-       2 pt at 16 px = 0.13 rem. Round to clean steps. */
-    :root {
-        --hud-font-value:   clamp(1.0rem, 3.2dvh, 1.4rem);
-        --hud-font-primary: clamp(1.4rem, 4.2dvh, 2.2rem);
-        --hud-font-label:   0.65rem;
-    }
-
     /* Phone HUD: keep the unit inline AFTER the digit ("6.4 kn").
        display:block here puts the unit on its own line and on a
        narrow flex parent it can reflow to BEFORE the digit, which
        reads as "kn 6.4". Inline keeps the visual order stable. */
     .hud-unit {
-        font-size: 0.62rem;
+        font-size: 0.75rem;
         margin-left: 0.15em;
     }
+
+    /* Phone route HUD: compact mobile layout for the active-route
+       card. The desktop / iPad layout has six metrics on one
+       horizontal row + a "Route total" footer, both eating ~120 px
+       of vertical real estate that on a 390-wide phone competes
+       with the chart itself. Tighter spacing + 2-column grid +
+       collapsed footer brings it down to a glanceable strip. */
+    .route-panel {
+        padding: 4px 8px !important;
+        /* The bc stack is itself an inline-size container (and already
+           capped to the map), so 100cqi would be the stack, not the map. */
+        max-width: 100%;
+    }
+    .route-panel-compact .route-info-row,
+    .route-panel-compact .route-total-row {
+        /* Override the desktop 56 px padding (chevron clearance):
+           on phone the chevrons are absolutely positioned at the
+           edges and overlap the row; padding reserves space. The
+           desktop value (56) is too generous for phone; trim to
+           44 which is the chevron's true coarse-pointer width
+           plus 4 px breathing. */
+        padding-left: 44px;
+        padding-right: 44px;
+    }
+    .route-info-row {
+        flex-wrap: wrap;
+        gap: 4px 10px;
+    }
+    .route-info-item .hud-label {
+        font-size: 0.6rem;
+        opacity: 0.7;
+    }
+    .route-info-item .hud-value {
+        font-size: 0.85rem;
+    }
+    .route-total-row {
+        font-size: 0.65rem;
+        gap: 6px;
+    }
+    .route-total-label {
+        font-size: 0.55rem;
+    }
+    /* Phone route HUD: drop the per-leg TTG / ETA fields so DTW /
+       BRG / VMG fit on one line inside a 390-wide viewport without
+       wrapping. The macro ETA still rides along at the bottom
+       inside the .route-total-row (route-passed / route-remaining
+       + ETA-of-arrival), which is what the helm actually wants on
+       a phone - the per-leg time changes every leg, the route-
+       total reads steady. Per-leg fields tagged in HudRouteCard
+       with .route-info-item-leg-time.
+       Prev/next chevron buttons stay on phone (there is room for
+       them); they sit absolute-positioned in the
+       gutters of the compact route panel and skip a leg with one
+       tap, faster than tapping the polyline waypoint dot. Their
+       tap target stays at the desktop ~36x32 size set on
+       .route-wp-step-btn below. */
+    .route-panel .route-info-item-leg-time { display: none !important; }
+}
+
+/* === Compact device ===
+   Viewport-level rules for chrome that lives outside the map (topbar,
+   sidebar, page typography). Phones in portrait (<= 600 px wide) and
+   any touch device in landscape with <= 500 px of height, which also
+   catches the large phones (932x430, 915x412) a width cap missed. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* Topbar: drop the fullscreen toggle on phones. The browser's
+       own fullscreen / immersive mode covers the same ergonomic
+       and Safari iOS doesn't expose requestFullscreen() on the
+       document anyway. Saves an icon-width in the (already busy)
+       phone topbar. */
+    .topbar-fullscreen-btn { display: none !important; }
 
     /* === Phone topbar ===
        Every topbar control keeps a 44 px touch target (WCAG 2.5.5,
@@ -4754,44 +5007,6 @@ html.night-mode-global body {
         font-size: 0.85rem;
     }
 
-    /* Notifications: icon + corner count badge instead of the text
-       label (markup carries both, CSS picks one). The icon / badge
-       selectors carry the button class so they outrank the default
-       display:none rules that sit after this block. */
-    .alarm-log-label-full { display: none; }
-    .alarm-log-btn .alarm-log-icon { display: inline-flex; align-items: center; }
-    .alarm-log-btn .alarm-log-badge { display: block; }
-    .alarm-log-btn {
-        position: relative;
-        padding: 0;
-        line-height: 1;
-    }
-    .alarm-log-badge {
-        position: absolute;
-        top: 2px;
-        right: 2px;
-        min-width: 16px;
-        height: 16px;
-        padding: 0 3px;
-        border-radius: 8px;
-        background: var(--sev-warn);
-        color: #1f2937;
-        font-size: 0.65rem;
-        font-weight: 700;
-        line-height: 16px;
-        text-align: center;
-    }
-
-    /* Update / Not-logged-in: glyph only; the fill colour keeps them
-       distinct and aria-label carries the words. */
-    .topbar-chip-label { display: none; }
-    .update-available-chip,
-    .auth-warning-chip {
-        padding: 0;
-        font-size: 1.15rem;
-        line-height: 1;
-    }
-
     /* Place search: magnifier until tapped, then the input takes the
        width the zoom pair gives up (.topbar-search-active). 16 px font
        stops iOS Safari zooming the page on focus. */
@@ -4841,19 +5056,11 @@ html.night-mode-global body {
     .topbar-search-active .update-available-chip,
     .topbar-search-active .auth-warning-chip { display: none !important; }
 
-    /* Phone-wide font shrink (~2pt). Cascades through everything
-       that doesn't carry an explicit font-size, including the route
-       HUD card text, dashboard tables, the layers panel, the
-       settings forms, etc. The HUD-token block above already
-       handles the bigger headline numbers; this catches the
-       remaining body copy. */
-    html { font-size: 13px; }
-
-    /* Phone: narrower expanded sidebar so the chart gets more pixels
-       (the width itself is set in MainLayout.razor.css, where it can
-       outrank the scoped default). The collapsed rail keeps its 4 rem
-       so the icon targets stay above 44 px. */
-    .page                      { --page-sidebar-width: 7rem; }
+    /* The navigation is an overlay drawer here (MainLayout.razor.css),
+       so it takes no width from the page. */
+    .page,
+    .page.sidebar-collapsed    { --page-sidebar-width: 0px; }
+    .top-row .topbar-menu-btn  { display: inline-flex !important; }
 
     /* Phone Dashboard: shrink the metric typography so 4-6 cards
        fit per row instead of 1-2. The desktop .metric-xl: 3rem
@@ -4867,61 +5074,75 @@ html.night-mode-global body {
     .dashboard-section .card-body { padding: 0.5rem 0.4rem; }
     .dashboard-section .card-subtitle { font-size: 0.7rem; }
 
-    /* Phone route HUD: compact mobile layout for the active-route
-       card. The desktop / iPad layout has six metrics on one
-       horizontal row + a "Route total" footer, both eating ~120 px
-       of vertical real estate that on a 390-wide phone competes
-       with the chart itself. Tighter spacing + 2-column grid +
-       collapsed footer brings it down to a glanceable strip. */
-    .route-panel {
-        padding: 4px 8px !important;
-        max-width: calc(100vw - 24px);
-    }
-    .route-panel-compact .route-info-row,
-    .route-panel-compact .route-total-row {
-        /* Override the desktop 56 px padding (chevron clearance):
-           on phone the chevrons are absolutely positioned at the
-           edges and overlap the row; padding reserves space. The
-           desktop value (56) is too generous for phone; trim to
-           44 which is the chevron's true coarse-pointer width
-           plus 4 px breathing. */
-        padding-left: 44px;
-        padding-right: 44px;
-    }
-    .route-info-row {
-        flex-wrap: wrap;
-        gap: 4px 10px;
-    }
-    .route-info-item .hud-label {
-        font-size: 0.6rem;
-        opacity: 0.7;
-    }
-    .route-info-item .hud-value {
-        font-size: 0.85rem;
-    }
-    .route-total-row {
-        font-size: 0.65rem;
-        gap: 6px;
-    }
-    .route-total-label {
-        font-size: 0.55rem;
-    }
-    /* Phone route HUD: drop the per-leg TTG / ETA fields so DTW /
-       BRG / VMG fit on one line inside a 390-wide viewport without
-       wrapping. The macro ETA still rides along at the bottom
-       inside the .route-total-row (route-passed / route-remaining
-       + ETA-of-arrival), which is what the helm actually wants on
-       a phone - the per-leg time changes every leg, the route-
-       total reads steady. Per-leg fields tagged in HudRouteCard
-       with .route-info-item-leg-time.
-       Prev/next chevron buttons stay on phone (there is room for
-       them); they sit absolute-positioned in the
-       gutters of the compact route panel and skip a leg with one
-       tap, faster than tapping the polyline waypoint dot. Their
-       tap target stays at the desktop ~36x32 size set on
-       .route-wp-step-btn below. */
-    .route-panel .route-info-item-leg-time { display: none !important; }
 }
+/* === Medium and compact topbar ===
+   Below 1024 px (iPad portrait, iPad mini, phones) the topbar has no
+   room for worded chips beside the search box and the zoom / night
+   buttons: "Not logged in" and "Notifications 3" wrapped to three
+   lines and hung below the bar. They become icon + badge here; the
+   aria-labels and titles keep the words. */
+@media (max-width: 1023px) {
+    /* Notifications: icon + corner count badge instead of the text
+       label (markup carries both, CSS picks one). The icon / badge
+       selectors carry the button class so they outrank the default
+       display:none rules that sit after this block. */
+    .alarm-log-label-full { display: none; }
+    .alarm-log-btn .alarm-log-icon { display: inline-flex; align-items: center; }
+    .alarm-log-btn .alarm-log-badge { display: block; }
+    .alarm-log-btn {
+        position: relative;
+        padding: 0;
+        line-height: 1;
+    }
+    .alarm-log-badge {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 3px;
+        border-radius: 8px;
+        background: var(--sev-warn);
+        color: #1f2937;
+        font-size: 0.65rem;
+        font-weight: 700;
+        line-height: 16px;
+        text-align: center;
+    }
+
+    /* Update / Not-logged-in: glyph only; the fill colour keeps them
+       distinct and aria-label carries the words. */
+    .topbar-chip-label { display: none; }
+    .update-available-chip,
+    .auth-warning-chip {
+        padding: 0;
+        font-size: 1.15rem;
+        line-height: 1;
+    }
+
+    .update-available-chip,
+    .auth-warning-chip,
+    .alarm-log-btn {
+        min-width: 44px;
+        min-height: 44px;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+}
+
+/* Medium map (iPad portrait with the rail collapsed, small laptops):
+   the full bar stays, with slimmer buttons so all of them fit beside
+   the 720 px compact threshold. */
+@container map (min-width: 720px) and (max-width: 1023px) {
+    .ctrl-btn {
+        min-width: 56px;
+        padding-left: 6px;
+        padding-right: 6px;
+    }
+}
+
 /* Default (non-phone): show the full alarm-log text label, hide
    the icon-only form. The phone block above inverts it with
    higher-specificity selectors, since this rule comes later. */
@@ -4929,6 +5150,22 @@ html.night-mode-global body {
 .alarm-log-badge { display: none; }
 /* Search magnifier is the phone-only form of the place search. */
 .topbar-search .topbar-search-toggle { display: none; }
+/* Menu button opens the navigation drawer; compact devices only. The
+   selector outranks the scoped .topbar-icon-btn display rule in
+   MainLayout.razor.css; the compact block shows it with !important. */
+.page .top-row .topbar-menu-btn.topbar-icon-btn { display: none; }
+/* The backdrop only exists in the drawer tier: a window widened while
+   the drawer is open must not leave the whole app dimmed. */
+.nav-drawer-backdrop { display: none; }
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .nav-drawer-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: calc(var(--z-modal) - 1);
+        background: rgba(0, 0, 0, 0.45);
+    }
+}
 
 /* Phone topbar priority: the zoom pair drops out when the row is too
    narrow for it next to the status chips. `topbar` is the inline-size
@@ -5030,7 +5267,7 @@ html.night-mode-global body {
     /* Sit above the bc-stack: --panel-bottom is the bc-stack's bottom
        offset, plus a slot for the card itself (~64 px), plus a 12 px
        gap so the chip reads as "above the card" not "touching it". */
-    bottom: calc(var(--panel-bottom) + 64px + 12px);
+    bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 64px) + 12px);
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-controls);
@@ -5119,8 +5356,11 @@ html.night-mode-global body {
 .chart-panel {
     position: absolute;
     bottom: var(--panel-bottom);
-    left: 50%;
-    transform: translateX(-50%);
+    /* Docked to the right edge, above the control bar, instead of
+       floating over the middle of the chart where own ship usually
+       is. On a compact map it becomes a full-width bottom sheet (see
+       the rule after this one). */
+    right: var(--hud-edge);
     z-index: var(--z-controls);
     background: var(--panel-bg);
     color: var(--panel-text);
@@ -5134,11 +5374,11 @@ html.night-mode-global body {
     border-radius: 8px;
     padding: 10px 14px;
     min-width: 220px;
-    max-width: 360px;
-    /* 300 px is too short on a 21" helm screen and forces scroll
-       through a tiny window. min(75vh, 560px) keeps the panel usable
-       on a phone and luxurious on a wide screen (fits ~20 chart rows). */
-    max-height: min(75vh, 560px);
+    max-width: min(24rem, calc(100cqi - 2 * var(--hud-edge)));
+    /* Sized to the map, never the viewport: everything between the bar
+       and the top edge of the chart, so no row ever ends up clipped
+       by the map's overflow:hidden where it can't be scrolled to. */
+    max-height: calc(100cqb - var(--panel-bottom) - var(--hud-edge));
     overflow-y: auto;
     overscroll-behavior: contain;
     /* Containment hint so the scroll area's paint doesn't invalidate
@@ -5147,8 +5387,17 @@ html.night-mode-global body {
     contain: layout paint;
 }
 
+@container map (max-width: 719px) {
+    .map-container .chart-panel {
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        min-width: 0;
+        max-width: none;
+    }
+}
+
 .chart-panel-header {
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     /* Theme-aware muted: a hard-coded white alpha reads fine on the
@@ -5211,7 +5460,7 @@ html.night-mode-global body {
     .section-toggle { min-height: 48px; padding: 12px 4px !important; }
     /* Wider panel on touch so the descriptions don't push the reorder
        controls off-screen on portrait-phone widths. */
-    .chart-panel { min-width: 300px; max-width: 94vw; padding: 14px 16px; }
+    .chart-panel { min-width: min(300px, calc(100cqi - 2 * var(--hud-edge))); padding: 14px 16px; }
     /* Destructive-action buttons in Layers rows: keep them tappable
        without growing the row height. 40 px is the commercial-chart-
        plotter standard. */
@@ -5813,7 +6062,7 @@ html.night-mode-global body {
 }
 .rawstream-paused { color: var(--sev-warn); font-weight: 600; }
 
-@media (max-width: 640px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .rawstream-row {
         grid-template-columns: 52px 14px 1fr;
         grid-template-rows: auto auto auto auto;
@@ -6250,13 +6499,24 @@ html.night-mode-global body {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
-.ctrl-more-item:hover {
+@media (hover: hover) { .ctrl-more-item:hover {
     background: rgba(255, 255, 255, 0.08);
-}
+} }
 .ctrl-more-item.ctrl-more-active {
     background: rgba(96, 165, 250, 0.18);
     color: #93c5fd;
 }
+/* Armed two-step confirm inside the More menu (Raise anchor, Stop):
+   same danger treatment as the armed bar button so the row the helm
+   just tapped reads as "tap again to commit". */
+.ctrl-more-item.ctrl-more-confirming,
+.ctrl-more-item.ctrl-more-confirming:hover {
+    background: var(--alarm-danger-bg);
+    color: var(--alarm-danger-fg);
+    box-shadow: inset 0 0 0 2px var(--sev-danger);
+    font-weight: 700;
+}
+.ctrl-more-item.ctrl-more-confirming .ctrl-more-ico { color: inherit; }
 .ctrl-more-ico {
     width: 20px;
     height: 20px;
@@ -6620,9 +6880,19 @@ html.night-mode-global body {
 
 .ap-controls {
     display: flex;
-    gap: 4px;
+    gap: 6px;
     justify-content: center;
     margin: 6px 0 4px;
+}
+/* Port / starboard split: a 16 px+ gap between -1 and +1 and the
+   navigation-light colours on the button edge. Not severity colours:
+   these name a side of the boat, not a state. */
+.ap-controls-gap { flex: 0 0 16px; }
+.ap-btn.ap-btn-port { box-shadow: inset 3px 0 0 var(--nav-port); }
+.ap-btn.ap-btn-stbd { box-shadow: inset -3px 0 0 var(--nav-stbd); }
+@media (any-pointer: coarse) {
+    .ap-controls .ap-btn { min-width: 48px; min-height: 48px; }
+    .ap-modes { gap: 8px; }
 }
 
 /* Autopilot + radar HUD buttons (range stepper, Transmit, mode pills).
@@ -6648,10 +6918,10 @@ html.night-mode-global body {
     font-variant-numeric: tabular-nums;
     -webkit-tap-highlight-color: transparent;
 }
-.ap-btn:hover {
+@media (hover: hover) { .ap-btn:hover {
     background: var(--hud-btn-bg-hover, rgba(255,255,255,0.12));
     border-color: var(--hud-btn-border-hover, rgba(255,255,255,0.25));
-}
+} }
 .ap-btn:active { transform: scale(0.94); }
 
 .ap-modes {
@@ -6675,7 +6945,7 @@ html.night-mode-global body {
     transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
     -webkit-tap-highlight-color: transparent;
 }
-.ap-mode-btn:hover { border-color: var(--sk-accent); color: var(--sk-text); }
+@media (hover: hover) { .ap-mode-btn:hover { border-color: var(--sk-accent); color: var(--sk-text); } }
 .ap-mode-btn.active {
     /* Active fill + inset border drive off --sk-accent-rgb so the
        autopilot mode pill matches the theme accent on light / high-
@@ -6859,7 +7129,8 @@ html.night-mode-global body {
     font-size: 3.4rem;
 }
 .map-container.big-type .hud-label {
-    font-size: 0.75rem;
+    /* 16 px: the smallest text that reads from the helm, 1-2 m off. */
+    font-size: 1rem;
 }
 .map-container.big-type .hud-position {
     font-size: 0.9rem;
@@ -6880,11 +7151,16 @@ html.night-mode-global body {
    shown with Big screen mode on, so chrome outside .map-container
    (control bar, toasts, alarm banner) picks it up too. */
 .page.page-big-type .ctrl-btn {
-    min-height: 56px;
+    min-height: 64px;
+    min-width: 72px;
     padding: 10px 14px;
     font-size: 0.95rem;
 }
-.page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 0.85rem; }
+.page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 1rem; }
+/* Layers panel at helm size: wider, with readable section headers. */
+.page.page-big-type .chart-panel { max-width: min(30rem, calc(100cqi - 2 * var(--hud-edge))); font-size: 1.05rem; }
+.page.page-big-type .chart-panel-header,
+.page.page-big-type .section-toggle { font-size: 0.95rem; }
 .page.page-big-type .ctrl-more-item {
     min-height: 52px;
     font-size: 1rem;
@@ -6927,7 +7203,11 @@ html.night-mode-global body {
          future --ctrl-bar-offset / --panel-gap change still
          lands here. */
 .page.page-big-type {
-    --ctrl-bar-height: 70px;
+    /* 64 px button + 20 px padding... see .ctrl-btn above: 64 + 12
+       (bar padding) + 2 (border) = 78. */
+    --ctrl-bar-height: 78px;
+    --ctrl-bar-height-compact: 78px;
+    --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
 }
 .page.page-big-type .hud-stack-bc {
     bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
@@ -7076,7 +7356,7 @@ html[data-slow-client="1"] #mapDiv {
     padding: 8px 16px;
     /* Above the table overlay (z 850) so when the table is on top
        the filters chrome stays accessible. */
-    z-index: 900;
+    z-index: calc(var(--z-popup) + 50);   /* history top bar: above the table view */
     flex-shrink: 0;
 }
 .history-body {
@@ -7098,14 +7378,14 @@ html[data-slow-client="1"] #mapDiv {
     bottom: 12px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 800;
+    z-index: var(--z-controls);
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border-radius: 10px;
     padding: 12px 16px;
     border: 1px solid var(--panel-border);
-    min-width: 320px;
-    max-width: 90%;
+    min-width: min(320px, calc(100% - 24px));
+    max-width: calc(100% - 24px);
     box-shadow: var(--panel-shadow);
 }
 
@@ -7161,7 +7441,7 @@ html[data-slow-client="1"] #mapDiv {
     flex-direction: column;
     /* Above the controls panel (z-index 800) so the trip list isn't
        partially obscured by the playback bar that sits at bottom. */
-    z-index: 850;
+    z-index: var(--z-popup);
 }
 .history-table-scroll {
     flex: 1;
@@ -7296,7 +7576,7 @@ html[data-slow-client="1"] #mapDiv {
        live inside .leaflet-top, which has its own 1000 stacking,
        and would leak through on top of the panel. Pinning above
        1000 puts the trip detail decisively in front. */
-    z-index: 1100;
+    z-index: calc(var(--z-topbar) + 50);  /* trip detail: above the topbar, below alarms */
     box-shadow: var(--panel-shadow);
     display: flex;
     flex-direction: column;
@@ -7415,31 +7695,36 @@ html[data-slow-client="1"] #mapDiv {
 
 /* ===== Quick Chart Switcher ===== */
 
-/* Phone: keep the quick-chart row visible but in a tighter form so
-   the helm can flip charts without diving into the full Layers
-   panel. Smaller font + padding + radius so the chips don't
-   dominate the top edge of the chart. */
-@media (max-width: 600px) {
-    .chart-quick-bar {
-        gap: 3px;
-        max-width: calc(100% - 16px);
-        top: 6px;
+/* Compact map (phones, iPad mini portrait): there is no room for the
+   chips between the top-left and top-right HUD cards, so the chip
+   row gets its own band along the top edge and the two top stacks
+   move down below it (see the .map-container:has(.chart-quick-bar)
+   rule in the compact map block). The row scrolls sideways instead
+   of shrinking chips below the 44 px touch floor; long names clip
+   with an ellipsis and keep the full name in the title. */
+/* Selectors carry the .map-container prefix so they outrank the base
+   chip rules further down. */
+@container map (max-width: 719px) {
+    .map-container .chart-quick-bar {
+        top: var(--hud-edge);
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        transform: none;
+        max-width: none;
+        min-width: 0;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        gap: 6px;
     }
-    .chart-quick-chip {
-        padding: 2px 8px;
-        font-size: 0.62rem;
-        border-radius: 10px;
-        line-height: 1.15;
-        /* Phone-only label truncation. Full chart.Name is rendered
-           in the markup so desktop / iPad show it intact; on a
-           390-wide viewport we clip with text-overflow: ellipsis
-           at ~10 chars worth of width (8em sized against the chip's
-           0.62rem font lands close to "Bahamas No..." for typical
-           ASCII names). max-width sized in em so wider chars (W,
-           M) clip slightly earlier and narrow ones (i, l) slightly
-           later -- the helm's hover title still has the full name
-           if disambiguation is needed. */
-        max-width: 8em;
+    .map-container .chart-quick-bar::-webkit-scrollbar { display: none; }
+    .map-container .chart-quick-chip,
+    .map-container .harbor-chip {
+        flex: 0 0 auto;
+        min-height: 44px;
+        max-width: 12em;
         overflow: hidden;
         text-overflow: ellipsis;
     }
@@ -7500,10 +7785,10 @@ html[data-slow-client="1"] #mapDiv {
     -webkit-touch-callout: none;
 }
 
-.chart-quick-chip:hover {
+@media (hover: hover) { .chart-quick-chip:hover {
     border-color: rgba(255,255,255,0.35);
     color: var(--sk-text);
-}
+} }
 
 /* Light + high-contrast: chips invert to a white-pill with slate
    ink so the cluster reads as paper-on-chart, not as dark-blue
@@ -7557,23 +7842,32 @@ html[data-slow-client="1"] #mapDiv {
     }
 }
 
-/* Phone overrides for the chip-size pointer:coarse rule above.
-   The 44px touch-floor is too tall on a 390-wide viewport, where
-   the chips would dominate the top-of-chart band. The
-   chip text is truncated in C# at 10 chars + ellipsis, so a
-   tighter tap target (28px) is acceptable -- the helm reads the
-   chip and then taps; the tap surface stays well above the 24px
-   minimum readability floor and the chips don't crowd out the
-   chart underneath. Combined query so the override only fires on
-   phones, NOT on iPad / touch-laptop where the 44px floor still
-   applies. */
-@media (pointer: coarse) and (max-width: 600px) {
-    .chart-quick-chip {
-        min-height: 0;
-        padding: 3px 8px;
-        font-size: 0.62rem;
-        line-height: 1.2;
-    }
+/* Harbor-mode chip: leads the quick-chip row while Harbor mode is on
+   (it mutes the CPA alarm). Warning-severity fill so it reads as a
+   standing suppression, not as a chart toggle. */
+.harbor-chip {
+    -webkit-appearance: none;
+    appearance: none;
+    font: inherit;
+    margin: 0;
+    padding: 4px 12px;
+    border-radius: 14px;
+    border: 2px solid var(--sev-warn);
+    background: rgba(var(--sev-warn-rgb), 0.9);
+    color: #1f2937;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    -webkit-tap-highlight-color: transparent;
+}
+.harbor-chip-label { text-transform: uppercase; letter-spacing: 0.06em; }
+.harbor-chip-detail { font-weight: 500; }
+@media (any-pointer: coarse) {
+    .harbor-chip { min-height: 44px; padding: 10px 14px; font-size: 0.8rem; }
 }
 
 /* ===== Route Editing ===== */
@@ -7611,6 +7905,41 @@ html[data-slow-client="1"] #mapDiv {
 .route-edit-bar > .map-btn,
 .route-edit-bar > .route-edit-stats {
     flex: 0 0 auto;
+}
+
+/* Compact map: route / polygon editing becomes a bottom sheet. The
+   bar spans the map and wraps (name + stats on one row, actions on
+   the next) so Save, Save & Go and Cancel are always on screen; a
+   horizontally scrolling bar hid them past the right edge. The hint
+   and the waypoint list stack under the chip band at the top, and
+   the list is capped to a third of the chart so the area the helm
+   taps to add waypoints stays clear. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    /* .map-container prefix: these outrank the base edit rules that
+       follow later in the file. */
+    .map-container .route-edit-bar {
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        transform: none;
+        max-width: none;
+        flex-wrap: wrap;
+        overflow-x: visible;
+    }
+    .map-container .route-edit-bar > .route-name-input { flex: 1 1 8rem; }
+    .map-container .route-edit-bar > .map-btn {
+        flex: 1 1 auto;
+        min-height: 44px;
+    }
+    .map-container .route-edit-hint {
+        top: calc(var(--hud-edge) + 44px + var(--hud-gap));
+        max-width: calc(100% - 2 * var(--hud-edge));
+    }
+    .map-container .route-edit-list {
+        top: calc(var(--hud-edge) + 44px + var(--hud-gap) + 44px);
+        right: var(--hud-edge);
+        max-width: calc(100% - 2 * var(--hud-edge));
+        max-height: 33cqb;
+    }
 }
 
 /* Hazard checkbox label inside the polygon-edit bar. inline-flex so
@@ -8006,6 +8335,40 @@ html[data-slow-client="1"] #mapDiv {
 .route-name-input:focus { border-color: var(--sk-accent); }
 
 .edit-wp-icon { background: none !important; border: none !important; }
+
+/* Touch hit areas for small chart markers. The visuals stay their
+   size (route / polygon vertices 24 px, MOB 20 px, measure handles
+   14 px, AIS targets 28 px); a transparent ::before grows what a
+   finger can hit to ~44 px without moving the icon, because Leaflet
+   positions markers with inline margins that a padding trick would
+   shift. */
+@media (any-pointer: coarse) {
+    .leaflet-marker-icon.edit-wp-icon::before,
+    .leaflet-marker-icon.mob-icon::before,
+    .leaflet-marker-icon.ona-measure-marker::before,
+    .leaflet-marker-icon.boat-icon:not(.own-boat-icon)::before {
+        content: "";
+        position: absolute;
+        inset: -10px;
+    }
+    .leaflet-marker-icon.mob-icon::before { inset: -12px; }
+    .leaflet-marker-icon.ona-measure-marker::before { inset: -15px; }
+    /* AIS targets only: own ship draws on top (zIndexOffset), so an
+       enlarged own-ship area would take taps meant for a boat rafted
+       alongside. */
+    .leaflet-marker-icon.boat-icon:not(.own-boat-icon)::before { inset: -8px; }
+    /* AIS popup links (Buddy / Snooze / external) become real
+       targets instead of 11 px text. */
+    .ais-popup-content .ais-popup-extern,
+    .ais-popup-content .ais-popup-snooze {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 4px 10px;
+        font-size: 0.85rem;
+    }
+}
 .edit-wp-circle {
     width: 24px;
     height: 24px;
@@ -8108,7 +8471,9 @@ html[data-slow-client="1"] #mapDiv {
        ellipsis even when there is room on screen. */
     width: fit-content;
     max-width: 250px;
-    max-height: calc(100vh - 220px);
+    /* Map-relative: from its top offset down to just above the edit
+       bar (~72 px) and the control bar, so it never runs over them. */
+    max-height: calc(100cqb - 130px - var(--panel-bottom) - 72px);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -8271,6 +8636,12 @@ html[data-slow-client="1"] #mapDiv {
     padding: 4px 0;
     min-width: 160px;
     box-shadow: var(--panel-shadow);
+    /* --ctx-room is the space left between the press point and the
+       map edge in the direction the menu opens (ContextMenuPlacement);
+       longer menus scroll instead of running under the control bar. */
+    max-height: var(--ctx-room, none);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     /* Suppress iOS long-press text selection + Copy / Look Up
        balloon. Without this, the user long-presses the map, our
        custom menu opens under the finger, and iOS's own long-press
@@ -8314,7 +8685,12 @@ html[data-slow-client="1"] #mapDiv {
     border-radius: 8px;
     border: 1px solid var(--panel-border);
     padding: 16px 20px;
-    min-width: 220px;
+    min-width: min(220px, calc(100cqi - 2 * var(--hud-edge)));
+    max-width: calc(100cqi - 2 * var(--hud-edge));
+    /* Map-relative cap: on a landscape phone the dialog (and the on-
+       screen keyboard pushing the map up) leaves ~300 px. */
+    max-height: calc(100cqb - 2 * var(--hud-edge));
+    overflow-y: auto;
     box-shadow: var(--panel-shadow);
 }
 
@@ -9304,6 +9680,13 @@ html[data-slow-client="1"] #mapDiv {
     max-width: 100%;
     height: auto;
 }
+/* The dial fills whichever is smaller: the content width or the
+   content height (minus the container padding), so it is as large as
+   the screen allows on the 24" helm display and never needs a scroll
+   on a landscape phone or iPad. */
+.sailsteer-container svg.sailsteer-dial {
+    width: min(100%, calc(var(--content-height) - 2rem));
+}
 
 /* SailSteer VMG bar sits under the SOG readout at the right edge of
    the dial. Container is a foreignObject inside the SVG so the meter
@@ -9482,15 +9865,6 @@ html[data-slow-client="1"] #mapDiv {
     opacity: 0.85;
 }
 
-/* Responsive: on narrow viewports (iPad mini portrait, phones) the
-   500-px SVG scales down but the label / value fonts are set in
-   pixel units and don't. Bump them down in relative increments so
-   the readouts stay readable instead of overlapping. */
-@media (max-width: 520px) {
-    .sailsteer-label { font-size: 9px; }
-    .sailsteer-value { font-size: 15px; }
-    .sailsteer-unit  { font-size: 8px; }
-}
 
 /* ===== Active Route Navigation ===== */
 
@@ -9920,8 +10294,10 @@ html[data-slow-client="1"] #mapDiv {
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: calc(var(--z-modal) + 1);
-    min-width: 280px;
+    min-width: min(280px, calc(100vw - 32px));
     max-width: calc(100vw - 32px);
+    max-height: calc(var(--app-height) - 32px);
+    overflow-y: auto;
     padding: 18px 20px 16px;
     background: var(--sk-surface);
     color: var(--sk-text);

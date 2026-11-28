@@ -313,6 +313,105 @@ public class MapControlsTests
         await Assert.That(invokes).IsEqualTo(1);
     }
 
+    // --- MOB is never hidden behind More ---
+
+    [Test]
+    public async Task Mob_Button_Stays_In_Bar_And_Is_Not_In_More_Menu()
+    {
+        // On compact bars every .ctrl-btn-overflow button folds into
+        // More. MOB must not: a man-overboard drop has to be one tap on
+        // a phone too, not "open menu, scroll, tap".
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderWithMoreController(ctx, out _);
+
+        var mob = cut.Find("button.ctrl-btn-mob");
+        await Assert.That(mob.ClassList.Contains("ctrl-btn-overflow")).IsFalse();
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        var mobRows = cut.FindAll(".ctrl-more-menu .ctrl-more-item")
+            .Where(b => b.TextContent.Contains("MOB"));
+        await Assert.That(mobRows.Count()).IsEqualTo(0);
+    }
+
+    // --- Confirm flow inside the More menu ---
+
+    private static AngleSharp.Dom.IElement MenuRow(IRenderedComponent<MapControls> cut, string text) =>
+        cut.FindAll(".ctrl-more-menu .ctrl-more-item").First(b => b.TextContent.Contains(text));
+
+    [Test]
+    public async Task More_Menu_Raise_Anchor_FirstTap_Arms_And_Keeps_Menu_Open()
+    {
+        // Helm on a phone opens More and taps Raise Anchor. The arm must
+        // show on the row they tapped; closing the menu first would hide
+        // the "Confirm?" state and make the tap look ignored.
+        using var ctx = new Bunit.BunitContext();
+        int toggles = 0;
+        var cut = RenderWithMoreController(ctx, out _, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        MenuRow(cut, "Raise Anchor").Click();
+
+        await Assert.That(toggles).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(1);
+        var armed = MenuRow(cut, "Confirm raise?");
+        await Assert.That(armed.ClassList).Contains("ctrl-more-confirming");
+    }
+
+    [Test]
+    public async Task More_Menu_Raise_Anchor_SecondTap_Raises_And_Closes_Menu()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int toggles = 0;
+        var cut = RenderWithMoreController(ctx, out _, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        MenuRow(cut, "Raise Anchor").Click();
+        MenuRow(cut, "Confirm raise?").Click();
+
+        await Assert.That(toggles).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task More_Menu_Drop_Anchor_Is_One_Tap_And_Closes_Menu()
+    {
+        // Dropping is never confirmed; the menu closes with the action.
+        using var ctx = new Bunit.BunitContext();
+        int toggles = 0;
+        var cut = RenderWithMoreController(ctx, out _, p => p
+            .Add(x => x.AnchorActive, false)
+            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        MenuRow(cut, "Drop Anchor").Click();
+
+        await Assert.That(toggles).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task More_Menu_Stop_Needs_Two_Taps_On_The_Same_Row()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int stops = 0;
+        var cut = RenderWithMoreController(ctx, out _, p => p
+            .Add(x => x.RouteNavigating, true)
+            .Add(x => x.OnStopNavigation, EventCallback.Factory.Create(this, () => stops++)));
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        MenuRow(cut, "Stop").Click();
+        await Assert.That(stops).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(1);
+
+        MenuRow(cut, "Confirm stop?").Click();
+        await Assert.That(stops).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
+    }
+
     // - ShouldRender ------------------------------------------------
 
     [Test]

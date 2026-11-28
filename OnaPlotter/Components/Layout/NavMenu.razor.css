@@ -178,7 +178,14 @@
    desktop but still tappable above the iPad-class 44 px floor.
    Breakpoint matches the (max-width: 600px) used elsewhere in
    app.css for layout shifts. */
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* Compact devices show the menu as a drawer (MainLayout.razor.css),
+       which always has room for labels: the collapsed-rail form and its
+       toggle don't apply there. */
+    .page.sidebar-collapsed .nav-label { display: inline; }
+    /* The matching .nav-link reset lives in app.css: .page doesn't
+       carry this component's scope attribute. */
+    .nav-collapse-row { display: none; }
     .nav-icon {
         width: 1.5rem;
         height: 1.5rem;

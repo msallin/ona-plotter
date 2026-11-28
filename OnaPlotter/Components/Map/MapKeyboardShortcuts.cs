@@ -20,6 +20,8 @@ public enum MapShortcut
     RaceTimer,
     Help,
     Dismiss,
+    ZoomIn,
+    ZoomOut,
 }
 
 /// <summary>What a shortcut does on the Map page. Implemented
@@ -37,6 +39,8 @@ public interface IMapShortcutHandler
     Task ToggleRaceTimerAsync();
     Task ToggleHelpAsync();
     Task DismissAsync();
+    Task ZoomInAsync();
+    Task ZoomOutAsync();
 }
 
 /// <summary>
@@ -64,7 +68,9 @@ public static class MapKeyboardShortcuts
         new("d", "D", "Measure (distance / bearing)", MapShortcut.Measure),
         new("r", "R", "Race timer", MapShortcut.RaceTimer),
         new("?", "?", "Show this card", MapShortcut.Help),
-        new("escape", "Esc", "Dismiss / cancel current edit", MapShortcut.Dismiss),
+        new("escape", "Esc", "Close panels / cancel current edit", MapShortcut.Dismiss),
+        new("+", "+", "Zoom in", MapShortcut.ZoomIn),
+        new("-", "-", "Zoom out", MapShortcut.ZoomOut),
     ];
 
     /// <summary>Keys the JS handler forwards.</summary>
@@ -95,6 +101,8 @@ public static class MapKeyboardShortcuts
         MapShortcut.RaceTimer => h.ToggleRaceTimerAsync(),
         MapShortcut.Help => h.ToggleHelpAsync(),
         MapShortcut.Dismiss => h.DismissAsync(),
+        MapShortcut.ZoomIn => h.ZoomInAsync(),
+        MapShortcut.ZoomOut => h.ZoomOutAsync(),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "No handler for this shortcut."),
     };
 }

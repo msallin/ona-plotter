@@ -24,6 +24,10 @@ public sealed class AppSettingsService : IAppSettings
     // doesn't fight an intentional desktop -> phone resize.
     private bool _sidebarCollapsedExplicit;
 
+    // Same "unset vs. explicitly false" distinction for Big screen mode,
+    // used by ApplyLargeScreenFirstRunDefaultsAsync.
+    private bool _bigTypeExplicit;
+
     /// <summary>One persisted preference: its key, how stored text becomes
     /// a value, and how a value is stored. <c>normalize</c> runs on load
     /// AND on every set, so a corrupt stored value is pinned into range
@@ -717,9 +721,12 @@ public sealed class AppSettingsService : IAppSettings
             // The unified ship-track toggle (serverTrackVisible.v1)
             // gates both track layers. Any orphaned localTrackVisible.v1
             // entry in localStorage is never read.
-            // Read raw to detect whether the key was ever stored. A
-            // missing value triggers ApplyMobileFirstRunDefaultsAsync's
-            // viewport-aware default; a stored "false" is respected.
+            // Read raw to detect whether the key was ever stored, so
+            // ApplyLargeScreenFirstRunDefaultsAsync only fills a gap.
+            _bigTypeExplicit = await LoadString(SettingKeys.BigType) is not null;
+            // Same for the sidebar: a missing value triggers
+            // ApplyMobileFirstRunDefaultsAsync's viewport-aware default;
+            // a stored "false" is respected.
             var sidebarRaw = await LoadString(SettingKeys.SidebarCollapsed);
             _sidebarCollapsedExplicit = sidebarRaw is not null;
             SidebarCollapsed = sidebarRaw == "true";
@@ -949,15 +956,14 @@ public sealed class AppSettingsService : IAppSettings
         OnSettingsChanged?.Invoke();
     }
 
-    public async Task ApplyMobileFirstRunDefaultsAsync(bool isMobile)
+    public async Task ApplyMobileFirstRunDefaultsAsync(bool collapseRail)
     {
         // Already-set sidebar wins (user toggled it intentionally on a
         // previous visit, or the mobile-default ran on an earlier mount
-        // - either way no overwrite). Desktop viewport doesn't change
-        // anything; the default is "expanded" which is already
-        // correct.
+        // - either way no overwrite). A wide viewport changes nothing;
+        // the default is "expanded".
         if (_sidebarCollapsedExplicit) return;
-        if (!isMobile) return;
+        if (!collapseRail) return;
         SidebarCollapsed = true;
         _sidebarCollapsedExplicit = true;
         await Save(SettingKeys.SidebarCollapsed, "true");
@@ -1156,7 +1162,17 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetSnoozeDurationMinutesAsync(int value) => SetAsync(_snoozeDurationMinutes, value);
 
-    public Task SetBigTypeAsync(bool value) => SetAsync(_bigType, value);
+    public Task SetBigTypeAsync(bool value)
+    {
+        _bigTypeExplicit = true;
+        return SetAsync(_bigType, value);
+    }
+
+    public Task ApplyLargeScreenFirstRunDefaultsAsync(bool isLargeTouchScreen)
+    {
+        if (_bigTypeExplicit || !isLargeTouchScreen) return Task.CompletedTask;
+        return SetBigTypeAsync(true);
+    }
 
     public Task SetExpandAllHudAsync(bool value) => SetAsync(_expandAllHud, value);
 

@@ -944,6 +944,62 @@ public class AppSettingsServiceTests
         await Assert.That(stored).IsEqualTo("47.5|-122.25|12");
     }
 
+    // --- Large-screen first-run Big screen mode ------------------------
+
+    [Test]
+    public async Task ApplyLargeScreenFirstRunDefaults_OnHelmScreenFirstRun_TurnsBigTypeOn()
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: true);
+
+        await Assert.That(svc.BigType).IsTrue();
+        await Assert.That(await kv.GetAsync("bigType.v1")).IsEqualTo("true");
+    }
+
+    [Test]
+    public async Task ApplyLargeScreenFirstRunDefaults_OnOtherScreens_IsNoOp()
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: false);
+
+        await Assert.That(svc.BigType).IsFalse();
+        await Assert.That(await kv.GetAsync("bigType.v1")).IsNull();
+    }
+
+    [Test]
+    public async Task ApplyLargeScreenFirstRunDefaults_RespectsStoredFalse()
+    {
+        // The helm switched Big screen mode off on the 24" screen; the
+        // next visit must not switch it back on.
+        var kv = new InMemoryKv();
+        await kv.SetAsync("bigType.v1", "false");
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: true);
+
+        await Assert.That(svc.BigType).IsFalse();
+    }
+
+    [Test]
+    public async Task ApplyLargeScreenFirstRunDefaults_AfterToggleInSession_IsNoOp()
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await svc.SetBigTypeAsync(false);
+
+        await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: true);
+
+        await Assert.That(svc.BigType).IsFalse();
+    }
+
     // --- Mobile first-run sidebar default ----------------------------
 
     [Test]
@@ -953,7 +1009,7 @@ public class AppSettingsServiceTests
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: true);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
 
         await Assert.That(svc.SidebarCollapsed).IsTrue();
         await Assert.That(await kv.GetAsync("sidebarCollapsed.v1")).IsEqualTo("true");
@@ -962,13 +1018,13 @@ public class AppSettingsServiceTests
     [Test]
     public async Task ApplyMobileFirstRunDefaults_OnDesktopFirstRun_LeavesExpanded()
     {
-        // Same fresh-init flow but isMobile=false: should be a no-op so
+        // Same fresh-init flow but collapseRail=false: should be a no-op so
         // the desktop user lands in the expanded rail.
         var kv = new InMemoryKv();
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: false);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: false);
 
         await Assert.That(svc.SidebarCollapsed).IsFalse();
         await Assert.That(await kv.GetAsync("sidebarCollapsed.v1")).IsNull();
@@ -985,7 +1041,7 @@ public class AppSettingsServiceTests
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: true);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
 
         await Assert.That(svc.SidebarCollapsed).IsFalse();
         await Assert.That(await kv.GetAsync("sidebarCollapsed.v1")).IsEqualTo("false");
@@ -1001,7 +1057,7 @@ public class AppSettingsServiceTests
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: false);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: false);
 
         await Assert.That(svc.SidebarCollapsed).IsTrue();
         await Assert.That(await kv.GetAsync("sidebarCollapsed.v1")).IsEqualTo("true");
@@ -1019,8 +1075,8 @@ public class AppSettingsServiceTests
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
 
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: true);
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: true);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
 
         await Assert.That(svc.SidebarCollapsed).IsTrue();
         await Assert.That(fires).IsEqualTo(1);
@@ -1038,7 +1094,7 @@ public class AppSettingsServiceTests
         await svc.InitializeAsync();
 
         await svc.SetSidebarCollapsedAsync(false);
-        await svc.ApplyMobileFirstRunDefaultsAsync(isMobile: true);
+        await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
 
         await Assert.That(svc.SidebarCollapsed).IsFalse();
     }

@@ -42,6 +42,7 @@ public static class Icons
     private const string PathMore = "<circle cx=\"5\" cy=\"12\" r=\"1.8\" fill=\"currentColor\"/><circle cx=\"12\" cy=\"12\" r=\"1.8\" fill=\"currentColor\"/><circle cx=\"19\" cy=\"12\" r=\"1.8\" fill=\"currentColor\"/>";
     private const string PathPlus = "<line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>";
     private const string PathMinus = "<line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>";
+    private const string PathMenu = "<line x1=\"4\" y1=\"6\" x2=\"20\" y2=\"6\"/><line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"/><line x1=\"4\" y1=\"18\" x2=\"20\" y2=\"18\"/>";
     private const string PathUndo = "<path d=\"M3 10h10a5 5 0 0 1 0 10h-2\"/><polyline points=\"7,6 3,10 7,14\"/>";
     private const string PathCheck = "<polyline points=\"20,6 9,17 4,12\"/>";
     private const string PathX = "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/>";
@@ -134,5 +135,6 @@ public static class Icons
         public static readonly string History = Render(PathHistory, 14);
         public static readonly string Warning = Render(PathWarning, 14);
         public static readonly string Search = Render(PathSearch, 14);
+        public static readonly string Menu = Render(PathMenu, 14);
     }
 }

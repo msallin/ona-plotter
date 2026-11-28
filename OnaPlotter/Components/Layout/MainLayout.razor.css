@@ -102,20 +102,35 @@ main {
     padding-right: 1rem !important;
 }
 
-/* Phone (portrait, or a phone turned landscape; same breakpoint as the
-   phone block in app.css, which sizes the topbar controls).
-   - Expanded sidebar narrows to 7 rem so the chart and the topbar keep
-     their width; the collapsed rail stays at 4 rem (44 px+ targets).
+/* Compact devices: phones in portrait, and any touch screen with
+   500 px or less of height (every phone in landscape, Pro Max sizes
+   included). Same tier as the compact device block in app.css.
+   - The navigation leaves the layout and becomes a drawer opened from
+     the topbar's menu button, so the chart keeps the full width; a
+     rail would take 15-25 % of a phone's width and cut its labels.
    - Topbar row: tight padding + gap, and an inline-size container so
      app.css can drop the zoom pair when the row runs short.
      flex-start makes any residual overflow spill off the right end,
      away from the connection dot and the Notifications button. */
-@media (max-width: 600px), (max-height: 500px) and (max-width: 900px) {
-    .sidebar {
-        width: 7rem;
-    }
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .sidebar,
     .page.sidebar-collapsed .sidebar {
-        width: 4rem;
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        height: auto;
+        width: min(16rem, 80vw);
+        padding-top: var(--safe-top);
+        padding-left: var(--safe-left);
+        padding-bottom: var(--safe-bottom);
+        z-index: var(--z-modal);
+        transform: translateX(-105%);
+        visibility: hidden;
+    }
+    .page.nav-drawer-open .sidebar {
+        transform: none;
+        visibility: visible;
     }
     .top-row {
         justify-content: flex-start;
@@ -125,6 +140,9 @@ main {
         flex-wrap: nowrap;
         container: topbar / inline-size;
     }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sidebar { transition: transform 0.18s ease-out, visibility 0.18s; }
 }
 
 .connection-status {
