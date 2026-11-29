@@ -1,4 +1,4 @@
-// Map-page deadman tracker: stamps the "user is still here" timestamp
+// App-wide deadman tracker: stamps the "user is still here" timestamp
 // from pure JS instead of routing every pointerdown / keydown through
 // Blazor's @on... attribute handlers.
 //
@@ -10,11 +10,10 @@
 // per quiet window - tested values: ~5 s gives <1 % of the original
 // marshalling cost and is still well below any alarm threshold.
 //
-// Scope: document-level. While the Map page is mounted, every click /
-// tap / key on the page is by definition inside the map's DOM, which
-// matches the original .map-container handler's reach. The listener
-// is registered on attach (OnAfterRenderAsync) and removed on detach
-// (DisposeAsync), so other pages don't see it.
+// Scope: document-level, attached by MainLayout, so input on any page
+// (Wind, Instruments, the alarm banner itself) counts as the helm being
+// present. Registered on attach (OnAfterRenderAsync) and removed on
+// detach (DisposeAsync).
 
 let _detach = null;
 
@@ -25,7 +24,7 @@ const DEFAULT_COALESCE_MS = 5000;
  * attach without a matching detach is a no-op (covers a duplicate
  * OnAfterRenderAsync edge case).
  *
- * @param dotNetRef    DotNetObjectReference<Map> created by the page.
+ * @param dotNetRef    DotNetObjectReference<MainLayout>.
  * @param methodName   [JSInvokable] method to invoke (e.g.
  *                     "OnDeadmanTouch") that calls DeadmanTracker.Touch().
  * @param coalesceMs   Minimum interval between upcalls (ms). Defaults
@@ -71,10 +70,9 @@ export function attachDeadman(dotNetRef, methodName, coalesceMs) {
         _detach = null;
     };
 
-    // One upfront upcall: if the helm navigated away from the Map
-    // page and returned, the tracker singleton on the C# side still
-    // holds the pre-navigation timestamp. Stamping on attach
-    // re-seeds it so the alarm doesn't fire instantly on return.
+    // One upfront upcall: the layout attaches after boot work that can
+    // take a while, and stamping now keeps the alarm from firing on a
+    // tracker seeded at service construction.
     dotNetRef.invokeMethodAsync(methodName).catch(() => {});
 }
 

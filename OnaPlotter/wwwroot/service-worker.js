@@ -1285,7 +1285,10 @@
 // v126 -> v127: unfingerprinted _framework loaders go network-first, so
 //               an update never boots the previous .NET build under new
 //               js/ + css/; Dashboard rows full width again from 768 px.
-const CACHE_NAME = 'ona-plotter-v127';
+// v127 -> v128: POSITION LOST alarm (new AlarmRuleId + Settings card);
+//               deadman.js attached by MainLayout instead of Map, so input
+//               on any page resets DEADMAN.
+const CACHE_NAME = 'ona-plotter-v128';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -26,13 +26,13 @@ public class SignalkDeltaDispatcherTests
 
     private static Rig NewRig()
     {
+        var clock = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var data = new NavigationData();
-        var ais = new AisStore();
+        var ais = new AisStore(clock);
         var atons = new AtonStore();
         var notifs = new ServerNotificationStore();
         var track = new TrackBuffer();
-        var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs,
-            new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow)), NullLogger.Instance);
+        var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs, clock, NullLogger.Instance);
         return new Rig(d, data, ais, atons, notifs, track);
     }
 
@@ -51,6 +51,28 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Ais.Count).IsEqualTo(0);
         await Assert.That(r.Dispatcher.OwnMmsi).IsEqualTo("111111111");
         await Assert.That(r.Dispatcher.IsSelfContext("vessels.urn:mrn:imo:mmsi:111111111")).IsTrue();
+    }
+
+    [Test]
+    public async Task Hello_Timestamp_SetsTheServerClockOffset()
+    {
+        // Pi 15 min slow: a fix stamped 11:45 server time is current.
+        var r = NewRig();
+        Dispatch(r, """{"name":"signalk-server","version":"2.13.0","self":"vessels.self","timestamp":"2025-01-01T11:45:00.000Z"}""");
+
+        await Assert.That(r.Ais.ToClientClock(new DateTime(2025, 1, 1, 11, 44, 0, DateTimeKind.Utc)))
+            .IsEqualTo(TestClock.FixedUtcNow.AddMinutes(-1));
+    }
+
+    [Test]
+    public async Task UpdateLessFrameWithoutVersion_DoesNotTouchTheOffset()
+    {
+        // A PUT reply carries a timestamp of its own but is not a hello.
+        var r = NewRig();
+        Dispatch(r, """{"requestId":"1","state":"COMPLETED","statusCode":200,"timestamp":"2025-01-01T11:00:00.000Z"}""");
+
+        var stamp = new DateTime(2025, 1, 1, 11, 59, 0, DateTimeKind.Utc);
+        await Assert.That(r.Ais.ToClientClock(stamp)).IsEqualTo(stamp);
     }
 
     [Test]

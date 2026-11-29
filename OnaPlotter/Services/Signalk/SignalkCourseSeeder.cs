@@ -74,6 +74,7 @@ public sealed class SignalkCourseSeeder
         try
         {
             var url = _baseUrl.Combine("/signalk/v2/api/vessels/self/navigation/course");
+            int revisionAtRequest = _data.CourseRevision;
             var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => root.Clone(), ct);
             if (!result.Success)
             {
@@ -87,6 +88,16 @@ public sealed class SignalkCourseSeeder
 
             var root = result.Value;
             if (root.ValueKind != JsonValueKind.Object) return;
+
+            // A course delta landed while the GET was in flight (a route
+            // activated or cleared on another plotter). The stream is
+            // newer than this snapshot; applying it would clear the live
+            // course or bring back a cleared one.
+            if (_data.CourseRevision != revisionAtRequest)
+            {
+                _logger.LogDebug("Course changed on the stream during the REST seed; dropping the snapshot");
+                return;
+            }
 
             bool seeded = false;
 

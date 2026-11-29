@@ -34,6 +34,9 @@ public sealed class AisStore
     private readonly TimeProvider _time;
     private int _version;
     private int _snapshotVersion = -1;
+    /// <summary>Client clock minus server clock, in ticks; see
+    /// <see cref="ObserveServerTime"/>.</summary>
+    private long _serverClockOffsetTicks;
 
     /// <summary>Monotonic per-Apply / per-mutation counter. AisLayerController
     /// reads this at the start of each tick and skips the JS interop +
@@ -77,10 +80,12 @@ public sealed class AisStore
     /// pipeline treats both uniformly.</summary>
     public const string RadarContextPrefix = "radar.";
 
-    /// <param name="skTimestamp">Wall-clock instant from the parent SK update's
-    /// <c>timestamp</c> field, when available. Forwarded to
-    /// <see cref="AisVessel.Apply"/> so the per-vessel staleness clock tracks
-    /// the wire-supplied instant instead of delta-arrival time.</param>
+    /// <param name="skTimestamp">Server-clock instant from the parent SK
+    /// update's <c>timestamp</c> field, when available. Converted to the
+    /// client clock (<see cref="ToClientClock"/>) and forwarded to
+    /// <see cref="AisVessel.Apply"/> so the per-vessel staleness clock and
+    /// fix age track when the transponder transmitted, not when the value
+    /// happened to arrive (a reconnect replays cached values).</param>
     public void Apply(string context, string path, DeltaValue value, DateTime? skTimestamp = null)
     {
         // Block-list guard: once SignalkClient identifies the self-URN,
@@ -92,11 +97,71 @@ public sealed class AisStore
         if (!_vessels.TryGetValue(context, out var vessel))
             vessel = _vessels.GetOrAdd(context, static (ctx, store) => store.CreateVessel(ctx), this);
 
-        if (vessel.Apply(path, value, skTimestamp))
+        if (vessel.Apply(path, value, ToClientClock(skTimestamp)))
         {
             Interlocked.Increment(ref _version);
             OnAisUpdated?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Records the server's clock reading (the hello frame's
+    /// <c>timestamp</c>) against the client clock, so wire timestamps can
+    /// be compared with client time. A Raspberry Pi without RTC or NTP can
+    /// be minutes off the tablet; without the offset every target would
+    /// read as stale (server behind) or never expire (server ahead).
+    /// The offset absorbs the hello's transit latency, which only
+    /// under-ages fixes by that much.
+    /// </summary>
+    public void ObserveServerTime(DateTime serverUtc)
+    {
+        long offset = _time.GetUtcNow().UtcDateTime.Ticks - serverUtc.Ticks;
+        Interlocked.Exchange(ref _serverClockOffsetTicks, offset);
+    }
+
+    /// <summary>
+    /// Maps a server-clock instant onto the client clock using the offset
+    /// from <see cref="ObserveServerTime"/> (zero until a hello arrives).
+    /// Clamped to client now, since an instant in the future would make a
+    /// fix look fresher than any later one.
+    /// <code>
+    /// offset +15 min (server slow): 12:00:00 server -> 12:15:00 client
+    /// offset -5 min (server fast):  12:00:00 server -> 11:55:00 client
+    /// null                          -> null (caller falls back to receive time)
+    /// </code>
+    /// </summary>
+    internal DateTime? ToClientClock(DateTime? serverUtc)
+    {
+        if (serverUtc is not { } ts) return null;
+        long ticks = ts.Ticks + Volatile.Read(ref _serverClockOffsetTicks);
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (ticks >= now.Ticks) return now;
+        if (ticks <= DateTime.MinValue.Ticks) return DateTime.MinValue;
+        return new DateTime(ticks, DateTimeKind.Utc);
+    }
+
+    /// <summary>
+    /// True when the REST snapshot should feed <paramref name="context"/>:
+    /// the vessel is already tracked, its leaves carry no timestamp (an
+    /// identity-only entry the prune sweep ages out on its own), or its
+    /// newest leaf (server clock) is inside the remove window. Keeps the
+    /// periodic re-seed from resurrecting targets the server still holds
+    /// long after their transponder went quiet.
+    /// </summary>
+    public bool ShouldSeed(string context, DateTime? newestLeafServerUtc)
+    {
+        if (_vessels.ContainsKey(context)) return true;
+        if (ToClientClock(newestLeafServerUtc) is not { } seen) return true;
+        return seen >= _time.GetUtcNow().UtcDateTime - RemoveWindow();
+    }
+
+    /// <summary>Helm-tunable AIS-remove window; tests and the
+    /// parameterless ctor fall back to the 10 min default.</summary>
+    private TimeSpan RemoveWindow()
+    {
+        double minutes = _settings?.AisRemoveMinutes ?? DefaultRemoveMinutes;
+        if (!double.IsFinite(minutes) || minutes <= 0) minutes = DefaultRemoveMinutes;
+        return TimeSpan.FromMinutes(minutes);
     }
 
     private AisVessel CreateVessel(string ctx)
@@ -268,11 +333,7 @@ public sealed class AisStore
 
     private void PruneStale(DateTime now)
     {
-        // Read once per sweep. Helm-tunable via the AIS-remove setting; tests
-        // and the parameterless ctor fall back to the 10 min default.
-        double minutes = _settings?.AisRemoveMinutes ?? DefaultRemoveMinutes;
-        if (!double.IsFinite(minutes) || minutes <= 0) minutes = DefaultRemoveMinutes;
-        var cutoff = now - TimeSpan.FromMinutes(minutes);
+        var cutoff = now - RemoveWindow();
         foreach (var kvp in _vessels)
         {
             // Key off LastAisSeen so a plugin that keeps republishing derived

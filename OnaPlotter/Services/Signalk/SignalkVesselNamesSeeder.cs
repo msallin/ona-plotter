@@ -76,23 +76,33 @@ public sealed class SignalkVesselNamesSeeder
 
     /// <summary>
     /// Walks the value tree for a single vessel and forwards the leaves
-    /// <see cref="AisVessel.Apply"/> understands. Returns true if any leaf
-    /// was applied so the caller can count "interesting" vessels.
+    /// <see cref="AisVessel.Apply"/> understands, each with its own
+    /// <c>timestamp</c> so the store ages it correctly: the snapshot holds
+    /// whatever the server last heard, possibly hours ago, and must not
+    /// read as a fresh fix. A vessel the store doesn't track yet is skipped
+    /// when its newest leaf is past the AIS-remove window. Returns true if
+    /// any leaf was applied so the caller can count "interesting" vessels.
+    /// <code>
+    /// { "name": { "value": "SALTY", "timestamp": "2025-01-01T11:58:00Z" },
+    ///   "navigation": { "position": { "value": { "latitude": 47.1, "longitude": 8.5 },
+    ///                                 "timestamp": "2025-01-01T11:59:30Z" } } }
+    /// -> name @ 11:58:00, navigation.position @ 11:59:30 (server clock)
+    /// </code>
     /// </summary>
     private bool ApplyRestVesselTree(string context, JsonElement vessel)
     {
         if (vessel.ValueKind != JsonValueKind.Object) return false;
-        bool any = false;
+        var leaves = new List<(string Path, JsonElement Value, DateTime? Timestamp)>(5);
 
         // SignalK wraps leaf values as { "value": ..., "timestamp": ... }
         // - so "name" might be under vessel.name.value or vessel.name
         // depending on the server. Try both shapes.
-        any |= TryApplyScalar(context, "name", vessel, "name");
-        any |= TryApplyScalar(context, "mmsi", vessel, "mmsi");
+        CollectString(leaves, "name", vessel, "name");
+        CollectString(leaves, "mmsi", vessel, "mmsi");
         if (vessel.TryGetProperty("communication", out var comm)
             && comm.ValueKind == JsonValueKind.Object)
         {
-            any |= TryApplyScalar(context, "communication.callsignVhf", comm, "callsignVhf");
+            CollectString(leaves, "communication.callsignVhf", comm, "callsignVhf");
         }
         if (vessel.TryGetProperty("design", out var design)
             && design.ValueKind == JsonValueKind.Object
@@ -100,31 +110,52 @@ public sealed class SignalkVesselNamesSeeder
         {
             var typeVal = SignalkDraftSeeder.UnwrapValue(typeWrap);
             if (typeVal.ValueKind != JsonValueKind.Undefined && typeVal.ValueKind != JsonValueKind.Null)
-            {
-                _ais.Apply(context, "design.aisShipType", typeVal);
-                any = true;
-            }
+                leaves.Add(("design.aisShipType", typeVal, LeafTimestamp(typeWrap)));
         }
         if (vessel.TryGetProperty("navigation", out var nav)
             && nav.ValueKind == JsonValueKind.Object
             && nav.TryGetProperty("position", out var posWrap))
         {
             var posVal = SignalkDraftSeeder.UnwrapValue(posWrap);
-            if (posVal.ValueKind == JsonValueKind.Object)
-            {
-                _ais.Apply(context, OnaPlotter.Utilities.SkPaths.Navigation.Position, posVal);
-                any = true;
-            }
+            // A position without a timestamp has no knowable age; live
+            // deltas deliver it if the target is still transmitting.
+            if (posVal.ValueKind == JsonValueKind.Object && LeafTimestamp(posWrap) is { } posTs)
+                leaves.Add((OnaPlotter.Utilities.SkPaths.Navigation.Position, posVal, posTs));
         }
-        return any;
-    }
+        if (leaves.Count == 0) return false;
 
-    private bool TryApplyScalar(string context, string path, JsonElement parent, string key)
-    {
-        if (!parent.TryGetProperty(key, out var wrap)) return false;
-        var val = SignalkDraftSeeder.UnwrapValue(wrap);
-        if (val.ValueKind != JsonValueKind.String) return false;
-        _ais.Apply(context, path, val);
+        DateTime? newest = null;
+        foreach (var leaf in leaves)
+        {
+            if (leaf.Timestamp is { } ts && (newest is null || ts > newest)) newest = ts;
+        }
+        if (!_ais.ShouldSeed(context, newest)) return false;
+
+        foreach (var leaf in leaves)
+        {
+            // An undated identity leaf still fills the name; MinValue keeps
+            // it from counting as fresh AIS evidence.
+            _ais.Apply(context, leaf.Path, leaf.Value, leaf.Timestamp ?? DateTime.MinValue);
+        }
         return true;
     }
+
+    private static void CollectString(List<(string, JsonElement, DateTime?)> leaves,
+        string path, JsonElement parent, string key)
+    {
+        if (!parent.TryGetProperty(key, out var wrap)) return;
+        var val = SignalkDraftSeeder.UnwrapValue(wrap);
+        if (val.ValueKind != JsonValueKind.String) return;
+        leaves.Add((path, val, LeafTimestamp(wrap)));
+    }
+
+    /// <summary>The <c>timestamp</c> of a <c>{value, timestamp}</c> leaf
+    /// envelope; null for a bare scalar or an unparsable stamp.</summary>
+    private static DateTime? LeafTimestamp(JsonElement wrap) =>
+        wrap.ValueKind == JsonValueKind.Object
+        && wrap.TryGetProperty("timestamp", out var tsEl)
+        && tsEl.ValueKind == JsonValueKind.String
+        && OnaPlotter.Utilities.SignalkTimestamp.TryParseUtc(tsEl.GetString(), out var ts)
+            ? ts
+            : null;
 }

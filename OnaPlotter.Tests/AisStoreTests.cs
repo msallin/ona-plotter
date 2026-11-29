@@ -558,4 +558,86 @@ public class AisStoreTests
         // every vessel.
         await Assert.That(store.GetVessels().Length).IsEqualTo(writers * perWriter);
     }
+
+    // --- server clock offset ------------------------------------------
+
+    private static (Microsoft.Extensions.Time.Testing.FakeTimeProvider clock, AisStore store) ClockedStore()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
+            new DateTimeOffset(TestClock.FixedUtcNow));
+        return (clock, new AisStore(clock));
+    }
+
+    [Test]
+    public async Task ToClientClock_NoHello_PassesThrough()
+    {
+        var (_, store) = ClockedStore();
+        var stamp = TestClock.FixedUtcNow.AddSeconds(-30);
+        await Assert.That(store.ToClientClock(stamp)).IsEqualTo(stamp);
+        await Assert.That(store.ToClientClock(null)).IsNull();
+    }
+
+    [Test]
+    [Arguments(-15)]
+    [Arguments(5)]
+    public async Task ToClientClock_AppliesTheHelloOffset(int serverMinusClientMinutes)
+    {
+        // Server clock off by N minutes; a stamp 30 s before the server's
+        // own now maps to 30 s before client now.
+        var (_, store) = ClockedStore();
+        var serverNow = TestClock.FixedUtcNow.AddMinutes(serverMinusClientMinutes);
+        store.ObserveServerTime(serverNow);
+
+        await Assert.That(store.ToClientClock(serverNow.AddSeconds(-30)))
+            .IsEqualTo(TestClock.FixedUtcNow.AddSeconds(-30));
+    }
+
+    [Test]
+    public async Task ToClientClock_FutureStamp_ClampedToNow()
+    {
+        var (_, store) = ClockedStore();
+        await Assert.That(store.ToClientClock(TestClock.FixedUtcNow.AddMinutes(3)))
+            .IsEqualTo(TestClock.FixedUtcNow);
+    }
+
+    [Test]
+    public async Task ToClientClock_MinValue_DoesNotOverflow()
+    {
+        // Undated REST leaves arrive as MinValue; a server ahead of the
+        // client gives a negative offset that would underflow.
+        var (_, store) = ClockedStore();
+        store.ObserveServerTime(TestClock.FixedUtcNow.AddHours(1));
+        await Assert.That(store.ToClientClock(DateTime.MinValue)).IsEqualTo(DateTime.MinValue);
+    }
+
+    [Test]
+    public async Task Apply_ServerSlow_TargetIsNotPrunedAsStale()
+    {
+        // Pi without RTC, 15 min slow, remove window 10 min: a live
+        // target must survive the prune sweep.
+        var (clock, store) = ClockedStore();
+        store.ObserveServerTime(TestClock.FixedUtcNow.AddMinutes(-15));
+        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+        store.Apply("vessels.urn:mrn:imo:mmsi:211000001", "navigation.position", pos,
+            TestClock.FixedUtcNow.AddMinutes(-15));
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        await Assert.That(store.GetVessels().Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ShouldSeed_Boundaries()
+    {
+        var (_, store) = ClockedStore();
+        const string ctx = "vessels.urn:mrn:imo:mmsi:211000002";
+        await Assert.That(store.ShouldSeed(ctx, null)).IsTrue();
+        await Assert.That(store.ShouldSeed(ctx, TestClock.FixedUtcNow.AddMinutes(-10))).IsTrue();
+        await Assert.That(store.ShouldSeed(ctx, TestClock.FixedUtcNow.AddMinutes(-10).AddSeconds(-1))).IsFalse();
+
+        // Already tracked: always fed, so names still fill in.
+        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+        store.Apply(ctx, "navigation.position", pos);
+        await Assert.That(store.ShouldSeed(ctx, TestClock.FixedUtcNow.AddHours(-5))).IsTrue();
+    }
 }

@@ -114,6 +114,7 @@ builder.Services.AddSingleton<NotificationActionMonitor>();
 builder.Services.AddSingleton<IAlarmRule, ServerNotificationsAlarmRule>();
 builder.Services.AddSingleton<DeadmanTracker>();
 builder.Services.AddSingleton<IAlarmRule, DeadmanAlarmRule>();
+builder.Services.AddSingleton<IAlarmRule, PositionLostAlarmRule>();
 builder.Services.AddSingleton<IAlarmManager, AlarmManager>();
 // Cross-plotter publish: the tracker lets ServerNotificationsAlarmRule skip our
 // own publications; AlarmPublisher POSTs raises / clears to the SK server.

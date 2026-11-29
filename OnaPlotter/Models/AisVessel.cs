@@ -97,13 +97,11 @@ public sealed class AisVessel
 
     /// <summary>
     /// Client-clock instant the current <see cref="Latitude"/> /
-    /// <see cref="Longitude"/> fix was applied. Null when the position
+    /// <see cref="Longitude"/> fix was observed. Null when the position
     /// was never set through <see cref="Apply"/> (hand-built fixtures).
-    /// Receive time rather than the SK update timestamp on purpose: the
-    /// server clock can be skewed against the browser clock, and an
-    /// over-aged fix would push the target down its track (or past the
-    /// projection cap) for no reason. Receive time only under-ages a fix
-    /// by the relay latency. Consumed by
+    /// The SK update timestamp mapped onto the client clock (so server
+    /// clock skew doesn't over- or under-age the fix), or receive time
+    /// when the wire carried none. Consumed by
     /// <see cref="OnaPlotter.Utilities.AisDeadReckoning.PositionAt"/>.
     /// </summary>
     public DateTime? PositionUpdatedUtc { get; set; }
@@ -171,13 +169,14 @@ public sealed class AisVessel
     /// </summary>
     /// <param name="path">SK path of the value being applied.</param>
     /// <param name="rawValue">Value payload.</param>
-    /// <param name="skTimestamp">Wall-clock instant from the parent SK update's
-    /// <c>timestamp</c> field, when available. Used as the source of truth for
-    /// <see cref="LastAisSeen"/> so the staleness clock tracks when the AIS
-    /// transponder transmitted, not when the delta happened to arrive at the
-    /// plotter. Pass null when the wire didn't carry one (radar legacy
-    /// shape, test fixtures); the gate falls back to the vessel's clock.</param>
-    public bool Apply(string path, DeltaValue rawValue, DateTime? skTimestamp = null)
+    /// <param name="observedUtc">Client-clock instant the value was observed:
+    /// the SK update's <c>timestamp</c>, already mapped onto the client clock
+    /// by <see cref="OnaPlotter.Services.AisStore.ToClientClock"/>. Source of
+    /// truth for <see cref="LastAisSeen"/> and <see cref="PositionUpdatedUtc"/>
+    /// so a cached value replayed on reconnect or by the REST seed keeps its
+    /// real age. Pass null when the wire didn't carry one (radar legacy
+    /// shape, test fixtures); both fall back to the vessel's clock.</param>
+    public bool Apply(string path, DeltaValue rawValue, DateTime? observedUtc = null)
     {
         LastSeen = UtcNow();
 
@@ -196,7 +195,7 @@ public sealed class AisVessel
         // delta on a different field can't drag the clock backward.
         if (AisEvidencePaths.Contains(path))
         {
-            var ts = skTimestamp ?? UtcNow();
+            var ts = observedUtc ?? UtcNow();
             if (ts > LastAisSeen) LastAisSeen = ts;
         }
 
@@ -210,7 +209,7 @@ public sealed class AisVessel
         if (path.Length == 0 && rawValue.TryGetElement(out var identityEl)
             && identityEl.ValueKind == JsonValueKind.Object)
         {
-            return FlattenAndApply("", identityEl, depth: 0, skTimestamp);
+            return FlattenAndApply("", identityEl, depth: 0, observedUtc);
         }
 
         switch (path)
@@ -223,9 +222,14 @@ public sealed class AisVessel
             case "position":
                 if (rawValue.TryGetLatLon(out var lat, out var lon))
                 {
+                    // An older fix than the one held (a REST snapshot or a
+                    // reconnect replay racing live deltas) must not move
+                    // the target back along its track.
+                    var fixUtc = observedUtc ?? UtcNow();
+                    if (PositionUpdatedUtc is { } held && fixUtc < held) return false;
                     Latitude = lat;
                     Longitude = lon;
-                    PositionUpdatedUtc = UtcNow();
+                    PositionUpdatedUtc = fixUtc;
                     return true;
                 }
                 return false;
@@ -429,7 +433,7 @@ public sealed class AisVessel
     // or buggy delta driving unbounded recursion.
     private const int MaxIdentityFlattenDepth = 4;
 
-    private bool FlattenAndApply(string prefix, JsonElement obj, int depth, DateTime? skTimestamp = null)
+    private bool FlattenAndApply(string prefix, JsonElement obj, int depth, DateTime? observedUtc = null)
     {
         if (depth > MaxIdentityFlattenDepth) return false;
         bool anyChange = false;
@@ -442,12 +446,12 @@ public sealed class AisVessel
                 // switch take an object (design.aisShipType = { id, name }).
                 // Then recurse so deeper-nested scalars (rare but possible)
                 // also get dispatched.
-                anyChange |= Apply(fullPath, prop.Value, skTimestamp);
-                anyChange |= FlattenAndApply(fullPath, prop.Value, depth + 1, skTimestamp);
+                anyChange |= Apply(fullPath, prop.Value, observedUtc);
+                anyChange |= FlattenAndApply(fullPath, prop.Value, depth + 1, observedUtc);
             }
             else
             {
-                anyChange |= Apply(fullPath, prop.Value, skTimestamp);
+                anyChange |= Apply(fullPath, prop.Value, observedUtc);
             }
         }
         return anyChange;

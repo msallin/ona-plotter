@@ -45,8 +45,13 @@ public class SignalkVesselNamesSeederTests
     }
 
     private static (SignalkVesselNamesSeeder seeder, AisStore ais) Build(HttpStatusCode status, string body)
+        => Build(status, body, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
+            new DateTimeOffset(TestClock.FixedUtcNow)));
+
+    private static (SignalkVesselNamesSeeder seeder, AisStore ais) Build(
+        HttpStatusCode status, string body, TimeProvider clock)
     {
-        var ais = new AisStore();
+        var ais = new AisStore(clock);
         var seeder = new SignalkVesselNamesSeeder(
             new HttpClient(new StubHandler(status, body)),
             new FakeBaseUrl(),
@@ -67,11 +72,11 @@ public class SignalkVesselNamesSeederTests
             "name": {"value":"Alpha","timestamp":"x"},
             "mmsi": {"value":"111111111","timestamp":"x"},
             "communication": {"callsignVhf": {"value":"ALPHA1","timestamp":"x"}},
-            "navigation": {"position": {"value":{"latitude":50.0,"longitude":1.0}}}
+            "navigation": {"position": {"value":{"latitude":50.0,"longitude":1.0},"timestamp":"2025-01-01T11:59:00.000Z"}}
           },
           "urn:mrn:imo:mmsi:222222222": {
             "name": {"value":"Bravo","timestamp":"x"},
-            "navigation": {"position": {"value":{"latitude":51.0,"longitude":2.0}}}
+            "navigation": {"position": {"value":{"latitude":51.0,"longitude":2.0},"timestamp":"2025-01-01T11:59:00.000Z"}}
           }
         }
         """;
@@ -90,11 +95,11 @@ public class SignalkVesselNamesSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_BareLeavesWithPosition_AlsoSupported()
+    public async Task SeedAsync_BareLeaves_SeedIdentityButNotPosition()
     {
         // Some servers emit bare scalars (no {value, timestamp}
-        // envelope). UnwrapValue handles both shapes; bare position
-        // objects (no value envelope) feed straight into AisVessel.Apply.
+        // envelope). The name still lands, but an undated position has no
+        // knowable age, so it is left to the live deltas.
         const string body = """
         {
           "urn:mrn:imo:mmsi:333333333": {
@@ -108,9 +113,102 @@ public class SignalkVesselNamesSeederTests
 
         await seeder.SeedAsync(CancellationToken.None);
 
+        await Assert.That(ais.GetVessels()).IsEmpty();
+        var pos = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 52.0, longitude = 3.0 });
+        ais.Apply("vessels.urn:mrn:imo:mmsi:333333333", "navigation.position", pos);
         var v = ais.GetVessels().Single();
         await Assert.That(v.Name).IsEqualTo("Charlie");
-        await Assert.That(v.Latitude).IsEqualTo(52.0);
+        await Assert.That(v.LastAisSeen).IsEqualTo(TestClock.FixedUtcNow);
+    }
+
+    [Test]
+    public async Task SeedAsync_FixAgesFromItsTimestamp_NotFromTheFetch()
+    {
+        // Target last heard 6 min ago: the seeded fix keeps that age, so
+        // the dead reckoning and the stale gate (no CPA past 210 s) see
+        // a 6 min old fix instead of a fresh one.
+        const string body = """
+        {
+          "urn:mrn:imo:mmsi:555555555": {
+            "name": {"value":"Echo","timestamp":"2025-01-01T11:54:00.000Z"},
+            "navigation": {"position": {"value":{"latitude":47.0,"longitude":8.0},"timestamp":"2025-01-01T11:54:00.000Z"}}
+          }
+        }
+        """;
+        var (seeder, ais) = Build(HttpStatusCode.OK, body);
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        var v = ais.GetVessels().Single();
+        var sixMinutesAgo = TestClock.FixedUtcNow.AddMinutes(-6);
+        await Assert.That(v.LastAisSeen).IsEqualTo(sixMinutesAgo);
+        await Assert.That(v.PositionUpdatedUtc).IsEqualTo(sixMinutesAgo);
+    }
+
+    [Test]
+    public async Task SeedAsync_FixPastRemoveWindow_IsNotResurrected()
+    {
+        // The server keeps a target in its tree long after its
+        // transponder went quiet. 15 min > the 10 min remove window: the
+        // re-seed must not bring the pruned target back.
+        const string body = """
+        {
+          "urn:mrn:imo:mmsi:666666666": {
+            "name": {"value":"Foxtrot","timestamp":"2025-01-01T11:45:00.000Z"},
+            "navigation": {"position": {"value":{"latitude":47.0,"longitude":8.0},"timestamp":"2025-01-01T11:45:00.000Z"}}
+          }
+        }
+        """;
+        var (seeder, ais) = Build(HttpStatusCode.OK, body);
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(ais.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task SeedAsync_OlderFixThanLive_DoesNotMoveTheTarget()
+    {
+        // A live delta lands while the REST fetch is in flight; the
+        // snapshot's older fix must not drag the target back.
+        const string body = """
+        {
+          "urn:mrn:imo:mmsi:777777777": {
+            "navigation": {"position": {"value":{"latitude":47.0,"longitude":8.0},"timestamp":"2025-01-01T11:59:00.000Z"}}
+          }
+        }
+        """;
+        var (seeder, ais) = Build(HttpStatusCode.OK, body);
+        var live = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.01, longitude = 8.01 });
+        ais.Apply("vessels.urn:mrn:imo:mmsi:777777777", "navigation.position", live,
+            TestClock.FixedUtcNow.AddSeconds(-5));
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        var v = ais.GetVessels().Single();
+        await Assert.That(v.Latitude).IsEqualTo(47.01);
+        await Assert.That(v.PositionUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(-5));
+    }
+
+    [Test]
+    public async Task SeedAsync_ServerClockSlow_AgesFromTheHelloOffset()
+    {
+        // Pi without RTC, 15 min slow. The hello told the store so; a
+        // fix stamped 11:44 server time is 1 min old, not 16.
+        const string body = """
+        {
+          "urn:mrn:imo:mmsi:888888888": {
+            "navigation": {"position": {"value":{"latitude":47.0,"longitude":8.0},"timestamp":"2025-01-01T11:44:00.000Z"}}
+          }
+        }
+        """;
+        var (seeder, ais) = Build(HttpStatusCode.OK, body);
+        ais.ObserveServerTime(TestClock.FixedUtcNow.AddMinutes(-15));
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        var v = ais.GetVessels().Single();
+        await Assert.That(v.LastAisSeen).IsEqualTo(TestClock.FixedUtcNow.AddMinutes(-1));
     }
 
     [Test]
@@ -125,7 +223,7 @@ public class SignalkVesselNamesSeederTests
         {
           "vessels.urn:mrn:imo:mmsi:444444444": {
             "name": {"value":"Delta"},
-            "navigation": {"position": {"value":{"latitude":53.0,"longitude":4.0}}}
+            "navigation": {"position": {"value":{"latitude":53.0,"longitude":4.0},"timestamp":"2025-01-01T11:59:00.000Z"}}
           }
         }
         """;

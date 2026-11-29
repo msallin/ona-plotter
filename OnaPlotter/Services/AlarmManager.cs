@@ -358,7 +358,11 @@ public sealed class AlarmManager : IAlarmManager
     public void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vesselsProvider)
     {
         var now = UtcNow();
-        if ((now - _lastEvaluation).TotalMilliseconds < EvaluationIntervalMs) return;
+        // A negative gap means the wall clock stepped back (NTP or GPS
+        // correcting a bad RTC). Treating it as "too soon" would skip
+        // every evaluation until the clock caught up, possibly an hour.
+        var sinceLast = now - _lastEvaluation;
+        if (sinceLast >= TimeSpan.Zero && sinceLast.TotalMilliseconds < EvaluationIntervalMs) return;
         _lastEvaluation = now;
         var vessels = vesselsProvider();
 

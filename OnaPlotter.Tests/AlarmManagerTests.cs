@@ -77,6 +77,32 @@ public class AlarmManagerTests
         await Assert.That(mgr.ActiveAlarm).IsNull();
     }
 
+    [Test]
+    public async Task ClockSteppedBack_KeepsEvaluating()
+    {
+        // NTP corrects the helm tablet back by an hour. The throttle must
+        // not read the negative gap as "too soon" for the next hour.
+        var (mgr, clock, _, _) = NewMgr();
+        mgr.Evaluate(Nav(depth: 5.0), []);
+        clock.Now = clock.Now.AddHours(-1);
+
+        mgr.Evaluate(Nav(depth: 2.0), []);
+
+        await Assert.That(mgr.ActiveAlarm?.RuleId).IsEqualTo(AlarmRuleId.Shallow);
+    }
+
+    [Test]
+    public async Task SecondEvaluationWithinInterval_IsThrottled()
+    {
+        var (mgr, clock, _, _) = NewMgr();
+        mgr.Evaluate(Nav(depth: 5.0), []);
+        clock.Now = clock.Now.AddMilliseconds(AlarmManager.EvaluationIntervalMs - 1);
+
+        mgr.Evaluate(Nav(depth: 2.0), []);
+
+        await Assert.That(mgr.ActiveAlarm).IsNull();
+    }
+
     // --- per-rule disable -----------------------------------------------
 
     [Test]

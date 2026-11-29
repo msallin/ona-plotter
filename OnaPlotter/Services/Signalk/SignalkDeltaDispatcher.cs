@@ -2,6 +2,7 @@ using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
@@ -26,6 +27,10 @@ internal sealed class SignalkDeltaDispatcher
     /// <summary>"self" key as a UTF-8 literal. Frames are scanned for it
     /// only until the self context resolves.</summary>
     private static readonly byte[] SelfKeyUtf8 = "\"self\""u8.ToArray();
+
+    /// <summary>"timestamp" key as a UTF-8 literal; a hello carries the
+    /// server's clock reading under it.</summary>
+    private static readonly byte[] TimestampKeyUtf8 = "\"timestamp\""u8.ToArray();
 
     /// <summary>Reusable Null-kind element for resource deletes. Sourced
     /// from a never-disposed document (the same pattern System.Text.Json
@@ -85,15 +90,32 @@ internal sealed class SignalkDeltaDispatcher
 
         if (delta?.Updates is null)
         {
-            // Hello frame: {"name":..., "version":..., "self":"vessels.urn:..."}.
-            // It arrives once per session, so skip the scan once the
-            // self context is known.
-            if (string.IsNullOrEmpty(_selfContext) && utf8Bytes.IndexOf(SelfKeyUtf8) >= 0)
+            // Hello frame, once per connection:
+            // {"name":..., "version":..., "self":"vessels.urn:...",
+            //  "timestamp":"2025-01-01T12:00:00.000Z"}.
+            // The self scan is skipped once the context is known; the
+            // timestamp is read on every hello so a reconnect refreshes
+            // the server clock offset.
+            bool wantSelf = string.IsNullOrEmpty(_selfContext) && utf8Bytes.IndexOf(SelfKeyUtf8) >= 0;
+            bool hasTimestamp = utf8Bytes.IndexOf(TimestampKeyUtf8) >= 0;
+            if (wantSelf || hasTimestamp)
             {
                 using var doc = JsonDocument.Parse(utf8Bytes.ToArray());
-                if (doc.RootElement.TryGetProperty("self", out var selfProp))
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return false;
+                if (wantSelf && root.TryGetProperty("self", out var selfProp)
+                    && selfProp.ValueKind == JsonValueKind.String)
                 {
                     SetSelfContext(selfProp.GetString());
+                }
+                // "version" tells a hello from a PUT reply or other
+                // update-less frame that might carry its own timestamp.
+                if (hasTimestamp && root.TryGetProperty("version", out _)
+                    && root.TryGetProperty("timestamp", out var tsProp)
+                    && tsProp.ValueKind == JsonValueKind.String
+                    && SignalkTimestamp.TryParseUtc(tsProp.GetString(), out var serverNow))
+                {
+                    _ais.ObserveServerTime(serverNow);
                 }
             }
             return false;

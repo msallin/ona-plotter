@@ -9,6 +9,18 @@ public sealed class NavigationData
 {
     private readonly Lock _lock = new();
 
+    /// <summary>Bumped on every change to the course structure (active
+    /// route, next / previous point, clear); see <see cref="CourseRevision"/>.</summary>
+    private int _courseRevision;
+
+    /// <summary>
+    /// Changes whenever the course structure changes. Lets the REST course
+    /// seed detect that a delta moved the course while its GET was in
+    /// flight, so it can drop the older snapshot instead of clearing or
+    /// resurrecting a route.
+    /// </summary>
+    public int CourseRevision => Volatile.Read(ref _courseRevision);
+
     public double? SpeedOverGround { get; private set; }
     /// <summary>Speed through water in m/s (from
     /// <c>navigation.speedThroughWater</c>, NMEA VHW / PGN 128259).
@@ -101,6 +113,14 @@ public sealed class NavigationData
     /// HUD render "live" / "stale" / "dead" without each card reinventing
     /// the thresholds.
     /// </summary>
+    /// <summary>
+    /// True when a position fix was received but has not been refreshed
+    /// for 30 s or more (<see cref="FieldFreshness.Dead"/>). Position, SOG
+    /// and COG then describe where the boat was, not where it is, so
+    /// geometry-based alarms (CPA, hazard regions) must not run on them.
+    /// </summary>
+    public bool IsPositionFixLost => FreshnessOf(PositionUpdatedUtc) == FieldFreshness.Dead;
+
     public FieldFreshness FreshnessOf(DateTime? updatedUtc)
     {
         if (updatedUtc is null) return FieldFreshness.Missing;
@@ -565,9 +585,11 @@ public sealed class NavigationData
                 // leg history every time the server misbehaves.
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex:
                     ActiveRoutePointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
+                    _courseRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal:
                     ActiveRoutePointTotal = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
+                    _courseRevision++;
                     break;
                 default:
                     return false;
@@ -671,6 +693,7 @@ public sealed class NavigationData
         {
             CourseNextPointLatitude = latitude;
             CourseNextPointLongitude = longitude;
+            _courseRevision++;
         }
     }
 
@@ -680,6 +703,7 @@ public sealed class NavigationData
         {
             CoursePreviousPointLatitude = latitude;
             CoursePreviousPointLongitude = longitude;
+            _courseRevision++;
         }
     }
 
@@ -708,6 +732,7 @@ public sealed class NavigationData
             PerpendicularPassed = null;
             ArrivalCircleEntered = null;
             CourseArrivalCircleMeters = null;
+            _courseRevision++;
         }
     }
 
@@ -729,6 +754,7 @@ public sealed class NavigationData
             ActiveRoutePointTotal = null;
             ActiveRouteDistanceRemaining = null;
             ActiveRouteTimeToGo = null;
+            _courseRevision++;
             return had;
         }
     }
@@ -742,6 +768,7 @@ public sealed class NavigationData
             bool had = HasPreviousPoint;
             CoursePreviousPointLatitude = null;
             CoursePreviousPointLongitude = null;
+            _courseRevision++;
             return had;
         }
     }
@@ -793,9 +820,11 @@ public sealed class NavigationData
             {
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref:
                     ActiveRouteHref = value;
+                    _courseRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteName:
                     ActiveRouteName = value;
+                    _courseRevision++;
                     break;
                 case "steering.autopilot.state":
                     AutopilotState = value;

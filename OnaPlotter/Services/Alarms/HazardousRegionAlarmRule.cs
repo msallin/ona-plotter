@@ -51,6 +51,9 @@ public sealed class HazardousRegionAlarmRule : IAlarmRule
         var data = ctx.Data;
         if (data.Latitude is not double lat || data.Longitude is not double lon)
             yield break;
+        // Inside / outside is meaningless on a frozen fix; POSITION LOST
+        // covers it.
+        if (data.IsPositionFixLost) yield break;
 
         // Iterate the snapshot directly; the store hands back a
         // read-only reference that's safe to walk without copying.

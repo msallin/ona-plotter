@@ -37,6 +37,30 @@ public class FormatTests
     }
 
     [Test]
+    [Arguments(359.6, "0")]
+    [Arguments(359.4, "359")]
+    [Arguments(0.4, "0")]
+    [Arguments(360.0, "0")]
+    [Arguments(450.0, "90")]
+    [Arguments(-0.0573, "0")]
+    [Arguments(-359.6, "0")]
+    [Arguments(-0.6, "359")]
+    public async Task Degrees_RoundsBeforeWrapping_NeverShows360(double degrees, string expected)
+    {
+        // A COG just under north must read 0, not 360, matching the AIS path.
+        await Assert.That(Format.Degrees(degrees / Format.RadToDeg)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    [Arguments(double.NegativeInfinity)]
+    public async Task Degrees_NonFinite_ReturnsDashes(double rad)
+    {
+        await Assert.That(Format.Degrees(rad)).IsEqualTo("--");
+    }
+
+    [Test]
     public async Task Nm_Under10_TwoDecimals()
     {
         // 1852m = 1.00 nm

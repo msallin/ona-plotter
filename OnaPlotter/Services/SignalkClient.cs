@@ -35,6 +35,16 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private const int StaleDataThresholdSec = 5;
 
     /// <summary>
+    /// Silence after which the socket is presumed half-open and torn down.
+    /// When an access point drops without a FIN, ReceiveAsync otherwise
+    /// waits for the browser's TCP timeout (minutes) while the helm sits
+    /// on frozen data. Far above the 1 s self tier so a GPS hiccup doesn't
+    /// churn the connection; a server with every source silent reconnects
+    /// once a minute, which only costs a resubscribe and the REST seeds.
+    /// </summary>
+    internal static readonly TimeSpan ReceiveWatchdog = TimeSpan.FromSeconds(60);
+
+    /// <summary>
     /// Default SignalK subscription period for our standard paths:
     /// position / speed / heading / wind / depth / course / autopilot /
     /// tide. 1000 ms with <c>policy: "ideal"</c> caps per-path updates
@@ -480,6 +490,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     // resets backoffMs so the next connect attempt is immediate.
     private CancellationTokenSource? _backoffCts;
 
+    // Set by HandleBaseUrlChanged, cleared at the start of each connect
+    // attempt; a set flag after the handshake means the socket was opened
+    // with a URL or token that is already out of date.
+    private bool _reconnectRequested;
+
     // Extra paths subscribed to by the RawStream page (re-applied on reconnect).
     private readonly HashSet<string> _extraPaths = [];
 
@@ -539,12 +554,19 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         while (!ct.IsCancellationRequested)
         {
             using var ws = new ClientWebSocket();
+            // Ends this connection's REST seeds and the periodic name
+            // re-seed when the socket drops, so reconnects don't stack
+            // loops or let an old connection's snapshot land late.
+            using var connectionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            // Re-armed per frame; fires after ReceiveWatchdog of silence.
+            using var receiveCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             // Resolve the current URL at attempt-time, not at ctor
             // time, so a Standalone-mode toggle / URL edit picks up on
             // the next loop turn without a restart. Token also
             // resolved per attempt: if the helm signs in / out between
             // reconnects, we pick up the new auth state without
             // touching this code path.
+            Volatile.Write(ref _reconnectRequested, false);
             var wsUri = AppendTokenIfPresent(_baseUrl.StreamUri());
             try
             {
@@ -554,6 +576,15 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 _logger.LogInformation("Connecting to SignalK at {Uri}",
                     RedactTokenForLog(wsUri));
                 await ws.ConnectAsync(wsUri, ct);
+                if (Volatile.Read(ref _reconnectRequested))
+                {
+                    // The URL or token changed while the handshake was in
+                    // flight (auto-login stores the token after the first
+                    // attempt has already built its URL). This socket
+                    // carries the old auth; drop it and connect again now.
+                    _logger.LogInformation("SignalK URL or token changed during connect; reconnecting");
+                    continue;
+                }
                 _ws = ws;
                 _logger.LogInformation("Connected to SignalK");
                 MarkConnectionOpened();
@@ -576,7 +607,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                     await SendSubscriptionAsync("vessels.self", _extraPaths,
                         periodMs: RawStreamSubscriptionPeriodMs, policy: "instant");
 
-                _seeding.StartOnConnect(ct);
+                _seeding.StartOnConnect(connectionCts.Token);
 
                 var buffer = new byte[ReceiveBufferBytes];
                 // UTF-8 bytes are accumulated as-is and fed to the
@@ -589,7 +620,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
                 while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
-                    var result = await ws.ReceiveAsync(buffer, ct);
+                    receiveCts.CancelAfter(ReceiveWatchdog);
+                    var result = await ws.ReceiveAsync(buffer, receiveCts.Token);
 
                     if (result.MessageType == WebSocketMessageType.Close)
                         break;
@@ -627,6 +659,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 IsConnected = false;
                 return;
             }
+            catch (OperationCanceledException) when (receiveCts.IsCancellationRequested)
+            {
+                _logger.LogWarning("No SignalK data for {Seconds}s - presuming a dead link, reconnecting in {BackoffMs}ms",
+                    ReceiveWatchdog.TotalSeconds, backoffMs);
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "SignalK connection lost, reconnecting in {BackoffMs}ms", backoffMs);
@@ -639,6 +676,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 // _ws referencing an aborted socket. The State==Open guard
                 // inside Send* is otherwise a tight race with the throw.
                 _ws = null;
+                connectionCts.Cancel();
             }
             IsConnected = false;
             _dispatcher.ResetOnDisconnect();
@@ -695,6 +733,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// fresh and connects to the new origin.</summary>
     private void HandleBaseUrlChanged()
     {
+        // Covers a change that lands while ConnectAsync is pending: _ws is
+        // still null and there is no backoff to cancel.
+        Volatile.Write(ref _reconnectRequested, true);
         try { _ws?.Abort(); }
         catch (ObjectDisposedException) { }
         catch (Exception ex)

@@ -253,4 +253,61 @@ public class SignalkClientCourseTests
         await Assert.That(c.Data.HasActiveCourse).IsFalse();
         await Assert.That(fired).IsFalse();
     }
+
+    /// <summary>Runs <see cref="OnSend"/> while the request is in flight,
+    /// standing in for a delta that lands before the response.</summary>
+    private sealed class InFlightHandler(string body) : HttpMessageHandler
+    {
+        public Action? OnSend { get; set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            OnSend?.Invoke();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    [Test]
+    public async Task SeedFromRest_CourseClearedDuringFetch_DoesNotResurrectIt()
+    {
+        // Another plotter clears the route while our GET is in flight;
+        // the snapshot still shows it active and must be dropped.
+        const string body = """
+        {
+          "activeRoute": {"href":"/resources/routes/abc-123","name":"R","pointIndex":0,"pointTotal":3},
+          "nextPoint": {"type":"RoutePoint","position":{"latitude":50.0,"longitude":-1.0}}
+        }
+        """;
+        var handler = new InFlightHandler(body);
+        var c = NewClientWithHttp(new HttpClient(handler));
+        handler.OnSend = () => c.ProcessMessage(Delta("navigation.course.activeRoute", "null"));
+
+        await c.SeedSelfCourseFromRestAsync(CancellationToken.None);
+
+        await Assert.That(c.Data.ActiveRouteHref).IsNull();
+        await Assert.That(c.Data.HasActiveCourse).IsFalse();
+    }
+
+    [Test]
+    public async Task SeedFromRest_RouteActivatedDuringFetch_IsNotCleared()
+    {
+        // A route goes live on the stream while the GET that predates it
+        // is in flight; the empty snapshot must not clear it.
+        var handler = new InFlightHandler("{}");
+        var c = NewClientWithHttp(new HttpClient(handler));
+        handler.OnSend = () =>
+        {
+            c.ProcessMessage(Delta("navigation.course.activeRoute",
+                """{"href":"/resources/routes/abc-123","name":"R","pointIndex":0,"pointTotal":3}"""));
+            c.ProcessMessage(Delta("navigation.course.nextPoint",
+                """{"type":"RoutePoint","position":{"latitude":50.0,"longitude":-1.0}}"""));
+        };
+
+        await c.SeedSelfCourseFromRestAsync(CancellationToken.None);
+
+        await Assert.That(c.Data.ActiveRouteHref).IsEqualTo("/resources/routes/abc-123");
+        await Assert.That(c.Data.HasActiveCourse).IsTrue();
+    }
 }

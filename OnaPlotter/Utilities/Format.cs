@@ -22,13 +22,22 @@ public static class Format
     public static string Speed(double? ms) =>
         ms is null ? "--" : (ms.Value * MsToKnots).ToString("F1");
 
-    /// <summary>Formats an angle in radians as degrees (0-360), no decimals. Returns "--" for null.</summary>
+    /// <summary>
+    /// Formats an angle in radians as whole degrees 0..359. Rounds before
+    /// wrapping so a heading just under north reads "0", never "360".
+    /// Returns "--" for null or a non-finite value.
+    /// <code>
+    /// 359.6 deg -> "0"      -0.001 rad (359.94 deg) -> "0"
+    /// 359.4 deg -> "359"    -pi/2 -> "270"    5*pi/2 -> "90"
+    /// </code>
+    /// </summary>
     public static string Degrees(double? rad)
     {
-        if (rad is null) return "--";
-        double deg = rad.Value * RadToDeg;
+        if (rad is not double r || !double.IsFinite(r)) return "--";
+        // Integer arithmetic after rounding: no "-0" for a tiny negative.
+        int deg = (int)(Math.Round(r * RadToDeg, MidpointRounding.AwayFromZero) % 360);
         if (deg < 0) deg += 360;
-        return deg.ToString("F0");
+        return deg.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>Formats a distance in meters as nautical miles (2 decimals under 10nm, 1 above).</summary>

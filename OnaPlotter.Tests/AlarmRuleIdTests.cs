@@ -24,6 +24,7 @@ public class AlarmRuleIdTests
     [Arguments(AlarmRuleId.WindShift, "WIND SHIFT")]
     [Arguments(AlarmRuleId.Approach, "APPROACH")]
     [Arguments(AlarmRuleId.Sart, "SART")]
+    [Arguments(AlarmRuleId.PositionLost, "POSITION LOST")]
     public async Task PersistedKey_MatchesStoredSettingsValue(AlarmRuleId id, string stored)
     {
         await Assert.That(id.PersistedKey()).IsEqualTo(stored);
@@ -63,6 +64,7 @@ public class AlarmRuleIdTests
             new WindShiftAlarmRule(),
             new WaypointApproachAlarmRule(),
             new AisSartAlarmRule(),
+            new PositionLostAlarmRule(new FakeSignalkClient()),
         ];
         foreach (var r in rules)
             await Assert.That(r.Id.PersistedKey()).IsEqualTo(r.Title).Because(r.GetType().Name);

@@ -3,7 +3,7 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
-/// DEADMAN: fires if the user hasn't interacted with the Map page for the
+/// DEADMAN: fires if the user hasn't interacted with the app for the
 /// configured timeout (settings.DeadmanTimeoutMinutes). Safety net for
 /// solo watchkeepers who might fall asleep or be incapacitated.
 /// AutoClear=true so a tap that refreshes DeadmanTracker.LastInteractionUtc

@@ -79,6 +79,12 @@ public sealed class AlarmPublisher : IAsyncDisposable
     private readonly ISignalkClient? _signalk;
     private readonly ServerNotificationStore? _store;
     private readonly Dictionary<AlarmKey, RaisedEntry> _raised = [];
+
+    /// <summary>Server ids this plotter held when the socket dropped,
+    /// keyed like <see cref="_raised"/>. On reconnect the ones whose alarm
+    /// ended during the outage are cleared; otherwise other plotters keep
+    /// the banner of an alarm that is long over.</summary>
+    private readonly Dictionary<AlarmKey, string> _orphanedIds = [];
     private bool _disposed;
 
     public AlarmPublisher(IAlarmManager manager, INotificationsApi api,
@@ -230,6 +236,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
             // local mutates. Re-using HandleAlarmsChanged keeps one
             // diff path and the same idempotency story.
             HandleAlarmsChanged();
+            ClearOrphansNoLongerActive();
             return;
         }
 
@@ -244,6 +251,10 @@ public sealed class AlarmPublisher : IAsyncDisposable
         // it.
         if (_raised.Count == 0) return;
         var ownedPaths = _raised.Values.Select(v => v.Path).ToArray();
+        foreach (var (key, entry) in _raised)
+        {
+            if (entry.Id is string id) _orphanedIds[key] = id;
+        }
         _raised.Clear();
         _ = LogInfoAsync("alarm.publisher reset on WS disconnect (tracker grace " +
             $"{(int)DisconnectGracePeriod.TotalSeconds}s)");
@@ -254,6 +265,28 @@ public sealed class AlarmPublisher : IAsyncDisposable
         _trackerGraceTimer = new System.Threading.Timer(
             _ => SweepTrackerGrace(ownedPaths),
             null, DisconnectGracePeriod, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>
+    /// Reconnect follow-up to <see cref="HandleAlarmsChanged"/>: an alarm
+    /// still active was just re-raised (the server overlays the same
+    /// notification), so its orphan is dropped; one that ended while the
+    /// socket was down gets its notification cleared.
+    /// </summary>
+    private void ClearOrphansNoLongerActive()
+    {
+        if (_orphanedIds.Count == 0) return;
+        var stillActive = new HashSet<AlarmKey>();
+        foreach (var (a, rule) in _manager.AllActiveEntries)
+        {
+            if (a.Acknowledger is null && !string.IsNullOrEmpty(rule.GetPublishPath(a)))
+                stillActive.Add(new AlarmKey(a.RuleId, a.TargetKey));
+        }
+        foreach (var (key, id) in _orphanedIds)
+        {
+            if (!stillActive.Contains(key)) _ = TryClearAsync(id);
+        }
+        _orphanedIds.Clear();
     }
 
     private void SweepTrackerGrace(string[] paths)

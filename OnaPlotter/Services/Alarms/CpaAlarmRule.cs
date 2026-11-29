@@ -145,6 +145,9 @@ public sealed class CpaAlarmRule : IAlarmRule
         if (data.Latitude is null || data.Longitude is null
             || ownCog is null || data.SpeedOverGround is null)
             yield break;
+        // A frozen own fix would compare live targets against where the
+        // boat was; POSITION LOST tells the helm instead.
+        if (data.IsPositionFixLost) yield break;
 
         bool ownSlow = data.SpeedOverGround.Value < OwnShipSlowSogMs;
         double cpaAlarmLimit = EffectiveAlarmCpaNm(ctx);

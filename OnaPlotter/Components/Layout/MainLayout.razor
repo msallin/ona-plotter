@@ -14,6 +14,7 @@
 @inject OnaPlotter.Services.Auth.LoginStatusPoller LoginPoller
 @inject OnaPlotter.Services.Api.ISignalKBaseUrl SkBaseUrl
 @inject ILogger<MainLayout> Logger
+@inject DeadmanTracker Deadman
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -600,6 +601,10 @@
     // this the not-logged-in chip lingers up to 5 min after a fresh
     // login. See wwwroot/js/visibility.js for the listener side.
     private IJSObjectReference? visibilityModule;
+    // Document-level DEADMAN input listener (wwwroot/js/deadman.js).
+    // Lives in the layout so working the Wind or Instruments page counts
+    // as being at the helm, not only taps on the chart.
+    private IJSObjectReference? deadmanModule;
     // Leaflet module handle used by the topbar zoom buttons. Imported
     // lazily on first click so non-map pages don't pay the cost, and
     // shared via ES-module caching with Map.razor's own import (same
@@ -791,6 +796,10 @@
     /// underlying auth problem in the SK admin tab sees the chip
     /// clear on return - the 5-min poll alone makes the chip feel
     /// stuck. Fire-and-forget: the probe handles its own errors.</summary>
+    /// <summary>Upcall from deadman.js on any pointer or key input.</summary>
+    [JSInvokable]
+    public void OnDeadmanTouch() => Deadman.Touch();
+
     [JSInvokable]
     public void OnTabVisible()
     {
@@ -1139,6 +1148,13 @@
                 {
                     Console.Error.WriteLine($"[auth] visibility hook failed: {ex.Message}");
                 }
+
+                // Pure-JS listener coalesced to one upcall per ~5 s rather
+                // than Razor @onpointerdown / @onkeydown handlers, which
+                // would marshal every input into WASM. The rule fires
+                // after minutes, so the precision loss is invisible.
+                deadmanModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/deadman.js");
+                await deadmanModule.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
                 // Wire a native click listener to the fullscreen button
                 // (NOT via Blazor @onclick). Safari / iOS reject
                 // requestFullscreen() if the call isn't synchronous with
@@ -1416,6 +1432,10 @@
         // guard in visibility.js keeps a re-import from double-firing
         // OnTabVisible.
         await visibilityModule.DisposeQuietlyAsync();
+        // Detach before fsSelfRef is disposed so a queued coalesced upcall
+        // doesn't hit a released proxy.
+        await deadmanModule.InvokeVoidQuietAsync("detachDeadman");
+        await deadmanModule.DisposeQuietlyAsync();
         await themeModule.DisposeQuietlyAsync();
         await viewportModule.DisposeQuietlyAsync();
         // Release the wake lock before dropping the module reference: some

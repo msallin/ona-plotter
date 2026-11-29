@@ -39,7 +39,6 @@
 @inject OnaPlotter.Services.INavigationAverages Avg
 @inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
 @inject IAlarmManager Alarms
-@inject DeadmanTracker DeadmanTracker
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
@@ -603,12 +602,6 @@
     private const double MinCurrentDriftMs = 0.05;
 
     private IJSObjectReference? module;
-    // Separate module reference for the document-level deadman listener
-    // (see wwwroot/js/deadman.js). Kept distinct from `module` so a
-    // per-page leafletInterop reload (helm navigates away + back) can
-    // reuse this without needing to re-attach, and so dispose can detach
-    // BEFORE disposing the main module.
-    private IJSObjectReference? deadmanModule;
     // Module handle for the visibilitychange-edges listener (see
     // wwwroot/js/visibility.js). Drives aisTimer pause/resume so a
     // long-hidden tab doesn't queue a fire-storm of pushes that blocks
@@ -1356,15 +1349,6 @@
         {
         module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/leafletInterop.js");
         dotNetRef = DotNetObjectReference.Create(this);
-
-        // Attach the document-level deadman listener rather than
-        // per-event @onpointerdown / @onkeydown Razor handlers, which
-        // would marshal every input through blazor.webassembly.js's
-        // onGlobalEvent. The JS module coalesces to one upcall per
-        // ~5 s; the alarm rule runs on a 3 s tick and fires after
-        // minutes, so the precision loss is invisible.
-        deadmanModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/deadman.js");
-        await deadmanModule.InvokeVoidAsync("attachDeadman", dotNetRef, nameof(OnDeadmanTouch));
 
         // Pause the AIS push timer when the tab goes hidden. The
         // WebSocket stays connected so anchor / CPA / MOB alarms keep
@@ -3740,18 +3724,6 @@
     // filter to JS.
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, Data.SunState);
 
-    // Deadman refresh. Invoked from wwwroot/js/deadman.js's document-
-    // level pointerdown / keydown listener, coalesced to one upcall per
-    // ~5 s so a noisy interaction burst doesn't marshal each event into
-    // WASM. Razor @onpointerdown / @onkeydown wiring would push every
-    // event through blazor.webassembly.js's onGlobalEvent; a 41 s
-    // 4x-throttled trace measured 1.67 s of WASM time spent in that
-    // path during steady click-around. Keeping the C# side as a
-    // lock-free field write so the JSInvokable round-trip is the only
-    // cost.
-    [JSInvokable]
-    public void OnDeadmanTouch() => DeadmanTracker.Touch();
-
     // Auto-night plumbing. Dormant unless the user opts in via Settings
     // AND the server publishes environment.sun as one of
     // "day" / "dawn" / "dusk" / "night". The plugin knows about
@@ -4465,15 +4437,9 @@
         if (routeStatsTimer is not null) await routeStatsTimer.DisposeAsync();
         if (polygonStatsTimer is not null) await polygonStatsTimer.DisposeAsync();
         if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
-        // Detach the deadman listener BEFORE disposing dotNetRef so a
-        // queued coalesced upcall doesn't race the dispose and surface
-        // as a Blazor invocation error in the browser console.
-        await deadmanModule.InvokeVoidQuietAsync("detachDeadman");
-        await deadmanModule.DisposeQuietlyAsync();
-        // Same shape as the deadman teardown above: detach the JS-side
-        // visibility-edges listener BEFORE the dotNetRef is disposed so
-        // a visibilitychange firing mid-dispose doesn't try to invoke
-        // OnPageHidden/Visible on a torn-down proxy.
+        // Detach the JS-side visibility-edges listener BEFORE the
+        // dotNetRef is disposed so a visibilitychange firing mid-dispose
+        // doesn't try to invoke OnPageHidden/Visible on a torn-down proxy.
         await visibilityEdgesModule.InvokeVoidQuietAsync("detachVisibilityEdges");
         await visibilityEdgesModule.DisposeQuietlyAsync();
         // Bare interop: MarkDisposed above already gates the typed

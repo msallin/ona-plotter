@@ -29,6 +29,7 @@ public enum AlarmRuleId
     WindShift,
     Approach,
     Sart,
+    PositionLost,
     /// <summary>Server-sourced notification with no local rule
     /// counterpart (MOB, fire, remote collision, custom plugin alerts).
     /// Not switchable from Settings: the server owns these.</summary>
@@ -55,6 +56,7 @@ public static class AlarmRuleIds
         AlarmRuleId.WindShift => "WIND SHIFT",
         AlarmRuleId.Approach => "APPROACH",
         AlarmRuleId.Sart => "SART",
+        AlarmRuleId.PositionLost => "POSITION LOST",
         AlarmRuleId.ServerNotification => null,
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unmapped AlarmRuleId"),
     };

@@ -265,6 +265,51 @@ public class AlarmPublisherTests
     }
 
     [Test]
+    public async Task AlarmEndedWhileDisconnected_ClearedOnReconnect()
+    {
+        // SHALLOW published, wifi drops, depth recovers during the blip.
+        // Other plotters must lose the banner once we are back.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), signalk: client);
+        mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
+        await Task.Yield();
+
+        client.Disconnect();
+        mgr.Set();
+        await Task.Yield();
+        await Assert.That(api.Cleared).IsEmpty();
+
+        client.Connect();
+        await Task.Yield();
+
+        await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
+    }
+
+    [Test]
+    public async Task AlarmStillActiveAfterReconnect_NotCleared()
+    {
+        // The re-raise overlays the same server notification; clearing
+        // the orphaned id would wipe the live one.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), signalk: client);
+        mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
+        await Task.Yield();
+
+        client.Disconnect();
+        client.Connect();
+        await Task.Yield();
+
+        await Assert.That(api.Cleared).IsEmpty();
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task IdempotentRaise_DoesNotDoubleFireOnRepeatedEvents()
     {
         // Same alarm staying active across multiple Evaluate ticks
