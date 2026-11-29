@@ -140,6 +140,9 @@ for (const vp of VIEWPORTS) {
             const [p] = await boxes(page, ['.chart-panel']);
             expect(p.y >= m.y - 1 && p.y + p.h <= m.y + m.h + 1, 'panel height fits the map').toBe(true);
             expect(p.x >= m.x - 1 && p.x + p.w <= m.x + m.w + 1, 'panel width fits the map').toBe(true);
+            // Never over the control bar: MOB stays one tap away.
+            const [bar] = await boxes(page, ['.map-controls']);
+            expect(intersects(p, bar), 'panel covers the control bar').toBe(false);
             // Docked right, it opens above the bottom-right HUD cards
             // (HDG, depth) instead of over them. A compact map's bottom
             // sheet covers the corners by design.

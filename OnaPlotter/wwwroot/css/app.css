@@ -1678,6 +1678,11 @@ h2 {
     left: 50%;
     transform: translateX(-50%);
     align-items: center;
+    /* Content-sized, not a size container: inline-size containment
+       gives an absolutely positioned stack zero intrinsic width, which
+       squeezed the route card to its narrowest wrap (a thin pill). */
+    container-type: normal;
+    width: max-content;
     /* Wider budget so the route card's six fields (DTW / BRG / VMG /
        TTG / ETA / XTE) all sit on a single line. The card is the
        widest content in this stack; bumping from 560 -> 760 covers
@@ -1704,6 +1709,18 @@ h2 {
     .hud-stack-bl,
     .hud-stack-br {
         bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 0px));
+    }
+}
+/* Short, wide map (phone in landscape): lifting the corners above the
+   bar and the centre stack would run them into the top cards, so they
+   keep the bottom edge beside the compact bar instead. Each corner is
+   capped to the room left of / right of the bar (half the map minus
+   half the widest compact bar, 5 x 56 px buttons + padding). */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .hud-stack-bl,
+    .hud-stack-br {
+        bottom: var(--hud-edge);
+        max-width: calc(50% - 170px - var(--hud-edge) - var(--hud-gap));
     }
 }
 /* Compact map: the chart quick-chips take their own band along the
@@ -3419,7 +3436,22 @@ html, body {
     .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
     .alarm-banner-stack > .alarm-banner:not(:first-child) { display: none; }
     .alarm-banner-stack > .alarm-overflow-wide { display: none; }
-    .alarm-banner-stack > .alarm-overflow-compact { display: block; min-height: 44px; }
+    /* Over the chart, not over a dark banner stack: a solid panel
+       surface keeps the count readable on light chart tiles. */
+    .alarm-banner-stack > .alarm-overflow-compact {
+        display: block;
+        min-height: 44px;
+        background: var(--panel-bg);
+        color: var(--panel-text);
+        border: 1px solid var(--panel-border);
+        border-radius: 8px;
+        margin-top: 4px;
+    }
+    /* The message keeps a readable line length: the actions sit beside
+       it on a landscape phone and wrap under it on a portrait one. A
+       zero-basis message beside grown buttons was squeezed to one word
+       per line. */
+    .alarm-banner .alarm-body { flex: 1 1 16rem; }
     .alarm-banner .alarm-snooze,
     .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 120px; min-height: 44px; }
 }
@@ -5383,7 +5415,10 @@ html.night-mode-global body {
             calc(100cqb - 18rem));
     }
 }
-@container map (max-width: 719px) {
+/* Compact map (same tier as the compact control bar): a bottom sheet
+   right above the bar. On a short landscape map the 18rem floor above
+   would otherwise push the docked panel down over the bar. */
+@container map (max-width: 719px) or (max-height: 440px) {
     .map-container .chart-panel {
         --layers-bottom: var(--panel-bottom);
         left: var(--hud-edge);
@@ -6264,6 +6299,11 @@ html.night-mode-global body {
 .route-panel-compact .route-total-row {
     padding-left: 56px;
     padding-right: 56px;
+}
+/* The tinted hint box clears the arrows as a whole, not just its text. */
+.route-panel-compact .rule-dormant-hint {
+    margin-left: 48px;
+    margin-right: 48px;
 }
 
 /* Horizontal strip: DTW / BRG / VMG / TTG / ETA / XTE on one row so
