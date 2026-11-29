@@ -1,5 +1,5 @@
-// Tests for hudLayout.js. Covers the offset the bottom corner HUD
-// cards need above the bottom-centre stack.
+// Tests for hudLayout.js. Covers the stack heights the bottom corner
+// HUD cards and the Layers panel are lifted by.
 // Run with: node --test OnaPlotter/wwwroot/js/hudLayout.test.js
 
 import { describe, it, afterEach } from 'node:test';
@@ -32,23 +32,28 @@ describe('bottomStackOffset', () => {
 });
 
 // Minimal DOM + ResizeObserver stand-ins: a map div inside a
-// .map-container that holds a .hud-stack-bc of a given height.
-function fakeMap(stackHeight) {
+// .map-container that holds a .hud-stack-bc and, unless brHeight is
+// null, a .hud-stack-br of the given heights.
+function fakeStack(height) {
+    return { height, getBoundingClientRect() { return { height: this.height }; } };
+}
+function fakeMap(stackHeight, brHeight = null) {
     const props = {};
-    const stack = { height: stackHeight, getBoundingClientRect() { return { height: this.height }; } };
+    const stack = fakeStack(stackHeight);
+    const br = brHeight === null ? null : fakeStack(brHeight);
     const container = {
         style: { setProperty: (k, v) => { props[k] = v; } },
-        querySelector: (sel) => (sel === '.hud-stack-bc' ? stack : null),
+        querySelector: (sel) => (sel === '.hud-stack-bc' ? stack : sel === '.hud-stack-br' ? br : null),
     };
     const mapElement = { closest: (sel) => (sel === '.map-container' ? container : null) };
-    return { mapElement, stack, props };
+    return { mapElement, stack, br, props };
 }
 
 function installObserverStub() {
     const observers = [];
     globalThis.ResizeObserver = class {
         constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
-        observe(el) { this.target = el; }
+        observe(el) { this.target ??= el; (this.targets ??= []).push(el); }
         disconnect() { this.disconnected = true; }
     };
     globalThis.getComputedStyle = () => ({ rowGap: '8px' });
@@ -78,6 +83,28 @@ describe('observeBottomStack', () => {
         stack.height = 0;
         observers[0].cb();
         assert.equal(props['--bc-stack-h'], '0px');
+    });
+
+    it('publishes the bottom-right stack for the Layers panel', () => {
+        // Desktop with the HDG card bottom right: the panel opens above it.
+        const observers = installObserverStub();
+        const { mapElement, br, props } = fakeMap(0, 108);
+        observeBottomStack(mapElement);
+        assert.equal(props['--bc-stack-h'], '0px');
+        assert.equal(props['--br-stack-h'], '116px');
+        assert.equal(observers.length, 1);
+        assert.equal(observers[0].targets.length, 2);
+
+        br.height = 0;
+        observers[0].cb();
+        assert.equal(props['--br-stack-h'], '0px');
+    });
+
+    it('is a no-op without any stack', () => {
+        const observers = installObserverStub();
+        const container = { style: { setProperty() {} }, querySelector: () => null };
+        observeBottomStack({ closest: () => container });
+        assert.equal(observers.length, 0);
     });
 
     it('re-attaching disconnects the previous observer', () => {

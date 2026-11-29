@@ -57,10 +57,12 @@ describe('routeFor under the SignalK webapp subpath', () => {
         assert.equal(r('/signalk-onaplotter/js/platform/viewport.js'), 'network-first');
     });
 
-    it('leaves unfingerprinted _framework loaders on the app-shell strategy', () => {
-        assert.equal(r('/signalk-onaplotter/_framework/blazor.webassembly.js'), 'app-shell');
-        assert.equal(r('/signalk-onaplotter/_framework/blazor.boot.json'), 'app-shell');
-        assert.equal(r('/signalk-onaplotter/_framework/Microsoft.AspNetCore.Components.wasm'), 'app-shell');
+    it('serves unfingerprinted _framework loaders network-first', () => {
+        // The loader names the .NET build to boot; a cached one after an
+        // update would run the new js/ against the previous build's C#.
+        assert.equal(r('/signalk-onaplotter/_framework/blazor.webassembly.js'), 'network-first');
+        assert.equal(r('/signalk-onaplotter/_framework/blazor.boot.json'), 'network-first');
+        assert.equal(r('/signalk-onaplotter/_framework/Microsoft.AspNetCore.Components.wasm'), 'network-first');
     });
 
     it('routes SignalK API and chart tiles by absolute path', () => {

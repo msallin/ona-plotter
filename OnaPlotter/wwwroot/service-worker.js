@@ -1282,7 +1282,10 @@
 // v125 -> v126: multi-device layout: map size container, compact bar with
 //               MOB, phone nav drawer, bottom alarm banner, context-menu
 //               placement (OnMapContextMenu gains mapHeight), hudLayout.js.
-const CACHE_NAME = 'ona-plotter-v126';
+// v126 -> v127: unfingerprinted _framework loaders go network-first, so
+//               an update never boots the previous .NET build under new
+//               js/ + css/; Dashboard rows full width again from 768 px.
+const CACHE_NAME = 'ona-plotter-v127';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
@@ -1504,7 +1507,11 @@ const JS_BUNDLE = /^js\/[\w-]+\.[A-Z0-9]{8}\.js$/;
  *   'navigate'      a page load anywhere under the scope (client routes
  *                   such as /map included): network-first, offline
  *                   falls back to the cached index document
- *   'network-first' js/, css/, the document root, *.html
+ *   'network-first' js/, css/, the document root, *.html, and the
+ *                   unfingerprinted _framework loaders
+ *                   (blazor.webassembly.js names the .NET build to boot;
+ *                   served stale, an update would run the new js/ and
+ *                   css/ against the previous build's C#)
  *   'immutable'     fingerprinted _framework files and the hashed js/
  *                   interop bundle, cache-only once cached
  *   'app-shell'     everything else, cache-first with background refresh
@@ -1526,8 +1533,8 @@ function routeFor(pathname, scopePath, mode) {
         || pathname.endsWith('.html')) {
         return 'network-first';
     }
-    if (rel !== null && rel.startsWith('_framework/') && FINGERPRINTED_ASSET.test(rel)) {
-        return 'immutable';
+    if (rel !== null && rel.startsWith('_framework/')) {
+        return FINGERPRINTED_ASSET.test(rel) ? 'immutable' : 'network-first';
     }
     return 'app-shell';
 }

@@ -908,31 +908,29 @@ a, .btn-link {
 }
 /* A closed section has no row, so it brings its own gap. */
 .dashboard-section:not([open]) { margin-bottom: 0.75rem; }
-/* Metric tiles flow on a grid sized by the content area, not by
-   Bootstrap's viewport breakpoints (which ignore the sidebar): two
-   tiles per row on a phone, three or four on an iPad, as many as fit
-   on the 24" helm screen. The Bootstrap col-* classes stay in the
-   markup and are neutralised here. */
-.dashboard-section .row.g-3 {
-    display: grid;
-    /* 9 rem: two tiles fit side by side on a 360 px phone. */
-    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-    gap: 1rem;
-    margin-left: 0;
-    margin-right: 0;
-}
-.dashboard-section .row.g-3 > [class*="col-"] {
-    width: auto;
-    max-width: none;
-    padding: 0;
-    margin: 0;
-}
-/* Wide tiles (charts) take two tracks, except on a phone narrow enough
-   for one track, where span 2 would add an implicit column and scroll
-   the page sideways. */
-.dashboard-section .row.g-3 > .col-md-6:not(.col-sm-6) { grid-column: span 2; }
-@media (max-width: 359px) {
-    .dashboard-section .row.g-3 > .col-md-6:not(.col-sm-6) { grid-column: auto; }
+/* From Bootstrap's md breakpoint up, the col-md-* classes give each
+   section full-width rows (three or four tiles, charts at half width),
+   so the tiles fill a notebook or the helm screen. Below it Bootstrap
+   would stack one tile per row; a grid keeps two side by side on a
+   phone instead. */
+@media (max-width: 767.98px) {
+    .dashboard-section .row.g-3 {
+        display: grid;
+        /* 9 rem: two tiles fit side by side on a 360 px phone. */
+        grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+        gap: 1rem;
+        margin-left: 0;
+        margin-right: 0;
+    }
+    .dashboard-section .row.g-3 > [class*="col-"] {
+        width: auto;
+        max-width: none;
+        padding: 0;
+        margin: 0;
+    }
+    /* Charts span the row's tracks; on a phone too narrow for two
+       tracks span 2 would add an implicit column and scroll sideways. */
+    .dashboard-section .row.g-3 > .col-md-6:not(.col-sm-6) { grid-column: 1 / -1; }
 }
 /* Lat / lon never break inside a coordinate. */
 .dash-position {
@@ -5334,12 +5332,19 @@ html.night-mode-global body {
 }
 
 .chart-panel {
+    /* Docked to the right edge instead of floating over the middle of
+       the chart where own ship usually is: above the control bar and
+       above the bottom-right HUD cards (their live height comes from
+       hudLayout.js as --br-stack-h), so it never covers HDG or depth.
+       The 18rem cap keeps a usable panel under a tall corner stack; it
+       then overlaps the cards rather than shrinking to a sliver. On a
+       compact map it becomes a full-width bottom sheet (see the rule
+       after this one). */
+    --layers-bottom: min(
+        max(var(--panel-bottom), calc(var(--hud-edge) + var(--br-stack-h, 0px))),
+        calc(100cqb - 18rem));
     position: absolute;
-    bottom: var(--panel-bottom);
-    /* Docked to the right edge, above the control bar, instead of
-       floating over the middle of the chart where own ship usually
-       is. On a compact map it becomes a full-width bottom sheet (see
-       the rule after this one). */
+    bottom: var(--layers-bottom);
     right: var(--hud-edge);
     z-index: var(--z-controls);
     background: var(--panel-bg);
@@ -5358,7 +5363,7 @@ html.night-mode-global body {
     /* Sized to the map, never the viewport: everything between the bar
        and the top edge of the chart, so no row ever ends up clipped
        by the map's overflow:hidden where it can't be scrolled to. */
-    max-height: calc(100cqb - var(--panel-bottom) - var(--hud-edge));
+    max-height: calc(100cqb - var(--layers-bottom) - var(--hud-edge));
     overflow-y: auto;
     overscroll-behavior: contain;
     /* Containment hint so the scroll area's paint doesn't invalidate
@@ -5367,8 +5372,18 @@ html.night-mode-global body {
     contain: layout paint;
 }
 
+/* Below 1280 px the bottom-right cards already sit above the
+   bottom-centre stack, so the panel clears both. */
+@container map (max-width: 1279px) {
+    .chart-panel {
+        --layers-bottom: min(
+            calc(var(--panel-bottom) + var(--bc-stack-h, 0px) + var(--br-stack-h, 0px)),
+            calc(100cqb - 18rem));
+    }
+}
 @container map (max-width: 719px) {
     .map-container .chart-panel {
+        --layers-bottom: var(--panel-bottom);
         left: var(--hud-edge);
         right: var(--hud-edge);
         min-width: 0;
