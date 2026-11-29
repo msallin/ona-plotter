@@ -15,9 +15,19 @@ let unlockArmed = false;
 const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
 const GESTURE_OPTS = { capture: true, passive: true };
 
+// Returns null when the page can't make sound: no Web Audio in this
+// engine, or the browser refused a context (its per-page limit). The
+// alarm banner is the primary signal and must not depend on audio, so
+// callers skip the beep instead of throwing into Blazor's error UI.
 function ensureContext() {
     if (!audioCtx || audioCtx.state === 'closed') {
-        audioCtx = new window.AudioContext();
+        if (typeof window.AudioContext !== 'function') return null;
+        try {
+            audioCtx = new window.AudioContext();
+        } catch (_) {
+            audioCtx = null;
+            return null;
+        }
         audioCtx.addEventListener('statechange', onStateChange);
     }
     return audioCtx;
@@ -48,9 +58,8 @@ function resumeContext(ctx) {
 
 function onGesture() {
     disarmGestureUnlock();
-    try {
-        resumeContext(ensureContext());
-    } catch (_) { /* context creation refused (e.g. the browser's context limit) */ }
+    const ctx = ensureContext();
+    if (ctx) resumeContext(ctx);
 }
 
 function armGestureUnlock() {
@@ -69,6 +78,7 @@ armGestureUnlock();
 
 function playBeep(frequency, durationMs) {
     const ctx = ensureContext();
+    if (!ctx) return;
     resumeContext(ctx);
 
     const osc = ctx.createOscillator();
