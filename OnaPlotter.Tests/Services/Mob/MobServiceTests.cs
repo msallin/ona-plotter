@@ -1511,14 +1511,16 @@ public class MobServiceTests
             await Task.Delay(10);
         await Assert.That(f.Api.ClearCalls.Count).IsGreaterThanOrEqualTo(1);
 
-        // Advance past the first backoff slot so the second attempt
-        // fires; spin until the loop has retired the pending-clear
-        // entry (both bits cleared).
-        f.Clock.Advance(TimeSpan.FromSeconds(2));
+        // Advance past the backoff slot on every spin until the loop has
+        // retired the pending-clear entry (both bits cleared). The
+        // failed attempt is recorded before the loop schedules its
+        // backoff timer, so a single advance can land before that timer
+        // exists and never fire it.
         deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
         while (f.Service.GetPendingClearForTest("bar") is not null
             && DateTime.UtcNow < deadline)
         {
+            f.Clock.Advance(TimeSpan.FromSeconds(2));
             await Task.Delay(10);
         }
 
