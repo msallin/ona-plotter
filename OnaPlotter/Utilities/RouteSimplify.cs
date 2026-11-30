@@ -22,6 +22,12 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class RouteSimplify
 {
+    /// <summary>Tolerance used wherever a recorded GPS track becomes a
+    /// route (History "Save as route", GPX <c>trk</c> import). 10 m keeps
+    /// headland turns and channel kinks while collapsing GPS-noise
+    /// wiggle on straight runs.</summary>
+    public const double TrackToRouteToleranceMeters = 10.0;
+
     /// <summary>Drop intermediate points whose perpendicular distance
     /// to the line between the surviving neighbouring points falls
     /// below <paramref name="toleranceMeters"/>. Endpoints are always
@@ -52,11 +58,21 @@ public static class RouteSimplify
         double cosLat = Math.Cos(lat0 * GeoMath.DegToRad);
         double mPerDeg = GeoMath.EarthRadiusMeters * GeoMath.DegToRad;
 
+        // Longitudes are unwrapped point-to-point (each step taken the
+        // short way round) so a track crossing the antimeridian stays
+        // continuous instead of jumping ~360 degrees in the projection.
         var xs = new double[n];
         var ys = new double[n];
+        double lon = lon0;
         for (int i = 0; i < n; i++)
         {
-            xs[i] = (latLon[i][1] - lon0) * cosLat * mPerDeg;
+            if (i > 0)
+            {
+                double step = latLon[i][1] - latLon[i - 1][1];
+                step -= 360.0 * Math.Round(step / 360.0);
+                lon += step;
+            }
+            xs[i] = (lon - lon0) * cosLat * mPerDeg;
             ys[i] = (latLon[i][0] - lat0) * mPerDeg;
         }
 
@@ -73,16 +89,39 @@ public static class RouteSimplify
         return result;
     }
 
-    /// <summary>RDP recursion: find the intermediate point with the
-    /// greatest perpendicular distance to the start-end chord; if it
-    /// exceeds the tolerance, mark it kept and recurse on both halves.
-    /// Otherwise every intermediate point gets dropped. Operates on
-    /// projected coordinate arrays so the per-point cost is one cross-
-    /// product plus one squared-length comparison.</summary>
+    /// <summary>RDP: find the intermediate point with the greatest
+    /// perpendicular distance to the start-end chord; if it exceeds
+    /// the tolerance, mark it kept and process both halves. Otherwise
+    /// every intermediate point gets dropped. Uses an explicit work
+    /// stack rather than recursion: input can come from an uploaded
+    /// GPX file, and a pathological track (farthest point always next
+    /// to an endpoint) would recurse O(n) deep and overflow the call
+    /// stack, which can't be caught. Operates on projected coordinate
+    /// arrays so the per-point cost is one cross-product plus one
+    /// squared-length comparison.</summary>
     private static void SimplifySegment(
-        double[] xs, double[] ys, bool[] keep, int start, int end, double tolSq)
+        double[] xs, double[] ys, bool[] keep, int first, int last, double tolSq)
     {
-        if (end - start < 2) return;
+        var work = new Stack<(int Start, int End)>();
+        work.Push((first, last));
+        while (work.Count > 0)
+        {
+            var (start, end) = work.Pop();
+            int maxIdx = FarthestBeyondTolerance(xs, ys, start, end, tolSq);
+            if (maxIdx < 0) continue;
+            keep[maxIdx] = true;
+            work.Push((start, maxIdx));
+            work.Push((maxIdx, end));
+        }
+    }
+
+    /// <summary>Index of the intermediate point farthest from the
+    /// start-end chord, or -1 if there is none or it lies within
+    /// tolerance.</summary>
+    private static int FarthestBeyondTolerance(
+        double[] xs, double[] ys, int start, int end, double tolSq)
+    {
+        if (end - start < 2) return -1;
 
         double sx = xs[start], sy = ys[start];
         double ex = xs[end], ey = ys[end];
@@ -118,9 +157,6 @@ public static class RouteSimplify
             }
         }
 
-        if (maxIdx < 0 || maxSq <= tolSq) return;
-        keep[maxIdx] = true;
-        SimplifySegment(xs, ys, keep, start, maxIdx, tolSq);
-        SimplifySegment(xs, ys, keep, maxIdx, end, tolSq);
+        return maxIdx < 0 || maxSq <= tolSq ? -1 : maxIdx;
     }
 }

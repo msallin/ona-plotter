@@ -173,4 +173,60 @@ public class RouteSimplifyTests
 
         await Assert.That(input.Count).IsEqualTo(3);
     }
+    [Test]
+    public async Task Rdp_StraightLineAcrossAntimeridian_CollapsesToEndpoints()
+    {
+        // Longitudes wrap from +179.x to -179.x mid-line. Without
+        // unwrapping, the projection sees a ~360 degree jump and keeps
+        // the points either side of it.
+        List<double[]> input =
+        [
+            [-17.0, 179.990],
+            [-17.0, 179.995],
+            [-17.0, -179.995],
+            [-17.0, -179.990],
+        ];
+
+        var result = RouteSimplify.Rdp(input, 10);
+
+        await Assert.That(result.Count).IsEqualTo(2);
+        await Assert.That(result[0]).IsSameReferenceAs(input[0]);
+        await Assert.That(result[1]).IsSameReferenceAs(input[3]);
+    }
+
+    [Test]
+    public async Task Rdp_CornerAcrossAntimeridian_IsKept()
+    {
+        List<double[]> input =
+        [
+            [-17.00, 179.99],
+            [-17.00, -179.99],
+            [-17.02, -179.99],
+        ];
+
+        var result = RouteSimplify.Rdp(input, 10);
+
+        await Assert.That(result.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Rdp_LargeTrack_CompletesWithoutRecursionLimits()
+    {
+        // 200k points (above what the 8 MB GPX import cap allows): a
+        // zigzag with 1 km teeth every 100 points. Every tooth tip must
+        // survive; everything between collapses.
+        const int n = 200_000;
+        var input = new List<double[]>(n);
+        for (int i = 0; i < n; i++)
+        {
+            int phase = i % 200;
+            double off = (phase <= 100 ? phase : 200 - phase) * 0.0001;
+            input.Add([10.0 + off, 20.0 + i * 0.0001]);
+        }
+
+        var result = RouteSimplify.Rdp(input, 10);
+
+        // Endpoints plus one tip per 100-point half-tooth.
+        await Assert.That(result.Count).IsEqualTo(n / 100 + 1);
+    }
 }
