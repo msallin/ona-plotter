@@ -143,12 +143,16 @@ public static class RouteSimplify
             }
             else
             {
-                // Perpendicular distance |p - s| projected onto the
-                // normal of (e - s). 2D cross product magnitude /
-                // chord length. We compare squared values to avoid
-                // a sqrt per point.
-                double cross = dx * (py - sy) - dy * (px - sx);
-                distSq = (cross * cross) / chordLenSq;
+                // Distance to the finite chord segment, not the
+                // infinite line through it: a turnaround beyond either
+                // end (out-and-back into a bay) lies on that line and
+                // would otherwise read as distance 0 and be dropped.
+                // Project p onto the chord, clamp to [0, 1], measure
+                // to that point. Squared values avoid a sqrt per point.
+                double t = (dx * (px - sx) + dy * (py - sy)) / chordLenSq;
+                t = Math.Clamp(t, 0.0, 1.0);
+                double qx = px - (sx + t * dx), qy = py - (sy + t * dy);
+                distSq = qx * qx + qy * qy;
             }
             if (distSq > maxSq)
             {

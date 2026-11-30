@@ -176,15 +176,17 @@ public class RouteSimplifyTests
     [Test]
     public async Task Rdp_StraightLineAcrossAntimeridian_CollapsesToEndpoints()
     {
-        // Longitudes wrap from +179.x to -179.x mid-line. Without
-        // unwrapping, the projection sees a ~360 degree jump and keeps
-        // the points either side of it.
+        // Diagonal line whose longitudes wrap from +179.x to -179.x
+        // mid-line (unwrapped lon 179.990 .. 180.010, lat rising in
+        // step). Without unwrapping, the projection sees a ~360 degree
+        // jump, the chord swings far off the true line, and the middle
+        // points survive.
         List<double[]> input =
         [
-            [-17.0, 179.990],
-            [-17.0, 179.995],
-            [-17.0, -179.995],
-            [-17.0, -179.990],
+            [-17.000, 179.990],
+            [-16.995, 179.995],
+            [-16.985, -179.995],
+            [-16.980, -179.990],
         ];
 
         var result = RouteSimplify.Rdp(input, 10);
@@ -228,5 +230,41 @@ public class RouteSimplifyTests
 
         // Endpoints plus one tip per 100-point half-tooth.
         await Assert.That(result.Count).IsEqualTo(n / 100 + 1);
+    }
+
+    [Test]
+    public async Task Rdp_TurnaroundBeyondChordEnd_IsKept()
+    {
+        // Out-and-back along one parallel: out ~760 m east, back to
+        // ~76 m. The turnaround lies on the infinite line through the
+        // start-end chord, so a line (not segment) distance would read
+        // 0 and drop it.
+        List<double[]> input =
+        [
+            [47.0, 8.000],
+            [47.0, 8.010],
+            [47.0, 8.001],
+        ];
+
+        var result = RouteSimplify.Rdp(input, 10);
+
+        await Assert.That(result.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Rdp_PointsBetweenChordEnds_StillCollapse()
+    {
+        // Clamping must not change the in-between case.
+        List<double[]> input =
+        [
+            [47.0, 8.000],
+            [47.0, 8.003],
+            [47.0, 8.006],
+            [47.0, 8.010],
+        ];
+
+        var result = RouteSimplify.Rdp(input, 10);
+
+        await Assert.That(result.Count).IsEqualTo(2);
     }
 }
