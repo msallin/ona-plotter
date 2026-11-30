@@ -820,7 +820,7 @@
         // headland turns and channel kinks while collapsing GPS-noise
         // wiggle on straight runs. Endpoints always survive so the
         // saved route still starts / ends where the trip did.
-        coords = RouteSimplify.Rdp(coords, 10.0);
+        coords = RouteSimplify.Rdp(coords, RouteSimplify.TrackToRouteToleranceMeters);
 
         ApiResult<string> r;
         try { r = await RouteApi.SaveAsync(name, [.. coords]); }

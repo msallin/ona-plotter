@@ -854,6 +854,8 @@
                 + $"{wOk} waypoint{Plural(wOk)}, "
                 + $"{nOk} note{Plural(nOk)}, "
                 + $"{gOk} region{Plural(gOk)}";
+            if (parsed.IgnoredTracks > 0)
+                summary += $" ({parsed.IgnoredTracks} track{Plural(parsed.IgnoredTracks)} ignored: the file already has routes)";
             if (cancelled)
             {
                 Toasts.Warning($"{summary} (cancelled at {_importProgressDone} of {_importProgressTotal}).");

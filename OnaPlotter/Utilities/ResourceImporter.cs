@@ -15,7 +15,8 @@ namespace OnaPlotter.Utilities;
 /// a Note (round-trips with the exporter's NoteGeoJson); Point
 /// without title reads as a Waypoint; LineString reads as a Route;
 /// Polygon / MultiPolygon reads as a Region. GPX <c>rte</c> reads
-/// as a Route; GPX <c>wpt</c> reads as a Waypoint (no native
+/// as a Route; GPX <c>trk</c> reads as a simplified Route when the
+/// file has no usable <c>rte</c>; GPX <c>wpt</c> reads as a Waypoint (no native
 /// note / region shape in GPX 1.1).
 /// </para>
 /// <para>
@@ -29,8 +30,6 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class ResourceImporter
 {
-    private static readonly XNamespace Gpx = "http://www.topografix.com/GPX/1/1";
-
     /// <summary>Sniffs the first non-whitespace byte to decide
     /// GPX vs GeoJSON. Returns null when the payload is neither
     /// (binary file, malformed, empty).</summary>
@@ -76,16 +75,20 @@ public static class ResourceImporter
         var root = doc.Root
             ?? throw new FormatException("GPX document has no root element.");
 
+        // Take the namespace from the document instead of hard-coding
+        // GPX 1.1: GPX 1.0 (GPSBabel defaults, older loggers) uses
+        // .../GPX/1/0, and some hand-written files declare none. The
+        // element names we read are identical across 1.0 and 1.1.
+        XNamespace gpx = root.Name.Namespace;
+
         var routes = new List<ImportedRoute>();
         var waypoints = new List<ImportedWaypoint>();
         var inv = CultureInfo.InvariantCulture;
 
-        foreach (var rte in root.Descendants(Gpx + "rte"))
+        foreach (var rte in root.Descendants(gpx + "rte"))
         {
-            var name = (string?)rte.Element(Gpx + "name") ?? "Imported route";
-            var description = (string?)rte.Element(Gpx + "desc");
             var coords = new List<double[]>();
-            foreach (var rtept in rte.Elements(Gpx + "rtept"))
+            foreach (var rtept in rte.Elements(gpx + "rtept"))
             {
                 if (TryReadLatLon(rtept, out var lat, out var lon))
                     coords.Add([lat, lon]);
@@ -94,18 +97,45 @@ public static class ResourceImporter
             // GPX writers occasionally emit empty rte elements as
             // header/metadata stubs.
             if (coords.Count >= 2)
-                routes.Add(new ImportedRoute(name, description, [.. coords]));
+                routes.Add(new ImportedRoute(
+                    Text(rte, "name") ?? "Imported route", Text(rte, "desc"), [.. coords]));
         }
 
-        foreach (var wpt in root.Descendants(Gpx + "wpt"))
+        // Tracks: many planners (e.g. Waterway Guide) export a passage
+        // as a <trk> rather than a <rte>. Each <trk> becomes one route,
+        // its <trkseg>s joined in order (a segment break - GPS outage -
+        // becomes a straight leg), thinned with the same RDP pass
+        // History's "Save as route" uses: a raw track carries hundreds
+        // of points, far too many for a navigable route.
+        // Only used when the file yielded no usable route: exporters
+        // that write both usually describe the same passage twice and
+        // the <rte> is the intent. Tracks skipped that way are counted
+        // so the import toast can say so instead of dropping silently.
+        int ignoredTracks = 0;
+        bool useTracks = routes.Count == 0;
+        foreach (var trk in root.Descendants(gpx + "trk"))
+        {
+            var coords = new List<double[]>();
+            foreach (var trkpt in trk.Elements(gpx + "trkseg").Elements(gpx + "trkpt"))
+            {
+                if (TryReadLatLon(trkpt, out var lat, out var lon))
+                    coords.Add([lat, lon]);
+            }
+            if (coords.Count < 2) continue;
+            if (!useTracks) { ignoredTracks++; continue; }
+            coords = RouteSimplify.Rdp(coords, RouteSimplify.TrackToRouteToleranceMeters);
+            routes.Add(new ImportedRoute(
+                Text(trk, "name") ?? "Imported track", Text(trk, "desc"), [.. coords]));
+        }
+
+        foreach (var wpt in root.Descendants(gpx + "wpt"))
         {
             if (!TryReadLatLon(wpt, out var lat, out var lon)) continue;
-            var name = (string?)wpt.Element(Gpx + "name") ?? "Imported waypoint";
-            var description = (string?)wpt.Element(Gpx + "desc");
-            waypoints.Add(new ImportedWaypoint(name, description, lat, lon));
+            waypoints.Add(new ImportedWaypoint(
+                Text(wpt, "name") ?? "Imported waypoint", Text(wpt, "desc"), lat, lon));
         }
 
-        return new ImportResult(routes, waypoints, [], []);
+        return new ImportResult(routes, waypoints, [], []) { IgnoredTracks = ignoredTracks };
 
         bool TryReadLatLon(XElement el, out double lat, out double lon)
         {
@@ -114,6 +144,15 @@ public static class ResourceImporter
                        NumberStyles.Float, inv, out lat)
                 && double.TryParse((string?)el.Attribute("lon"),
                        NumberStyles.Float, inv, out lon);
+        }
+
+        // Child element text, trimmed; blank (<name/>, whitespace)
+        // counts as missing so the rename prompt isn't pre-filled
+        // with an empty string the helm would skip on Enter.
+        string? Text(XElement parent, string child)
+        {
+            var v = ((string?)parent.Element(gpx + child))?.Trim();
+            return string.IsNullOrEmpty(v) ? null : v;
         }
     }
 
@@ -293,4 +332,8 @@ public sealed record ImportResult(
     IReadOnlyList<ImportedRegion> Regions)
 {
     public int TotalCount => Routes.Count + Waypoints.Count + Notes.Count + Regions.Count;
+
+    /// <summary>GPX tracks not imported because the file already had
+    /// usable routes; surfaced in the import toast.</summary>
+    public int IgnoredTracks { get; init; }
 }
