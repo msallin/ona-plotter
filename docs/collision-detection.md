@@ -106,6 +106,26 @@ plugin 0.10.1 doesn't send it, so its silent regions and "No alarms"
 moored / at-anchor settings are not visible to OnaPlotter yet. See the
 [setup checklist](signalk-collision-alerts.md) for what to set meanwhile.
 
+When the plugin raises no alarms (paused, or, with the status
+heartbeat, inside a silent region or quiet while moored or at anchor), a
+chip at the top of the chart says so and why: *Server collision alarms
+off: paused* (or *inside a silent region*, *moored*, *at anchor*), with
+what OnaPlotter's own CPA alarm does meanwhile: *active* (it judges every
+boat while the plugin is quiet), *muted (Harbor mode)* or *switched off*.
+Tapping the chip of a paused plugin offers **Resume**, which unpauses it
+for every plotter aboard. When the reason comes from a status heartbeat
+that has stopped arriving, the chip adds *(last reported)*. The chip is
+not shown while OnaPlotter is disconnected or the plugin is switched off
+in Settings.
+
+An OnaPlotter build from before the plugin support, on another device
+aboard, still raises its own CPA alarm and shares it as
+`notifications.security.collision.<boat>`. While the plugin's alarm on
+that boat shows here at the same or a higher level, this plotter hides
+the shared one (it is the same boat twice); when the plugin only warns
+and the shared one is an alarm, or the plugin's alarm is acknowledged,
+snoozed or switched off, the shared one shows.
+
 ### Harbor mode and the plugin
 
 Harbor mode (More → Harbor) mutes OnaPlotter's CPA alarm and hides
@@ -170,7 +190,9 @@ Settings → Alarms:
 The **CPA** switch on the card hides both sources; the "All client alarms"
 master switch leaves the plugin's server alarms on. The CPA and
 awareness values apply only to the boats this plotter judges itself; the
-plugin's limits are set in its own settings on the server.
+plugin's limits are set in its own settings on the server. When the
+plugin's status heartbeat reports it, the line under the switch ends with
+the plugin's sailing area (*In harbour*, *Along the coast*, *Offshore*).
 
 All persisted to `localStorage` via `IAppSettings`; they take effect live —
 no reload needed. The classifier runs server-side
@@ -292,6 +314,7 @@ push, which happens at 3 Hz on a fast delta feed.
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
 | Chip classifier (C#)           | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `ThreatToWireString`) |
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
+| Quiet chip on the map          | `OnaPlotter/Components/Map/CollisionAlertsQuietChip.razor` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
 | Chip rendering + CPA lines     | `OnaPlotter/wwwroot/js/aisLayer.js`                       |
 | Distance rings (helm scaffold) | `OnaPlotter/wwwroot/js/aisLayer.js` (`setDistanceRings`)  |

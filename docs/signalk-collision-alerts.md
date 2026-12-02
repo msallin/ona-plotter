@@ -103,7 +103,10 @@ behind charted land); both are optional.
       plugin*.
 - [ ] **Update every OnaPlotter aboard to the same version.** Older
       builds raise their own CPA alarm on every boat and share it with
-      the other plotters, which then show it next to the plugin's.
+      the other plotters. A current OnaPlotter hides that shared alarm
+      for a boat while it shows the plugin's alarm on the same boat at
+      the same or a higher level, but
+      Freeboard, KIP and the older build itself show both.
 
 ## 5. Check it works
 
@@ -114,6 +117,10 @@ behind charted land); both are optional.
       **Use the server's Collision Alerts plugin** reads *Plugin active*
       while targets are around (*Plugin found* with no traffic in range,
       *paused* while the plugin is paused).
+- [ ] OnaPlotter's *Paths* page lists the plugin's paths under
+      **Collision alarms (Collision Alerts plugin)**: the pause flag reads
+      *0 (running)*, and `vessels.*.navigation.closestApproach` counts the
+      boats the plugin is reporting.
 - [ ] Optional: with a boat approaching, the banner reads in OnaPlotter's
       CPA format (`ALPHA: CPA 0.42nm T -6′`), and acknowledging it on one
       plotter clears it on the others.
@@ -159,6 +166,12 @@ behind charted land); both are optional.
   alarming on stays on the chart. A pause OnaPlotter didn't set, or one still running after a
   reload, is left alone and shown in the More menu (*Harbor (server
   alarms paused)*).
+- While the plugin raises no alarms, a chip at the top of the chart
+  says why (*paused*; with a plugin that sends the status heartbeat also
+  *inside a silent region*, *moored*, *at anchor*) and whether
+  OnaPlotter's own CPA alarm is active meanwhile. A paused plugin can be
+  resumed from the chip. With the heartbeat, the Settings line also names
+  the plugin's sailing area.
 - Turning **Use the server's Collision Alerts plugin** off makes
   OnaPlotter judge every boat itself again; the plugin's alarms still
   show.

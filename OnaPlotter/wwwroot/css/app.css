@@ -7910,6 +7910,16 @@ html[data-slow-client="1"] #mapDiv {
 @media (any-pointer: coarse) {
     .harbor-chip { min-height: 44px; padding: 10px 14px; font-size: 0.8rem; }
 }
+/* The Collision Alerts quiet chip borrows the Harbor chip's frame. Only
+   a paused plugin can be resumed from it; otherwise it is a status
+   line, not a button. It scrolls with the chart chips on compact maps
+   (the sticky slot is Harbor mode's), and keeps its full text in the
+   title when the row clips it. */
+.collision-quiet-headline { font-weight: 700; }
+div.collision-quiet-chip { cursor: default; }
+@container map (max-width: 719px) {
+    .map-container .collision-quiet-chip { position: static; max-width: 18em; }
+}
 
 /* ===== Route Editing ===== */
 

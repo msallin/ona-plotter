@@ -1,0 +1,87 @@
+@* Map chip saying the server's Collision Alerts plugin raises no alarms
+   right now, why, and what this plotter's own CPA alarm does meanwhile.
+   While the plugin is quiet it covers no boat (ICollisionAlertSource), so
+   the local CPA rule judges every boat unless Harbor mode mutes it or the
+   helm switched CPA off; the second line says which. A paused plugin can
+   be resumed from here; the other reasons (silent region, moored, at
+   anchor) are the plugin's own settings and are only shown. *@
+
+@using OnaPlotter.Models
+@inject IConfirmationService Confirmations
+
+@if (Quiet != CollisionAlertsQuiet.None)
+{
+    @if (Quiet == CollisionAlertsQuiet.Paused)
+    {
+        <button class="harbor-chip collision-quiet-chip" @onclick="OnTap"
+                title="@(Headline(Quiet)); @LocalLine(HarborMode, LocalCpaOff). Tap to resume the server's alarms.">
+            <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
+            <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
+        </button>
+    }
+    else
+    {
+        <div class="harbor-chip collision-quiet-chip" role="status"
+             title="@(Headline(Quiet)); @LocalLine(HarborMode, LocalCpaOff).">
+            <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
+            <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
+        </div>
+    }
+}
+
+@code {
+    internal const string ResumePrompt =
+        "The server's collision alarms are paused. Resume them on every plotter aboard?";
+
+    /// <summary>Why the plugin is quiet; nothing renders for
+    /// <see cref="CollisionAlertsQuiet.None"/>.</summary>
+    [Parameter] public CollisionAlertsQuiet Quiet { get; set; }
+
+    /// <summary>The reason is the last one a heartbeat reported, and the
+    /// heartbeat is no longer fresh: the headline says so.</summary>
+    [Parameter] public bool Stale { get; set; }
+
+    /// <summary>Harbor mode is on: this plotter's CPA alarm is muted.</summary>
+    [Parameter] public bool HarborMode { get; set; }
+
+    /// <summary>The helm switched this plotter's CPA alarm off.</summary>
+    [Parameter] public bool LocalCpaOff { get; set; }
+
+    /// <summary>The helm confirmed resuming a paused plugin.</summary>
+    [Parameter] public EventCallback OnResume { get; set; }
+
+    /// <summary>First line: the plugin's state and its reason.</summary>
+    internal static string Headline(CollisionAlertsQuiet quiet, bool stale = false)
+    {
+        string text = HeadlineText(quiet);
+        return stale && text.Length > 0 ? text + " (last reported)" : text;
+    }
+
+    private static string HeadlineText(CollisionAlertsQuiet quiet) => quiet switch
+    {
+        CollisionAlertsQuiet.Paused => "Server collision alarms off: paused",
+        CollisionAlertsQuiet.Region => "Server collision alarms off: inside a silent region",
+        CollisionAlertsQuiet.Moored => "Server collision alarms off: moored",
+        CollisionAlertsQuiet.Anchored => "Server collision alarms off: at anchor",
+        CollisionAlertsQuiet.Other => "Server collision alarms off",
+        CollisionAlertsQuiet.None => "",
+        _ => throw new ArgumentOutOfRangeException(nameof(quiet), quiet, null),
+    };
+
+    /// <summary>Second line: what this plotter's CPA alarm does while the
+    /// plugin is quiet. It judges every boat then, unless switched off or
+    /// muted by Harbor mode.</summary>
+    internal static string LocalLine(bool harborMode, bool localCpaOff)
+    {
+        if (localCpaOff) return "this plotter's CPA alarm is switched off";
+        if (harborMode) return "this plotter's CPA alarm is muted (Harbor mode)";
+        return "this plotter's CPA alarm is active";
+    }
+
+    private async Task OnTap()
+    {
+        if (await Confirmations.ConfirmAsync(ResumePrompt, destructive: false,
+                confirmLabel: "Resume", cancelLabel: "Keep paused"))
+            await OnResume.InvokeAsync();
+    }
+}

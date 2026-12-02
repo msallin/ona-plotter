@@ -427,6 +427,125 @@ public class CollisionAlertsPauseServiceTests
         await Assert.That(r.Toasts.Shown).IsEmpty();
     }
 
+    // --- quiet chip ---------------------------------------------------
+
+    [Test]
+    public async Task ShownQuiet_FollowsTheSource_WhileInUseAndConnected()
+    {
+        var r = new Rig();
+        r.Source.Quiet = CollisionAlertsQuiet.Region;
+        await Assert.That(r.Service.ShownQuiet).IsEqualTo(CollisionAlertsQuiet.Region);
+
+        r.Source.Enabled = false;
+        await Assert.That(r.Service.ShownQuiet).IsEqualTo(CollisionAlertsQuiet.None);
+
+        r.Source.Enabled = true;
+        r.Client.Disconnect();
+        await Assert.That(r.Service.ShownQuiet).IsEqualTo(CollisionAlertsQuiet.None);
+    }
+
+    [Test]
+    public async Task Changed_FiresWhenTheShownReasonChanges()
+    {
+        var r = new Rig();
+        _ = r.Service;
+        r.Source.Quiet = CollisionAlertsQuiet.Moored;
+        r.Client.RaiseDataChanged();
+        await Assert.That(r.ChangedCount).IsEqualTo(1);
+
+        r.Client.Disconnect();                    // hides the chip
+        await Assert.That(r.ChangedCount).IsEqualTo(2);
+
+        r.Source.Enabled = false;                 // switched off in Settings
+        r.Client.Connect();                       // still hidden: no change
+        r.Settings.InvokeOnSettingsChanged();
+        await Assert.That(r.ChangedCount).IsEqualTo(2);
+
+        r.Source.Enabled = true;
+        r.Settings.InvokeOnSettingsChanged();     // shows again
+        await Assert.That(r.ChangedCount).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ShownQuietIsStale_FollowsTheSource_OnlyWhileShown()
+    {
+        var r = new Rig();
+        r.Source.Quiet = CollisionAlertsQuiet.Region;
+        r.Source.QuietIsStale = true;
+        await Assert.That(r.Service.ShownQuietIsStale).IsTrue();
+
+        r.Source.Quiet = CollisionAlertsQuiet.None;
+        await Assert.That(r.Service.ShownQuietIsStale).IsFalse();
+    }
+
+    [Test]
+    public async Task Changed_FiresWhenTheReasonGoesStale()
+    {
+        var r = new Rig();
+        r.Source.Quiet = CollisionAlertsQuiet.Moored;
+        _ = r.Service;
+        r.Source.QuietIsStale = true;
+        r.Client.RaiseDataChanged();
+        await Assert.That(r.ChangedCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Resume_Puts0()
+    {
+        var r = new Rig();
+        await Assert.That(await r.Service.ResumeAsync()).IsTrue();
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { false });
+        await Assert.That(r.Toasts.Shown).IsEmpty();
+    }
+
+    [Test]
+    public async Task Resume_Refused_Toasts()
+    {
+        var r = new Rig();
+        r.Api.Result = ApiResult.Fail("Forbidden", 403);
+        await Assert.That(await r.Service.ResumeAsync()).IsFalse();
+        await Assert.That(r.Toasts.Warnings).IsEquivalentTo(new[] { CollisionAlertsPauseService.ResumeDeniedMessage });
+    }
+
+    [Test]
+    public async Task Resume_NoAnswer_SaysSo()
+    {
+        var r = new Rig();
+        r.Api.Throws = new HttpRequestException("offline");
+        await Assert.That(await r.Service.ResumeAsync()).IsFalse();
+        await Assert.That(r.Toasts.Warnings).IsEquivalentTo(new[] { CollisionAlertsPauseService.ResumeFailedMessage });
+    }
+
+    [Test]
+    public async Task HarborOn_ViaSettingsEvent_PausesOnlyOnce()
+    {
+        // In the app, turning Harbor mode on raises OnSettingsChanged
+        // (Observe) before the page calls HarborModeChangedAsync.
+        var r = new Rig();
+        _ = r.Service;
+        r.Settings.HarborMode = true;
+        r.Settings.InvokeOnSettingsChanged();
+        await r.Service.HarborModeChangedAsync(true);
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true });
+    }
+
+    [Test]
+    public async Task HarborOn_ViaSettingsEvent_ThenRolledBack_ResumesOnce()
+    {
+        // Harbor mode on raises OnSettingsChanged and the pause goes out at
+        // once; the chart update then fails and the page turns Harbor mode
+        // back off (another settings event) and reports it. One resume.
+        var r = new Rig();
+        _ = r.Service;
+        r.Settings.HarborMode = true;
+        r.Settings.InvokeOnSettingsChanged();
+        r.Settings.HarborMode = false;
+        r.Settings.InvokeOnSettingsChanged();
+        await r.Service.HarborModeChangedAsync(false);
+
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task Changed_FiresOnPauseFlipsOnly()
     {

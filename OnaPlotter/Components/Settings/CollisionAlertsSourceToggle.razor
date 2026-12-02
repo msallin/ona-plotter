@@ -57,7 +57,8 @@
 
     private bool Refresh()
     {
-        var status = StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet);
+        var status = StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet,
+            Client.Data.CollisionAlertsStatus?.Preset);
         var note = CpaSwitchNote(AppSettings.DisabledAlarmRules);
         bool changed = status != _status || note != _cpaSwitchNote;
         _status = status;
@@ -65,13 +66,15 @@
         return changed;
     }
 
-    /// <summary>One line on where CPA alarms come from right now.</summary>
-    internal static string StatusText(bool enabled, CollisionAlertsPresence presence, CollisionAlertsQuiet quiet)
+    /// <summary>One line on where CPA alarms come from right now, with the
+    /// plugin's sailing area when its status heartbeat reports one.</summary>
+    internal static string StatusText(bool enabled, CollisionAlertsPresence presence, CollisionAlertsQuiet quiet,
+        CollisionAlertsPreset? preset = null)
     {
         if (!enabled)
             return "Off: this plotter judges every boat with its own CPA settings. "
                  + "The plugin's alarms still show.";
-        return presence switch
+        string line = presence switch
         {
             CollisionAlertsPresence.Active =>
                 "Plugin active: it raises the CPA alarm for the boats it reports, with its own "
@@ -84,7 +87,19 @@
                 "Plugin not found on the server. This plotter raises every CPA alarm itself.",
             _ => throw new ArgumentOutOfRangeException(nameof(presence), presence, null),
         };
+        return presence != CollisionAlertsPresence.Absent && preset is { } p
+            ? $"{line} Sailing area: {PresetName(p)}."
+            : line;
     }
+
+    /// <summary>The plugin's sailing area as its settings page names it.</summary>
+    internal static string PresetName(CollisionAlertsPreset preset) => preset switch
+    {
+        CollisionAlertsPreset.Harbour => "In harbour",
+        CollisionAlertsPreset.Coastal => "Along the coast",
+        CollisionAlertsPreset.Offshore => "Offshore",
+        _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
+    };
 
     private static string QuietText(CollisionAlertsQuiet quiet) => quiet switch
     {

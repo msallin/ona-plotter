@@ -11,6 +11,7 @@
 @inject SignalkClient SignalkClient
 @inject IPathApi PathApi
 @inject AisStore AisStore
+@inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @implements IDisposable
 
@@ -106,6 +107,47 @@
         t is DateTime d ? d.ToUniversalTime().ToString("HH:mm'Z'") : null;
     private static string? LatLon(double? lat, double? lon) =>
         lat is double la && lon is double lo ? $"{la:F5}, {lo:F5}" : null;
+
+    private const string CollisionAlertsPlugin = "<code>@signalk/collision-alerts</code>";
+
+    /// <summary><c>navigation.collisionAlerts.paused</c>: 1 -> "1 (paused)",
+    /// 0 -> "0 (running)", unseen -> null.</summary>
+    internal static string? PausedValue(int? paused) => paused switch
+    {
+        null => null,
+        1 => "1 (paused)",
+        _ => "0 (running)",
+    };
+
+    /// <summary>The status heartbeat in a few words, e.g.
+    /// "evaluating, Along the coast" or "evaluating, In harbour, quiet: region";
+    /// null until one arrived.</summary>
+    internal static string? StatusValue(CollisionAlertsStatus? status)
+    {
+        if (status is null) return null;
+        var parts = new List<string>(3) { status.Evaluating ? "evaluating" : "not evaluating" };
+        if (status.Preset is { } preset)
+            parts.Add(OnaPlotter.Components.Settings.CollisionAlertsSourceToggle.PresetName(preset));
+        if (status.Quiet != CollisionAlertsQuiet.None)
+            parts.Add("quiet: " + status.Quiet.ToString().ToLowerInvariant());
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>How many targets carry a closest approach from the
+    /// plugin; null when none does.</summary>
+    internal static string? ReportedTargetsValue(IEnumerable<AisVessel> vessels)
+    {
+        int n = vessels.Count(v => v.ServerCpaUpdatedUtc is not null);
+        return n > 0 ? $"{n} target{(n == 1 ? "" : "s")}" : null;
+    }
+
+    /// <summary>How many plugin notifications are armed, acknowledged ones
+    /// included; null when none is.</summary>
+    internal static string? PluginAlarmsValue(IEnumerable<OnaPlotter.Services.ServerNotifications.ServerNotification> active)
+    {
+        int n = active.Count(x => OnaPlotter.Services.Alarms.CollisionAlertsAlarmRule.Owns(x.Path));
+        return n > 0 ? $"{n} active" : null;
+    }
 
     private List<PathGroup> groups = [];
 
@@ -285,6 +327,29 @@
                 new("steering.rudderAngle", "Rudder indicator in extended HDG HUD",
                     "Rudder sensor via NMEA 0183 RSA / PGN 127245, or AP plugin",
                     GetValue: d => DegFromRad(d.RudderAngle)),
+            ]),
+            // Server-side collision alarms. The plugin judges every
+            // target once on the server; OnaPlotter shows its alarms and
+            // keeps its own CPA alarm for the targets the plugin is not
+            // surely watching (docs/signalk-collision-alerts.md).
+            new PathGroup("Collision alarms (Collision Alerts plugin)",
+            [
+                new("navigation.collisionAlerts.paused",
+                    "Plugin paused: OnaPlotter's own CPA alarm judges every boat (muted while Harbor mode is on); Harbor mode sets it",
+                    CollisionAlertsPlugin + " (PUT 0 / 1)",
+                    GetValue: d => PausedValue(d.CollisionAlertsPaused)),
+                new("navigation.collisionAlerts.status",
+                    "Heartbeat: evaluating, sailing area, why quiet (proposed; plugin 0.10.1 doesn't send it)",
+                    CollisionAlertsPlugin,
+                    GetValue: d => StatusValue(d.CollisionAlertsStatus)),
+                new("vessels.*.navigation.closestApproach",
+                    "Which boats the plugin is judging (OnaPlotter leaves those to its alarms)",
+                    CollisionAlertsPlugin + " (\"Send each boat's closest approach to chart apps\")",
+                    GetValue: _ => ReportedTargetsValue(AisStore.GetVessels())),
+                new("notifications.navigation.closestApproach.*",
+                    "The plugin's CPA warnings and alarms, shown as CPA in the banner",
+                    CollisionAlertsPlugin,
+                    GetValue: _ => PluginAlarmsValue(NotificationStore.Active)),
             ]),
             new PathGroup("AIS + resources (bulk / REST, no per-path value)",
             [

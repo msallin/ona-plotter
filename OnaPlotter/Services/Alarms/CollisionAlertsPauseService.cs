@@ -6,8 +6,8 @@ namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
 /// Pauses and resumes the server's Collision Alerts plugin alongside
-/// Harbor mode, and tells the helm when the plugin's pause changes under
-/// them.
+/// Harbor mode, tells the helm when the plugin's pause changes under
+/// them, and says why the plugin is quiet for the map's quiet chip.
 /// <list type="bullet">
 /// <item>Harbor mode on, with the plugin in use and active (then, or as
 /// soon as it turns active while Harbor mode is on): PUT
@@ -71,6 +71,8 @@ public sealed class CollisionAlertsPauseService
     /// try again, and a pause that ran out is not renewed.</summary>
     private bool _harborPauseTried;
     private int? _lastPaused;
+    private CollisionAlertsQuiet _lastShownQuiet;
+    private bool _lastShownQuietStale;
 
     /// <summary>One PUT at a time, in the order the helm asked: a quick
     /// on/off must reach the server as pause then resume, and the off
@@ -88,18 +90,37 @@ public sealed class CollisionAlertsPauseService
         _toasts = toasts;
         _log = log;
         _lastPaused = client.Data.CollisionAlertsPaused;
+        _lastShownQuiet = ShownQuiet;
+        _lastShownQuietStale = ShownQuietIsStale;
         // Singleton for the app's lifetime, like the client: no unsubscribe.
         _client.OnDataChanged += Observe;
+        _client.OnConnectionChanged += Observe;
+        _settings.OnSettingsChanged += Observe;
     }
 
-    /// <summary>Fires when <see cref="Paused"/> changes. Raised on the
-    /// delta receive path; subscribers marshal to their own context.</summary>
+    /// <summary>Fires when <see cref="Paused"/>, <see cref="ShownQuiet"/> or
+    /// <see cref="ShownQuietIsStale"/> changes. Raised on the delta receive path; subscribers marshal to
+    /// their own context.</summary>
     public event Action? Changed;
 
     /// <summary>The plugin reports its alarms paused
     /// (<c>navigation.collisionAlerts.paused</c> = 1), whoever paused
     /// them.</summary>
     public bool Paused => _client.Data.CollisionAlertsPaused == 1;
+
+    /// <summary>Why the plugin raises no alarms, for the map's quiet chip;
+    /// <see cref="CollisionAlertsQuiet.None"/> when there is nothing to
+    /// show: the plugin is alarming as usual (or isn't installed), the
+    /// helm switched its use off in Settings, or the connection is down
+    /// (what the plugin does then is unknown, and the connection chip
+    /// says so). On plugin 0.10.1, which sends no status heartbeat, only
+    /// a pause is visible.</summary>
+    public CollisionAlertsQuiet ShownQuiet
+        => _source.Enabled && _client.IsConnected ? _source.Quiet : CollisionAlertsQuiet.None;
+
+    /// <summary><see cref="ShownQuiet"/> is the last reason a status
+    /// heartbeat reported, and that heartbeat is no longer fresh.</summary>
+    public bool ShownQuietIsStale => ShownQuiet != CollisionAlertsQuiet.None && _source.QuietIsStale;
 
     /// <summary>Harbor mode just turned on or off on this plotter.</summary>
     public async Task HarborModeChangedAsync(bool on)
@@ -193,6 +214,23 @@ public sealed class CollisionAlertsPauseService
         }
     }
 
+    /// <summary>The helm asked to resume the plugin (quiet chip). Returns
+    /// whether the server took it; a failure is toasted.</summary>
+    public async Task<bool> ResumeAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var outcome = await PutAsync(paused: false);
+            if (outcome != PutOutcome.Ok) _toasts.Warning(ResumeMessage(outcome));
+            return outcome == PutOutcome.Ok;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private static string ResumeMessage(PutOutcome outcome)
         => outcome == PutOutcome.Denied ? ResumeDeniedMessage : ResumeFailedMessage;
 
@@ -227,10 +265,14 @@ public sealed class CollisionAlertsPauseService
             _ = ResumeLateForHarborOffAsync();
 
         int? paused = _client.Data.CollisionAlertsPaused;
-        if (paused == _lastPaused) return;
+        var shown = ShownQuiet;
+        bool stale = ShownQuietIsStale;
+        if (paused == _lastPaused && shown == _lastShownQuiet && stale == _lastShownQuietStale) return;
 
         bool resumed = _lastPaused == 1 && paused == 0;
         _lastPaused = paused;
+        _lastShownQuiet = shown;
+        _lastShownQuietStale = stale;
         if (resumed)
         {
             _pausedByHarbor = false;

@@ -38,9 +38,11 @@ public sealed class CpaAlarmRule : IAlarmRule
     public string? GetPublishPath(AlarmInfo alarm)
     {
         if (string.IsNullOrEmpty(alarm.TargetKey)) return null;
-        return SanitisePerTargetPath(
-            "notifications.security.collision", alarm.TargetKey);
+        return SanitisePerTargetPath(PublishPathPrefix, alarm.TargetKey);
     }
+
+    /// <summary>Namespace of the per-target paths this rule publishes.</summary>
+    internal const string PublishPathPrefix = "notifications.security.collision";
 
     /// <summary>Effective alarm-tier CPA distance (nautical miles) for
     /// THIS tick. Wraps <see cref="Cpa.EffectiveCpaRadiusNm"/> so the
@@ -77,9 +79,14 @@ public sealed class CpaAlarmRule : IAlarmRule
     /// extend the path hierarchy (an AIS URN with a stray '.' would
     /// otherwise let an attacker collide with another notification).
     /// Single string allocation via <see cref="string.Create{TState}(int, TState, System.Buffers.SpanAction{char, TState})"/>
-    /// since the output length is known up front. Cold path (only on
-    /// alarm publish) but the alloc shape stays tidy.</summary>
-    private static string SanitisePerTargetPath(string prefix, string targetKey)
+    /// since the output length is known up front. Also used by
+    /// <see cref="ServerNotificationsAlarmRule"/> to recognise another
+    /// plotter's publication for a target.
+    /// <code>
+    /// vessels.urn:mrn:imo:mmsi:211234567 -> notifications.security.collision.urn_mrn_imo_mmsi_211234567
+    /// radar.nav1034A.17                  -> notifications.security.collision.radar_nav1034A_17
+    /// </code></summary>
+    internal static string SanitisePerTargetPath(string prefix, string targetKey)
     {
         ReadOnlySpan<char> suffix = targetKey.StartsWith("vessels.", StringComparison.Ordinal)
             ? targetKey.AsSpan("vessels.".Length)

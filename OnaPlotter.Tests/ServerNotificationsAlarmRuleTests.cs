@@ -623,4 +623,102 @@ public class ServerNotificationsAlarmRuleTests
         store.Apply("notifications.environment.depth.belowKeel", "alarm", "shallower", status: acked);
         await Assert.That(rule.CheckMany(ctx).Single().Severity).IsEqualTo(AlarmSeverity.Danger);
     }
+
+    // --- older OnaPlotter builds next to the plugin --------------------
+    // An OnaPlotter build that predates the plugin support raises its own
+    // CPA alarm on another device and publishes it under
+    // notifications.security.collision.<sanitised target>. While the
+    // plugin's alarm on that boat is showing here, that is the same boat
+    // twice; anything less leaves the bridged alarm alone.
+
+    private const string PluginMmsiPath = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567";
+    private const string BridgedMmsiPath = "notifications.security.collision.urn_mrn_imo_mmsi_211234567";
+
+    private static AlarmEvaluationContext CtxWith(FakeSettings? settings = null, Func<string, bool>? snoozed = null)
+        => new(new NavigationData(), [], settings ?? new FakeSettings(), TestClock.FixedUtcNow, snoozed ?? (_ => false));
+
+    private static List<string> BridgedKeys(ServerNotificationStore store, AlarmEvaluationContext ctx)
+        => NewRule(store).CheckMany(ctx).Select(a => a.TargetKey!).ToList();
+
+    [Test]
+    public async Task BridgedCollision_SkippedWhilePluginAlarmShows()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, "alarm", "m");
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("warn", "warn", false)]
+    [Arguments("warn", "alarm", true)]
+    [Arguments("alarm", "warn", false)]
+    public async Task BridgedCollision_ShowsOnlyWhenMoreSevereThanThePlugin(
+        string pluginState, string bridgedState, bool bridgedShows)
+    {
+        // The plugin only warns but the older plotter's own rule alarms:
+        // the danger must not be swallowed by a warning.
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, pluginState, "m");
+        store.Apply(BridgedMmsiPath, bridgedState, "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith()).Contains(BridgedMmsiPath)).IsEqualTo(bridgedShows);
+    }
+
+    [Test]
+    public async Task BridgedCollision_OtherTarget_StillShows()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, "alarm", "m");
+        store.Apply("notifications.security.collision.urn_mrn_imo_mmsi_999999999", "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith()))
+            .IsEquivalentTo(new[] { "notifications.security.collision.urn_mrn_imo_mmsi_999999999" });
+    }
+
+    [Test]
+    public async Task BridgedCollision_NoPluginAlarm_StillShows()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith())).IsEquivalentTo(new[] { BridgedMmsiPath });
+    }
+
+    [Test]
+    public async Task BridgedCollision_PluginAlarmAcknowledged_StillShows()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, "alarm", "m", status: new NotificationStatus(false, true, true, true, true));
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith())).IsEquivalentTo(new[] { BridgedMmsiPath });
+    }
+
+    [Test]
+    public async Task BridgedCollision_PluginAlarmSnoozed_StillShows()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, "alarm", "m");
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        var ctx = CtxWith(snoozed: key => key == "vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(BridgedKeys(store, ctx)).IsEquivalentTo(new[] { BridgedMmsiPath });
+    }
+
+    [Test]
+    public async Task BridgedCollision_PluginAlarmsSwitchedOff_StillShows()
+    {
+        var settings = new FakeSettings();
+        settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, "alarm", "m");
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith(settings))).IsEquivalentTo(new[] { BridgedMmsiPath });
+    }
+
+    [Test]
+    public async Task BridgedCollision_RadarTarget_MatchesThePluginsRadarAlarm()
+    {
+        // Plugin: targets.radar:nav1-17; older plotter: radar.nav1.17.
+        var store = new ServerNotificationStore();
+        store.Apply("notifications.navigation.closestApproach.radar:nav1-17", "alarm", "m");
+        store.Apply("notifications.security.collision.radar_nav1_17", "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
+    }
 }

@@ -76,7 +76,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
 
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {
-        foreach (var n in _store.Active)
+        var active = _store.Active;
+        var shadowed = CollisionPathsShadowedByPlugin(active, ctx);
+        foreach (var n in active)
         {
             // Honour the helm's snooze. The TargetKey is the path
             // (see BuildAlarmInfo), so snoozing
@@ -98,8 +100,45 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // The Collision Alerts plugin's per-target alarms have their
             // own rule, which shows them in the CPA format.
             if (CollisionAlertsAlarmRule.Owns(n.Path)) continue;
+            // Another plotter's own CPA alarm for a boat the plugin is
+            // alarming on right here: the same boat twice.
+            if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin) && plugin >= n.Severity) continue;
             yield return BuildAlarmInfo(n, _api, _monitor);
         }
+    }
+
+    /// <summary>
+    /// The <c>notifications.security.collision.&lt;target&gt;</c> paths
+    /// an OnaPlotter build that predates the Collision Alerts plugin
+    /// support (on another device aboard) would publish for the targets
+    /// the plugin is alarming on and this plotter is showing: not hidden
+    /// by an acknowledge, not snoozed, and the plugin's alarms not
+    /// switched off here; each with the plugin's severity, since a bridged
+    /// alarm more severe than the plugin's warning still shows. Null when
+    /// there are none. Fail-open: anything less than a showing plugin
+    /// alarm at least as severe leaves the bridged alarm alone.
+    /// <code>
+    /// showing ...closestApproach.urn:mrn:imo:mmsi:211234567
+    ///   -> notifications.security.collision.urn_mrn_imo_mmsi_211234567
+    /// </code>
+    /// </summary>
+    internal static Dictionary<string, AlarmSeverity>? CollisionPathsShadowedByPlugin(
+        IReadOnlyCollection<ServerNotification> active, AlarmEvaluationContext ctx)
+    {
+        Dictionary<string, AlarmSeverity>? shadowed = null;
+        foreach (var n in active)
+        {
+            if (!CollisionAlertsAlarmRule.Owns(n.Path) || n.HiddenByAcknowledge) continue;
+            string key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+            if (ctx.IsSnoozed(key)) continue;
+            shadowed ??= new Dictionary<string, AlarmSeverity>(StringComparer.Ordinal);
+            string path = CpaAlarmRule.SanitisePerTargetPath(CpaAlarmRule.PublishPathPrefix, key);
+            if (!shadowed.TryGetValue(path, out var prior) || n.Severity > prior)
+                shadowed[path] = n.Severity;
+        }
+        if (shadowed is not null && AlarmRuleId.CollisionAlerts.IsDisabledIn(ctx.Settings.DisabledAlarmRules))
+            return null;
+        return shadowed;
     }
 
     /// <summary>Builds the banner-facing AlarmInfo. The path becomes

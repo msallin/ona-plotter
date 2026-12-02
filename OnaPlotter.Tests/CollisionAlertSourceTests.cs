@@ -372,6 +372,26 @@ public class CollisionAlertSourceTests
     }
 
     [Test]
+    public async Task QuietIsStale_OnlyForAnOldHeartbeatReason()
+    {
+        var r = new Rig();
+        await Assert.That(r.Source.QuietIsStale).IsFalse();               // no heartbeat
+
+        r.Status(true, r.Now, CollisionAlertsQuiet.Region);
+        await Assert.That(r.Source.QuietIsStale).IsFalse();               // fresh
+        r.Time.Advance(TimeSpan.FromSeconds(91));
+        await Assert.That(r.Source.QuietIsStale).IsTrue();                // past 90 s
+
+        r.Data.Apply("navigation.collisionAlerts.paused", 1.0);
+        await Assert.That(r.Source.QuietIsStale).IsFalse();               // a live pause
+
+        r.Data.Apply("navigation.collisionAlerts.paused", 0.0);
+        r.Status(true, r.Now, CollisionAlertsQuiet.None);
+        r.Time.Advance(TimeSpan.FromSeconds(200));
+        await Assert.That(r.Source.QuietIsStale).IsFalse();               // not quiet
+    }
+
+    [Test]
     public async Task Presence_RecentReport_Active_ThenStaleAfterTheWindow()
     {
         var r = new Rig();

@@ -123,4 +123,51 @@ public class CollisionAlertsSourceToggleTests
         cut.WaitForState(() => cut.FindAll(".collision-alerts-cpa-switch").Count == 1);
         await Assert.That(cut.Find(".collision-alerts-cpa-switch").TextContent).Contains("hidden on this plotter");
     }
+
+    // --- sailing area -------------------------------------------------
+
+    [Test]
+    [Arguments(CollisionAlertsPreset.Harbour, "In harbour")]
+    [Arguments(CollisionAlertsPreset.Coastal, "Along the coast")]
+    [Arguments(CollisionAlertsPreset.Offshore, "Offshore")]
+    public async Task StatusText_NamesThePluginsSailingArea(CollisionAlertsPreset preset, string name)
+    {
+        // Named as on the plugin's own settings page.
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Active,
+                CollisionAlertsQuiet.None, preset))
+            .EndsWith($" Sailing area: {name}.");
+    }
+
+    [Test]
+    public async Task StatusText_NoPreset_NoSailingArea()
+    {
+        // Plugin 0.10.1 sends no status heartbeat.
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Active,
+                CollisionAlertsQuiet.None, null))
+            .DoesNotContain("Sailing area");
+    }
+
+    [Test]
+    public async Task StatusText_OffOrAbsent_NoSailingArea()
+    {
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(false, CollisionAlertsPresence.Active,
+                CollisionAlertsQuiet.None, CollisionAlertsPreset.Coastal))
+            .DoesNotContain("Sailing area");
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Absent,
+                CollisionAlertsQuiet.None, CollisionAlertsPreset.Coastal))
+            .DoesNotContain("Sailing area");
+    }
+
+    [Test]
+    public async Task StatusLine_ShowsTheHeartbeatsPreset()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, _, client) = Render(ctx, presence: CollisionAlertsPresence.Active);
+        client.Data.ApplyCollisionAlertsStatus(new CollisionAlertsStatus(
+            true, CollisionAlertsPreset.Offshore, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));
+        client.RaiseDataChanged();
+
+        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.EndsWith("Sailing area: Offshore."));
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent).EndsWith("Sailing area: Offshore.");
+    }
 }

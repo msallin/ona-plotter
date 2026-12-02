@@ -413,7 +413,12 @@ so consumers must skip them. Harbor mode pauses the plugin through
 `CollisionAlertsPauseService` and undoes only a pause it set (never one
 found on startup); `CollisionAlertsAlarmRule` is never filtered by Harbor
 mode. The chart chip follows the same split
-(`AisLayerController.CombineWithPlugin`): change one side, change both.
+(`AisLayerController.CombineWithPlugin`): change one side, change both. An older OnaPlotter's
+`notifications.security.collision.<sanitised>` is hidden only while the
+plugin's alarm on that target is showing at the same or a higher
+severity
+(`ServerNotificationsAlarmRule.CollisionPathsShadowedByPlugin`, same
+sanitiser as `CpaAlarmRule`).
 
 **Long-press gesture.** Fires after 700 ms of stillness within an 8 px
 envelope, cancelled by Leaflet's `movestart`/`dragstart`/`zoomstart`.

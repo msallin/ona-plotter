@@ -440,7 +440,8 @@
        filled-accent style so "which chart is on the map" reads at
        a glance - a semi-transparent accent is ambiguous against a
        bright ocean tile. *@
-    @if (Settings.HarborMode || (_charts is not null && _charts.QuickBarCharts.Count > 0))
+    @if (Settings.HarborMode || CollisionPause.ShownQuiet != OnaPlotter.Models.CollisionAlertsQuiet.None
+         || (_charts is not null && _charts.QuickBarCharts.Count > 0))
     {
         <div class="chart-quick-bar">
             @* Harbor mode mutes the CPA alarm. A dot on More is too easy
@@ -455,6 +456,15 @@
                     <span class="harbor-chip-detail">CPA muted</span>
                 </button>
             }
+            @* The server's Collision Alerts plugin raises no alarms right
+               now (paused, silent region, moored, at anchor): say so, and
+               what this plotter's own CPA alarm does meanwhile. Re-rendered
+               through CollisionAlertsPauseService.Changed. *@
+            <CollisionAlertsQuietChip Quiet="CollisionPause.ShownQuiet"
+                                      Stale="CollisionPause.ShownQuietIsStale"
+                                      HarborMode="Settings.HarborMode"
+                                      LocalCpaOff="@(OnaPlotter.Models.AlarmRuleIds.IsDisabledIn(OnaPlotter.Models.AlarmRuleId.Cpa, Settings.DisabledAlarmRules))"
+                                      OnResume="ResumeServerCollisionAlarms" />
             @if (_charts is not null)
             {
             @foreach (var chart in QuickBarChartsSorted())
@@ -2967,6 +2977,10 @@
         // toasted and leaves the plugin's alarms as they were.
         await CollisionPause.HarborModeChangedAsync(Settings.HarborMode);
     }
+
+    /// <summary>Quiet chip: the helm confirmed resuming the paused
+    /// plugin. Never throws; a failure is toasted by the service.</summary>
+    private Task ResumeServerCollisionAlarms() => CollisionPause.ResumeAsync();
 
     private async Task ToggleMeasure()
     {

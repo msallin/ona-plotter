@@ -46,6 +46,12 @@ public interface ICollisionAlertSource
     /// <summary>Why the plugin raises no alarms right now, as far as this
     /// plotter can tell; <see cref="CollisionAlertsQuiet.None"/> otherwise.</summary>
     CollisionAlertsQuiet Quiet { get; }
+
+    /// <summary>True when <see cref="Quiet"/> comes from a status heartbeat
+    /// that is no longer fresh: the reason is the last one reported, not
+    /// necessarily the current one. False for a pause read from
+    /// <c>navigation.collisionAlerts.paused</c>.</summary>
+    bool QuietIsStale { get; }
 }
 
 /// <summary>
@@ -156,6 +162,17 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
         {
             if (_data.CollisionAlertsPaused == 1) return CollisionAlertsQuiet.Paused;
             return _data.CollisionAlertsStatus?.Quiet ?? CollisionAlertsQuiet.None;
+        }
+    }
+
+    public bool QuietIsStale
+    {
+        get
+        {
+            if (_data.CollisionAlertsPaused == 1) return false;
+            if (_data.CollisionAlertsStatus is not { Quiet: not CollisionAlertsQuiet.None } status) return false;
+            var now = _time.GetUtcNow().UtcDateTime;
+            return !IsWithin(status.ReceivedUtc, now, Window(StatusFreshWindow, _data.CollisionAlertsStatusGap));
         }
     }
 
