@@ -274,6 +274,33 @@ public sealed class NavigationData
 
     public bool AnchorActive => AnchorLatitude is not null && AnchorLongitude is not null;
 
+    /// <summary>Signal K Collision Alerts plugin pause flag from
+    /// <c>navigation.collisionAlerts.paused</c>: 1 while its alarms are
+    /// paused, 0 otherwise. Null until the plugin has published it, which
+    /// it does on start, so a value also means "the plugin is
+    /// installed".</summary>
+    public int? CollisionAlertsPaused { get; private set; }
+
+    /// <summary>Last status heartbeat of the Collision Alerts plugin
+    /// (<c>navigation.collisionAlerts.status</c>); null on plugin versions
+    /// that do not publish one.</summary>
+    public CollisionAlertsStatus? CollisionAlertsStatus { get; private set; }
+
+    /// <summary>Shortest of the last few gaps between status heartbeats,
+    /// null until two have arrived in a row; tells how often the plugin
+    /// sends them.</summary>
+    public TimeSpan? CollisionAlertsStatusGap
+    {
+        get { lock (_lock) return _statusGaps.Shortest; }
+    }
+    private readonly RefreshGapHistory _statusGaps = new();
+
+    /// <summary>Bumped by every live <c>navigation.collisionAlerts.paused</c>
+    /// value, so a REST seed can tell a delta arrived while its request
+    /// was in flight.</summary>
+    public int CollisionAlertsPausedRevision => Volatile.Read(ref _collisionAlertsPausedRevision);
+    private int _collisionAlertsPausedRevision;
+
     // Active course / route info
     public string? ActiveRouteHref { get; private set; }
     public string? ActiveRouteName { get; private set; }
@@ -429,6 +456,13 @@ public sealed class NavigationData
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.HeadingMagnetic:
                     HeadingMagnetic = value;
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.CollisionAlerts.Paused:
+                    // 0 / 1 on the wire; anything non-zero counts as
+                    // paused so a stray 1.0 or 2 can't read as "on".
+                    if (!double.IsFinite(value.Value)) return false;
+                    CollisionAlertsPaused = value.Value == 0 ? 0 : 1;
+                    _collisionAlertsPausedRevision++;
                     break;
                 case "navigation.magneticVariation":
                     // Non-finite variation would poison every true-COG
@@ -652,6 +686,47 @@ public sealed class NavigationData
             }
         }
     }
+
+    /// <summary>Stores the Collision Alerts status heartbeat; null makes
+    /// it unknown (withdrawn, or the connection dropped).</summary>
+    public void ApplyCollisionAlertsStatus(CollisionAlertsStatus? status)
+    {
+        lock (_lock)
+        {
+            if (status is null)
+            {
+                _statusGaps.Clear();
+            }
+            else if (CollisionAlertsStatus is { } prior)
+            {
+                // A replayed older heartbeat must not move the clock back.
+                if (status.ReceivedUtc < prior.ReceivedUtc) return;
+                if (status.ReceivedUtc > prior.ReceivedUtc)
+                    _statusGaps.Add(status.ReceivedUtc - prior.ReceivedUtc);
+            }
+            CollisionAlertsStatus = status;
+        }
+    }
+
+    /// <summary>Seeds the pause flag from REST unless a live value arrived
+    /// since <paramref name="revisionBefore"/> was read. Returns true when
+    /// the flag changed.</summary>
+    public bool SeedCollisionAlertsPaused(double paused, int revisionBefore)
+    {
+        lock (_lock)
+        {
+            if (_collisionAlertsPausedRevision != revisionBefore) return false;
+            if (!double.IsFinite(paused)) return false;
+            int value = paused == 0 ? 0 : 1;
+            if (CollisionAlertsPaused == value) return false;
+            CollisionAlertsPaused = value;
+            return true;
+        }
+    }
+
+    /// <summary>Client-clock now, for handlers that stamp a received
+    /// value with this instance's clock.</summary>
+    internal DateTime Now => UtcNow();
 
     public void ClearAnchor()
     {

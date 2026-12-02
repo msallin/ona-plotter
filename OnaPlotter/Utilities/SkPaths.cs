@@ -33,6 +33,25 @@ public static class SkPaths
         public const string HeadingMagnetic = "navigation.headingMagnetic";
         public const string State = "navigation.state";
 
+        /// <summary>Per-target closest approach published by the Signal K
+        /// Collision Alerts plugin on each target's own context:
+        /// <c>{ distance: m, timeTo: s }</c> while the approach is ahead,
+        /// null once the target diverges, leaves range or vanishes.</summary>
+        public const string ClosestApproach = "navigation.closestApproach";
+
+        /// <summary>Own-vessel paths of the Signal K Collision Alerts plugin.</summary>
+        public static class CollisionAlerts
+        {
+            /// <summary>1 while the plugin's alarms are paused, 0 otherwise.
+            /// A PUT of 1 pauses, 0 resumes.</summary>
+            public const string Paused = "navigation.collisionAlerts.paused";
+
+            /// <summary>Status heartbeat
+            /// <c>{ evaluating, preset, quiet }</c>; absent on plugin
+            /// versions that do not publish it.</summary>
+            public const string Status = "navigation.collisionAlerts.status";
+        }
+
         public static class Anchor
         {
             public const string Position = "navigation.anchor.position";

@@ -7,8 +7,9 @@ namespace OnaPlotter.Services.Signalk;
 /// REST round-trips that fill in what the delta stream can't replay on
 /// connect. SignalK subscriptions only deliver changes, so state that
 /// was already settled before the socket opened (vessel names, the
-/// self URN, an active route, the design draft) is fetched once per
-/// connect; vessel names are re-polled while any target is unnamed.
+/// self URN, an active route, the design draft, the Collision Alerts
+/// pause flag) is fetched once per connect; vessel names are re-polled
+/// while any target is unnamed.
 /// Every call is fire-and-forget and best-effort: a failure leaves the
 /// value to arrive through live deltas.
 /// </summary>
@@ -31,6 +32,7 @@ internal sealed class SignalkConnectSeeding
     private readonly SignalkSelfContextSeeder _selfContext;
     private readonly SignalkVesselNamesSeeder _vesselNames;
     private readonly SignalkCourseSeeder _course;
+    private readonly SignalkCollisionAlertsSeeder _collisionAlerts;
 
     // The seeders are constructed here rather than registered in DI
     // because their callbacks bind to this connection's client; each
@@ -48,6 +50,8 @@ internal sealed class SignalkConnectSeeding
             loggerFactory.CreateLogger<SignalkVesselNamesSeeder>());
         _course = new SignalkCourseSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkCourseSeeder>(), onDataChanged);
+        _collisionAlerts = new SignalkCollisionAlertsSeeder(http, baseUrl, data,
+            loggerFactory.CreateLogger<SignalkCollisionAlertsSeeder>(), onDataChanged);
     }
 
     /// <summary>Starts every seed for a freshly opened socket. The tasks
@@ -77,6 +81,11 @@ internal sealed class SignalkConnectSeeding
         _ = _course.SeedAsync(ct);
 
         _ = _draft.SeedAsync(ct);
+
+        // The Collision Alerts plugin publishes its pause flag only on
+        // start and on change; Settings reads it to tell the plugin is
+        // installed.
+        _ = _collisionAlerts.SeedAsync(ct);
     }
 
     /// <summary>Runs the course seed on its own; exposed for tests that

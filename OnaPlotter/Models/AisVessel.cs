@@ -106,6 +106,32 @@ public sealed class AisVessel
     /// </summary>
     public DateTime? PositionUpdatedUtc { get; set; }
 
+    /// <summary>Closest approach distance (metres) the server's Collision
+    /// Alerts plugin last published on <c>navigation.closestApproach</c>
+    /// for this target. Null when it never did, or reported none (the
+    /// target diverges, is out of range or vanished).</summary>
+    public double? ServerCpaMetres { get; private set; }
+
+    /// <summary>Seconds to <see cref="ServerCpaMetres"/> at
+    /// <see cref="ServerCpaUpdatedUtc"/>; same lifecycle.</summary>
+    public double? ServerTcpaSeconds { get; private set; }
+
+    /// <summary>Client-clock instant of the last
+    /// <c>navigation.closestApproach</c> value carrying an approach. Null
+    /// while the plugin has reported none: a null value clears it, so a
+    /// target the plugin stopped judging is handed back to the local CPA
+    /// rule at once rather than after a grace period. The plugin re-sends
+    /// a live approach at least every 10 s.</summary>
+    public DateTime? ServerCpaUpdatedUtc { get; private set; }
+
+    /// <summary>Shortest of the last few gaps between closest-approach
+    /// reports for this target, null until two have arrived in a row.
+    /// Tells how often the plugin refreshes (its interval setting), so
+    /// coverage can wait long enough between reports without one late
+    /// report stretching it.</summary>
+    public TimeSpan? ServerCpaRefreshGap => _serverCpaGaps?.Shortest;
+    private RefreshGapHistory? _serverCpaGaps;
+
     /// <summary>Client-clock instant this entry was created. Lets the
     /// store's prune sweep skip a vessel whose first delta is still
     /// being applied.</summary>
@@ -259,6 +285,35 @@ public sealed class AisVessel
                     return true;
                 }
 
+            case OnaPlotter.Utilities.SkPaths.Navigation.ClosestApproach:
+                // Collision Alerts plugin. Not AIS evidence: the plugin
+                // keeps judging a target for a while after its transponder
+                // goes quiet, which must not keep a dead target alive.
+                //   { distance: 778, timeTo: 360 } -> 778 m in 360 s
+                //   null                           -> no approach ahead
+                if (rawValue.IsNull)
+                {
+                    return ClearServerCpa();
+                }
+                if (rawValue.TryGetElement(out var caEl)
+                    && caEl.ValueKind == JsonValueKind.Object
+                    && TryGetFinite(caEl, "distance") is { } caDistance
+                    && TryGetFinite(caEl, "timeTo") is { } caTime)
+                {
+                    var reportedUtc = observedUtc ?? UtcNow();
+                    // A replayed older report must not move the clock back.
+                    if (ServerCpaUpdatedUtc is { } prior)
+                    {
+                        if (reportedUtc < prior) return false;
+                        if (reportedUtc > prior) (_serverCpaGaps ??= new()).Add(reportedUtc - prior);
+                    }
+                    ServerCpaMetres = caDistance;
+                    ServerTcpaSeconds = caTime;
+                    ServerCpaUpdatedUtc = reportedUtc;
+                    return true;
+                }
+                return false;
+
             case "name":
                 {
                     var parsed = TryGetString(rawValue);
@@ -392,6 +447,18 @@ public sealed class AisVessel
         }
     }
 
+    /// <summary>Forgets the Collision Alerts plugin's closest approach,
+    /// as when it reports none or the connection to the server drops.
+    /// Returns true when there was one.</summary>
+    public bool ClearServerCpa()
+    {
+        bool had = ServerCpaUpdatedUtc is not null;
+        ServerCpaMetres = ServerTcpaSeconds = null;
+        ServerCpaUpdatedUtc = null;
+        _serverCpaGaps?.Clear();
+        return had;
+    }
+
     /// <summary>
     /// Extracts MMSI from a context string like "vessels.urn:mrn:imo:mmsi:211234567".
     /// </summary>
@@ -408,6 +475,14 @@ public sealed class AisVessel
 
     private static double? ToDouble(DeltaValue raw) =>
         raw.TryGetNumber(out var d) ? d : null;
+
+    private static double? TryGetFinite(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var el)
+        && el.ValueKind == JsonValueKind.Number
+        && el.TryGetDouble(out var d)
+        && double.IsFinite(d)
+            ? d
+            : null;
 
     // Returns the string value if rawValue is genuinely a string; null
     // for null / undefined / non-string shapes. Used by identity fields

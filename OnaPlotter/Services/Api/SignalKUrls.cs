@@ -81,6 +81,11 @@ public static class SignalKUrls
     /// guess against a possibly-stale GPS sample).</summary>
     public const string AnchorAlarmDropAnchorPath = "/plugins/anchoralarm/dropAnchor";
 
+    /// <summary>Signal K Collision Alerts plugin pause switch. PUT
+    /// <c>{value: 1}</c> pauses its alarms for the plugin's configured
+    /// minutes, <c>{value: 0}</c> resumes; any other value is a 400.</summary>
+    public const string CollisionAlertsPausedPath = "/signalk/v1/api/vessels/self/navigation/collisionAlerts/paused";
+
     public const string AutopilotStatePath = "/signalk/v2/api/vessels/self/steering/autopilot/state";
     public const string AutopilotAdjustHeadingPath = "/signalk/v2/api/vessels/self/steering/autopilot/actions/adjustHeading";
 

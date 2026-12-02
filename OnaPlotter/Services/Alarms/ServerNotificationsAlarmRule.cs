@@ -86,6 +86,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // alarm on every Evaluate tick and the snooze is a no-op
             // for server-emitted alarms.
             if (ctx.IsSnoozed(n.Path)) continue;
+            // Acknowledged on some plotter at this severity: handled.
+            if (n.HiddenByAcknowledge) continue;
             // Skip our own publication echoes. AlarmPublisher POSTs
             // locally-emitted alarms to the SK server so other
             // plotters see them; the same delta loops back to us via

@@ -114,12 +114,40 @@ internal sealed class ServerNotificationDeltaHandler
                 }
             }
         }
+        // Collision Alerts plugin: the data block carries the numbers the
+        // banner shows in OnaPlotter's own CPA format. Other publishers'
+        // data blocks are not read.
+        // Servers without notification management get the target's path
+        // in `other` as well; it names the target when the data block is
+        // missing or malformed.
+        CollisionAlertData? collision = null;
+        string? targetRef = null;
+        if (path.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal))
+        {
+            if (el.TryGetProperty("data", out var dataEl)
+                && CollisionAlertData.TryParse(dataEl, out var parsedCollision))
+            {
+                collision = parsedCollision;
+            }
+            targetRef = collision?.TargetRef ?? ReadTargetRef(el, "other");
+        }
         // Missing-state-on-an-object: assume armed at "alarm" severity.
         // Clears require an explicit normal/cleared string OR a JSON
         // null payload.
         state ??= "alarm";
-        return _store.Apply(path, state, message, id, status, lat, lon, createdAt, methodIncludesSound);
+        return _store.Apply(path, state, message, id, status, lat, lon, createdAt, methodIncludesSound,
+            collision, targetRef);
     }
+
+    /// <summary>A Signal K target path from a string field:
+    /// <c>"vessels.urn:mrn:imo:mmsi:211234567"</c> or
+    /// <c>"targets.radar:r1-7"</c>; anything else (free text) is null.</summary>
+    private static string? ReadTargetRef(JsonElement obj, string name) =>
+        ReadString(obj, name) is { Length: > 8 } s
+        && (s.StartsWith("vessels.", StringComparison.Ordinal) || s.StartsWith("targets.", StringComparison.Ordinal))
+        && s.IndexOf(' ') < 0
+            ? s
+            : null;
 
     /// <summary>Drops every cached notification. While disconnected we
     /// can't see the server clear one, and a stale "ANCHOR DRAGGING"

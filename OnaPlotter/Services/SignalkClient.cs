@@ -257,6 +257,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // boat whose GPS publishes only magnetic COG runs collision
         // math off by the local variation.
         "navigation.magneticVariation",
+        // Signal K Collision Alerts plugin: pause flag (0/1) and status
+        // heartbeat. Both change rarely; their presence also tells
+        // Settings the plugin is installed. Absent without the plugin.
+        Utilities.SkPaths.Navigation.CollisionAlerts.Paused,
+        Utilities.SkPaths.Navigation.CollisionAlerts.Status,
         // (Route-total progress: the v2 equivalents live at
         //  navigation.course.calcValues.route.* on the fast tier; the
         //  legacy v1 aggregates (courseGreatCircle.activeRoute.*) and
@@ -293,6 +298,15 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // Published by sbender9/signalk-buddylist-plugin when installed.
         // AisVessel.Apply sets IsBuddy; unknown when the plugin is absent.
         "buddy",
+        // AIS navigational status ("moored", "restricted manoeuverability",
+        // "aground", ...). Feeds MooredVesselTracker, which trusts it over
+        // the slow-SOG heuristic and never exempts a restricted or
+        // aground vessel from CPA.
+        Utilities.SkPaths.Navigation.State,
+        // Signal K Collision Alerts plugin: each target's closest
+        // approach, published on the target's own context. Tells the CPA
+        // rule which targets the plugin is judging (CollisionAlertSource).
+        Utilities.SkPaths.Navigation.ClosestApproach,
     ];
 
     /// <summary>vessels.self @ 1 Hz. The notifications.* wildcard catches

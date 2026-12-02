@@ -335,4 +335,98 @@ public class AisVesselTests
     {
         await Assert.That(AisVessel.ExtractMmsi("vessels.some-other-format")).IsNull();
     }
+
+    // --- navigation.closestApproach (Signal K Collision Alerts plugin) ---
+
+    [Test]
+    public async Task Apply_ClosestApproach_StoresDistanceTimeAndObservedInstant()
+    {
+        var vessel = new AisVessel("vessels.test");
+        var json = JsonSerializer.SerializeToElement(new { distance = 778.5, timeTo = 360.0 });
+
+        await Assert.That(vessel.Apply("navigation.closestApproach", json, TestClock.FixedUtcNow)).IsTrue();
+
+        await Assert.That(vessel.ServerCpaMetres).IsEqualTo(778.5);
+        await Assert.That(vessel.ServerTcpaSeconds).IsEqualTo(360.0);
+        await Assert.That(vessel.ServerCpaUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow);
+    }
+
+    [Test]
+    public async Task Apply_ClosestApproachNull_ClearsEverything()
+    {
+        // The plugin publishes null when the target diverges, leaves range
+        // or vanishes; the target is then the local CPA rule's again.
+        var vessel = new AisVessel("vessels.test");
+        vessel.Apply("navigation.closestApproach",
+            JsonSerializer.SerializeToElement(new { distance = 100.0, timeTo = 60.0 }), TestClock.FixedUtcNow);
+
+        await Assert.That(vessel.Apply("navigation.closestApproach", DeltaValue.Null)).IsTrue();
+
+        await Assert.That(vessel.ServerCpaMetres).IsNull();
+        await Assert.That(vessel.ServerTcpaSeconds).IsNull();
+        await Assert.That(vessel.ServerCpaUpdatedUtc).IsNull();
+        // A second null changes nothing.
+        await Assert.That(vessel.Apply("navigation.closestApproach", DeltaValue.Null)).IsFalse();
+    }
+
+    [Test]
+    public async Task Apply_ClosestApproachMalformed_KeepsPreviousValue()
+    {
+        var vessel = new AisVessel("vessels.test");
+        vessel.Apply("navigation.closestApproach",
+            JsonSerializer.SerializeToElement(new { distance = 100.0, timeTo = 60.0 }), TestClock.FixedUtcNow);
+
+        await Assert.That(vessel.Apply("navigation.closestApproach",
+            JsonSerializer.SerializeToElement(new { distance = 5.0 }))).IsFalse();
+        await Assert.That(vessel.Apply("navigation.closestApproach",
+            JsonSerializer.SerializeToElement(new { distance = "5", timeTo = 1.0 }))).IsFalse();
+        await Assert.That(vessel.Apply("navigation.closestApproach", 42.0)).IsFalse();
+
+        await Assert.That(vessel.ServerCpaMetres).IsEqualTo(100.0);
+        await Assert.That(vessel.ServerCpaUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow);
+    }
+
+    [Test]
+    public async Task Apply_ClosestApproach_IsNotAisEvidence()
+    {
+        // The plugin keeps judging a target for minutes after its
+        // transponder goes quiet; that must not keep a dead target alive.
+        var vessel = new AisVessel("vessels.test");
+        var before = vessel.LastAisSeen;
+
+        vessel.Apply("navigation.closestApproach",
+            JsonSerializer.SerializeToElement(new { distance = 100.0, timeTo = 60.0 }), TestClock.FixedUtcNow);
+
+        await Assert.That(vessel.LastAisSeen).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Apply_ClosestApproach_RecordsTheRefreshGap_IgnoresOlderReplays()
+    {
+        var vessel = new AisVessel("vessels.test");
+        var report = JsonSerializer.SerializeToElement(new { distance = 100.0, timeTo = 60.0 });
+        vessel.Apply("navigation.closestApproach", report, TestClock.FixedUtcNow);
+        await Assert.That(vessel.ServerCpaRefreshGap).IsNull();
+
+        vessel.Apply("navigation.closestApproach", report, TestClock.FixedUtcNow.AddSeconds(60));
+        await Assert.That(vessel.ServerCpaRefreshGap).IsEqualTo(TimeSpan.FromSeconds(60));
+
+        // A cached older value replayed on resubscribe: no clock rewind.
+        await Assert.That(vessel.Apply("navigation.closestApproach", report, TestClock.FixedUtcNow)).IsFalse();
+        await Assert.That(vessel.ServerCpaUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(60));
+
+        vessel.ClearServerCpa();
+        await Assert.That(vessel.ServerCpaRefreshGap).IsNull();
+    }
+
+    [Test]
+    public async Task Apply_ClosestApproach_RefreshGapIsTheShortestRecent()
+    {
+        // One report held up 95 s doesn't make the plugin look slow.
+        var vessel = new AisVessel("vessels.test");
+        var report = JsonSerializer.SerializeToElement(new { distance = 100.0, timeTo = 60.0 });
+        foreach (int s in new[] { 0, 10, 105, 115 })
+            vessel.Apply("navigation.closestApproach", report, TestClock.FixedUtcNow.AddSeconds(s));
+        await Assert.That(vessel.ServerCpaRefreshGap).IsEqualTo(TimeSpan.FromSeconds(10));
+    }
 }

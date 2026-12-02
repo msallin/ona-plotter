@@ -282,4 +282,16 @@ public class SignalkClientSubscriptionPathsTests
         await Assert.That(tier!.Context).IsEqualTo("vessels.self");
         await Assert.That(tier.Paths).Contains("notifications.*");
     }
+
+    [Test]
+    public async Task CollisionAlerts_Paths_Subscribed()
+    {
+        // Per-target closest approach and AIS navigational status ride the
+        // vessels.* tier; the plugin's own pause flag and status heartbeat
+        // change rarely and ride the slow self tier.
+        await Assert.That(SignalkClient.AisPaths).Contains("navigation.closestApproach");
+        await Assert.That(SignalkClient.AisPaths).Contains("navigation.state");
+        await Assert.That(SignalkClient.SlowSelfPaths).Contains("navigation.collisionAlerts.paused");
+        await Assert.That(SignalkClient.SlowSelfPaths).Contains("navigation.collisionAlerts.status");
+    }
 }

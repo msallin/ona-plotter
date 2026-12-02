@@ -45,7 +45,7 @@ from the table.
 
 **Connect-time seeding.** Deltas only carry changes, so state settled
 before the socket opened (vessel names, self URN, active course, draft)
-comes from REST: `SignalkConnectSeeding` starts the four
+comes from REST: `SignalkConnectSeeding` starts the
 `Signalk*Seeder`s per connect. They fetch through `ResourceHttp` and log
 through category loggers from the `ILoggerFactory` `SignalkClient` takes.
 

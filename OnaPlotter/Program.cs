@@ -150,6 +150,8 @@ builder.Services.AddSingleton<IAutopilotApi, AutopilotApi>();
 // isn't installed; the map surfaces that as a toast rather than failing
 // the app startup.
 builder.Services.AddSingleton<IAnchorAlarmApi, AnchorAlarmApi>();
+// Optional: Signal K Collision Alerts plugin pause switch.
+builder.Services.AddSingleton<ICollisionAlertsApi, CollisionAlertsApi>();
 builder.Services.AddSingleton<IPathApi, PathApi>();
 builder.Services.AddSingleton<IAuthApi, AuthApi>();
 builder.Services.AddSingleton<AuthSession>();

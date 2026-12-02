@@ -232,11 +232,12 @@ public class ServerNotificationStoreTests
     }
 
     [Test]
-    public async Task Apply_StatusAcknowledgedTrue_ClearsEntry()
+    public async Task Apply_StatusAcknowledgedTrue_KeepsEntryHidden()
     {
         // Cross-plotter ack flow: helm acks on plotter A -> server marks
         // status.acknowledged=true -> server re-emits delta -> every
-        // plotter (including A) sees the ack and drops the banner.
+        // plotter (including A) hides the banner. The entry stays, with
+        // the severity it was handled at.
         var s = new ServerNotificationStore();
         var armed = new NotificationStatus(false, false, true, true, true);
         s.Apply("notifications.navigation.anchor.position", "alarm",
@@ -250,7 +251,107 @@ public class ServerNotificationStoreTests
             "alarm", "dragging", id: "anchor-uuid-1", status: acked);
 
         await Assert.That(changed).IsTrue();
-        await Assert.That(s.Count).IsEqualTo(0);
+        var n = s.Active.Single();
+        await Assert.That(n.AcknowledgedAtSeverity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(n.HiddenByAcknowledge).IsTrue();
+    }
+
+    [Test]
+    public async Task Apply_AcknowledgedEmergency_NeverHidden()
+    {
+        var s = new ServerNotificationStore();
+        s.Apply("notifications.mob.x", "emergency", "MOB",
+            status: new NotificationStatus(false, true, false, true, true));
+        var n = s.Active.Single();
+        await Assert.That(n.AcknowledgedAtSeverity).IsNull();
+        await Assert.That(n.HiddenByAcknowledge).IsFalse();
+    }
+
+    // --- ack, then escalate --------------------------------------------
+    // signalk-server resets status.acknowledged on any state change;
+    // 2.31-2.37 re-raise an escalation with method [] (silent).
+
+    private static NotificationStatus Acked => new(false, true, true, true, true);
+    private static NotificationStatus Unacked => new(false, false, true, true, true);
+    private const string CaPath = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:1";
+
+    [Test]
+    public async Task AckedWarn_EscalatesUnackedSilent_ShowsWithSeverityRose()
+    {
+        var s = new ServerNotificationStore();
+        s.Apply(CaPath, "warn", "m", id: "n", status: Unacked, methodIncludesSound: true);
+        s.Apply(CaPath, "warn", "m", id: "n", status: Acked, methodIncludesSound: false);
+        await Assert.That(s.Active.Single().HiddenByAcknowledge).IsTrue();
+
+        s.Apply(CaPath, "alarm", "m", id: "n", status: Unacked, methodIncludesSound: false);
+
+        var n = s.Active.Single();
+        await Assert.That(n.HiddenByAcknowledge).IsFalse();
+        await Assert.That(n.SeverityRose).IsTrue();
+        await Assert.That(n.Severity).IsEqualTo(AlarmSeverity.Danger);
+    }
+
+    [Test]
+    public async Task SeverityRose_SurvivesSameLevelRefresh_ClearsOnAckSilenceOrDrop()
+    {
+        var s = new ServerNotificationStore();
+        s.Apply(CaPath, "warn", "m", status: Acked);
+        s.Apply(CaPath, "alarm", "m", status: Unacked, methodIncludesSound: false);
+        s.Apply(CaPath, "alarm", "m2", status: Unacked, methodIncludesSound: false);
+        await Assert.That(s.Active.Single().SeverityRose).IsTrue();
+
+        s.Apply(CaPath, "alarm", "m2", status: Unacked with { Silenced = true });
+        await Assert.That(s.Active.Single().SeverityRose).IsFalse();
+
+        s.Apply(CaPath, "warn", "m", status: Unacked);
+        s.Apply(CaPath, "alarm", "m", status: Unacked);
+        await Assert.That(s.Active.Single().SeverityRose).IsTrue();
+        s.Apply(CaPath, "warn", "m", status: Unacked);
+        await Assert.That(s.Active.Single().SeverityRose).IsFalse();
+    }
+
+    [Test]
+    public async Task AckKeptAcrossEscalation_StillShows()
+    {
+        // A server that keeps the ack on an escalation (or an unmanaged
+        // one replaying it): the rise past the acknowledged severity shows.
+        var s = new ServerNotificationStore();
+        s.Apply(CaPath, "warn", "m", status: Acked);
+        s.Apply(CaPath, "alarm", "m", status: Acked);
+
+        var n = s.Active.Single();
+        await Assert.That(n.AcknowledgedAtSeverity).IsEqualTo(AlarmSeverity.Warn);
+        await Assert.That(n.HiddenByAcknowledge).IsFalse();
+        await Assert.That(n.SeverityRose).IsTrue();
+    }
+
+    [Test]
+    public async Task AckedAlarm_DeEscalatesUnacked_ShowsAsWarn()
+    {
+        // The server resets the ack on de-escalation too; expected, and
+        // the warn shows (sounding on servers that restore the method).
+        var s = new ServerNotificationStore();
+        s.Apply(CaPath, "alarm", "m", status: Acked);
+        s.Apply(CaPath, "warn", "m", status: Unacked, methodIncludesSound: false);
+
+        var n = s.Active.Single();
+        await Assert.That(n.HiddenByAcknowledge).IsFalse();
+        await Assert.That(n.SeverityRose).IsFalse();
+        await Assert.That(n.Severity).IsEqualTo(AlarmSeverity.Warn);
+    }
+
+    [Test]
+    public async Task AckedSameLevelRefresh_StaysHidden()
+    {
+        // The plugin refreshes the numbers every 10 s; an update at the
+        // same level keeps the ack on the server.
+        var s = new ServerNotificationStore();
+        s.Apply(CaPath, "alarm", "m", status: Acked,
+            collision: new CollisionAlertData("vessels.x", "ais", 100, 60, 500, 1, 5));
+        s.Apply(CaPath, "alarm", "m", status: Acked,
+            collision: new CollisionAlertData("vessels.x", "ais", 90, 50, 450, 1, 5));
+
+        await Assert.That(s.Active.Single().HiddenByAcknowledge).IsTrue();
     }
 
     [Test]
@@ -284,5 +385,96 @@ public class ServerNotificationStoreTests
 
         await Assert.That(changed).IsTrue();
         await Assert.That(s.Active.Single().Status!.Silenced).IsTrue();
+    }
+
+    // --- DataChangedAtUtc -----------------------------------------------
+
+    private static (ServerNotificationStore store, Microsoft.Extensions.Time.Testing.FakeTimeProvider time) ClockedStore()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        return (new ServerNotificationStore(time), time);
+    }
+
+    private static CollisionAlertData Data(double tcpa) => new("vessels.x", "ais", 800, tcpa, 4000, 1, 5);
+
+    [Test]
+    public async Task DataChangedAtUtc_MovesOnlyWithTheDataBlock()
+    {
+        // The countdown anchor: an ack, a silence, a message change or an
+        // identical replay must not restart it.
+        var (s, time) = ClockedStore();
+        s.Apply(CaPath, "warn", "one", status: Unacked, collision: Data(360));
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        s.Apply(CaPath, "warn", "one", status: Unacked, collision: Data(360));
+        s.Apply(CaPath, "warn", "two", status: Unacked, collision: Data(360));
+        s.Apply(CaPath, "warn", "two", status: Unacked with { Silenced = true }, collision: Data(360));
+        s.Apply(CaPath, "warn", "two", status: Acked, collision: Data(360));
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        bool changed = s.Apply(CaPath, "warn", "two", status: Acked, collision: Data(350));
+        await Assert.That(changed).IsTrue();
+        await Assert.That(s.Active.Single().Collision!.TcpaSeconds).IsEqualTo(350);
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(10));
+    }
+
+    [Test]
+    public async Task DataChangedAtUtc_NullWithoutData_AndAfterClearOrReset()
+    {
+        var (s, _) = ClockedStore();
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsNull();
+
+        s.Apply("notifications.a", "warn", "m");
+        await Assert.That(s.DataChangedAtUtc("notifications.a")).IsNull();
+
+        s.Apply(CaPath, "warn", "m", collision: Data(60));
+        s.Clear(CaPath);
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsNull();
+
+        s.Apply(CaPath, "warn", "m", collision: Data(60));
+        s.Apply(CaPath, "normal", null);
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsNull();
+
+        s.Apply(CaPath, "warn", "m", collision: Data(60));
+        s.Reset();
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsNull();
+    }
+
+    [Test]
+    public async Task TargetRef_IsStored()
+    {
+        var s = new ServerNotificationStore();
+        s.Apply(CaPath, "warn", "m", targetRef: "vessels.urn:mrn:imo:mmsi:1");
+        await Assert.That(s.Active.Single().TargetRef).IsEqualTo("vessels.urn:mrn:imo:mmsi:1");
+    }
+
+    [Test]
+    public async Task HiddenSinceUtc_StampedWhenHidden_KeptWhileHidden_ClearedWhenShown()
+    {
+        var (s, time) = ClockedStore();
+        s.Apply(CaPath, "warn", "m", status: Unacked);
+        await Assert.That(s.HiddenSinceUtc(CaPath)).IsNull();
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        s.Apply(CaPath, "warn", "m", status: Acked);
+        await Assert.That(s.HiddenSinceUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(5));
+
+        // Same-level refreshes while acknowledged keep the stamp.
+        time.Advance(TimeSpan.FromSeconds(10));
+        s.Apply(CaPath, "warn", "m2", status: Acked, collision: Data(30));
+        await Assert.That(s.HiddenSinceUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(5));
+
+        s.Apply(CaPath, "alarm", "m", status: Unacked);
+        await Assert.That(s.HiddenSinceUtc(CaPath)).IsNull();
+
+        s.Apply(CaPath, "alarm", "m", status: Acked);
+        s.Clear(CaPath);
+        await Assert.That(s.HiddenSinceUtc(CaPath)).IsNull();
+
+        s.Apply(CaPath, "alarm", "m", status: Acked);
+        s.Reset();
+        await Assert.That(s.HiddenSinceUtc(CaPath)).IsNull();
     }
 }

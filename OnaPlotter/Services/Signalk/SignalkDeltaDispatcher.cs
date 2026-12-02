@@ -38,6 +38,7 @@ internal sealed class SignalkDeltaDispatcher
     private static readonly JsonElement NullJsonElement = JsonDocument.Parse("null").RootElement;
 
     private readonly AisStore _ais;
+    private readonly NavigationData _data;
     private readonly SelfDeltaHandler _self;
     private readonly AisDeltaHandler _aisHandler;
     private readonly AtonDeltaHandler _atons;
@@ -50,6 +51,7 @@ internal sealed class SignalkDeltaDispatcher
         AtonStore atons, ServerNotificationStore serverNotifications, TimeProvider time, ILogger logger)
     {
         _ais = ais;
+        _data = data;
         _logger = logger;
         _aisHandler = new AisDeltaHandler(ais);
         _atons = new AtonDeltaHandler(atons);
@@ -174,11 +176,15 @@ internal sealed class SignalkDeltaDispatcher
     }
 
     /// <summary>Clears state the server re-publishes on reconnect
-    /// (notifications, AtoNs) so nothing stale shows while offline.</summary>
+    /// (notifications, AtoNs, the Collision Alerts plugin's per-target
+    /// closest approach and status heartbeat) so nothing stale shows,
+    /// or stands in for the local CPA rule, while offline.</summary>
     public void ResetOnDisconnect()
     {
         _notifications.Reset();
         _atons.Reset();
+        _ais.ClearServerCollisionData();
+        _data.ApplyCollisionAlertsStatus(null);
     }
 
     /// <summary>

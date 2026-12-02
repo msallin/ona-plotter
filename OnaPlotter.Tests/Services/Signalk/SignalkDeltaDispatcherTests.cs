@@ -195,4 +195,26 @@ public class SignalkDeltaDispatcherTests
         var r = NewRig();
         await Assert.That(() => Dispatch(r, "{not json")).Throws<JsonException>();
     }
+
+    [Test]
+    public async Task ResetOnDisconnect_ForgetsTheCollisionAlertsCoverageData()
+    {
+        // While offline nothing says the plugin still judges a target;
+        // the server replays the current values on reconnect.
+        var r = NewRig();
+        Dispatch(r, """
+            {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[{"values":[
+              {"path":"navigation.position","value":{"latitude":5,"longitude":6}},
+              {"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]}]}
+            """);
+        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"navigation.collisionAlerts.status","value":{"evaluating":true}}]}]}""");
+        await Assert.That(r.Ais.GetVessels().Single().ServerCpaUpdatedUtc).IsNotNull();
+        int version = r.Ais.Version;
+
+        r.Dispatcher.ResetOnDisconnect();
+
+        await Assert.That(r.Ais.GetVessels().Single().ServerCpaUpdatedUtc).IsNull();
+        await Assert.That(r.Ais.Version).IsGreaterThan(version);
+        await Assert.That(r.Data.CollisionAlertsStatus).IsNull();
+    }
 }

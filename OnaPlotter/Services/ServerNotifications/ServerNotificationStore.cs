@@ -43,6 +43,31 @@ public sealed class ServerNotificationStore
     private readonly Dictionary<string, ServerNotification> _byPath
         = new(StringComparer.Ordinal);
 
+    /// <summary>Client-clock instant each armed path's Collision Alerts
+    /// data block last changed. Kept beside the records rather than in
+    /// them so an identical re-emit still compares equal and stays a
+    /// no-op.</summary>
+    private readonly Dictionary<string, DateTime> _dataChangedAt
+        = new(StringComparer.Ordinal);
+
+    /// <summary>Client-clock instant each entry became
+    /// <see cref="ServerNotification.HiddenByAcknowledge"/>; present only
+    /// while it is.</summary>
+    private readonly Dictionary<string, DateTime> _hiddenSince
+        = new(StringComparer.Ordinal);
+
+    private readonly TimeProvider _time;
+
+    /// <summary>System clock.</summary>
+    public ServerNotificationStore() : this(TimeProvider.System) { }
+
+    /// <summary>DI and clock-sensitive tests pass the clock that stamps
+    /// <see cref="DataChangedAtUtc"/>.</summary>
+    public ServerNotificationStore(TimeProvider time)
+    {
+        _time = time;
+    }
+
     /// <summary>Fires when <see cref="Apply"/> mutates the active set
     /// (a new path arms, an existing path re-arms with a different
     /// payload, or the call cleared an active path). Used by the MOB
@@ -102,6 +127,22 @@ public sealed class ServerNotificationStore
     /// retry-loop's post-POST reconcile check.</summary>
     public bool Contains(string path) => _byPath.ContainsKey(path);
 
+    /// <summary>Client-clock instant the entry at <paramref name="path"/>
+    /// became hidden by an acknowledge; null while it shows or is not
+    /// armed. Later acknowledged updates at the same level keep it, so a
+    /// consumer can stop trusting an acknowledged alarm after a while.</summary>
+    public DateTime? HiddenSinceUtc(string path)
+        => _hiddenSince.TryGetValue(path, out var at) ? at : null;
+
+    /// <summary>Client-clock instant the Collision Alerts data block of
+    /// the entry at <paramref name="path"/> was first seen or last
+    /// changed; null when the path is not armed or never carried one. An
+    /// acknowledge, a silence or a replayed identical block does not move
+    /// it, so a consumer can count the plugin's time-to-CPA down between
+    /// its refreshes.</summary>
+    public DateTime? DataChangedAtUtc(string path)
+        => _dataChangedAt.TryGetValue(path, out var at) ? at : null;
+
     /// <summary>Apply a notification delta. Pass a non-null state to
     /// arm; pass null OR "normal"/"cleared" to clear. Re-arming an
     /// already-active path with a different message updates the entry
@@ -116,45 +157,57 @@ public sealed class ServerNotificationStore
     /// inert in that case.
     /// </para>
     /// <para>
-    /// A v2 notification with <c>status.acknowledged = true</c> is
-    /// treated as cleared from the active set. Server-shared ack means
-    /// "some plotter has handled this"; once it lands the helm doesn't
-    /// need to keep seeing the banner. The actual server state stays
-    /// armed; if the same notification re-fires later (e.g. the
-    /// underlying condition flips back on after the server's 60 s GC
-    /// window) we'll see a fresh delta with <c>acknowledged = false</c>
-    /// and rearm the entry.
+    /// A v2 notification with <c>status.acknowledged = true</c> stays in
+    /// the store with <see cref="ServerNotification.AcknowledgedAtSeverity"/>
+    /// set, and consumers skip it while
+    /// <see cref="ServerNotification.HiddenByAcknowledge"/>. Server-shared
+    /// ack means "some plotter has handled this"; the banner goes, but
+    /// the entry remembers the severity it was handled at, so an
+    /// escalation shows again whether or not the server resets the ack.
+    /// <see cref="ServerNotification.SeverityRose"/> marks a rise in
+    /// severity until it is acknowledged or silenced.
     /// </para>
     /// </summary>
     public bool Apply(string path, string? state, string? message,
         string? id = null, NotificationStatus? status = null,
         double? latitude = null, double? longitude = null,
-        DateTime? createdAt = null, bool? methodIncludesSound = null)
+        DateTime? createdAt = null, bool? methodIncludesSound = null,
+        CollisionAlertData? collision = null, string? targetRef = null)
     {
         var severity = MapSeverity(state);
         if (severity is null)
         {
-            bool removed = _byPath.Remove(path);
-            if (removed) OnPathChanged?.Invoke(path);
-            return removed;
+            return Remove(path);
         }
-        // V2 server-side ack: drop from the active set so the alarm
-        // pipeline auto-clears. Without this the banner would persist
-        // until the underlying condition itself resolves, which
-        // defeats the cross-plotter ack flow ("plotter A acks, plotter
-        // B's banner stays up").
+        _byPath.TryGetValue(path, out var existing);
+
+        // V2 server-side ack: consumers hide an acknowledged entry, so
+        // "plotter A acks, plotter B's banner goes" still holds, but the
+        // entry stays to remember the severity it was handled at.
         //
-        // Emergency notifications (MOB, fire, collision) stay in the
-        // active set even when acknowledged. signalk-server accepts an
-        // ack on an emergency and keeps it visual-only; a banner that
-        // vanished on every plotter because one crew member tapped
-        // Dismiss would hide a person in the water from the helm.
+        // Emergency notifications (MOB, fire, collision) are never
+        // hidden. signalk-server accepts an ack on an emergency and keeps
+        // it visual-only; a banner that vanished on every plotter because
+        // one crew member tapped Dismiss would hide a person in the water
+        // from the helm.
+        AlarmSeverity? acknowledgedAt = null;
+        bool rose = false;
         if (status is { Acknowledged: true } && !IsEmergencyState(state))
         {
-            bool removedAck = _byPath.Remove(path);
-            if (removedAck) OnPathChanged?.Invoke(path);
-            return removedAck;
+            // Acknowledged before and still acknowledged: keep the lower
+            // of the two, so an escalation the server left acknowledged
+            // still shows, and a de-escalation lowers the bar.
+            acknowledgedAt = existing?.AcknowledgedAtSeverity is { } prior && prior < severity.Value
+                ? prior
+                : severity.Value;
+            rose = severity.Value > acknowledgedAt.Value;
         }
+        else if (status is not { Silenced: true } && existing is not null)
+        {
+            rose = severity.Value > existing.Severity
+                || (existing.SeverityRose && severity.Value >= existing.Severity);
+        }
+
         // Hard cap on active set. See MaxActiveNotifications. Refuse
         // new paths past the cap; existing paths can still update
         // (re-arm with new severity, clear) so a real condition
@@ -169,14 +222,23 @@ public sealed class ServerNotificationStore
         // actually uses.
         var notif = new ServerNotification(
             path, state!, message, severity.Value, id, status, latitude, longitude, createdAt,
-            methodIncludesSound);
-        if (_byPath.TryGetValue(path, out var existing) && existing == notif)
+            methodIncludesSound, collision, targetRef, acknowledgedAt, rose);
+        if (existing is not null && existing == notif)
         {
             // Idempotent: same exact notification re-applied. No state
             // change, no caller event needed.
             return false;
         }
         _byPath[path] = notif;
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (collision is not null && existing?.Collision != collision)
+            _dataChangedAt[path] = now;
+        else if (collision is null)
+            _dataChangedAt.Remove(path);
+        if (!notif.HiddenByAcknowledge)
+            _hiddenSince.Remove(path);
+        else if (existing is not { HiddenByAcknowledge: true })
+            _hiddenSince[path] = now;
         OnPathChanged?.Invoke(path);
         return true;
     }
@@ -187,9 +249,13 @@ public sealed class ServerNotificationStore
     /// <summary>Remove a path explicitly. Used when a delta arrives with
     /// a JSON null value (server cleared the notification). Returns
     /// true when something was actually removed.</summary>
-    public bool Clear(string path)
+    public bool Clear(string path) => Remove(path);
+
+    private bool Remove(string path)
     {
         bool removed = _byPath.Remove(path);
+        _dataChangedAt.Remove(path);
+        _hiddenSince.Remove(path);
         if (removed) OnPathChanged?.Invoke(path);
         return removed;
     }
@@ -198,7 +264,12 @@ public sealed class ServerNotificationStore
     /// stale cached notification doesn't haunt the alarm stack while
     /// we're offline (server might already have cleared it but we
     /// can't see).</summary>
-    public void Reset() => _byPath.Clear();
+    public void Reset()
+    {
+        _byPath.Clear();
+        _dataChangedAt.Clear();
+        _hiddenSince.Clear();
+    }
 
     /// <summary>Maps the SignalK state string to the coarse
     /// <see cref="AlarmSeverity"/> bucket. SignalK's vocabulary, in

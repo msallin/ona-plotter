@@ -104,6 +104,22 @@ public sealed class AisStore
         }
     }
 
+    /// <summary>Forgets every target's Collision Alerts closest approach.
+    /// Called when the connection drops: while offline nothing tells
+    /// whether the plugin still judges them, and the server replays the
+    /// current values on reconnect.</summary>
+    public void ClearServerCollisionData()
+    {
+        bool changed = false;
+        foreach (var kv in _vessels)
+            changed |= kv.Value.ClearServerCpa();
+        if (changed)
+        {
+            Interlocked.Increment(ref _version);
+            OnAisUpdated?.Invoke();
+        }
+    }
+
     /// <summary>
     /// Records the server's clock reading (the hello frame's
     /// <c>timestamp</c>) against the client clock, so wire timestamps can

@@ -512,11 +512,12 @@ public class SignalkClientNotificationTests
     }
 
     [Test]
-    public async Task ServerNotification_V2AckedDelta_ClearsExisting()
+    public async Task ServerNotification_V2AckedDelta_HidesExisting()
     {
         // Cross-plotter sync: when another plotter acks, our SignalkClient
-        // sees a delta with status.acknowledged=true. The store's Apply
-        // treats that as a clear so the local banner drops.
+        // sees a delta with status.acknowledged=true. The store keeps the
+        // entry hidden, so the local banner drops but an escalation can
+        // still show.
         var (c, store) = NewClientWithStore();
         c.ProcessMessage(V2Delta(
             "notifications.navigation.anchor.position", "alarm",
@@ -527,7 +528,7 @@ public class SignalkClientNotificationTests
             "notifications.navigation.anchor.position", "alarm",
             id: "uuid-1", acknowledged: true));
 
-        await Assert.That(store.Count).IsEqualTo(0);
+        await Assert.That(store.Active.Single().HiddenByAcknowledge).IsTrue();
     }
 
     [Test]

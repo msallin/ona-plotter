@@ -60,6 +60,7 @@ internal sealed class SelfDeltaHandler
         [SkPaths.Navigation.Course.PreviousPointPosition] = static (h, _, v) => h.OnPreviousPointPosition(v),
         [PerpendicularPassedNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
         [ArrivalCircleEnteredNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
+        [SkPaths.Navigation.CollisionAlerts.Status] = static (h, _, v) => h.OnCollisionAlertsStatus(v),
     };
 
     private readonly NavigationData _data;
@@ -82,6 +83,10 @@ internal sealed class SelfDeltaHandler
     /// arrival does not count as a navigation change.</summary>
     public string? OwnCallsign { get; private set; }
 
+    /// <summary>Client-clock instant of the update being applied; null
+    /// when it carried no timestamp.</summary>
+    private DateTime? _observedUtc;
+
     /// <summary>Applies every value of a self-context delta. Returns true
     /// when navigation state (or the server notification set) changed.</summary>
     public bool Apply(SignalkDelta delta)
@@ -91,6 +96,11 @@ internal sealed class SelfDeltaHandler
         {
             _data.MarkDataReceived();
             if (update.Values is null) continue;
+            // Handlers that age a value read the update's own timestamp
+            // (e.g. "2025-01-01T12:00:00.000Z"), mapped onto the client
+            // clock; null falls back to arrival time.
+            _observedUtc = _radar.ToClientClock(
+                SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts) ? ts : null);
 
             foreach (var val in update.Values)
             {
@@ -258,6 +268,24 @@ internal sealed class SelfDeltaHandler
     {
         if (!value.IsNull) return Outcome.NotHandled;
         _data.ClearCourse();
+        return Outcome.Changed;
+    }
+
+    // Collision Alerts status heartbeat:
+    //   { evaluating: true, preset: "coastal", quiet: null } -> stored
+    //   null                                                -> unknown
+    //   anything else (malformed)                           -> not evaluating
+    // Stamped with the update's timestamp on the client clock, so a value
+    // replayed on resubscribe isn't mistaken for a fresh heartbeat.
+    private Outcome OnCollisionAlertsStatus(DeltaValue value)
+    {
+        var sentUtc = _observedUtc ?? _data.Now;
+        CollisionAlertsStatus? status = value.IsNull
+            ? null
+            : value.TryGetElement(out var el)
+                ? CollisionAlertsStatus.Parse(el, sentUtc)
+                : CollisionAlertsStatus.NotEvaluating(sentUtc);
+        _data.ApplyCollisionAlertsStatus(status);
         return Outcome.Changed;
     }
 

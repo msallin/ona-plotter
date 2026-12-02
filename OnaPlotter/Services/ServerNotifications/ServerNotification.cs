@@ -51,6 +51,24 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// what keeps every plotter's speaker in step. Stored as a flag rather
 /// than the raw array so record equality stays value-based and an
 /// identical re-emit stays a no-op in the store.</param>
+/// <param name="Collision">Parsed <c>data</c> block of a Signal K
+/// Collision Alerts notification
+/// (<c>notifications.navigation.closestApproach.*</c>). Null for every
+/// other path and when the block is missing or malformed.</param>
+/// <param name="TargetRef">Signal K path of the target a Collision Alerts
+/// notification is about: <c>data.targetRef</c>, else the value's
+/// <c>other</c> field (where servers without notification management
+/// carry it). Null for every other path.</param>
+/// <param name="AcknowledgedAtSeverity">Severity at which a
+/// non-emergency notification was acknowledged, set by the store while
+/// <c>status.acknowledged</c> is true. Kept so a later rise in severity
+/// on a still-acknowledged notification shows again; see
+/// <see cref="HiddenByAcknowledge"/>.</param>
+/// <param name="SeverityRose">Set by the store when the severity rose
+/// above the previous value for this path and nobody has acknowledged or
+/// silenced it since. signalk-server 2.31 to 2.37 re-raises an escalation
+/// after an acknowledge with an empty <c>method</c>, so the method alone
+/// would leave it silent.</param>
 public sealed record ServerNotification(
     string Path,
     string State,
@@ -61,4 +79,18 @@ public sealed record ServerNotification(
     double? Latitude = null,
     double? Longitude = null,
     DateTime? CreatedAt = null,
-    bool? MethodIncludesSound = null);
+    bool? MethodIncludesSound = null,
+    CollisionAlertData? Collision = null,
+    string? TargetRef = null,
+    AlarmSeverity? AcknowledgedAtSeverity = null,
+    bool SeverityRose = false)
+{
+    /// <summary>True while the notification is acknowledged at its
+    /// current severity or above: consumers show nothing for it. An
+    /// escalation past the acknowledged severity shows again even if the
+    /// server kept the acknowledge. Emergencies are never hidden.</summary>
+    public bool HiddenByAcknowledge =>
+        Status is { Acknowledged: true }
+        && AcknowledgedAtSeverity is { } at
+        && Severity <= at;
+}

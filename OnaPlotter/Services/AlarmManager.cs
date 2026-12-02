@@ -722,15 +722,26 @@ public sealed class AlarmManager : IAlarmManager
 
     private void RecordDismissCooldown(AlarmKey key, AlarmSeverity severity, DateTime now)
     {
-        // Per-rule window: CPA gets 15 min instead of the default 30s
+        // Per-rule window: CPA (local or the server's Collision Alerts
+        // plugin) gets 15 min instead of the default 30s
         // (see CpaDismissCooldownSeconds for rationale). The key is
         // (rule, target), so dismissing one CPA target never silences
         // another. Other rules keep the default; add cases here as more
         // long-cycle threats surface a similar "dismissing every 30s is
         // noise" pattern.
-        int seconds = key.RuleId == AlarmRuleId.Cpa ? CpaDismissCooldownSeconds : DismissCooldownSeconds;
-        _dismissCooldown[key] = new DismissCooldown(
-            now.AddSeconds(seconds), severity);
+        int seconds = key.RuleId is AlarmRuleId.Cpa or AlarmRuleId.CollisionAlerts
+            ? CpaDismissCooldownSeconds
+            : DismissCooldownSeconds;
+        var cooldown = new DismissCooldown(now.AddSeconds(seconds), severity);
+        _dismissCooldown[key] = cooldown;
+        // The local CPA rule and the server plugin judge the same boat;
+        // a dismiss of one must keep the other down too, or the boat
+        // comes straight back from the other source.
+        foreach (var sibling in key.RuleId.CooldownFamily())
+        {
+            if (sibling != key.RuleId)
+                _dismissCooldown[new AlarmKey(sibling, key.TargetKey)] = cooldown;
+        }
     }
 
     /// <summary>True if the alarm should be suppressed this tick. Cooldown

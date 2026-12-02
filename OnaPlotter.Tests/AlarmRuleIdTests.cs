@@ -25,6 +25,7 @@ public class AlarmRuleIdTests
     [Arguments(AlarmRuleId.Approach, "APPROACH")]
     [Arguments(AlarmRuleId.Sart, "SART")]
     [Arguments(AlarmRuleId.PositionLost, "POSITION LOST")]
+    [Arguments(AlarmRuleId.CollisionAlerts, "CPA SERVER")]
     public async Task PersistedKey_MatchesStoredSettingsValue(AlarmRuleId id, string stored)
     {
         await Assert.That(id.PersistedKey()).IsEqualTo(stored);
@@ -35,6 +36,35 @@ public class AlarmRuleIdTests
     {
         await Assert.That(AlarmRuleId.ServerNotification.PersistedKey()).IsNull();
         await Assert.That(AlarmRuleId.ServerNotification.IsDisabledIn(new HashSet<string> { "" })).IsFalse();
+    }
+
+    [Test]
+    public async Task PersistedKeys_AreUnique()
+    {
+        var keys = Enum.GetValues<AlarmRuleId>()
+            .Select(id => id.PersistedKey())
+            .Where(k => k is not null)
+            .ToList();
+        await Assert.That(keys.Distinct().Count()).IsEqualTo(keys.Count);
+    }
+
+    [Test]
+    public async Task ServerSourced_OnlyTheServerIds()
+    {
+        // The "All client alarms" master switch leaves these alone.
+        var server = Enum.GetValues<AlarmRuleId>().Where(id => id.IsServerSourced()).ToHashSet();
+        await Assert.That(server).IsEquivalentTo(
+            new HashSet<AlarmRuleId> { AlarmRuleId.CollisionAlerts, AlarmRuleId.ServerNotification });
+    }
+
+    [Test]
+    public async Task CooldownFamily_PairsTheTwoCpaSources()
+    {
+        await Assert.That(AlarmRuleId.Cpa.CooldownFamily().ToArray())
+            .IsEquivalentTo(new[] { AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts });
+        await Assert.That(AlarmRuleId.CollisionAlerts.CooldownFamily().ToArray())
+            .IsEquivalentTo(new[] { AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts });
+        await Assert.That(AlarmRuleId.Shallow.CooldownFamily().Length).IsEqualTo(0);
     }
 
     [Test]
@@ -66,7 +96,9 @@ public class AlarmRuleIdTests
             new AisSartAlarmRule(),
             new PositionLostAlarmRule(new FakeSignalkClient()),
         ];
-        foreach (var r in rules)
+        // The server plugin's CPA alarms read "CPA" like the local rule but
+        // keep their own key, so the master switch can leave them alone.
+        foreach (var r in rules.Where(r => !r.Id.IsServerSourced()))
             await Assert.That(r.Id.PersistedKey()).IsEqualTo(r.Title).Because(r.GetType().Name);
         await Assert.That(rules.Select(r => r.Id).Distinct().Count()).IsEqualTo(rules.Length);
     }

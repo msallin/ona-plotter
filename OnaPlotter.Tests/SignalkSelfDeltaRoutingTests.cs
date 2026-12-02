@@ -445,4 +445,155 @@ public class SignalkSelfDeltaRoutingTests
         // The wire timestamp, not arrival time, drives AIS staleness.
         await Assert.That(v.LastAisSeen).IsEqualTo(TestClock.FixedUtcNow.AddMinutes(-1));
     }
+
+    // --- Signal K Collision Alerts plugin ------------------------------
+
+    [Test]
+    public async Task CollisionAlertNotification_ParsesDataIntoStore()
+    {
+        var r = NewRig();
+        r.Self("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567", """
+            {"state":"alarm","method":["visual","sound"],
+             "message":"Collision risk: ALPHA, CPA 0.42 NM in 6 min",
+             "id":"n1","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":true},
+             "data":{"targetRef":"vessels.urn:mrn:imo:mmsi:211234567","source":"ais","cpa":778,"tcpa":360,"range":4100,"targetCog":1.5,"targetSog":5}}
+            """);
+
+        var n = r.Notifications.Active.Single();
+        await Assert.That(n.Collision).IsEqualTo(new CollisionAlertData(
+            "vessels.urn:mrn:imo:mmsi:211234567", "ais", 778, 360, 4100, 1.5, 5));
+        await Assert.That(n.TargetRef).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(n.Message).IsEqualTo("Collision risk: ALPHA, CPA 0.42 NM in 6 min");
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task CollisionAlertNotification_MalformedData_StoredWithoutCollision()
+    {
+        var r = NewRig();
+        r.Self("notifications.navigation.closestApproach.radar:r1",
+            """{"state":"warn","message":"Collision risk: r1","data":{"cpa":1}}""");
+
+        var n = r.Notifications.Active.Single();
+        await Assert.That(n.Collision).IsNull();
+        await Assert.That(n.Severity).IsEqualTo(AlarmSeverity.Warn);
+    }
+
+    [Test]
+    public async Task OtherNotification_DataBlockIgnored()
+    {
+        // Only the Collision Alerts prefix is read as collision data, so a
+        // look-alike data block on another path can't masquerade as one.
+        var r = NewRig();
+        r.Self("notifications.security.collision.x",
+            """{"state":"alarm","message":"m","data":{"targetRef":"vessels.x","cpa":1,"tcpa":2}}""");
+
+        await Assert.That(r.Notifications.Active.Single().Collision).IsNull();
+    }
+
+    [Test]
+    [Arguments("1", 1)]
+    [Arguments("0", 0)]
+    [Arguments("2", 1)]
+    public async Task CollisionAlertsPaused_Applied(string wire, int expected)
+    {
+        var r = NewRig();
+        r.Self("navigation.collisionAlerts.paused", wire);
+
+        await Assert.That(r.Data.CollisionAlertsPaused).IsEqualTo(expected);
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task CollisionAlertsStatus_StampedWithTheDeltaTimestamp_ThenUnknown()
+    {
+        // The rig's updates carry 12:00:00Z; the client clock is 3 s on.
+        // A replayed cached heartbeat keeps its real age.
+        var r = NewRig();
+        r.Time.Advance(TimeSpan.FromSeconds(3));
+        r.Self("navigation.collisionAlerts.status", """{"evaluating":true,"preset":"coastal","quiet":null}""");
+
+        await Assert.That(r.Data.CollisionAlertsStatus).IsEqualTo(new CollisionAlertsStatus(
+            true, CollisionAlertsPreset.Coastal, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));
+
+        r.Self("navigation.collisionAlerts.status", "null");
+        await Assert.That(r.Data.CollisionAlertsStatus).IsNull();
+        await Assert.That(r.DataChanged).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task CollisionAlertsStatus_NoTimestamp_UsesArrival()
+    {
+        var r = NewRig();
+        r.Time.Advance(TimeSpan.FromSeconds(3));
+        r.Client.ProcessMessage("""
+            {"context":"vessels.self","updates":[{"values":[
+              {"path":"navigation.collisionAlerts.status","value":{"evaluating":true}}]}]}
+            """);
+        await Assert.That(r.Data.CollisionAlertsStatus!.ReceivedUtc).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(3));
+    }
+
+    [Test]
+    [Arguments("""{"evaluating":"yes"}""")]
+    [Arguments("""{"preset":"coastal"}""")]
+    [Arguments("1")]
+    [Arguments("\"on\"")]
+    public async Task CollisionAlertsStatus_Malformed_ReadsAsNotEvaluating(string json)
+    {
+        var r = NewRig();
+        r.Self("navigation.collisionAlerts.status", json);
+        await Assert.That(r.Data.CollisionAlertsStatus!.Evaluating).IsFalse();
+    }
+
+    [Test]
+    public async Task CollisionAlertNotification_WithoutData_TargetRefFromOther()
+    {
+        // Servers without notification management: DeltaAlarmSink puts
+        // the target's path in `other`.
+        var r = NewRig();
+        r.Self("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567",
+            """{"state":"alarm","message":"m","other":"vessels.urn:mrn:imo:mmsi:211234567"}""");
+        r.Self("notifications.navigation.closestApproach.radar:r1-7",
+            """{"state":"alarm","message":"m","other":"free text, not a path"}""");
+        r.Self("notifications.security.collision.x",
+            """{"state":"alarm","message":"m","other":"vessels.urn:mrn:imo:mmsi:1"}""");
+
+        var byPath = r.Notifications.Active.ToDictionary(n => n.Path, n => n.TargetRef);
+        await Assert.That(byPath["notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567"])
+            .IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(byPath["notifications.navigation.closestApproach.radar:r1-7"]).IsNull();
+        await Assert.That(byPath["notifications.security.collision.x"]).IsNull();
+    }
+
+    [Test]
+    public async Task ClosestApproach_OnTargetContext_LandsOnTheVessel()
+    {
+        var r = NewRig();
+        r.Client.ProcessMessage("""
+            {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[
+              {"timestamp":"2025-01-01T11:59:50.000Z","values":[
+                {"path":"navigation.position","value":{"latitude":5,"longitude":6}},
+                {"path":"navigation.state","value":"Restricted Manoeuverability"},
+                {"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]}]}
+            """);
+
+        var v = r.Ais.GetVessels().Single();
+        await Assert.That(v.ServerCpaMetres).IsEqualTo(778);
+        await Assert.That(v.ServerTcpaSeconds).IsEqualTo(360);
+        await Assert.That(v.ServerCpaUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(-10));
+        await Assert.That(v.NavigationState).IsEqualTo("restricted manoeuverability");
+        await Assert.That(r.DataChanged).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CollisionAlertsStatus_GapIsTheShortestRecent()
+    {
+        // One heartbeat held up two minutes doesn't make the plugin look slow.
+        var r = NewRig();
+        r.Time.Advance(TimeSpan.FromMinutes(5));
+        foreach (var t in new[] { "12:00:00", "12:00:30", "12:02:30", "12:03:00" })
+            r.Client.ProcessMessage(
+                $$$"""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T{{{t}}}.000Z","values":[{"path":"navigation.collisionAlerts.status","value":{"evaluating":true}}]}]}""");
+        await Assert.That(r.Data.CollisionAlertsStatusGap).IsEqualTo(TimeSpan.FromSeconds(30));
+    }
 }

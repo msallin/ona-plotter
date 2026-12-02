@@ -497,6 +497,92 @@ public class AlarmManagerTests
         await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("CPA");
     }
 
+    // Stub that stamps an arbitrary rule id, for id-keyed manager policy.
+    private sealed class IdStubRule(AlarmRuleId id, string? target) : IAlarmRule
+    {
+        public AlarmRuleId Id => id;
+        public string Title => "CPA";
+        public int Priority => 200;
+        public bool AutoClear => true;
+        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+            => new AlarmInfo(id, "CPA", "msg", AlarmSeverity.Danger, target, target);
+    }
+
+    [Test]
+    public async Task Dismiss_ServerCollisionAlert_UsesTheLongCpaCooldown()
+    {
+        // A plugin CPA alarm on the same ferry is as noisy as a local one:
+        // the 15 min window applies to both sources.
+        var rule = new IdStubRule(AlarmRuleId.CollisionAlerts, "vessels.x");
+        var (mgr, clock, _) = NewMgrWith(rule);
+        mgr.Evaluate(Nav(), []);
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
+
+        clock.Now = clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 5);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsNull();
+
+        clock.Now = clock.Now.AddSeconds(AlarmManager.CpaDismissCooldownSeconds);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsNotNull();
+        await Assert.That(mgr.ActiveAlarm!.RuleId).IsEqualTo(AlarmRuleId.CollisionAlerts);
+    }
+
+    private sealed class FamilyRule(AlarmRuleId id, string target) : IAlarmRule
+    {
+        public AlarmRuleId Id => id;
+        public string Title => "CPA";
+        public int Priority => 200;
+        public bool AutoClear => true;
+        public bool Fire { get; set; }
+        public AlarmSeverity Severity { get; set; } = AlarmSeverity.Danger;
+        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+            => Fire ? new AlarmInfo(id, "CPA", "msg", Severity, target, target) : null;
+    }
+
+    [Test]
+    public async Task Dismiss_EitherCpaSource_KeepsTheBoatDownFromBoth()
+    {
+        // The plugin alarms on a ferry, the helm dismisses it, then the
+        // plugin stops reporting the ferry and the local rule takes over:
+        // the boat stays down for the CPA window, not straight back.
+        var plugin = new FamilyRule(AlarmRuleId.CollisionAlerts, "vessels.ferry") { Fire = true };
+        var local = new FamilyRule(AlarmRuleId.Cpa, "vessels.ferry");
+        var other = new FamilyRule(AlarmRuleId.Cpa, "vessels.other");
+        var (mgr, clock, _) = NewMgrWith(plugin, local, other);
+        mgr.Evaluate(Nav(), []);
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
+
+        plugin.Fire = false;
+        local.Fire = true;
+        other.Fire = true;
+        clock.Now = clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 5);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.AllActiveAlarms.Single().TargetKey).IsEqualTo("vessels.other");
+
+        clock.Now = clock.Now.AddSeconds(AlarmManager.CpaDismissCooldownSeconds);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.AllActiveAlarms.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Dismiss_PluginWarn_LocalDangerStillBreaksThrough()
+    {
+        var plugin = new FamilyRule(AlarmRuleId.CollisionAlerts, "vessels.ferry")
+            { Fire = true, Severity = AlarmSeverity.Warn };
+        var local = new FamilyRule(AlarmRuleId.Cpa, "vessels.ferry");
+        var (mgr, clock, _) = NewMgrWith(plugin, local);
+        mgr.Evaluate(Nav(), []);
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
+
+        plugin.Fire = false;
+        local.Fire = true;
+        clock.Now = clock.Now.AddSeconds(5);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.ActiveAlarm!.RuleId).IsEqualTo(AlarmRuleId.Cpa);
+    }
+
     [Test]
     public async Task Dismiss_EscalatedSeverity_BypassesCooldown()
     {

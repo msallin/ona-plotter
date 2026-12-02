@@ -20,6 +20,11 @@ internal sealed class AisDeltaHandler
         _ais = ais;
     }
 
+    /// <summary>Maps a server-clock instant onto the client clock
+    /// (<see cref="AisStore.ToClientClock"/>), for self values that are
+    /// aged the same way as AIS fixes.</summary>
+    public DateTime? ToClientClock(DateTime? serverUtc) => _ais.ToClientClock(serverUtc);
+
     /// <summary>Applies a delta whose context is another vessel.</summary>
     public void Apply(SignalkDelta delta)
     {
