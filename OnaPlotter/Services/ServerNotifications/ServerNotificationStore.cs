@@ -106,6 +106,11 @@ public sealed class ServerNotificationStore
         }
     }
 
+    /// <summary>Bumped on every change to the armed set (arm, update,
+    /// clear, reset), so a per-tick consumer can tell nothing changed
+    /// without walking the entries.</summary>
+    public int Version { get; private set; }
+
     /// <summary>Number of currently-armed notifications. Cheaper than
     /// <see cref="Active"/>.Count when you only need the count.</summary>
     public int Count => _byPath.Count;
@@ -176,8 +181,6 @@ public sealed class ServerNotificationStore
     /// ack means "some plotter has handled this"; the banner goes, but
     /// the entry remembers the severity it was handled at, so an
     /// escalation shows again whether or not the server resets the ack.
-    /// <see cref="ServerNotification.SeverityRose"/> marks a rise in
-    /// severity until it is acknowledged or silenced.
     /// </para>
     /// </summary>
     public bool Apply(string path, string? state, string? message,
@@ -203,7 +206,6 @@ public sealed class ServerNotificationStore
         // one crew member tapped Dismiss would hide a person in the water
         // from the helm.
         AlarmSeverity? acknowledgedAt = null;
-        bool rose = false;
         if (status is { Acknowledged: true } && !IsEmergencyState(state))
         {
             // Acknowledged before and still acknowledged: keep the lower
@@ -212,12 +214,6 @@ public sealed class ServerNotificationStore
             acknowledgedAt = existing?.AcknowledgedAtSeverity is { } prior && prior < severity.Value
                 ? prior
                 : severity.Value;
-            rose = severity.Value > acknowledgedAt.Value;
-        }
-        else if (status is not { Silenced: true } && existing is not null)
-        {
-            rose = severity.Value > existing.Severity
-                || (existing.SeverityRose && severity.Value >= existing.Severity);
         }
 
         // Hard cap on active set. See MaxActiveNotifications. Refuse
@@ -234,7 +230,7 @@ public sealed class ServerNotificationStore
         // actually uses.
         var notif = new ServerNotification(
             path, state!, message, severity.Value, id, status, latitude, longitude, createdAt,
-            methodIncludesSound, collision, targetRef, acknowledgedAt, rose);
+            methodIncludesSound, collision, targetRef, acknowledgedAt);
         if (existing is not null && existing == notif)
         {
             // Idempotent: same exact notification re-applied. No state
@@ -251,6 +247,7 @@ public sealed class ServerNotificationStore
             _hiddenSince.Remove(path);
         else if (existing is not { HiddenByAcknowledge: true })
             _hiddenSince[path] = now;
+        Version++;
         OnPathChanged?.Invoke(path);
         return true;
     }
@@ -268,8 +265,10 @@ public sealed class ServerNotificationStore
         bool removed = _byPath.Remove(path);
         _dataChangedAt.Remove(path);
         _hiddenSince.Remove(path);
-        if (removed) OnPathChanged?.Invoke(path);
-        return removed;
+        if (!removed) return false;
+        Version++;
+        OnPathChanged?.Invoke(path);
+        return true;
     }
 
     /// <summary>Drop everything. Used on websocket disconnect so a
@@ -281,6 +280,7 @@ public sealed class ServerNotificationStore
         _byPath.Clear();
         _dataChangedAt.Clear();
         _hiddenSince.Clear();
+        Version++;
     }
 
     /// <summary>Maps the SignalK state string to the coarse

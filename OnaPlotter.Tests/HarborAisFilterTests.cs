@@ -78,6 +78,20 @@ public class HarborAisFilterTests
     }
 
     [Test]
+    public async Task HarborOn_AlwaysShow_KeepsAMooredVessel()
+    {
+        // A boat the banner alarms on stays on the chart even moored.
+        var alarming = V("a1", sogMs: 0.0, navState: "anchored");
+        var quiet = V("a2", sogMs: 0.0, navState: "anchored");
+        var tracker = new MooredVesselTracker();
+
+        var kept = HarborAisFilter.Apply(new[] { alarming, quiet }, tracker, harbor: true, DateTime.UtcNow,
+            alwaysShow: v => v.Context == "a1");
+
+        await Assert.That(kept.Select(v => v.Context).ToList()).IsEquivalentTo(new[] { "a1" });
+    }
+
+    [Test]
     public async Task HarborOn_NavStateAnchored_DroppedImmediately()
     {
         // SK navigation.state = "anchored" is authoritative - no

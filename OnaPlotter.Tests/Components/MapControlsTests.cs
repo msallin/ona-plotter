@@ -125,6 +125,44 @@ public class MapControlsTests
     }
 
     [Test]
+    public async Task More_Button_Dot_Lights_For_PausedServerAlarms()
+    {
+        // A pause outlives the reload that resets Harbor mode (or was set
+        // from another app): the dot and the tooltip still say so.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p.Add(x => x.ServerAlarmsPaused, true));
+        await Assert.That(cut.Find(".ctrl-more-wrap > button").ClassList).Contains("ctrl-btn-dot");
+        await Assert.That(cut.Find(".ctrl-more-wrap > button").GetAttribute("title"))
+            .IsEqualTo("More (on: server alarms paused)");
+    }
+
+    [Test]
+    [Arguments(false, false, "Harbor")]
+    [Arguments(true, false, "Harbor (on)")]
+    [Arguments(false, true, "Harbor (server alarms paused)")]
+    [Arguments(true, true, "Harbor (on, server alarms paused)")]
+    public async Task HarborRow_Label_ShowsHarborModeAndServerPause(bool harbor, bool paused, string expected)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p
+            .Add(x => x.MoreMenuOpen, true)
+            .Add(x => x.HarborMode, harbor)
+            .Add(x => x.ServerAlarmsPaused, paused));
+        await Assert.That(cut.Find(".ctrl-harbor-label").TextContent).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ServerPauseFlip_ReRenders()
+    {
+        // The control bar skips renders whose inputs didn't change; the
+        // pause flag must be one of the inputs.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p.Add(x => x.MoreMenuOpen, true));
+        cut.Render(p => p.Add(x => x.ServerAlarmsPaused, true));
+        await Assert.That(cut.Find(".ctrl-harbor-label").TextContent).IsEqualTo("Harbor (server alarms paused)");
+    }
+
+    [Test]
     public async Task More_Menu_Opens_On_Click_And_Backdrop_Dismisses()
     {
         using var ctx = new Bunit.BunitContext();

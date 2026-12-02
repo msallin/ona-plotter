@@ -31,8 +31,9 @@ Work through this list once per boat. Each step says why it matters.
       alarms, but each plotter dismisses them on its own.
 - [ ] **OnaPlotter's login has read/write access** (*Security → Users*).
       Dismissing a plugin alarm in OnaPlotter also acknowledges it on the
-      server, which is a write. With a read-only login the banner still
-      works, but a dismiss stays on that one plotter.
+      server, and Harbor mode pauses the plugin; both are writes. With a
+      read-only login the banner still works, but a dismiss stays on that
+      one plotter and Harbor mode leaves the plugin's alarms on.
 
 ## 2. The plugin
 
@@ -147,6 +148,17 @@ behind charted land); both are optional.
   radar target, so one snooze or dismiss covers both. A radar echo that
   Target Fusion links to an AIS boat is alarmed under the boat by the
   plugin and may still alarm locally as a radar target.
+- The chart follows the same split: a boat is red when a CPA alarm can
+  be raised for it, by the plugin or by OnaPlotter, and amber for a
+  plugin warning.
+- **Harbor mode** pauses the plugin while it is on (when the plugin is
+  active and the login can write) and resumes it when you turn Harbor
+  mode off. The pause is on the server, so it silences the plugin's
+  alarms on every display aboard (KIP, Freeboard, phones, other
+  OnaPlotters), not just this one. A moored boat the plugin is still
+  alarming on stays on the chart. A pause OnaPlotter didn't set, or one still running after a
+  reload, is left alone and shown in the More menu (*Harbor (server
+  alarms paused)*).
 - Turning **Use the server's Collision Alerts plugin** off makes
   OnaPlotter judge every boat itself again; the plugin's alarms still
   show.

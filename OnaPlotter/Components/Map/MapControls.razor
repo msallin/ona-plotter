@@ -166,12 +166,14 @@
                    hidden, name labels off, COG vectors off, CPA arcs off,
                    CPA audio alarm muted, guard ring hidden. Resets to OFF
                    on every page reload (in-memory only) so a forgotten
-                   Harbor mode never silently rides into open water. *@
+                   Harbor mode never silently rides into open water. It also
+                   pauses the server's Collision Alerts plugin; the label
+                   says when the plugin is paused, whoever paused it. *@
                 <button class="ctrl-more-item @(HarborMode ? "ctrl-more-active" : "")"
                         @onclick="() => Select(OnToggleHarborMode)"
                         title="Harbor mode - hide moored vessels, names, COG, CPA, guard ring (resets on reload)">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Harbor)</span>
-                    <span>Harbor@(HarborMode ? " (on)" : "")</span>
+                    <span class="ctrl-harbor-label">@HarborLabel(HarborMode, ServerAlarmsPaused)</span>
                 </button>
                 @* Orient lives in the More menu. It's a
                    set-and-forget choice - helms cycle North-up / Course-up /
@@ -386,6 +388,10 @@
     /// <c>SignalkClient.Data.HasActiveCourse</c>.</summary>
     [Parameter] public bool RouteNavigating { get; set; }
     [Parameter] public bool HarborMode { get; set; }
+    /// <summary>The server's Collision Alerts plugin reports its alarms
+    /// paused (<c>navigation.collisionAlerts.paused</c> = 1), by Harbor
+    /// mode or by another app.</summary>
+    [Parameter] public bool ServerAlarmsPaused { get; set; }
     [Parameter] public bool MeasureActive { get; set; }
     [Parameter] public bool RouteEditMode { get; set; }
     [Parameter] public bool RaceTimerActive { get; set; }
@@ -525,7 +531,25 @@
     // Harbor mode IS in the list - the helm needs to see at a glance
     // "alarms are suppressed" so a forgotten Harbor mode doesn't ride
     // into open water.
-    private bool AnyMoreItemActive => NightMode || HarborMode;
+    // A paused server plugin is in the list for the same reason: its
+    // collision alarms are off, and the pause outlives a reload that
+    // resets Harbor mode.
+    private bool AnyMoreItemActive => NightMode || HarborMode || ServerAlarmsPaused;
+
+    /// <summary>The Harbor row's label:
+    /// <code>
+    /// off, running -> "Harbor"
+    /// on,  running -> "Harbor (on)"
+    /// off, paused  -> "Harbor (server alarms paused)"
+    /// on,  paused  -> "Harbor (on, server alarms paused)"
+    /// </code></summary>
+    internal static string HarborLabel(bool harborMode, bool serverPaused) => (harborMode, serverPaused) switch
+    {
+        (false, false) => "Harbor",
+        (true, false) => "Harbor (on)",
+        (false, true) => "Harbor (server alarms paused)",
+        (true, true) => "Harbor (on, server alarms paused)",
+    };
 
     // Dynamic tooltip: when items are active it reads "More (on:
     // Night, Harbor)" so the dot badge's meaning is discoverable on
@@ -534,9 +558,10 @@
     {
         get
         {
-            var on = new List<string>(2);
+            var on = new List<string>(3);
             if (NightMode) on.Add("Night");
             if (HarborMode) on.Add("Harbor");
+            if (ServerAlarmsPaused) on.Add("server alarms paused");
             return on.Count == 0
                 ? "More: Legend, Night, Harbor, Orient"
                 : "More (on: " + string.Join(", ", on) + ")";
@@ -588,7 +613,7 @@
     /// latest delegate is used at click time regardless.</summary>
     private readonly record struct RenderState(
         bool Follow, string OrientationLabel, bool NightMode, bool AnchorActive,
-        bool MobActive, bool RouteNavigating, bool HarborMode, bool MeasureActive,
+        bool MobActive, bool RouteNavigating, bool HarborMode, bool ServerAlarmsPaused, bool MeasureActive,
         bool RouteEditMode, bool RaceTimerActive, string RaceTimerLabel,
         bool LayersPanelOpen, bool LegendOpen, bool FabMenuOpen, string SailingMode,
         bool ShowKeyboardHints, bool MoreMenuOpen,
@@ -598,7 +623,7 @@
 
     private RenderState CurrentRenderState() => new(
         Follow, OrientationLabel, NightMode, AnchorActive,
-        MobActive, RouteNavigating, HarborMode, MeasureActive,
+        MobActive, RouteNavigating, HarborMode, ServerAlarmsPaused, MeasureActive,
         RouteEditMode, RaceTimerActive, RaceTimerLabel,
         LayersPanelOpen, LegendOpen, FabMenuOpen, SailingMode,
         ShowKeyboardHints, MoreMenuOpen,

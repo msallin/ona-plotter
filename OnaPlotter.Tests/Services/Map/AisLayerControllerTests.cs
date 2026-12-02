@@ -1,8 +1,11 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -55,8 +58,11 @@ public class AisLayerControllerTests
         IMapAisJs js,
         IAppSettings? settings = null,
         IMooredVesselTracker? tracker = null,
-        TimeProvider? time = null) =>
+        TimeProvider? time = null,
+        ICollisionAlertSource? source = null,
+        ServerNotificationStore? notifications = null) =>
         new(js, store, tracker ?? new MooredVesselTracker(), settings ?? new FakeSettings(),
+            source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
             time ?? new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc)));
 
     private static void SeedVessel(AisStore store, string context, double lat, double lon,
@@ -593,6 +599,203 @@ public class AisLayerControllerTests
         // Role can legitimately be null for indeterminate categories;
         // we just pin that the label landed (the head-on case maps
         // to "Head-on" - both vessels give way).
+    }
+
+    // --- chips follow the Collision Alerts plugin ----------------------
+    // The chip turns red exactly when a CPA alarm can be raised for the
+    // boat: by the plugin, or by the local rule for a boat the plugin
+    // doesn't cover. Banner and chart never disagree.
+
+    private const string PluginTarget = "vessels.urn:mrn:imo:mmsi:111";
+    private const string PluginPath = CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:111";
+
+    /// <summary>Own ship at 47N 8E heading north at 5 m/s, and one target:
+    /// head-on (local alarm tier) or abreast on a parallel course (no
+    /// local threat).</summary>
+    private static (AisStore store, NavigationData nav) PluginScene(bool headOn)
+    {
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        if (headOn)
+        {
+            SeedVessel(store, PluginTarget, ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI);
+        }
+        else
+        {
+            double dLon = 1852.0 / (111_320.0 * Math.Cos(ownLat * Math.PI / 180.0));
+            SeedVessel(store, PluginTarget, ownLat, ownLon + dLon, sog: 5.0, cog: 0.0);
+        }
+        var nav = new NavigationData();
+        nav.ApplyPosition(ownLat, ownLon);
+        nav.Apply("navigation.courseOverGroundTrue", 0.0);
+        nav.Apply("navigation.speedOverGround", 5.0);
+        return (store, nav);
+    }
+
+    private static async Task<string> PushPluginScene(bool headOn, string? pluginState,
+        bool covered = false, bool acknowledged = false, FakeSettings? settings = null)
+    {
+        var (store, nav) = PluginScene(headOn);
+        var notifications = new ServerNotificationStore();
+        if (pluginState is not null)
+            notifications.Apply(PluginPath, pluginState, "Collision risk",
+                status: new NotificationStatus(false, acknowledged, true, true, true));
+        var source = new FakeCollisionAlertSource();
+        if (covered) source.Covered.Add(PluginTarget);
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, settings: settings, source: source, notifications: notifications);
+        await svc.PushAsync(nav);
+        return js.V(0)[0].CpaThreat;
+    }
+
+    [Test]
+    public async Task PluginAlarm_PaintsRed_EvenWithoutLocalThreat()
+    {
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true)).IsEqualTo("alarm");
+    }
+
+    [Test]
+    public async Task PluginWarning_PaintsAwareness()
+    {
+        await Assert.That(await PushPluginScene(headOn: false, "warn", covered: true)).IsEqualTo("awareness");
+    }
+
+    [Test]
+    public async Task PluginWarning_Covered_CapsLocalAlarmAtAwareness()
+    {
+        // The plugin judges this boat and only warns; the local rule
+        // stays silent, so the chip must not show red.
+        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: true)).IsEqualTo("awareness");
+    }
+
+    [Test]
+    public async Task Covered_NoNotification_CapsLocalAlarmAtAwareness()
+    {
+        await Assert.That(await PushPluginScene(headOn: true, null, covered: true)).IsEqualTo("awareness");
+    }
+
+    [Test]
+    public async Task NotCovered_LocalAlarmStands_WhateverThePluginSays()
+    {
+        // Paused or quiet plugin, or a warning from a plugin this plotter
+        // isn't sure about: the local rule raises its own alarm, red chip.
+        await Assert.That(await PushPluginScene(headOn: true, null, covered: false)).IsEqualTo("alarm");
+        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: false)).IsEqualTo("alarm");
+    }
+
+    [Test]
+    public async Task AcknowledgedPluginAlarm_DoesNotPaint()
+    {
+        // Hidden by an acknowledge: the banner shows nothing for it.
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", acknowledged: true)).IsEqualTo("none");
+    }
+
+    [Test]
+    public async Task PluginAlarmsSwitchedOff_DoNotPaint()
+    {
+        var settings = new FakeSettings();
+        settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", settings: settings)).IsEqualTo("none");
+    }
+
+    [Test]
+    public async Task PluginAlarm_OnRadarTarget_MapsToItsContext()
+    {
+        // The plugin keys a Mayara ARPA target as targets.radar:<rid>-<n>;
+        // this plotter's context is radar.<rid>.<n>.
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        SeedVessel(store, "radar.nav1.17", ownLat + 0.01, ownLon, sog: 0.0, cog: 0.0);
+        var nav = new NavigationData();
+        nav.ApplyPosition(ownLat, ownLon);
+        var notifications = new ServerNotificationStore();
+        notifications.Apply(CollisionAlertData.NotificationPathPrefix + "radar:nav1-17", "alarm", "m");
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, notifications: notifications);
+
+        await svc.PushAsync(nav);
+
+        await Assert.That(js.V(0).Single(v => v.Context == "radar.nav1.17").CpaThreat).IsEqualTo("alarm");
+    }
+
+    [Test]
+    public async Task PluginAlarmArriving_RepaintsWithoutWaitingForAis()
+    {
+        // No AIS delta, own ship unchanged: the skip optimisation must
+        // still notice a plugin alarm arming.
+        var (store, nav) = PluginScene(headOn: false);
+        var notifications = new ServerNotificationStore();
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, notifications: notifications);
+        await svc.PushAsync(nav);
+
+        notifications.Apply(PluginPath, "alarm", "m");
+        await svc.PushAsync(nav);
+
+        await Assert.That(js.Updates.Count).IsEqualTo(2);
+        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo("alarm");
+    }
+
+    [Test]
+    public async Task HarborMode_KeepsAMooredBoatThePluginAlarmsOn()
+    {
+        // The banner sounds for the plugin's alarm whatever Harbor mode
+        // hides; the hull must stay on the chart. Other moored boats go.
+        var store = new AisStore();
+        SeedVessel(store, PluginTarget, 47.0, 8.0, sog: 0.05);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.001, 8.0, sog: 0.05);
+        var notifications = new ServerNotificationStore();
+        notifications.Apply(PluginPath, "alarm", "m");
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, new FakeSettings { HarborMode = true }, new MooredVesselTracker(), time,
+            notifications: notifications);
+
+        await svc.PushAsync(new NavigationData());
+        time.Advance(TimeSpan.FromSeconds(75));      // past the moored dwell
+        await svc.PushAsync(new NavigationData());
+
+        await Assert.That(js.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:222" });
+
+        notifications.Clear(PluginPath);              // risk over: hidden again
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(js.Updates[2].Removed).IsEquivalentTo(new[] { PluginTarget });
+    }
+
+    [Test]
+    public async Task QuietFlipAlone_Repaints()
+    {
+        // The plugin goes quiet (paused): it no longer covers the boat, so
+        // the local alarm band shows red again, without any AIS delta.
+        var (store, nav) = PluginScene(headOn: true);
+        var source = new FakeCollisionAlertSource();
+        source.Covered.Add(PluginTarget);
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, source: source);
+        await svc.PushAsync(nav);
+        await Assert.That(js.V(0).Single().CpaThreat).IsEqualTo("awareness");
+
+        source.Covered.Clear();
+        source.Quiet = CollisionAlertsQuiet.Paused;
+        await svc.PushAsync(nav);
+
+        await Assert.That(js.Updates.Count).IsEqualTo(2);
+        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo("alarm");
+    }
+
+    [Test]
+    [Arguments(Cpa.Threat.None, null, false, Cpa.Threat.None)]
+    [Arguments(Cpa.Threat.Awareness, null, true, Cpa.Threat.Awareness)]
+    [Arguments(Cpa.Threat.Alarm, null, false, Cpa.Threat.Alarm)]
+    [Arguments(Cpa.Threat.Alarm, null, true, Cpa.Threat.Awareness)]
+    [Arguments(Cpa.Threat.None, AlarmSeverity.Warn, true, Cpa.Threat.Awareness)]
+    [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, true, Cpa.Threat.Awareness)]
+    [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, false, Cpa.Threat.Alarm)]
+    [Arguments(Cpa.Threat.None, AlarmSeverity.Danger, true, Cpa.Threat.Alarm)]
+    [Arguments(Cpa.Threat.Awareness, AlarmSeverity.Danger, false, Cpa.Threat.Alarm)]
+    public async Task CombineWithPlugin_Table(Cpa.Threat local, AlarmSeverity? plugin, bool covered, Cpa.Threat expected)
+    {
+        await Assert.That(AisLayerController.CombineWithPlugin(local, plugin, covered)).IsEqualTo(expected);
     }
 
     [Test]

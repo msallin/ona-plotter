@@ -25,15 +25,19 @@ public static class HarborAisFilter
     ///   is called so dwell rings for vanished vessels don't leak
     ///   memory across long sessions.</description></item>
     ///   <item><description>Vessels classified moored (per the
-    ///   tracker's nav.state + dwell rules) are dropped.</description></item>
+    ///   tracker's nav.state + dwell rules) are dropped, unless
+    ///   <paramref name="alwaysShow"/> says otherwise.</description></item>
     /// </list>
     /// </para>
     /// </summary>
+    /// <param name="alwaysShow">Vessels kept even when moored: a boat the
+    /// banner is alarming on must stay on the chart. Null keeps none.</param>
     public static IReadOnlyList<AisVessel> Apply(
         IReadOnlyCollection<AisVessel> vessels,
         IMooredVesselTracker tracker,
         bool harbor,
-        DateTime now)
+        DateTime now,
+        Func<AisVessel, bool>? alwaysShow = null)
     {
         if (!harbor)
         {
@@ -87,7 +91,7 @@ public static class HarborAisFilter
             // null lat / lon can't render on the chart regardless of
             // harbor mode. Mirror what Map.razor was doing inline.
             if (v.Latitude is null || v.Longitude is null) continue;
-            if (tracker.IsMoored(v, now)) continue;
+            if (tracker.IsMoored(v, now) && alwaysShow?.Invoke(v) != true) continue;
             kept.Add(v);
         }
         return kept;

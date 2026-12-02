@@ -39,6 +39,8 @@
 @inject OnaPlotter.Services.INavigationAverages Avg
 @inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
 @inject IAlarmManager Alarms
+@inject OnaPlotter.Services.Alarms.ICollisionAlertSource CollisionSource
+@inject OnaPlotter.Services.Alarms.CollisionAlertsPauseService CollisionPause
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
@@ -95,6 +97,7 @@
                  OnStopNavigation="StopNavigation"
                  MobActive="mobActive"
                  HarborMode="@Settings.HarborMode"
+                 ServerAlarmsPaused="CollisionPause.Paused"
                  MeasureActive="measureActive"
                  RouteEditMode="routeEditMode"
                  RaceTimerActive="raceTimerActive"
@@ -622,15 +625,17 @@
     /// reload-recovered one) flips the bar-button state without us
     /// having to wire a second boolean. Settings.MobActive doesn't
     /// exist; this is purely a UI computed value.</summary>
-    private bool mobActive
+    private bool mobActive => AnyMobShowing(NotificationStore.Active);
+
+    /// <summary>True when a <c>notifications.mob.*</c> entry is showing;
+    /// one hidden by an acknowledge (non-emergency MOB states only) does
+    /// not count.</summary>
+    internal static bool AnyMobShowing(IEnumerable<OnaPlotter.Services.ServerNotifications.ServerNotification> active)
     {
-        get
-        {
-            foreach (var n in NotificationStore.Active)
-                if (n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal)
-                    && !n.HiddenByAcknowledge) return true;
-            return false;
-        }
+        foreach (var n in active)
+            if (n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal)
+                && !n.HiddenByAcknowledge) return true;
+        return false;
     }
 
     /// <summary>Quick-bar chips in name order, rebuilt only when the
@@ -1292,7 +1297,9 @@
     private async void HandleConnectionChanged()
     {
         // Connection-state UI only - the chip + the chart-bound
-        // banner colour depend on this re-render. MOB cross-reload
+        // banner colour depend on this re-render, as do the More
+        // menu's "server alarms paused" label and the quiet chip
+        // (CollisionAlertsPauseService.Changed). MOB cross-reload
         // recovery has its own OnConnectionChanged subscription
         // inside MobService, so the reconcile runs regardless of which page the helm is
         // on (Map.razor is not safety-critical infrastructure).
@@ -1434,7 +1441,7 @@
         };
         _aisJs = new OnaPlotter.Services.Js.MapAisJs(module);
         _aisController = new OnaPlotter.Services.Map.AisLayerController(
-            _aisJs, AisStore, MooredVessels, Settings, Time);
+            _aisJs, AisStore, MooredVessels, Settings, CollisionSource, NotificationStore, Time);
         _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons);
         _marinePoiJs = new OnaPlotter.Services.Js.MapMarinePoiJs(module);
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
@@ -1764,6 +1771,7 @@
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
+        CollisionPause.Changed += HandleConnectionChanged;
 
         // ResourceStore subscriptions (per-id delta + REST reconcile)
         // moved up to fire BEFORE we read the snapshot from the
@@ -2943,6 +2951,10 @@
         {
             await Settings.SetHarborModeAsync(!requested);
             Toasts.Error("Harbor mode could not be applied; alarms remain active.");
+            // The plugin follows the rolled-back state: a pause already
+            // sent for the failed "on" is undone (once, however many
+            // paths notice it).
+            await CollisionPause.HarborModeChangedAsync(Settings.HarborMode);
             return;
         }
         // Force an immediate AIS push so the moored-vessel filter takes
@@ -2950,6 +2962,10 @@
         // the visual change lags the button tap by enough to feel
         // unresponsive.
         _ = PushAisTargets();
+        // The server's Collision Alerts plugin follows: paused with
+        // Harbor mode, resumed when it ends. Never throws; a failure is
+        // toasted and leaves the plugin's alarms as they were.
+        await CollisionPause.HarborModeChangedAsync(Settings.HarborMode);
     }
 
     private async Task ToggleMeasure()
@@ -4405,6 +4421,7 @@
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
+        CollisionPause.Changed -= HandleConnectionChanged;
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
         ResourceStore.OnWaypointChanged -= _waypointChanges.Enqueue;

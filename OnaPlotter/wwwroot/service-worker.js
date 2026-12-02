@@ -1291,7 +1291,9 @@
 // v128 -> v129: Collision Alerts plugin as CPA source (new AlarmRuleId,
 //               CollisionAlertsSourceToggle on the Settings CPA card, CPA
 //               switch also hides the plugin's alarms via "CPA SERVER").
-const CACHE_NAME = 'ona-plotter-v129';
+// v129 -> v130: MapControls ServerAlarmsPaused parameter; Harbor mode
+//               pauses the Collision Alerts plugin; AIS chips follow it.
+const CACHE_NAME = 'ona-plotter-v130';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

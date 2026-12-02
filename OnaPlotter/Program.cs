@@ -102,6 +102,8 @@ builder.Services.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
 // Which targets the server's Collision Alerts plugin judges: CpaAlarmRule
 // leaves those to the plugin's alarms (CollisionAlertsAlarmRule).
 builder.Services.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
+// Pauses the plugin with Harbor mode and reports its pause to the map.
+builder.Services.AddSingleton<CollisionAlertsPauseService>();
 builder.Services.AddSingleton<IAlarmRule, CpaAlarmRule>();
 // RegionStore subscribes to ResourceStore on construction, so
 // HazardousRegionAlarmRule sees fresh regions with Map unmounted.

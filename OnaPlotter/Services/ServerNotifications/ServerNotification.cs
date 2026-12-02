@@ -64,11 +64,6 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// <c>status.acknowledged</c> is true. Kept so a later rise in severity
 /// on a still-acknowledged notification shows again; see
 /// <see cref="HiddenByAcknowledge"/>.</param>
-/// <param name="SeverityRose">Set by the store when the severity rose
-/// above the previous value for this path and nobody has acknowledged or
-/// silenced it since. signalk-server 2.31 to 2.37 re-raises an escalation
-/// after an acknowledge with an empty <c>method</c>, so the method alone
-/// would leave it silent.</param>
 public sealed record ServerNotification(
     string Path,
     string State,
@@ -82,8 +77,7 @@ public sealed record ServerNotification(
     bool? MethodIncludesSound = null,
     CollisionAlertData? Collision = null,
     string? TargetRef = null,
-    AlarmSeverity? AcknowledgedAtSeverity = null,
-    bool SeverityRose = false)
+    AlarmSeverity? AcknowledgedAtSeverity = null)
 {
     /// <summary>True while the notification is acknowledged at its
     /// current severity or above: consumers show nothing for it. An

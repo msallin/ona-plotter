@@ -72,7 +72,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             // Acknowledged at this severity on some plotter: handled. A
             // rise past it shows again (ServerNotification.HiddenByAcknowledge).
             if (n.HiddenByAcknowledge) continue;
-            string targetKey = LocalTargetKey(n.TargetRef ?? TargetRefFromPath(n.Path));
+            string targetKey = TargetKeyOf(n);
             if (ctx.IsSnoozed(targetKey)) continue;
             yield return Build(n, targetKey, ctx);
         }
@@ -140,6 +140,12 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
         if (ServerNotificationsAlarmRule.IsEmergency(n)) return true;
         return n.Status is not { Silenced: true };
     }
+
+    /// <summary>This plotter's key for the target of one of this rule's
+    /// notifications (<see cref="LocalTargetKey"/> of its target
+    /// reference).</summary>
+    internal static string TargetKeyOf(ServerNotification n)
+        => LocalTargetKey(n.TargetRef ?? TargetRefFromPath(n.Path));
 
     /// <summary>
     /// The key this plotter uses for the plugin's target, so snooze,

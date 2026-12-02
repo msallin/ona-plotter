@@ -51,6 +51,14 @@ either tier:
 
 Red for alarm-tier targets, amber for awareness-tier targets.
 
+The colour follows whichever source raises the boat's CPA alarm (see
+[Two sources](#two-sources-the-server-plugin-first-this-plotter-for-the-rest)),
+so the chart and the banner never disagree: a boat with a showing plugin
+alarm is red, one with a plugin warning at least amber, and a boat the
+plugin is judging never turns red from OnaPlotter's own thresholds alone,
+because OnaPlotter raises no alarm for it. Every other boat is coloured by
+OnaPlotter's own thresholds, as its own alarm is.
+
 ## The alarm
 
 The top banner surfaces the most pressing threat. For CPA it reads:
@@ -97,6 +105,30 @@ alarm off just because the plugin exists. The status heartbeat
 plugin 0.10.1 doesn't send it, so its silent regions and "No alarms"
 moored / at-anchor settings are not visible to OnaPlotter yet. See the
 [setup checklist](signalk-collision-alerts.md) for what to set meanwhile.
+
+### Harbor mode and the plugin
+
+Harbor mode (More → Harbor) mutes OnaPlotter's CPA alarm and hides
+moored boats (except one the plugin is alarming on, so the boat in the
+banner is always on the chart). When the plugin is in use and active,
+turning Harbor mode on also pauses the plugin (`PUT
+navigation.collisionAlerts.paused 1`), and turning it off resumes it, so
+it doesn't alarm on every hull in the marina either. If the plugin
+becomes active only later (no traffic in range when Harbor mode
+started), it is paused then, once. **The pause is the server's: Harbor
+mode on one plotter silences the plugin on every display aboard (other
+OnaPlotters, KIP, Freeboard, phones) until it is turned off or the
+pause runs out.** This needs a login with write access; if the server
+refuses or doesn't answer, a toast says so and the server's alarms stay
+on. OnaPlotter only
+resumes a pause it set itself: a pause found after a reload (Harbor mode
+always starts off) or set from another app stays, and the More menu's
+Harbor row reads *Harbor (server alarms paused)* while it lasts. While
+the plugin is paused every boat is OnaPlotter's again, which Harbor mode
+mutes; when Harbor mode is off, OnaPlotter's own CPA alarm covers every
+boat until the plugin resumes. When the plugin's pause runs out while
+Harbor mode is still on, a toast says its alarms are back. Plugin alarms
+already showing are never hidden by Harbor mode.
 
 An alarm acknowledged on any plotter stays down while it holds the same
 level; if it gets worse, it comes back and sounds, also on Signal K
@@ -258,7 +290,8 @@ push, which happens at 3 Hz on a fast delta feed.
 | Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
 | Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
-| Chip classifier (C#)           | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `ThreatToWireString`) |
+| Chip classifier (C#)           | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `ThreatToWireString`) |
+| Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
 | Chip rendering + CPA lines     | `OnaPlotter/wwwroot/js/aisLayer.js`                       |
 | Distance rings (helm scaffold) | `OnaPlotter/wwwroot/js/aisLayer.js` (`setDistanceRings`)  |

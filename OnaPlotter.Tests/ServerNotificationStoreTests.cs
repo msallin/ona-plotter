@@ -276,7 +276,7 @@ public class ServerNotificationStoreTests
     private const string CaPath = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:1";
 
     [Test]
-    public async Task AckedWarn_EscalatesUnackedSilent_ShowsWithSeverityRose()
+    public async Task AckedWarn_EscalatesUnackedSilent_Shows()
     {
         var s = new ServerNotificationStore();
         s.Apply(CaPath, "warn", "m", id: "n", status: Unacked, methodIncludesSound: true);
@@ -287,27 +287,7 @@ public class ServerNotificationStoreTests
 
         var n = s.Active.Single();
         await Assert.That(n.HiddenByAcknowledge).IsFalse();
-        await Assert.That(n.SeverityRose).IsTrue();
         await Assert.That(n.Severity).IsEqualTo(AlarmSeverity.Danger);
-    }
-
-    [Test]
-    public async Task SeverityRose_SurvivesSameLevelRefresh_ClearsOnAckSilenceOrDrop()
-    {
-        var s = new ServerNotificationStore();
-        s.Apply(CaPath, "warn", "m", status: Acked);
-        s.Apply(CaPath, "alarm", "m", status: Unacked, methodIncludesSound: false);
-        s.Apply(CaPath, "alarm", "m2", status: Unacked, methodIncludesSound: false);
-        await Assert.That(s.Active.Single().SeverityRose).IsTrue();
-
-        s.Apply(CaPath, "alarm", "m2", status: Unacked with { Silenced = true });
-        await Assert.That(s.Active.Single().SeverityRose).IsFalse();
-
-        s.Apply(CaPath, "warn", "m", status: Unacked);
-        s.Apply(CaPath, "alarm", "m", status: Unacked);
-        await Assert.That(s.Active.Single().SeverityRose).IsTrue();
-        s.Apply(CaPath, "warn", "m", status: Unacked);
-        await Assert.That(s.Active.Single().SeverityRose).IsFalse();
     }
 
     [Test]
@@ -322,7 +302,6 @@ public class ServerNotificationStoreTests
         var n = s.Active.Single();
         await Assert.That(n.AcknowledgedAtSeverity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(n.HiddenByAcknowledge).IsFalse();
-        await Assert.That(n.SeverityRose).IsTrue();
     }
 
     [Test]
@@ -336,7 +315,6 @@ public class ServerNotificationStoreTests
 
         var n = s.Active.Single();
         await Assert.That(n.HiddenByAcknowledge).IsFalse();
-        await Assert.That(n.SeverityRose).IsFalse();
         await Assert.That(n.Severity).IsEqualTo(AlarmSeverity.Warn);
     }
 
@@ -476,5 +454,34 @@ public class ServerNotificationStoreTests
         s.Apply(CaPath, "alarm", "m", status: Acked);
         s.Reset();
         await Assert.That(s.HiddenSinceUtc(CaPath)).IsNull();
+    }
+
+    // --- Version ---------------------------------------------------------
+
+    [Test]
+    public async Task Version_BumpsOnEveryChange_NotOnNoOps()
+    {
+        var s = new ServerNotificationStore();
+        int v0 = s.Version;
+
+        s.Apply(CaPath, "warn", "m");
+        int v1 = s.Version;
+        s.Apply(CaPath, "warn", "m");            // identical re-emit
+        int v2 = s.Version;
+        s.Apply(CaPath, "alarm", "m");
+        int v3 = s.Version;
+        s.Clear("notifications.not.armed");      // nothing to clear
+        int v4 = s.Version;
+        s.Clear(CaPath);
+        int v5 = s.Version;
+        s.Reset();
+        int v6 = s.Version;
+
+        await Assert.That(v1).IsGreaterThan(v0);
+        await Assert.That(v2).IsEqualTo(v1);
+        await Assert.That(v3).IsGreaterThan(v2);
+        await Assert.That(v4).IsEqualTo(v3);
+        await Assert.That(v5).IsGreaterThan(v4);
+        await Assert.That(v6).IsGreaterThan(v5);
     }
 }

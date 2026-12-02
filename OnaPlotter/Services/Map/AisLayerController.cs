@@ -1,6 +1,8 @@
 using System.Globalization;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
@@ -17,6 +19,13 @@ namespace OnaPlotter.Services.Map;
 /// (<see cref="AisVesselPresentation"/>).</description></item>
 /// <item><description>Harbor-mode + position filter via
 /// <c>HarborAisFilter.Apply</c>.</description></item>
+/// <item><description>The chip follows whichever source raises the
+/// target's CPA alarm, so chart and banner agree: a showing Collision
+/// Alerts plugin alarm paints the target red (warning: awareness), and a
+/// target the plugin covers (<see cref="ICollisionAlertSource.CoversTarget"/>)
+/// never turns red from the local classification alone, because the
+/// local rule raises nothing for it (see <see cref="CombineWithPlugin"/>).
+/// </description></item>
 /// </list>
 ///
 /// <para>Wire protocol: the first push (and any push after a failure or
@@ -39,6 +48,8 @@ public sealed class AisLayerController
     private readonly AisStore _aisStore;
     private readonly IMooredVesselTracker _mooredTracker;
     private readonly IAppSettings _settings;
+    private readonly ICollisionAlertSource _collisionSource;
+    private readonly ServerNotificationStore _notifications;
     private readonly TimeProvider _time;
     private readonly AisTrailBuffer _trailBuffer = new();
 
@@ -78,6 +89,8 @@ public sealed class AisLayerController
     private int _lastPushedVersion = -1;
     private double? _lastOwnLat, _lastOwnLon, _lastOwnCog, _lastOwnSog;
     private bool _lastHarborMode;
+    private int _lastNotificationsVersion = -1;
+    private CollisionAlertsQuiet _lastQuiet;
     private bool _lastAnchorActive;
     private double? _lastAnchorMaxRadius;
     private double _lastInactiveMinutes = double.NaN;
@@ -93,12 +106,16 @@ public sealed class AisLayerController
         AisStore aisStore,
         IMooredVesselTracker mooredTracker,
         IAppSettings settings,
+        ICollisionAlertSource collisionSource,
+        ServerNotificationStore notifications,
         TimeProvider time)
     {
         _aisJs = aisJs ?? throw new ArgumentNullException(nameof(aisJs));
         _aisStore = aisStore ?? throw new ArgumentNullException(nameof(aisStore));
         _mooredTracker = mooredTracker ?? throw new ArgumentNullException(nameof(mooredTracker));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _collisionSource = collisionSource ?? throw new ArgumentNullException(nameof(collisionSource));
+        _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _time = time ?? throw new ArgumentNullException(nameof(time));
     }
 
@@ -113,6 +130,10 @@ public sealed class AisLayerController
         int storeVersion = _aisStore.Version;
         bool harbor = _settings.HarborMode;
         double inactiveMinutes = _settings.AisInactiveMinutes;
+        // A plugin alarm arming or clearing, or the plugin going quiet,
+        // changes chips without any AIS delta.
+        int notificationsVersion = _notifications.Version;
+        var quiet = _collisionSource.Quiet;
         var nowUtc = _time.GetUtcNow().UtcDateTime;
         if (!_needsFull
             && storeVersion == _lastPushedVersion
@@ -124,6 +145,8 @@ public sealed class AisLayerController
             && ownship.AnchorActive == _lastAnchorActive
             && ownship.AnchorMaxRadius == _lastAnchorMaxRadius
             && inactiveMinutes.Equals(_lastInactiveMinutes)
+            && notificationsVersion == _lastNotificationsVersion
+            && quiet == _lastQuiet
             && (nowUtc - _lastPushedAtUtc) < MaxSkipInterval)
         {
             return;
@@ -151,6 +174,8 @@ public sealed class AisLayerController
             _lastAnchorActive = ownship.AnchorActive;
             _lastAnchorMaxRadius = ownship.AnchorMaxRadius;
             _lastInactiveMinutes = inactiveMinutes;
+            _lastNotificationsVersion = notificationsVersion;
+            _lastQuiet = quiet;
             _lastPushedAtUtc = nowUtc;
         }
         catch (Exception ex)
@@ -202,7 +227,12 @@ public sealed class AisLayerController
     private async Task<bool> BuildAndSendAsync(NavigationData ownship, DateTime nowUtc, bool full)
     {
         var tick = BuildTickContext(ownship, nowUtc);
-        var visible = HarborAisFilter.Apply(_aisStore.GetVessels(), _mooredTracker, _settings.HarborMode, nowUtc);
+        FillPluginAlarms();
+        // Harbor mode hides moored boats, but never one the plugin is
+        // alarming on: the banner would sound for a hull not drawn.
+        // (The local CPA rule raises nothing in Harbor mode.)
+        var visible = HarborAisFilter.Apply(_aisStore.GetVessels(), _mooredTracker, _settings.HarborMode, nowUtc,
+            _pluginAlarms.Count == 0 ? null : v => _pluginAlarms.ContainsKey(v.Context));
 
         var next = _spare;
         next.Clear();
@@ -219,6 +249,9 @@ public sealed class AisLayerController
             try
             {
                 var threat = ComputeVesselThreat(in tick, v);
+                var combined = CombineWithPlugin(threat.Threat, PluginSeverityFor(v),
+                    threat.Threat == Cpa.Threat.Alarm && _collisionSource.CoversTarget(v, nowUtc));
+                if (combined != threat.Threat) threat = threat with { Threat = combined };
                 _sent.TryGetValue(v.Context, out var prev);
                 var payload = BuildPayload(v, vLat, vLon, in threat, in tick, prev?.Payload);
                 var key = StaticKeyFor(v);
@@ -282,6 +315,57 @@ public sealed class AisLayerController
             SwapSent(next);
         }
         return accepted;
+    }
+
+    /// <summary>Showing Collision Alerts plugin alarms by this plotter's
+    /// target key, refilled once per tick: the highest severity per
+    /// target. Empty while the plugin's alarms are switched off here,
+    /// since the banner then shows none of them either.</summary>
+    private readonly Dictionary<string, AlarmSeverity> _pluginAlarms = new(StringComparer.Ordinal);
+
+    private void FillPluginAlarms()
+    {
+        _pluginAlarms.Clear();
+        if (_notifications.Count == 0) return;
+        if (AlarmRuleId.CollisionAlerts.IsDisabledIn(_settings.DisabledAlarmRules)) return;
+        foreach (var n in _notifications.Active)
+        {
+            // Hidden by an acknowledge: the banner shows nothing for it.
+            if (!CollisionAlertsAlarmRule.Owns(n.Path) || n.HiddenByAcknowledge) continue;
+            string key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+            if (!_pluginAlarms.TryGetValue(key, out var prior) || n.Severity > prior)
+                _pluginAlarms[key] = n.Severity;
+        }
+    }
+
+    private AlarmSeverity? PluginSeverityFor(AisVessel v)
+        => _pluginAlarms.Count != 0 && _pluginAlarms.TryGetValue(v.Context, out var s) ? s : null;
+
+    /// <summary>
+    /// The chip's threat band given the local classification, the
+    /// target's showing plugin alarm (null when none) and whether the
+    /// plugin covers the target, so the chip turns red exactly when a
+    /// CPA alarm can be raised for the boat:
+    /// <list type="bullet">
+    /// <item>plugin alarm -> <see cref="Cpa.Threat.Alarm"/>; plugin
+    /// warning -> at least <see cref="Cpa.Threat.Awareness"/>.</item>
+    /// <item>covered: the local rule leaves the boat to the plugin, so its
+    /// own classification is capped at awareness.</item>
+    /// <item>not covered: the local classification stands (the local rule
+    /// raises its own alarm).</item>
+    /// </list>
+    /// </summary>
+    internal static Cpa.Threat CombineWithPlugin(Cpa.Threat local, AlarmSeverity? plugin, bool covered)
+    {
+        var own = covered && local == Cpa.Threat.Alarm ? Cpa.Threat.Awareness : local;
+        var fromPlugin = plugin switch
+        {
+            AlarmSeverity.Danger => Cpa.Threat.Alarm,
+            AlarmSeverity.Warn => Cpa.Threat.Awareness,
+            null => Cpa.Threat.None,
+            _ => throw new ArgumentOutOfRangeException(nameof(plugin), plugin, null),
+        };
+        return own > fromPlugin ? own : fromPlugin;
     }
 
     private void SwapSent(Dictionary<string, SentVessel> next)
