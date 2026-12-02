@@ -40,7 +40,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Charts** from any tile source your SignalK server exposes, plus OSM,
   OpenSeaMap seamarks and rain radar. Overzoom past native max zoom.
 - **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
-  COLREGS crossing classification. See [collision detection](collision-detection.md).
+  COLREGS crossing classification. See [collision detection](collision-detection.md)
+  and [setting up Signal K Collision Alerts](signalk-collision-alerts.md).
 - **Anchor watch** with on-map radius preview and tide-aware grounding alarm.
 - **MOB** one-tap drop; SART/EPIRB handled the same way.
 - **Routes, waypoints, notes and regions**, stored as standard SignalK
@@ -59,6 +60,7 @@ them.
 
 | Plugin | Lights up |
 |---|---|
+| [Collision Alerts](https://www.npmjs.com/package/@signalk/collision-alerts) with [signalk-autostate](https://www.npmjs.com/package/@meri-imperiumi/signalk-autostate) | Server-side CPA alarms shared by every plotter aboard ([setup](signalk-collision-alerts.md)) |
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection |
 | [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) | Tide card, anchor-tide grounding alarm |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |

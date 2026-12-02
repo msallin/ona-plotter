@@ -99,6 +99,9 @@ builder.Services.AddSingleton<IAlarmRule, AnchorTideAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, AnchorDragAlarmRule>();
 // One moored-vessel classifier shared by CpaAlarmRule and the Harbor-mode filter.
 builder.Services.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
+// Which targets the server's Collision Alerts plugin judges: CpaAlarmRule
+// leaves those to the plugin's alarms (CollisionAlertsAlarmRule).
+builder.Services.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
 builder.Services.AddSingleton<IAlarmRule, CpaAlarmRule>();
 // RegionStore subscribes to ResourceStore on construction, so
 // HazardousRegionAlarmRule sees fresh regions with Map unmounted.
@@ -112,6 +115,7 @@ builder.Services.AddSingleton<IAlarmRule, WaypointApproachAlarmRule>();
 // server refuses an acknowledge / silence.
 builder.Services.AddSingleton<NotificationActionMonitor>();
 builder.Services.AddSingleton<IAlarmRule, ServerNotificationsAlarmRule>();
+builder.Services.AddSingleton<IAlarmRule, CollisionAlertsAlarmRule>();
 builder.Services.AddSingleton<DeadmanTracker>();
 builder.Services.AddSingleton<IAlarmRule, DeadmanAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, PositionLostAlarmRule>();

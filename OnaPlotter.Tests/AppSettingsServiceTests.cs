@@ -1464,6 +1464,30 @@ public class AppSettingsServiceTests
             .IsEqualTo("false");
     }
 
+    // --- UseServerCollisionAlerts ----------------------------------------
+
+    [Test]
+    public async Task UseServerCollisionAlerts_DefaultsTrue_RoundTrips_UnderVersionedKey()
+    {
+        // Default on: one alarm per boat, the plugin's thresholds on every
+        // plotter. A helm who turns it off must get that back after reload.
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await Assert.That(svc.UseServerCollisionAlerts).IsTrue();
+
+        await svc.SetUseServerCollisionAlertsAsync(false);
+        await Assert.That(await kv.GetAsync("useServerCollisionAlerts.v1")).IsEqualTo("false");
+        var svc2 = new AppSettingsService(kv);
+        await svc2.InitializeAsync();
+        await Assert.That(svc2.UseServerCollisionAlerts).IsFalse();
+
+        await svc2.SetUseServerCollisionAlertsAsync(true);
+        var svc3 = new AppSettingsService(kv);
+        await svc3.InitializeAsync();
+        await Assert.That(svc3.UseServerCollisionAlerts).IsTrue();
+    }
+
     [Test]
     public async Task PreferMagneticHeadingAndCourse_RoundTrip()
     {

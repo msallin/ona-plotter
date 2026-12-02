@@ -140,6 +140,7 @@ public sealed class AppSettingsService : IAppSettings
         _ownVesselType,
         _keepScreenAwake,
         _serverSideApproachAlarms,
+        _useServerCollisionAlerts,
         _showKeyboardHints,
         _showAutopilotHud,
         _showRadarHud,
@@ -447,6 +448,12 @@ public sealed class AppSettingsService : IAppSettings
     public bool ServerSideApproachAlarms => _serverSideApproachAlarms.Value;
     private readonly Setting<bool> _serverSideApproachAlarms = Setting.Bool(
         SettingKeys.ServerSideApproachAlarms, true);
+    /// <summary>Default true: leave the targets the server's Collision
+    /// Alerts plugin reports to its alarms. See
+    /// <see cref="IAlarmThresholds.UseServerCollisionAlerts"/>.</summary>
+    public bool UseServerCollisionAlerts => _useServerCollisionAlerts.Value;
+    private readonly Setting<bool> _useServerCollisionAlerts = Setting.Bool(
+        SettingKeys.UseServerCollisionAlerts, true);
     public bool ShowKeyboardHints => _showKeyboardHints.Value;
     private readonly Setting<bool> _showKeyboardHints = Setting.Bool(SettingKeys.ShowKeyboardHints, false);
     public bool ShowAutopilotHud => _showAutopilotHud.Value;
@@ -1068,6 +1075,8 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetKeepScreenAwakeAsync(bool value) => SetAsync(_keepScreenAwake, value);
 
     public Task SetServerSideApproachAlarmsAsync(bool value) => SetAsync(_serverSideApproachAlarms, value);
+
+    public Task SetUseServerCollisionAlertsAsync(bool value) => SetAsync(_useServerCollisionAlerts, value);
 
     public Task SetShowKeyboardHintsAsync(bool value) => SetAsync(_showKeyboardHints, value);
 

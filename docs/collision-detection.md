@@ -55,20 +55,73 @@ Red for alarm-tier targets, amber for awareness-tier targets.
 
 The top banner surfaces the most pressing threat. For CPA it reads:
 
-> CPA  *BOAT NAME*: CPA 0.34nm in 8min
+> CPA  *BOAT NAME*: CPA 0.34nm T -8′ - Crossing, give way
 
-Two buttons:
+The COLREGS hint after the dash appears when the encounter resolves into
+a rule.
+
+### Two sources: the server plugin first, this plotter for the rest
+
+When the Signal K server runs the
+[Collision Alerts](signalk-collision-alerts.md) plugin, the CPA alarm for a
+boat comes from one of two places:
+
+- **The plugin**, for the boats it is watching (below). It publishes each
+  closing boat's closest approach (`navigation.closestApproach`, at least
+  every 10 s) and raises
+  `notifications.navigation.closestApproach.<target>` when that boat is a
+  risk, first as a warning (amber, `warn`) and then as an alarm. OnaPlotter
+  shows it in the format above, counting the time down between the
+  plugin's refreshes. Every plotter aboard shows the same alarm, and an
+  acknowledge or silence on one reaches all of them.
+- **OnaPlotter's own CPA rule**, for every other boat. OnaPlotter leaves a
+  boat to the plugin only while it is sure the plugin watches it and would
+  alarm: the plugin holds a notification on that boat (an acknowledged one
+  for 15 minutes after the acknowledge), or it reported the boat's closest
+  approach within the last 45 s (three of its recent shortest refresh
+  intervals if it checks less often, at most 3 min) and has held no
+  notification on any boat for 2.5 minutes. The plugin alarms on at most
+  a few boats at once (its "No more than X boats" setting, default 3) and
+  holds back a warning that had to make room for a more urgent one for up
+  to 2 minutes, so while it raises anything, and for a while after, the
+  boats it only reports come back to the local rule: more local alarms
+  in busy waters, never fewer. Every boat
+  is the local rule's while the plugin is paused
+  (`navigation.collisionAlerts.paused`), while its status heartbeat says
+  it is quiet or not evaluating or is stale, while OnaPlotter is
+  disconnected from the server, and when the plugin isn't installed.
+
+The split is per boat and fails open: OnaPlotter never switches its own
+alarm off just because the plugin exists. The status heartbeat
+(`navigation.collisionAlerts.status`) is a proposed upstream addition;
+plugin 0.10.1 doesn't send it, so its silent regions and "No alarms"
+moored / at-anchor settings are not visible to OnaPlotter yet. See the
+[setup checklist](signalk-collision-alerts.md) for what to set meanwhile.
+
+An alarm acknowledged on any plotter stays down while it holds the same
+level; if it gets worse, it comes back and sounds, also on Signal K
+servers 2.31 to 2.37, which re-raise it without sound. A plugin alarm
+always sounds on OnaPlotter unless someone silenced it. Fifteen minutes
+after an acknowledge, the local rule judges the boat again.
+
+### Banner buttons
 
 - **Click anywhere in the banner** — dismisses the current alarm. If the
-  threat is still active on the next tick, the banner comes back.
-- **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes. Another
-  dangerous vessel will still trigger the alarm. The snooze is in-memory only,
-  cleared by a page reload — a new watch is a fresh start.
+  threat is still active on the next tick, the banner comes back. A
+  dismissed CPA alarm stays down for 15 minutes for that boat, whichever
+  source raised it (a local alarm that is worse than a dismissed plugin
+  warning still breaks through). Dismissing a plugin alarm also
+  acknowledges it on the server, which clears it on every plotter.
+- **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes, for both
+  sources. Another dangerous vessel will still trigger the alarm. The
+  snooze is in-memory only, cleared by a page reload — a new watch is a
+  fresh start.
 
-Audio is orchestrated by `wwwroot/js/platform/audioAlert.js` and uses different pulse
-rates for `danger` (1 s, used by CPA-alarm and SHALLOW) and `warn` (3 s, used by
-WIND SHIFT). A single looped tone so it's obvious to a sleeping captain.
-Awareness-tier targets never trigger audio.
+Audio cadence is set by `Services/Alarms/AlarmAudioPolicy.cs`: a beep every
+1 s for `danger` (CPA alarms from either source, SHALLOW) and every 3 s for
+`warn` (WIND SHIFT, the plugin's CPA warnings). A single repeating tone so
+it's obvious to a sleeping captain. Awareness-tier targets never trigger
+audio.
 
 ## Tuning
 
@@ -78,8 +131,14 @@ Settings → Alarms:
 |-----------------------|-------------|-----------------------------------------------|
 | CPA & TCPA Alarm      | 0.1 nm / 30 min | Audible alarm fires when projected CPA is below the distance AND TCPA is inside the window. |
 | CPA & TCPA Awareness  | 1.0 nm / 30 min | Silent on-chart cross + hover label. Setter clamps awareness ≥ alarm so the alarm always sits inside an awareness band. |
+| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat with the values above; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found. |
 | Depth Alarm           | 2 m         | Overrides CPA in the banner priority order.   |
 | Wind Shift Alarm      | 30° / 10 min| TWD change over the lookback, advisory-level (warn). |
+
+The **CPA** switch on the card hides both sources; the "All client alarms"
+master switch leaves the plugin's server alarms on. The CPA and
+awareness values apply only to the boats this plotter judges itself; the
+plugin's limits are set in its own settings on the server.
 
 All persisted to `localStorage` via `IAppSettings`; they take effect live —
 no reload needed. The classifier runs server-side
@@ -196,9 +255,12 @@ push, which happens at 3 Hz on a fast delta feed.
 | Moored auto-mute               | `OnaPlotter/Services/MooredVesselTracker.cs`              |
 | Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeActiveAsync`, `SnoozeAsync`) |
 | CPA alarm rule                 | `OnaPlotter/Services/Alarms/CpaAlarmRule.cs`              |
+| Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
+| Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
+| Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
 | Chip classifier (C#)           | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `ThreatToWireString`) |
-| Audio (JS)                     | `OnaPlotter/wwwroot/js/platform/audioAlert.js`            |
+| Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
 | Chip rendering + CPA lines     | `OnaPlotter/wwwroot/js/aisLayer.js`                       |
 | Distance rings (helm scaffold) | `OnaPlotter/wwwroot/js/aisLayer.js` (`setDistanceRings`)  |
 | Settings UI                    | `OnaPlotter/Components/Pages/Settings.razor`              |
-| Tests                          | `OnaPlotter.Tests/CpaTests.cs`, `MooredVesselTrackerTests.cs`, `geoMath.test.js` |
+| Tests                          | `OnaPlotter.Tests/CpaTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `geoMath.test.js` |

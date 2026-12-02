@@ -627,7 +627,8 @@
         get
         {
             foreach (var n in NotificationStore.Active)
-                if (n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal)) return true;
+                if (n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal)
+                    && !n.HiddenByAcknowledge) return true;
             return false;
         }
     }

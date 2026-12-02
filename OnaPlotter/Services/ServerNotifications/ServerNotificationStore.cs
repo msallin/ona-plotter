@@ -134,6 +134,18 @@ public sealed class ServerNotificationStore
     public DateTime? HiddenSinceUtc(string path)
         => _hiddenSince.TryGetValue(path, out var at) ? at : null;
 
+    /// <summary>True when any armed path (acknowledged ones included)
+    /// starts with <paramref name="prefix"/>. Walks the paths without
+    /// allocating, for per-target checks on every alarm tick.</summary>
+    public bool AnyWithPrefix(string prefix)
+    {
+        foreach (var path in _byPath.Keys)
+        {
+            if (path.StartsWith(prefix, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Client-clock instant the Collision Alerts data block of
     /// the entry at <paramref name="path"/> was first seen or last
     /// changed; null when the path is not armed or never carried one. An

@@ -1,0 +1,126 @@
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using OnaPlotter.Components.Settings;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>
+/// bUnit tests for the Settings CPA card's "Use the server's Collision
+/// Alerts plugin" switch: it reflects and writes the setting, and the
+/// status line tells the helm where CPA alarms come from right now.
+/// </summary>
+public class CollisionAlertsSourceToggleTests
+{
+    private static (IRenderedComponent<CollisionAlertsSourceToggle> cut, FakeSettings settings,
+        FakeCollisionAlertSource source, FakeSignalkClient client)
+        Render(BunitContext ctx, bool enabled = true,
+            CollisionAlertsPresence presence = CollisionAlertsPresence.Absent)
+    {
+        var settings = new FakeSettings { UseServerCollisionAlerts = enabled };
+        var source = new FakeCollisionAlertSource { Presence = presence };
+        var client = new FakeSignalkClient();
+        ctx.Services.AddSingleton<IAppSettings>(settings);
+        ctx.Services.AddSingleton<ICollisionAlertSource>(source);
+        ctx.Services.AddSingleton<ISignalkClient>(client);
+        return (ctx.Render<CollisionAlertsSourceToggle>(), settings, source, client);
+    }
+
+    [Test]
+    public async Task Switch_ReflectsTheSetting()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, _, _) = Render(ctx, enabled: false);
+        await Assert.That(cut.Find("#server-collision-alerts-switch").HasAttribute("checked")).IsFalse();
+    }
+
+    [Test]
+    public async Task Toggling_WritesTheSetting_AndUpdatesTheLine()
+    {
+        using var ctx = new BunitContext();
+        var (cut, settings, _, _) = Render(ctx, enabled: true, presence: CollisionAlertsPresence.Active);
+
+        cut.Find("#server-collision-alerts-switch").Change(false);
+
+        await Assert.That(settings.UseServerCollisionAlerts).IsFalse();
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent).StartsWith("Off:");
+    }
+
+    [Test]
+    [Arguments(CollisionAlertsPresence.Active, "Plugin active")]
+    [Arguments(CollisionAlertsPresence.Stale, "Plugin found")]
+    [Arguments(CollisionAlertsPresence.Absent, "Plugin not found")]
+    public async Task StatusLine_FollowsPresence(CollisionAlertsPresence presence, string lead)
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, _, _) = Render(ctx, presence: presence);
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent).StartsWith(lead);
+    }
+
+    [Test]
+    public async Task StatusText_EveryPresenceHasALine()
+    {
+        foreach (var p in Enum.GetValues<CollisionAlertsPresence>())
+        {
+            await Assert.That(CollisionAlertsSourceToggle.StatusText(true, p, CollisionAlertsQuiet.None)).IsNotEmpty();
+            await Assert.That(CollisionAlertsSourceToggle.StatusText(false, p, CollisionAlertsQuiet.None)).StartsWith("Off:");
+        }
+    }
+
+    [Test]
+    [Arguments(CollisionAlertsQuiet.Paused, "Collision Alerts plugin paused — this plotter's CPA alarm is active.")]
+    [Arguments(CollisionAlertsQuiet.Region, "Collision Alerts plugin quiet inside a silent region — this plotter's CPA alarm is active.")]
+    [Arguments(CollisionAlertsQuiet.Moored, "Collision Alerts plugin quiet while moored — this plotter's CPA alarm is active.")]
+    [Arguments(CollisionAlertsQuiet.Anchored, "Collision Alerts plugin quiet at anchor — this plotter's CPA alarm is active.")]
+    [Arguments(CollisionAlertsQuiet.Other, "Collision Alerts plugin quiet — this plotter's CPA alarm is active.")]
+    public async Task StatusText_QuietReasons(CollisionAlertsQuiet quiet, string expected)
+    {
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Quiet, quiet))
+            .IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task StatusLine_RefreshesWhileOpen_AndUnsubscribesOnDispose()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, source, client) = Render(ctx, presence: CollisionAlertsPresence.Absent);
+
+        source.Presence = CollisionAlertsPresence.Quiet;
+        source.Quiet = CollisionAlertsQuiet.Paused;
+        client.RaiseDataChanged();
+        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.StartsWith("Collision Alerts plugin paused"));
+
+        cut.Instance.Dispose();
+        source.Presence = CollisionAlertsPresence.Absent;
+        client.RaiseDataChanged();
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent).StartsWith("Collision Alerts plugin paused");
+    }
+
+    [Test]
+    public async Task CpaSwitchNote_ExplainsWhatTheSwitchHides()
+    {
+        await Assert.That(CollisionAlertsSourceToggle.CpaSwitchNote(new HashSet<string>())).IsNull();
+        await Assert.That(CollisionAlertsSourceToggle.CpaSwitchNote(new HashSet<string> { "CPA", "CPA SERVER" }))
+            .Contains("hidden on this plotter");
+        // Upgrade: CPA was off before the plugin's alarms had their own key.
+        await Assert.That(CollisionAlertsSourceToggle.CpaSwitchNote(new HashSet<string> { "CPA" }))
+            .Contains("still show");
+    }
+
+    [Test]
+    public async Task CpaSwitchNote_FollowsTheSettings()
+    {
+        using var ctx = new BunitContext();
+        var (cut, settings, _, _) = Render(ctx);
+        await Assert.That(cut.FindAll(".collision-alerts-cpa-switch").Count).IsEqualTo(0);
+
+        settings.DisabledAlarmRulesSet.Add("CPA");
+        settings.DisabledAlarmRulesSet.Add("CPA SERVER");
+        settings.InvokeOnSettingsChanged();
+
+        cut.WaitForState(() => cut.FindAll(".collision-alerts-cpa-switch").Count == 1);
+        await Assert.That(cut.Find(".collision-alerts-cpa-switch").TextContent).Contains("hidden on this plotter");
+    }
+}

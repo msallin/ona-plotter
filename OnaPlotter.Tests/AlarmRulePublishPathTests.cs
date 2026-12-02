@@ -29,7 +29,7 @@ public class AlarmRulePublishPathTests
         // SK MMSI URN format: vessels.urn:mrn:imo:mmsi:261006533. The
         // ':' separators must NOT survive in the path - replace with
         // '_' so the resulting suffix tokenises cleanly on the server.
-        var rule = new CpaAlarmRule(new MooredVesselTracker());
+        var rule = new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None);
         var info = new AlarmInfo(AlarmRuleId.Cpa, "CPA", "MV Aurora: CPA 0.20nm in 4min",
             AlarmSeverity.Danger,
             TargetKey: "vessels.urn:mrn:imo:mmsi:261006533");
@@ -45,7 +45,7 @@ public class AlarmRulePublishPathTests
         // path separators ('.', '/', '#', spaces, ...) cannot extend
         // the path past `notifications.security.collision.`. The
         // replacement keeps '_' and '-' as legal SK path tokens.
-        var rule = new CpaAlarmRule(new MooredVesselTracker());
+        var rule = new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None);
         var info = new AlarmInfo(AlarmRuleId.Cpa, "CPA", "Spoof attempt",
             AlarmSeverity.Danger,
             TargetKey: "vessels.urn:mrn:imo:mmsi:9999.environment.depth.belowSurface");
@@ -67,7 +67,7 @@ public class AlarmRulePublishPathTests
         // (collision against what?), but if one ever shows up the
         // publisher must NOT synthesize a bogus shared path that
         // would collide with another vessel's notification.
-        var rule = new CpaAlarmRule(new MooredVesselTracker());
+        var rule = new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None);
         var info = new AlarmInfo(AlarmRuleId.Cpa, "CPA", "no target", AlarmSeverity.Danger,
             TargetKey: null);
         await Assert.That(rule.GetPublishPath(info)).IsNull();

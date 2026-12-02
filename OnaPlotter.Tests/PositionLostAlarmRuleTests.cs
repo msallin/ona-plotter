@@ -95,7 +95,7 @@ public class PositionLostAlarmRuleTests
         };
         target.Apply("navigation.position",
             System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.01, longitude = 8.0 }));
-        var cpa = new CpaAlarmRule(new MooredVesselTracker());
+        var cpa = new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None);
         AisVessel[] vessels = [target];
 
         var live = cpa.CheckMany(new AlarmEvaluationContext(data, vessels, new FakeSettings(),

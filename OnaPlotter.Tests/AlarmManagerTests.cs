@@ -39,7 +39,7 @@ public class AlarmManagerTests
         IAlarmRule[] rules =
         [
             new ShallowAlarmRule(),
-            new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker()),
+            new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None),
             new WindShiftAlarmRule(),
         ];
         var mgr = AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), settings);

@@ -75,6 +75,21 @@ public static class AlarmRuleIds
     public static bool IsServerSourced(this AlarmRuleId id)
         => id is AlarmRuleId.CollisionAlerts or AlarmRuleId.ServerNotification;
 
+    /// <summary>Keys the "All client alarms off" master switch writes for
+    /// the registered rules: every switchable rule running on this
+    /// plotter, never a server-sourced one (the Collision Alerts plugin's
+    /// alarms stay on), each key once.</summary>
+    public static IReadOnlyList<string> MasterSwitchOffKeys(IEnumerable<AlarmRuleId> registered)
+    {
+        var keys = new List<string>();
+        foreach (var id in registered)
+        {
+            if (id.IsServerSourced()) continue;
+            if (id.PersistedKey() is { } key && !keys.Contains(key)) keys.Add(key);
+        }
+        return keys;
+    }
+
     /// <summary>The ids that form one dismiss-cooldown family with
     /// <paramref name="id"/>: the local CPA rule and the server plugin's
     /// CPA alarms judge the same boats, so dismissing either keeps both

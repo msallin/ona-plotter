@@ -114,6 +114,15 @@ public interface IAlarmThresholds
     /// </summary>
     bool ServerSideApproachAlarms { get; }
 
+    /// <summary>When true (default), targets the server's Signal K
+    /// Collision Alerts plugin is currently reporting are left to its
+    /// alarms, and the local CPA rule covers only the rest: one alarm per
+    /// boat, with the same thresholds on every plotter. When false the
+    /// local CPA rule judges every target with this plotter's thresholds;
+    /// the plugin's alarms still show. Either way a target the plugin
+    /// stops reporting falls back to the local rule.</summary>
+    bool UseServerCollisionAlerts { get; }
+
     /// <summary>Deadman / watch-timer interval in minutes.
     /// 0 disables the feature.</summary>
     double DeadmanTimeoutMinutes { get; }
@@ -149,6 +158,7 @@ public interface IAlarmThresholds
     Task SetManualAnchorRadiusMetersAsync(double value);
     Task SetAnchorChainLengthMetersAsync(double value);
     Task SetServerSideApproachAlarmsAsync(bool value);
+    Task SetUseServerCollisionAlertsAsync(bool value);
     Task SetDeadmanTimeoutMinutesAsync(double value);
     Task SetDeadmanNightMinutesAsync(double value);
     Task SetSnoozeDurationMinutesAsync(int value);

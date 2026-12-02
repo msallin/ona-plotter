@@ -58,6 +58,20 @@ public class AlarmRuleIdTests
     }
 
     [Test]
+    public async Task MasterSwitchOff_SkipsServerSourcedIds()
+    {
+        // "All client alarms off" leaves the Collision Alerts plugin's
+        // alarms (and other server notifications) on.
+        var keys = AlarmRuleIds.MasterSwitchOffKeys(Enum.GetValues<AlarmRuleId>());
+
+        await Assert.That(keys).Contains("CPA");
+        await Assert.That(keys).DoesNotContain("CPA SERVER");
+        await Assert.That(keys.Count).IsEqualTo(keys.Distinct().Count());
+        await Assert.That(keys.Count).IsEqualTo(
+            Enum.GetValues<AlarmRuleId>().Count(id => !id.IsServerSourced() && id.PersistedKey() is not null));
+    }
+
+    [Test]
     public async Task CooldownFamily_PairsTheTwoCpaSources()
     {
         await Assert.That(AlarmRuleId.Cpa.CooldownFamily().ToArray())
@@ -89,12 +103,14 @@ public class AlarmRuleIdTests
             new AnchorDragAlarmRule(),
             new AnchorTideAlarmRule(),
             new DeadmanAlarmRule(new DeadmanTracker(TimeProvider.System)),
-            new CpaAlarmRule(new MooredVesselTracker()),
+            new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None),
             new HazardousRegionAlarmRule(new RegionStore()),
             new WindShiftAlarmRule(),
             new WaypointApproachAlarmRule(),
             new AisSartAlarmRule(),
             new PositionLostAlarmRule(new FakeSignalkClient()),
+            new CollisionAlertsAlarmRule(new ServerNotificationStore(), NoopNotificationsApi.Instance,
+                TestNotificationMonitor.Create()),
         ];
         // The server plugin's CPA alarms read "CPA" like the local rule but
         // keep their own key, so the master switch can leave them alone.

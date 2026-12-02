@@ -302,13 +302,13 @@ Point OnaPlotter at it: edit `OnaPlotter/wwwroot/appsettings.json` ->
 `dotnet run --project OnaPlotter`. App on
 `http://localhost:5282/`.
 
-### Plugins (anchor + tides)
+### Plugins (anchor, tides, collision alerts)
 
 The fake-data SK doesn't ship plugins. To exercise the anchor /
-tide-alarm flows you need them installed:
+tide-alarm / server CPA flows you need them installed:
 
 ```bash
-scripts/dev-sk-plugins.sh      # installs anchoralarm + tides-api
+scripts/dev-sk-plugins.sh      # anchoralarm, tides-api, collision-alerts, signalk-autostate
 ```
 
 Idempotent. Lands the plugins in the named volume so they survive a
@@ -394,6 +394,22 @@ Notes are the exception: bare `position: { latitude, longitude }`.
 **Alarm stack order.** `(severity desc, TTI asc, priority asc)`. SHALLOW
 at TTI=0 beats pending CPA regardless of rule priority. Set
 `AlarmInfo.TimeToEventMinutes` when the rule knows when the event fires.
+
+**CPA has two sources.** `CollisionAlertsAlarmRule` shows the server
+Collision Alerts plugin's `notifications.navigation.closestApproach.*`;
+`CpaAlarmRule` skips exactly the targets
+`ICollisionAlertSource.CoversTarget` says the plugin is judging: a plugin
+notification on that target (acknowledged ones for 15 min), or a fresh
+`navigation.closestApproach` while the plugin has held no notification at
+all for 2.5 min (its alarm cap and displaced warnings). Never while paused, quiet, disconnected or with a
+stale heartbeat. Keep it per target and fail-open: never a global
+"plugin present, local off" switch, and plugin data must not keep a dead
+target alive (it is not in `AisEvidencePaths`). The status heartbeat
+(`navigation.collisionAlerts.status`) is a proposed upstream contract,
+forward-compatible only. The CPA card switch writes both "CPA" and
+"CPA SERVER"; the master switch skips server-sourced ids. Acknowledged
+notifications stay in `ServerNotificationStore` (`HiddenByAcknowledge`),
+so consumers must skip them.
 
 **Long-press gesture.** Fires after 700 ms of stillness within an 8 px
 envelope, cancelled by Leaflet's `movestart`/`dragstart`/`zoomstart`.

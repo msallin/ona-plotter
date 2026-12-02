@@ -10,7 +10,9 @@ namespace OnaPlotter.Services.Alarms;
 /// <see cref="MooredVesselTracker"/>) are exempt only while own ship is
 /// itself below <see cref="OwnShipSlowSogMs"/>; targets not under
 /// command, restricted in ability to manoeuvre, or aground are never
-/// exempt. Emits one alarm per qualifying
+/// exempt. Targets the server's Collision Alerts plugin currently covers
+/// (<see cref="ICollisionAlertSource.CoversTarget"/>) are left to its
+/// alarms. Emits one alarm per qualifying
 /// target; each auto-clears once its vessel no longer matches.</summary>
 public sealed class CpaAlarmRule : IAlarmRule
 {
@@ -106,7 +108,16 @@ public sealed class CpaAlarmRule : IAlarmRule
     // second instance would let two consumers disagree on whether a
     // given vessel is moored.
     private readonly IMooredVesselTracker _moored;
-    public CpaAlarmRule(IMooredVesselTracker moored) => _moored = moored;
+
+    // Targets the server's Collision Alerts plugin is judging are left to
+    // its alarms (CollisionAlertsAlarmRule); see ICollisionAlertSource.
+    private readonly ICollisionAlertSource _serverSource;
+
+    public CpaAlarmRule(IMooredVesselTracker moored, ICollisionAlertSource serverSource)
+    {
+        _moored = moored;
+        _serverSource = serverSource;
+    }
 
     /// <summary>Most imminent qualifying target (lowest TCPA), or null.
     /// The manager uses <see cref="CheckMany"/>; this single-result view
@@ -185,6 +196,10 @@ public sealed class CpaAlarmRule : IAlarmRule
                 && !MooredVesselTracker.IsRestrictedOrAground(v.NavigationState))
                 continue;
             if (ctx.IsSnoozed(v.Context)) continue;
+            // The plugin raises this target's alarm itself; a second,
+            // differently-tuned alarm on the same boat would only teach
+            // the helm to dismiss both.
+            if (_serverSource.CoversTarget(v, ctx.Now)) continue;
 
             // Start from where the target is now, not its last report.
             // A fix too old to extrapolate is stale: no CPA from it.
@@ -214,47 +229,11 @@ public sealed class CpaAlarmRule : IAlarmRule
             // harbour the helm typically has 1-3 simultaneous hits, so
             // classifying lazily skips ~200 Classify calls per tick.
             string name = v.Name ?? v.Mmsi ?? "vessel";
-            // Compact countdown format matching the on-chart CPA
-            // chip: "0.42nm T -5′" - prime glyph for minutes,
-            // signed leading dash so it reads as "time-minus-N"
-            // rather than "T plus N". Helm reads CPA distance +
-            // time-to-encounter as one phrase.
-            //
-            // Append the COLREGS classification + role when the
-            // encounter resolves into a rule - the helm reads the
-            // banner exactly when a decision is needed and the
-            // "Crossing - give way" hint shaves seconds off the
-            // 'who turns?' lookup that otherwise lives in the AIS
-            // popup. Indeterminate / no-role cases skip the suffix
-            // so a parallel-course encounter doesn't get a
-            // misleading "Indeterminate" appended.
-            string suffix = "";
-            // Plumb own + target propulsion category into the
-            // classifier so Rule 18 priority resolves the role
-            // ("power gives way to sail") on the alarm banner the
-            // same way the AIS popup does. Helm sets own type via
-            // IAppSettings.OwnVesselType ('sail' default / 'power');
-            // target type derives from design.aisShipType.
-            var ownType = ctx.Settings.OwnVesselType == "sail"
-                ? Colregs.VesselType.Sail
-                : Colregs.VesselType.Power;
-            var tgtType = Colregs.FromAisShipType(v.ShipType);
-            var colregs = Colregs.Classify(
-                data.Latitude.Value, data.Longitude.Value,
-                ownCog.Value, data.SpeedOverGround.Value,
-                tgt.Latitude, tgt.Longitude,
-                v.CourseOverGround.Value, v.SpeedOverGround.Value,
-                ownType, tgtType);
-            string? colregsShort = Colregs.ShortLabel(colregs.Category);
-            string? colregsRole = Colregs.RoleLabel(colregs.Role);
-            if (colregsShort is not null && colregsRole is not null)
-                suffix = $" - {colregsShort}, {colregsRole}";
-            else if (colregsShort is not null)
-                suffix = $" - {colregsShort}";
+            string suffix = CpaAlarmFormat.ColregsSuffix(ctx, v, tgt.Latitude, tgt.Longitude);
             yield return new AlarmInfo(
                 RuleId: Id,
                 Title: Title,
-                Message: $"{name}: CPA {cpa.Value.CpaNm:F2}nm T -{cpa.Value.TcpaMin:F0}′{suffix}",
+                Message: CpaAlarmFormat.Message(name, cpa.Value.CpaNm, cpa.Value.TcpaMin, suffix),
                 Severity: AlarmSeverity.Danger,
                 TargetKey: v.Context,
                 TargetLabel: name,

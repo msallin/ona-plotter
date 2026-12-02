@@ -1288,7 +1288,10 @@
 // v127 -> v128: POSITION LOST alarm (new AlarmRuleId + Settings card);
 //               deadman.js attached by MainLayout instead of Map, so input
 //               on any page resets DEADMAN.
-const CACHE_NAME = 'ona-plotter-v128';
+// v128 -> v129: Collision Alerts plugin as CPA source (new AlarmRuleId,
+//               CollisionAlertsSourceToggle on the Settings CPA card, CPA
+//               switch also hides the plugin's alarms via "CPA SERVER").
+const CACHE_NAME = 'ona-plotter-v129';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

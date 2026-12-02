@@ -1,0 +1,120 @@
+@* "Use the server's Collision Alerts plugin" switch plus a one-line
+   status of the plugin, for the CPA card on the Settings page. The
+   status is display only: which targets the plugin covers is decided
+   per target by ICollisionAlertSource, never by this line. It follows
+   live data, the connection and the settings while the page is open. *@
+
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
+@implements IDisposable
+@inject IAppSettings AppSettings
+@inject ICollisionAlertSource Source
+@inject ISignalkClient Client
+
+<div class="form-check form-switch mt-3">
+    <input class="form-check-input" type="checkbox" role="switch"
+           id="server-collision-alerts-switch"
+           checked="@AppSettings.UseServerCollisionAlerts"
+           @onchange="OnChanged" />
+    <label class="form-check-label" for="server-collision-alerts-switch">
+        Use the server's Collision Alerts plugin
+    </label>
+</div>
+<small class="text-muted d-block collision-alerts-source">@_status</small>
+@if (_cpaSwitchNote is not null)
+{
+    <small class="text-muted d-block collision-alerts-cpa-switch">@_cpaSwitchNote</small>
+}
+
+@code {
+    private string _status = "";
+    private string? _cpaSwitchNote;
+
+    protected override void OnInitialized()
+    {
+        Refresh();
+        Client.OnDataChanged += HandleChange;
+        Client.OnConnectionChanged += HandleChange;
+        AppSettings.OnSettingsChanged += HandleChange;
+    }
+
+    public void Dispose()
+    {
+        Client.OnDataChanged -= HandleChange;
+        Client.OnConnectionChanged -= HandleChange;
+        AppSettings.OnSettingsChanged -= HandleChange;
+    }
+
+    /// <summary>Own-ship data arrives about once a second; re-render only
+    /// when one of the lines actually changes.</summary>
+    private void HandleChange()
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (Refresh()) StateHasChanged();
+        });
+    }
+
+    private bool Refresh()
+    {
+        var status = StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet);
+        var note = CpaSwitchNote(AppSettings.DisabledAlarmRules);
+        bool changed = status != _status || note != _cpaSwitchNote;
+        _status = status;
+        _cpaSwitchNote = note;
+        return changed;
+    }
+
+    /// <summary>One line on where CPA alarms come from right now.</summary>
+    internal static string StatusText(bool enabled, CollisionAlertsPresence presence, CollisionAlertsQuiet quiet)
+    {
+        if (!enabled)
+            return "Off: this plotter judges every boat with its own CPA settings. "
+                 + "The plugin's alarms still show.";
+        return presence switch
+        {
+            CollisionAlertsPresence.Active =>
+                "Plugin active: it raises the CPA alarm for the boats it reports, with its own "
+                + "distances and times. This plotter covers the rest with the settings above.",
+            CollisionAlertsPresence.Quiet => QuietText(quiet),
+            CollisionAlertsPresence.Stale =>
+                "Plugin found, but it reported no boat recently (no traffic in range, stopped, or "
+                + "no connection). This plotter raises CPA alarms itself until it does.",
+            CollisionAlertsPresence.Absent =>
+                "Plugin not found on the server. This plotter raises every CPA alarm itself.",
+            _ => throw new ArgumentOutOfRangeException(nameof(presence), presence, null),
+        };
+    }
+
+    private static string QuietText(CollisionAlertsQuiet quiet) => quiet switch
+    {
+        CollisionAlertsQuiet.Paused => "Collision Alerts plugin paused — this plotter's CPA alarm is active.",
+        CollisionAlertsQuiet.Region => "Collision Alerts plugin quiet inside a silent region — this plotter's CPA alarm is active.",
+        CollisionAlertsQuiet.Moored => "Collision Alerts plugin quiet while moored — this plotter's CPA alarm is active.",
+        CollisionAlertsQuiet.Anchored => "Collision Alerts plugin quiet at anchor — this plotter's CPA alarm is active.",
+        _ => "Collision Alerts plugin quiet — this plotter's CPA alarm is active.",
+    };
+
+    /// <summary>What the CPA switch does to the plugin's alarms, when it
+    /// is off; null while it is on. A helm who switched CPA off before the
+    /// plugin's alarms had their own key still sees them, and is told how
+    /// to hide them too.</summary>
+    internal static string? CpaSwitchNote(IReadOnlySet<string> disabledKeys)
+    {
+        bool localOff = AlarmRuleId.Cpa.IsDisabledIn(disabledKeys);
+        bool serverOff = AlarmRuleId.CollisionAlerts.IsDisabledIn(disabledKeys);
+        if (serverOff)
+            return "CPA is switched off: the Collision Alerts plugin's alarms are hidden on this plotter.";
+        if (localOff)
+            return "CPA is switched off for this plotter's own alarm only; the Collision Alerts plugin's "
+                 + "alarms still show. Switch CPA on and off again to hide them too.";
+        return null;
+    }
+
+    private async Task OnChanged(ChangeEventArgs e)
+    {
+        bool on = e.Value is bool b && b;
+        await AppSettings.SetUseServerCollisionAlertsAsync(on);
+        Refresh();
+    }
+}

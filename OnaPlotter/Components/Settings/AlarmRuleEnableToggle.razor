@@ -28,6 +28,10 @@
 @code {
     [Parameter, EditorRequired] public AlarmRuleId Rule { get; set; }
 
+    /// <summary>A second source the same switch arms or hides (the CPA
+    /// switch also covers the server plugin's CPA alarms).</summary>
+    [Parameter] public AlarmRuleId? AlsoControls { get; set; }
+
     private string _label = "";
     private string _id = "";
     private bool _disabled;
@@ -46,5 +50,7 @@
     {
         bool on = e.Value is bool b && b;
         await AppSettings.SetAlarmRuleDisabledAsync(_label, disabled: !on);
+        if (AlsoControls?.PersistedKey() is { } also)
+            await AppSettings.SetAlarmRuleDisabledAsync(also, disabled: !on);
     }
 }

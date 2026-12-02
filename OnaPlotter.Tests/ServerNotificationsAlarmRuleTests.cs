@@ -588,4 +588,39 @@ public class ServerNotificationsAlarmRuleTests
         await Assert.That(info.Acknowledger).IsNull();
         await Assert.That(info.CanMute).IsTrue();
     }
+
+    // --- Collision Alerts plugin paths ----------------------------------
+
+    [Test]
+    public async Task CollisionAlertsPluginPaths_LeftToTheirOwnRule()
+    {
+        // CollisionAlertsAlarmRule shows these in the CPA format; the
+        // bridge must not show them a second time.
+        var store = new ServerNotificationStore();
+        store.Apply("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567", "alarm", "m");
+        store.Apply("notifications.environment.depth.belowKeel", "alarm", "shallow");
+        var rule = NewRule(store);
+        var ctx = new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(),
+            TestClock.FixedUtcNow, _ => false);
+
+        var alarms = rule.CheckMany(ctx).ToList();
+
+        await Assert.That(alarms.Count).IsEqualTo(1);
+        await Assert.That(alarms[0].TargetKey).IsEqualTo("notifications.environment.depth.belowKeel");
+    }
+
+    [Test]
+    public async Task AcknowledgedNotification_HiddenUntilItGetsWorse()
+    {
+        var store = new ServerNotificationStore();
+        var acked = new NotificationStatus(false, true, true, true, true);
+        store.Apply("notifications.environment.depth.belowKeel", "warn", "shallow", status: acked);
+        var rule = NewRule(store);
+        var ctx = new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(),
+            TestClock.FixedUtcNow, _ => false);
+        await Assert.That(rule.CheckMany(ctx)).IsEmpty();
+
+        store.Apply("notifications.environment.depth.belowKeel", "alarm", "shallower", status: acked);
+        await Assert.That(rule.CheckMany(ctx).Single().Severity).IsEqualTo(AlarmSeverity.Danger);
+    }
 }

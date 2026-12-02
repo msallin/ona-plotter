@@ -700,7 +700,9 @@
        at the top covers the panic-tap case. Server-side
        notifications (SignalK plugins like depth, anchor, MOB)
        are NOT affected by these toggles - those still surface
-       via the SERVER pass-through bridge. *@
+       via the SERVER pass-through bridge. The Collision Alerts
+       plugin's alarms follow the CPA card's switch only
+       (AlarmRuleId.CollisionAlerts), never the master. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Alarms</h5>
     </div>
@@ -720,7 +722,7 @@
                     </label>
                 </div>
                 <small class="text-muted d-block mt-1">
-                    Server-side SignalK notifications (depth plugin, MOB, anchor plugin, ...) keep firing regardless of this toggle.
+                    Server-side SignalK notifications (depth plugin, MOB, anchor plugin, Collision Alerts, ...) keep firing regardless of this toggle.
                 </small>
             </div>
         </div>
@@ -753,7 +755,7 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Cpa" />
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Cpa" AlsoControls="AlarmRuleId.CollisionAlerts" />
                 <label class="form-label">CPA &amp; TCPA Alarm</label>
                 <div class="input-group">
                     <span class="input-group-text">CPA</span>
@@ -772,6 +774,7 @@
                     <span class="input-group-text">min</span>
                 </div>
                 <small class="text-muted">Audible klaxon + red-blink + always-on label fires when a vessel's projected CPA falls below this distance AND its TCPA is inside this window.</small>
+                <CollisionAlertsSourceToggle />
             </div>
         </div>
     </div>
@@ -1822,11 +1825,10 @@
         }
         else
         {
-            foreach (var id in Alarms.RegisteredRuleIds)
-            {
-                if (id.PersistedKey() is { } key)
-                    await AppSettings.SetAlarmRuleDisabledAsync(key, disabled: true);
-            }
+            // Server alarms (the Collision Alerts plugin's) stay on:
+            // this switch is for the plotter's own rules.
+            foreach (var key in AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds))
+                await AppSettings.SetAlarmRuleDisabledAsync(key, disabled: true);
         }
     }
 

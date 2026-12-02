@@ -95,6 +95,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // the same alarm twice in the banner stack - once from
             // the originating client rule, once from the bridge.
             if (_publishedTracker.IsOwnedPath(n.Path)) continue;
+            // The Collision Alerts plugin's per-target alarms have their
+            // own rule, which shows them in the CPA format.
+            if (CollisionAlertsAlarmRule.Owns(n.Path)) continue;
             yield return BuildAlarmInfo(n, _api, _monitor);
         }
     }
@@ -140,18 +143,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         // banner; rewrite to "MMSI <digits>" so the helm reads a
         // recognisable identifier instead of a 30-char garbage id.
         message = SanitiseUrnMmsi(message);
-        // Build the acknowledger only when the server gave us an id to
-        // address and manages notifications. Its flags mirror the
-        // server's status block; a missing block means "can't tell",
-        // so both actions stay local.
-        IAlarmAcknowledger? ack = null;
-        if (n.Id is string id && monitor.ServerManagesNotifications)
-        {
-            ack = new SignalKNotificationAcknowledger(
-                api, monitor, id,
-                canAcknowledge: n.Status?.CanAcknowledge ?? false,
-                canSilence: (n.Status?.CanSilence ?? false) && !IsEmergency(n));
-        }
+        var ack = BuildAcknowledger(n, api, monitor);
         return new AlarmInfo(
             RuleId: DeriveRuleId(n.Path),
             Title: title,
@@ -170,6 +162,21 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             Muteable: !IsEmergency(n));
     }
 
+    /// <summary>Cross-plotter acknowledge / silence handle for a server
+    /// notification. Built only when the server gave us an id to address
+    /// and manages notifications; its flags mirror the server's status
+    /// block, and a missing block means "can't tell", so both actions stay
+    /// local. Emergencies are never silenceable.</summary>
+    internal static IAlarmAcknowledger? BuildAcknowledger(ServerNotification n, INotificationsApi api,
+        NotificationActionMonitor monitor)
+    {
+        if (n.Id is not string id || !monitor.ServerManagesNotifications) return null;
+        return new SignalKNotificationAcknowledger(
+            api, monitor, id,
+            canAcknowledge: n.Status?.CanAcknowledge ?? false,
+            canSilence: (n.Status?.CanSilence ?? false) && !IsEmergency(n));
+    }
+
     /// <summary>Whether this plotter should sound the notification.
     /// signalk-server drops <c>sound</c> from <c>method</c> once any
     /// plotter silences or acknowledges it, and plugins can raise
@@ -185,7 +192,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         return n.MethodIncludesSound ?? true;
     }
 
-    private static bool IsEmergency(ServerNotification n) =>
+    internal static bool IsEmergency(ServerNotification n) =>
         string.Equals(n.State, "emergency", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Maps a SignalK notification path to a short banner

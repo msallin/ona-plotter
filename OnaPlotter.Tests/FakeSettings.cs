@@ -78,6 +78,7 @@ internal sealed class FakeSettings : IAppSettings
     // tests) override per-construction; see Ctx() in
     // WaypointApproachAlarmRuleTests.
     public bool ServerSideApproachAlarms { get; set; } = true;
+    public bool UseServerCollisionAlerts { get; set; } = true;
     public bool ShowKeyboardHints { get; set; } = false;
     public bool ShowAutopilotHud { get; set; } = false;
     public bool ShowRadarHud { get; set; } = false;
@@ -201,6 +202,11 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetOwnVesselTypeAsync(string v) { OwnVesselType = v; return Task.CompletedTask; }
     public Task SetKeepScreenAwakeAsync(bool v) => Task.CompletedTask;
     public Task SetServerSideApproachAlarmsAsync(bool v) => Task.CompletedTask;
+    public Task SetUseServerCollisionAlertsAsync(bool v)
+    {
+        UseServerCollisionAlerts = v;
+        return Task.CompletedTask;
+    }
     public Task SetShowKeyboardHintsAsync(bool v) { ShowKeyboardHints = v; return Task.CompletedTask; }
     public Task SetShowAutopilotHudAsync(bool v) { ShowAutopilotHud = v; return Task.CompletedTask; }
     public Task SetShowRadarHudAsync(bool v) { ShowRadarHud = v; return Task.CompletedTask; }

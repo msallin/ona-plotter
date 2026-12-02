@@ -60,6 +60,7 @@ public static class SettingKeys
     public const string OwnVesselType = "ownVesselType.v1";
     public const string KeepScreenAwake = "keepScreenAwake.v1";
     public const string ServerSideApproachAlarms = "serverSideApproachAlarms.v1";
+    public const string UseServerCollisionAlerts = "useServerCollisionAlerts.v1";
     public const string ShowKeyboardHints = "showKeyboardHints.v1";
     public const string ShowAutopilotHud = "showAutopilotHud.v1";
     public const string ShowRadarHud = "showRadarHud.v1";

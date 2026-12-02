@@ -78,7 +78,7 @@ public class CpaAlarmRuleTests
     {
         // Head-on closer at 200 m with closing speed 10 m/s -> TCPA ~0.33 min,
         // CPA ~0 nm. Settings defaults (CpaAlarmNm 0.1, TcpaAlarmMin 30) -> alarm.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5, name: "MV Close");
         var alarm = rule.Check(Ctx(nav, [threat], new FakeSettings()));
@@ -101,7 +101,7 @@ public class CpaAlarmRuleTests
         // audio alarm comes through here - pinning that the rule
         // short-circuits when Settings.HarborMode is true so a
         // dismissed visual overlay can't keep the klaxon chirping.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5, name: "MV Close");
         var settings = new FakeSettings { HarborMode = true };
@@ -116,7 +116,7 @@ public class CpaAlarmRuleTests
         // pin the symmetry so a future regression that gates Harbor
         // mode by other means (e.g. a settings cache) can't leave the
         // alarms silenced after the helm releases the toggle.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5);
         var settings = new FakeSettings { HarborMode = false };
@@ -128,7 +128,7 @@ public class CpaAlarmRuleTests
     {
         // If own SOG is null the rule can't project - must return null
         // rather than compute on bogus defaults.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = new NavigationData();
         nav.ApplyPosition(OwnLat, OwnLon);
         // Intentionally no COG / SOG applied.
@@ -139,7 +139,7 @@ public class CpaAlarmRuleTests
     [Test]
     public async Task Silent_WhenVesselLacksMotion()
     {
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var threat = new AisVessel("vessels.x")
         {
             Latitude = OwnLat + 0.01,
@@ -168,7 +168,7 @@ public class CpaAlarmRuleTests
         // MooredVesselTracker.MooredHoldSeconds) has elapsed the target
         // is exempt. First tick still fires: the tracker isn't
         // convinced yet.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipAt(1 * Kn);
         var parked = ThreatNorthOf(60, speedMs: 0.25, name: "Anchored Cat");
         var t0 = DateTime.UtcNow;
@@ -187,7 +187,7 @@ public class CpaAlarmRuleTests
         // A moored / anchored hull dead ahead is exactly what the
         // alarm exists for when we are making way: a stationary target
         // on our track is a collision, not a nuisance.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var moored = ThreatNorthOf(300, speedMs: 0.0, name: "Moored");
         moored.NavigationState = "moored";
 
@@ -202,7 +202,7 @@ public class CpaAlarmRuleTests
         // Review case: own 6 kn on a collision course with a vessel not
         // under command drifting at 0.5 kn. NUC is the vessel least able
         // to keep clear; it must never be exempt.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nuc = ThreatNorthOf(400, speedMs: 0.5 * Kn, name: "NUC");
         nuc.NavigationState = "not under command";
         var t0 = TestClock.FixedUtcNow;
@@ -223,7 +223,7 @@ public class CpaAlarmRuleTests
     {
         // These states mark a hazard the helm must avoid, not a parked
         // neighbour; low own speed does not make them safe to ignore.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var target = ThreatNorthOf(60, speedMs: 0.0, name: "Restricted");
         target.NavigationState = navState;
         var t0 = TestClock.FixedUtcNow;
@@ -238,7 +238,7 @@ public class CpaAlarmRuleTests
         // Review case: own creeping at 0.5 kn through a marina towards a
         // boat on its berth. Moored neighbours are expected at close
         // range here; alarming on every one trains the helm to mute it.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var berth = ThreatNorthOf(40, speedMs: 0.0, name: "On berth");
         berth.NavigationState = "moored";
 
@@ -250,7 +250,7 @@ public class CpaAlarmRuleTests
     {
         // At the threshold the exemption no longer applies; just below
         // it does.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var berth = ThreatNorthOf(60, speedMs: 0.0, name: "On berth");
         berth.NavigationState = "anchored";
 
@@ -264,7 +264,7 @@ public class CpaAlarmRuleTests
         // Just above the 1 kn cutoff - still a threat. Pins the
         // boundary so a future refactor doesn't accidentally widen
         // the filter into "ignore anyone under 2 kn".
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var crawling = ThreatNorthOf(200, speedMs: 0.6, name: "Slow Mover");
         await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [crawling], new FakeSettings()))).IsNotNull();
     }
@@ -274,7 +274,7 @@ public class CpaAlarmRuleTests
     {
         // Same closing scenario as "fires" but marked as buddy - must
         // NOT fire. This is the spec: friends are never threats.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var buddy = ThreatNorthOf(200, name: "Sailing Companion", buddy: true);
         await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [buddy], new FakeSettings()))).IsNull();
     }
@@ -282,7 +282,7 @@ public class CpaAlarmRuleTests
     [Test]
     public async Task HonoursSnoozePredicate()
     {
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var threat = ThreatNorthOf(200);
         bool IsSnoozed(string ctx) => ctx == threat.Context;
         await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), IsSnoozed))).IsNull();
@@ -296,7 +296,7 @@ public class CpaAlarmRuleTests
         // Bit-exact equality is brittle to floating-point drift in
         // the Cpa.Compute projection, so we pin the inequality with
         // a 10% margin on each side rather than a 0% edge.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipUnderway();
         double cpaLimitNm = 0.5;
         double metresPerDegLon = 111_320 * Math.Cos(OwnLat * Math.PI / 180);
@@ -337,7 +337,7 @@ public class CpaAlarmRuleTests
         // Threat inside CPA radius but TCPA way beyond the alarm
         // lookahead. 80 nm distant (~ 148 km), closing at 5+5 = 10 m/s
         // -> TCPA ~ 247 min. Default TcpaAlarmMin = 30. Must not fire.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var threat = ThreatNorthOf(metresNorth: 148_000, speedMs: 5);
         // Tighten the lookahead so the geometry is unambiguous against
         // the test threshold rather than the production default (which
@@ -353,7 +353,7 @@ public class CpaAlarmRuleTests
         // alarm-tier CPA limit AND TCPA inside the alarm-tier window
         // fires the audible klaxon. Pin so a future "be more
         // conservative" change doesn't suppress real alarms.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipUnderway();
         // ~0.7 nm north (~1296 m), head-on closing at 10 m/s -> TCPA
         // ~2 min, CPA ~0 nm. With FakeSettings defaults (CpaAlarmNm
@@ -371,7 +371,7 @@ public class CpaAlarmRuleTests
         // whichever vessel AisStore enumerated first and hid the other,
         // and a dismiss on the first then silenced the second for the
         // whole 15 min CPA cooldown.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var far = ThreatNorthOf(600, name: "Far");
         var near = ThreatNorthOf(200, name: "Near");
         var alarms = ((IAlarmRule)rule).CheckMany(Ctx(OwnShipUnderway(), [far, near], new FakeSettings())).ToList();
@@ -385,7 +385,7 @@ public class CpaAlarmRuleTests
     {
         // The single-result view is the most imminent threat, not the
         // first in enumeration order.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var far = ThreatNorthOf(600, name: "Far");
         var near = ThreatNorthOf(200, name: "Near");
         var alarm = rule.Check(Ctx(OwnShipUnderway(), [far, near], new FakeSettings()));
@@ -399,7 +399,7 @@ public class CpaAlarmRuleTests
         // End to end through the manager: the nearer threat tops the
         // stack (TTI ordering), and dismissing it leaves the other
         // threat on the banner instead of silencing every CPA alarm.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var clock = TestClock.FixedUtcNow;
         var settings = new FakeSettings();
         var mgr = AlarmManagerFactory.Create([rule], new DelegateTimeProvider(() => clock), settings);
@@ -423,7 +423,7 @@ public class CpaAlarmRuleTests
         // AIS COG is true. Own COG must be true too, whatever the HUD
         // shows: a 20 deg magnetic offset moves a 1.5 km head-on
         // closer from CPA ~0 nm to ~0.14 nm and silences the alarm.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = new NavigationData { PreferMagneticCourse = true };
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
@@ -440,7 +440,7 @@ public class CpaAlarmRuleTests
         // Head-on closer reported 3000 m north 120 s ago at 5 m/s: it is
         // now ~2400 m north. Closing at 10 m/s, TCPA must be ~4 min, not
         // the ~5 min the raw fix gives.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var t0 = TestClock.FixedUtcNow;
         var threat = ThreatNorthOf(3000, speedMs: 5, name: "Closing");
         threat.PositionUpdatedUtc = t0.AddSeconds(-120);
@@ -453,7 +453,7 @@ public class CpaAlarmRuleTests
     [Test]
     public async Task SkipsTargetWhoseFixIsTooOldToProject()
     {
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var t0 = TestClock.FixedUtcNow;
         var threat = ThreatNorthOf(200, speedMs: 5, name: "Lost");
         threat.PositionUpdatedUtc = t0 - OnaPlotter.Utilities.AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1);
@@ -466,7 +466,7 @@ public class CpaAlarmRuleTests
     {
         // A fresh rule with an empty vessel list returns null, which
         // AlarmManager uses to auto-clear any stale CPA entry.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [], new FakeSettings()))).IsNull();
     }
 
@@ -477,7 +477,7 @@ public class CpaAlarmRuleTests
         // ordering and stack semantics. If any of these change
         // accidentally, rules above/below this priority level re-
         // order, which is a subtle visual regression.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         await Assert.That(rule.Title).IsEqualTo("CPA");
         await Assert.That(rule.Priority).IsEqualTo(200);
         await Assert.That(rule.AutoClear).IsTrue();
@@ -551,7 +551,7 @@ public class CpaAlarmRuleTests
         // threshold (~926 m) would have fired; the anchor 30 m
         // (~0.0162 nm) threshold does not. Pins that a stationary boat
         // in an anchorage does not cry CPA on every passing vessel.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = new NavigationData();
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
@@ -587,7 +587,7 @@ public class CpaAlarmRuleTests
         // The helpers return null for those cases; this test pins
         // that the message has no dangling separators when the
         // classifier doesn't produce a useful label.
-        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker());
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5, name: "MV Close");
         var alarm = rule.Check(Ctx(nav, [threat], new FakeSettings()));
@@ -603,5 +603,48 @@ public class CpaAlarmRuleTests
         await Assert.That(alarm.Message).DoesNotContain(" - , ");
         // Defensive: also rule out the single-empty-label case.
         await Assert.That(alarm.Message).DoesNotContain("- ,");
+    }
+
+    // --- server Collision Alerts plugin coverage -------------------------
+
+    [Test]
+    public async Task TargetCoveredByServerPlugin_IsLeftToThePlugin()
+    {
+        // Two boats closing; the plugin reports the first. The local rule
+        // raises only the second, so no boat gets two differently-tuned
+        // alarms.
+        var source = new FakeCollisionAlertSource();
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), source);
+        var covered = ThreatNorthOf(200, name: "COVERED");
+        var local = ThreatNorthOf(250, name: "LOCAL");
+        source.Covered.Add(covered.Context);
+
+        var alarms = rule.CheckMany(Ctx(OwnShipUnderway(), [covered, local], new FakeSettings())).ToList();
+
+        await Assert.That(alarms.Count).IsEqualTo(1);
+        await Assert.That(alarms[0].TargetKey).IsEqualTo(local.Context);
+    }
+
+    [Test]
+    public async Task ServerPluginSettingOff_EveryTargetIsLocal()
+    {
+        var source = new FakeCollisionAlertSource { Enabled = false };
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), source);
+        var threat = ThreatNorthOf(200);
+        source.Covered.Add(threat.Context);
+
+        var alarm = rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
+
+        await Assert.That(alarm).IsNotNull();
+    }
+
+    [Test]
+    public async Task Message_KeepsTheCompactCpaFormat()
+    {
+        var rule = new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None);
+        var alarm = rule.Check(Ctx(OwnShipUnderway(), [ThreatNorthOf(600, name: "ALPHA")], new FakeSettings()));
+
+        // Head-on at 600 m, closing 10 m/s: CPA ~0, TCPA 1 min.
+        await Assert.That(alarm!.Message).StartsWith("ALPHA: CPA 0.00nm T -1′");
     }
 }

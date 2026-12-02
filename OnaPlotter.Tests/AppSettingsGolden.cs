@@ -228,6 +228,8 @@ SetThemeAsync(headingMagnetic) => theme.v1=system;
 SetThemeAsync() => theme.v1=system;
 SetTideVisibleAsync(True) => tideVisible.v1=true;
 SetTideVisibleAsync(False) => tideVisible.v1=false;
+SetUseServerCollisionAlertsAsync(True) => useServerCollisionAlerts.v1=true;
+SetUseServerCollisionAlertsAsync(False) => useServerCollisionAlerts.v1=false;
 SetWeatherOverlayOpacityAsync(12.5) => weatherOverlayOpacity.v1=0.95;
 SetWeatherOverlayOpacityAsync(-7.3) => weatherOverlayOpacity.v1=0.05;
 SetWeatherOverlayOpacityAsync(99999.9) => weatherOverlayOpacity.v1=0.95;
