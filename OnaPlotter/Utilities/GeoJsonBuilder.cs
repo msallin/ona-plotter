@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OnaPlotter.Utilities;
 
 /// <summary>
@@ -67,7 +69,7 @@ internal static class GeoJsonBuilder
         // up named record types.
         if (createdAt is DateTime t)
         {
-            string createdAtIso = t.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+            string createdAtIso = t.ToString("o", CultureInfo.InvariantCulture);
             return new { name, feature, createdAt = createdAtIso };
         }
         return new { name, feature };
@@ -76,19 +78,28 @@ internal static class GeoJsonBuilder
     /// <summary>
     /// Variant used for routes: the <c>properties</c> block gets an
     /// extra <c>coordinatesMeta</c> array (one entry per waypoint,
-    /// empty-name placeholders so downstream editors have slots to
-    /// fill in), and a top-level <c>distance</c> in metres so the
-    /// Layers panel + Resources page can show "12.4 nm" without
-    /// having to recompute the haversine sum on every render.
-    /// Without the field the sk-resource record had no distance, the
-    /// SignalkRoute DTO saw <c>null</c>, and the Routes layer showed
-    /// "-" while a route saved by a peer SignalK client on the same
-    /// server (peers send distance) showed the correct value.
+    /// named "WP1", "WP2", ... in route order), and a top-level
+    /// <c>distance</c> in metres so the Layers panel + Resources page
+    /// can show "12.4 nm" without recomputing the haversine sum on
+    /// every render. Peer Signal K clients send distance too; without
+    /// it the Routes layer shows "-".
+    /// <para>
+    /// The names must be non-empty and distinct. The server's Course API
+    /// publishes them as <c>navigation.course.nextPoint.name</c> /
+    /// <c>previousPoint.name</c>, and signalk-to-nmea0183 sends those as
+    /// the RMB / APB / BWC waypoint IDs. NMEA 0183 autopilots recognise a
+    /// new leg by the destination ID changing; with an empty name on
+    /// every point the ID never changes, so after the first waypoint the
+    /// autopilot does not pick up the next one. The resource schema
+    /// requires <c>name</c> on every entry, so it cannot be left out to
+    /// get the server's own "WPn" fallback.
+    /// </para>
     /// </summary>
     public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters, string? description = null)
     {
         var coordinatesMeta = new object[waypointCount];
-        for (int i = 0; i < waypointCount; i++) coordinatesMeta[i] = new { name = "" };
+        for (int i = 0; i < waypointCount; i++)
+            coordinatesMeta[i] = new { name = string.Create(CultureInfo.InvariantCulture, $"WP{i + 1}") };
 
         return new
         {
