@@ -1,0 +1,163 @@
+// Tests for routeEditLayer.js: how many Leaflet layers loading and
+// editing a route creates. Leaflet is stubbed with the surface the
+// module touches and every created / removed layer is counted.
+//
+// Pins that opening a long route (an imported GPX track) for editing
+// costs one marker per waypoint and at most one leg label per leg,
+// built once. Leg labels are Leaflet tooltips, each of which forces
+// a page layout, so the count of created labels is the cost.
+//
+// Run with: node --test OnaPlotter/wwwroot/js/routeEditLayer.test.js
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+function fakeLayer(kind, counts) {
+    counts[kind]++;
+    return {
+        kind,
+        on() { return this; },
+        addTo(container) { container.addLayer(this); return this; },
+        setLatLngs() { counts.setLatLngs++; return this; },
+        setLatLng() { counts.tooltipMoves++; return this; },
+        setContent() { return this; },
+    };
+}
+
+// Fresh module instance per test (module-scope edit state) with its
+// own Leaflet stub.
+async function freshLayer() {
+    const counts = {
+        marker: 0, polyline: 0, tooltip: 0, layerGroup: 0,
+        setLatLngs: 0, tooltipMoves: 0, removed: 0,
+    };
+    const layerGroup = () => {
+        counts.layerGroup++;
+        const group = {
+            layers: new Set(),
+            addLayer(l) { this.layers.add(l); },
+            removeLayer(l) { counts.removed++; this.layers.delete(l); },
+            addTo() { return this; },
+            count(kind) { return [...this.layers].filter(l => l.kind === kind).length; },
+        };
+        counts.group = group;
+        return group;
+    };
+    globalThis.L = {
+        layerGroup,
+        marker: () => fakeLayer('marker', counts),
+        polyline: () => fakeLayer('polyline', counts),
+        tooltip: () => fakeLayer('tooltip', counts),
+        divIcon: () => ({}),
+    };
+    globalThis.requestAnimationFrame = () => 0;
+    const mod = await import(`./routeEditLayer.js?t=${Date.now()}_${Math.random()}`);
+    mod.init({ removeLayer() {} }, { colors: { current: '#000' }, pointToSegmentPixels: () => 0 });
+    return { mod, counts };
+}
+
+// [lat, lon] pairs along a parallel, ~70 m apart.
+function route(n) {
+    return Array.from({ length: n }, (_, i) => [60.0, 23.4 + i * 0.00125]);
+}
+
+describe('loadRouteForEdit', () => {
+    it('builds one marker per waypoint and one label per leg, once', async () => {
+        // Hand-planned route: labels on every leg.
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(10));
+
+        assert.equal(counts.marker, 10);
+        assert.equal(counts.polyline, 2, 'dashed line + hit line');
+        assert.equal(counts.tooltip, 9, 'no label is created twice');
+        assert.equal(counts.removed, 0);
+        assert.equal(counts.group.count('tooltip'), 9);
+        assert.deepEqual(mod.getEditRouteCoords(), route(10));
+    });
+
+    it('labels every leg up to the limit', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(mod.MAX_LEG_LABELS + 1));
+        assert.equal(counts.tooltip, mod.MAX_LEG_LABELS);
+    });
+
+    it('skips leg labels above the limit', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(mod.MAX_LEG_LABELS + 2));
+        assert.equal(counts.marker, mod.MAX_LEG_LABELS + 2);
+        assert.equal(counts.tooltip, 0);
+    });
+
+    it('opens a 4000-waypoint GPX import with linear work', async () => {
+        // Track-only GPX thinned to 10 m keeps thousands of vertices.
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(4000));
+        assert.equal(counts.marker, 4000);
+        assert.equal(counts.polyline, 2);
+        assert.equal(counts.setLatLngs, 0, 'polyline is built once, not redrawn per vertex');
+        assert.equal(counts.tooltip, 0);
+    });
+
+    it('copies the input so later edits do not write into the caller array', async () => {
+        const { mod } = await freshLayer();
+        const input = route(3);
+        mod.loadRouteForEdit(input);
+        mod.reverseEditRoute();
+        assert.deepEqual(input, route(3));
+    });
+
+    it('handles empty and single-point routes', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit([]);
+        assert.equal(counts.marker, 0);
+        assert.equal(counts.polyline, 0);
+        mod.loadRouteForEdit(route(1));
+        assert.equal(counts.marker, 1);
+        assert.equal(counts.polyline, 0);
+        assert.equal(counts.tooltip, 0);
+    });
+});
+
+describe('leg labels on edits', () => {
+    it('appending a waypoint adds one label and keeps the rest', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(5));
+        mod.addEditWaypoint(60.0, 23.5);
+        assert.equal(counts.tooltip, 5);
+        assert.equal(counts.removed, 0);
+        assert.equal(counts.group.count('tooltip'), 5);
+    });
+
+    it('removing a waypoint drops one label and reuses the others', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(5));
+        mod.removeRouteEditWaypoint(4);
+        assert.equal(counts.tooltip, 4, 'no label recreated');
+        assert.equal(counts.group.count('tooltip'), 3);
+    });
+
+    it('removing a waypoint moves only the labels whose leg changed', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(5));
+        const movesAfterLoad = counts.tooltipMoves;
+        mod.removeRouteEditWaypoint(3);
+        // Legs 0 and 1 keep their vertices; only leg 2 now spans 2 -> 4.
+        assert.equal(counts.tooltip, 4);
+        assert.equal(counts.group.count('tooltip'), 3);
+        assert.equal(counts.tooltipMoves - movesAfterLoad, 1);
+    });
+
+    it('dropping back to the limit labels every leg again', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(mod.MAX_LEG_LABELS + 2));
+        mod.removeRouteEditWaypoint(0);
+        assert.equal(counts.group.count('tooltip'), mod.MAX_LEG_LABELS);
+    });
+
+    it('crossing the limit by appending removes every label', async () => {
+        const { mod, counts } = await freshLayer();
+        mod.loadRouteForEdit(route(mod.MAX_LEG_LABELS + 1));
+        mod.addEditWaypoint(61.0, 24.0);
+        assert.equal(counts.group.count('tooltip'), 0);
+    });
+});
