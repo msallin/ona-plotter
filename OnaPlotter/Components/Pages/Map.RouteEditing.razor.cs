@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.JSInterop;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -310,18 +311,22 @@ public partial class Map
     {
         if (_editJs is null || _routeJs is null || route.Feature?.Geometry is null) return;
 
-        // Convert GeoJSON [lon, lat] to Leaflet [lat, lon].
-        var coords = new List<double[]>();
-        foreach (var point in route.Feature.Geometry.Coordinates.EnumerateArray())
+        // Convert GeoJSON [lon, lat] to Leaflet [lat, lon]. Unusable
+        // positions are skipped; Save would drop them from the server
+        // copy, so say so before the helm edits.
+        // A route with fewer than two usable positions has nothing to
+        // edit; opening an empty editor would read as "route lost".
+        var coords = ParseRouteCoords(route);
+        var raw = route.Feature.Geometry.Coordinates;
+        string label = string.IsNullOrEmpty(route.Name) ? route.Id : route.Name;
+        if (coords.Length < 2)
         {
-            var arr = new double[2];
-            int i = 0;
-            foreach (var val in point.EnumerateArray())
-            {
-                if (i < 2) arr[i++] = val.GetDouble();
-            }
-            coords.Add([arr[1], arr[0]]);
+            Toasts.Error($"Route '{label}' has no readable geometry; can't edit it");
+            return;
         }
+        int skipped = raw.ValueKind == JsonValueKind.Array ? raw.GetArrayLength() - coords.Length : 0;
+        if (skipped > 0)
+            Toasts.Warning($"Route '{label}' has {skipped} invalid waypoint(s); they are left out and Save removes them");
 
         routeEditMode = true;
         routeEditId = route.Id;                 // save will PUT in place
@@ -374,7 +379,7 @@ public partial class Map
             await _routeJs.SetActiveOverlayHiddenAsync(true);
         }
 
-        await _editJs.LoadRouteForEditAsync(coords.ToArray());
+        await _editJs.LoadRouteForEditAsync(coords);
         routeStatsTimer = new System.Threading.Timer(
             _ => _ = UpdateRouteStats(), null,
             RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);

@@ -18,12 +18,19 @@ let routeEditMarkers = [];
 let routeEditLine = null;
 let routeEditHitLine = null;
 // One tooltip per leg, anchored at the segment midpoint, showing the
-// leg's distance. Rebuilt on every redrawEditLine call so drag /
-// insert / remove all keep the labels in sync. Distance only (no
+// leg's distance. Re-synced on every redrawEditLine call so drag /
+// insert / remove all keep the labels current. Distance only (no
 // bearing) - bearing changes leg-by-leg as the boat sails the route
 // and the active-route layer renders the live numbers; the static
 // edit-time label is for "is this leg too long?" planning.
 let routeEditLegLabels = [];
+// Above this many legs the route carries no leg labels. Each Leaflet
+// tooltip forces a layout when it is placed, and that layout grows
+// with the labels already on the page, so a few thousand labels (an
+// imported GPX track) take seconds to build; at that density they
+// also overlap into an unreadable band at any zoom that shows the
+// route. Hand-planned routes stay far below the limit.
+export const MAX_LEG_LABELS = 200;
 // Set briefly inside insertEditVertexOnSegment; consumed by the
 // map-click handler on the very next click event. Stops an
 // insert-on-leg from also appending the point at the end of the
@@ -89,17 +96,23 @@ function clearLegLabels() {
     routeEditLegLabels = [];
 }
 
-// Per-leg distance labels at each segment midpoint. Same leg count
-// (a vertex drag): update in place, and only the legs whose geometry
-// moved, since every tooltip move or content change is a layout. A
-// changed count (insert / remove) rebuilds.
+// Per-leg distance labels at each segment midpoint. Existing labels
+// are reused by leg index and only the legs whose geometry moved are
+// touched, since every tooltip move or content change is a layout.
+// A changed count (append / insert / remove) adds or drops labels at
+// the tail only: recreating them all would leave the removed ones in
+// the DOM for Leaflet's 200 ms fade, so each new label would lay out
+// an ever larger page.
 function rebuildLegLabels() {
-    if (!routeEditLayer || routeEditCoords.length < 2) {
+    if (!routeEditLayer || routeEditCoords.length < 2
+        || routeEditCoords.length - 1 > MAX_LEG_LABELS) {
         clearLegLabels();
         return;
     }
     const legs = routeEditCoords.length - 1;
-    if (routeEditLegLabels.length !== legs) clearLegLabels();
+    while (routeEditLegLabels.length > legs) {
+        routeEditLayer.removeLayer(routeEditLegLabels.pop());
+    }
     for (let i = 1; i <= legs; i++) {
         const a = routeEditCoords[i - 1];
         const b = routeEditCoords[i];
@@ -301,14 +314,17 @@ export function removeRouteEditWaypoint(index) {
 // derives (waypointCount, totalDistanceNm) from getEditRouteCoords +
 // RouteProgress.TotalDistanceMeters. One haversine sum, in C#.
 
-// Load an existing saved route into edit mode for editing.
+// Load an existing saved route into edit mode for editing. Builds
+// the markers, the polyline and the leg labels in one pass; adding
+// the points one by one through addEditWaypoint would redraw the
+// polyline and re-walk the labels once per waypoint, quadratic in
+// the route length.
 export function loadRouteForEdit(coords) {
     stopRouteEdit();
     routeEditMode = true;
     routeEditLayer = L.layerGroup().addTo(mapRef);
-    for (const c of coords) {
-        addEditWaypoint(c[0], c[1]);
-    }
+    routeEditCoords = coords.map(c => [c[0], c[1]]);
+    rebuildRouteEditMarkers();
 }
 
 export function dispose() {

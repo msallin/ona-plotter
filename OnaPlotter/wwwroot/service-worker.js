@@ -1295,7 +1295,9 @@
 //               pauses the Collision Alerts plugin; AIS chips follow it.
 // v130 -> v131: CollisionAlertsQuietChip on the map (plugin quiet reason,
 //               Resume); Paths page Collision Alerts group.
-const CACHE_NAME = 'ona-plotter-v131';
+// v131 -> v132: routeEditLayer.js loads a route for edit in one pass and
+//               drops leg labels above 200 legs (long routes froze Edit).
+const CACHE_NAME = 'ona-plotter-v132';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -2229,53 +2229,40 @@
         foreach (var route in availableRoutes)
         {
             if (route.Feature?.Geometry is null) { routeBounds[route.Id] = null; continue; }
-            try
-            {
-                var coords = ParseRouteCoords(route);
-                routeCoordsCache[route.Id] = coords;
-                if (coords.Length == 0) { routeBounds[route.Id] = null; continue; }
+            var coords = ParseRouteCoords(route);
+            routeCoordsCache[route.Id] = coords;
+            if (coords.Length == 0) { routeBounds[route.Id] = null; continue; }
 
-                double minLat = double.MaxValue, maxLat = double.MinValue;
-                double minLon = double.MaxValue, maxLon = double.MinValue;
-                foreach (var ll in coords)
-                {
-                    double lat = ll[0], lon = ll[1];
-                    if (lat < minLat) minLat = lat;
-                    if (lat > maxLat) maxLat = lat;
-                    if (lon < minLon) minLon = lon;
-                    if (lon > maxLon) maxLon = lon;
-                }
-                routeBounds[route.Id] = (minLat, maxLat, minLon, maxLon);
-            }
-            catch
+            double minLat = double.MaxValue, maxLat = double.MinValue;
+            double minLon = double.MaxValue, maxLon = double.MinValue;
+            foreach (var ll in coords)
             {
-                routeBounds[route.Id] = null;
+                double lat = ll[0], lon = ll[1];
+                if (lat < minLat) minLat = lat;
+                if (lat > maxLat) maxLat = lat;
+                if (lon < minLon) minLon = lon;
+                if (lon > maxLon) maxLon = lon;
             }
+            routeBounds[route.Id] = (minLat, maxLat, minLon, maxLon);
         }
     }
 
     /// <summary>Parse a route's GeoJSON Coordinates into Leaflet-ordered
-    /// [lat, lon] pairs. Used by both PrecomputeRouteBounds (which
-    /// seeds the cache) and AddRouteToMap (which reads from it for
-    /// routes already cached, parses fresh for ad-hoc routes that
-    /// arrive after the seed). Pure helper; no side effects.</summary>
-    private static double[][] ParseRouteCoords(SignalkRoute route)
-    {
-        if (route.Feature?.Geometry is null) return [];
-        var coords = new List<double[]>();
-        foreach (var point in route.Feature.Geometry.Coordinates.EnumerateArray())
-        {
-            var arr = new double[2];
-            int i = 0;
-            foreach (var val in point.EnumerateArray())
-            {
-                if (i < 2) arr[i++] = val.GetDouble();
-            }
-            // GeoJSON [lon, lat] -> Leaflet [lat, lon].
-            coords.Add([arr[1], arr[0]]);
-        }
-        return [.. coords];
-    }
+    /// [lat, lon] pairs. Used by PrecomputeRouteBounds (which seeds the
+    /// cache), AddRouteToMap (which reads from it for routes already
+    /// cached, parses fresh for ad-hoc routes that arrive after the
+    /// seed) and EditRoute. A position the helm can't use (null or
+    /// string member, fewer than two numbers) is skipped rather than
+    /// thrown on: the server's schema rejects those on write, but
+    /// resources written straight to disk or by an older server still
+    /// carry them, and one bad vertex must not take the chart page
+    /// down. Altitude is dropped.
+    /// <code>
+    /// [[24.95, 60.15, 1.5], [24.96, null], [24.97, 60.16]]
+    ///   -> [[60.15, 24.95], [60.16, 24.97]]
+    /// </code></summary>
+    internal static double[][] ParseRouteCoords(SignalkRoute route) =>
+        route.Feature?.Geometry?.Coordinates.ToLeafletLineString() ?? [];
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>
     /// (see <see cref="OnaPlotter.Components.Map.MapHud.RefreshAsync"/>);
