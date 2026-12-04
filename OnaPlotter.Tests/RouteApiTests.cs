@@ -186,6 +186,8 @@ public class RouteApiTests
         // One coordinatesMeta entry per waypoint.
         var meta = props.GetProperty("coordinatesMeta");
         await Assert.That(meta.GetArrayLength()).IsEqualTo(3);
+        await Assert.That(meta[0].GetProperty("name").GetString()).IsEqualTo("WP1");
+        await Assert.That(meta[2].GetProperty("name").GetString()).IsEqualTo("WP3");
 
         // Coordinates flipped to GeoJSON [lon, lat] order.
         var coords = feature.GetProperty("geometry").GetProperty("coordinates");

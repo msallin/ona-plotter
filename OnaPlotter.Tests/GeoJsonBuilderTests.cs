@@ -78,10 +78,56 @@ public class GeoJsonBuilderTests
         var json = Serialize(body);
 
         await Assert.That(json).Contains("\"coordinatesMeta\":");
-        // 3 empty-name slots. Exact count matters because chartplotters
-        // index into this by waypoint index.
-        var occurrences = json.Split("{\"name\":\"\"}").Length - 1;
-        await Assert.That(occurrences).IsEqualTo(3);
+        // Exactly one slot per waypoint, in order: chartplotters and the
+        // server's Course API index into this by waypoint index.
+        await Assert.That(json).Contains("[{\"name\":\"WP1\"},{\"name\":\"WP2\"},{\"name\":\"WP3\"}]");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_NoWaypoints_EmitsEmptyCoordinatesMeta()
+    {
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "Empty",
+            GeoJsonBuilder.LineString(Array.Empty<double[]>()),
+            waypointCount: 0,
+            distanceMeters: null);
+
+        await Assert.That(Serialize(body)).Contains("\"coordinatesMeta\":[]");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_SingleWaypoint_IsNamedWp1()
+    {
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "One",
+            GeoJsonBuilder.LineString(new[] { new[] { 47.0, 8.0 } }),
+            waypointCount: 1,
+            distanceMeters: null);
+
+        await Assert.That(Serialize(body)).Contains("\"coordinatesMeta\":[{\"name\":\"WP1\"}]");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_EveryWaypointNameIsNonEmptyAndUnique()
+    {
+        // Use case: an NMEA 0183 autopilot following a route through
+        // signalk-to-nmea0183. The server forwards these names as the
+        // RMB / APB / BWC waypoint IDs; an empty or repeated ID hides the
+        // leg change, so the autopilot keeps steering to the first point.
+        const int count = 12;
+        var coords = Enumerable.Range(0, count).Select(i => new[] { 47.0 + i * 0.01, 8.0 }).ToArray();
+        var body = GeoJsonBuilder.RouteFeatureBody("Passage", GeoJsonBuilder.LineString(coords), count, null);
+
+        using var doc = System.Text.Json.JsonDocument.Parse(Serialize(body));
+        var names = doc.RootElement.GetProperty("feature").GetProperty("properties")
+            .GetProperty("coordinatesMeta").EnumerateArray()
+            .Select(m => m.GetProperty("name").GetString())
+            .ToArray();
+
+        await Assert.That(names.Length).IsEqualTo(count);
+        await Assert.That(names.All(n => !string.IsNullOrEmpty(n))).IsTrue();
+        await Assert.That(names.Distinct().Count()).IsEqualTo(count);
+        await Assert.That(names[^1]).IsEqualTo("WP12");
     }
 
     [Test]
