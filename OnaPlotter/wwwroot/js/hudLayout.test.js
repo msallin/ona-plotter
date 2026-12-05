@@ -33,10 +33,20 @@ describe('bottomStackOffset', () => {
 
 // Minimal DOM + observer stand-ins: a map div inside a .map-container
 // that holds a .hud-stack-bc and, unless brHeight is null, a
-// .hud-stack-br of the given heights. `editBar` is mutable: set it to a
-// fakeStack to put a .route-edit-bar in the container.
+// .hud-stack-br of the given heights. `children` is mutable: push
+// fakeBar()s to model the edit panels Blazor renders into the container.
 function fakeStack(height) {
     return { height, getBoundingClientRect() { return { height: this.height }; } };
+}
+function fakeBar(height, ...classes) {
+    return { ...fakeStack(height), classes: ['route-edit-bar', ...classes] };
+}
+// The one bar selector hudLayout.js uses, evaluated over the fake
+// container's direct children.
+const EDIT_BAR_SELECTOR = ':scope > .route-edit-bar:not(.anchor-edit-bar)';
+function firstEditBar(children) {
+    return children.find(c => c.classes.includes('route-edit-bar')
+        && !c.classes.includes('anchor-edit-bar')) ?? null;
 }
 function fakeMap(stackHeight, brHeight = null) {
     const props = {};
@@ -44,10 +54,10 @@ function fakeMap(stackHeight, brHeight = null) {
     const br = brHeight === null ? null : fakeStack(brHeight);
     const container = {
         style: { setProperty: (k, v) => { props[k] = v; } },
-        editBar: null,
+        children: [],
         querySelector: (sel) => (sel === '.hud-stack-bc' ? stack
             : sel === '.hud-stack-br' ? br
-            : sel === '.route-edit-bar' ? container.editBar : null),
+            : sel === EDIT_BAR_SELECTOR ? firstEditBar(container.children) : null),
     };
     const mapElement = { closest: (sel) => (sel === '.map-container' ? container : null) };
     return { mapElement, container, stack, br, props };
@@ -149,8 +159,8 @@ describe('observeBottomStack', () => {
         assert.deepEqual(mutations.opts, { childList: true });
 
         // Edit mode starts: Blazor adds the bar to the container.
-        const bar = fakeStack(112);
-        container.editBar = bar;
+        const bar = fakeBar(112);
+        container.children.push(bar);
         mutations.cb();
         assert.equal(props['--edit-bar-h'], '120px');
         assert.ok(observers[0].targets.includes(bar));
@@ -162,9 +172,43 @@ describe('observeBottomStack', () => {
 
         // Save / Cancel: the bar leaves, the offset drops and the
         // detached bar is no longer observed.
-        container.editBar = null;
+        container.children = [];
         mutations.cb();
         assert.equal(props['--edit-bar-h'], '0px');
         assert.ok(!observers[0].targets.includes(bar));
+    });
+
+    it('ignores the anchor panel bar, which shares the edit bar styling', () => {
+        // Anchor panel open (66 px) while a route is being edited (112 px).
+        const observers = installObserverStub();
+        const { mapElement, container, props } = fakeMap(0, 108);
+        const anchorBar = fakeBar(66, 'anchor-edit-bar');
+        container.children.push(anchorBar);
+        observeBottomStack(mapElement);
+        assert.equal(props['--edit-bar-h'], '0px');
+
+        const routeBar = fakeBar(112);
+        container.children.push(routeBar);
+        observers.mutation[0].cb();
+        assert.equal(props['--edit-bar-h'], '120px');
+        assert.ok(!observers[0].targets.includes(anchorBar));
+    });
+
+    it('follows a bar replaced in one mutation (route edit to polygon edit)', () => {
+        const observers = installObserverStub();
+        const { mapElement, container, props } = fakeMap(0, 108);
+        const routeBar = fakeBar(112);
+        container.children.push(routeBar);
+        observeBottomStack(mapElement);
+        assert.equal(props['--edit-bar-h'], '120px');
+
+        // Starting a polygon edit cancels the route edit in the same
+        // render: one mutation swaps the bars.
+        const polygonBar = fakeBar(62);
+        container.children = [polygonBar];
+        observers.mutation[0].cb();
+        assert.equal(props['--edit-bar-h'], '70px');
+        assert.ok(!observers[0].targets.includes(routeBar));
+        assert.ok(observers[0].targets.includes(polygonBar));
     });
 });

@@ -8,7 +8,7 @@
 //   - .hud-stack-br (bottom-right corner cards): the Layers panel docks
 //     on the right and opens above them instead of over them
 //     (--br-stack-h).
-//   - .route-edit-bar (route / polygon edit controls, above the control
+//   - the route / polygon edit bar (.route-edit-bar, above the control
 //     bar): while editing, the cards that stay on screen (anchor drag
 //     alarm, engaged autopilot) are lifted above it (--edit-bar-h). The
 //     bar comes and goes with edit mode, so it is picked up from the
@@ -39,7 +39,10 @@ const STACKS = [
     ['.hud-stack-bc', '--bc-stack-h'],
     ['.hud-stack-br', '--br-stack-h'],
 ];
-const EDIT_BAR = '.route-edit-bar';
+// Direct child only (the edit panels render straight into the
+// container), and not the anchor panel, which reuses the bar's styling
+// ("route-edit-bar anchor-edit-bar") but is not an edit mode.
+const EDIT_BAR = ':scope > .route-edit-bar:not(.anchor-edit-bar)';
 const EDIT_BAR_PROP = '--edit-bar-h';
 
 let _observer = null;

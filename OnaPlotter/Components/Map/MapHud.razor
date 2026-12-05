@@ -18,13 +18,13 @@
    list and the edit bar (placement per layout tier in app.css, next to
    the editing rule). Same values, colouring and freshness badges as
    the full cards. Pointer-events stay off so a tap on it still drops a
-   waypoint on the chart underneath. No live-region role: announcing
-   every SOG change would drown the screen reader. *@
+   waypoint on the chart underneath. role="group" names it without a
+   live region: announcing every SOG change would drown the screen reader. *@
 @if (ShowSafetyStrip)
 {
     var stripDepth = Data.DepthBelowKeel ?? Data.Depth;
     var stripDepthFreshness = Data.FreshnessOf(Data.DepthUpdatedUtc);
-    <div class="hud-panel hud-card hud-safety-strip" aria-label="Depth and speed over ground">
+    <div class="hud-panel hud-card hud-safety-strip" role="group" aria-label="Depth and speed over ground">
         <div class="hud-safety-cell">
             <div class="hud-label">
                 Depth
@@ -480,7 +480,7 @@
    and the compass needle in the same eye scan. *@
 @if (ShowAutopilotHud && Data.AutopilotState is not null)
 {
-        <div class="hud-panel hud-card autopilot-panel @(Data.AutopilotState != "standby" ? "ap-engaged" : "")">
+        <div class="hud-panel hud-card autopilot-panel @(Data.AutopilotState != "standby" ? "ap-engaged" : "") @(Editing ? "ap-compact" : "")">
             <div class="hud-label">Autopilot</div>
             <div class="ap-state">@(Data.AutopilotState?.ToUpperInvariant() ?? "--")</div>
             @if (Data.AutopilotTargetHeading is not null)
@@ -500,6 +500,20 @@
             @* Port (minus) on the left, starboard (plus) on the right,
                split by a wide gap and colour-coded, so a lurch can't
                turn a +1 into a -1. *@
+            @* While a route or region is being edited the card stays on
+               screen only when engaged, lifted over the chart the helm
+               is tapping to place waypoints. It shrinks to state, target
+               and Stby: a stray waypoint tap must not land on a nudge or
+               a mode button. *@
+            @if (Editing)
+            {
+            <div class="ap-modes ap-modes-compact">
+                <button class="ap-mode-btn @(Data.AutopilotState == "standby" ? "active" : "")"
+                        @onclick='() => Autopilot.SetStateAsync("standby")'>Stby</button>
+            </div>
+            }
+            else
+            {
             <div class="ap-controls">
                 <button class="ap-btn ap-btn-port" disabled="@(Data.AutopilotState == "standby")"
                         aria-label="10 degrees to port"
@@ -536,6 +550,7 @@
                         @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
                         @onpointercancel="ApHoldEnd" title="Hold to engage Route">Route</button>
             </div>
+            }
         </div>
 }
 
