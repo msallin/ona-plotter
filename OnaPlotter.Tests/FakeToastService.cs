@@ -43,6 +43,13 @@ internal sealed class FakeToastService : IToastService
         return Guid.NewGuid();
     }
 
+    public Guid PinnedAction(string message, string actionLabel, Func<Task> action,
+        ToastLevel level = ToastLevel.Info)
+    {
+        Record(message, level);
+        return Guid.NewGuid();
+    }
+
     public void LogException(Exception ex, string action) => Record($"{action} failed", ToastLevel.Error);
 
     public void Dismiss(Guid id) { }

@@ -38,6 +38,15 @@ public interface IToastService
     Guid Pinned(string message, ToastLevel level = ToastLevel.Info);
 
     /// <summary>
+    /// A <see cref="Pinned"/> toast with an action button: stays until
+    /// the helm taps it or its action (which dismisses it first). Used
+    /// when a safety feature failed to start (alarm sound, deadman
+    /// tracking) so the helm cannot miss it and can retry in place.
+    /// </summary>
+    Guid PinnedAction(string message, string actionLabel, Func<Task> action,
+        ToastLevel level = ToastLevel.Info);
+
+    /// <summary>
     /// Standard exception-handling pattern: write the full exception
     /// (type + message + stack) to the browser console at error level,
     /// then show a generic toast that does NOT leak <c>ex.Message</c>
