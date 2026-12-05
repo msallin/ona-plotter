@@ -594,6 +594,103 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(danger!.Severity).IsEqualTo(AlarmSeverity.Danger);
     }
 
+    private static NavigationData KeelNav(DateTime now, double belowKeel)
+    {
+        // heightNow 2.0; L1 0.5 m at 03:00 (+5 h), L2 0.0 m at 15:00 (+17 h).
+        var nav = BuildNav(anchored: true, depthBelowKeel: belowKeel,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(5));
+        nav.ApplyTideForecast(new TideForecast("MLLW", "Eleuthera Island, east coast",
+        [
+            new(now.AddHours(5), 0.5, IsLow: true),
+            new(now.AddHours(11), 2.2, IsLow: false),
+            new(now.AddHours(17), 0.0, IsLow: true),
+        ]));
+        return nav;
+    }
+
+    [Test]
+    public async Task Dismiss_DangerMovesToEarlierLow_ReRaises()
+    {
+        // 22:00, 1.8 m under keel, 0.5 m margin: L1 leaves 0.3 m (Warn),
+        // L2 leaves -0.2 m (Danger) -> alarm names L2 (15:00); dismissed.
+        // The sounder then reads 1.4 m: L1 leaves -0.1 m, Danger at 03:00.
+        // Same severity, but twelve hours earlier - the helm must hear it.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.5 };
+
+        var first = rule.Check(Ctx(KeelNav(now, 1.8), settings, now));
+        await Assert.That(first!.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(first.TimeToEventMinutes!.Value).IsCloseTo(17 * 60, 1e-6);
+        rule.OnDismissed(first, now);
+        await Assert.That(rule.Check(Ctx(KeelNav(now, 1.8), settings, now.AddMinutes(1)))).IsNull();
+
+        var earlier = rule.Check(Ctx(KeelNav(now, 1.4), settings, now.AddMinutes(2)));
+        await Assert.That(earlier).IsNotNull();
+        await Assert.That(earlier!.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(earlier.TimeToEventMinutes!.Value).IsCloseTo(5 * 60 - 2, 1e-6);
+    }
+
+    [Test]
+    public async Task Dismiss_SameLowRetimedByRefetch_StaysQuiet()
+    {
+        // A refetch shifts the dismissed low by a few minutes: still the
+        // event the helm acknowledged.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(4), signalkDraft: 1.5);
+        rule.OnDismissed(rule.Check(Ctx(nav, new FakeSettings(), now))!, now);
+
+        var retimed = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(4).AddMinutes(-5), signalkDraft: 1.5);
+        await Assert.That(rule.Check(Ctx(retimed, new FakeSettings(), now.AddMinutes(1)))).IsNull();
+    }
+
+    [Test]
+    public async Task Dismiss_CriticalLowMovesLater_StaysQuiet()
+    {
+        // Depth rose: L1 no longer bites, L2 still Danger. Later and no
+        // worse than what was dismissed -> quiet.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.5 };
+        var first = rule.Check(Ctx(KeelNav(now, 1.4), settings, now));
+        await Assert.That(first!.TimeToEventMinutes!.Value).IsCloseTo(5 * 60, 1e-6);
+        rule.OnDismissed(first, now);
+
+        await Assert.That(rule.Check(Ctx(KeelNav(now, 1.8), settings, now.AddMinutes(1)))).IsNull();
+    }
+
+    // --- Weekday on far-off lows ---
+
+    [Test]
+    [Arguments(19.9, "HH:mm")]
+    [Arguments(20.0, "HH:mm")]
+    [Arguments(20.1, "ddd HH:mm")]
+    [Arguments(45.6, "ddd HH:mm")]
+    public async Task Clock_WeekdayBeyondTwentyHours(double hours, string format)
+    {
+        var now = TestClock.FixedUtcNow;
+        var low = now.AddHours(hours);
+        await Assert.That(AnchorTideAlarmRule.Clock(low, now))
+            .IsEqualTo(low.ToLocalTime().ToString(format, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public async Task FarLow_MessageCarriesWeekday()
+    {
+        // 45 h look-ahead: "LW 08:09" alone could be either of two mornings.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(45.6), signalkDraft: 1.5);
+        var alarm = rule.Check(Ctx(nav, new FakeSettings { AnchorTideHorizonHours = 48 }, now));
+        var expected = now.AddHours(45.6).ToLocalTime()
+            .ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        await Assert.That(alarm!.Message).Contains($"at LW {expected} in 45h36");
+    }
+
     [Test]
     public async Task Dismiss_LowPassed_NextLowReRaises()
     {
