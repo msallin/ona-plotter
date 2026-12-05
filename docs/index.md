@@ -62,7 +62,8 @@ them.
 |---|---|
 | [Collision Alerts](https://www.npmjs.com/package/@signalk/collision-alerts) with [signalk-autostate](https://www.npmjs.com/package/@meri-imperiumi/signalk-autostate) | Server-side CPA alarms shared by every plotter aboard ([setup](signalk-collision-alerts.md)) |
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection |
-| [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) | Tide card, anchor-tide grounding alarm |
+| [signalk-tides](https://github.com/openwatersio/signalk-tides) | Tide card with station distance, anchor-tide grounding alarm over a 24 h look-ahead |
+| [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) | Alternative tide source where a national service gives measured levels / surge (no station distance) |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | History and Stats pages, server-side track, Wind Rose history |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar targets alongside AIS |

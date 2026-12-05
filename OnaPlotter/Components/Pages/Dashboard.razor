@@ -266,9 +266,16 @@
                  @onclick:preventDefault @onclick='() => Toggle("tide")'>
             <span class="page-section-header">
                 Tide
-                @if (!string.IsNullOrWhiteSpace(Data.TideStationName))
+                @if (TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance) is { } station)
                 {
-                    <span class="tide-station-name">@Data.TideStationName</span>
+                    <span class="tide-station-name">@station</span>
+                }
+                @if (TidePrediction.IsStationFar(Data.TideStationDistance))
+                {
+                    <span class="tide-station-name tide-station-far"
+                          title="The tide station is far from the boat; times and heights may differ here">
+                        far station, less reliable
+                    </span>
                 }
             </span>
             <span class="dashboard-section-chevron">@(IsOpen("tide") ? "▾" : "▸")</span>
@@ -547,7 +554,7 @@
         long VmgKn, long Xte, long Distance, long Brg, long Ttg,
         bool HasCourse, string? RouteName,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
-        string? TideStation, long LastReceivedSecond);
+        string? TideStation, long TideStationDistance, bool TideStationFar, long LastReceivedSecond);
 
     private DashboardSnapshot _lastSnapshot;
 
@@ -569,6 +576,7 @@
             d.HasActiveCourse, d.ActiveRouteName,
             Q(d.TideHeightNow, 1), Q(d.TideHeightHigh, 1), Q(d.TideHeightLow, 1),
             Ticks(d.TideTimeHigh), Ticks(d.TideTimeLow), d.TideStationName,
+            Q(d.TideStationDistance / 100, 0), TidePrediction.IsStationFar(d.TideStationDistance),
             // The "Last update" footer shows seconds.
             d.LastReceivedUtc is DateTime rx ? rx.Ticks / TimeSpan.TicksPerSecond : long.MinValue);
     }

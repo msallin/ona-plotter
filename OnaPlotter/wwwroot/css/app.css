@@ -6399,6 +6399,14 @@ html.night-mode-global body {
     text-transform: none;
 }
 
+/* Tide station beyond TidePrediction.FarStationMeters: the prediction
+   is another place's tide. Warn tone, wherever the station shows
+   (Dashboard header, Settings checklist, HUD tide row + extras). */
+.tide-station-name.tide-station-far,
+.anchor-tide-check .tide-station-far {
+    color: var(--sev-warn);
+}
+
 /* ===== SART / MOB / EPIRB marker =====
    Life-safety beacon on the chart. Animated pulse so the eye lands
    on it before any other AIS target, regardless of zoom level. The
@@ -6837,6 +6845,20 @@ html.night-mode-global body {
 .depth-tide-height {
     margin-left: auto;
     color: var(--hud-ink-dim);
+}
+/* "~" before the height when the tide station is far away; the
+   time and the extras' station rows take the warn tone too. */
+.depth-tide-far {
+    margin-left: auto;
+    font-weight: 700;
+    color: var(--sev-warn);
+}
+.depth-tide-far + .depth-tide-height {
+    margin-left: 0;
+}
+.depth-tide-row.tide-far .depth-tide-time,
+.hud-extra-row.tide-far .hud-extra-v {
+    color: var(--sev-warn);
 }
 
 /* ===== Race HUD =====

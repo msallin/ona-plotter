@@ -238,6 +238,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         "environment.tide.timeHigh",
         "environment.tide.timeLow",
         "environment.tide.stationName",
+        // signalk-tides only: metres to the station it picked by
+        // position. Flags a far-off prediction; absent with other plugins.
+        Utilities.SkPaths.Environment.Tide.StationDistance,
         // Solar state string for auto night-mode. Published by
         // signalk-solar / signalk-sun-position: "day" / "dawn" /
         // "dusk" / "night". Servers without such a plugin get a

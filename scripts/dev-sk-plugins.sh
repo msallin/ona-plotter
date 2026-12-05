@@ -5,8 +5,10 @@
 #   * signalk-anchoralarm-plugin (sbender9, v2.0.0+) - backs the
 #     two-step anchor flow. Without it OnaPlotter falls through to
 #     the manual JS-only flow on every drop.
-#   * signalk-tides-api - supplies environment.tide.* paths so the
-#     tide HUD + anchor-tide alarm can leave their dormant state.
+#   * signalk-tides (openwatersio) - offline harmonic predictions:
+#     environment.tide.* paths (incl. stationDistance) plus the tides
+#     resource, so the tide HUD + anchor-tide alarm leave their dormant
+#     state. Needs a station within 100 km of the (fake) position.
 #   * @signalk/collision-alerts - server-side CPA alarms
 #     (notifications.navigation.closestApproach.*) plus each target's
 #     navigation.closestApproach; OnaPlotter leaves the targets it
@@ -33,14 +35,14 @@
 # Verify after running: log into http://localhost:3000/admin/ as
 # admin / admin (dev creds in security.json). Webapps page should
 # show OnaPlotter; Plugin Config page should show anchoralarm,
-# tides-api, Collision Alerts and Automatic Vessel State enabled.
+# Tides, Collision Alerts and Automatic Vessel State enabled.
 set -euo pipefail
 
 CONTAINER=${CONTAINER:-ona-sk-dev}
-PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides-api"
+PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides"
          "@signalk/collision-alerts" "@meri-imperiumi/signalk-autostate")
 # Plugin ids (plugin-config-data/<id>.json) of the packages above.
-PLUGIN_IDS=("anchoralarm" "tides-api" "collision-alerts" "signalk-autostate")
+PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate")
 
 echo "==> Fixing node_modules ownership in $CONTAINER..."
 docker exec --user 0 "$CONTAINER" \
@@ -52,8 +54,8 @@ docker exec "$CONTAINER" sh -c \
 
 echo "==> Enabling the plugins via plugin-config-data..."
 # Default settings for each: an empty configuration makes Collision
-# Alerts start with its "Along the coast" limits and autostate with its
-# own defaults. An existing file is overwritten, so this also re-enables
+# Alerts start with its "Along the coast" limits, Tides use the station
+# nearest the vessel and autostate its own defaults. An existing file is overwritten, so this also re-enables
 # a plugin switched off in the admin UI.
 for id in "${PLUGIN_IDS[@]}"; do
     docker exec "$CONTAINER" sh -c \
@@ -74,7 +76,7 @@ echo " ready."
 echo
 echo "Plugins installed + enabled:"
 echo "  - signalk-anchoralarm-plugin v2.0.0+ (PUT navigation.anchor.position works)"
-echo "  - signalk-tides-api (set the station via http://localhost:3000/admin/)"
+echo "  - signalk-tides (nearest station to the vessel; pick another via http://localhost:3000/admin/)"
 echo "  - @signalk/collision-alerts (Along the coast limits; CPA alarms for the fake AIS targets)"
 echo "  - @meri-imperiumi/signalk-autostate (navigation.state from own movement)"
 echo

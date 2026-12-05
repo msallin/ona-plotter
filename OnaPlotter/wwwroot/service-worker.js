@@ -1300,7 +1300,12 @@
 // v132 -> v133: CPA coverage only from the Collision Alerts plugin's own
 //               $source (SK Derived Data no longer silences the local CPA
 //               alarm); CollisionAlertsSourceToggle names Derived Data.
-const CACHE_NAME = 'ona-plotter-v133';
+// v133 -> v134: ANCHOR TIDE judges the lowest low in a look-ahead
+//               (Settings "Look-ahead", default 24 h) from the tides
+//               resource; tide station distance on the HUD tide row,
+//               Dashboard and Settings checklist (far station flagged).
+//               Caching only: no tide logic runs in this worker.
+const CACHE_NAME = 'ona-plotter-v134';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

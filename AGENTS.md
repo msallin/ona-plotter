@@ -308,8 +308,15 @@ The fake-data SK doesn't ship plugins. To exercise the anchor /
 tide-alarm / server CPA flows you need them installed:
 
 ```bash
-scripts/dev-sk-plugins.sh      # anchoralarm, tides-api, collision-alerts, signalk-autostate
+scripts/dev-sk-plugins.sh      # anchoralarm, tides, collision-alerts, signalk-autostate
 ```
+
+`signalk-tides` (openwatersio) is the tide plugin to test against: it
+publishes `environment.tide.stationDistance` and serves the `tides`
+resource that `SignalkTideForecastSeeder` fetches for the ANCHOR TIDE
+look-ahead. `signalk-tides-api` (joabakk) serves the same resource but
+no distance; everything tide-related must still work, minus those
+extras, with only the six classic `environment.tide.*` paths.
 
 Idempotent. Lands the plugins in the named volume so they survive a
 `down`/`up`.

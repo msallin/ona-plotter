@@ -1,14 +1,25 @@
+using System.Globalization;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
-/// ANCHOR TIDE: warns when the boat is anchored and the next low-water
-/// prediction says the keel is likely to touch bottom. Needs both an
-/// active anchor (SignalK anchor-alarm plugin) AND a tide plugin
-/// publishing <c>environment.tide.heightNow</c> + <c>heightLow</c> +
-/// <c>timeLow</c>. Goes silent when either is missing - there's no
-/// reasonable fallback without tide data.
+/// ANCHOR TIDE: warns when the boat is anchored and the lowest low water
+/// predicted within the look-ahead window
+/// (<see cref="IAlarmThresholds.AnchorTideHorizonHours"/>, default 24 h)
+/// says the keel is likely to touch bottom. Needs both an active anchor
+/// (SignalK anchor-alarm plugin) AND a tide plugin publishing
+/// <c>environment.tide.heightNow</c> + <c>heightLow</c> + <c>timeLow</c>.
+/// Goes silent when either is missing - there's no reasonable fallback
+/// without tide data.
+///
+/// <para>Which low: every low in the window from the <c>tides</c>
+/// resource (<see cref="NavigationData.TideForecast"/>), so a night that
+/// spans two unequal lows is judged by the lower one. Without a usable
+/// forecast (no resource, or one that doesn't match the published next
+/// low and so may be in another datum) only the published next low is
+/// judged. See <see cref="TidePrediction.LowestLowWater"/>.</para>
 ///
 /// <para>Depth source preference:</para>
 /// <list type="number">
@@ -29,7 +40,9 @@ namespace OnaPlotter.Services.Alarms;
 /// </list>
 ///
 /// <para>Severity: Warn when LW clearance is below the margin but
-/// still positive; Danger when the keel will touch.</para>
+/// still positive; Danger when the keel will touch. A station farther
+/// than <see cref="TidePrediction.FarStationMeters"/> is named in the
+/// message, never used to suppress it.</para>
 /// </summary>
 public sealed class AnchorTideAlarmRule : IAlarmRule
 {
@@ -52,18 +65,20 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
     public string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.navigation.anchor.tide";
 
-    /// <summary>Only look this far ahead. A LW that's 14 hours away
-    /// isn't an actionable alarm - sleep first, re-evaluate later.
-    /// Six hours covers one full tidal half-cycle with some slack.</summary>
-    private const double LookaheadHours = 6.0;
-
     // Once the helm dismisses ANCHOR TIDE, don't keep re-nagging every
     // 30s (the manager's default cooldown) - the warning is about a
-    // predicted event hours away, so the helm's "yes, I know" should
-    // stick for the duration of the current anchored session. We
-    // re-arm when the anchor is lifted (AnchorActive transitions to
-    // false), at which point the next anchoring gets a fresh warning.
-    private bool _dismissedForThisAnchoring;
+    // predicted event hours away, so the helm's "yes, I know" sticks
+    // for that low. It re-arms when the warning gets worse (Warn ->
+    // Danger), once the dismissed low has passed (the next night's
+    // low is a new event; a 24 h look-ahead would otherwise let one
+    // dismiss silence a multi-day stay), and when the anchor is lifted.
+    private bool _dismissed;
+    private AlarmSeverity _dismissedSeverity;
+    private DateTime _dismissedLowUtc;
+
+    // The low behind the last raised alarm, so a dismiss can name it.
+    private AlarmSeverity _lastSeverity;
+    private DateTime _lastLowUtc;
 
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
@@ -74,24 +89,11 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         {
             // Anchor is up - reset the dismiss latch so the next
             // anchoring session starts with a clean rule.
-            _dismissedForThisAnchoring = false;
+            _dismissed = false;
             return null;
         }
-        if (_dismissedForThisAnchoring) return null;
+        if (_dismissed && ctx.Now > _dismissedLowUtc) _dismissed = false;
         if (d.TideHeightNow is not double heightNow) return null;
-        if (d.TideHeightLow is not double heightLow) return null;
-        if (d.TideTimeLow is not DateTime timeLow) return null;
-
-        // Ignore LW that's too far out or in the past.
-        var hoursToLw = (timeLow - ctx.Now).TotalHours;
-        if (hoursToLw <= 0 || hoursToLw > LookaheadHours) return null;
-
-        // Tidal change we expect between now and LW (positive = tide
-        // falling). 1 m of tide drop = 1 m less water under the boat.
-        double drop = heightNow - heightLow;
-        if (drop <= 0) return null;                // tide still rising
-
-        double margin = ctx.Settings.AnchorTideSafetyMargin;
 
         // Depth-source preference: belowKeel wins (clean formula, no
         // draft / transducer offset needed). When belowKeel is absent
@@ -99,19 +101,19 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         // by the unmodelled transducer-to-waterline offset (always >= 0,
         // so the rule alarms slightly earlier than physical reality on
         // installs that only publish belowTransducer).
-        double clearance;
+        double clearanceNow;
         if (d.DepthBelowKeel is double belowKeel)
         {
-            // Predicted under-keel clearance at LW = current under-keel
-            // depth minus the water-surface drop the boat will sink with.
-            clearance = belowKeel - drop;
+            // Under-keel clearance at LW = current under-keel depth
+            // minus the water-surface drop the boat will sink with.
+            clearanceNow = belowKeel;
         }
         else if (d.Depth is double belowTransducer
                  && ctx.Data.DraftFromSignalK is double draft)
         {
-            // Fallback: belowTransducer minus drop minus draft.
+            // Fallback: belowTransducer minus draft (minus the drop below).
             // Conservative by the (unmodelled) transducer offset.
-            clearance = belowTransducer - drop - draft;
+            clearanceNow = belowTransducer - draft;
         }
         else
         {
@@ -120,9 +122,47 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             return null;
         }
 
-        // No alarm if we still have the safety margin.
-        if (clearance >= margin) return null;
+        double margin = ctx.Settings.AnchorTideSafetyMargin;
 
+        // Judge every low in the window. The lowest one sets the severity
+        // (clearance falls with the level); the message names the
+        // earliest low that reaches that severity, so a helm told "touches
+        // bottom" learns when it first happens.
+        LowWater? critical = null;
+        double criticalClearance = 0;
+        AlarmSeverity criticalSeverity = AlarmSeverity.Warn;
+        LowWater? worst = null;
+        double worstClearance = double.PositiveInfinity;
+        foreach (var low in TidePrediction.LowWatersAhead(d.TideHeightLow, d.TideTimeLow,
+                     d.TideForecast, ctx.Now, ctx.Settings.AnchorTideHorizonHours))
+        {
+            // Tidal change between now and this LW (positive = tide
+            // falling). 1 m of tide drop = 1 m less water under the boat.
+            double drop = heightNow - low.Level;
+            if (drop <= 0) continue;               // never lower than now
+            double clearance = clearanceNow - drop;
+            // No alarm if we still have the safety margin.
+            if (clearance >= margin) continue;
+            var severity = clearance <= 0 ? AlarmSeverity.Danger : AlarmSeverity.Warn;
+            if (clearance < worstClearance)
+            {
+                worst = low;
+                worstClearance = clearance;
+            }
+            if (critical is null || severity > criticalSeverity)
+            {
+                critical = low;
+                criticalClearance = clearance;
+                criticalSeverity = severity;
+            }
+        }
+        if (critical is not { } lw) return null;
+        if (_dismissed && criticalSeverity <= _dismissedSeverity) return null;
+        _dismissed = false;
+        _lastSeverity = criticalSeverity;
+        _lastLowUtc = lw.TimeUtc;
+
+        var hoursToLw = (lw.TimeUtc - ctx.Now).TotalHours;
         var hh = (int)Math.Floor(hoursToLw);
         var mm = (int)Math.Round((hoursToLw - hh) * 60);
         // mm can land at 60 when hoursToLw rounds up at exactly the
@@ -130,17 +170,30 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         // Carry the rollover so the helm sees "1h00" instead of "60min".
         if (mm == 60) { hh++; mm = 0; }
         string when = hh == 0 ? $"{mm}min" : $"{hh}h{mm:D2}";
+        // Clock time, so the helm can tell which of the night's lows it is.
+        string at = Clock(lw.TimeUtc);
+        // The named low is the first at this severity; when a later one
+        // is worse, say how much worse so the figure isn't read as the
+        // size of the problem.
+        string worse = worst is { } wl && wl.TimeUtc != lw.TimeUtc
+            ? worstClearance <= 0
+                ? $"; {-worstClearance:F1}m short at LW {Clock(wl.TimeUtc)}"
+                : $"; {worstClearance:F1}m at LW {Clock(wl.TimeUtc)}"
+            : "";
+        string far = TidePrediction.IsStationFar(d.TideStationDistance)
+            ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance)} away, prediction less reliable"
+            : "";
 
         double minutesToLw = hoursToLw * 60;
 
-        if (clearance <= 0)
+        if (criticalSeverity == AlarmSeverity.Danger)
         {
             // Keel hits bottom at LW.
-            double shortfall = -clearance;
+            double shortfall = -criticalClearance;
             return new AlarmInfo(
                 RuleId: Id,
                 Title: Title,
-                Message: $"Keel touches bottom at LW in {when} ({shortfall:F1}m short)",
+                Message: $"Keel touches bottom at LW {at} in {when} ({shortfall:F1}m short{worse}){far}",
                 Severity: AlarmSeverity.Danger,
                 TimeToEventMinutes: minutesToLw);
         }
@@ -148,15 +201,21 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"Low clearance at LW in {when}: {clearance:F1}m under keel",
+            Message: $"Low clearance at LW {at} in {when}: {criticalClearance:F1}m under keel{worse}{far}",
             Severity: AlarmSeverity.Warn,
             TimeToEventMinutes: minutesToLw);
     }
 
+    private static string Clock(DateTime utc) =>
+        utc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+
     public void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
-        // Latch the dismiss for this anchored session. Cleared in Check()
-        // on the first tick after the anchor comes up.
-        _dismissedForThisAnchoring = true;
+        // Latch the dismiss for the low and severity last raised. Cleared
+        // in Check() when it gets worse, the low passes or the anchor
+        // comes up.
+        _dismissed = true;
+        _dismissedSeverity = _lastSeverity;
+        _dismissedLowUtc = _lastLowUtc;
     }
 }

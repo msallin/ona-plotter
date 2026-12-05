@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
 
@@ -128,6 +129,7 @@ public sealed class AppSettingsService : IAppSettings
         _windShiftLookbackMinutes,
         _windShiftMinTrueWindSpeed,
         _anchorTideSafetyMargin,
+        _anchorTideHorizonHours,
         _anchorAutoRadiusSafetyMargin,
         _manualAnchorRadiusMeters,
         _anchorChainLengthMeters,
@@ -389,6 +391,15 @@ public sealed class AppSettingsService : IAppSettings
     public double AnchorTideSafetyMargin => _anchorTideSafetyMargin.Value;
     private readonly Setting<double> _anchorTideSafetyMargin = Setting.Number(
         SettingKeys.AnchorTideSafetyMargin, 0.5, format: "F2");
+    public double AnchorTideHorizonHours => _anchorTideHorizonHours.Value;
+    // Whole hours, as the Settings input steps. Below 1 h the alarm
+    // would miss a low it is about to reach; past 168 h the tides
+    // resource (7 days) has nothing left to offer.
+    private readonly Setting<double> _anchorTideHorizonHours = Setting.Number(
+        SettingKeys.AnchorTideHorizonHours, TidePrediction.DefaultHorizonHours,
+        normalize: v => Math.Clamp(
+            double.IsFinite(v) ? Math.Round(v, MidpointRounding.AwayFromZero) : TidePrediction.DefaultHorizonHours,
+            1.0, 168.0));
     /// <summary>Pad added on top of swing + tide-drop in the
     /// auto-anchor-radius preview. 5 m is the helm-tested cushion;
     /// raise for soft-mud anchorages.</summary>
@@ -1048,6 +1059,8 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetWindShiftMinTrueWindSpeedAsync(double value) => SetAsync(_windShiftMinTrueWindSpeed, value);
 
     public Task SetAnchorTideSafetyMarginAsync(double value) => SetAsync(_anchorTideSafetyMargin, value);
+
+    public Task SetAnchorTideHorizonHoursAsync(double value) => SetAsync(_anchorTideHorizonHours, value);
 
     public Task SetAnchorAutoRadiusSafetyMarginAsync(double value) => SetAsync(_anchorAutoRadiusSafetyMargin, value);
 

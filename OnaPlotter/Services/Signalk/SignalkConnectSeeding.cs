@@ -9,7 +9,8 @@ namespace OnaPlotter.Services.Signalk;
 /// was already settled before the socket opened (vessel names, the
 /// self URN, an active route, the design draft, the Collision Alerts
 /// pause flag) is fetched once per connect; vessel names are re-polled
-/// while any target is unnamed.
+/// while any target is unnamed, and the tide forecast is refreshed
+/// while a tide plugin publishes.
 /// Every call is fire-and-forget and best-effort: a failure leaves the
 /// value to arrive through live deltas.
 /// </summary>
@@ -33,6 +34,7 @@ internal sealed class SignalkConnectSeeding
     private readonly SignalkVesselNamesSeeder _vesselNames;
     private readonly SignalkCourseSeeder _course;
     private readonly SignalkCollisionAlertsSeeder _collisionAlerts;
+    private readonly SignalkTideForecastSeeder _tideForecast;
 
     // The seeders are constructed here rather than registered in DI
     // because their callbacks bind to this connection's client; each
@@ -52,6 +54,8 @@ internal sealed class SignalkConnectSeeding
             loggerFactory.CreateLogger<SignalkCourseSeeder>(), onDataChanged);
         _collisionAlerts = new SignalkCollisionAlertsSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkCollisionAlertsSeeder>(), onDataChanged);
+        _tideForecast = new SignalkTideForecastSeeder(http, baseUrl, data,
+            loggerFactory.CreateLogger<SignalkTideForecastSeeder>(), onDataChanged);
     }
 
     /// <summary>Starts every seed for a freshly opened socket. The tasks
@@ -86,6 +90,10 @@ internal sealed class SignalkConnectSeeding
         // start and on change; Settings reads it to tell the plugin is
         // installed.
         _ = _collisionAlerts.SeedAsync(ct);
+
+        // The tides resource holds the lows past the next one, for the
+        // ANCHOR TIDE look-ahead; refreshed while the connection lives.
+        _ = _tideForecast.RunAsync(ct);
     }
 
     /// <summary>Runs the course seed on its own; exposed for tests that

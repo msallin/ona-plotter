@@ -980,6 +980,16 @@
                     <span class="input-group-text">m</span>
                 </div>
                 <small class="text-muted">Warn when predicted LW clearance drops below this margin. Add more for soft mud / tender hulls.</small>
+                <label class="form-label mt-2" for="anchor-tide-horizon">Look-ahead</label>
+                <div class="input-group">
+                    <input type="number" id="anchor-tide-horizon"
+                           class="form-control" step="1" min="1" max="168"
+                           aria-label="Anchor tide look-ahead in hours"
+                           value="@AppSettings.AnchorTideHorizonHours"
+                           @onchange="(e) => OnAnchorTideHorizonChanged(e)" />
+                    <span class="input-group-text">h</span>
+                </div>
+                <small class="text-muted">Plan for the lowest low water within this window (default 24 h covers a night with two unequal lows). Needs the tide plugin's <code>tides</code> resource; without it only the next low is checked.</small>
             </div>
         </div>
     </div>
@@ -1034,8 +1044,23 @@
                         </span>
                         Tide data
                         @if (SignalkClient.Data.TideHeightNow is not null)
-                        { <span>(@SignalkClient.Data.TideStationName - @SignalkClient.Data.TideHeightNow.Value.ToString("F1") m now)</span> }
-                        else { <span class="text-muted">&mdash; install a SignalK tide plugin (e.g. signalk-tides)</span> }
+                        {
+                            var tideData = SignalkClient.Data;
+                            var stationLabel = TidePrediction.StationLabel(tideData.TideStationName, tideData.TideStationDistance);
+                            <span>(@(stationLabel is null ? "" : stationLabel + " - ")@tideData.TideHeightNow!.Value.ToString("F1") m now)</span>
+                            @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
+                            {
+                                <span class="tide-station-far d-block">
+                                    Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters) away: the prediction may differ from the tide here.
+                                </span>
+                            }
+                            <span class="text-muted d-block">
+                                @(tideData.TideForecast is not null
+                                    ? $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource"
+                                    : "Next low only (no tides resource on the server)")
+                            </span>
+                        }
+                        else { <span class="text-muted">&mdash; install the signalk-tides plugin (or signalk-tides-api)</span> }
                     </li>
                 </ul>
                 <small class="text-muted d-block mt-1">
@@ -1062,7 +1087,7 @@
                 <pre style="background:rgba(255,255,255,0.04); padding:8px 10px; border-radius:4px; font-size:0.8rem; margin:0 0 10px 0; white-space:pre-wrap; word-break:break-word;">swing + tide drop + safety margin (round up to 5 m, floor 20 m)</pre>
                 <ul class="list-unstyled mb-2" style="font-size:0.8rem;">
                     <li><strong>swing</strong> = furthest the boat reached from the pin since drop (peak), or live distance if no peak yet.</li>
-                    <li><strong>tide drop</strong> = <code>heightNow &minus; heightLow</code> at the next predicted low water (0 if rising / no tide).</li>
+                    <li><strong>tide drop</strong> = <code>heightNow &minus;</code> the lowest predicted low water within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h; the next low only without the tides resource; 0 if rising / no tide).</li>
                     <li><strong>safety margin</strong> = the value below.</li>
                 </ul>
                 <label class="form-label" for="anchor-auto-margin">Safety margin</label>
@@ -1891,6 +1916,9 @@
 
     private Task OnAnchorTideMarginChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetAnchorTideSafetyMarginAsync, min: 0);
+
+    private Task OnAnchorTideHorizonChanged(ChangeEventArgs e)
+        => SetNumAsync(e, AppSettings.SetAnchorTideHorizonHoursAsync, min: 1);
 
     private Task OnAnchorAutoRadiusMarginChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetAnchorAutoRadiusSafetyMarginAsync, min: 0);

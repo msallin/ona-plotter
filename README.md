@@ -37,7 +37,12 @@ SignalK webapp on a Pi, or runs standalone from any browser.
 - **CPA danger pulse.** Red ring + crossing lines for targets in the
   danger band; two-line vessel + CPA/TCPA label.
 - **Anchor watch** via [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin). Two-step drop + set-radius with on-map preview as you pick
-  the chip; tide-aware grounding alarm when a tide plugin is feeding.
+  the chip; tide-aware grounding alarm when a tide plugin is feeding
+  ([signalk-tides](https://github.com/openwatersio/signalk-tides)
+  recommended). It plans for the lowest low water in the next 24 h
+  (adjustable), so a night spanning two unequal lows is judged by the
+  lower one; that needs the plugin's `tides` resource, otherwise only the
+  next low is checked.
 - **MOB** - one-tap drop with a pulsing red bullseye; non-snoozeable.
   Same treatment for SART / EPIRB.
 - **Route + waypoint editing.** Tap-to-add, drag-to-move with dashed
@@ -47,7 +52,10 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   2 nm) and polygon (numbered vertices, draggable, area readout in
   m² / ha / km²).
 - **Notes** as folded-page pins.
-- **Tide card** when `environment.tide.*` is published.
+- **Tide card** when `environment.tide.*` is published, with the
+  station's distance when the plugin reports it
+  (`environment.tide.stationDistance`, signalk-tides); a station more
+  than 30 km away is marked as a less reliable prediction.
 - **Charts**: any tile source SignalK exposes (raster PNG, S-57
   raster, OpenSeaMap), plus OSM base, OpenSeaMap seamarks overlay,
   RainViewer rain radar. Chart overzoom keeps detail past native max
@@ -107,7 +115,8 @@ absent.
 | Plugin | Lights up |
 |---|---|
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection, incomplete-anchor alarm |
-| [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) (or any `environment.tide.*` publisher) | Tide card in HUD + Dashboard, anchor-tide grounding alarm |
+| [signalk-tides](https://github.com/openwatersio/signalk-tides) (recommended) | Tide card in HUD + Dashboard with station distance, anchor-tide grounding alarm over a 24 h look-ahead (offline harmonic predictions, works anywhere) |
+| [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) (alternative, or any `environment.tide.*` publisher) | Same tide card and alarm, without station distance; use it where a national service gives measured levels / surge. The 24 h look-ahead needs its `tides` resource enabled |
 | [signalk-buddylist](https://github.com/sbender9/signalk-buddylist-plugin) | Buddies section in Layers + star prefix on AIS labels |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) (or another History API provider) | History and Stats pages, server-side track on the map, Wind Rose history |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar ARPA targets alongside AIS |

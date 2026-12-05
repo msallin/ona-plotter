@@ -38,7 +38,7 @@ Each of these lights up extra UI when installed; OnaPlotter works without
 them.
 
 - [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+: anchor watch
-- [signalk-tides-api](https://github.com/joabakk/signalk-tides-api): tide card and anchor-tide alarm
+- [signalk-tides](https://github.com/openwatersio/signalk-tides): tide card and anchor-tide alarm (or [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) where a national service gives measured levels)
 - [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin): buddy boats
 - [signalk-parquet](https://github.com/motamman/signalk-parquet): History and Stats pages, server-side track, Wind Rose history
 - [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin): radar targets

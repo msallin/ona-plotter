@@ -1,0 +1,141 @@
+using System.Globalization;
+using OnaPlotter.Models;
+
+namespace OnaPlotter.Utilities;
+
+/// <summary>A predicted low water in the look-ahead window.
+/// <see cref="FromForecast"/> is false when it is the plugin's single next
+/// low (<c>environment.tide.heightLow</c> / <c>timeLow</c>) because no
+/// usable forecast was available.</summary>
+public readonly record struct LowWater(double Level, DateTime TimeUtc, bool FromForecast);
+
+/// <summary>
+/// Tide-prediction rules shared by the ANCHOR TIDE alarm, the Auto anchor
+/// radius and the tide displays: which low water to plan for, and when a
+/// prediction comes from a station too far away to trust closely.
+/// </summary>
+public static class TidePrediction
+{
+    /// <summary>Default look-ahead for the lowest low water: one night at
+    /// anchor spans two lows of unequal height in semidiurnal waters.</summary>
+    public const double DefaultHorizonHours = 24.0;
+
+    /// <summary>Beyond this distance (metres) a station's prediction is
+    /// flagged as less reliable. Tide range and timing can change within
+    /// a few tens of km along a coast or across a bank; signalk-tides
+    /// itself only stops using a station past 100 km.</summary>
+    public const double FarStationMeters = 30_000;
+
+    // A forecast low matches the plugin's next low when both describe the
+    // same event. The tolerances absorb re-sampling of the same harmonic
+    // prediction (the resource is recomputed per request) while still
+    // telling a different station or datum apart, whose levels typically
+    // differ by decimetres to metres.
+    internal static readonly TimeSpan MatchTimeTolerance = TimeSpan.FromMinutes(15);
+    internal const double MatchLevelToleranceMeters = 0.1;
+
+    /// <summary>
+    /// The predicted lows after <paramref name="nowUtc"/> and no later
+    /// than <paramref name="horizonHours"/> ahead, in time order; empty
+    /// when none is known in that window.
+    /// <para>The forecast is used only when it contains the low the
+    /// plugin publishes as <paramref name="heightLow"/> /
+    /// <paramref name="timeLow"/>. That match is the datum check: callers
+    /// subtract these levels from <c>environment.tide.heightNow</c>, and
+    /// a forecast from another provider, station or datum (e.g. NAP
+    /// against chart datum) would turn that difference into a fake drop
+    /// of a metre or more. Without a match the plugin's own next low is
+    /// the only one, which is in the same datum as heightNow. The
+    /// published low is always kept as published, so a forecast can add
+    /// lows but never soften the next one.</para>
+    /// </summary>
+    public static IReadOnlyList<LowWater> LowWatersAhead(
+        double? heightLow, DateTime? timeLow, TideForecast? forecast,
+        DateTime nowUtc, double horizonHours)
+    {
+        if (heightLow is not double busLevel || !double.IsFinite(busLevel)) return [];
+        if (timeLow is not DateTime busTime) return [];
+        if (!double.IsFinite(horizonHours) || horizonHours <= 0) horizonHours = DefaultHorizonHours;
+        DateTime end = nowUtc.AddHours(horizonHours);
+
+        var lows = new List<LowWater>();
+        if (busTime > nowUtc && busTime <= end)
+            lows.Add(new LowWater(busLevel, busTime, FromForecast: false));
+
+        // A published low that has passed means the plugin stopped
+        // updating: heightNow is frozen too, so no forecast low can be
+        // judged against it.
+        if (forecast is not null && busTime > nowUtc - MatchTimeTolerance
+            && ContainsLow(forecast, busLevel, busTime))
+        {
+            foreach (var e in forecast.Extremes)
+            {
+                // The published low stands for its forecast copy, which
+                // may sit up to the tolerances higher or later.
+                if (!e.IsLow || e.TimeUtc <= nowUtc || e.TimeUtc > end || Matches(e, busLevel, busTime)) continue;
+                lows.Add(new LowWater(e.Level, e.TimeUtc, FromForecast: true));
+            }
+            lows.Sort(static (a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
+        }
+        return lows;
+    }
+
+    /// <summary>The lowest of <see cref="LowWatersAhead"/> (ties go to the
+    /// earliest), or null when the window holds no low.</summary>
+    public static LowWater? LowestLowWater(
+        double? heightLow, DateTime? timeLow, TideForecast? forecast,
+        DateTime nowUtc, double horizonHours)
+    {
+        LowWater? lowest = null;
+        foreach (var low in LowWatersAhead(heightLow, timeLow, forecast, nowUtc, horizonHours))
+        {
+            if (lowest is null || low.Level < lowest.Value.Level) lowest = low;
+        }
+        return lowest;
+    }
+
+    /// <summary>True when the forecast holds a low at the same time and
+    /// height as the plugin's published next low.</summary>
+    internal static bool ContainsLow(TideForecast forecast, double level, DateTime timeUtc)
+    {
+        foreach (var e in forecast.Extremes)
+        {
+            if (Matches(e, level, timeUtc)) return true;
+        }
+        return false;
+    }
+
+    private static bool Matches(TideExtreme e, double level, DateTime timeUtc) =>
+        e.IsLow
+        && (e.TimeUtc - timeUtc).Duration() <= MatchTimeTolerance
+        && Math.Abs(e.Level - level) <= MatchLevelToleranceMeters;
+
+    /// <summary>True when <c>environment.tide.stationDistance</c> is
+    /// published and beyond <see cref="FarStationMeters"/>. An absent
+    /// distance (another plugin, or a station picked by hand) is not
+    /// flagged.</summary>
+    public static bool IsStationFar(double? distanceMeters) =>
+        distanceMeters is double d && d > FarStationMeters;
+
+    /// <summary>Station distance for display: "4.2 km" below 10 km,
+    /// "42 km" above; null when not published.</summary>
+    public static string? FormatDistance(double? distanceMeters)
+    {
+        if (distanceMeters is not double d || !double.IsFinite(d) || d < 0) return null;
+        double km = d / 1000.0;
+        return km < 10
+            ? km.ToString("F1", CultureInfo.InvariantCulture) + " km"
+            : km.ToString("F0", CultureInfo.InvariantCulture) + " km";
+    }
+
+    /// <summary>Station name with its distance when both are known, e.g.
+    /// "Eleuthera Island, east coast · 42 km"; just the name, or just the
+    /// distance, when only one is.</summary>
+    public static string? StationLabel(string? stationName, double? distanceMeters)
+    {
+        string? name = string.IsNullOrWhiteSpace(stationName) ? null : stationName;
+        string? dist = FormatDistance(distanceMeters);
+        if (name is null) return dist;
+        return dist is null ? name : $"{name} · {dist}";
+    }
+}
