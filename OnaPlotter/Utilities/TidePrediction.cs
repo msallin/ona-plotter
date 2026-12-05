@@ -50,11 +50,18 @@ public static class TidePrediction
     private const double LevelEpsilon = 1e-9;
 
     /// <summary>How long a published low may lie in the past and still
-    /// vouch for the forecast. signalk-tides republishes every minute,
-    /// so the next low replaces a passed one within about a minute; the
-    /// grace covers that hand-over (and the 10 s subscription period)
-    /// so an alarm about a later low doesn't drop out and re-sound at
-    /// every low water. Longer means the plugin stopped updating.</summary>
+    /// vouch for the forecast. The grace covers the hand-over from a
+    /// passed low to the next one (plus the 10 s subscription period) so
+    /// an alarm about a later low doesn't drop out and re-sound at every
+    /// low water; longer means the plugin stopped updating.
+    /// <para>Assumes the tide plugin republishes <c>timeLow</c>, moved on
+    /// to the next upcoming low, at least about once a minute. True for
+    /// signalk-tides (recomputes every 60 s) and for every
+    /// signalk-tides-api provider that serves the <c>tides</c> resource:
+    /// they republish their cached extremes every minute, taking the
+    /// first low strictly after now. Providers without the resource
+    /// (worldtides.info, measured-level-only ones) never reach this
+    /// check. A plugin publishing less often needs a longer grace.</para></summary>
     internal static readonly TimeSpan PublishedLowGrace = TimeSpan.FromMinutes(2);
 
     /// <summary>
