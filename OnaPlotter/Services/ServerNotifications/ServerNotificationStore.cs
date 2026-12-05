@@ -187,7 +187,7 @@ public sealed class ServerNotificationStore
         string? id = null, NotificationStatus? status = null,
         double? latitude = null, double? longitude = null,
         DateTime? createdAt = null, bool? methodIncludesSound = null,
-        CollisionAlertData? collision = null, string? targetRef = null)
+        CollisionAlertData? collision = null, string? targetRef = null, string? source = null)
     {
         var severity = MapSeverity(state);
         if (severity is null)
@@ -230,7 +230,7 @@ public sealed class ServerNotificationStore
         // actually uses.
         var notif = new ServerNotification(
             path, state!, message, severity.Value, id, status, latitude, longitude, createdAt,
-            methodIncludesSound, collision, targetRef, acknowledgedAt);
+            methodIncludesSound, collision, targetRef, acknowledgedAt, source);
         if (existing is not null && existing == notif)
         {
             // Idempotent: same exact notification re-applied. No state

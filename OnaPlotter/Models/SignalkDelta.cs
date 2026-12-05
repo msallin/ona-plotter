@@ -21,6 +21,14 @@ public sealed class SignalkUpdate
     [JsonPropertyName("timestamp")]
     public string? Timestamp { get; set; }
 
+    /// <summary>Who published the update, as signalk-server stamps it:
+    /// the plugin id for a plugin's own deltas ("collision-alerts",
+    /// "derived-data"), "notificationsApi" for notifications raised
+    /// through the server's Notifications API, a provider label plus
+    /// talker for sensor data. Null when the server sent none.</summary>
+    [JsonPropertyName("$source")]
+    public string? Source { get; set; }
+
     [JsonPropertyName("values")]
     public List<SignalkValue>? Values { get; set; }
 }

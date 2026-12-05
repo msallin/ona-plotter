@@ -54,7 +54,7 @@ public class AlarmRuleIdTests
         // The "All client alarms" master switch leaves these alone.
         var server = Enum.GetValues<AlarmRuleId>().Where(id => id.IsServerSourced()).ToHashSet();
         await Assert.That(server).IsEquivalentTo(
-            new HashSet<AlarmRuleId> { AlarmRuleId.CollisionAlerts, AlarmRuleId.ServerNotification });
+            new HashSet<AlarmRuleId> { AlarmRuleId.CollisionAlerts, AlarmRuleId.ServerNotification, AlarmRuleId.OtherServerCpa });
     }
 
     [Test]
@@ -72,13 +72,28 @@ public class AlarmRuleIdTests
     }
 
     [Test]
-    public async Task CooldownFamily_PairsTheTwoCpaSources()
+    public async Task CooldownFamily_JoinsTheThreeCpaSources()
     {
-        await Assert.That(AlarmRuleId.Cpa.CooldownFamily().ToArray())
-            .IsEquivalentTo(new[] { AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts });
-        await Assert.That(AlarmRuleId.CollisionAlerts.CooldownFamily().ToArray())
-            .IsEquivalentTo(new[] { AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts });
-        await Assert.That(AlarmRuleId.Shallow.CooldownFamily().Length).IsEqualTo(0);
+        var cpa = new[] { AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts, AlarmRuleId.OtherServerCpa };
+        foreach (var id in cpa)
+        {
+            await Assert.That(id.CooldownFamily().ToArray()).IsEquivalentTo(cpa);
+            await Assert.That(id.IsCpa()).IsTrue();
+        }
+        foreach (var id in Enum.GetValues<AlarmRuleId>().Except(cpa))
+        {
+            await Assert.That(id.CooldownFamily().Length).IsEqualTo(0).Because(id.ToString());
+            await Assert.That(id.IsCpa()).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task OtherServerCpa_NotSwitchable()
+    {
+        // Another plugin's CPA alarm is a server alarm the helm switches
+        // off at its source, never hidden by this plotter's CPA switch.
+        await Assert.That(AlarmRuleId.OtherServerCpa.PersistedKey()).IsNull();
+        await Assert.That(AlarmRuleId.OtherServerCpa.IsDisabledIn(new HashSet<string> { "CPA", "CPA SERVER" })).IsFalse();
     }
 
     [Test]

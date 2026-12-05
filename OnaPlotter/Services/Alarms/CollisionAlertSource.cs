@@ -52,6 +52,14 @@ public interface ICollisionAlertSource
     /// necessarily the current one. False for a pause read from
     /// <c>navigation.collisionAlerts.paused</c>.</summary>
     bool QuietIsStale { get; }
+
+    /// <summary>The name of another server plugin raising CPA alarms on
+    /// the plugin's paths (<see cref="ClosestApproachPublishers.DisplayName"/>:
+    /// "SK Derived Data") within the last
+    /// <see cref="CollisionAlertSource.OtherPublisherMemory"/>, for the
+    /// Settings line; null when none did. Those alarms show, but never
+    /// stand in for the local CPA rule.</summary>
+    string? OtherCpaPublisher { get; }
 }
 
 /// <summary>
@@ -75,6 +83,15 @@ public interface ICollisionAlertSource
 /// <para>No target is covered while the plugin is paused or otherwise
 /// quiet, or while its status heartbeat (when it sends one) is stale or
 /// says it is not evaluating.</para>
+/// <para>Only the plugin's own data counts, and only once it has shown
+/// itself on this connection (<see cref="NavigationData.CollisionAlertsSeen"/>,
+/// its pause flag from its own <c>$source</c>): SK Derived Data publishes
+/// the same <c>navigation.closestApproach</c> and notification paths for
+/// every vessel, and taking it for the plugin would silence the local
+/// rule with nothing standing in. The delta handlers keep other
+/// publishers' data out of <see cref="AisVessel.ServerCpaUpdatedUtc"/>
+/// and off the plugin's notification paths
+/// (<see cref="ClosestApproachPublishers"/>).</para>
 /// </summary>
 public sealed class CollisionAlertSource : ICollisionAlertSource
 {
@@ -102,6 +119,12 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
     /// the 2 min it holds back a displaced warning.</summary>
     public static readonly TimeSpan PluginQuietBeforeBareCoverage = TimeSpan.FromSeconds(150);
 
+    /// <summary>How long another plugin's CPA alarm keeps
+    /// <see cref="OtherCpaPublisher"/> set after it was last raised, changed
+    /// or cleared. SK Derived Data re-sends an active alarm every few
+    /// seconds.</summary>
+    public static readonly TimeSpan OtherPublisherMemory = TimeSpan.FromMinutes(10);
+
     private readonly IAlarmThresholds _settings;
     private readonly NavigationData _data;
     private readonly AisStore _ais;
@@ -112,6 +135,11 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
     /// <summary>Last instant the store held a plugin notification (armed,
     /// changed or cleared, or seen at a check).</summary>
     private DateTime? _lastPluginNotificationUtc;
+
+    /// <summary>Last other publisher of a CPA alarm on the plugin's paths,
+    /// and when it last raised, changed or cleared one.</summary>
+    private string? _otherPublisher;
+    private DateTime _otherPublisherSeenUtc;
 
     public CollisionAlertSource(IAppSettings settings, NavigationData data, AisStore ais,
         ServerNotificationStore notifications, ISignalkClient client, TimeProvider time)
@@ -124,12 +152,42 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
         _time = time;
         // Singleton for the app's lifetime, like the store: no unsubscribe.
         _notifications.OnPathChanged += OnNotificationChanged;
+        _client.OnConnectionChanged += OnConnectionChanged;
+    }
+
+    /// <summary>The store is emptied without events on disconnect; what
+    /// another publisher raised before says nothing about the next
+    /// connection's server.</summary>
+    private void OnConnectionChanged()
+    {
+        if (_client.IsConnected) return;
+        _otherPublisher = null;
+        _otherPublisherSeenUtc = default;
     }
 
     private void OnNotificationChanged(string path)
     {
         if (CollisionAlertsAlarmRule.Owns(path))
+        {
             _lastPluginNotificationUtc = _time.GetUtcNow().UtcDateTime;
+        }
+        else if (ClosestApproachPublishers.IsOtherPublisherKey(path))
+        {
+            if (_notifications.TryGet(path, out var other)) _otherPublisher = other.Source;
+            _otherPublisherSeenUtc = _time.GetUtcNow().UtcDateTime;
+        }
+    }
+
+    public string? OtherCpaPublisher
+    {
+        get
+        {
+            if (_otherPublisherSeenUtc == default) return null;
+            var age = _time.GetUtcNow().UtcDateTime - _otherPublisherSeenUtc;
+            return age >= TimeSpan.Zero && age <= OtherPublisherMemory
+                ? ClosestApproachPublishers.DisplayName(_otherPublisher)
+                : null;
+        }
     }
 
     public bool Enabled => _settings.UseServerCollisionAlerts;
@@ -137,6 +195,9 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
     public bool CoversTarget(AisVessel vessel, DateTime now)
     {
         if (!Enabled || !_client.IsConnected) return false;
+        // No proof the plugin itself is on this server: whatever looks like
+        // its data comes from someone else.
+        if (!_data.CollisionAlertsSeen) return false;
         // The plugin's alarms are switched off on this plotter: nothing
         // would show for a covered boat.
         if (AlarmRuleId.CollisionAlerts.IsDisabledIn(_settings.DisabledAlarmRules)) return false;

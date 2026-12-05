@@ -131,4 +131,42 @@ public class SignalkCollisionAlertsSeederTests
 
         await Assert.That(r.Data.CollisionAlertsPaused).IsNull();
     }
+    // --- proof the plugin is on the server ------------------------------
+
+    [Test]
+    public async Task PausedLeafFromThePlugin_ProvesItIsThere()
+    {
+        var r = Build(HttpStatusCode.OK, """{"paused":{"value":0,"$source":"collision-alerts"}}""");
+        await r.Seeder.SeedAsync(CancellationToken.None);
+        await Assert.That(r.Data.CollisionAlertsSeen).IsTrue();
+        await Assert.That(r.Changed).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("""{"paused":{"value":0,"$source":"derived-data"}}""")]
+    [Arguments("""{"paused":{"value":0}}""")]
+    [Arguments("""{"paused":0}""")]
+    [Arguments("""{"paused":{"value":0,"$source":7}}""")]
+    public async Task PausedLeafFromAnyoneElse_ProvesNothing(string body)
+    {
+        var r = Build(HttpStatusCode.OK, body);
+        await r.Seeder.SeedAsync(CancellationToken.None);
+        await Assert.That(r.Data.CollisionAlertsPaused).IsEqualTo(0);
+        await Assert.That(r.Data.CollisionAlertsSeen).IsFalse();
+    }
+
+    [Test]
+    public async Task AlreadyKnownValue_StillProvesThePlugin()
+    {
+        // Same flag as held, so no value change, but the plugin's $source is
+        // news on this connection.
+        var data = new NavigationData();
+        data.Apply("navigation.collisionAlerts.paused", 0.0);
+        var r = Build(HttpStatusCode.OK, """{"paused":{"value":0,"$source":"collision-alerts"}}""", data);
+
+        await r.Seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(r.Data.CollisionAlertsSeen).IsTrue();
+        await Assert.That(r.Changed).IsEqualTo(1);
+    }
 }

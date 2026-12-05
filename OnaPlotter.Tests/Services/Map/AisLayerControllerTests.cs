@@ -690,6 +690,39 @@ public class AisLayerControllerTests
         await Assert.That(await PushPluginScene(headOn: false, "alarm", acknowledged: true)).IsEqualTo("none");
     }
 
+    private static async Task<string> PushDerivedDataScene(string state, FakeSettings? settings = null, bool acknowledged = false)
+    {
+        var (store, nav) = PluginScene(headOn: false);
+        var notifications = new ServerNotificationStore();
+        notifications.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), state,
+            "Crossing vessel", status: new NotificationStatus(false, acknowledged, true, true, false),
+            targetRef: PluginTarget, source: "derived-data");
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, settings: settings, source: new FakeCollisionAlertSource(), notifications: notifications);
+        await svc.PushAsync(nav);
+        return js.V(0)[0].CpaThreat;
+    }
+
+    [Test]
+    [Arguments("alarm", "alarm")]
+    [Arguments("warn", "awareness")]
+    public async Task DerivedDataAlarm_PaintsLikeTheBanner(string state, string chip)
+    {
+        // SK Derived Data's alarm shows in the banner as CPA; the chip
+        // follows it, as for the plugin's.
+        await Assert.That(await PushDerivedDataScene(state)).IsEqualTo(chip);
+    }
+
+    [Test]
+    public async Task DerivedDataAlarm_PaintsEvenWithThePluginsAlarmsSwitchedOff()
+    {
+        // The CPA switch hides the plugin's alarms, not Derived Data's.
+        var settings = new FakeSettings();
+        settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
+        await Assert.That(await PushDerivedDataScene("alarm", settings)).IsEqualTo("alarm");
+        await Assert.That(await PushDerivedDataScene("alarm", acknowledged: true)).IsEqualTo("none");
+    }
+
     [Test]
     public async Task PluginAlarmsSwitchedOff_DoNotPaint()
     {

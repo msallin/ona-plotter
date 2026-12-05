@@ -203,12 +203,13 @@ public class SignalkDeltaDispatcherTests
         // the server replays the current values on reconnect.
         var r = NewRig();
         Dispatch(r, """
-            {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[{"values":[
-              {"path":"navigation.position","value":{"latitude":5,"longitude":6}},
-              {"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]}]}
+            {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[
+              {"values":[{"path":"navigation.position","value":{"latitude":5,"longitude":6}}]},
+              {"$source":"collision-alerts","values":[{"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]}]}
             """);
-        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"navigation.collisionAlerts.status","value":{"evaluating":true}}]}]}""");
+        Dispatch(r, """{"context":"vessels.self","updates":[{"$source":"collision-alerts","values":[{"path":"navigation.collisionAlerts.status","value":{"evaluating":true}}]}]}""");
         await Assert.That(r.Ais.GetVessels().Single().ServerCpaUpdatedUtc).IsNotNull();
+        await Assert.That(r.Data.CollisionAlertsSeen).IsTrue();
         int version = r.Ais.Version;
 
         r.Dispatcher.ResetOnDisconnect();
@@ -216,5 +217,6 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Ais.GetVessels().Single().ServerCpaUpdatedUtc).IsNull();
         await Assert.That(r.Ais.Version).IsGreaterThan(version);
         await Assert.That(r.Data.CollisionAlertsStatus).IsNull();
+        await Assert.That(r.Data.CollisionAlertsSeen).IsFalse();
     }
 }

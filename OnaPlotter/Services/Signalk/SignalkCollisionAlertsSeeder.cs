@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
@@ -63,18 +64,41 @@ public sealed class SignalkCollisionAlertsSeeder
         {
             var url = _baseUrl.Combine(Path);
             int revision = _data.CollisionAlertsPausedRevision;
-            var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => ReadPaused(root), ct);
+            var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => ReadPausedLeaf(root), ct);
             if (!result.Success)
             {
                 _logger.LogDebug("Collision Alerts endpoint {Url} failed: {Status} {Error}",
                     url, result.StatusCode, result.Error);
                 return;
             }
-            if (result.Value is not { } paused) return;
-            if (_data.SeedCollisionAlertsPaused(paused, revision))
+            if (result.Value is not { Paused: { } paused } leaf) return;
+            // The leaf's $source proves the plugin is on this server; a
+            // live value that won the race below already said so too.
+            bool seen = ClosestApproachPublishers.IsCollisionAlerts(leaf.Source) && _data.MarkCollisionAlertsSeen();
+            if (_data.SeedCollisionAlertsPaused(paused, revision) | seen)
                 _onDataChanged.Invoke();
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// <summary>The pause flag and the <c>$source</c> that published it.</summary>
+    internal readonly record struct PausedLeaf(double? Paused, string? Source);
+
+    /// <summary>Reads <see cref="ReadPaused"/> and the leaf's <c>$source</c>:
+    /// <code>
+    /// {"paused":{"value":0,"$source":"collision-alerts"}} -> (0, "collision-alerts")
+    /// {"paused":0}                                       -> (0, null)
+    /// </code></summary>
+    internal static PausedLeaf ReadPausedLeaf(JsonElement root)
+    {
+        string? source = root.ValueKind == JsonValueKind.Object
+                         && root.TryGetProperty("paused", out var pausedEl)
+                         && pausedEl.ValueKind == JsonValueKind.Object
+                         && pausedEl.TryGetProperty("$source", out var srcEl)
+                         && srcEl.ValueKind == JsonValueKind.String
+            ? srcEl.GetString()
+            : null;
+        return new PausedLeaf(ReadPaused(root), source);
     }
 
     /// <summary>Extracts <c>paused.value</c> as a number, or null when the

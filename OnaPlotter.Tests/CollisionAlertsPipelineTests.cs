@@ -34,6 +34,9 @@ public class CollisionAlertsPipelineTests
         {
             Client.Connect();
             Own = new NavigationData(Time);
+            // The plugin showed itself on this connection (its pause flag
+            // from its own $source).
+            Own.MarkCollisionAlertsSeen();
             Own.ApplyPosition(25.0, -77.0);
             Own.Apply("navigation.courseOverGroundTrue", 0.0);
             Own.Apply("navigation.speedOverGround", 5.0);

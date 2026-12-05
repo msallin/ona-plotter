@@ -721,4 +721,128 @@ public class ServerNotificationsAlarmRuleTests
         store.Apply("notifications.security.collision.radar_nav1_17", "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
     }
+    // --- another plugin's CPA alarm (SK Derived Data) ------------------
+    // Derived Data raises plain notifications on the plugin's paths; the
+    // delta handler stores them under their own key. Shown as CPA, keyed by
+    // the boat, never as an uppercased URN.
+
+    private static readonly string DerivedDataKey =
+        ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "derived-data");
+
+    private static AlarmEvaluationContext CtxWithAlpha(Func<string, bool>? snoozed = null)
+    {
+        var ais = new AisStore();
+        ais.Apply("vessels.urn:mrn:imo:mmsi:211234567", "navigation.position",
+            System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 1.0, longitude = 2.0 }));
+        ais.Apply("vessels.urn:mrn:imo:mmsi:211234567", "name", "ALPHA");
+        return new(new NavigationData(), ais.GetVessels(), new FakeSettings(), TestClock.FixedUtcNow, snoozed ?? (_ => false));
+    }
+
+    [Test]
+    public async Task DerivedDataAlarm_ShownAsCpaForItsBoat()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(DerivedDataKey, "alarm", "Crossing vessel ALPHA 2.51 m away in 1.56  minutes",
+            id: "dd-1", status: new NotificationStatus(false, false, true, true, false),
+            targetRef: "vessels.urn:mrn:imo:mmsi:211234567", source: "derived-data");
+
+        var a = NewRule(store).CheckMany(CtxWithAlpha()).Single();
+
+        await Assert.That(a.RuleId).IsEqualTo(AlarmRuleId.OtherServerCpa);
+        await Assert.That(a.Title).IsEqualTo("CPA");
+        await Assert.That(a.TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(a.TargetLabel).IsEqualTo("ALPHA");
+        await Assert.That(a.Message).IsEqualTo("SK Derived Data: Crossing vessel ALPHA 2.51 m away in 1.56  minutes");
+        await Assert.That(a.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(a.Snoozeable).IsTrue();
+        await Assert.That(a.Acknowledger).IsNotNull();
+    }
+
+    [Test]
+    public async Task DerivedDataAlarm_NoRawUrnInTheBanner()
+    {
+        // Unknown boat, URN in the text, no `other`: target from the path,
+        // MMSI for a name.
+        var store = new ServerNotificationStore();
+        store.Apply(DerivedDataKey, "warn", "Crossing vessel urn:mrn:imo:mmsi:211234567 0.1 m away", source: "derived-data");
+        store.Apply(ClosestApproachPublishers.OtherPublisherKey(
+            "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:333333333", "derived-data"), "warn", null);
+
+        var alarms = NewRule(store).CheckMany(CtxWith()).OrderBy(a => a.TargetKey).ToList();
+
+        await Assert.That(alarms[0].TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(alarms[0].Message).IsEqualTo("SK Derived Data: Crossing vessel MMSI 211234567 0.1 m away");
+        await Assert.That(alarms[0].TargetLabel).IsEqualTo("MMSI 211234567");
+        await Assert.That(alarms[1].TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:333333333");
+        await Assert.That(alarms[1].Message).IsEqualTo("Another server plugin: MMSI 333333333: collision risk");
+        await Assert.That(alarms.All(a => a.Title == "CPA" && !a.Message.Contains("urn:"))).IsTrue();
+    }
+
+    [Test]
+    public async Task DerivedDataAlarm_SnoozedByItsBoat()
+    {
+        // The per-vessel snooze (the boat's context) covers it, as it does
+        // the local CPA alarm on the same boat; the path is not the key.
+        var store = new ServerNotificationStore();
+        store.Apply(DerivedDataKey, "alarm", "m", targetRef: "vessels.urn:mrn:imo:mmsi:211234567");
+
+        await Assert.That(NewRule(store).CheckMany(CtxWithAlpha(k => k == "vessels.urn:mrn:imo:mmsi:211234567"))).IsEmpty();
+        await Assert.That(NewRule(store).CheckMany(CtxWithAlpha(k => k == DerivedDataKey)).Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DerivedDataAlarm_AcknowledgedHiddenUntilWorse()
+    {
+        var store = new ServerNotificationStore();
+        var acked = new NotificationStatus(false, true, true, true, false);
+        store.Apply(DerivedDataKey, "warn", "m", status: acked);
+        await Assert.That(NewRule(store).CheckMany(CtxWith())).IsEmpty();
+        store.Apply(DerivedDataKey, "alarm", "m", status: acked);
+        await Assert.That(NewRule(store).CheckMany(CtxWith()).Single().RuleId).IsEqualTo(AlarmRuleId.OtherServerCpa);
+    }
+
+    [Test]
+    public async Task DerivedDataAlarm_DoesNotShadowAnOlderPlottersAlarm()
+    {
+        // Only the Collision Alerts plugin's showing alarm hides the bridged
+        // duplicate; Derived Data's is its own alarm.
+        var store = new ServerNotificationStore();
+        store.Apply(DerivedDataKey, "alarm", "m", targetRef: "vessels.urn:mrn:imo:mmsi:211234567");
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith()))
+            .IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:211234567", BridgedMmsiPath });
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TwoOtherPublishersOnOneBoat_TheMoreSevereShows_WhateverTheOrder(bool alarmFirst)
+    {
+        // The manager keys alarms by rule and boat: two would overwrite
+        // each other, last one wins. The rule hands it one per boat.
+        var store = new ServerNotificationStore();
+        string warnKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "a-plugin");
+        string alarmKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "z-plugin");
+        if (alarmFirst) store.Apply(alarmKey, "alarm", "z", source: "z-plugin");
+        store.Apply(warnKey, "warn", "a", source: "a-plugin");
+        if (!alarmFirst) store.Apply(alarmKey, "alarm", "z", source: "z-plugin");
+
+        var a = NewRule(store).CheckMany(CtxWith()).Single();
+
+        await Assert.That(a.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(a.Message).IsEqualTo("z-plugin: z");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TwoOtherPublishersOnOneBoat_SameLevel_SameOneEveryTime(bool reversed)
+    {
+        var store = new ServerNotificationStore();
+        string[] sources = reversed ? ["z-plugin", "a-plugin"] : ["a-plugin", "z-plugin"];
+        foreach (var src in sources)
+            store.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, src), "alarm", src, source: src);
+
+        await Assert.That(NewRule(store).CheckMany(CtxWith()).Single().Message).IsEqualTo("a-plugin: a-plugin");
+    }
 }

@@ -14,6 +14,14 @@ namespace OnaPlotter.Services.Signalk;
 /// </list>
 /// Unknown shapes (numbers, strings, arrays) fail safe to a clear - no
 /// point flapping the alarm stack on a malformed message.
+/// <para>On the Collision Alerts plugin's path prefix
+/// (<c>notifications.navigation.closestApproach.*</c>) only the plugin's own
+/// notifications keep their path as the store key
+/// (<see cref="ClosestApproachPublishers.IsCollisionAlertsNotification"/>);
+/// another publisher's (SK Derived Data) goes under
+/// <see cref="ClosestApproachPublishers.OtherPublisherKey"/>, so the two
+/// neither overwrite each other nor let Derived Data stand in for the
+/// plugin.</para>
 /// </summary>
 internal sealed class ServerNotificationDeltaHandler
 {
@@ -24,15 +32,26 @@ internal sealed class ServerNotificationDeltaHandler
         _store = store;
     }
 
-    /// <summary>Applies one notification value. Returns true when the
-    /// store changed (caller fires OnDataChanged so AlarmManager
+    /// <summary>Applies one notification value published by
+    /// <paramref name="source"/> (the update's <c>$source</c>). Returns true
+    /// when the store changed (caller fires OnDataChanged so AlarmManager
     /// re-evaluates promptly).</summary>
-    public bool Route(string path, DeltaValue rawValue)
+    public bool Route(string path, DeltaValue rawValue, string? source)
     {
-        // JSON null on the value: server cleared the notification.
+        bool closestApproach = path.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal);
+
+        // JSON null on the value: server cleared the notification. On the
+        // plugin's prefix a null carries no payload to tell publishers
+        // apart; one through the Notifications API clears whichever of
+        // the plugin's and another API publisher's it may be.
         if (rawValue.IsNull)
         {
-            return _store.Clear(path);
+            if (!closestApproach || ClosestApproachPublishers.IsCollisionAlerts(source))
+                return _store.Clear(path);
+            bool cleared = _store.Clear(ClosestApproachPublishers.OtherPublisherKey(path, source));
+            if (string.Equals(source, ClosestApproachPublishers.NotificationsApiSource, StringComparison.Ordinal))
+                cleared |= _store.Clear(path);
+            return cleared;
         }
 
         // Bare bool true: rare legacy form ("we have a notification");
@@ -40,9 +59,12 @@ internal sealed class ServerNotificationDeltaHandler
         // delta doesn't latch.
         if (!rawValue.IsObject)
         {
+            string key = closestApproach && !ClosestApproachPublishers.IsCollisionAlerts(source)
+                ? ClosestApproachPublishers.OtherPublisherKey(path, source)
+                : path;
             return rawValue.TryGetBool(out var armed) && armed
-                ? _store.Apply(path, "alarm", null)
-                : _store.Clear(path);
+                ? _store.Apply(key, "alarm", null, source: source)
+                : _store.Clear(key);
         }
 
         // A flat {latitude, longitude} object is still an object
@@ -122,12 +144,28 @@ internal sealed class ServerNotificationDeltaHandler
         // missing or malformed.
         CollisionAlertData? collision = null;
         string? targetRef = null;
-        if (path.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal))
+        string storeKey = path;
+        if (closestApproach)
         {
-            if (el.TryGetProperty("data", out var dataEl)
-                && CollisionAlertData.TryParse(dataEl, out var parsedCollision))
+            bool hasData = el.TryGetProperty("data", out var dataEl);
+            if (hasData && CollisionAlertData.TryParse(dataEl, out var parsedCollision))
             {
                 collision = parsedCollision;
+            }
+            // The plugin's data block names its target even when its
+            // numbers are unusable: {"data":{"targetRef":"vessels.urn:...", ...}}.
+            bool hasPluginData = hasData
+                && dataEl.ValueKind == JsonValueKind.Object
+                && ReadString(dataEl, "targetRef") is { Length: > 0 };
+            bool matchesPluginEntry = id is not null
+                && _store.TryGet(path, out var held)
+                && string.Equals(held.Id, id, StringComparison.Ordinal);
+            if (!ClosestApproachPublishers.IsCollisionAlertsNotification(source, hasPluginData, matchesPluginEntry))
+            {
+                // Another publisher's: no plugin data block, which the
+                // plugin's alarm rule would show as the plugin's numbers.
+                storeKey = ClosestApproachPublishers.OtherPublisherKey(path, source);
+                collision = null;
             }
             targetRef = collision?.TargetRef ?? ReadTargetRef(el, "other");
         }
@@ -135,8 +173,8 @@ internal sealed class ServerNotificationDeltaHandler
         // Clears require an explicit normal/cleared string OR a JSON
         // null payload.
         state ??= "alarm";
-        return _store.Apply(path, state, message, id, status, lat, lon, createdAt, methodIncludesSound,
-            collision, targetRef);
+        return _store.Apply(storeKey, state, message, id, status, lat, lon, createdAt, methodIncludesSound,
+            collision, targetRef, source);
     }
 
     /// <summary>A Signal K target path from a string field:
