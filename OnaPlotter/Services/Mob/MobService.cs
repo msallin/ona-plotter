@@ -1217,6 +1217,43 @@ public sealed class MobService : IMobService, IDisposable
                 if (_pending.TryGetValue(pending.LocalId, out var live))
                 {
                     live.Raise = live.Raise with { ServerId = result.Value, AttemptCount = attempt };
+
+                    // Update the paired MOB waypoint's mobAlarmId
+                    // from the localId to the server's id so OTHER
+                    // plotters seeing notifications.mob.<serverId>
+                    // can correlate it with this waypoint via its
+                    // mobAlarmId. Best-effort - a failed PUT just
+                    // means the correlation key falls back to the
+                    // localId (this-plotter-only). Skipped when the
+                    // serverId equals the localId (server respected
+                    // our id, no update needed) or when the waypoint
+                    // wasn't created (offline raise, optional dep).
+                    //
+                    // The rewrite waits for the waypoint create in the
+                    // background: the notification POST often returns
+                    // before the waypoint PUT (same SK server, similar
+                    // latency), and this loop's reconciliation below must
+                    // not be held up by an offline waypoint retry. The
+                    // create runs under its own cancellation, so the
+                    // reconcile dropping this pending raise (here or on
+                    // the WS echo) leaves it and the rewrite running;
+                    // only the MOB ending stops them. Recording the
+                    // server id lets a clear by that id find the create.
+                    // Done before the persist below: that write is
+                    // cancellable, and a WS echo arriving during it
+                    // cancels this loop, which must not leave the create
+                    // without its server id or the rewrite unscheduled.
+                    // After a clear the create is already gone, so the
+                    // ClearRequested branch below is unaffected.
+                    if (_waypointCreates.TryGetValue(pending.LocalId, out var create))
+                    {
+                        create.ServerId = result.Value;
+                        if (!string.Equals(result.Value, pending.LocalId, StringComparison.Ordinal))
+                        {
+                            create.Rewrite = UpdateMobAlarmIdWhenCreatedAsync(create, result.Value);
+                        }
+                    }
+
                     await PersistPendingAsync(ct).ConfigureAwait(false);
 
                     // PARA-003: helm cleared while this POST was in
@@ -1248,36 +1285,6 @@ public sealed class MobService : IMobService, IDisposable
                             CancellationToken.None).ConfigureAwait(false);
                         CancelAndDropPending(pending.LocalId);
                         return;
-                    }
-
-                    // Update the paired MOB waypoint's mobAlarmId
-                    // from the localId to the server's id so OTHER
-                    // plotters seeing notifications.mob.<serverId>
-                    // can correlate it with this waypoint via its
-                    // mobAlarmId. Best-effort - a failed PUT just
-                    // means the correlation key falls back to the
-                    // localId (this-plotter-only). Skipped when the
-                    // serverId equals the localId (server respected
-                    // our id, no update needed) or when the waypoint
-                    // wasn't created (offline raise, optional dep).
-                    //
-                    // The rewrite waits for the waypoint create in the
-                    // background: the notification POST often returns
-                    // before the waypoint PUT (same SK server, similar
-                    // latency), and this loop's reconciliation below must
-                    // not be held up by an offline waypoint retry. The
-                    // create runs under its own cancellation, so the
-                    // reconcile dropping this pending raise (here or on
-                    // the WS echo) leaves it and the rewrite running;
-                    // only the MOB ending stops them. Recording the
-                    // server id lets a clear by that id find the create.
-                    if (_waypointCreates.TryGetValue(pending.LocalId, out var create))
-                    {
-                        create.ServerId = result.Value;
-                        if (!string.Equals(result.Value, pending.LocalId, StringComparison.Ordinal))
-                        {
-                            create.Rewrite = UpdateMobAlarmIdWhenCreatedAsync(create, result.Value);
-                        }
                     }
 
                     // Order race: the server's WS echo of
