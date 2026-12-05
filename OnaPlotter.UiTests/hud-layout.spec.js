@@ -259,6 +259,27 @@ async function startRouteEdit(page) {
     await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
 
+// First point on a coarse grid over the map where a tap lands on bare
+// chart: inside #mapDiv, not on a marker, popup, vector or control.
+async function freeChartPoint(page) {
+    return page.evaluate(() => {
+        const r = document.getElementById('mapDiv').getBoundingClientRect();
+        for (const fy of [0.3, 0.4, 0.5, 0.6, 0.2]) {
+            for (const fx of [0.15, 0.3, 0.7, 0.85, 0.5]) {
+                const x = r.x + r.width * fx;
+                const y = r.y + r.height * fy;
+                const el = document.elementFromPoint(x, y);
+                if (el?.closest('#mapDiv')
+                    && !el.closest('.leaflet-marker-pane, .leaflet-popup-pane, .leaflet-tooltip-pane, '
+                        + '.leaflet-control-container, .leaflet-interactive')) {
+                    return { x, y };
+                }
+            }
+        }
+        return null;
+    });
+}
+
 async function expectCornerCardsVisible(page, visible) {
     for (const corner of ['tl', 'tr', 'bl', 'br']) {
         const card = page.locator(`.hud-stack-${corner} > .hud-card`).first();
@@ -323,52 +344,113 @@ test.describe('HUD while editing a route', () => {
     });
 
     // The mocked delta has the autopilot in AUTO. An engaged autopilot
-    // card stays on screen while editing, lifted above the edit bar, and
-    // its Stby button must take a tap (not just be painted: the edit bar
-    // or waypoint list on top would swallow it).
-    for (const vp of EDIT_VIEWPORTS) {
-        test(`engaged autopilot card: Stby stays tappable (${vp.name})`, async ({ page }) => {
-            const { assertBlazorErrorNotVisible } = collectErrors(page);
-            await page.addInitScript(() => {
-                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+    // card stays on screen while editing, lifted above the edit bar and
+    // cut down to state, target and Stby. Stby must take a tap (not just
+    // be painted: the edit bar or waypoint list on top would swallow
+    // it), and on a portrait phone the chart where the helm taps to
+    // place waypoints must stay chart, not a card. Run on the edit
+    // viewports plus the two smallest portrait phones of the matrix,
+    // with and without an anchor drag alarm card in the same column.
+    const AP_VIEWPORTS = [
+        ...EDIT_VIEWPORTS,
+        { name: 'phone-375', width: 375, height: 667 },
+        { name: 'phone-390', width: 390, height: 844 },
+    ];
+    const ANCHOR_DRAGGING = [
+        { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+        { path: 'navigation.anchor.maxRadius', value: 30 },
+        { path: 'navigation.anchor.currentRadius', value: 60 },
+    ];
+    for (const vp of AP_VIEWPORTS) {
+        for (const withAnchor of [false, true]) {
+            const label = withAnchor ? 'with anchor drag card' : 'alone';
+            test(`engaged autopilot card ${label}: Stby tappable, chart clear (${vp.name})`, async ({ page }) => {
+                const { assertBlazorErrorNotVisible } = collectErrors(page);
+                await page.addInitScript(() => {
+                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                });
+                await openMap(page, vp, buildDelta({
+                    depth: 6.4,
+                    extra: withAnchor ? ANCHOR_DRAGGING : [],
+                }));
+                const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+                await expect(ap).toBeVisible();
+
+                await startRouteEdit(page);
+                // One waypoint so the list shows as well, placed on open
+                // chart (no marker, card or control in the way).
+                const map = await page.locator('#mapDiv').boundingBox();
+                const spot = await freeChartPoint(page);
+                expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
+                await page.mouse.click(spot.x, spot.y);
+                await expect(page.locator('.route-edit-list')).toBeVisible();
+                await expect(page.locator('.hud-stack-tl > .hud-card').first()).toBeHidden();
+
+                // Compact card: no nudge or mode-engage buttons to hit.
+                await expect(ap.locator('.ap-btn, .ap-engage-btn')).toHaveCount(0);
+                const stby = ap.locator('.ap-mode-btn', { hasText: 'Stby' });
+                await expect(stby).toBeVisible();
+                // Hit test at the button's centre, then a trial click,
+                // which fails when another element would receive the tap.
+                const hit = await stby.evaluate(btn => {
+                    const r = btn.getBoundingClientRect();
+                    const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    return btn.contains(el) ? 'stby' : `${el?.tagName}.${el?.className}`;
+                });
+                expect(hit, 'element at the centre of Stby').toBe('stby');
+                await stby.click({ trial: true, timeout: 2000 });
+
+                // Portrait: the map centre and the lower middle, where a
+                // helm plots the next waypoints, still hit the chart, never
+                // the autopilot card. With an anchor drag alarm its card
+                // (lifted to the centre on purpose) may take them instead.
+                // (Landscape has the edit bar across its lower middle.)
+                if (vp.height > 440) {
+                    for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.6], [0.5, 0.65]]) {
+                        const onMap = await page.evaluate(([x, y]) => {
+                            const el = document.elementFromPoint(x, y);
+                            if (document.getElementById('mapDiv').contains(el)) return 'map';
+                            if (el?.closest('.hud-stack-bc > .anchor-alarm')) return 'anchor-alarm';
+                            return `${el?.tagName}.${el?.className}`;
+                        }, [map.x + map.width * fx, map.y + map.height * fy]);
+                        const allowed = withAnchor ? ['map', 'anchor-alarm'] : ['map'];
+                        expect(allowed, `element at (${fx}, ${fy}) of the map: ${onMap}`).toContain(onMap);
+                    }
+                }
+
+                // Phone landscape has no free height on the right above
+                // the edit bar; there the card draws over the waypoint list
+                // by design (app.css), so only the other controls must
+                // stay clear.
+                const apBox = await ap.boundingBox();
+                const mustClear = ['.route-edit-bar', '.route-edit-hint', '.hud-safety-strip'];
+                if (vp.height > 440) mustClear.push('.route-edit-list');
+                if (withAnchor) mustClear.push('.hud-stack-bc > .anchor-alarm');
+                for (const sel of mustClear) {
+                    const box = await page.locator(sel).boundingBox();
+                    expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
+                }
+                await assertBlazorErrorNotVisible();
             });
-            await openMap(page, vp, buildDelta({ depth: 6.4 }));
-            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
-            await expect(ap).toBeVisible();
-
-            await startRouteEdit(page);
-            // One waypoint so the list shows as well.
-            const map = await page.locator('#mapDiv').boundingBox();
-            await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
-            await expect(page.locator('.route-edit-list')).toBeVisible();
-            await expect(page.locator('.hud-stack-tl > .hud-card').first()).toBeHidden();
-
-            const stby = ap.locator('.ap-mode-btn', { hasText: 'Stby' });
-            await expect(stby).toBeVisible();
-            // Hit test at the button's centre, then a trial click, which
-            // fails when another element would receive the tap.
-            const hit = await stby.evaluate(btn => {
-                const r = btn.getBoundingClientRect();
-                const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-                return btn.contains(el) ? 'stby' : `${el?.tagName}.${el?.className}`;
-            });
-            expect(hit, 'element at the centre of Stby').toBe('stby');
-            await stby.click({ trial: true, timeout: 2000 });
-
-            // Phone landscape has no free height on the right above the
-            // edit bar; there the card draws over the waypoint list by
-            // design (app.css), so only the other controls must stay clear.
-            const apBox = await ap.boundingBox();
-            const mustClear = vp.height <= 440
-                ? ['.route-edit-bar', '.hud-safety-strip']
-                : ['.route-edit-bar', '.route-edit-list', '.hud-safety-strip'];
-            for (const sel of mustClear) {
-                const box = await page.locator(sel).boundingBox();
-                expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
-            }
-            await assertBlazorErrorNotVisible();
-        });
+        }
     }
+
+    // A short, narrow window (below the phone-landscape width) still
+    // places the strip clear of the edit controls.
+    test('safety strip clears the edit controls on a short narrow map (500x420)', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await openMap(page, { width: 500, height: 420 }, buildDelta({ depth: 6.4 }));
+        await startRouteEdit(page);
+        const strip = page.locator('.hud-safety-strip');
+        await expect(strip).toBeVisible();
+        const stripBox = await strip.boundingBox();
+        for (const sel of ['.route-edit-bar', '.route-edit-hint']) {
+            const box = await page.locator(sel).boundingBox();
+            expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
+        }
+        await assertBlazorErrorNotVisible();
+    });
+
 
     // A dragging anchor keeps its alarm card while editing, lifted above
     // the edit bar.

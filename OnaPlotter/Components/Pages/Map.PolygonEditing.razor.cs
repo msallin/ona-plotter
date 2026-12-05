@@ -51,6 +51,9 @@ public partial class Map
     {
         // Mutually exclusive with route editing.
         if (routeEditMode) await CancelRouteEdit();
+        // Close the Layers panel so the chart is visible while editing,
+        // as EditRegion does.
+        chartPanelOpen = false;
         polygonEditMode = true;
         polygonEditName = "";
         polygonEditStats = "0 vertices";

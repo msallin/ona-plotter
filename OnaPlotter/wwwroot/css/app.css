@@ -1752,17 +1752,18 @@ h2 {
 .map-container.editing > .hud-stack.hud-stack-bc {
     bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px));
 }
+/* Where the map is short (phone landscape, a small phone with an
+   anchor alarm also lifted) the autopilot card can reach the waypoint
+   list. Stby wins: the card draws over the list (which still scrolls
+   and collapses) rather than the list swallowing the tap. An open
+   Layers panel is the surface the helm chose, so it keeps the top
+   (edit start closes it). */
 .map-container.editing > .hud-stack.hud-stack-br {
     bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
+    z-index: calc(var(--z-controls) + 20);
 }
-/* Short, wide map (phone landscape): above the edit bar there is no
-   free height on the right, so the lifted autopilot card meets the
-   waypoint list. Stby wins: the card draws over the list (which still
-   scrolls and collapses) rather than the list swallowing the tap. */
-@container map (max-height: 440px) and (min-width: 560px) {
-    .map-container.editing > .hud-stack.hud-stack-br {
-        z-index: calc(var(--z-controls) + 20);
-    }
+.map-container.editing:has(> .chart-panel) > .hud-stack.hud-stack-br {
+    z-index: var(--z-hud);
 }
 /* MapHud.Editing renders a read-only depth + SOG strip in place of the
    corner cards, top-left on wider maps where the overlay leaves it free. */
@@ -1776,22 +1777,20 @@ h2 {
     flex-direction: column;
     gap: 4px;
 }
-/* Narrow compact map (phone portrait): the edit hint wraps to several
-   lines across the top and the waypoint list hangs below it, capped
-   at 33cqb (see the compact route-edit rules). The strip sits on the
-   left edge just below the list's furthest reach, clear of both and
-   well above the edit bar. */
-@container map (max-width: 719px) {
+/* Compact map: the edit hint and the waypoint list take the top, so
+   the strip sits bottom-left on the same baseline as the lifted
+   autopilot card (bottom-right): above the edit bar and any anchor
+   alarm card, from the heights hudLayout.js publishes. */
+@container map (max-width: 719px) or (max-height: 440px) {
     .map-container > .hud-safety-strip {
-        top: calc(var(--hud-edge) + 44px + var(--hud-gap) + 44px + 33cqb + var(--hud-gap));
+        top: auto;
+        bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
     }
 }
-/* Short, wide map (phone landscape): the hint fits on one line and the
-   wrapped edit bar leaves little height, so the strip takes the
-   list's row on the left with its two readouts side by side. */
-@container map (max-height: 440px) and (min-width: 560px) {
+/* Short map (phone landscape, a short narrow window): readouts side by
+   side to keep the strip low. */
+@container map (max-height: 440px) {
     .map-container > .hud-safety-strip {
-        top: calc(var(--hud-edge) + 44px + var(--hud-gap) + 44px);
         flex-direction: row;
         gap: 12px;
     }
@@ -6986,6 +6985,8 @@ html.night-mode-global body {
    gap + flex column handle vertical positioning automatically - no
    sibling pixel offsets to keep in sync. */
 .autopilot-panel { min-width: 140px; text-align: center; }
+/* Editing (MapHud.Editing): state, target and Stby only; see MapHud. */
+.autopilot-panel.ap-compact { min-width: 0; }
 
 .ap-engaged { border: 1px solid rgba(34, 197, 94, 0.5); }
 
@@ -8075,8 +8076,17 @@ div.collision-quiet-chip { cursor: default; }
         flex: 1 1 auto;
         min-height: 44px;
     }
+    /* Centred across the full width (left + right + auto margins);
+       left: 50% plus a transform would leave it only half the map to
+       wrap in, three lines on a phone, running into the list and the
+       editing safety strip. */
     .map-container .route-edit-hint {
         top: calc(var(--hud-edge) + 44px + var(--hud-gap));
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        transform: none;
+        width: fit-content;
+        margin-inline: auto;
         max-width: calc(100% - 2 * var(--hud-edge));
     }
     .map-container .route-edit-list {

@@ -57,6 +57,10 @@ public partial class Map
         // reason so it doesn't float over the edit overlay.
         fabMenuOpen = false;
         contextMenuVisible = false;
+        // Close the Layers panel so the chart is visible while editing,
+        // as EditRoute does; HUD cards kept on screen while editing
+        // would otherwise share its corner.
+        chartPanelOpen = false;
         routeEditMode = true;
         routeEditId = null;                     // fresh route, not an in-place edit
         // Prefill with the date-stamped default plus a numeric suffix

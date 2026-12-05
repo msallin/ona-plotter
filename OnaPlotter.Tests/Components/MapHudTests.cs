@@ -801,14 +801,15 @@ public class MapHudTests
     }
 
     [Test]
-    public async Task Editing_Strip_IsNotALiveRegion()
+    public async Task Editing_Strip_IsALabelledGroup_NotALiveRegion()
     {
-        // A status / live region would announce every SOG tick.
+        // A status / live region would announce every SOG tick; a group
+        // gives the aria-label a role to attach to.
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, DataAtSog(2.5), editing: true);
 
         var strip = cut.Find(".hud-safety-strip");
-        await Assert.That(strip.GetAttribute("role")).IsNull();
+        await Assert.That(strip.GetAttribute("role")).IsEqualTo("group");
         await Assert.That(strip.GetAttribute("aria-live")).IsNull();
         await Assert.That(strip.GetAttribute("aria-label")).IsEqualTo("Depth and speed over ground");
     }
@@ -909,5 +910,32 @@ public class MapHudTests
         await Assert.That(panels.Count).IsEqualTo(1);
         await Assert.That(panels[0].ClassList.Contains("ap-engaged")).IsEqualTo(engaged);
         await Assert.That(panels[0].QuerySelector(".ap-mode-btn")!.TextContent.Trim()).IsEqualTo("Stby");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Autopilot_Editing_CompactCardKeepsOnlyStby(bool editing)
+    {
+        // While editing, the engaged card is lifted over the chart the helm
+        // taps for waypoints: only state, target and Stby remain, so a
+        // stray tap can't nudge the heading or change mode. Normal use
+        // keeps the full card.
+        using var ctx = new Bunit.BunitContext();
+        var data = DataAtSog(2.5);
+        data.ApplyString("steering.autopilot.state", "auto");
+        data.Apply("steering.autopilot.target.headingTrue", 140.0 * System.Math.PI / 180);
+        var cut = Render(ctx, data, editing: editing);
+        cut.Render(p => p.Add(x => x.ShowAutopilotHud, true));
+
+        var panel = cut.Find(".autopilot-panel");
+        await Assert.That(panel.ClassList.Contains("ap-compact")).IsEqualTo(editing);
+        await Assert.That(panel.QuerySelector(".ap-state")!.TextContent).IsEqualTo("AUTO");
+        await Assert.That(panel.QuerySelector(".route-value")!.TextContent).Contains("140");
+        var buttons = panel.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
+        if (editing)
+            await Assert.That(buttons).IsEquivalentTo(new[] { "Stby" });
+        else
+            await Assert.That(buttons).Contains("Auto");
     }
 }
