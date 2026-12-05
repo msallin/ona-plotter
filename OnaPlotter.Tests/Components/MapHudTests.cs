@@ -938,4 +938,80 @@ public class MapHudTests
         else
             await Assert.That(buttons).Contains("Auto");
     }
+
+    // - Autopilot hold-to-engage ----------------------------------------
+
+    /// <summary>Records every state the HUD asks the autopilot for.</summary>
+    private sealed class RecordingAutopilot : IAutopilotApi
+    {
+        public List<string> States { get; } = [];
+        public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default)
+        {
+            lock (States) States.Add(state);
+            return Task.FromResult(ApiResult.Ok);
+        }
+        public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
+    }
+
+    private static (IRenderedComponent<MapHud> cut, RecordingAutopilot ap, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
+        RenderStandbyAutopilot(Bunit.BunitContext ctx)
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        ctx.Services.AddSingleton<IToastService, ToastService>();
+        ctx.Services.AddSingleton<TimeProvider>(time);
+        ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
+        var data = DataAtSog(2.5);
+        data.ApplyString("steering.autopilot.state", "standby");
+        var ap = new RecordingAutopilot();
+        var cut = ctx.Render<MapHud>(p => p
+            .Add(x => x.Data, data)
+            .Add(x => x.Autopilot, ap)
+            .Add(x => x.ShowAutopilotHud, true));
+        return (cut, ap, time);
+    }
+
+    /// <summary>Lets the hold's continuation (posted to the renderer's
+    /// dispatcher once the fake clock passes the threshold) run.</summary>
+    private static async Task SettleAsync(IRenderedComponent<MapHud> cut)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            await Task.Delay(10);
+            await cut.InvokeAsync(() => { });
+        }
+    }
+
+    [Test]
+    public async Task ApHold_HeldPastThreshold_EngagesMode()
+    {
+        // Control case for the test below: a 600 ms hold on Auto engages.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(700));
+        await SettleAsync(cut);
+
+        await Assert.That(ap.States).IsEquivalentTo(new[] { "auto" });
+    }
+
+    [Test]
+    public async Task ApHold_EditingStartsMidHold_DoesNotEngage()
+    {
+        // The helm presses Auto, then a route edit starts before 600 ms
+        // (e.g. via the keyboard or a context-menu route). The compact card
+        // drops the button, so its pointerup never arrives; the pending
+        // hold must not engage the autopilot from a press that has ended.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        cut.Render(p => p.Add(x => x.Editing, true));
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        await SettleAsync(cut);
+
+        await Assert.That(ap.States).IsEmpty();
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+    }
 }
