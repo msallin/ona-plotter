@@ -274,17 +274,19 @@
             var snoozed = Alarms.SnoozedTargets;
         }
         @{ var hiddenAlarms = Alarms.HiddenAlarmsCount; }
-        @if (activeAlarms.Count > 0)
-        {
-            @* role=alert + aria-live=assertive so screen readers
-               announce every CPA / Shallow / Anchor alarm the moment
-               it lands. Without this SR users get zero audio cue from
-               the banner stack; the audible alarm speaker is the only
-               signal and it's trivially silenced. aria-atomic means
-               the whole banner is re-read on change, not just the diff
-               (a changed TCPA on the same target reads as a fresh
-               announcement). *@
-            <div class="alarm-banner-stack" role="alert" aria-live="assertive" aria-atomic="true">
+        @* role=alert + aria-live=assertive so screen readers
+           announce every CPA / Shallow / Anchor alarm the moment
+           it lands. Without this SR users get zero audio cue from
+           the banner stack; the audible alarm speaker is the only
+           signal and it's trivially silenced. aria-atomic means
+           the whole banner is re-read on change, not just the diff
+           (a changed TCPA on the same target reads as a fresh
+           announcement). The stack stays in the DOM, empty and zero
+           height without alarms, so alarmBannerLayout.js can publish
+           its height (--alarm-banner-h) for the toasts on a phone. *@
+        <div class="alarm-banner-stack" @ref="_alarmStackRef" role="alert" aria-live="assertive" aria-atomic="true">
+            @if (activeAlarms.Count > 0)
+            {
                 @foreach (var a in activeAlarms)
                 {
                     @* oncontextmenu:preventDefault silences the iOS /
@@ -391,8 +393,8 @@
                         +@(activeAlarms.Count + hiddenAlarms - 1) more (tap to open)
                     </button>
                 }
-            </div>
-        }
+            }
+        </div>
 
         @* Rearm-chip was dropped on user request (visual noise; the
            cooldown is a dev concept, not a helmsman affordance). The
@@ -1194,6 +1196,23 @@
                 {
                     await wakeLockModule.InvokeVoidAsync("setWakeLock", true);
                 }
+
+                // Publishes the banner stack's height (--alarm-banner-h)
+                // so phone toasts clear a banner under the topbar. Layout
+                // only, so it comes after the deadman and wake-lock wiring
+                // and a failure (offline boot without the module, no
+                // ResizeObserver) just leaves the toasts at the topbar.
+                try
+                {
+                    alarmBannerModule = await JS.InvokeAsync<IJSObjectReference>(
+                        "import", "./js/alarmBannerLayout.js");
+                    await alarmBannerModule.InvokeVoidAsync("observeAlarmBanner", _alarmStackRef);
+                }
+                catch (JSDisconnectedException) { }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[layout] alarm banner height hook failed: {ex.Message}");
+                }
             }
             catch (JSDisconnectedException) { return; }
 
@@ -1213,6 +1232,9 @@
 
     // Viewport-shape check at first render + the alarm-log focus trap.
     private IJSObjectReference? viewportModule;
+    // Banner height for the phone toast offset (wwwroot/js/alarmBannerLayout.js).
+    private IJSObjectReference? alarmBannerModule;
+    private ElementReference _alarmStackRef;
 
     private void MaybeShowFirstRunOfflineToast()
     {
@@ -1451,6 +1473,8 @@
         await deadmanModule.DisposeQuietlyAsync();
         await themeModule.DisposeQuietlyAsync();
         await viewportModule.DisposeQuietlyAsync();
+        await alarmBannerModule.InvokeVoidQuietAsync("detachAlarmBanner");
+        await alarmBannerModule.DisposeQuietlyAsync();
         // Release the wake lock before dropping the module reference: some
         // browsers keep a held WakeLockSentinel alive after the module goes
         // away, pinning the screen awake until the tab closes.

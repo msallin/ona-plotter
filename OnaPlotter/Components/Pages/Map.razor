@@ -53,7 +53,11 @@
 
 <PageTitle>Map</PageTitle>
 
-<div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") mode-@Settings.SailingMode">
+@* data-anchor-state: the anchor state of the page's last data-tick
+   render (_lastPageSnapshot: none / holding / dragging). Nothing styles
+   it; UI tests wait on it to know the page has taken in a delta. *@
+<div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") mode-@Settings.SailingMode"
+     data-anchor-state="@PageAnchorState">
     @* The viewport clips the map container, which is oversized and
        rotated in course-up / head-up (mapRotation.js); Leaflet's
        control corners live here so they stay upright. *@
@@ -2292,6 +2296,13 @@
         int? AutoRadius, string? AutoBreakdown);
 
     private MapPageSnapshot _lastPageSnapshot;
+
+    /// <summary>Anchor state as of the last data-tick render, for the
+    /// map container's <c>data-anchor-state</c>.</summary>
+    private string PageAnchorState =>
+        !_lastPageSnapshot.AnchorActive ? "none"
+        : _lastPageSnapshot.AnchorDragging ? "dragging"
+        : "holding";
 
     /// <summary>Last frame sent to <c>applyFrame</c> and when. A wind or
     /// depth delta produces a byte-identical frame; each send still pays

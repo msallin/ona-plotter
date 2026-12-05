@@ -118,12 +118,15 @@ async function stubSignalk(page, delta) {
     // Also set the depth alarm threshold to 3.0 m so the mocked
     // 2.0 m depth crosses below it and the depth card renders its
     // alarm variant. Sidebar collapsed by default so the map
-    // gets the full viewport width.
+    // gets the full viewport width. The server track overlay stays off:
+    // without a history provider it toasts "No history points", and on
+    // a phone that toast lands on the chart the tests tap.
     await page.addInitScript(() => {
         localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
         localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
         localStorage.setItem('ona.depthAlarmThreshold.v1', '3.0');
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
+        localStorage.setItem('ona.serverTrackVisible.v1', 'false');
     });
 
     // Stub the SignalK HTTP API endpoints the app fetches on
@@ -574,6 +577,15 @@ async function addPoints(page, count) {
     await expect(page.locator('.route-edit-list-count')).toHaveText(String(count));
 }
 
+/**
+ * Waits until the map page has rendered `state` (none / holding /
+ * dragging) from its own data tick (Map.razor's data-anchor-state), so
+ * a later delta is a separate tick rather than part of the page start.
+ */
+async function expectPageAnchorState(page, state) {
+    await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', state);
+}
+
 /** True when the banner stack sits in the lower half of the viewport. */
 async function bannerAtBottom(page, vp) {
     const box = await page.locator('.alarm-banner-stack').boundingBox();
@@ -703,8 +715,8 @@ test.describe('Alarm banner during an anchor drag', () => {
                 });
                 const signalk = await openMap(page, vp, buildDelta({ depth: 6.4, extra: ANCHOR_HOLDING }));
                 await expect(page.locator('.hud-stack-bc > .anchor-panel')).toBeVisible();
-                await expect(page.locator('.alarm-banner-stack')).toHaveCount(0);
-                await page.waitForTimeout(3000);
+                await expect(page.locator('.alarm-banner')).toHaveCount(0);
+                await expectPageAnchorState(page, 'holding');
                 signalk.send(selfDelta(ANCHOR_DRAGGING));
 
                 const stack = page.locator('.alarm-banner-stack');
@@ -764,8 +776,9 @@ test.describe('Alarm banner during an anchor drag', () => {
                 const stack = page.locator('.alarm-banner-stack');
                 await expect(stack).toContainText('SHALLOW');
                 await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
+                await expectPageAnchorState(page, 'dragging');
+                await expect(page.locator('.page')).toHaveClass(/\bpage-map-anchor-dragging\b/);
                 expect(await bannerAtBottom(page, vp), 'banner at the bottom while dragging').toBe(false);
-                await page.waitForTimeout(3000);
                 signalk.send(selfDelta(ANCHOR_HOLDING));
 
                 await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toHaveCount(0);
@@ -784,4 +797,43 @@ test.describe('Alarm banner during an anchor drag', () => {
             });
         });
     }
+});
+
+// While the phone banner sits under the topbar (here: editing a route
+// with SHALLOW up), toasts drop in below it instead of behind it: the
+// "Navigation stopped" toast and its Undo stay visible and tappable.
+test.describe('Toasts below the alarm banner', () => {
+    const vp = BANNER_VIEWPORTS.find(v => v.name === 'iphone-portrait');
+    test.use({
+        viewport: { width: vp.width, height: vp.height },
+        hasTouch: true,
+        isMobile: true,
+    });
+
+    test(`Undo toast clears the banner while editing (${vp.name})`, async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        // An active destination so Stop navigation (and its Undo toast)
+        // is offered.
+        await openMap(page, vp, buildDelta({
+            depth: 1.5,
+            extra: [{ path: 'navigation.course.nextPoint.position', value: { latitude: 43.25, longitude: -7.55 } }],
+        }));
+        await expect(page.locator('.alarm-banner-stack')).toContainText('SHALLOW');
+        await startEdit(page);
+        expect(await bannerAtBottom(page, vp), 'banner at the bottom while editing').toBe(false);
+
+        await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
+        const stop = page.locator('.ctrl-more-item', { hasText: /^\s*(Stop|Confirm stop\?)\s*$/ });
+        await stop.click();
+        await expect(stop).toContainText('Confirm stop?');
+        await stop.click();
+
+        const toast = page.locator('.toast-item', { hasText: 'Navigation stopped' });
+        await expect(toast).toBeVisible();
+        expect(overlaps(await toast.boundingBox(), await page.locator('.alarm-banner-stack').boundingBox()),
+            'toast overlaps the alarm banner').toBe(false);
+        await expectTappable(toast.locator('.toast-action', { hasText: 'Undo' }), 'Undo');
+        await expectBannerTappable(page);
+        await assertBlazorErrorNotVisible();
+    });
 });

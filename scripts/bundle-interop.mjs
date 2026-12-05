@@ -17,8 +17,8 @@
 // The bundle is built from the SOURCE tree: the published copy may
 // already be the re-export from a previous publish into the same folder.
 // Modules C# imports on their own (historyMapLayer.js, platform/*,
-// visibility.js, deadman.js, searchBoxJs.js) share nothing with this
-// graph and stay separate files.
+// visibility.js, deadman.js, searchBoxJs.js, alarmBannerLayout.js)
+// share nothing with this graph and stay separate files.
 
 import { build } from 'esbuild';
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
