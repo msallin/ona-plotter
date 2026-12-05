@@ -63,6 +63,20 @@ for id in "${PLUGIN_IDS[@]}"; do
         "echo '{\"enabled\": true, \"configuration\": {}}' > /home/node/.signalk/plugin-config-data/$id.json"
 done
 
+# signalk-tides replaces signalk-tides-api here. A volume set up by an
+# earlier version of this script still has tides-api enabled; both
+# publish the same environment.tide.* paths, so switch it off (keeping
+# its configuration) rather than let the two sources interleave.
+docker exec "$CONTAINER" node -e '
+const fs = require("fs");
+const f = "/home/node/.signalk/plugin-config-data/tides-api.json";
+if (fs.existsSync(f)) {
+  const c = JSON.parse(fs.readFileSync(f, "utf8"));
+  c.enabled = false;
+  fs.writeFileSync(f, JSON.stringify(c, null, 2));
+  console.log("==> Disabled the signalk-tides-api plugin (replaced by signalk-tides)");
+}'
+
 echo "==> Restarting $CONTAINER so plugins activate..."
 docker restart "$CONTAINER" >/dev/null
 
