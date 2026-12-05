@@ -53,7 +53,7 @@
 
 <PageTitle>Map</PageTitle>
 
-<div class="map-container @(Settings.BigType ? "big-type" : "") @((routeEditMode || polygonEditMode) ? "editing" : "") mode-@Settings.SailingMode">
+<div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") mode-@Settings.SailingMode">
     @* The viewport clips the map container, which is oversized and
        rotated in course-up / head-up (mapRotation.js); Leaflet's
        control corners live here so they stay upright. *@
@@ -72,7 +72,7 @@
             DepthTrendMetersPerMinute="depthTrendMpm"
             SailingMode="@Settings.SailingMode"
             ShowDefaultHud="Settings.ShowDefaultHud"
-            Editing="@(routeEditMode || polygonEditMode)"
+            Editing="@ShapeEditing"
             ShowAutopilotHud="Settings.ShowAutopilotHud"
             ShowRadarHud="Settings.ShowRadarHud"
             Radars="RadarOverlay.Radars"
@@ -1357,7 +1357,7 @@
     {
         // MainLayout chrome (the alarm banner) makes room for the bottom
         // edit panels (route, region, anchor) and the anchor alarm card.
-        MapChrome.Set(routeEditMode || polygonEditMode || anchorEditMode, AnchorDragging);
+        MapChrome.Set(ShapeEditing || anchorEditMode, AnchorDragging);
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of JS interop calls
@@ -2278,11 +2278,14 @@
     private OnaPlotter.Components.Map.MapHud? _hud;
 
     /// <summary>The page-level values that need a full page render: the
-    /// Stop Navigation affordances, the anchor button, and (only while
-    /// the anchor panel is open) the HUD data its auto-radius preview
+    /// Stop Navigation affordances, the anchor button, whether the anchor
+    /// is dragging (reported to
+    /// <see cref="OnaPlotter.Services.State.MapChromeState"/> after the
+    /// render, which moves the phone alarm banner), and (only while the
+    /// anchor panel is open) the HUD data its auto-radius preview
     /// reads.</summary>
     private readonly record struct MapPageSnapshot(
-        bool HasActiveCourse, bool AnchorActive,
+        bool HasActiveCourse, bool AnchorActive, bool AnchorDragging,
         OnaPlotter.Components.Map.HudSnapshot AnchorPanelData,
         // The Auto chip's radius and breakdown: they also move with the
         // tide forecast, which the HUD snapshot doesn't carry.
@@ -2531,6 +2534,7 @@
             var pageSnap = new MapPageSnapshot(
                 Data.HasActiveCourse,
                 Data.AnchorActive,
+                AnchorDragging,
                 anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
                 anchorEditMode ? AutoRadiusPreview() : null,
                 anchorEditMode ? AutoRadiusBreakdown() : null);

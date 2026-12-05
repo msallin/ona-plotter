@@ -507,8 +507,8 @@
                a mode button. *@
             @if (Editing)
             {
-            <div class="ap-modes ap-modes-compact">
-                <button class="ap-mode-btn @(Data.AutopilotState == "standby" ? "active" : "")"
+            <div class="ap-modes">
+                <button class="ap-mode-btn"
                         @onclick='() => Autopilot.SetStateAsync("standby")'>Stby</button>
             </div>
             }

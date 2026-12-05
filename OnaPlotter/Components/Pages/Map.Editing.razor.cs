@@ -30,6 +30,10 @@ namespace OnaPlotter.Components.Pages;
 /// </summary>
 public partial class Map
 {
+    /// <summary>A route or region is being drawn or edited (the HUD
+    /// steps aside; the anchor panel is not shape editing).</summary>
+    private bool ShapeEditing => routeEditMode || polygonEditMode;
+
     // Re-entrancy guard on Save / Save & Go. Without this, a double-tap
     // posts two identical routes + activates both. Silent re-entry is
     // the intended behaviour; the disabled button styling in the panel
