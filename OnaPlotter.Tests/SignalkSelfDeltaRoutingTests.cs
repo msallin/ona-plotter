@@ -190,6 +190,31 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.Data.AnchorMaxRadius).IsNull();
     }
 
+    // --- tide -----------------------------------------------------------
+
+    [Test]
+    public async Task TideStationDistance_NumberApplies_NullWithdraws()
+    {
+        // signalk-tides: metres while it picks the station by position,
+        // null once the helm configures a station (no distance applies).
+        var r = NewRig();
+        r.Self("environment.tide.stationDistance", "42000");
+        await Assert.That(r.Data.TideStationDistance).IsEqualTo(42000.0);
+
+        r.Self("environment.tide.stationDistance", "null");
+        await Assert.That(r.Data.TideStationDistance).IsNull();
+    }
+
+    [Test]
+    public async Task TideStationDistance_NegativeOrNonNumber_Ignored()
+    {
+        var r = NewRig();
+        r.Self("environment.tide.stationDistance", "1500");
+        r.Self("environment.tide.stationDistance", "-1");
+        r.Self("environment.tide.stationDistance", "\"far\"");
+        await Assert.That(r.Data.TideStationDistance).IsEqualTo(1500.0);
+    }
+
     // --- course ---------------------------------------------------------
 
     [Test]

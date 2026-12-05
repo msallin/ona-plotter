@@ -79,6 +79,12 @@ public interface IAlarmThresholds
     /// is less than <c>draft + margin</c>.</summary>
     double AnchorTideSafetyMargin { get; }
 
+    /// <summary>How far ahead (hours) the tide-aware anchor alarm and
+    /// the Auto radius look for the lowest low water. Default 24 so a
+    /// night at anchor with two unequal lows plans for the lower one.
+    /// Clamped to 1..168 (the tides resource holds 7 days).</summary>
+    double AnchorTideHorizonHours { get; }
+
     /// <summary>Pad added on top of swing + tide-drop in the
     /// "Auto" anchor-radius preview shown on the Drop / Set panel
     /// (metres). Default 5; raise for soft-mud anchorages where
@@ -154,6 +160,7 @@ public interface IAlarmThresholds
     Task SetWindShiftLookbackMinutesAsync(double value);
     Task SetWindShiftMinTrueWindSpeedAsync(double value);
     Task SetAnchorTideSafetyMarginAsync(double value);
+    Task SetAnchorTideHorizonHoursAsync(double value);
     Task SetAnchorAutoRadiusSafetyMarginAsync(double value);
     Task SetManualAnchorRadiusMetersAsync(double value);
     Task SetAnchorChainLengthMetersAsync(double value);

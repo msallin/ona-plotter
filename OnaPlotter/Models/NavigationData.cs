@@ -437,6 +437,15 @@ public sealed class NavigationData
     public DateTime? TideTimeHigh { get; private set; }
     public DateTime? TideTimeLow { get; private set; }
     public string? TideStationName { get; private set; }
+    /// <summary>Metres from the vessel to the tide station
+    /// (<c>environment.tide.stationDistance</c>, signalk-tides only when
+    /// it picked the station by position). Null when not published or
+    /// withdrawn; the displays then show no distance.</summary>
+    public double? TideStationDistance { get; private set; }
+    /// <summary>Coming tide extremes from the <c>tides</c> resource,
+    /// fetched by <c>SignalkTideForecastSeeder</c>. Null when no plugin
+    /// serves the resource; consumers then use the next low above.</summary>
+    public TideForecast? TideForecast { get; private set; }
 
     /// <summary>Solar state from SignalK's <c>environment.sun</c> string
     /// path. Typical values from signalk-solar / sun plugins: "day",
@@ -631,6 +640,10 @@ public sealed class NavigationData
                 case "environment.tide.heightLow":
                     TideHeightLow = value;
                     break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Tide.StationDistance:
+                    if (!double.IsFinite(value.Value) || value.Value < 0) return false;
+                    TideStationDistance = value;
+                    break;
                 // "Metres left to cover for the rest of the active
                 // route". course-provider-plugin computes this on the
                 // SK server + publishes it here; we consume it straight.
@@ -752,6 +765,29 @@ public sealed class NavigationData
             int value = paused == 0 ? 0 : 1;
             if (CollisionAlertsPaused == value) return false;
             CollisionAlertsPaused = value;
+            return true;
+        }
+    }
+
+    /// <summary>Withdraws the station distance: signalk-tides publishes
+    /// null when the station was configured rather than chosen by
+    /// position, or when it has no station in range.</summary>
+    public void ClearTideStationDistance()
+    {
+        lock (_lock)
+        {
+            TideStationDistance = null;
+        }
+    }
+
+    /// <summary>Stores the tides-resource forecast; null drops it (no
+    /// provider, or no station in range). Returns true when it changed.</summary>
+    public bool ApplyTideForecast(TideForecast? forecast)
+    {
+        lock (_lock)
+        {
+            if (Equals(TideForecast, forecast)) return false;
+            TideForecast = forecast;
             return true;
         }
     }

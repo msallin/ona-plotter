@@ -137,7 +137,8 @@ public static class AnchorRadiusHeuristic
 
     /// <summary>Live inputs for the Auto radius. Anchor / own-ship
     /// positions feed the distance fallback; the tide pair is
-    /// <c>environment.tide.heightNow</c> / <c>heightLow</c>.</summary>
+    /// <c>environment.tide.heightNow</c> and the lowest low water in the
+    /// ANCHOR TIDE look-ahead (<see cref="TidePrediction.LowestLowWater"/>).</summary>
     public readonly record struct AutoInputs(
         double? PeakRadius,
         double? CurrentRadius,
@@ -169,9 +170,10 @@ public static class AnchorRadiusHeuristic
     ///     boat to pin. The helm-entered rode projected onto the
     ///     horizontal (<see cref="ChainHorizontalProjection"/>) is a
     ///     floor, and the sole input when nothing is observed yet.</item>
-    ///   <item><b>tide drop</b>: heightNow minus the next predicted
-    ///     low; zero when either is missing or the tide is already at
-    ///     or below that low. Adding it directly is conservative.</item>
+    ///   <item><b>tide drop</b>: heightNow minus the lowest predicted
+    ///     low in the look-ahead; zero when either is missing or the tide
+    ///     is already at or below that low. Adding it directly is
+    ///     conservative.</item>
     /// </list>
     /// </summary>
     public static AutoParts? ComputeAutoParts(in AutoInputs i)

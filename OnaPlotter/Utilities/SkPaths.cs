@@ -124,5 +124,13 @@ public static class SkPaths
             /// the on-map polyline hover can show recorded depth.</summary>
             public const string BelowTransducer = "environment.depth.belowTransducer";
         }
+
+        public static class Tide
+        {
+            /// <summary>Metres from the vessel to the tide station the
+            /// prediction comes from (signalk-tides, only when the
+            /// station was chosen by position; null otherwise).</summary>
+            public const string StationDistance = "environment.tide.stationDistance";
+        }
     }
 }

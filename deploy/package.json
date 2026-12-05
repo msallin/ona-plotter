@@ -49,7 +49,7 @@
     ],
     "recommends": [
       "signalk-anchoralarm-plugin",
-      "signalk-tides-api",
+      "signalk-tides",
       "signalk-buddylist-plugin",
       "signalk-parquet",
       "@marineyachtradar/signalk-plugin",

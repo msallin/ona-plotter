@@ -21,7 +21,7 @@ public class AnchorTideAlarmRuleFuzzTests
     /// <summary>Fixed clock for deterministic fuzz reproduction. Any
     /// real-clock dependency here would interact with LW window math
     /// across daylight-savings rolls, leap seconds, and the moving
-    /// 6-hour lookahead boundary - noise that hides real failures.</summary>
+    /// look-ahead boundary - noise that hides real failures.</summary>
     private static readonly DateTime FixedNow =
         new(2026, 4, 29, 12, 0, 0, DateTimeKind.Utc);
 
@@ -85,8 +85,8 @@ public class AnchorTideAlarmRuleFuzzTests
             double depth = 1.0 + rng.NextDouble() * 8.0;          // 1..9 m at anchor
             double heightLow = -0.5 + rng.NextDouble() * 1.0;     // -0.5..0.5 m
             double heightNow = heightLow + rng.NextDouble() * 4.0;// always >= heightLow
-            // hours-to-LW between 0.5 and 12 (some inside, some outside the 6h window)
-            double hoursToLw = 0.5 + rng.NextDouble() * 11.5;
+            // hours-to-LW between 0.5 and 30 (some inside, some outside the 24 h window)
+            double hoursToLw = 0.5 + rng.NextDouble() * 29.5;
             double draft = 1.0 + rng.NextDouble() * 2.5;
 
             var nav = BuildNav(anchored: true, depth, heightNow, heightLow,
@@ -185,19 +185,64 @@ public class AnchorTideAlarmRuleFuzzTests
     }
 
     [Test]
-    public async Task Check_LookaheadBeyondSixHours_ReturnsNull()
+    public async Task Check_ForecastNeverWeakensTheAlarm()
     {
-        // The 6-hour lookahead caps the alarm. A LW 14 hours away
-        // shouldn't wake the helm when there's plenty of slack to
-        // raise the anchor naturally.
+        // Monotonicity: a tides-resource forecast that holds the published
+        // next low only adds lows to judge. It may raise or bring forward
+        // an alarm, never silence or downgrade one the next low alone
+        // raises.
+        var rng = new Random(Seed ^ 6);
+        var rule = new AnchorTideAlarmRule();
+        var now = FixedNow;
+        int upgraded = 0;
+        for (int i = 0; i < Iterations; i++)
+        {
+            double depth = 1.0 + rng.NextDouble() * 8.0;
+            double heightLow = -0.5 + rng.NextDouble() * 1.0;
+            double heightNow = heightLow + rng.NextDouble() * 4.0;
+            double hoursToLw = 0.5 + rng.NextDouble() * 12.0;
+            double draft = 1.0 + rng.NextDouble() * 2.5;
+            // The forecast's copy of the published low, jittered within the
+            // match tolerances (up to 0.1 m higher, 15 min either way).
+            var extremes = new List<TideExtreme>
+            {
+                new(now.AddHours(hoursToLw).AddMinutes(rng.NextDouble() * 29.0 - 14.5),
+                    heightLow + rng.NextDouble() * 0.099, IsLow: true),
+            };
+            for (int k = 0; k < 4; k++)
+                extremes.Add(new(now.AddHours(rng.NextDouble() * 40.0 - 4.0),
+                    -1.0 + rng.NextDouble() * 2.0, IsLow: rng.Next(2) == 0));
+            extremes.Sort((a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
+
+            var bare = BuildNav(anchored: true, depth, heightNow, heightLow, now.AddHours(hoursToLw), draft);
+            var withForecast = BuildNav(anchored: true, depth, heightNow, heightLow, now.AddHours(hoursToLw), draft);
+            withForecast.ApplyTideForecast(new TideForecast("CD", "Fuzz", extremes));
+
+            var a = rule.Check(Ctx(bare, new FakeSettings(), now));
+            var b = rule.Check(Ctx(withForecast, new FakeSettings(), now));
+            if (a is null) { if (b is not null) upgraded++; continue; }
+            await Assert.That(b).IsNotNull();
+            await Assert.That(b!.Severity >= a.Severity).IsTrue();
+            if (b.Severity == a.Severity)
+                await Assert.That(b.TimeToEventMinutes!.Value <= a.TimeToEventMinutes!.Value + 1e-9).IsTrue();
+        }
+        // The extra lows must actually matter in some iterations.
+        await Assert.That(upgraded).IsGreaterThan(50);
+    }
+
+    [Test]
+    public async Task Check_LookaheadBeyondHorizon_ReturnsNull()
+    {
+        // The look-ahead (default 24 h) caps the alarm. A LW a day and
+        // more away is the next stay's problem.
         var rng = new Random(Seed ^ 4);
         var rule = new AnchorTideAlarmRule();
         for (int i = 0; i < 200; i++)
         {
             var now = FixedNow;
-            // Pick LW between 6.1 and 24 hours out - always outside
+            // Pick LW between 24.1 and 48 hours out - always outside
             // the alarm window.
-            double hoursToLw = 6.1 + rng.NextDouble() * 18.0;
+            double hoursToLw = 24.1 + rng.NextDouble() * 23.9;
             var nav = BuildNav(anchored: true,
                 depth: 1.0,
                 heightNow: 3.0,        // huge tide drop - would alarm at 3h

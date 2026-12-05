@@ -251,6 +251,7 @@ public class SignalkClientSubscriptionPathsTests
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("navigation.anchor.maxRadius");
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("environment.sun");
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("environment.tide.heightNow");
+        await Assert.That(SignalkClient.SlowSelfPaths).Contains("environment.tide.stationDistance");
         // Position / SOG / COG / heading must NEVER end up in the slow
         // tier - they're the primary driver of the HUD and alarm eval.
         // (They live in the Ais tier now, so they're not in SlowSelfPaths

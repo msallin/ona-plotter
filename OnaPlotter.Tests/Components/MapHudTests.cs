@@ -630,6 +630,7 @@ public class MapHudTests
     [Arguments("navigation.position", "pos")]
     [Arguments("navigation.speedThroughWater", "stw")]
     [Arguments("steering.rudderAngle", "rudder")]
+    [Arguments("environment.tide.stationDistance", "dist")]
     public async Task HudSnapshot_ChangesWithFieldsOutsideTheOldGate(string path, string kind)
     {
         var data = new NavigationData();
@@ -639,6 +640,8 @@ public class MapHudTests
 
         if (kind == "pos")
             data.ApplyPosition(47.0, 8.0);
+        else if (kind == "dist")
+            data.Apply(path, 42_000.0);
         else
             data.Apply(path, 0.5);
 
@@ -659,5 +662,69 @@ public class MapHudTests
         data.Apply("environment.tide.heightNow", 1.2);
         await Assert.That(HudSnapshot.From(data, avg, Live(), t1))
             .IsNotEqualTo(HudSnapshot.From(data, avg, Live(), t0));
+    }
+
+    // --- Tide station distance ---
+
+    private static (NavigationData Data, Microsoft.Extensions.Time.Testing.FakeTimeProvider Time) TideData(double? stationDistance)
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.Apply("environment.depth.belowTransducer", 4.0);
+        data.Apply("environment.tide.heightNow", 0.8);
+        data.Apply("environment.tide.heightLow", 0.1);
+        data.ApplyString("environment.tide.timeLow",
+            TestClock.FixedUtcNow.AddHours(2).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        data.ApplyString("environment.tide.stationName", "Eleuthera Island, east coast");
+        if (stationDistance is double d) data.Apply("environment.tide.stationDistance", d);
+        return (data, time);
+    }
+
+    [Test]
+    public async Task Tide_FarStation_FlagsRowAndShowsDistance()
+    {
+        // Boat in the Exumas, prediction from a station 42 km away.
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = TideData(42_000);
+        var cut = Render(ctx, data, time);
+
+        var row = cut.Find(".depth-tide-row");
+        await Assert.That(row.ClassList.Contains("tide-far")).IsTrue();
+        await Assert.That(cut.FindAll(".depth-tide-far").Count).IsEqualTo(1);
+        await Assert.That(row.GetAttribute("title"))
+            .IsEqualTo("Tide - Eleuthera Island, east coast \u00B7 42 km (far station, less reliable)");
+
+        cut.Find(".hud-stack-bl .hud-panel").Click();
+        var extras = cut.Find(".hud-stack-bl .hud-extra").TextContent;
+        await Assert.That(extras).Contains("Station dist");
+        await Assert.That(extras).Contains("42 km");
+    }
+
+    [Test]
+    public async Task Tide_NearStation_DistanceWithoutFlag()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = TideData(4_200);
+        var cut = Render(ctx, data, time);
+
+        await Assert.That(cut.Find(".depth-tide-row").ClassList.Contains("tide-far")).IsFalse();
+        await Assert.That(cut.FindAll(".depth-tide-far").Count).IsEqualTo(0);
+        cut.Find(".hud-stack-bl .hud-panel").Click();
+        await Assert.That(cut.Find(".hud-stack-bl .hud-extra").TextContent).Contains("4.2 km");
+    }
+
+    [Test]
+    public async Task Tide_NoStationDistance_NoDistanceNoFlag()
+    {
+        // signalk-tides-api publishes no distance: the HUD looks as before.
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = TideData(null);
+        var cut = Render(ctx, data, time);
+
+        var row = cut.Find(".depth-tide-row");
+        await Assert.That(row.ClassList.Contains("tide-far")).IsFalse();
+        await Assert.That(row.GetAttribute("title")).IsEqualTo("Tide - Eleuthera Island, east coast");
+        cut.Find(".hud-stack-bl .hud-panel").Click();
+        await Assert.That(cut.Find(".hud-stack-bl .hud-extra").TextContent).DoesNotContain("Station dist");
     }
 }

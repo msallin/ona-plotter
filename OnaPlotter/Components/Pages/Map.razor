@@ -4039,7 +4039,14 @@
             ChainLengthMeters: Settings.AnchorChainLengthMeters,
             DepthMeters: Data.Depth,
             TideHeightNow: Data.TideHeightNow,
-            TideHeightLow: Data.TideHeightLow));
+            // Same low the ANCHOR TIDE alarm plans for, so the Auto
+            // radius holds through the whole stay it covers; the plain
+            // published low when the window holds none (no timeLow, or
+            // a short look-ahead), as the radius always used it.
+            TideHeightLow: OnaPlotter.Utilities.TidePrediction.LowestLowWater(
+                Data.TideHeightLow, Data.TideTimeLow, Data.TideForecast,
+                Time.GetUtcNow().UtcDateTime, Settings.AnchorTideHorizonHours)?.Level
+                ?? Data.TideHeightLow));
 
     /// <summary>Open the panel in Set Radius state. When the anchor
     /// is already armed (Data.AnchorMaxRadius published), pre-select

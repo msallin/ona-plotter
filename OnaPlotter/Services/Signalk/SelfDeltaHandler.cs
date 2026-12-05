@@ -63,6 +63,7 @@ internal sealed class SelfDeltaHandler
         [ArrivalCircleEnteredNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
         [SkPaths.Navigation.CollisionAlerts.Status] = static (h, _, v) => h.OnCollisionAlertsStatus(v),
         [SkPaths.Navigation.CollisionAlerts.Paused] = static (h, p, v) => h.OnCollisionAlertsPaused(p, v),
+        [SkPaths.Environment.Tide.StationDistance] = static (h, _, v) => h.OnTideStationDistance(v),
     };
 
     private readonly NavigationData _data;
@@ -275,6 +276,17 @@ internal sealed class SelfDeltaHandler
     {
         if (!value.IsNull) return Outcome.NotHandled;
         _data.ClearCourse();
+        return Outcome.Changed;
+    }
+
+    // Tide station distance: a number is the distance and goes through
+    // NavigationData.Apply; null withdraws it (signalk-tides publishes
+    // null for a configured station and when no station is in range), so
+    // a stale distance can't keep flagging a station picked by hand.
+    private Outcome OnTideStationDistance(DeltaValue value)
+    {
+        if (!value.IsNull) return Outcome.NotHandled;
+        _data.ClearTideStationDistance();
         return Outcome.Changed;
     }
 

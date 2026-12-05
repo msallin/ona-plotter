@@ -135,15 +135,42 @@ public class AnchorTideAlarmRuleTests
     }
 
     [Test]
-    public async Task LwTooFarInFuture_NoAlarm()
+    public async Task LwBeyondHorizon_NoAlarm()
     {
-        // LW is 10 hours away - beyond the 6h lookahead. Don't alarm
-        // on things the user has time to wake up for.
+        // LW is 25 hours away - beyond the 24 h look-ahead.
         var rule = new AnchorTideAlarmRule();
         var now = TestClock.FixedUtcNow;
         var nav = BuildNav(anchored: true, depth: 2.0,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(10));
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(25),
+            signalkDraft: 1.5);
         await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
+    }
+
+    [Test]
+    public async Task LwOvernight_InsideHorizon_Alarms()
+    {
+        // Anchored at 20:00, LW at 06:00: the helm wants to know before
+        // turning in, not an hour before the keel touches.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(10),
+            signalkDraft: 1.5);
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+        await Assert.That(alarm).IsNotNull();
+        await Assert.That(alarm!.Message).Contains("in 10h00");
+    }
+
+    [Test]
+    public async Task LwBeyondShortenedHorizon_NoAlarm()
+    {
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(10),
+            signalkDraft: 1.5);
+        var settings = new FakeSettings { AnchorTideHorizonHours = 6 };
+        await Assert.That(rule.Check(Ctx(nav, settings, now))).IsNull();
     }
 
     [Test]
@@ -434,5 +461,230 @@ public class AnchorTideAlarmRuleTests
             signalkDraft: 1.5);
         // No depth, no depthBelowKeel.
         await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
+    }
+
+    // --- Tides-resource forecast: lowest low over the look-ahead ---
+
+    // Unequal semidiurnal lows: next LW 0.9 m at +3 h (safe), the
+    // following LW 0.1 m at +15.4 h (keel touches), then 0.0 m at
+    // +27.8 h, past the 24 h window.
+    private static TideForecast UnequalLows(DateTime now) => new("MLLW", "Eleuthera Island, east coast",
+    [
+        new(now.AddHours(-3.2), 2.2, IsLow: false),
+        new(now.AddHours(3), 0.9, IsLow: true),
+        new(now.AddHours(9.2), 2.3, IsLow: false),
+        new(now.AddHours(15.4), 0.1, IsLow: true),
+        new(now.AddHours(21.6), 2.1, IsLow: false),
+        new(now.AddHours(27.8), 0.0, IsLow: true),
+    ]);
+
+    private static NavigationData OvernightNav(DateTime now, TideForecast? forecast, double depth = 2.5,
+        double? stationDistance = null)
+    {
+        // 2.0 m tide now, 1.5 m draft: (depth - 1.5) m under keel now.
+        var nav = BuildNav(anchored: true, depth: depth,
+            heightNow: 2.0, heightLow: 0.9, timeLow: now.AddHours(3), signalkDraft: 1.5);
+        nav.ApplyTideForecast(forecast);
+        if (stationDistance is not null) nav.Apply("environment.tide.stationDistance", stationDistance);
+        return nav;
+    }
+
+    private static string LocalClock(DateTime utc) =>
+        utc.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    [Test]
+    public async Task Forecast_TwoUnequalLows_PicksTheLowerOne()
+    {
+        // Overnight at anchor, 1.5 m under keel now. The next low leaves
+        // 0.4 m (Warn at 1 m margin); the night's second, lower low
+        // leaves -0.4 m (Danger). The lower one decides and is named.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = OvernightNav(now, UnequalLows(now), depth: 3.0);
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+
+        await Assert.That(alarm).IsNotNull();
+        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(alarm.Message).Contains($"at LW {LocalClock(now.AddHours(15.4))} in 15h24");
+        await Assert.That(alarm.Message).Contains("(0.4m short)");
+        await Assert.That(alarm.TimeToEventMinutes!.Value).IsCloseTo(15.4 * 60, 1e-6);
+    }
+
+    [Test]
+    public async Task Forecast_SecondLowThin_NextLowSafe_StillAlarms()
+    {
+        // 3.5 m depth: next low leaves 0.9 m (> 0.5 m margin: safe); the
+        // night's second low leaves 0.1 m (Warn). Without the forecast the
+        // rule would stay silent until the second low became the next one.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.5 };
+
+        var withForecast = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.5), settings, now));
+        var withoutForecast = rule.Check(Ctx(OvernightNav(now, null, depth: 3.5), settings, now));
+
+        await Assert.That(withForecast).IsNotNull();
+        await Assert.That(withForecast!.Severity).IsEqualTo(AlarmSeverity.Warn);
+        await Assert.That(withForecast.Message).Contains("in 15h24: 0.1m under keel");
+        await Assert.That(withoutForecast).IsNull();
+    }
+
+    [Test]
+    public async Task Forecast_LowBeyondHorizon_Ignored()
+    {
+        // 2.0 m under keel now. A 12 h window holds only the next low
+        // (0.9 m under keel at LW): the 0.1 m low at +15.4 h that would
+        // leave 0.1 m is outside it.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.2, AnchorTideHorizonHours = 12 };
+        var nav = OvernightNav(now, UnequalLows(now), depth: 3.5);
+
+        await Assert.That(rule.Check(Ctx(nav, settings, now))).IsNull();
+    }
+
+    [Test]
+    public async Task Forecast_LowestLowJustPastDefaultHorizon_Ignored()
+    {
+        // 2.3 m under keel now. The 0.1 m low at +15.4 h leaves 0.4 m,
+        // above the 0.35 m margin; the 0.0 m low at +27.8 h would leave
+        // 0.3 m but is past the 24 h default.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.35 };
+        var nav = OvernightNav(now, UnequalLows(now), depth: 3.8);
+
+        await Assert.That(rule.Check(Ctx(nav, settings, now))).IsNull();
+    }
+
+    [Test]
+    public async Task Forecast_EarlierLowSameSeverity_EarliestNamed()
+    {
+        // Both lows ground the keel; the helm is told about the first.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = OvernightNav(now, UnequalLows(now), depth: 2.0);
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+
+        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(alarm.Message).Contains("in 3h00 (0.6m short");
+        // The later low is worse; its shortfall is named too.
+        await Assert.That(alarm.Message).Contains($"; 1.4m short at LW {LocalClock(now.AddHours(15.4))})");
+    }
+
+    // --- Dismiss latch with a long look-ahead ---
+
+    [Test]
+    public async Task Dismiss_WarnThenDanger_ReRaises()
+    {
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.5 };
+        // 2.0 m under keel: the second low leaves 0.1 m (Warn).
+        var warn = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.5), settings, now));
+        await Assert.That(warn!.Severity).IsEqualTo(AlarmSeverity.Warn);
+        rule.OnDismissed(warn, now);
+        await Assert.That(rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.5), settings, now.AddMinutes(1)))).IsNull();
+
+        // The sounder now reads 0.4 m less: the second low grounds.
+        var danger = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.1), settings, now.AddMinutes(2)));
+        await Assert.That(danger).IsNotNull();
+        await Assert.That(danger!.Severity).IsEqualTo(AlarmSeverity.Danger);
+    }
+
+    [Test]
+    public async Task Dismiss_LowPassed_NextLowReRaises()
+    {
+        // Multi-day stay: dismissing tonight's warning must not silence
+        // tomorrow night's.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(4), signalkDraft: 1.5);
+        var first = rule.Check(Ctx(nav, new FakeSettings(), now));
+        rule.OnDismissed(first!, now);
+
+        var later = now.AddHours(5);
+        var next = BuildNav(anchored: true, depth: 2.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: later.AddHours(8), signalkDraft: 1.5);
+        await Assert.That(rule.Check(Ctx(next, new FakeSettings(), later))).IsNotNull();
+    }
+
+    [Test]
+    public async Task Forecast_InAnotherDatum_FallsBackToNextLow()
+    {
+        // The resource's lows sit 1 m below the delta-path low (another
+        // provider / datum). Subtracted from heightNow they would invent
+        // a metre of drop and a grounding; only the next low counts, and
+        // it leaves 0.9 m under keel: safe.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var shifted = new TideForecast("NAP", "Elsewhere",
+        [
+            new(now.AddHours(3), -0.1, IsLow: true),
+            new(now.AddHours(15.4), -0.9, IsLow: true),
+        ]);
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 0.5 };
+
+        await Assert.That(rule.Check(Ctx(OvernightNav(now, shifted, depth: 3.5), settings, now))).IsNull();
+    }
+
+    [Test]
+    public async Task NoForecast_NextLowOnly_AsBefore()
+    {
+        // Same numbers as Anchored_ThinClearance_Warns: without the tides
+        // resource the published next low drives the alarm.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depth: 3.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(2), signalkDraft: 0.8);
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings { AnchorTideSafetyMargin = 1.0 }, now));
+
+        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
+        await Assert.That(alarm.Message).IsEqualTo(
+            $"Low clearance at LW {LocalClock(now.AddHours(2))} in 2h00: 0.7m under keel");
+    }
+
+    // --- Station distance in the message ---
+
+    [Test]
+    public async Task FarStation_MessageSaysSo()
+    {
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = OvernightNav(now, UnequalLows(now), depth: 3.0, stationDistance: 42_000);
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+
+        // Flagged, never suppressed.
+        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(alarm.Message).EndsWith(" - tide station 42 km away, prediction less reliable");
+    }
+
+    [Test]
+    [Arguments(30_000.0)]
+    [Arguments(4_000.0)]
+    public async Task NearStation_NoDistanceInMessage(double metres)
+    {
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var nav = OvernightNav(now, UnequalLows(now), depth: 3.0, stationDistance: metres);
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+
+        await Assert.That(alarm!.Message).DoesNotContain("tide station");
+    }
+
+    [Test]
+    public async Task NoStationDistance_NoDistanceInMessage()
+    {
+        // signalk-tides-api publishes no distance.
+        var rule = new AnchorTideAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        var alarm = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.0), new FakeSettings(), now));
+        await Assert.That(alarm!.Message).DoesNotContain("tide station");
     }
 }

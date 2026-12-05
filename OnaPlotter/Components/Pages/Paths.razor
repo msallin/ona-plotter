@@ -108,6 +108,7 @@
     private static string? LatLon(double? lat, double? lon) =>
         lat is double la && lon is double lo ? $"{la:F5}, {lo:F5}" : null;
 
+    private const string TidesPlugins = "<code>signalk-tides</code> or <code>signalk-tides-api</code>";
     private const string CollisionAlertsPlugin = "<code>@signalk/collision-alerts</code>";
 
     /// <summary><c>navigation.collisionAlerts.paused</c>: 1 -> "1 (paused)",
@@ -257,23 +258,33 @@
             new PathGroup("Tide (for anchor-tide alarm)",
             [
                 new("environment.tide.heightNow", "Tide HUD, anchor-tide prediction",
-                    "<code>signalk-tides-api</code>, <code>mxtide</code>, or similar",
+                    TidesPlugins,
                     GetValue: d => Metres(d.TideHeightNow, "F2")),
                 new("environment.tide.heightHigh", "Next HW display",
-                    "<code>signalk-tides-api</code>",
+                    TidesPlugins,
                     GetValue: d => Metres(d.TideHeightHigh, "F2")),
-                new("environment.tide.heightLow", "Anchor-tide alarm LW forecast",
-                    "<code>signalk-tides-api</code>",
+                new("environment.tide.heightLow", "Anchor-tide alarm LW forecast; checks the tides resource is in the same datum",
+                    TidesPlugins,
                     GetValue: d => Metres(d.TideHeightLow, "F2")),
                 new("environment.tide.timeHigh", "Next-HW countdown",
-                    "<code>signalk-tides-api</code>",
+                    TidesPlugins,
                     GetValue: d => Utc(d.TideTimeHigh)),
                 new("environment.tide.timeLow", "Anchor-tide alarm timing, next-LW countdown",
-                    "<code>signalk-tides-api</code>",
+                    TidesPlugins,
                     GetValue: d => Utc(d.TideTimeLow)),
-                new("environment.tide.stationName", "Tide HUD source label",
-                    "<code>signalk-tides-api</code>",
+                new("environment.tide.stationName", "Tide HUD source label; a change refetches the tides resource",
+                    TidesPlugins,
                     GetValue: d => string.IsNullOrEmpty(d.TideStationName) ? null : d.TideStationName),
+                new(OnaPlotter.Utilities.SkPaths.Environment.Tide.StationDistance,
+                    "Distance shown with the station; over 30 km flags the prediction as less reliable",
+                    "<code>signalk-tides</code> (station chosen by position)",
+                    GetValue: d => TidePrediction.FormatDistance(d.TideStationDistance)),
+                new(OnaPlotter.Services.Api.SignalKUrls.TidesPath + " (REST)",
+                    "Anchor-tide alarm: lowest low over the look-ahead (default 24 h)",
+                    TidesPlugins,
+                    GetValue: d => d.TideForecast is { } f
+                        ? $"{f.Extremes.Count} extremes{(f.Datum is { } datum ? ", " + datum : "")}"
+                        : null),
             ]),
             new PathGroup("Design (vessel spec)",
             [

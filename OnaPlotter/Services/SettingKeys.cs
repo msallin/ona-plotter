@@ -48,6 +48,7 @@ public static class SettingKeys
     public const string WindShiftLookbackMinutes = "windShiftLookbackMinutes.v1";
     public const string WindShiftMinTrueWindSpeed = "windShiftMinTrueWindSpeed.v1";
     public const string AnchorTideSafetyMargin = "anchorTideSafetyMargin.v1";
+    public const string AnchorTideHorizonHours = "anchorTideHorizonHours.v1";
     public const string AnchorAutoRadiusSafetyMargin = "anchorAutoRadiusSafetyMargin.v1";
     public const string ManualAnchorRadiusMeters = "manualAnchorRadiusMeters.v1";
     public const string AnchorChainLengthMeters = "anchorChainLengthMeters.v1";

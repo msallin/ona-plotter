@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Map;
 
@@ -49,7 +50,8 @@ public readonly record struct HudSnapshot(
     public readonly record struct DepthPart(
         long BelowKeel, long BelowTransducer, FieldFreshness Freshness, long Draft,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
-        string? TideStation, long CurrentDrift, long CurrentSet);
+        string? TideStation, long TideStationDistance, bool TideStationFar,
+        long CurrentDrift, long CurrentSet);
 
     public readonly record struct CoursePart(
         bool Active, long NextDist, long NextBrg, long NextVmg, long NextTtg, long Xte,
@@ -108,7 +110,9 @@ public readonly record struct HudSnapshot(
                 data.FreshnessOf(data.DepthUpdatedUtc), Q(data.DraftFromSignalK, 1),
                 Q(data.TideHeightNow, 1), Q(data.TideHeightHigh, 1), Q(data.TideHeightLow, 1),
                 Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),
-                data.TideStationName, Q(data.CurrentDrift, 1), Q(data.CurrentSet, 2)),
+                data.TideStationName, Q(data.TideStationDistance / 100, 0),
+                TidePrediction.IsStationFar(data.TideStationDistance),
+                Q(data.CurrentDrift, 1), Q(data.CurrentSet, 2)),
             new CoursePart(
                 data.HasActiveCourse,
                 Q(data.CourseNextPointDistance, 0), Q(data.CourseNextPointBearing, 2),

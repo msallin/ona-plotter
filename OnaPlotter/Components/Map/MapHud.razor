@@ -265,12 +265,19 @@
         }
         @if (HasTideData && NextExtreme is var (label, height, time))
         {
-            <div class="depth-tide-row"
-                 title="@(string.IsNullOrWhiteSpace(Data.TideStationName) ? "Tide" : $"Tide - {Data.TideStationName}")">
+            <div class="depth-tide-row @(TideStationFar ? "tide-far" : "")"
+                 title="@TideRowTitle">
                 <span class="depth-tide-arrow"
                       aria-label="@TideDirectionLabel">@TideArrow</span>
                 <span class="depth-tide-label">@label</span>
                 <span class="depth-tide-time">@FormatInterval(time)</span>
+                @if (TideStationFar)
+                {
+                    @* Far station: the times and heights are another
+                       place's tide. Marked, not hidden - still the best
+                       estimate on board. *@
+                    <span class="depth-tide-far" aria-label="Tide station far away, prediction less reliable">~</span>
+                }
                 <span class="depth-tide-height">
                     @height.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)m
                 </span>
@@ -295,9 +302,17 @@
                        desktop hover (no helm benefit on touch but
                        cheap). Dashboard renders the full name - it
                        has the room. *@
-                    <div class="hud-extra-row" title="@Data.TideStationName">
+                    <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")" title="@TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance)">
                         <span class="hud-extra-k">Station</span>
                         <span class="hud-extra-v">@TruncateStation(Data.TideStationName!)</span>
+                    </div>
+                }
+                @if (TidePrediction.FormatDistance(Data.TideStationDistance) is { } stationDistance)
+                {
+                    <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")"
+                         title="@(TideStationFar ? "Tide station far away: prediction less reliable" : "Distance to the tide station")">
+                        <span class="hud-extra-k">Station dist</span>
+                        <span class="hud-extra-v">@stationDistance</span>
                     </div>
                 }
                 @if (Data.CurrentDrift is double drift && Data.CurrentSet is double set)
@@ -1169,6 +1184,23 @@
     /// <summary>Up arrow when the next extreme is HW (flood), down when
     /// LW (ebb). Shown next to the current height so the rise/fall
     /// direction reads at a glance without having to read the time.</summary>
+    /// <summary>The prediction comes from a station beyond
+    /// <see cref="TidePrediction.FarStationMeters"/>; false when the
+    /// plugin publishes no distance.</summary>
+    private bool TideStationFar => TidePrediction.IsStationFar(Data.TideStationDistance);
+
+    /// <summary>Hover text of the tide row, e.g. "Tide - Eleuthera Island,
+    /// east coast · 42 km (far station, less reliable)".</summary>
+    private string TideRowTitle
+    {
+        get
+        {
+            var station = TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance);
+            var title = station is null ? "Tide" : $"Tide - {station}";
+            return TideStationFar ? title + " (far station, less reliable)" : title;
+        }
+    }
+
     private string TideArrow => NextExtreme?.Label == "HW" ? "\u25B2" : "\u25BC";
     private string TideDirectionLabel => NextExtreme?.Label == "HW" ? "flooding" : "ebbing";
 

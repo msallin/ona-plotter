@@ -15,6 +15,10 @@ public static class SignalKUrls
     public const string WaypointsPath = "/signalk/v2/api/resources/waypoints";
     public const string NotesPath = "/signalk/v2/api/resources/notes";
     public const string RegionsPath = "/signalk/v2/api/resources/regions";
+    /// <summary>Coming tide extremes (signalk-tides, signalk-tides-api):
+    /// <c>{datum, units, station: {id, name, ...}, extremes: [...]}</c>,
+    /// one object rather than the usual id-keyed map.</summary>
+    public const string TidesPath = "/signalk/v2/api/resources/tides";
     /// <summary>v2 History API values endpoint (signalk-parquet,
     /// signalk-to-influxdb2). Answers path-value queries over an
     /// arbitrary time window with optional aggregation; we use it
