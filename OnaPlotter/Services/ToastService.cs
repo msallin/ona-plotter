@@ -179,7 +179,9 @@ public sealed class ToastService : IToastService
     /// </para></summary>
     private void ScheduleAutoDismiss(Guid id, int durationSec)
     {
-        _ = Task.Delay(durationSec * 1000).ContinueWith(_ =>
+        // Scheduled on the injected clock (like the ExpiresAt stamps) so
+        // a fake clock drives the dismissal as well as the expiry.
+        _ = Task.Delay(TimeSpan.FromSeconds(durationSec), _time).ContinueWith(_ =>
         {
             // Swallow ObjectDisposedException explicitly: app shutdown
             // can fire OnChanged against an already-disposed
