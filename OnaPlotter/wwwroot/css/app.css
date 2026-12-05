@@ -1733,6 +1733,74 @@ h2 {
     }
 }
 
+/* === Route / polygon editing ===
+   The HUD steps aside for the edit overlay (hint banner, waypoint
+   list, edit bar). The cards are hidden rather than removed so they
+   come back exactly as they were; an emptied stack collapses to zero
+   height, which hudLayout.js publishes like any other height. Two
+   cards stay: an anchor-watch card raising a drag alarm, and an
+   engaged autopilot card, so the helm keeps sight of (and Stby for)
+   an autopilot that is steering the boat. */
+.map-container.editing > .hud-stack > :not(.anchor-alarm, .autopilot-panel.ap-engaged) {
+    display: none;
+}
+/* The edit bar sits where the bottom stacks do (above the control bar,
+   spanning the map on compact layouts), so the cards that stay are
+   lifted above it by its live height (hudLayout.js, --edit-bar-h): the
+   anchor alarm in the centre, the autopilot above that on the right.
+   The doubled class outranks the corner and big-type placements. */
+.map-container.editing > .hud-stack.hud-stack-bc {
+    bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px));
+}
+.map-container.editing > .hud-stack.hud-stack-br {
+    bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
+}
+/* Short, wide map (phone landscape): above the edit bar there is no
+   free height on the right, so the lifted autopilot card meets the
+   waypoint list. Stby wins: the card draws over the list (which still
+   scrolls and collapses) rather than the list swallowing the tap. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .map-container.editing > .hud-stack.hud-stack-br {
+        z-index: calc(var(--z-controls) + 20);
+    }
+}
+/* MapHud.Editing renders a read-only depth + SOG strip in place of the
+   corner cards, top-left on wider maps where the overlay leaves it free. */
+.hud-safety-strip {
+    position: absolute;
+    top: var(--hud-edge);
+    left: var(--hud-edge);
+    z-index: var(--z-hud);
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+/* Narrow compact map (phone portrait): the edit hint wraps to several
+   lines across the top and the waypoint list hangs below it, capped
+   at 33cqb (see the compact route-edit rules). The strip sits on the
+   left edge just below the list's furthest reach, clear of both and
+   well above the edit bar. */
+@container map (max-width: 719px) {
+    .map-container > .hud-safety-strip {
+        top: calc(var(--hud-edge) + 44px + var(--hud-gap) + 44px + 33cqb + var(--hud-gap));
+    }
+}
+/* Short, wide map (phone landscape): the hint fits on one line and the
+   wrapped edit bar leaves little height, so the strip takes the
+   list's row on the left with its two readouts side by side. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .map-container > .hud-safety-strip {
+        top: calc(var(--hud-edge) + 44px + var(--hud-gap) + 44px);
+        flex-direction: row;
+        gap: 12px;
+    }
+}
+@container map (min-width: 720px) and (min-height: 441px) {
+    html:fullscreen .hud-safety-strip { top: max(24px, var(--safe-top)); }
+}
+html:fullscreen .hud-safety-strip { left: max(24px, var(--safe-left)); }
+
 /* Fullscreen safe-area: when the app is fullscreen the stacks need
    extra padding to clear iOS notches / home-indicator / Dynamic Island.
    Mirrors the html:fullscreen rules above but on the stacks. */

@@ -39,7 +39,11 @@ const VIEWPORTS = [
 // localStorage in the spec setup) so the depth card renders the bar in
 // alarm colour + warning glyph + threshold label. SOG / COG / wind /
 // heading values land in the realistic-cruising-sailboat range.
-function buildDelta() {
+// `sog` (m/s) and `depth` (m) override speed and depth for the editing
+// cases, which need a depth above the alarm threshold: the SHALLOW
+// banner would cover the edit bar's buttons on a phone. `extra` appends
+// further path/value pairs.
+function buildDelta({ sog = 2.57, depth = 2.0, extra = [] } = {}) {
     return {
         context: 'vessels.self',
         updates: [{
@@ -47,7 +51,7 @@ function buildDelta() {
             timestamp: new Date().toISOString(),
             values: [
                 { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } },
-                { path: 'navigation.speedOverGround', value: 2.57 },          // ~5.0 kn
+                { path: 'navigation.speedOverGround', value: sog },           // ~5.0 kn by default
                 { path: 'navigation.courseOverGroundTrue', value: 2.42 },      // ~138 deg
                 { path: 'navigation.headingTrue', value: 2.36 },               // ~135 deg (3 deg drift)
                 // Depth 2.0 m - below the 3.0 m default alarm threshold so
@@ -55,7 +59,7 @@ function buildDelta() {
                 // warning glyph, depth-danger digit colour. Path matches
                 // SignalkClient.SelfFastTierPaths (belowTransducer, not
                 // belowKeel which the app doesn't subscribe to).
-                { path: 'environment.depth.belowTransducer', value: 2.0 },
+                { path: 'environment.depth.belowTransducer', value: depth },
                 { path: 'environment.wind.angleApparent', value: 0.61 },       // ~35 deg STBD
                 { path: 'environment.wind.speedApparent', value: 9.0 },        // ~17.5 kn
                 { path: 'environment.wind.angleTrueWater', value: 0.96 },      // ~55 deg STBD
@@ -77,9 +81,53 @@ function buildDelta() {
                 { path: 'environment.tide.timeHigh',   value: new Date(Date.now() + 4 * 3600 * 1000).toISOString() },
                 { path: 'environment.tide.timeLow',    value: new Date(Date.now() + 10 * 3600 * 1000).toISOString() },
                 { path: 'environment.tide.stationName', value: 'Brest' },
+                ...extra,
             ],
         }],
     };
+}
+
+// Seeds local settings and stubs SignalK (REST + WebSocket) so the map
+// boots with the canned delta.
+async function stubSignalk(page, delta) {
+    // Pre-set the first-run dismissal flags so the Welcome card +
+    // touch coachmark don't show up in any screenshot. Keys match
+    // OnaPlotter.Services.LocalStorageKeyValueStore prefix
+    // ("ona.") + the keys defined in Map.FirstRun.razor.cs.
+    // Also set the depth alarm threshold to 3.0 m so the mocked
+    // 2.0 m depth crosses below it and the depth card renders its
+    // alarm variant. Sidebar collapsed by default so the map
+    // gets the full viewport width.
+    await page.addInitScript(() => {
+        localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
+        localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
+        localStorage.setItem('ona.depthAlarmThreshold.v1', '3.0');
+        localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
+    });
+
+    // Stub the SignalK HTTP API endpoints the app fetches on
+    // boot (resources/routes, /waypoints, /notes, /regions, etc.).
+    // Without these the fetches throw and the toast-stack pile up
+    // four error toasts per page load - they obscure the bottom
+    // of the screenshot.
+    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => {
+        route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({}),
+        });
+    });
+
+    // Mock the SignalK WebSocket: the app sends a subscribe payload,
+    // we just push the canned delta back. Keep the connection open
+    // so the app doesn't enter the reconnect loop that prevents the
+    // page from settling.
+    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
+        ws.onMessage(() => { /* ignore subscribe acks */ });
+        // Brief delay so the app sees the connection established
+        // before deltas arrive (matches real-server timing).
+        setTimeout(() => ws.send(JSON.stringify(delta)), 100);
+    });
 }
 
 test.describe('HUD layout', () => {
@@ -87,44 +135,7 @@ test.describe('HUD layout', () => {
         test(`${vp.name} (${vp.width}x${vp.height})`, async ({ page }) => {
             const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
 
-            // Pre-set the first-run dismissal flags so the Welcome card +
-            // touch coachmark don't show up in any screenshot. Keys match
-            // OnaPlotter.Services.LocalStorageKeyValueStore prefix
-            // ("ona.") + the keys defined in Map.FirstRun.razor.cs.
-            // Also set the depth alarm threshold to 3.0 m so the mocked
-            // 2.0 m depth crosses below it and the depth card renders its
-            // alarm variant. Sidebar collapsed by default so the map
-            // gets the full viewport width.
-            await page.addInitScript(() => {
-                localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
-                localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
-                localStorage.setItem('ona.depthAlarmThreshold.v1', '3.0');
-                localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
-            });
-
-            // Stub the SignalK HTTP API endpoints the app fetches on
-            // boot (resources/routes, /waypoints, /notes, /regions, etc.).
-            // Without these the fetches throw and the toast-stack pile up
-            // four error toasts per page load - they obscure the bottom
-            // of the screenshot.
-            await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => {
-                route.fulfill({
-                    status: 200,
-                    contentType: 'application/json',
-                    body: JSON.stringify({}),
-                });
-            });
-
-            // Mock the SignalK WebSocket: the app sends a subscribe payload,
-            // we just push the canned delta back. Keep the connection open
-            // so the app doesn't enter the reconnect loop that prevents the
-            // page from settling.
-            await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
-                ws.onMessage(() => { /* ignore subscribe acks */ });
-                // Brief delay so the app sees the connection established
-                // before deltas arrive (matches real-server timing).
-                setTimeout(() => ws.send(JSON.stringify(buildDelta())), 100);
-            });
+            await stubSignalk(page, buildDelta());
 
             await page.setViewportSize({ width: vp.width, height: vp.height });
             await page.goto('/map');
@@ -202,6 +213,185 @@ test.describe('HUD layout', () => {
             // what catch real regressions.
             await assertBlazorErrorNotVisible();
             if (errors.length) console.log(`[${vp.name}] console errors:`, errors);
+        });
+    }
+});
+
+
+// Route editing: the HUD steps aside for the edit overlay (hint banner,
+// waypoint list, edit bar) and comes back on Cancel. A depth + SOG strip
+// stays, at rest and underway, clear of every edit control. Both phone
+// orientations (compact layouts) plus the iPad in portrait for the wide
+// layout.
+const EDIT_VIEWPORTS = VIEWPORTS.filter(vp =>
+    ['iphone-portrait', 'iphone-landscape', 'ipad-portrait'].includes(vp.name));
+
+/** True when two DOMRect-like boxes share any area. */
+function overlaps(a, b) {
+    return a.x < b.x + b.width && b.x < a.x + a.width
+        && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+async function openMap(page, vp, delta) {
+    await stubSignalk(page, delta);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.goto('/map');
+    await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
+    // Wait for the mocked depth so the HUD shows live values.
+    await page.waitForFunction(() => {
+        const v = document.querySelector('.hud-stack-bl .hud-value');
+        return v && !v.textContent.trim().startsWith('-');
+    }, { timeout: 10000 });
+}
+
+async function startRouteEdit(page) {
+    const barButton = label =>
+        page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: label }) });
+    const add = barButton('Add');
+    if (await add.isVisible()) {
+        await add.click();
+        await page.locator('.ctrl-more-item', { hasText: /^\s*Route\s*$/ }).click();
+    } else {
+        // Phones fold Add into the More menu.
+        await barButton('More').click();
+        await page.locator('.ctrl-more-item', { hasText: 'Add Route' }).click();
+    }
+    await expect(page.locator('.route-edit-bar')).toBeVisible();
+}
+
+async function expectCornerCardsVisible(page, visible) {
+    for (const corner of ['tl', 'tr', 'bl', 'br']) {
+        const card = page.locator(`.hud-stack-${corner} > .hud-card`).first();
+        if (visible) await expect(card).toBeVisible();
+        else await expect(card).toBeHidden();
+    }
+}
+
+test.describe('HUD while editing a route', () => {
+    for (const vp of EDIT_VIEWPORTS) {
+        test(`underway: corner cards hide, safety strip stays clear, Cancel restores (${vp.name})`, async ({ page }) => {
+            const { assertBlazorErrorNotVisible } = collectErrors(page);
+            await openMap(page, vp, buildDelta({ depth: 6.4 }));
+            await expectCornerCardsVisible(page, true);
+
+            await startRouteEdit(page);
+            await expectCornerCardsVisible(page, false);
+
+            const strip = page.locator('.hud-safety-strip');
+            await expect(strip).toBeVisible();
+            await expect(strip.locator('.hud-safety-depth')).toContainText('6.4');
+            await expect(strip.locator('.hud-safety-sog')).toContainText('5.0');
+
+            // One waypoint so the waypoint list shows, then check the
+            // strip clears every edit control.
+            const map = await page.locator('#mapDiv').boundingBox();
+            await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
+            await expect(page.locator('.route-edit-list')).toBeVisible();
+            const stripBox = await strip.boundingBox();
+            for (const sel of ['.route-edit-hint', '.route-edit-list', '.route-edit-bar']) {
+                const box = await page.locator(sel).boundingBox();
+                expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
+            }
+
+            await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
+            await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
+            await expect(page.locator('.route-edit-bar')).toHaveCount(0);
+
+            await expect(strip).toHaveCount(0);
+            await expectCornerCardsVisible(page, true);
+            await assertBlazorErrorNotVisible();
+        });
+    }
+
+    test('at rest: corner cards hide, strip shows, Cancel restores', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await openMap(page, EDIT_VIEWPORTS[0], buildDelta({ sog: 0, depth: 6.4 }));
+
+        await startRouteEdit(page);
+        await expectCornerCardsVisible(page, false);
+        const strip = page.locator('.hud-safety-strip');
+        await expect(strip).toBeVisible();
+        await expect(strip.locator('.hud-safety-depth')).toContainText('6.4');
+        await expect(strip.locator('.hud-safety-sog')).toContainText('0.0');
+
+        // No waypoints yet, so Cancel needs no confirmation.
+        await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
+        await expect(page.locator('.route-edit-bar')).toHaveCount(0);
+        await expect(strip).toHaveCount(0);
+        await expectCornerCardsVisible(page, true);
+        await assertBlazorErrorNotVisible();
+    });
+
+    // The mocked delta has the autopilot in AUTO. An engaged autopilot
+    // card stays on screen while editing, lifted above the edit bar, and
+    // its Stby button must take a tap (not just be painted: the edit bar
+    // or waypoint list on top would swallow it).
+    for (const vp of EDIT_VIEWPORTS) {
+        test(`engaged autopilot card: Stby stays tappable (${vp.name})`, async ({ page }) => {
+            const { assertBlazorErrorNotVisible } = collectErrors(page);
+            await page.addInitScript(() => {
+                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+            });
+            await openMap(page, vp, buildDelta({ depth: 6.4 }));
+            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+            await expect(ap).toBeVisible();
+
+            await startRouteEdit(page);
+            // One waypoint so the list shows as well.
+            const map = await page.locator('#mapDiv').boundingBox();
+            await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
+            await expect(page.locator('.route-edit-list')).toBeVisible();
+            await expect(page.locator('.hud-stack-tl > .hud-card').first()).toBeHidden();
+
+            const stby = ap.locator('.ap-mode-btn', { hasText: 'Stby' });
+            await expect(stby).toBeVisible();
+            // Hit test at the button's centre, then a trial click, which
+            // fails when another element would receive the tap.
+            const hit = await stby.evaluate(btn => {
+                const r = btn.getBoundingClientRect();
+                const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return btn.contains(el) ? 'stby' : `${el?.tagName}.${el?.className}`;
+            });
+            expect(hit, 'element at the centre of Stby').toBe('stby');
+            await stby.click({ trial: true, timeout: 2000 });
+
+            // Phone landscape has no free height on the right above the
+            // edit bar; there the card draws over the waypoint list by
+            // design (app.css), so only the other controls must stay clear.
+            const apBox = await ap.boundingBox();
+            const mustClear = vp.height <= 440
+                ? ['.route-edit-bar', '.hud-safety-strip']
+                : ['.route-edit-bar', '.route-edit-list', '.hud-safety-strip'];
+            for (const sel of mustClear) {
+                const box = await page.locator(sel).boundingBox();
+                expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
+            }
+            await assertBlazorErrorNotVisible();
+        });
+    }
+
+    // A dragging anchor keeps its alarm card while editing, lifted above
+    // the edit bar.
+    for (const vp of EDIT_VIEWPORTS) {
+        test(`anchor drag alarm card clears the edit bar (${vp.name})`, async ({ page }) => {
+            const { assertBlazorErrorNotVisible } = collectErrors(page);
+            await openMap(page, vp, buildDelta({
+                depth: 6.4,
+                extra: [
+                    { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+                    { path: 'navigation.anchor.maxRadius', value: 30 },
+                    { path: 'navigation.anchor.currentRadius', value: 60 },
+                ],
+            }));
+            const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+            await expect(card).toBeVisible();
+
+            await startRouteEdit(page);
+            await expect(card).toBeVisible();
+            const cardBox = await card.boundingBox();
+            const barBox = await page.locator('.route-edit-bar').boundingBox();
+            expect(overlaps(cardBox, barBox), 'anchor card overlaps .route-edit-bar').toBe(false);
+            await assertBlazorErrorNotVisible();
         });
     }
 });

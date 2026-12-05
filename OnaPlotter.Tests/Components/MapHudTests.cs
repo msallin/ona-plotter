@@ -60,7 +60,8 @@ public class MapHudTests
             => Task.FromResult<OnaPlotter.Models.TrackPoint[]?>(null);
     }
 
-    private static IRenderedComponent<MapHud> Render(Bunit.BunitContext ctx, NavigationData data, TimeProvider? time = null)
+    private static IRenderedComponent<MapHud> Render(
+        Bunit.BunitContext ctx, NavigationData data, TimeProvider? time = null, bool editing = false)
     {
         // MapHud now @injects IToastService for the autopilot
         // heading-nudge audit toast; supply a real ToastService rather
@@ -70,7 +71,8 @@ public class MapHudTests
         ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
-            .Add(x => x.Autopilot, new FakeAutopilot()));
+            .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.Editing, editing));
     }
 
     [Test]
@@ -742,5 +744,170 @@ public class MapHudTests
         await Assert.That(row.GetAttribute("title")).IsEqualTo("Tide - Eleuthera Island, east coast");
         cut.Find(".hud-stack-bl .hud-panel").Click();
         await Assert.That(cut.Find(".hud-stack-bl .hud-extra").TextContent).DoesNotContain("Station dist");
+    }
+
+    // - Editing (route / polygon edit mode) ---------------------------
+    // MapHud.Editing only brings in the depth + SOG strip; hiding the
+    // stacks is app.css keyed on .map-container.editing (covered by
+    // hud-layout.spec.js). These tests pin the strip and the markup the
+    // CSS exemptions select on.
+
+    private static NavigationData DataAtSog(double? sogMs)
+    {
+        var data = new NavigationData();
+        if (sogMs is double sog) data.Apply("navigation.speedOverGround", sog);
+        data.Apply("environment.depth.belowTransducer", 6.4);
+        return data;
+    }
+
+    [Test]
+    public async Task Editing_Off_ShowsNoStrip()
+    {
+        // Normal chart use: no strip next to the corner cards.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, DataAtSog(2.5));
+
+        await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(0.0)]
+    [Arguments(2.5)]
+    public async Task Editing_ShowsDepthAndSogStrip_AtRestAndUnderway(double sogMs)
+    {
+        // Planning at the dock or re-planning the next leg at ~5 kn: the
+        // corner cards step aside, depth and SOG stay on screen.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, DataAtSog(sogMs), editing: true);
+
+        var depth = cut.Find(".hud-safety-strip .hud-safety-depth");
+        await Assert.That(depth.TextContent).Contains("6.4");
+        // Same 3-8 m warning tint as the depth card.
+        await Assert.That(depth.ClassList).Contains("depth-warn");
+        await Assert.That(cut.Find(".hud-safety-strip .hud-safety-sog").TextContent)
+            .Contains(Format.Speed(sogMs));
+    }
+
+    [Test]
+    public async Task Editing_NoData_ShowsStripWithPlaceholders()
+    {
+        // No fix, no sounder yet: the strip still shows, with the same
+        // placeholders as the cards.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new NavigationData(), editing: true);
+
+        await Assert.That(cut.Find(".hud-safety-depth").TextContent).Contains(Format.Depth(null));
+        await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Format.Speed(null));
+    }
+
+    [Test]
+    public async Task Editing_Strip_IsNotALiveRegion()
+    {
+        // A status / live region would announce every SOG tick.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, DataAtSog(2.5), editing: true);
+
+        var strip = cut.Find(".hud-safety-strip");
+        await Assert.That(strip.GetAttribute("role")).IsNull();
+        await Assert.That(strip.GetAttribute("aria-live")).IsNull();
+        await Assert.That(strip.GetAttribute("aria-label")).IsEqualTo("Depth and speed over ground");
+    }
+
+    [Test]
+    public async Task Editing_DefaultHudOff_ShowsNoStrip()
+    {
+        // A helm who switched the default cards off reads depth from an
+        // external display; editing doesn't add a readout they opted out of.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, DataAtSog(2.5), editing: true);
+        cut.Render(p => p.Add(x => x.ShowDefaultHud, false));
+
+        await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Editing_DeadDepthSensor_StripShowsDeadBadge()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.Apply("navigation.speedOverGround", 2.5);
+        data.Apply("environment.depth.belowTransducer", 4.0);
+        time.Advance(TimeSpan.FromSeconds(31));
+
+        var cut = Render(ctx, data, time, editing: true);
+
+        await Assert.That(cut.FindAll(".hud-safety-strip .hud-dead-badge").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".hud-safety-depth").ClassList).Contains("hud-value-dead");
+    }
+
+    [Test]
+    public async Task Editing_Ends_RemovesStrip_AndKeepsExpandedCard()
+    {
+        // Save / Cancel: the HUD comes back exactly as it was, including
+        // the card the helm had expanded before editing.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, DataAtSog(2.5));
+        cut.Find(".hud-stack-bl .hud-panel").Click();
+
+        cut.Render(p => p.Add(x => x.Editing, true));
+        await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(1);
+
+        cut.Render(p => p.Add(x => x.Editing, false));
+        await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(0);
+        await Assert.That(cut.Find(".hud-stack-bl .hud-panel").ClassList).Contains("hud-panel-expanded");
+    }
+
+    [Test]
+    public async Task Editing_Refresh_UpdatesStripSog()
+    {
+        // The per-tick refresh (no page re-render) keeps the strip live.
+        using var ctx = new Bunit.BunitContext();
+        var data = DataAtSog(0.0);
+        var cut = Render(ctx, data, editing: true);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        data.Apply("navigation.speedOverGround", 2.5);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Format.Speed(2.5));
+    }
+
+    [Test]
+    public async Task AnchorDragging_AlarmCardIsDirectStackChild()
+    {
+        // app.css keeps a direct stack child carrying .anchor-alarm
+        // visible while editing; pin that the drag alarm card matches.
+        using var ctx = new Bunit.BunitContext();
+        var data = DataAtSog(0.0);
+        data.ApplyAnchorPosition(0.0, 0.0);
+        data.Apply("navigation.anchor.maxRadius", 30.0);
+        var cut = Render(ctx, data, editing: true);
+        cut.Render(p => p.Add(x => x.AnchorDragging, true));
+
+        var stack = cut.Find(".hud-stack-bc");
+        await Assert.That(stack.Children.Count(c => c.ClassList.Contains("anchor-alarm"))).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("auto", true)]
+    [Arguments("wind", true)]
+    [Arguments("standby", false)]
+    public async Task Autopilot_EngagedCardIsDirectStackChild(string state, bool engaged)
+    {
+        // app.css keeps an engaged autopilot card (.autopilot-panel.ap-engaged,
+        // a direct stack child) visible while editing, so STANDBY stays on
+        // screen when the boat is steering itself. A standby card hides.
+        using var ctx = new Bunit.BunitContext();
+        var data = DataAtSog(2.5);
+        data.ApplyString("steering.autopilot.state", state);
+        var cut = Render(ctx, data, editing: true);
+        cut.Render(p => p.Add(x => x.ShowAutopilotHud, true));
+
+        var stack = cut.Find(".hud-stack-br");
+        var panels = stack.Children.Where(c => c.ClassList.Contains("autopilot-panel")).ToList();
+        await Assert.That(panels.Count).IsEqualTo(1);
+        await Assert.That(panels[0].ClassList.Contains("ap-engaged")).IsEqualTo(engaged);
+        await Assert.That(panels[0].QuerySelector(".ap-mode-btn")!.TextContent.Trim()).IsEqualTo("Stby");
     }
 }

@@ -31,9 +31,10 @@ describe('bottomStackOffset', () => {
     });
 });
 
-// Minimal DOM + ResizeObserver stand-ins: a map div inside a
-// .map-container that holds a .hud-stack-bc and, unless brHeight is
-// null, a .hud-stack-br of the given heights.
+// Minimal DOM + observer stand-ins: a map div inside a .map-container
+// that holds a .hud-stack-bc and, unless brHeight is null, a
+// .hud-stack-br of the given heights. `editBar` is mutable: set it to a
+// fakeStack to put a .route-edit-bar in the container.
 function fakeStack(height) {
     return { height, getBoundingClientRect() { return { height: this.height }; } };
 }
@@ -43,10 +44,13 @@ function fakeMap(stackHeight, brHeight = null) {
     const br = brHeight === null ? null : fakeStack(brHeight);
     const container = {
         style: { setProperty: (k, v) => { props[k] = v; } },
-        querySelector: (sel) => (sel === '.hud-stack-bc' ? stack : sel === '.hud-stack-br' ? br : null),
+        editBar: null,
+        querySelector: (sel) => (sel === '.hud-stack-bc' ? stack
+            : sel === '.hud-stack-br' ? br
+            : sel === '.route-edit-bar' ? container.editBar : null),
     };
     const mapElement = { closest: (sel) => (sel === '.map-container' ? container : null) };
-    return { mapElement, stack, br, props };
+    return { mapElement, container, stack, br, props };
 }
 
 function installObserverStub() {
@@ -54,8 +58,16 @@ function installObserverStub() {
     globalThis.ResizeObserver = class {
         constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
         observe(el) { this.target ??= el; (this.targets ??= []).push(el); }
+        unobserve(el) { this.targets = this.targets.filter(t => t !== el); }
         disconnect() { this.disconnected = true; }
     };
+    const mutationObservers = [];
+    globalThis.MutationObserver = class {
+        constructor(cb) { this.cb = cb; this.disconnected = false; mutationObservers.push(this); }
+        observe(el, opts) { this.target = el; this.opts = opts; }
+        disconnect() { this.disconnected = true; }
+    };
+    observers.mutation = mutationObservers;
     globalThis.getComputedStyle = () => ({ rowGap: '8px' });
     return observers;
 }
@@ -64,6 +76,7 @@ describe('observeBottomStack', () => {
     afterEach(() => {
         detachBottomStack();
         delete globalThis.ResizeObserver;
+        delete globalThis.MutationObserver;
         delete globalThis.getComputedStyle;
     });
 
@@ -116,5 +129,42 @@ describe('observeBottomStack', () => {
         assert.equal(observers[1].disconnected, false);
         detachBottomStack();
         assert.equal(observers[1].disconnected, true);
+        assert.equal(observers.mutation[1].disconnected, true);
+    });
+
+    it('publishes no edit bar offset outside edit mode', () => {
+        installObserverStub();
+        const { mapElement, props } = fakeMap(0, 108);
+        observeBottomStack(mapElement);
+        assert.equal(props['--edit-bar-h'], '0px');
+    });
+
+    it('tracks the edit bar as it comes and goes', () => {
+        // Phone portrait: the wrapped edit bar is 112 px tall.
+        const observers = installObserverStub();
+        const { mapElement, container, props } = fakeMap(0, 108);
+        observeBottomStack(mapElement);
+        const mutations = observers.mutation[0];
+        assert.equal(mutations.target, container);
+        assert.deepEqual(mutations.opts, { childList: true });
+
+        // Edit mode starts: Blazor adds the bar to the container.
+        const bar = fakeStack(112);
+        container.editBar = bar;
+        mutations.cb();
+        assert.equal(props['--edit-bar-h'], '120px');
+        assert.ok(observers[0].targets.includes(bar));
+
+        // The bar wraps onto one row (landscape): resize republishes.
+        bar.height = 62;
+        observers[0].cb();
+        assert.equal(props['--edit-bar-h'], '70px');
+
+        // Save / Cancel: the bar leaves, the offset drops and the
+        // detached bar is no longer observed.
+        container.editBar = null;
+        mutations.cb();
+        assert.equal(props['--edit-bar-h'], '0px');
+        assert.ok(!observers[0].targets.includes(bar));
     });
 });
