@@ -1310,7 +1310,9 @@
 //               band "awareness" -> "warn" (overlay always drawn),
 //               VesselListEntry.Threat, chip follows snooze / Harbor mode
 //               / CPA switch / lost fix, popup "Snoozed until" + Unsnooze.
-const CACHE_NAME = 'ona-plotter-v135';
+// v135 -> v136: MapHud Editing parameter; HUD hides while editing a route
+//               or region, with a depth + SOG strip in its place.
+const CACHE_NAME = 'ona-plotter-v136';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -1,13 +1,18 @@
 // HUD layout measurement for the chart page.
 //
 // The bottom HUD stacks change height whenever a card appears, expands
-// or wraps. Two layouts need their live height:
+// or wraps. Three layouts need a live height:
 //   - .hud-stack-bc (anchor watch + active route, above the control
 //     bar): on maps too narrow for the bottom corner cards to sit
 //     beside it, CSS lifts those corners above it (--bc-stack-h).
 //   - .hud-stack-br (bottom-right corner cards): the Layers panel docks
 //     on the right and opens above them instead of over them
 //     (--br-stack-h).
+//   - .route-edit-bar (route / polygon edit controls, above the control
+//     bar): while editing, the cards that stay on screen (anchor drag
+//     alarm, engaged autopilot) are lifted above it (--edit-bar-h). The
+//     bar comes and goes with edit mode, so it is picked up from the
+//     container's children on every change instead of once at attach.
 // This module only measures and publishes those heights as custom
 // properties on .map-container; every layout decision stays in app.css.
 
@@ -34,13 +39,17 @@ const STACKS = [
     ['.hud-stack-bc', '--bc-stack-h'],
     ['.hud-stack-br', '--br-stack-h'],
 ];
+const EDIT_BAR = '.route-edit-bar';
+const EDIT_BAR_PROP = '--edit-bar-h';
 
 let _observer = null;
+let _mutations = null;
 
 /**
- * Start publishing the bottom stack heights for the map container that
- * holds `mapElement`. Re-attaching (page navigated away and back)
- * replaces the previous observer.
+ * Start publishing the bottom stack heights (and the edit bar's, while
+ * there is one) for the map container that holds `mapElement`.
+ * Re-attaching (page navigated away and back) replaces the previous
+ * observers.
  *
  * @param {HTMLElement} mapElement  the Leaflet map div (#mapDiv)
  */
@@ -53,15 +62,32 @@ export function observeBottomStack(mapElement) {
         .filter(([el]) => el);
     if (stacks.length === 0) return;
 
-    const publish = () => {
+    let editBar = null;
+    // Both observers call publish; it is a function declaration so the
+    // ResizeObserver can exist before publish starts (un)observing the bar.
+    const observer = new ResizeObserver(publish);
+    _observer = observer;
+    function publish() {
+        // HUD gap, read off a stack (the edit bar has none of its own).
+        const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap) || 0;
         for (const [el, prop] of stacks) {
-            const gap = parseFloat(getComputedStyle(el).rowGap) || 0;
             const offset = bottomStackOffset(el.getBoundingClientRect().height, gap);
             container.style.setProperty(prop, `${offset}px`);
         }
-    };
-    _observer = new ResizeObserver(publish);
-    for (const [el] of stacks) _observer.observe(el);
+        const bar = container.querySelector?.(EDIT_BAR) ?? null;
+        if (bar !== editBar) {
+            if (editBar) observer.unobserve(editBar);
+            if (bar) observer.observe(bar);
+            editBar = bar;
+        }
+        const barOffset = bar ? bottomStackOffset(bar.getBoundingClientRect().height, gap) : 0;
+        container.style.setProperty(EDIT_BAR_PROP, `${barOffset}px`);
+    }
+    for (const [el] of stacks) observer.observe(el);
+    // Direct children only: the edit panels render straight into the
+    // container, and a subtree watch would fire on every HUD repaint.
+    _mutations = new MutationObserver(publish);
+    _mutations.observe(container, { childList: true });
     publish();
 }
 
@@ -70,5 +96,9 @@ export function detachBottomStack() {
     if (_observer) {
         _observer.disconnect();
         _observer = null;
+    }
+    if (_mutations) {
+        _mutations.disconnect();
+        _mutations = null;
     }
 }

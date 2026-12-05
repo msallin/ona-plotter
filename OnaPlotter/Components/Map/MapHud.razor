@@ -11,6 +11,42 @@
    bottom-right (heading compass), centered-top route panel, anchor watch,
    and autopilot control. All purely data-driven; state lives in the parent. *@
 
+@* === Editing safety strip ===
+   While a route or polygon is being edited app.css hides the stacks
+   below (.map-container.editing). This read-only strip keeps depth and
+   SOG on screen at the left edge, clear of the edit hint, the waypoint
+   list and the edit bar (placement per layout tier in app.css, next to
+   the editing rule). Same values, colouring and freshness badges as
+   the full cards. Pointer-events stay off so a tap on it still drops a
+   waypoint on the chart underneath. No live-region role: announcing
+   every SOG change would drown the screen reader. *@
+@if (ShowSafetyStrip)
+{
+    var stripDepth = Data.DepthBelowKeel ?? Data.Depth;
+    var stripDepthFreshness = Data.FreshnessOf(Data.DepthUpdatedUtc);
+    <div class="hud-panel hud-card hud-safety-strip" aria-label="Depth and speed over ground">
+        <div class="hud-safety-cell">
+            <div class="hud-label">
+                Depth
+                @if (stripDepthFreshness == FieldFreshness.Stale)
+                {
+                    <span class="hud-stale-badge" title="Depth not updated in &gt;10s">stale</span>
+                }
+                else if (stripDepthFreshness == FieldFreshness.Dead)
+                {
+                    <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for &gt;30s - do not rely on this reading">dead</span>
+                }
+            </div>
+            @* Fixed Format.DepthClass bands, not DepthAlarmThreshold: the depth alarm itself is the MainLayout banner. *@
+            <div class="hud-value hud-safety-depth @Format.DepthClass(stripDepth) @(stripDepthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Format.Depth(stripDepth)<span class="hud-unit">m</span>@if (Format.IsShallow(stripDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }</div>
+        </div>
+        <div class="hud-safety-cell">
+            <div class="hud-label">SOG</div>
+            <div class="hud-value hud-safety-sog">@Format.Speed(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">kn</span></div>
+        </div>
+    </div>
+}
+
 @* === Top-Left: Speed (primary), Course, Position ===
    Click to expand with STW (when a paddlewheel publishes it) and a
    DMS-formatted position below the decimal one. The panel stays docked
@@ -820,6 +856,16 @@
     /// those have their own gates further inside the bottom-right
     /// stack.</summary>
     [Parameter] public bool ShowDefaultHud { get; set; } = true;
+
+    /// <summary>True while the page is in route or polygon edit mode.
+    /// The HUD cards step aside for the edit overlay through app.css
+    /// (<c>.map-container.editing .hud-stack</c>); this parameter only
+    /// brings in the compact depth + SOG strip, so planning a leg never
+    /// costs the helm depth awareness. Like the corner cards it replaces,
+    /// the strip follows <see cref="ShowDefaultHud"/>.</summary>
+    [Parameter] public bool Editing { get; set; }
+
+    private bool ShowSafetyStrip => Editing && ShowDefaultHud;
 
     /// <summary>When true, render the dedicated Radar control card
     /// (status / range stepper / Stby / Transmit). The card guards
