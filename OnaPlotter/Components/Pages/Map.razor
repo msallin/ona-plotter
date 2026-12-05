@@ -1163,7 +1163,9 @@
     /// (see <see cref="OnaPlotter.Services.Map.VesselListBuilder"/>). The
     /// markup binding runs on every page render while the panel is open;
     /// the AIS tick re-renders the page so the list follows the targets.</summary>
-    private readonly OnaPlotter.Services.Map.VesselListBuilder _vesselList = new();
+    private OnaPlotter.Services.Map.VesselListBuilder? _vesselListBuilder;
+    private OnaPlotter.Services.Map.VesselListBuilder _vesselList =>
+        _vesselListBuilder ??= new(CpaEvaluator, Alarms, CollisionSource);
 
     private IReadOnlyList<VesselListEntry> BuildVesselList() =>
         _vesselList.Get(AisStore, Data, Settings, Time.GetUtcNow().UtcDateTime);
@@ -1451,7 +1453,7 @@
         };
         _aisJs = new OnaPlotter.Services.Js.MapAisJs(module);
         _aisController = new OnaPlotter.Services.Map.AisLayerController(
-            _aisJs, AisStore, MooredVessels, Settings, CollisionSource, NotificationStore, Time);
+            _aisJs, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time);
         _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons);
         _marinePoiJs = new OnaPlotter.Services.Js.MapMarinePoiJs(module);
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
@@ -2644,6 +2646,7 @@
     // page-local tracker would tick a parallel dwell ring and invite
     // "alarm thinks X is moored, harbour filter doesn't" debugging.
     [Inject] private OnaPlotter.Services.IMooredVesselTracker MooredVessels { get; set; } = default!;
+    [Inject] private OnaPlotter.Services.Alarms.ICpaThreatEvaluator CpaEvaluator { get; set; } = default!;
 
     // TimeProvider for hot-path UtcNow reads (harbor filter, ageSec
     // staleness on AIS markers). The provider is the same one
@@ -3134,7 +3137,8 @@
         // AlarmManager snooze is per-target-key; AIS contexts are the
         // canonical target key. Find the active CPA alarm on that
         // context and snooze it.
-        var active = Alarms.ActiveAlarms.FirstOrDefault(a => a.TargetKey == context);
+        // The uncapped set: the boat's banner may sit below the three shown.
+        var active = Alarms.AllActiveAlarms.FirstOrDefault(a => a.TargetKey == context);
         if (active is null)
         {
             // The popup only shows Snooze when CPA is in the warn/danger
@@ -3146,6 +3150,16 @@
         }
         await Alarms.SnoozeAsync(active);
         Toasts.Success($"Snoozed {name ?? "vessel"} for {Alarms.SnoozeDurationMinutes} min");
+    }
+
+    /// <summary>Called from the AIS popup's "Unsnooze" link on a snoozed
+    /// boat: its alarms may sound again from the next evaluation.</summary>
+    [JSInvokable]
+    public async Task OnUnsnoozeVessel(string context, string? name)
+    {
+        if (!Alarms.IsSnoozed(context)) return;
+        await Alarms.UnsnoozeAsync(context);
+        Toasts.Info($"{name ?? "Vessel"} alarms back on");
     }
 
     /// <summary>Re-fetches the buddy list from the plugin and retags all

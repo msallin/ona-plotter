@@ -10,7 +10,7 @@ namespace OnaPlotter.Services;
 /// rendering the banner and driving the audio side-effect via
 /// <see cref="OnAlarmChanged"/>.
 /// </summary>
-public interface IAlarmManager
+public interface IAlarmManager : ISnoozeLedger
 {
     /// <summary>The top-severity alarm in <see cref="ActiveAlarms"/>, or
     /// null if the stack is empty. Kept as a single-alarm convenience for
@@ -20,7 +20,8 @@ public interface IAlarmManager
     /// <summary>All currently-active alarms, ordered by severity descending
     /// then by rule priority ascending. Capped so a stuck condition cannot
     /// flood the banner; lower-priority alarms fall off when the cap is
-    /// exceeded.</summary>
+    /// exceeded. Silent CPA warnings have a cap of their own and don't take
+    /// a slot from the others.</summary>
     IReadOnlyList<AlarmInfo> ActiveAlarms { get; }
 
     /// <summary>Uncapped active set, same ordering as

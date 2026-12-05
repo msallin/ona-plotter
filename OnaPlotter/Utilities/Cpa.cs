@@ -8,8 +8,11 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class Cpa
 {
-    /// <summary>A vessel with SOG below this (m/s, ~0.2 kn) is treated as stationary.</summary>
-    private const double StationaryThresholdMs = 0.1;
+    /// <summary>A vessel with SOG below this (m/s, ~0.5 kn) is treated
+    /// as stationary: its velocity is taken as zero. A moored or anchored
+    /// boat's GPS reports a few tenths of a knot in a random direction,
+    /// which would otherwise project a closing course out of nothing.</summary>
+    public const double StationaryMs = 0.26;
 
     /// <summary>
     /// CPA result bundle.
@@ -68,14 +71,73 @@ public static class Cpa
     }
 
     /// <summary>
-    /// Per-target CPA call against a pre-computed own-ship snapshot.
-    /// Hoists the own-ship sin/cos out of the per-target loop.
-    /// Behaviour matches the all-args
-    /// <see cref="Compute(double, double, double?, double?, double, double, double?, double?)"/>
-    /// overload exactly; the latter is a thin wrapper that
-    /// pre-computes via <see cref="PrecomputeOwn"/> and dispatches here.
+    /// Per-target CPA call against a pre-computed own-ship snapshot: the
+    /// future half of <see cref="ComputePassage"/> (null once the closest
+    /// approach is in the past).
     /// </summary>
     public static Result? Compute(
+        in OwnSnapshot own, double lat2, double lon2,
+        double? cog2Rad, double? sog2Ms)
+    {
+        if (ComputePassage(own, lat2, lon2, cog2Rad, sog2Ms) is not { } p) return null;
+        if (p.TcpaMin < 0) return null; // CPA already happened.
+        return new Result(p.CpaNm, p.TcpaMin, p.CurrentDistanceNm);
+    }
+
+    /// <summary>
+    /// Where the target crosses own ship's course line, in own ship's
+    /// frame: own ship stays at the origin heading along its COG, the
+    /// target moves with the relative velocity.
+    /// </summary>
+    /// <param name="DistanceM">Signed distance along own course from own
+    /// ship to the crossing point: positive ahead of the bow (measured
+    /// from the GPS antenna), negative astern.</param>
+    /// <param name="TimeS">Seconds until the crossing; negative when it is
+    /// behind us.</param>
+    public readonly record struct BowCrossing(double DistanceM, double TimeS);
+
+    /// <summary>
+    /// The whole encounter between own ship and one target, past and
+    /// future, as the CPA zones judge it (<see cref="CpaZones.Assess"/>).
+    /// </summary>
+    /// <param name="CpaNm">Closest-approach distance on the straight-line
+    /// projection, nautical miles.</param>
+    /// <param name="TcpaMin">Minutes to the closest approach; negative once
+    /// it has passed.</param>
+    /// <param name="CurrentDistanceNm">Separation now, nautical miles.</param>
+    /// <param name="RelativeSpeedMs">Speed of the target relative to own
+    /// ship, m/s.</param>
+    /// <param name="Bow">Where the target crosses own course line; null
+    /// while own ship is stationary (it has no course line) or the target
+    /// moves parallel to it (head-on, overtaking, abreast).</param>
+    /// <param name="OwnStationary">Own SOG is below
+    /// <see cref="StationaryMs"/>: there is no ahead or astern.</param>
+    /// <param name="TargetEastM">Target position east of own ship now, m.</param>
+    /// <param name="TargetNorthM">Target position north of own ship now, m.</param>
+    public readonly record struct Passage(
+        double CpaNm, double TcpaMin, double CurrentDistanceNm,
+        double RelativeSpeedMs, BowCrossing? Bow, bool OwnStationary,
+        double TargetEastM, double TargetNorthM);
+
+    /// <summary>Below this relative speed (m/s) the target crosses own
+    /// course line so slowly (or not at all) that no crossing is
+    /// reported.</summary>
+    private const double MinAcrossMs = 1e-3;
+
+    /// <summary>
+    /// Closest approach plus bow crossing for one target against a
+    /// pre-computed own-ship snapshot. Null when inputs are missing or
+    /// non-finite, or nothing closes (both stationary, or same course and
+    /// speed: two boats abreast must not alarm on their steady distance).
+    /// Either vessel below <see cref="StationaryMs"/> counts as stopped.
+    /// <para>Bow crossing, with u the own course unit vector, r the target
+    /// position and v its velocity relative to own ship (x east, y north):
+    /// across = v.x*u.y - v.y*u.x; time = -(r.x*u.y - r.y*u.x) / across;
+    /// distance = (r + v*time) . u. Example: own north at 5 m/s, target
+    /// 600 m north and 600 m east heading west at 5 m/s: across = 5,
+    /// time = 120 s, distance = 0 m (it crosses right at the bow).</para>
+    /// </summary>
+    public static Passage? ComputePassage(
         in OwnSnapshot own, double lat2, double lon2,
         double? cog2Rad, double? sog2Ms)
     {
@@ -88,13 +150,13 @@ public static class Cpa
             || !double.IsFinite(own.Vx) || !double.IsFinite(own.Vy)
             || !double.IsFinite(own.SogMs))
             return null;
-
-        double s1 = own.SogMs, s2 = sog2Ms.Value;
-        if (s1 < StationaryThresholdMs && s2 < StationaryThresholdMs) return null;
-
         if (!double.IsFinite(lat2) || !double.IsFinite(lon2)
-            || !double.IsFinite(s2) || !double.IsFinite(cog2Rad.Value))
+            || !double.IsFinite(sog2Ms.Value) || !double.IsFinite(cog2Rad.Value))
             return null;
+
+        bool ownStationary = own.SogMs < StationaryMs;
+        double ownVx = ownStationary ? 0 : own.Vx, ownVy = ownStationary ? 0 : own.Vy;
+        double s2 = sog2Ms.Value < StationaryMs ? 0 : sog2Ms.Value;
 
         // Project to metres using an equirectangular patch at the midpoint.
         const double MetresPerDegLat = 111_320.0;
@@ -108,45 +170,53 @@ public static class Cpa
         // crossing. Normalised delta in (-180, 180].
         double dLonDeg = ((lon2 - own.Lon + 540.0) % 360.0) - 180.0;
 
-        double x2 = dLonDeg * metresPerDegLon;
-        double y2 = (lat2 - own.Lat) * MetresPerDegLat;
+        // Target position relative to own ship.
+        double rx = dLonDeg * metresPerDegLon;
+        double ry = (lat2 - own.Lat) * MetresPerDegLat;
 
         // Current separation falls out of the same projection - no need
         // for a second haversine call at the call site. Equirectangular
         // accuracy is good to a few percent at sub-100-nm separations,
         // which is exactly the regime collision-avoidance cares about.
         // Pinned in CpaTests against a haversine reference within 1%.
-        double currentSepM = Math.Sqrt(x2 * x2 + y2 * y2);
+        double currentSepM = Math.Sqrt(rx * rx + ry * ry);
 
-        // Target velocity components: COG is bearing from north, so Vx = sin(COG)*SOG.
+        // Target velocity relative to own ship: COG is bearing from
+        // north, so Vx = sin(COG)*SOG.
         double c2 = cog2Rad.Value;
-        double vx2 = Math.Sin(c2) * s2, vy2 = Math.Cos(c2) * s2;
+        double vx = Math.Sin(c2) * s2 - ownVx, vy = Math.Cos(c2) * s2 - ownVy;
 
-        // Relative position (own - target) and velocity.
-        double dpx = -x2, dpy = -y2;
-        double dvx = own.Vx - vx2, dvy = own.Vy - vy2;
+        double a = vx * vx + vy * vy;
 
-        double a = dvx * dvx + dvy * dvy;
-
-        // Parallel courses at same speed, or any other zero-closing pair.
-        // Return null rather than fabricating TCPA=0 with the current
-        // separation: the alarm rule would then fire instantly on two
-        // boats peacefully cruising abreast at the same speed, which is
-        // exactly the "false alarm" pattern we're trying to suppress.
-        // Real closing geometry has non-zero relative velocity.
+        // Parallel courses at same speed, or both stopped. Return null
+        // rather than fabricating TCPA=0 with the current separation: the
+        // alarm would then fire on two boats peacefully cruising abreast
+        // at the same speed, or on two boats lying at anchor. Real
+        // closing geometry has non-zero relative velocity.
         if (a < 1e-6) return null;
 
-        // t that minimises |dp + dv*t|.
-        double t = -(dpx * dvx + dpy * dvy) / a;
-        if (t < 0) return null; // CPA already happened.
-
-        double cx = dpx + dvx * t;
-        double cy = dpy + dvy * t;
+        // t that minimises |r + v*t|; negative when the CPA has passed.
+        double t = -(rx * vx + ry * vy) / a;
+        double cx = rx + vx * t;
+        double cy = ry + vy * t;
         double cpa = Math.Sqrt(cx * cx + cy * cy);
-
         if (!double.IsFinite(cpa) || !double.IsFinite(t)) return null;
 
-        return new Result(cpa / 1852.0, t / 60.0, currentSepM / 1852.0);
+        BowCrossing? bow = null;
+        if (!ownStationary)
+        {
+            double ux = ownVx / own.SogMs, uy = ownVy / own.SogMs;
+            double across = vx * uy - vy * ux;
+            if (Math.Abs(across) >= MinAcrossMs)
+            {
+                double tb = -(rx * uy - ry * ux) / across;
+                double db = (rx + vx * tb) * ux + (ry + vy * tb) * uy;
+                if (double.IsFinite(tb) && double.IsFinite(db)) bow = new BowCrossing(db, tb);
+            }
+        }
+
+        return new Passage(cpa / 1852.0, t / 60.0, currentSepM / 1852.0,
+            Math.Sqrt(a), bow, ownStationary, rx, ry);
     }
 
     /// <summary>
@@ -168,128 +238,15 @@ public static class Cpa
         return Compute(own.Value, lat2, lon2, cog2Rad, sog2Ms);
     }
 
-    /// <summary>Floor used when a helm-configured CPA value lands as
-    /// NaN / negative / zero (storage corruption, schema migration
-    /// mishap, hand-edited localStorage). Without the floor,
-    /// ClassifyThreat's `cpa &lt;= NaN` test is false on every vessel
-    /// and the whole tier goes dark with no helm-visible signal. A
-    /// tiny positive number is the safe recovery: classification
-    /// still runs, just very strictly.</summary>
-    private const double SafeCpaFloorNm = 0.01;
-
-    /// <summary>Same idea as <see cref="SafeCpaFloorNm"/>: a tiny
-    /// positive TCPA floor so a corrupted lookahead can't collapse
-    /// the whole classifier to None.</summary>
-    private const double SafeTcpaFloorMin = 1.0;
-
     /// <summary>
-    /// Anchor-aware effective CPA distance (nautical miles) for one
-    /// classifier tier. When the SignalK anchoralarm plugin is active
-    /// and has published a max swing radius, the configured tier
-    /// distance narrows to the swing radius - the underway distance
-    /// (0.1+ nm for alarm, 1.0+ nm for awareness) generates "every
-    /// passing vessel chips / fires the klaxon" noise on a stationary
-    /// boat in a crowded anchorage.
-    /// <para>Used twice per evaluation tick: once for the alarm tier,
-    /// once for awareness. Both call sites collapse to the anchor
-    /// radius when anchored so the two tiers merge into a single
-    /// "anything entering the swing circle" band - which is what an
-    /// anchored helm actually wants.</para>
-    /// </summary>
-    /// <param name="configuredNm">Helm-configured tier distance
-    /// (<c>IAppSettings.CpaAlarmNm</c> or <c>CpaAwarenessNm</c>).</param>
-    /// <param name="anchorActive">True when SK anchoralarm-plugin has
-    /// a drop point set (<c>NavigationData.AnchorActive</c>).</param>
-    /// <param name="anchorMaxRadiusM">SK-published max swing radius in
-    /// metres (<c>NavigationData.AnchorMaxRadius</c>); null when the
-    /// plugin hasn't pushed a value yet.</param>
-    public static double EffectiveCpaRadiusNm(
-        double configuredNm, bool anchorActive, double? anchorMaxRadiusM)
-    {
-        double safe = (double.IsFinite(configuredNm) && configuredNm > 0)
-            ? configuredNm : SafeCpaFloorNm;
-        if (!anchorActive) return safe;
-        if (anchorMaxRadiusM is not double maxM) return safe;
-        if (!double.IsFinite(maxM) || maxM <= 0) return safe;
-        double anchorNm = maxM / 1852.0;
-        return Math.Min(safe, anchorNm);
-    }
-
-    /// <summary>
-    /// Threat severity for a single CPA hit. Drives marker colour,
-    /// klaxon trigger, crossing-line rendering. Two-tier model:
+    /// Threat band of one target, the same on the chart chip, the vessel
+    /// list and the banner. Ordered, so a higher value is more urgent.
     /// <list type="bullet">
-    ///   <item><b>None</b>: vessel not on a closing track, CPA in the
-    ///   past, beyond the awareness window, or buddy.</item>
-    ///   <item><b>Awareness</b>: silent on-chart attention - cross +
-    ///   hover label, no audio. The "watch this one" band.</item>
-    ///   <item><b>Alarm</b>: audible klaxon + red-blink marker +
-    ///   always-on label. The "act now" band.</item>
+    ///   <item><b>None</b>: nothing to show.</item>
+    ///   <item><b>Warn</b>: amber chip and CPA lines, a banner row that
+    ///   is silent unless the helm turns its sound on.</item>
+    ///   <item><b>Alarm</b>: the klaxon, red pulsing chip.</item>
     /// </list>
     /// </summary>
-    public enum Threat { None, Awareness, Alarm }
-
-    /// <summary>
-    /// Maps a CPA result to a <see cref="Threat"/> level using the helm's
-    /// two-tier thresholds. Awareness is the wider band (default 1.0 nm
-    /// / 30 min); alarm is the inner strict band (default 0.1 nm / 30
-    /// min). A target trips the alarm only when BOTH the alarm CPA and
-    /// alarm TCPA limits are satisfied; otherwise it may still trip
-    /// awareness if it's inside that wider band.
-    ///
-    /// <para>No current-distance gate: the awareness band is wide
-    /// enough (1.0 nm) that a vessel 4 nm away converging fast is
-    /// genuinely something the helm wants to see, which a 2× guard-zone
-    /// distance gate would suppress.</para>
-    ///
-    /// <para>Buddies are exempted by the caller passing
-    /// <paramref name="isBuddy"/> = true so a friend sailing close
-    /// never paints the chart red.</para>
-    /// </summary>
-    /// <param name="cpaNm">Projected CPA distance, nm. Null = no CPA.</param>
-    /// <param name="tcpaMin">TCPA time, minutes. Null or non-positive = no closing.</param>
-    /// <param name="cpaAlarmNm">Alarm-tier CPA distance limit. From
-    /// <see cref="EffectiveCpaRadiusNm"/> applied to
-    /// <c>IAppSettings.CpaAlarmNm</c>.</param>
-    /// <param name="tcpaAlarmMin">Alarm-tier TCPA window, minutes.
-    /// <c>IAppSettings.TcpaAlarmMin</c>.</param>
-    /// <param name="cpaAwarenessNm">Awareness-tier CPA distance limit.
-    /// From <see cref="EffectiveCpaRadiusNm"/> applied to
-    /// <c>IAppSettings.CpaAwarenessNm</c>.</param>
-    /// <param name="tcpaAwarenessMin">Awareness-tier TCPA window,
-    /// minutes. <c>IAppSettings.TcpaAwarenessMin</c>.</param>
-    /// <param name="isBuddy">If true the result is always
-    /// <see cref="Threat.None"/>.</param>
-    public static Threat ClassifyThreat(
-        double? cpaNm, double? tcpaMin,
-        double cpaAlarmNm, double tcpaAlarmMin,
-        double cpaAwarenessNm, double tcpaAwarenessMin,
-        bool isBuddy)
-    {
-        if (isBuddy) return Threat.None;
-        if (cpaNm is null || tcpaMin is null || tcpaMin <= 0) return Threat.None;
-
-        // Defence against corrupted thresholds. The setters clamp on
-        // write but a hand-crafted IAppSettings stub in tests or a
-        // localStorage poke could land us here with NaN / negative
-        // values; pin to the safe floor so the classifier still
-        // returns something meaningful instead of None on every
-        // vessel.
-        double safeAlarmCpa = (double.IsFinite(cpaAlarmNm) && cpaAlarmNm > 0) ? cpaAlarmNm : SafeCpaFloorNm;
-        double safeAlarmTcpa = (double.IsFinite(tcpaAlarmMin) && tcpaAlarmMin > 0) ? tcpaAlarmMin : SafeTcpaFloorMin;
-        double safeAwarenessCpa = (double.IsFinite(cpaAwarenessNm) && cpaAwarenessNm > 0) ? cpaAwarenessNm : safeAlarmCpa;
-        double safeAwarenessTcpa = (double.IsFinite(tcpaAwarenessMin) && tcpaAwarenessMin > 0) ? tcpaAwarenessMin : safeAlarmTcpa;
-        // The invariant "awareness >= alarm" is enforced by the
-        // AppSettingsService setters, but a stub could violate it.
-        // Apply it here so the tiers never invert at the classifier.
-        if (safeAwarenessCpa < safeAlarmCpa) safeAwarenessCpa = safeAlarmCpa;
-        if (safeAwarenessTcpa < safeAlarmTcpa) safeAwarenessTcpa = safeAlarmTcpa;
-
-        double cpa = cpaNm.Value;
-        double tcpa = tcpaMin.Value;
-
-        if (cpa <= safeAlarmCpa && tcpa <= safeAlarmTcpa) return Threat.Alarm;
-        if (cpa <= safeAwarenessCpa && tcpa <= safeAwarenessTcpa) return Threat.Awareness;
-        return Threat.None;
-    }
+    public enum Threat { None, Warn, Alarm }
 }

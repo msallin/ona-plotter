@@ -1,0 +1,386 @@
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// <see cref="CpaThreatEvaluator"/>: the shared, stateful CPA judgement.
+/// Own ship at 47N 8E; targets placed in metres north / east of it.
+/// </summary>
+public class CpaThreatEvaluatorTests
+{
+    private const double OwnLat = 47.0, OwnLon = 8.0;
+    private const double Nm = 1852;
+    private static readonly double MPerDegLon = 111_320.0 * Math.Cos(OwnLat * Math.PI / 180.0);
+    private static readonly DateTime T0 = TestClock.FixedUtcNow;
+
+    private static CpaOwnState Own(double cogDeg = 0, double sogMs = 5, CpaZones.ZoneSet? zones = null,
+        bool anchored = false, double? swingM = null)
+        => new(Cpa.PrecomputeOwn(OwnLat, OwnLon, cogDeg * Math.PI / 180, anchored ? 0 : sogMs)!.Value,
+            sogMs, anchored, swingM, zones ?? CpaZones.Coastal);
+
+    private static AisVessel Target(double northM, double eastM, double cogDeg, double sogMs,
+        DateTime fix, string ctx = "vessels.urn:mrn:imo:mmsi:211000001")
+        => new(ctx)
+        {
+            Latitude = OwnLat + northM / 111_320.0,
+            Longitude = OwnLon + eastM / MPerDegLon,
+            CourseOverGround = cogDeg * Math.PI / 180,
+            SpeedOverGround = sogMs,
+            PositionUpdatedUtc = fix,
+        };
+
+    /// <summary>A crosser heading west at 5 m/s (own north at 5 m/s) that
+    /// crosses own course line <paramref name="aheadM"/> ahead in
+    /// <paramref name="inS"/> seconds.</summary>
+    private static AisVessel Crosser(double aheadM, double inS, DateTime now)
+        => Target(northM: aheadM + 5 * inS, eastM: 5 * inS, cogDeg: 270, sogMs: 5, fix: now);
+
+    private static CpaThreatEvaluator New() => new(new MooredVesselTracker());
+
+    [Test]
+    public async Task CrossingAhead_Alarm_Astern_None()
+    {
+        var ev = New();
+        await Assert.That(ev.Assess(Crosser(200, 240, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(New().Assess(Crosser(-200, 240, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(New().Assess(Crosser(600, 480, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task Flicker_RaisesOnce_ClearsOnlyPastReleaseDistance()
+    {
+        // The bow crossing wanders 0.24 / 0.27 / 0.24 / 0.29 nm with COG
+        // noise: one raise, held throughout; it clears to a warning only
+        // beyond 0.30 nm (1.2 x 0.25 nm).
+        var ev = New();
+        var seq = new[] { 0.24, 0.27, 0.24, 0.29, 0.26, 0.31 };
+        var got = new List<Cpa.Threat>();
+        for (int i = 0; i < seq.Length; i++)
+        {
+            var now = T0.AddSeconds(i);
+            got.Add(ev.Assess(Crosser(seq[i] * Nm, 240, now), Own(), now).Threat);
+        }
+        await Assert.That(string.Join(",", got)).IsEqualTo("Alarm,Alarm,Alarm,Alarm,Alarm,Warn");
+    }
+
+    [Test]
+    public async Task Flicker_WithoutState_WouldFlip()
+    {
+        // The same 0.27 nm sample judged fresh is only a warning: the
+        // hold above is the evaluator's memory, not the geometry.
+        await Assert.That(New().Assess(Crosser(0.27 * Nm, 240, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task HoldsThirtySecondsPastCpa()
+    {
+        // Head-on, passing 20 m to starboard at 10 m/s closing: closest
+        // approach at t = 30 s. Sampled every 5 s.
+        var ev = New();
+        var got = new List<string>();
+        for (int t = 0; t <= 65; t += 5)
+        {
+            var now = T0.AddSeconds(t);
+            got.Add($"{t}:{ev.Assess(Target(300 - 10 * t, 20, 180, 5, now), Own(), now).Threat}");
+        }
+        await Assert.That(got).Contains("0:Alarm");
+        await Assert.That(got).Contains("55:Alarm")
+            .Because("25 s past the closest approach the boat is still close");
+        await Assert.That(got).Contains("60:Alarm");
+        await Assert.That(got).Contains("65:None");
+    }
+
+    [Test]
+    public async Task SameInstant_IsIdempotent()
+    {
+        // The rule and the chart both ask at the same instant: the second
+        // call must not count as a second sample.
+        var ev = New();
+        var now = T0;
+        var first = ev.Assess(Crosser(0.24 * Nm, 240, now), Own(), now);
+        var again = ev.Assess(Crosser(0.24 * Nm, 240, now), Own(), now);
+        await Assert.That(again).IsEqualTo(first);
+    }
+
+    [Test]
+    public async Task StaleState_StartsFresh()
+    {
+        var ev = New();
+        await Assert.That(ev.Assess(Crosser(0.24 * Nm, 240, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var later = T0 + CpaThreatEvaluator.StateExpiry + TimeSpan.FromSeconds(1);
+        await Assert.That(ev.Assess(Crosser(0.27 * Nm, 240, later), Own(), later).Threat).IsEqualTo(Cpa.Threat.Warn)
+            .Because("a band nobody refreshed for 30 s must not resurface");
+    }
+
+    [Test]
+    public async Task ClockSteppedBack_StartsFresh()
+    {
+        var ev = New();
+        await Assert.That(ev.Assess(Crosser(0.24 * Nm, 240, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        // An NTP / GPS correction an hour back.
+        var back = T0.AddHours(-1);
+        await Assert.That(ev.Assess(Crosser(0.27 * Nm, 240, back), Own(), back).Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task EarlierInstant_JudgedOnTheHeldBand_StateNotMovedBack()
+    {
+        // A chart push that read the clock before the rule's last tick:
+        // it sees the alarm held, and the rule's state stays where it was.
+        var ev = New();
+        var t5 = T0.AddSeconds(5);
+        await Assert.That(ev.Assess(Crosser(0.24 * Nm, 240, t5), Own(), t5).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var t4 = T0.AddSeconds(4);
+        await Assert.That(ev.Assess(Crosser(0.27 * Nm, 240, t4), Own(), t4).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var t6 = T0.AddSeconds(6);
+        await Assert.That(ev.Assess(Crosser(0.27 * Nm, 240, t6), Own(), t6).Threat).IsEqualTo(Cpa.Threat.Alarm)
+            .Because("the held band survived the out-of-order sample");
+    }
+
+    [Test]
+    public async Task OwnStateFrom_StoppedWithoutCog_StillJudges()
+    {
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.speedOverGround", 0.1);
+        var own = CpaOwnState.From(nav, CpaZones.Coastal);
+        await Assert.That(own).IsNotNull();
+        await Assert.That(own!.Value.Snap.SogMs).IsEqualTo(0.0);
+        nav.Apply("navigation.speedOverGround", 3.0);
+        await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)).IsNull()
+            .Because("under way without a COG there is no projection");
+    }
+
+    [Test]
+    public async Task Buddy_None_AndForgotten()
+    {
+        var ev = New();
+        var v = Crosser(0.1 * Nm, 120, T0);
+        await Assert.That(ev.Assess(v, Own(), T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        v.IsBuddy = true;
+        await Assert.That(ev.Assess(v, Own(), T0.AddSeconds(1)).Threat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(ev.TrackedCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task NoCourseOrStaleFix_None()
+    {
+        var ev = New();
+        var v = Crosser(0.1 * Nm, 120, T0);
+        v.CourseOverGround = null;
+        await Assert.That(ev.Assess(v, Own(), T0)).IsEqualTo(default(CpaAssessment));
+        var old = Crosser(0.1 * Nm, 120, T0 - AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1));
+        await Assert.That(ev.Assess(old, Own(), T0).Threat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(ev.TrackedCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Cleanup_DropsVanishedTargets_ForgetDropsOne()
+    {
+        var ev = New();
+        var a = Target(300, 0, 180, 5, T0, "vessels.a");
+        var b = Target(300, 10, 180, 5, T0, "vessels.b");
+        ev.Assess(a, Own(), T0);
+        ev.Assess(b, Own(), T0);
+        await Assert.That(ev.TrackedCount).IsEqualTo(2);
+        ev.Cleanup([a]);
+        await Assert.That(ev.TrackedCount).IsEqualTo(1);
+        ev.Forget("vessels.a");
+        await Assert.That(ev.TrackedCount).IsEqualTo(0);
+        ev.Cleanup([]);
+        await Assert.That(ev.TrackedCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ReportsLimitSetAndStartPosition()
+    {
+        var ev = New();
+        var a = ev.Assess(Target(500, 0, 0, 0, T0), Own(sogMs: 3.1), T0);
+        await Assert.That(a.Limits).IsEqualTo(CpaLimitSet.Slow)
+            .Because("a stopped target is judged on harbour limits");
+        await Assert.That(a.From!.Value.Latitude).IsEqualTo(OwnLat + 500 / 111_320.0).Within(1e-9);
+        await Assert.That(a.Passage).IsNotNull();
+    }
+
+    [Test]
+    public async Task RestrictedTarget_NeverHarbourLimits()
+    {
+        var v = Target(500, 0, 0, 0, T0);
+        v.NavigationState = "not under command";
+        var a = New().Assess(v, Own(sogMs: 3.1), T0);
+        await Assert.That(a.Limits).IsEqualTo(CpaLimitSet.Normal);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Alarm)
+            .Because("161 s out, inside coastal 6 min");
+    }
+
+    [Test]
+    public async Task SlowLimitHysteresis_RemembersSlowSet()
+    {
+        // Both at 2.9 kn: chosen limits for the first 30 s, then the slow
+        // set. Own then speeds up to 3.2 kn, inside the release margin:
+        // still slow.
+        var ev = New();
+        var v = Target(4000, 0, 180, 1.49, T0);
+        await Assert.That(ev.Assess(v, Own(sogMs: 1.49), T0).Limits).IsEqualTo(CpaLimitSet.Normal);
+        for (int s = 10; s <= 30; s += 10)
+            ev.Assess(v, Own(sogMs: 1.49), T0.AddSeconds(s));
+        await Assert.That(ev.Assess(v, Own(sogMs: 1.49), T0.AddSeconds(31)).Limits).IsEqualTo(CpaLimitSet.Slow);
+        var t1 = T0.AddSeconds(32);
+        await Assert.That(ev.Assess(v, Own(sogMs: 1.65), t1).Limits).IsEqualTo(CpaLimitSet.Slow);
+        await Assert.That(New().Assess(v, Own(sogMs: 1.65), t1).Limits).IsEqualTo(CpaLimitSet.Normal);
+    }
+
+    [Test]
+    public async Task SetSwitchNormalToCut_HeldAlarmDoesNotVanish()
+    {
+        // An alarm raised on the coastal limits by a crosser 100 m ahead.
+        // A report later the same boat heads our way at 2 m/s, 150 m ahead
+        // and 30 m to starboard: own ship is now overtaking it (cut limits,
+        // alarm only within 15 m). 30 m is inside the coastal hold (60 m),
+        // so the alarm holds instead of dropping to a warning.
+        var ev = New();
+        await Assert.That(ev.Assess(Crosser(100, 60, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var t1 = T0.AddSeconds(1);
+        var overtaken = Target(150, 30, 0, 2, t1);
+        var a = ev.Assess(overtaken, Own(), t1);
+        await Assert.That(a.Limits).IsEqualTo(CpaLimitSet.Cut);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(New().Assess(overtaken, Own(), t1).Threat).IsEqualTo(Cpa.Threat.Warn)
+            .Because("judged fresh on the cut limits it only warns");
+    }
+
+    [Test]
+    public async Task SetSwitch_HoldEndsOnceReleasedOnBothZoneSets()
+    {
+        var ev = New();
+        await Assert.That(ev.Assess(Crosser(100, 60, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var t1 = T0.AddSeconds(1);
+        // 80 m off: beyond the coastal hold (60 m) and the cut alarm; the
+        // cut warning (50 m passing) doesn't hold it either.
+        await Assert.That(ev.Assess(Target(150, 80, 0, 2, t1), Own(), t1).Threat).IsEqualTo(Cpa.Threat.None);
+    }
+
+    [Test]
+    public async Task StoppedTargetWithoutCog_Assessed()
+    {
+        var v = Target(300, 0, 0, 0.1, T0);
+        v.CourseOverGround = null;
+        var a = New().Assess(v, Own(), T0);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var moving = Target(300, 0, 0, 3, T0);
+        moving.CourseOverGround = null;
+        await Assert.That(New().Assess(moving, Own(), T0)).IsEqualTo(default(CpaAssessment));
+    }
+
+    [Test]
+    public async Task OwnStateFrom_AnchorArmedButUnderWay_NotAnchored()
+    {
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.courseOverGroundTrue", 0.0);
+        nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.speedOverGround", 0.4);
+        await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)!.Value.Anchored).IsTrue();
+        nav.Apply("navigation.speedOverGround", 2.5);
+        var own = CpaOwnState.From(nav, CpaZones.Coastal)!.Value;
+        await Assert.That(own.Anchored).IsFalse();
+        await Assert.That(own.Snap.SogMs).IsEqualTo(2.5);
+    }
+
+    // --- raising gates ----------------------------------------------------
+
+    [Test]
+    public async Task SlowTarget_DeadReckonedInside_ReportedOutside_WaitsForReport()
+    {
+        // Own drifting (stopped); a dinghy heading west at 0.5 m/s, 10 m
+        // north of us. Harbour alarm: 15 m within 2 min. Reported 62.5 m
+        // east (closest approach in 125 s: outside), 10 s ago, so dead
+        // reckoned 57.5 m east (115 s: inside). No alarm on the guess.
+        var drift = Own(sogMs: 0.1);
+        var ev = New();
+        var t10 = T0.AddSeconds(10);
+        var first = ev.Assess(Target(10, 62.5, 270, 0.5, T0), drift, t10);
+        await Assert.That(first.Limits).IsEqualTo(CpaLimitSet.Slow);
+        await Assert.That(first.Threat).IsEqualTo(Cpa.Threat.Warn);
+
+        // The next report, at t = 30 s, puts it inside: alarm.
+        var t30 = T0.AddSeconds(30);
+        await Assert.That(ev.Assess(Target(10, 47.5, 270, 0.5, t30), drift, t30).Threat).IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task SlowTarget_ReportFortyFiveSecondsOld_DeadReckoningRaises()
+    {
+        // Reported 62.5 m east 45 s ago: dead reckoned 40 m east, 80 s out.
+        var t45 = T0.AddSeconds(45);
+        var a = New().Assess(Target(10, 62.5, 270, 0.5, T0), Own(sogMs: 0.1), t45);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task SlowTarget_DeadReckoningHoldsAnAlarm()
+    {
+        // Once raised, holding on the dead-reckoned position is fine.
+        var drift = Own(sogMs: 0.1);
+        var ev = New();
+        await Assert.That(ev.Assess(Target(10, 47.5, 270, 0.5, T0), drift, T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var t1 = T0.AddSeconds(1);
+        // A fresh report 20 m back east (a COG blip) 1 s later: the dead
+        // reckoning is the hold, not a raise.
+        await Assert.That(ev.Assess(Target(10, 62.5, 270, 0.5, T0.AddSeconds(-9)), drift, t1).Threat)
+            .IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task FastTarget_NoReportConfirmation()
+    {
+        // The confirmation is for slow boats only: a 10 kn boat raises on
+        // its dead-reckoned position.
+        var t10 = T0.AddSeconds(10);
+        // Head-on 5.1 m/s, reported 700 m north 10 s ago: dead reckoned
+        // 649 m, 64 s out at 10.1 m/s closing.
+        var a = New().Assess(Target(700, 0, 180, 5.1, T0), Own(), t10);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task OldFix_RaiseRestsOnSixtySecondsOfDeadReckoning()
+    {
+        // Head-on at 5 m/s each, fix 120 s old 3700 m north. Fully dead
+        // reckoned it is 3100 m north, 310 s out: alarm. Advanced only
+        // 60 s it is 3400 m north, 340 s out ... still inside 6 min, so
+        // use 4000 m: full 3400 m (340 s, alarm), capped 3700 m (370 s,
+        // warning only).
+        var t120 = T0.AddSeconds(120);
+        var ev = New();
+        var a = ev.Assess(Target(4000, 10, 180, 5, T0), Own(), t120);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Warn);
+        // Once raised (here: a fresh report inside), the old-fix
+        // position holds it.
+        var b = New();
+        await Assert.That(b.Assess(Target(3400, 10, 180, 5, t120), Own(), t120).Threat).IsEqualTo(Cpa.Threat.Alarm);
+        var t121 = t120.AddSeconds(1);
+        await Assert.That(b.Assess(Target(4000, 10, 180, 5, T0.AddSeconds(1)), Own(), t121).Threat)
+            .IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task OwnStateFrom_AnchorZeroesVelocity_MissingCourseTolerated()
+    {
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)).IsNull()
+            .Because("underway without COG / SOG there is nothing to project");
+        nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        var own = CpaOwnState.From(nav, CpaZones.Coastal);
+        await Assert.That(own).IsNotNull();
+        await Assert.That(own!.Value.Anchored).IsTrue();
+        await Assert.That(own.Value.Snap.SogMs).IsEqualTo(0.0);
+
+        var under = new NavigationData();
+        await Assert.That(CpaOwnState.From(under, CpaZones.Coastal)).IsNull();
+    }
+}

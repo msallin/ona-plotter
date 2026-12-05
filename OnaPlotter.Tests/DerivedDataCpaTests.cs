@@ -59,7 +59,7 @@ public class DerivedDataCpaTests
             var monitor = TestNotificationMonitor.Create();
             IAlarmRule[] rules =
             [
-                new CpaAlarmRule(new MooredVesselTracker(), Source),
+                TestCpaRule.Create(Source),
                 new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, monitor),
                 new ServerNotificationsAlarmRule(Store, NoopNotificationsApi.Instance,
                     NoopPublishedAlarmTracker.Instance, monitor),

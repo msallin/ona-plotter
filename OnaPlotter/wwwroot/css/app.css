@@ -2611,6 +2611,10 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     font-size: 11px;
     text-decoration: none;
 }
+.ais-popup-content .ais-popup-snoozed {
+    font-size: 11px;
+    opacity: 0.8;
+}
 
 /* Bearing/distance tooltip */
 .bearing-tooltip {

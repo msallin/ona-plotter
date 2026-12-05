@@ -112,7 +112,7 @@ public class AlarmManagerStressTests
     private static IAlarmRule[] BuildRules() =>
     [
         new ShallowAlarmRule(),
-        new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None),
+        TestCpaRule.Create(),
         new WindShiftAlarmRule(),
     ];
 

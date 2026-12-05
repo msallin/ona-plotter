@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Settings;
 
 /// <summary>
@@ -17,42 +19,41 @@ public interface IAlarmThresholds
     /// when measured depth drops below this value.</summary>
     double DepthAlarmThreshold { get; }
 
-    /// <summary>CPA distance (nautical miles) that triggers the audible
-    /// alarm + red-blink rendering. The inner / strict tier of the
-    /// two-tier collision model: a vessel whose projected CPA falls
-    /// below this AND whose TCPA is inside <see cref="TcpaAlarmMin"/>
-    /// crosses into <c>Threat.Alarm</c>.</summary>
+    /// <summary>The helm's sailing area for the CPA alarm. A preset
+    /// (harbour / coastal / offshore) fixes all limits; editing any of the
+    /// four numbers switches to <see cref="CpaSailingArea.Custom"/>.</summary>
+    CpaSailingArea CpaSailingArea { get; }
+
+    /// <summary>Alarm tier distance (nautical miles): a boat crossing ahead
+    /// within it, inside <see cref="TcpaAlarmMin"/>, sounds the alarm. The
+    /// preset's value while a preset is chosen.</summary>
     double CpaAlarmNm { get; }
 
-    /// <summary>TCPA lookahead (minutes) for the alarm tier. Only
-    /// vessels whose projected TCPA falls within this window can
-    /// trigger the audible alarm.</summary>
+    /// <summary>Alarm tier time (minutes).</summary>
     double TcpaAlarmMin { get; }
 
-    /// <summary>CPA distance (nautical miles) that triggers the silent
-    /// awareness tier: chart cross + hover label, no audio. Wider than
-    /// <see cref="CpaAlarmNm"/> so the helm sees a developing crossing
-    /// situation well before it becomes a hard alarm. Setter clamps to
-    /// be &gt;= <see cref="CpaAlarmNm"/> so the awareness band never
-    /// degenerates below the alarm band (which would let an alarm fire
-    /// for a target that never paints as awareness first).</summary>
-    double CpaAwarenessNm { get; }
+    /// <summary>Warning tier distance (nautical miles); never below
+    /// <see cref="CpaAlarmNm"/>.</summary>
+    double CpaWarnNm { get; }
 
-    /// <summary>TCPA lookahead (minutes) for the awareness tier.
-    /// Setter clamps to be &gt;= <see cref="TcpaAlarmMin"/> for the
-    /// same reason as <see cref="CpaAwarenessNm"/>.</summary>
-    double TcpaAwarenessMin { get; }
+    /// <summary>Warning tier time (minutes); never below
+    /// <see cref="TcpaAlarmMin"/>.</summary>
+    double TcpaWarnMin { get; }
 
-    /// <summary>How long a CPA threat must persist before it raises
-    /// the audible alarm (seconds). A target only triggers the banner
-    /// after its projected approach has stayed inside the guard zone
-    /// for this many seconds continuously. Suppresses the brief
-    /// "passed through the warning band on a single sample" flicker
-    /// that would fire the klaxon, then auto-clear, then fire
-    /// again on the next geometry tick - a behaviour the helm reads
-    /// as the alarm being broken. Set to 0 to disable debouncing
-    /// (every detected threat raises immediately).</summary>
-    double CpaDebounceSeconds { get; }
+    /// <summary>The zones the CPA evaluator judges with: the preset's, or
+    /// the four numbers with a 50 m passing distance when custom.</summary>
+    CpaZones.ZoneSet CpaZoneSet { get; }
+
+    /// <summary>When true a local CPA warning beeps (the soft 3 s pulse);
+    /// default false: it shows on the banner and the chart silently. The
+    /// alarm tier always sounds.</summary>
+    bool CpaWarnAudible { get; }
+
+    /// <summary>True once after the CPA settings moved to sailing areas
+    /// while the helm had custom limits: the app tells them once to review
+    /// Settings &gt; Alarms. <see cref="AcknowledgeCpaModelNoticeAsync"/>
+    /// clears it for good.</summary>
+    bool CpaModelNoticePending { get; }
 
     /// <summary>Wind-shift alarm threshold (degrees). Triggers when
     /// the running mean wind direction has shifted by more than this
@@ -151,11 +152,17 @@ public interface IAlarmThresholds
     IReadOnlySet<string> DisabledAlarmRules { get; }
 
     Task SetDepthAlarmThresholdAsync(double value);
+    /// <summary>Picks a sailing area; a preset also writes its four
+    /// numbers.</summary>
+    Task SetCpaSailingAreaAsync(CpaSailingArea value);
+    /// <summary>The four CPA numbers: each switches the area to custom and
+    /// keeps warning &gt;= alarm on both axes.</summary>
     Task SetCpaAlarmNmAsync(double value);
     Task SetTcpaAlarmMinAsync(double value);
-    Task SetCpaAwarenessNmAsync(double value);
-    Task SetTcpaAwarenessMinAsync(double value);
-    Task SetCpaDebounceSecondsAsync(double value);
+    Task SetCpaWarnNmAsync(double value);
+    Task SetTcpaWarnMinAsync(double value);
+    Task SetCpaWarnAudibleAsync(bool value);
+    Task AcknowledgeCpaModelNoticeAsync();
     Task SetWindShiftAlarmThresholdAsync(double value);
     Task SetWindShiftLookbackMinutesAsync(double value);
     Task SetWindShiftMinTrueWindSpeedAsync(double value);

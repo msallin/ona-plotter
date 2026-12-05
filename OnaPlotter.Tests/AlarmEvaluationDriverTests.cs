@@ -35,6 +35,9 @@ public class AlarmEvaluationDriverTests
         public IReadOnlyList<(AlarmInfo Info, IAlarmRule Rule)> AllActiveEntries => _inner.AllActiveEntries;
         public int HiddenAlarmsCount => _inner.HiddenAlarmsCount;
         public IReadOnlyList<SnoozedTarget> SnoozedTargets => _inner.SnoozedTargets;
+        public int SnoozeVersion => _inner.SnoozeVersion;
+        public DateTime? SnoozedUntil(string targetKey) => _inner.SnoozedUntil(targetKey);
+        public bool IsSnoozed(string targetKey) => _inner.IsSnoozed(targetKey);
         public IReadOnlyList<AlarmRearmInfo> RearmStatuses(DateTime now) => _inner.RearmStatuses(now);
         public IReadOnlyList<DismissedAlarm> DismissedHistory => _inner.DismissedHistory;
         public event Action<AlarmInfo?>? OnAlarmChanged { add => _inner.OnAlarmChanged += value; remove => _inner.OnAlarmChanged -= value; }

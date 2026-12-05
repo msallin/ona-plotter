@@ -13,8 +13,10 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   round-trip through `/resources/*` using the documented SignalK
   resource shape so peer SignalK clients see them too.
 - **Real collision detection.** CPA / TCPA projection with COLREGS crossing
-  classification, not a proximity beeper. Moored-vessel auto-mute,
-  per-target snooze, pulsing danger ring, red/amber crossing lines.
+  classification, not a proximity beeper. Judges crossings ahead apart
+  from boats passing astern, harbour limits for slow and moored traffic
+  and at anchor, hysteresis against flicker, per-target snooze, pulsing
+  danger ring, red/amber crossing lines.
   ([deep dive](docs/collision-detection.md))
 - **Plugin-aware, not plugin-locked.** Tide, buddy list, anchor alarm,
   radar - each lights up its own UI when the matching SignalK plugin
@@ -83,8 +85,8 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   gauge empty?" without leaving the app.
 - **Raw Stream** - live delta viewer with per-path filtering.
 - **Settings** - Theme (System / Light / Dark), Night Mode (Soft /
-  Amber / Red), sailing mode, alarm thresholds (depth, two-tier CPA & TCPA
-  alarm/awareness, wind shift), polar-file upload with live polar
+  Amber / Red), sailing mode, alarm thresholds (depth, CPA sailing
+  area with alarm and warning limits, wind shift), polar-file upload with live polar
   diagram.
 
 ### Alarms

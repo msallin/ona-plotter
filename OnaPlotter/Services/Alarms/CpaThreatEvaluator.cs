@@ -1,0 +1,283 @@
+using OnaPlotter.Models;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Services.Alarms;
+
+/// <summary>
+/// Own-ship inputs of one CPA evaluation, the same for every target.
+/// </summary>
+/// <param name="Snap">Own position and velocity; zero velocity at anchor.</param>
+/// <param name="SogMs">Own speed over ground as reported (the limit
+/// selector's "own stopped"); 0 when unknown at anchor.</param>
+/// <param name="Anchored">The anchor alarm has a drop point set and own
+/// ship makes under 1 kn.</param>
+/// <param name="AnchorMaxRadiusM">The anchor alarm's swing radius, m.</param>
+/// <param name="Zones">The helm's chosen sailing-area zones.</param>
+public readonly record struct CpaOwnState(
+    Cpa.OwnSnapshot Snap, double SogMs, bool Anchored, double? AnchorMaxRadiusM, CpaZones.ZoneSet Zones)
+{
+    /// <summary>
+    /// Own state from the navigation data, or null when the position or
+    /// SOG is missing, or COG is missing while under way. Stopped (below
+    /// <see cref="Cpa.StationaryMs"/>) or at anchor own ship's velocity
+    /// counts as zero, so a GPS that drops COG at rest doesn't stop the
+    /// evaluation; at anchor a missing SOG doesn't either. With the
+    /// anchor alarm armed but making 1 kn or more (left on after weighing,
+    /// or dragging) own ship is under way, not anchored.
+    /// </summary>
+    public static CpaOwnState? From(NavigationData data, in CpaZones.ZoneSet zones)
+    {
+        if (data.Latitude is not double lat || data.Longitude is not double lon) return null;
+        bool anchored = data.AnchorActive
+            && !(data.SpeedOverGround is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
+        // True-north COG: AIS target COG is true, so own COG must be too
+        // regardless of the helm's magnetic display preference.
+        double? cog = data.CourseOverGroundTrueResolved;
+        double? sog = data.SpeedOverGround;
+        bool stopped = anchored || sog is double s0 && s0 < Cpa.StationaryMs;
+        var snap = stopped
+            ? Cpa.PrecomputeOwn(lat, lon, cog ?? 0, 0)
+            : Cpa.PrecomputeOwn(lat, lon, cog, sog);
+        if (snap is null) return null;
+        return new CpaOwnState(snap.Value, sog is double s && double.IsFinite(s) ? s : 0,
+            anchored, data.AnchorMaxRadius, zones);
+    }
+}
+
+/// <summary>One target's CPA judgement.</summary>
+/// <param name="Threat">Band shown on the chip, the list and the banner.</param>
+/// <param name="Passage">The encounter, null when nothing closes or the
+/// target can't be projected.</param>
+/// <param name="Limits">The zone set that judged it.</param>
+/// <param name="From">Target position the passage starts from (dead-reckoned
+/// to now); null when the fix is too old to project.</param>
+public readonly record struct CpaAssessment(
+    Cpa.Threat Threat, Cpa.Passage? Passage, CpaLimitSet Limits, AisDeadReckoning.Position? From);
+
+/// <summary>
+/// The one place a target's CPA threat band is decided, for the alarm rule,
+/// the chart chip and the vessel list alike. Stateful: the band a target
+/// holds feeds the hysteresis (<see cref="CpaZones.Assess"/>), and the
+/// limit selector remembers whether a target was slow or being overtaken.
+/// A second classifier anywhere else would let chip and banner disagree.
+/// </summary>
+public interface ICpaThreatEvaluator
+{
+    /// <summary>Judges <paramref name="v"/> at <paramref name="now"/>.
+    /// Calling again at the same instant with the same own state returns
+    /// the same answer without moving the state, so the rule (1 Hz) and
+    /// the chart (its push rate) can both ask.</summary>
+    CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now);
+
+    /// <summary>Drops state for targets no longer in <paramref name="vessels"/>.</summary>
+    void Cleanup(IReadOnlyCollection<AisVessel> vessels);
+
+    /// <summary>Drops the state of one target: the next evaluation
+    /// starts it fresh.</summary>
+    void Forget(string context);
+}
+
+/// <inheritdoc cref="ICpaThreatEvaluator"/>
+/// <remarks>
+/// Gates on raising (never on holding or on a lower band):
+/// <list type="bullet">
+/// <item>A raise from a dead-reckoned position extrapolates at most
+/// <see cref="RaiseMaxExtrapolation"/>; display and holding use the full
+/// <see cref="AisDeadReckoning.MaxProjectionAge"/>.</item>
+/// <item>A target under 3 kn judged on harbour limits (a class B boat
+/// reports every 3 min below 2 kn) raises the alarm only once its last
+/// reported position is inside the limits too, or that report is
+/// <see cref="SlowReportConfirmAge"/> old: a dead-reckoned slow boat must
+/// not sound the klaxon on a COG guess.</item>
+/// </list>
+/// State not refreshed for <see cref="StateExpiry"/> (Harbor mode, the
+/// rule switched off, the chart closed) is discarded on the next
+/// evaluation, so an old band never resurfaces.
+/// </remarks>
+public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
+{
+    /// <summary>Longest extrapolation a raise may rest on.</summary>
+    public static readonly TimeSpan RaiseMaxExtrapolation = TimeSpan.FromSeconds(60);
+
+    /// <summary>Report age after which a slow target's dead-reckoned
+    /// position alone may raise the alarm.</summary>
+    public static readonly TimeSpan SlowReportConfirmAge = TimeSpan.FromSeconds(40);
+
+    /// <summary>State older than this starts fresh.</summary>
+    public static readonly TimeSpan StateExpiry = TimeSpan.FromSeconds(30);
+
+    private sealed class State
+    {
+        public Cpa.Threat Level;
+        public bool WasSlow;
+        public bool WasOvertaken;
+        /// <summary>Since when both boats are under 3 kn; null when not.</summary>
+        public DateTime? BothSlowSince;
+        /// <summary>The zones <see cref="Level"/> was last judged on: a
+        /// change of limit set holds the level until it is released on
+        /// these as well.</summary>
+        public CpaZones.ZoneSet? Zones;
+        public DateTime At;
+        public CpaOwnState Own;
+        public CpaAssessment Last;
+    }
+
+    private readonly Dictionary<string, State> _states = new(StringComparer.Ordinal);
+    private readonly IMooredVesselTracker _moored;
+
+    public CpaThreatEvaluator(IMooredVesselTracker moored)
+    {
+        _moored = moored ?? throw new ArgumentNullException(nameof(moored));
+    }
+
+    /// <summary>Targets with state, for tests.</summary>
+    internal int TrackedCount => _states.Count;
+
+    /// <inheritdoc/>
+    public CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now)
+    {
+        // Friends are never threats; a target without speed, or with a fix
+        // too old to extrapolate, has no CPA. A stopped target needs no
+        // course: many transponders drop COG at rest, and the hull is
+        // still in the way.
+        if (v.IsBuddy || v.SpeedOverGround is not double sog
+            || (v.CourseOverGround ?? (sog < Cpa.StationaryMs ? 0.0 : null)) is not double cog)
+        {
+            Forget(v.Context);
+            return default;
+        }
+        if (AisDeadReckoning.PositionAt(v, now) is not { } pos)
+        {
+            Forget(v.Context);
+            return default;
+        }
+
+        if (!_states.TryGetValue(v.Context, out var st))
+        {
+            st = new State();
+            _states[v.Context] = st;
+        }
+        else if (st.At == now && st.Own == own)
+        {
+            return st.Last;
+        }
+        else if (now < st.At && st.At - now <= StateExpiry)
+        {
+            // A consumer still on an earlier instant (a push that captured
+            // its clock before awaiting while the rule moved on): judge
+            // it against the band held, but don't move the state backwards.
+            var scratch = new State
+            {
+                Level = st.Level, WasSlow = st.WasSlow, WasOvertaken = st.WasOvertaken,
+                BothSlowSince = st.BothSlowSince, Zones = st.Zones,
+            };
+            return Evaluate(v, own, now, pos, cog, sog, scratch);
+        }
+        else if (now - st.At > StateExpiry || now < st.At)
+        {
+            // Stale, or the clock stepped back for good: start fresh.
+            st.Level = Cpa.Threat.None;
+            st.WasSlow = st.WasOvertaken = false;
+            st.BothSlowSince = null;
+            st.Zones = null;
+        }
+
+        var result = Evaluate(v, own, now, pos, cog, sog, st);
+        st.Level = result.Threat;
+        st.At = now;
+        st.Own = own;
+        st.Last = result;
+        return result;
+    }
+
+    private CpaAssessment Evaluate(AisVessel v, in CpaOwnState own, DateTime now,
+        AisDeadReckoning.Position pos, double cog, double sog, State st)
+    {
+        // The tracker's dwell clock must keep running whatever the outcome.
+        bool moored = _moored.IsMoored(v, now);
+        if (Cpa.ComputePassage(own.Snap, pos.Latitude, pos.Longitude, cog, sog) is not { } p)
+        {
+            st.WasSlow = st.WasOvertaken = false;
+            return new CpaAssessment(Cpa.Threat.None, null, CpaLimitSet.Normal, pos);
+        }
+
+        bool overtaken = CpaLimitSelector.IsOvertaken(own.Snap, p.TargetEastM, p.TargetNorthM, cog, sog, st.WasOvertaken);
+        if (CpaLimitSelector.BothSlow(own.SogMs, sog, st.WasSlow)) st.BothSlowSince ??= now;
+        else st.BothSlowSince = null;
+        var limits = CpaLimitSelector.Select(new CpaLimitSelector.Inputs(
+            own.SogMs, own.Anchored, sog, moored,
+            MooredVesselTracker.IsRestrictedOrAground(v.NavigationState),
+            overtaken, st.WasSlow,
+            st.BothSlowSince is DateTime since ? now - since : TimeSpan.Zero));
+        st.WasSlow = limits == CpaLimitSet.Slow;
+        st.WasOvertaken = overtaken;
+        var zones = CpaLimitSelector.ZonesFor(limits, own.Zones,
+            CpaLimitSelector.OwnStopped(own.SogMs, own.Anchored), own.Anchored, own.AnchorMaxRadiusM);
+
+        var held = st.Level;
+        var level = CpaZones.Assess(zones, p, held);
+        if (level > held) level = GateRaise(v, own, now, cog, sog, zones, limits, held, level);
+        // A switch of limit set (overtaking begins, both slow down) must
+        // not drop a held band at once: it holds until released on the
+        // zones it was held on as well.
+        var holdZones = zones;
+        if (level < held && st.Zones is { } previous && previous != zones)
+        {
+            var kept = CpaZones.Assess(previous, p, held);
+            if (kept > held) kept = held;
+            if (kept > level)
+            {
+                level = kept;
+                holdZones = previous;
+            }
+        }
+        st.Zones = holdZones;
+        return new CpaAssessment(level, p, limits, pos);
+    }
+
+    private static Cpa.Threat GateRaise(AisVessel v, in CpaOwnState own, DateTime now,
+        double cog, double sog, in CpaZones.ZoneSet zones, CpaLimitSet limits,
+        Cpa.Threat held, Cpa.Threat level)
+    {
+        var age = v.PositionUpdatedUtc is DateTime fix ? now - fix : TimeSpan.Zero;
+        if (age > RaiseMaxExtrapolation)
+        {
+            var confirmed = LevelFrom(AisDeadReckoning.PositionAt(v, now, RaiseMaxExtrapolation), own, cog, sog, zones, held);
+            if (confirmed < level) level = confirmed > held ? confirmed : held;
+        }
+        if (level == Cpa.Threat.Alarm && limits == CpaLimitSet.Slow
+            && sog < CpaLimitSelector.SlowSpeedMs && age < SlowReportConfirmAge && age > TimeSpan.Zero)
+        {
+            var reported = LevelFrom(AisDeadReckoning.PositionAt(v, now, TimeSpan.Zero), own, cog, sog, zones, held);
+            if (reported < Cpa.Threat.Alarm) level = held > Cpa.Threat.Warn ? held : Cpa.Threat.Warn;
+        }
+        return level;
+    }
+
+    private static Cpa.Threat LevelFrom(AisDeadReckoning.Position? pos, in CpaOwnState own,
+        double cog, double sog, in CpaZones.ZoneSet zones, Cpa.Threat held)
+    {
+        if (pos is not { } q) return held;
+        return Cpa.ComputePassage(own.Snap, q.Latitude, q.Longitude, cog, sog) is { } p
+            ? CpaZones.Assess(zones, p, held)
+            : held;
+    }
+
+    /// <inheritdoc/>
+    public void Cleanup(IReadOnlyCollection<AisVessel> vessels)
+    {
+        if (_states.Count == 0) return;
+        var live = new HashSet<string>(vessels.Count, StringComparer.Ordinal);
+        foreach (var v in vessels) live.Add(v.Context);
+        List<string>? gone = null;
+        foreach (var ctx in _states.Keys)
+        {
+            if (!live.Contains(ctx)) (gone ??= new List<string>(2)).Add(ctx);
+        }
+        if (gone is null) return;
+        foreach (var ctx in gone) _states.Remove(ctx);
+    }
+
+    /// <inheritdoc/>
+    public void Forget(string context) => _states.Remove(context);
+}

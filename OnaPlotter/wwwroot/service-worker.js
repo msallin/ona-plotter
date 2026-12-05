@@ -1305,7 +1305,12 @@
 //               resource; tide station distance on the HUD tide row,
 //               Dashboard and Settings checklist (far station flagged).
 //               Caching only: no tide logic runs in this worker.
-const CACHE_NAME = 'ona-plotter-v134';
+// v134 -> v135: CPA judged by crossing ahead with sailing-area limits and
+//               hysteresis: CpaAlarmCard replaces the two CPA cards, wire
+//               band "awareness" -> "warn" (overlay always drawn),
+//               VesselListEntry.Threat, chip follows snooze / Harbor mode
+//               / CPA switch / lost fix, popup "Snoozed until" + Unsnooze.
+const CACHE_NAME = 'ona-plotter-v135';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

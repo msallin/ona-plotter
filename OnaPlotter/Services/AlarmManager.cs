@@ -62,6 +62,17 @@ public sealed class AlarmManager : IAlarmManager
     /// goes wrong at once.</summary>
     public const int MaxActiveAlarms = 3;
 
+    /// <summary>Silent CPA warning rows (<see cref="IsSilentCpaWarning"/>)
+    /// shown on top of <see cref="MaxActiveAlarms"/>: they don't take a
+    /// slot from an alarm that sounds or another rule's warning, and are
+    /// capped on their own so a busy fairway can't bury the viewport.</summary>
+    public const int MaxSilentCpaWarnings = 3;
+
+    /// <summary>A CPA warning that doesn't sound (the default for the
+    /// local warning band, or a visual-only server warning).</summary>
+    public static bool IsSilentCpaWarning(AlarmInfo a)
+        => a.RuleId.IsCpa() && a.Severity == AlarmSeverity.Warn && !a.Audible;
+
     /// <summary>How many dismissed alarms to keep for the history drawer.
     /// Ring buffer, newest first. One screen-page of history is enough for
     /// a post-mortem without inflating memory on long watches.</summary>
@@ -143,10 +154,20 @@ public sealed class AlarmManager : IAlarmManager
         {
             if (_activeAlarmsCache is not null) return _activeAlarmsCache;
             var sorted = SortedEntries();
-            int n = Math.Min(sorted.Length, MaxActiveAlarms);
-            var result = new AlarmInfo[n];
-            for (int i = 0; i < n; i++) result[i] = sorted[i].Info;
-            return _activeAlarmsCache = result;
+            var result = new List<AlarmInfo>(Math.Min(sorted.Length, MaxActiveAlarms + MaxSilentCpaWarnings));
+            int counted = 0, silent = 0;
+            foreach (var e in sorted)
+            {
+                if (IsSilentCpaWarning(e.Info))
+                {
+                    if (silent++ < MaxSilentCpaWarnings) result.Add(e.Info);
+                }
+                else if (counted++ < MaxActiveAlarms)
+                {
+                    result.Add(e.Info);
+                }
+            }
+            return _activeAlarmsCache = result.ToArray();
         }
     }
 
@@ -215,7 +236,14 @@ public sealed class AlarmManager : IAlarmManager
         _sortedEntriesCache = null;
     }
 
-    public int HiddenAlarmsCount => Math.Max(0, _active.Count - MaxActiveAlarms);
+    public int HiddenAlarmsCount => Math.Max(0, _active.Count - ActiveAlarms.Count);
+
+    /// <inheritdoc/>
+    public int SnoozeVersion { get; private set; }
+
+    /// <inheritdoc/>
+    public DateTime? SnoozedUntil(string targetKey)
+        => IsSnoozed(targetKey) ? _snoozed[targetKey].ExpiresAt : null;
 
     public IReadOnlyList<SnoozedTarget> SnoozedTargets
     {
@@ -312,7 +340,11 @@ public sealed class AlarmManager : IAlarmManager
                 if (s.ExpiresAt > now && !string.IsNullOrEmpty(s.TargetKey))
                     _snoozed[s.TargetKey] = s;
             }
-            if (_snoozed.Count > 0) OnAlarmsChanged?.Invoke();
+            if (_snoozed.Count > 0)
+            {
+                SnoozeVersion++;
+                OnAlarmsChanged?.Invoke();
+            }
         }
         // Narrow catches surface OOM / thread-aborts to the global
         // boundary instead of swallowing them; corrupt storage and
@@ -606,6 +638,7 @@ public sealed class AlarmManager : IAlarmManager
         var label = alarm.TargetLabel ?? alarm.TargetKey;
         _snoozed[alarm.TargetKey] = new SnoozedTarget(
             alarm.TargetKey, label, now.AddMinutes(SnoozeDurationMinutes));
+        SnoozeVersion++;
 
         // Remove every active alarm referring to this target, not just the
         // snoozed one - all CPA fields for "vessels.a" should go quiet
@@ -658,6 +691,7 @@ public sealed class AlarmManager : IAlarmManager
     public Task UnsnoozeAsync(string targetKey)
     {
         if (!_snoozed.Remove(targetKey)) return Task.CompletedTask;
+        SnoozeVersion++;
         FireAlarmsChanged();
         return PersistSnoozesAsync();
     }
@@ -717,6 +751,7 @@ public sealed class AlarmManager : IAlarmManager
         }
         if (expired is null) return;
         foreach (var k in expired) _snoozed.Remove(k);
+        SnoozeVersion++;
         // Fire-and-forget: persist the shrunk list so a reload won't
         // see already-expired entries. Safe to race with other
         // PersistSnoozes calls because the write is full-replace.
@@ -804,11 +839,13 @@ public sealed class AlarmManager : IAlarmManager
         return false;
     }
 
-    private bool IsSnoozed(string targetKey)
+    /// <inheritdoc/>
+    public bool IsSnoozed(string targetKey)
     {
         if (!_snoozed.TryGetValue(targetKey, out var s)) return false;
         if (UtcNow() < s.ExpiresAt) return true;
         _snoozed.Remove(targetKey);
+        SnoozeVersion++;
         return false;
     }
 

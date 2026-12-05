@@ -55,8 +55,8 @@ through category loggers from the `ILoggerFactory` `SignalkClient` takes.
 ...). Pages call into them; controllers decide when JS actually needs an
 update. Stops pages from spamming interop on every render. Pure rules
 sit beside them: `AisVesselPresentation` (name fallbacks, colour roles,
-label visibility) and `VesselListBuilder` (Layers-panel list, CPA from
-the dead-reckoned target exactly like `CpaAlarmRule` and the chart).
+label visibility) and `VesselListBuilder` (Layers-panel list, the CPA
+band from the same `CpaThreatEvaluator` as `CpaAlarmRule` and the chart).
 
 **AIS delta protocol.** `AisLayerController` pushes `AisUpdatePayload`
 (`seq`, `baseSeq`, `vessels`, `removed`). The first push, and any push
@@ -351,8 +351,8 @@ yesterday's WASM with today's HTML.
 - `Services/Alarms/*AlarmRule.cs` - rule-per-file, DI-registered.
 - `Services/Map/*` - diff-and-push `*Controller`s around JS interop.
 - `Services/Signalk/*` - delta dispatcher, per-store handlers, REST seeders.
-- `Utilities/*.cs` - pure math (Cpa, Colregs, Format, AisPalette,
-  GeoMath, RouteProgress).
+- `Utilities/*.cs` - pure math (Cpa, CpaZones, CpaLimitSelector, Colregs,
+  Format, AisPalette, GeoMath, RouteProgress).
 - `Models/*.cs` - value records (TrackPoint, TrackBbox, ...).
 - `wwwroot/js/leafletInterop.js` + sibling modules - renderer;
   `mapRotation.js` course-up; `historyMapLayer.js` History map.
@@ -426,6 +426,19 @@ plugin's alarm on that target is showing at the same or a higher
 severity
 (`ServerNotificationsAlarmRule.CollisionPathsShadowedByPlugin`, same
 sanitiser as `CpaAlarmRule`).
+
+**CPA bands come from one stateful evaluator.** `CpaThreatEvaluator`
+(singleton) holds each target's band for the hysteresis and the limit
+selector's slow / overtaking memory; `CpaAlarmRule`, the chart chip
+(`AisLayerController`) and the vessel list (`VesselListBuilder`) all ask
+it. Never classify CPA anywhere else (a memoryless second classifier lets
+chip and banner disagree), and never skip `Assess` for a target the rule
+merely doesn't raise (snoozed, plugin-covered): the state must follow the
+boat. Gates apply to raising only, never to holding, and a change of
+limit set never drops a held band (it is released on the old zones too).
+While the local rule raises nothing (Harbor mode, CPA switch off, own fix
+lost: `AisLayerController.LocalCpaOff`) the chip and list show no local
+band either.
 
 **SK Derived Data writes the plugin's CPA paths.** Its CPA calc publishes
 `navigation.closestApproach` on every vessel and plain-delta

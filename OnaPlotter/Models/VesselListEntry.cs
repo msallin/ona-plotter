@@ -26,4 +26,7 @@ public sealed record VesselListEntry(
     double? LengthOverallMeters = null,
     /// <summary>Beam in metres from <c>design.beam</c>. Same null
     /// semantics as <see cref="LengthOverallMeters"/>.</summary>
-    double? BeamMeters = null);
+    double? BeamMeters = null,
+    /// <summary>CPA threat band, the chart chip's: drives the row's
+    /// warning / danger colour.</summary>
+    OnaPlotter.Utilities.Cpa.Threat Threat = OnaPlotter.Utilities.Cpa.Threat.None);

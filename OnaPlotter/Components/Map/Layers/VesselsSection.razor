@@ -99,11 +99,10 @@
         }
     }
 
-    private static string VesselRowClass(VesselListEntry v)
+    private static string VesselRowClass(VesselListEntry v) => v.Threat switch
     {
-        if (v.CpaNm is null || v.TcpaMin is null) return "";
-        if (v.CpaNm < 0.5 && v.TcpaMin < 10) return "vessel-danger";
-        if (v.CpaNm < 1.0 && v.TcpaMin < 20) return "vessel-warn";
-        return "";
-    }
+        OnaPlotter.Utilities.Cpa.Threat.Alarm => "vessel-danger",
+        OnaPlotter.Utilities.Cpa.Threat.Warn => "vessel-warn",
+        _ => "",
+    };
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -14,6 +15,10 @@ namespace OnaPlotter.Tests.Services.Map;
 public class VesselListBuilderTests
 {
     private const double OwnLat = 47.0, OwnLon = 8.0;
+
+    private static VesselListBuilder NewBuilder(ISnoozeLedger? snoozes = null, ICollisionAlertSource? source = null)
+        => new(new CpaThreatEvaluator(new MooredVesselTracker()), snoozes ?? FakeSnoozeLedger.None,
+            source ?? FakeCollisionAlertSource.None);
 
     private static NavigationData Own(double lat = OwnLat, double lon = OwnLon, double cog = 0.0, double sog = 5.0)
     {
@@ -46,7 +51,7 @@ public class VesselListBuilderTests
         var far = Vessel("vessels.urn:mrn:imo:mmsi:222", OwnLat, OwnLon + dLon, 5.0, 0.0, now);
         var closer = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 555.6 / 111_320.0, OwnLon, 5.0, Math.PI, now);
 
-        var list = VesselListBuilder.Build([far, closer], Own(), new FakeSettings(), now);
+        var list = NewBuilder().Build([far, closer], Own(), new FakeSettings(), now);
 
         await Assert.That(list[0].Context).IsEqualTo(closer.Context);
         await Assert.That(list[0].CpaNm).IsNotNull();
@@ -66,7 +71,7 @@ public class VesselListBuilderTests
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat, OwnLon + dLon, 10.0, 0.0, now.AddSeconds(-60));
         var own = Own(sog: 0.5);
 
-        var list = VesselListBuilder.Build([v], own, new FakeSettings(), now);
+        var list = NewBuilder().Build([v], own, new FakeSettings(), now);
 
         var snap = Cpa.PrecomputeOwn(OwnLat, OwnLon, 0.0, 0.5)!.Value;
         var dr = AisDeadReckoning.PositionAt(v, now)!.Value;
@@ -83,7 +88,7 @@ public class VesselListBuilderTests
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 555.6 / 111_320.0, OwnLon, 5.0, Math.PI,
             now - AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1));
 
-        var list = VesselListBuilder.Build([v], Own(), new FakeSettings(), now);
+        var list = NewBuilder().Build([v], Own(), new FakeSettings(), now);
 
         await Assert.That(list[0].CpaNm).IsNull();
         await Assert.That(list[0].DistanceNm).IsNotNull();
@@ -95,12 +100,96 @@ public class VesselListBuilderTests
         var now = DateTime.UtcNow;
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat, OwnLon, 5.0, 0.0, now);
 
-        var list = VesselListBuilder.Build([v], new NavigationData(), new FakeSettings(), now);
+        var list = NewBuilder().Build([v], new NavigationData(), new FakeSettings(), now);
 
         await Assert.That(list.Count).IsEqualTo(1);
         await Assert.That(list[0].DistanceNm).IsNull();
         await Assert.That(list[0].CpaNm).IsNull();
         await Assert.That(list[0].DisplayName).IsEqualTo("MMSI 111");
+    }
+
+    // - Threat band: the chip's ----------------------------------------
+
+    private static AisVessel HeadOnCloser(DateTime now)
+        => Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 555.6 / 111_320.0, OwnLon, 5.0, Math.PI, now);
+
+    [Test]
+    public async Task Build_HeadOnCloser_AlarmBand()
+    {
+        var now = DateTime.UtcNow;
+        var list = NewBuilder().Build([HeadOnCloser(now)], Own(), new FakeSettings(), now);
+        await Assert.That(list[0].Threat).IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task Build_PassingAstern_NoBand_EvenClose()
+    {
+        // A crosser passing 300 m astern: close figures, no threat.
+        var now = DateTime.UtcNow;
+        double dLon = 700.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180.0));
+        var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 400.0 / 111_320.0, OwnLon + dLon, 5.0, 1.5 * Math.PI, now);
+        var list = NewBuilder().Build([v], Own(), new FakeSettings(), now);
+        await Assert.That(list[0].CpaNm).IsNotNull();
+        await Assert.That(list[0].Threat).IsEqualTo(Cpa.Threat.None);
+    }
+
+    [Test]
+    public async Task Build_Snoozed_CappedAtWarning()
+    {
+        var now = DateTime.UtcNow;
+        var v = HeadOnCloser(now);
+        var snoozes = new FakeSnoozeLedger();
+        snoozes.Snooze(v.Context, now.AddMinutes(10));
+        var list = NewBuilder(snoozes).Build([v], Own(), new FakeSettings(), now);
+        await Assert.That(list[0].Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task Build_CoveredByPlugin_CappedAtWarning()
+    {
+        var now = DateTime.UtcNow;
+        var v = HeadOnCloser(now);
+        var source = new FakeCollisionAlertSource();
+        source.Covered.Add(v.Context);
+        var list = NewBuilder(source: source).Build([v], Own(), new FakeSettings(), now);
+        await Assert.That(list[0].Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task Build_HarborMode_NoBand_FiguresKept()
+    {
+        var now = DateTime.UtcNow;
+        var list = NewBuilder().Build([HeadOnCloser(now)], Own(), new FakeSettings { HarborMode = true }, now);
+        await Assert.That(list[0].Threat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(list[0].CpaNm).IsNotNull();
+        await Assert.That(list[0].ColregsLabel).IsNull();
+    }
+
+    [Test]
+    public async Task Build_CpaSwitchOff_NoBand()
+    {
+        var now = DateTime.UtcNow;
+        var settings = new FakeSettings();
+        settings.DisabledAlarmRulesSet.Add("CPA");
+        var list = NewBuilder().Build([HeadOnCloser(now)], Own(), settings, now);
+        await Assert.That(list[0].Threat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(list[0].CpaNm).IsNotNull();
+    }
+
+    [Test]
+    public async Task Get_SnoozeChange_Rebuilds()
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
+        var store = new AisStore();
+        store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position",
+            JsonSerializer.SerializeToElement(new { latitude = 47.01, longitude = 8.0 }));
+        var snoozes = new FakeSnoozeLedger();
+        var builder = NewBuilder(snoozes);
+        var settings = new FakeSettings();
+
+        var first = builder.Get(store, Own(), settings, now);
+        snoozes.Snooze("vessels.urn:mrn:imo:mmsi:111", now.AddMinutes(10));
+        await Assert.That(builder.Get(store, Own(), settings, now)).IsNotSameReferenceAs(first);
     }
 
     // - Cache key ---------------------------------------------------
@@ -111,8 +200,8 @@ public class VesselListBuilderTests
         // ~5 m position noise and 0.2 deg COG wobble at rest.
         var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
         var s = new FakeSettings();
-        var a = VesselListBuilder.KeyFor(Own(47.00001, 8.00001, 0.100), s, now);
-        var b = VesselListBuilder.KeyFor(Own(47.00005, 8.00004, 0.103), s, now);
+        var a = VesselListBuilder.KeyFor(Own(47.00001, 8.00001, 0.100), s, 0, now);
+        var b = VesselListBuilder.KeyFor(Own(47.00005, 8.00004, 0.103), s, 0, now);
         await Assert.That(a).IsEqualTo(b);
     }
 
@@ -121,8 +210,8 @@ public class VesselListBuilderTests
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
         var s = new FakeSettings();
-        var a = VesselListBuilder.KeyFor(Own(47.0), s, now);
-        var b = VesselListBuilder.KeyFor(Own(47.001), s, now);   // ~110 m north
+        var a = VesselListBuilder.KeyFor(Own(47.0), s, 0, now);
+        var b = VesselListBuilder.KeyFor(Own(47.001), s, 0, now);   // ~110 m north
         await Assert.That(a).IsNotEqualTo(b);
     }
 
@@ -131,9 +220,9 @@ public class VesselListBuilderTests
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 1, DateTimeKind.Utc);
         var s = new FakeSettings();
-        var a = VesselListBuilder.KeyFor(Own(), s, now);
-        await Assert.That(VesselListBuilder.KeyFor(Own(), s, now + VesselListBuilder.TimeBucket)).IsNotEqualTo(a);
-        await Assert.That(VesselListBuilder.KeyFor(Own(), s, now.AddMilliseconds(500))).IsEqualTo(a);
+        var a = VesselListBuilder.KeyFor(Own(), s, 0, now);
+        await Assert.That(VesselListBuilder.KeyFor(Own(), s, 0, now + VesselListBuilder.TimeBucket)).IsNotEqualTo(a);
+        await Assert.That(VesselListBuilder.KeyFor(Own(), s, 0, now.AddMilliseconds(500))).IsEqualTo(a);
     }
 
     [Test]
@@ -143,7 +232,7 @@ public class VesselListBuilderTests
         var store = new AisStore();
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position",
             JsonSerializer.SerializeToElement(new { latitude = 47.01, longitude = 8.0 }));
-        var builder = new VesselListBuilder();
+        var builder = NewBuilder();
         var settings = new FakeSettings();
 
         var first = builder.Get(store, Own(), settings, now);

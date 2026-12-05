@@ -737,6 +737,9 @@
     /// helm gets the new bundle in one tap.</summary>
     private void ReloadForUpdate() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
 
+    private void ShowCpaModelNotice()
+        => CpaModelNotice.ShowIfPending(Settings, Toasts, () => Nav.NavigateTo("settings"));
+
     private async void HandleSettingsChanged()
     {
         try
@@ -1084,6 +1087,7 @@
         if (firstRender)
         {
             await Settings.InitializeAsync();
+            ShowCpaModelNotice();
             // First-run default below 1024 px (iPad portrait and
             // smaller): collapse the sidebar to the icon rail so the
             // chart keeps room for the full control bar. The check happens AFTER

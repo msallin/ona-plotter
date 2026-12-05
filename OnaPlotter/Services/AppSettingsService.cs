@@ -124,7 +124,7 @@ public sealed class AppSettingsService : IAppSettings
         _chartUpscaleEnabled,
         _chartUpscaleLevels,
         _depthAlarmThreshold,
-        _cpaDebounceSeconds,
+        _cpaWarnAudible,
         _windShiftAlarmThreshold,
         _windShiftLookbackMinutes,
         _windShiftMinTrueWindSpeed,
@@ -346,33 +346,20 @@ public sealed class AppSettingsService : IAppSettings
     public double DepthAlarmThreshold => _depthAlarmThreshold.Value;
     private readonly Setting<double> _depthAlarmThreshold = Setting.Number(
         SettingKeys.DepthAlarmThreshold, 2.0, format: "F1");
-    /// <summary>Inner / strict CPA-tier distance (nm). Tighter than the
-    /// awareness tier so the audio klaxon only fires for genuinely
-    /// close encounters. Default 0.1 nm picked by helm field test as
-    /// "actually scary"; the awareness tier (1.0 nm) handles "watch
-    /// this one" without nagging the cockpit.</summary>
-    public double CpaAlarmNm { get; private set; } = 0.1;
-    /// <summary>Alarm-tier TCPA lookahead (minutes). 30 min covers the
-    /// full coastal-pilotage planning horizon - if a vessel's projected
-    /// CPA is inside the alarm distance within half an hour, the helm
-    /// wants to know now.</summary>
-    public double TcpaAlarmMin { get; private set; } = 30.0;
-    /// <summary>Awareness-tier CPA distance (nm). Triggers the silent
-    /// on-chart cross + hover label so the helm SEES a developing
-    /// crossing situation. Setter clamps to be &gt;= <see cref="CpaAlarmNm"/>.
-    /// Default 1.0 nm.</summary>
-    public double CpaAwarenessNm { get; private set; } = 1.0;
-    /// <summary>Awareness-tier TCPA lookahead (minutes). Same time
-    /// horizon as the alarm tier by default; the distance is what
-    /// separates the two bands. Setter clamps to be &gt;= <see cref="TcpaAlarmMin"/>.</summary>
-    public double TcpaAwarenessMin { get; private set; } = 30.0;
-    /// <summary>How long (seconds) a CPA threat must persist before
-    /// the audible alarm fires. Default 5 s so a single-sample false
-    /// positive (radar / AIS jitter at the projection boundary) doesn't
-    /// ring the klaxon. 0 disables debouncing.</summary>
-    public double CpaDebounceSeconds => _cpaDebounceSeconds.Value;
-    private readonly Setting<double> _cpaDebounceSeconds = Setting.Number(
-        SettingKeys.CpaDebounceSeconds, 5.0, normalize: v => Math.Clamp(v, 0.0, 60.0), format: "F1");
+    /// <summary>CPA sailing area; Coastal until the helm picks another
+    /// (or the migration from the two-tier model found custom limits).</summary>
+    public CpaSailingArea CpaSailingArea { get; private set; } = CpaSailingArea.Coastal;
+    public double CpaAlarmNm { get; private set; } = 0.25;
+    public double TcpaAlarmMin { get; private set; } = 6.0;
+    public double CpaWarnNm { get; private set; } = 0.5;
+    public double TcpaWarnMin { get; private set; } = 12.0;
+    public CpaZones.ZoneSet CpaZoneSet
+        => CpaZones.ForArea(CpaSailingArea, CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
+    public bool CpaModelNoticePending { get; private set; }
+    /// <summary>Default off: the warning tier is a silent heads-up; a
+    /// helm who wants an ear on it turns the soft pulse on.</summary>
+    public bool CpaWarnAudible => _cpaWarnAudible.Value;
+    private readonly Setting<bool> _cpaWarnAudible = Setting.Bool(SettingKeys.CpaWarnAudible, false);
     public double WindShiftAlarmThreshold => _windShiftAlarmThreshold.Value;
     private readonly Setting<double> _windShiftAlarmThreshold = Setting.Number(
         SettingKeys.WindShiftAlarmThreshold, 30.0, format: "F1");
@@ -748,32 +735,7 @@ public sealed class AppSettingsService : IAppSettings
             var sidebarRaw = await LoadString(SettingKeys.SidebarCollapsed);
             _sidebarCollapsedExplicit = sidebarRaw is not null;
             SidebarCollapsed = sidebarRaw == "true";
-            // CPA / TCPA two-tier load with legacy migration. Helms
-            // upgrading from the single-threshold model have their
-            // tuned value preserved into the new alarm tier; awareness
-            // lands on the fresh defaults. The legacy unversioned
-            // keys are read once on bootstrap, never written - the
-            // new ".v1" keys are the source of truth going forward,
-            // and the legacy entries decay harmlessly when localStorage
-            // is cleared.
-            //
-            // Migration logic per setting:
-            //   * if new key present -> use it (helm has touched the
-            //     setting under the new schema)
-            //   * else if legacy key present -> migrate that value into
-            //     the new tier (helm hasn't touched it since the
-            //     upgrade)
-            //   * else -> use the declared default
-            CpaAlarmNm = await LoadDoubleFallback(
-                SettingKeys.CpaAlarmNm, SettingKeys.LegacyCpaAlarmThreshold, 0.1);
-            TcpaAlarmMin = await LoadDoubleFallback(
-                SettingKeys.TcpaAlarmMin, SettingKeys.LegacyGuardZoneLookaheadMinutes, 30.0);
-            CpaAwarenessNm = Math.Max(
-                await LoadDouble(SettingKeys.CpaAwarenessNm, 1.0),
-                CpaAlarmNm);
-            TcpaAwarenessMin = Math.Max(
-                await LoadDouble(SettingKeys.TcpaAwarenessMin, 30.0),
-                TcpaAlarmMin);
+            await LoadCpaAsync();
             // AIS inactive / remove thresholds. The remove window is then
             // clamped to >= inactive so a corrupt or hand-edited storage
             // entry can't end up with remove < inactive (which would skip
@@ -990,67 +952,160 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetDepthAlarmThresholdAsync(double value) => SetAsync(_depthAlarmThreshold, value);
 
-    public async Task SetCpaAlarmNmAsync(double value)
+    // --- CPA sailing area -------------------------------------------------
+
+    /// <summary>The two-tier model's defaults (alarm 0.1 nm / 30 min,
+    /// awareness 1.0 nm / 30 min): a helm who never touched them gets the
+    /// Coastal preset.</summary>
+    private static readonly (double AlarmNm, double AlarmMin, double WarnNm, double WarnMin) TwoTierDefaults
+        = (0.1, 30.0, 1.0, 30.0);
+
+    /// <summary>
+    /// Loads the CPA settings. With a stored sailing area the numbers load
+    /// as stored (a preset re-reads its own). Without one this is the first
+    /// start on the sailing-area model: limits never changed from the
+    /// two-tier defaults (or never stored) become Coastal; anything else is
+    /// kept verbatim as Custom (alarm = alarm tier, warning = awareness
+    /// tier) and the helm is told once (<see cref="CpaModelNoticePending"/>).
+    /// The awareness keys are removed after the move.
+    /// </summary>
+    private async Task LoadCpaAsync()
     {
-        // Sanitise: NaN / negative / zero would silently disable the
-        // alarm tier (Threat.Alarm requires cpa <= CpaAlarmNm, so 0
-        // makes that "anything <= 0" - never true). Pin to a small
-        // positive minimum so the alarm always classifies *something*.
-        if (!double.IsFinite(value) || value <= 0) value = 0.01;
-        CpaAlarmNm = value;
-        // Awareness must never sit below alarm: an alarm without a
-        // preceding awareness tier breaks the "see it brewing before
-        // you hear the klaxon" contract. Bump it up here so the
-        // helm's order of input doesn't matter (raising the alarm
-        // value past the awareness value adjusts awareness; it
-        // doesn't invert the two bands).
-        if (CpaAwarenessNm < CpaAlarmNm)
+        var areaRaw = await LoadString(SettingKeys.CpaSailingArea);
+        // Pre-rename spellings seed the alarm tier, as they did for the
+        // two-tier model.
+        string? alarmRaw = await LoadString(SettingKeys.CpaAlarmNm) ?? await LoadString(SettingKeys.LegacyCpaAlarmThreshold);
+        string? alarmMinRaw = await LoadString(SettingKeys.TcpaAlarmMin) ?? await LoadString(SettingKeys.LegacyGuardZoneLookaheadMinutes);
+        string? warnRaw = await LoadString(SettingKeys.CpaWarnNm);
+        string? warnMinRaw = await LoadString(SettingKeys.TcpaWarnMin);
+        bool noticeShown = await LoadString(SettingKeys.CpaModelNoticeShown) == "true";
+
+        if (TryParseArea(areaRaw, out var area))
         {
-            CpaAwarenessNm = CpaAlarmNm;
-            await Save(SettingKeys.CpaAwarenessNm,
-                CpaAwarenessNm.ToString("F2", CultureInfo.InvariantCulture));
+            CpaSailingArea = area;
+            var n = CpaZones.PresetNumbers(area)
+                ?? (ParseOr(warnRaw, 0.5), ParseOr(warnMinRaw, 12.0), ParseOr(alarmRaw, 0.25), ParseOr(alarmMinRaw, 6.0));
+            AssignCpaNumbers(n.WarnNm, n.WarnMin, n.AlarmNm, n.AlarmMin);
+            return;
         }
-        await Save(SettingKeys.CpaAlarmNm, value.ToString("F2", CultureInfo.InvariantCulture));
-        OnSettingsChanged?.Invoke();
-    }
 
-    public async Task SetTcpaAlarmMinAsync(double value)
-    {
-        if (!double.IsFinite(value) || value <= 0) value = 1.0;
-        TcpaAlarmMin = value;
-        if (TcpaAwarenessMin < TcpaAlarmMin)
+        // First start on the sailing-area model: the warning tier comes
+        // from the two-tier model's awareness tier.
+        warnRaw = await LoadString(SettingKeys.LegacyCpaAwarenessNm);
+        warnMinRaw = await LoadString(SettingKeys.LegacyTcpaAwarenessMin);
+        var d = TwoTierDefaults;
+        double alarmNm = ParseOr(alarmRaw, d.AlarmNm), alarmMin = ParseOr(alarmMinRaw, d.AlarmMin);
+        double warnNm = ParseOr(warnRaw, d.WarnNm), warnMin = ParseOr(warnMinRaw, d.WarnMin);
+        bool untouched = Same(alarmNm, d.AlarmNm) && Same(alarmMin, d.AlarmMin)
+            && Same(warnNm, d.WarnNm) && Same(warnMin, d.WarnMin);
+        if (untouched)
         {
-            TcpaAwarenessMin = TcpaAlarmMin;
-            await Save(SettingKeys.TcpaAwarenessMin,
-                TcpaAwarenessMin.ToString("F1", CultureInfo.InvariantCulture));
+            CpaSailingArea = CpaSailingArea.Coastal;
+            var c = CpaZones.PresetNumbers(CpaSailingArea.Coastal)!.Value;
+            AssignCpaNumbers(c.WarnNm, c.WarnMin, c.AlarmNm, c.AlarmMin);
         }
-        await Save(SettingKeys.TcpaAlarmMin, value.ToString("F1", CultureInfo.InvariantCulture));
-        OnSettingsChanged?.Invoke();
+        else
+        {
+            CpaSailingArea = CpaSailingArea.Custom;
+            AssignCpaNumbers(warnNm, warnMin, alarmNm, alarmMin);
+            CpaModelNoticePending = !noticeShown;
+        }
+        await SaveCpaAsync();
+        await RemoveKey(SettingKeys.LegacyCpaAwarenessNm);
+        await RemoveKey(SettingKeys.LegacyTcpaAwarenessMin);
+
+        static double ParseOr(string? raw, double fallback)
+            => raw is not null && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+                ? v : fallback;
+        // Stored with two decimals (nm) / one (min); compare at that grain.
+        static bool Same(double a, double b) => Math.Abs(a - b) < 0.0005;
     }
 
-    public async Task SetCpaAwarenessNmAsync(double value)
+    private static bool TryParseArea(string? raw, out CpaSailingArea area)
     {
-        // Clamp to be >= alarm. Same invariant as the alarm setter,
-        // applied from the other direction: lowering awareness below
-        // alarm would degenerate the awareness tier entirely
-        // (Threat.Awareness requires cpa <= awareness AND > alarm).
-        if (!double.IsFinite(value) || value <= 0) value = CpaAlarmNm;
-        if (value < CpaAlarmNm) value = CpaAlarmNm;
-        CpaAwarenessNm = value;
-        await Save(SettingKeys.CpaAwarenessNm, value.ToString("F2", CultureInfo.InvariantCulture));
-        OnSettingsChanged?.Invoke();
+        switch (raw)
+        {
+            case "harbour": area = CpaSailingArea.Harbour; return true;
+            case "coastal": area = CpaSailingArea.Coastal; return true;
+            case "offshore": area = CpaSailingArea.Offshore; return true;
+            case "custom": area = CpaSailingArea.Custom; return true;
+            default: area = CpaSailingArea.Coastal; return false;
+        }
     }
 
-    public async Task SetTcpaAwarenessMinAsync(double value)
+    private static string AreaText(CpaSailingArea area) => area switch
     {
-        if (!double.IsFinite(value) || value <= 0) value = TcpaAlarmMin;
-        if (value < TcpaAlarmMin) value = TcpaAlarmMin;
-        TcpaAwarenessMin = value;
-        await Save(SettingKeys.TcpaAwarenessMin, value.ToString("F1", CultureInfo.InvariantCulture));
+        CpaSailingArea.Harbour => "harbour",
+        CpaSailingArea.Coastal => "coastal",
+        CpaSailingArea.Offshore => "offshore",
+        CpaSailingArea.Custom => "custom",
+        _ => throw new ArgumentOutOfRangeException(nameof(area), area, null),
+    };
+
+    /// <summary>Sets the four numbers with floors (a non-finite or
+    /// non-positive value would leave a tier dark) and warning &gt;= alarm
+    /// on both axes.</summary>
+    private void AssignCpaNumbers(double warnNm, double warnMin, double alarmNm, double alarmMin)
+    {
+        CpaAlarmNm = FloorAt(alarmNm, CpaZones.MinCpaNm);
+        TcpaAlarmMin = FloorAt(alarmMin, CpaZones.MinTcpaMin);
+        CpaWarnNm = Math.Max(FloorAt(warnNm, CpaZones.MinCpaNm), CpaAlarmNm);
+        TcpaWarnMin = Math.Max(FloorAt(warnMin, CpaZones.MinTcpaMin), TcpaAlarmMin);
+
+        static double FloorAt(double v, double min) => double.IsFinite(v) && v > min ? v : min;
+    }
+
+    private async Task SaveCpaAsync()
+    {
+        await Save(SettingKeys.CpaSailingArea, AreaText(CpaSailingArea));
+        // Harbour limits are fractions of a mile: three decimals keep
+        // 50 m (0.027 nm).
+        await Save(SettingKeys.CpaAlarmNm, CpaAlarmNm.ToString("0.###", CultureInfo.InvariantCulture));
+        await Save(SettingKeys.TcpaAlarmMin, TcpaAlarmMin.ToString("0.#", CultureInfo.InvariantCulture));
+        await Save(SettingKeys.CpaWarnNm, CpaWarnNm.ToString("0.###", CultureInfo.InvariantCulture));
+        await Save(SettingKeys.TcpaWarnMin, TcpaWarnMin.ToString("0.#", CultureInfo.InvariantCulture));
+    }
+
+    public async Task SetCpaSailingAreaAsync(CpaSailingArea value)
+    {
+        if (!Enum.IsDefined(value)) return;
+        CpaSailingArea = value;
+        if (CpaZones.PresetNumbers(value) is { } preset)
+            AssignCpaNumbers(preset.WarnNm, preset.WarnMin, preset.AlarmNm, preset.AlarmMin);
+        await SaveCpaAsync();
         OnSettingsChanged?.Invoke();
     }
 
-    public Task SetCpaDebounceSecondsAsync(double value) => SetAsync(_cpaDebounceSeconds, value);
+    /// <summary>A numeric edit makes the limits the helm's own. The tier
+    /// edited wins: raising the alarm past the warning drags the warning
+    /// along, lowering the warning below the alarm stops at the alarm.</summary>
+    private async Task SetCpaNumberAsync(double warnNm, double warnMin, double alarmNm, double alarmMin)
+    {
+        CpaSailingArea = CpaSailingArea.Custom;
+        AssignCpaNumbers(warnNm, warnMin, alarmNm, alarmMin);
+        await SaveCpaAsync();
+        OnSettingsChanged?.Invoke();
+    }
+
+    public Task SetCpaAlarmNmAsync(double value)
+        => SetCpaNumberAsync(CpaWarnNm, TcpaWarnMin, value, TcpaAlarmMin);
+
+    public Task SetTcpaAlarmMinAsync(double value)
+        => SetCpaNumberAsync(CpaWarnNm, TcpaWarnMin, CpaAlarmNm, value);
+
+    public Task SetCpaWarnNmAsync(double value)
+        => SetCpaNumberAsync(value, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
+
+    public Task SetTcpaWarnMinAsync(double value)
+        => SetCpaNumberAsync(CpaWarnNm, value, CpaAlarmNm, TcpaAlarmMin);
+
+    public Task SetCpaWarnAudibleAsync(bool value) => SetAsync(_cpaWarnAudible, value);
+
+    public async Task AcknowledgeCpaModelNoticeAsync()
+    {
+        CpaModelNoticePending = false;
+        await Save(SettingKeys.CpaModelNoticeShown, "true");
+    }
 
     public Task SetWindShiftAlarmThresholdAsync(double value) => SetAsync(_windShiftAlarmThreshold, value);
 
@@ -1270,6 +1325,13 @@ public sealed class AppSettingsService : IAppSettings
         catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down race; tab closing while a settings toggle is in flight. */ }
     }
 
+    private async Task RemoveKey(string key)
+    {
+        try { await _store.RemoveAsync(key); }
+        catch (Microsoft.JSInterop.JSException) { /* storage disabled - nothing to remove. */ }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down race. */ }
+    }
+
     private async Task<string?> LoadString(string key)
     {
         try { return await _store.GetAsync(key); }
@@ -1282,25 +1344,6 @@ public sealed class AppSettingsService : IAppSettings
         var v = await LoadString(key);
         return v is not null && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
             ? d : fallback;
-    }
-
-    /// <summary>Load a double from <paramref name="primaryKey"/>; on miss,
-    /// fall back to <paramref name="legacyKey"/> (one-shot migration of
-    /// pre-rename helms); on second miss, return <paramref name="fallback"/>.
-    /// Used by the CPA / TCPA two-tier loader so an upgraded helm keeps
-    /// the value they tuned under the old single-threshold name.</summary>
-    private async Task<double> LoadDoubleFallback(
-        string primaryKey, string legacyKey, double fallback)
-    {
-        var primary = await LoadString(primaryKey);
-        if (primary is not null
-            && double.TryParse(primary, NumberStyles.Float, CultureInfo.InvariantCulture, out double dp))
-            return dp;
-        var legacy = await LoadString(legacyKey);
-        if (legacy is not null
-            && double.TryParse(legacy, NumberStyles.Float, CultureInfo.InvariantCulture, out double dl))
-            return dl;
-        return fallback;
     }
 
     /// <summary>Load a persisted UTC timestamp. Stored as an ISO-8601

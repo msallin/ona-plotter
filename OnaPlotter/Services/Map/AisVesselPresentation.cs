@@ -92,8 +92,8 @@ public static class AisVesselPresentation
 
     /// <summary>
     /// Closing-encounter overlay. Drawn only for a closing target
-    /// (TCPA &gt; 0) with a projected CPA point; alarm tier always,
-    /// awareness tier when the helm selects it.
+    /// (TCPA &gt; 0) with a projected CPA point, red for the alarm band,
+    /// amber for the warning band.
     /// </summary>
     public static AisCpaOverlay CpaOverlay(Cpa.Threat threat, double? tcpaMin, bool hasCpaPoint)
     {
@@ -101,7 +101,7 @@ public static class AisVesselPresentation
         return threat switch
         {
             Cpa.Threat.Alarm => AisCpaOverlay.Alarm,
-            Cpa.Threat.Awareness => AisCpaOverlay.Awareness,
+            Cpa.Threat.Warn => AisCpaOverlay.Warn,
             _ => AisCpaOverlay.None,
         };
     }

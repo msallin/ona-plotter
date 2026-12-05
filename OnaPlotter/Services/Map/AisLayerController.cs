@@ -21,7 +21,7 @@ namespace OnaPlotter.Services.Map;
 /// <c>HarborAisFilter.Apply</c>.</description></item>
 /// <item><description>The chip follows whichever source raises the
 /// target's CPA alarm, so chart and banner agree: a showing Collision
-/// Alerts plugin alarm paints the target red (warning: awareness), and a
+/// Alerts plugin alarm paints the target red (a warning amber), and a
 /// target the plugin covers (<see cref="ICollisionAlertSource.CoversTarget"/>)
 /// never turns red from the local classification alone, because the
 /// local rule raises nothing for it (see <see cref="CombineWithPlugin"/>).
@@ -47,9 +47,11 @@ public sealed class AisLayerController
     private readonly IMapAisJs _aisJs;
     private readonly AisStore _aisStore;
     private readonly IMooredVesselTracker _mooredTracker;
+    private readonly ICpaThreatEvaluator _evaluator;
     private readonly IAppSettings _settings;
     private readonly ICollisionAlertSource _collisionSource;
     private readonly ServerNotificationStore _notifications;
+    private readonly ISnoozeLedger _snoozes;
     private readonly TimeProvider _time;
     private readonly AisTrailBuffer _trailBuffer = new();
 
@@ -89,7 +91,9 @@ public sealed class AisLayerController
     private int _lastPushedVersion = -1;
     private double? _lastOwnLat, _lastOwnLon, _lastOwnCog, _lastOwnSog;
     private bool _lastHarborMode;
+    private bool _lastLocalCpaOff;
     private int _lastNotificationsVersion = -1;
+    private int _lastSnoozeVersion = -1;
     private CollisionAlertsQuiet _lastQuiet;
     private bool _lastAnchorActive;
     private double? _lastAnchorMaxRadius;
@@ -105,17 +109,21 @@ public sealed class AisLayerController
         IMapAisJs aisJs,
         AisStore aisStore,
         IMooredVesselTracker mooredTracker,
+        ICpaThreatEvaluator evaluator,
         IAppSettings settings,
         ICollisionAlertSource collisionSource,
         ServerNotificationStore notifications,
+        ISnoozeLedger snoozes,
         TimeProvider time)
     {
         _aisJs = aisJs ?? throw new ArgumentNullException(nameof(aisJs));
         _aisStore = aisStore ?? throw new ArgumentNullException(nameof(aisStore));
         _mooredTracker = mooredTracker ?? throw new ArgumentNullException(nameof(mooredTracker));
+        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _collisionSource = collisionSource ?? throw new ArgumentNullException(nameof(collisionSource));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+        _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
         _time = time ?? throw new ArgumentNullException(nameof(time));
     }
 
@@ -129,10 +137,13 @@ public sealed class AisLayerController
         if (ownship is null || _inFlight) return;
         int storeVersion = _aisStore.Version;
         bool harbor = _settings.HarborMode;
+        bool localCpaOff = LocalCpaOff(ownship);
         double inactiveMinutes = _settings.AisInactiveMinutes;
         // A plugin alarm arming or clearing, or the plugin going quiet,
         // changes chips without any AIS delta.
         int notificationsVersion = _notifications.Version;
+        // A snooze set from the banner or the popup drops the chip at once.
+        int snoozeVersion = _snoozes.SnoozeVersion;
         var quiet = _collisionSource.Quiet;
         var nowUtc = _time.GetUtcNow().UtcDateTime;
         if (!_needsFull
@@ -142,10 +153,12 @@ public sealed class AisLayerController
             && ownship.CourseOverGroundTrueResolved == _lastOwnCog
             && ownship.SpeedOverGround == _lastOwnSog
             && harbor == _lastHarborMode
+            && localCpaOff == _lastLocalCpaOff
             && ownship.AnchorActive == _lastAnchorActive
             && ownship.AnchorMaxRadius == _lastAnchorMaxRadius
             && inactiveMinutes.Equals(_lastInactiveMinutes)
             && notificationsVersion == _lastNotificationsVersion
+            && snoozeVersion == _lastSnoozeVersion
             && quiet == _lastQuiet
             && (nowUtc - _lastPushedAtUtc) < MaxSkipInterval)
         {
@@ -171,10 +184,12 @@ public sealed class AisLayerController
             _lastOwnCog = ownship.CourseOverGroundTrueResolved;
             _lastOwnSog = ownship.SpeedOverGround;
             _lastHarborMode = harbor;
+            _lastLocalCpaOff = localCpaOff;
             _lastAnchorActive = ownship.AnchorActive;
             _lastAnchorMaxRadius = ownship.AnchorMaxRadius;
             _lastInactiveMinutes = inactiveMinutes;
             _lastNotificationsVersion = notificationsVersion;
+            _lastSnoozeVersion = snoozeVersion;
             _lastQuiet = quiet;
             _lastPushedAtUtc = nowUtc;
         }
@@ -211,14 +226,16 @@ public sealed class AisLayerController
         double? CpaNm, double? TcpaMin,
         Cpa.Threat Threat,
         Colregs.Result? Colregs,
-        double FromLat = 0, double FromLon = 0);
+        double FromLat = 0, double FromLon = 0,
+        DateTime? SnoozedUntil = null);
 
     /// <summary>Per-tick inputs that are the same for every vessel.</summary>
+    /// <param name="CpaOwn">Own state for <see cref="ICpaThreatEvaluator"/>
+    /// (the same one the alarm rule builds), null without an own fix.</param>
     private readonly record struct TickContext(
-        OwnContext? Own, double? OwnLat, double? OwnLon, DateTime NowUtc,
-        double CpaAlarmEff, double TcpaAlarmEff,
-        double CpaAwarenessEff, double TcpaAwarenessEff,
-        double CogVectorMinutes, double InactiveSeconds);
+        OwnContext? Own, CpaOwnState? CpaOwn, double? OwnLat, double? OwnLon, DateTime NowUtc,
+        double CogVectorMinutes, double InactiveSeconds,
+        bool LocalCpaOff);
 
     /// <summary>Builds this tick's state, diffs it against
     /// <see cref="_sent"/> (unless <paramref name="full"/>), and sends.
@@ -228,10 +245,12 @@ public sealed class AisLayerController
     {
         var tick = BuildTickContext(ownship, nowUtc);
         FillPluginAlarms();
+        var all = _aisStore.GetVessels();
+        _evaluator.Cleanup(all);
         // Harbor mode hides moored boats, but never one the plugin is
         // alarming on: the banner would sound for a hull not drawn.
         // (The local CPA rule raises nothing in Harbor mode.)
-        var visible = HarborAisFilter.Apply(_aisStore.GetVessels(), _mooredTracker, _settings.HarborMode, nowUtc,
+        var visible = HarborAisFilter.Apply(all, _mooredTracker, _settings.HarborMode, nowUtc,
             _pluginAlarms.Count == 0 ? null : v => _pluginAlarms.ContainsKey(v.Context));
 
         var next = _spare;
@@ -251,7 +270,10 @@ public sealed class AisLayerController
                 var threat = ComputeVesselThreat(in tick, v);
                 var combined = CombineWithPlugin(threat.Threat, PluginSeverityFor(v),
                     threat.Threat == Cpa.Threat.Alarm && _collisionSource.CoversTarget(v, nowUtc));
+                DateTime? snoozedUntil = v.IsBuddy ? null : _snoozes.SnoozedUntil(v.Context);
+                combined = CapForSnooze(combined, snoozedUntil is not null);
                 if (combined != threat.Threat) threat = threat with { Threat = combined };
+                if (snoozedUntil is not null) threat = threat with { SnoozedUntil = snoozedUntil };
                 _sent.TryGetValue(v.Context, out var prev);
                 var payload = BuildPayload(v, vLat, vLon, in threat, in tick, prev?.Payload);
                 var key = StaticKeyFor(v);
@@ -362,25 +384,41 @@ public sealed class AisLayerController
     /// CPA alarm can be raised for the boat:
     /// <list type="bullet">
     /// <item>plugin alarm -> <see cref="Cpa.Threat.Alarm"/>; plugin
-    /// warning -> at least <see cref="Cpa.Threat.Awareness"/>.</item>
+    /// warning -> at least <see cref="Cpa.Threat.Warn"/>.</item>
     /// <item>covered: the local rule leaves the boat to the plugin, so its
-    /// own classification is capped at awareness.</item>
+    /// own classification is capped at a warning.</item>
     /// <item>not covered: the local classification stands (the local rule
     /// raises its own alarm).</item>
     /// </list>
     /// </summary>
     internal static Cpa.Threat CombineWithPlugin(Cpa.Threat local, AlarmSeverity? plugin, bool covered)
     {
-        var own = covered && local == Cpa.Threat.Alarm ? Cpa.Threat.Awareness : local;
+        var own = covered && local == Cpa.Threat.Alarm ? Cpa.Threat.Warn : local;
         var fromPlugin = plugin switch
         {
             AlarmSeverity.Danger => Cpa.Threat.Alarm,
-            AlarmSeverity.Warn => Cpa.Threat.Awareness,
+            AlarmSeverity.Warn => Cpa.Threat.Warn,
             null => Cpa.Threat.None,
             _ => throw new ArgumentOutOfRangeException(nameof(plugin), plugin, null),
         };
         return own > fromPlugin ? own : fromPlugin;
     }
+
+    /// <summary>A snoozed boat raises no banner from any CPA source, so its
+    /// chip stops short of the alarm band: it stays visible as a warning
+    /// (the geometry has not changed) but no longer pulses red.</summary>
+    internal static Cpa.Threat CapForSnooze(Cpa.Threat threat, bool snoozed)
+        => snoozed && threat == Cpa.Threat.Alarm ? Cpa.Threat.Warn : threat;
+
+    /// <summary>True while <see cref="CpaAlarmRule"/> raises nothing: Harbor
+    /// mode, the CPA switch off, or own position lost. The chip then shows
+    /// no local band, as the banner shows no local alarm.</summary>
+    internal static bool LocalCpaOff(NavigationData own, IAppSettings settings)
+        => settings.HarborMode
+            || AlarmRuleId.Cpa.IsDisabledIn(settings.DisabledAlarmRules)
+            || own.IsPositionFixLost;
+
+    private bool LocalCpaOff(NavigationData own) => LocalCpaOff(own, _settings);
 
     private void SwapSent(Dictionary<string, SentVessel> next)
     {
@@ -404,19 +442,16 @@ public sealed class AisLayerController
 
     private TickContext BuildTickContext(NavigationData ownship, DateTime nowUtc)
     {
-        // Two-tier CPA thresholds, anchor-narrowed with the same helper
-        // as the alarm rule so the audible alarm and the chart agree.
         return new TickContext(
             Own: TryBuildOwnContext(ownship, _settings.OwnVesselType),
+            // Same own state as the alarm rule, so chip and banner agree.
+            CpaOwn: CpaOwnState.From(ownship, _settings.CpaZoneSet),
             OwnLat: ownship.Latitude is double la && double.IsFinite(la) ? la : null,
             OwnLon: ownship.Longitude is double lo && double.IsFinite(lo) ? lo : null,
             NowUtc: nowUtc,
-            CpaAlarmEff: Cpa.EffectiveCpaRadiusNm(_settings.CpaAlarmNm, ownship.AnchorActive, ownship.AnchorMaxRadius),
-            TcpaAlarmEff: _settings.TcpaAlarmMin,
-            CpaAwarenessEff: Cpa.EffectiveCpaRadiusNm(_settings.CpaAwarenessNm, ownship.AnchorActive, ownship.AnchorMaxRadius),
-            TcpaAwarenessEff: _settings.TcpaAwarenessMin,
             CogVectorMinutes: _settings.AisCogVectorMinutes,
-            InactiveSeconds: _settings.AisInactiveMinutes * 60.0);
+            InactiveSeconds: _settings.AisInactiveMinutes * 60.0,
+            LocalCpaOff: LocalCpaOff(ownship));
     }
 
     /// <summary>Returns true with the unwrapped finite lat/lon when the
@@ -469,43 +504,49 @@ public sealed class AisLayerController
             ownType);
     }
 
-    /// <summary>CPA + threat band for a single target. COLREGS runs only
-    /// for Warning / Danger targets: the rules apply to closing
-    /// encounters, and skipping the rest saves most Classify calls in a
-    /// busy harbour.</summary>
-    private static VesselThreat ComputeVesselThreat(in TickContext tick, AisVessel v)
+    /// <summary>CPA + threat band for a single target, from the shared
+    /// <see cref="ICpaThreatEvaluator"/> (the alarm rule's own judgement).
+    /// COLREGS runs only for Warning / Danger targets: the rules apply to
+    /// closing encounters, and skipping the rest saves most Classify calls
+    /// in a busy harbour.</summary>
+    private VesselThreat ComputeVesselThreat(in TickContext tick, AisVessel v)
     {
-        if (tick.Own is not { } own
-            || v.CourseOverGround is null || v.SpeedOverGround is null)
+        if (tick.CpaOwn is not { } cpaOwn) return default;
+        Cpa.Threat threat;
+        Cpa.Passage? passage;
+        AisDeadReckoning.Position? from;
+        if (tick.LocalCpaOff)
         {
-            return default;
+            // The local CPA rule raises nothing (Harbor mode, switched off,
+            // own fix lost), so the local judgement paints nothing either (a
+            // server plugin's alarm still reaches the chip through
+            // CombineWithPlugin); the popup keeps its CPA figures.
+            threat = Cpa.Threat.None;
+            from = v.IsBuddy ? null : AisDeadReckoning.PositionAt(v, tick.NowUtc);
+            passage = from is { } f
+                ? Cpa.ComputePassage(cpaOwn.Snap, f.Latitude, f.Longitude, v.CourseOverGround, v.SpeedOverGround)
+                : null;
         }
-        // Same starting point as CpaAlarmRule: the target dead-reckoned
-        // to now. A fix too old to extrapolate gets no CPA, matching the
-        // alarm rule so chip and klaxon agree.
-        if (AisDeadReckoning.PositionAt(v, tick.NowUtc) is not { } tgt) return default;
-        var cpa = Cpa.Compute(own.Snap, tgt.Latitude, tgt.Longitude, v.CourseOverGround, v.SpeedOverGround);
-        if (cpa is not { } c) return default;
-
-        var threat = Cpa.ClassifyThreat(
-            c.CpaNm, c.TcpaMin,
-            tick.CpaAlarmEff, tick.TcpaAlarmEff,
-            tick.CpaAwarenessEff, tick.TcpaAwarenessEff,
-            v.IsBuddy);
+        else
+        {
+            var a = _evaluator.Assess(v, cpaOwn, tick.NowUtc);
+            (threat, passage, from) = (a.Threat, a.Passage, a.From);
+        }
+        if (passage is not { } p || from is not { } tgt) return default;
 
         Colregs.Result? colregs = null;
-        if (threat != Cpa.Threat.None)
+        if (threat != Cpa.Threat.None && tick.Own is { } own
+            && v.CourseOverGround is double vCog && v.SpeedOverGround is double vSog)
         {
             // Own type from the helm setting, target from
             // design.aisShipType; mixed propulsion overrides the role by
             // Rule 18.
             colregs = Colregs.Classify(
                 own.Lat, own.Lon, own.Cog, own.Sog,
-                tgt.Latitude, tgt.Longitude,
-                v.CourseOverGround.Value, v.SpeedOverGround.Value,
+                tgt.Latitude, tgt.Longitude, vCog, vSog,
                 own.OwnType, Colregs.FromAisShipType(v.ShipType));
         }
-        return new VesselThreat(c.CpaNm, c.TcpaMin, threat, colregs, tgt.Latitude, tgt.Longitude);
+        return new VesselThreat(p.CpaNm, p.TcpaMin, threat, colregs, tgt.Latitude, tgt.Longitude);
     }
 
     private static StaticKey StaticKeyFor(AisVessel v) => new(
@@ -545,16 +586,20 @@ public sealed class AisLayerController
         // CPA endpoints: the target's projected position at TCPA, and own
         // ship's at the same instant; the overlay draws the segment
         // between them as the actual closest approach.
+        // A boat the CPA math counts as stopped (below Cpa.StationaryMs, or
+        // own ship at anchor) stays where it is.
         double? cpaLat = null, cpaLon = null, ownCpaLat = null, ownCpaLon = null;
         if (threat.Threat != Cpa.Threat.None
-            && threat.TcpaMin is double tcpaMin
-            && v.CourseOverGround is double cog
-            && v.SpeedOverGround is double sog)
+            && threat.TcpaMin is double tcpaMin and > 0
+            && v.SpeedOverGround is double sog
+            && (v.CourseOverGround ?? (sog < Cpa.StationaryMs ? 0.0 : null)) is double cog)
         {
-            (cpaLat, cpaLon) = GeoMath.DestPoint(threat.FromLat, threat.FromLon, cog, sog * tcpaMin * 60.0);
+            double tgtSog = sog < Cpa.StationaryMs ? 0 : sog;
+            (cpaLat, cpaLon) = GeoMath.DestPoint(threat.FromLat, threat.FromLon, cog, tgtSog * tcpaMin * 60.0);
             if (tick.Own is { } own)
             {
-                (ownCpaLat, ownCpaLon) = GeoMath.DestPoint(own.Lat, own.Lon, own.Cog, own.Sog * tcpaMin * 60.0);
+                double ownSog = tick.CpaOwn is { } co && co.Snap.SogMs >= Cpa.StationaryMs ? co.Snap.SogMs : 0;
+                (ownCpaLat, ownCpaLon) = GeoMath.DestPoint(own.Lat, own.Lon, own.Cog, ownSog * tcpaMin * 60.0);
             }
         }
         var overlay = AisVesselPresentation.CpaOverlay(threat.Threat, threat.TcpaMin, cpaLat is not null);
@@ -598,7 +643,8 @@ public sealed class AisLayerController
             ColregsLabel = colregs is { } cl ? Colregs.ShortLabel(cl.Category) : null,
             ColregsRole = colregs is { } cr ? Colregs.RoleLabel(cr.Role) : null,
             ColregsGiveWay = colregs is { Role: Colregs.Role.GiveWay },
-            Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None,
+            Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None && threat.SnoozedUntil is null,
+            SnoozedUntil = threat.SnoozedUntil?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             SogKn = AisVesselPresentation.Round(v.SpeedOverGround * Format.MsToKnots, 1),
             CogDeg = AisVesselPresentation.WholeDegrees(v.CourseOverGround),
             HeadingDeg = AisVesselPresentation.WholeDegrees(v.Heading),
@@ -619,7 +665,8 @@ public sealed class AisLayerController
     internal static string ThreatToWireString(Cpa.Threat t) => t switch
     {
         Cpa.Threat.Alarm => "alarm",
-        Cpa.Threat.Awareness => "awareness",
-        _ => "none",
+        Cpa.Threat.Warn => "warn",
+        Cpa.Threat.None => "none",
+        _ => throw new ArgumentOutOfRangeException(nameof(t), t, null),
     };
 }
