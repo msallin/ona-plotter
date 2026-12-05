@@ -87,8 +87,29 @@ function buildDelta({ sog = 2.57, depth = 2.0, extra = [] } = {}) {
     };
 }
 
+// An anchor set with a 30 m alarm radius, `currentRadius` metres from
+// the boat: past 30 m it drags.
+function anchorAt(currentRadius) {
+    return [
+        { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+        { path: 'navigation.anchor.maxRadius', value: 30 },
+        { path: 'navigation.anchor.currentRadius', value: currentRadius },
+    ];
+}
+const ANCHOR_DRAGGING = anchorAt(60);
+const ANCHOR_HOLDING = anchorAt(10);
+
+/** A later delta carrying only `values` (path/value pairs). */
+function selfDelta(values) {
+    return {
+        context: 'vessels.self',
+        updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values }],
+    };
+}
+
 // Seeds local settings and stubs SignalK (REST + WebSocket) so the map
-// boots with the canned delta.
+// boots with the canned delta. Returns `send(delta)`, which pushes a
+// further delta down the same socket.
 async function stubSignalk(page, delta) {
     // Pre-set the first-run dismissal flags so the Welcome card +
     // touch coachmark don't show up in any screenshot. Keys match
@@ -129,12 +150,20 @@ async function stubSignalk(page, delta) {
     // we just push the canned delta back. Keep the connection open
     // so the app doesn't enter the reconnect loop that prevents the
     // page from settling.
+    let socket = null;
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
+        socket = ws;
         ws.onMessage(() => { /* ignore subscribe acks */ });
         // Brief delay so the app sees the connection established
         // before deltas arrive (matches real-server timing).
         setTimeout(() => ws.send(JSON.stringify(delta)), 100);
     });
+    return {
+        send(next) {
+            if (!socket) throw new Error('the app has not opened the SignalK stream');
+            socket.send(JSON.stringify(next));
+        },
+    };
 }
 
 test.describe('HUD layout', () => {
@@ -240,7 +269,7 @@ function overlaps(a, b) {
 }
 
 async function openMap(page, vp, delta) {
-    await stubSignalk(page, delta);
+    const signalk = await stubSignalk(page, delta);
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto('/map');
     await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
@@ -249,6 +278,7 @@ async function openMap(page, vp, delta) {
         const v = document.querySelector('.hud-stack-bl .hud-value');
         return v && !v.textContent.trim().startsWith('-');
     }, { timeout: 10000 });
+    return signalk;
 }
 
 /**
@@ -372,11 +402,6 @@ test.describe('HUD while editing a route', () => {
         { name: 'phone-375', width: 375, height: 667 },
         { name: 'phone-390', width: 390, height: 844 },
     ];
-    const ANCHOR_DRAGGING = [
-        { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
-        { path: 'navigation.anchor.maxRadius', value: 30 },
-        { path: 'navigation.anchor.currentRadius', value: 60 },
-    ];
     for (const vp of AP_VIEWPORTS) {
         for (const withAnchor of [false, true]) {
             const label = withAnchor ? 'with anchor drag card' : 'alone';
@@ -475,11 +500,7 @@ test.describe('HUD while editing a route', () => {
             const { assertBlazorErrorNotVisible } = collectErrors(page);
             await openMap(page, vp, buildDelta({
                 depth: 6.4,
-                extra: [
-                    { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
-                    { path: 'navigation.anchor.maxRadius', value: 30 },
-                    { path: 'navigation.anchor.currentRadius', value: 60 },
-                ],
+                extra: ANCHOR_DRAGGING,
             }));
             const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
             await expect(card).toBeVisible();
@@ -621,11 +642,7 @@ test.describe('Alarm banner while editing a route or region', () => {
                     const { assertBlazorErrorNotVisible } = collectErrors(page);
                     await openMap(page, vp, buildDelta({
                         depth,
-                        extra: [
-                            { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
-                            { path: 'navigation.anchor.maxRadius', value: 30 },
-                            { path: 'navigation.anchor.currentRadius', value: 60 },
-                        ],
+                        extra: ANCHOR_DRAGGING,
                     }));
                     const stack = page.locator('.alarm-banner-stack');
                     await expect(stack).toContainText('ANCHOR DRAG');
@@ -676,21 +693,23 @@ test.describe('Alarm banner during an anchor drag', () => {
                 isMobile: true,
             });
 
+            // The anchor is set and holding first; the drag arrives
+            // seconds later in its own delta, as on a boat, so the page
+            // must pick it up from a data tick, not from its first render.
             test('anchor card opens set-radius; chips, Set, Close, banner and Stby take a tap', async ({ page }) => {
                 const { assertBlazorErrorNotVisible } = collectErrors(page);
                 await page.addInitScript(() => {
                     localStorage.setItem('ona.showAutopilotHud.v1', 'true');
                 });
-                await openMap(page, vp, buildDelta({
-                    depth: 6.4,
-                    extra: [
-                        { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
-                        { path: 'navigation.anchor.maxRadius', value: 30 },
-                        { path: 'navigation.anchor.currentRadius', value: 60 },
-                    ],
-                }));
+                const signalk = await openMap(page, vp, buildDelta({ depth: 6.4, extra: ANCHOR_HOLDING }));
+                await expect(page.locator('.hud-stack-bc > .anchor-panel')).toBeVisible();
+                await expect(page.locator('.alarm-banner-stack')).toHaveCount(0);
+                await page.waitForTimeout(3000);
+                signalk.send(selfDelta(ANCHOR_DRAGGING));
+
                 const stack = page.locator('.alarm-banner-stack');
                 await expect(stack).toContainText('ANCHOR DRAG');
+                await expect(page.locator('.page')).toHaveClass(/\bpage-map-anchor-dragging\b/);
                 expect(await bannerAtBottom(page, vp), 'banner at the bottom with the anchor card up').toBe(false);
 
                 const stby = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged .ap-mode-btn', { hasText: 'Stby' });
@@ -733,6 +752,26 @@ test.describe('Alarm banner during an anchor drag', () => {
                 await expect(panel).toHaveCount(0);
                 expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(false);
                 await expectTappable(card, 'anchor alarm card after Close');
+                await assertBlazorErrorNotVisible();
+            });
+
+            // The drag ends (the boat swings back inside the radius) while
+            // SHALLOW keeps a banner up: on a phone it returns to the
+            // thumb zone.
+            test('drag clears: the banner returns to the bottom', async ({ page }) => {
+                const { assertBlazorErrorNotVisible } = collectErrors(page);
+                const signalk = await openMap(page, vp, buildDelta({ depth: 1.5, extra: ANCHOR_DRAGGING }));
+                const stack = page.locator('.alarm-banner-stack');
+                await expect(stack).toContainText('SHALLOW');
+                await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom while dragging').toBe(false);
+                await page.waitForTimeout(3000);
+                signalk.send(selfDelta(ANCHOR_HOLDING));
+
+                await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toHaveCount(0);
+                await expect(page.locator('.page')).not.toHaveClass(/\bpage-map-anchor-dragging\b/);
+                await expect(stack).toContainText('SHALLOW');
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom once the drag clears').toBe(true);
                 await assertBlazorErrorNotVisible();
             });
 

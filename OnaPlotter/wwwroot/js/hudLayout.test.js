@@ -137,6 +137,8 @@ describe('observeBottomStack', () => {
         assert.equal(observers.length, 2);
         assert.equal(observers[0].disconnected, true);
         assert.equal(observers[1].disconnected, false);
+        assert.equal(observers.mutation[0].disconnected, true);
+        assert.equal(observers.mutation[1].disconnected, false);
         detachBottomStack();
         assert.equal(observers[1].disconnected, true);
         assert.equal(observers.mutation[1].disconnected, true);
