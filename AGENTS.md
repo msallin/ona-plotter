@@ -183,6 +183,44 @@ clipped and 44 px targets across phones, iPads, notebooks and the helm.
 Six test surfaces, each does one job. Run the appropriate one for the
 change you made; CI runs all of them.
 
+### Fast inner loop
+
+The whole C# suite runs in ~5 s once built and the JS suites plus lint
+in ~2 s, so the build is the slow part (an unchanged tree rebuilds in
+~1 s, a test-file edit in ~5 s). TUnit runs on Microsoft.Testing.Platform:
+the test project is an executable, and `dotnet test --project` passes
+TUnit's own options straight through.
+
+```bash
+dotnet build OnaPlotter.Tests                                  # build once
+OnaPlotter.Tests/bin/Debug/net11.0/OnaPlotter.Tests            # full suite, no build check
+# One class / one test / a name pattern (/assembly/namespace/class/test):
+dotnet test --project OnaPlotter.Tests --treenode-filter "/*/*/MobServiceTests/*"
+dotnet test --project OnaPlotter.Tests --treenode-filter "/*/*/MobServiceTests/Late_Sync*"
+dotnet test --project OnaPlotter.Tests --treenode-filter "/*/*/*/*Retry*"
+# Rebuild + rerun on every save:
+dotnet watch test --project OnaPlotter.Tests -- --treenode-filter "/*/*/ToastServiceTests/*"
+# Per-test durations (open the .trx, or sort the UnitTestResult durations):
+dotnet test --project OnaPlotter.Tests --report-trx --results-directory /tmp/trx
+```
+
+Debug builds stamp `BuildInfo.BuildUtc` with the date only (Release keeps
+the minute) so an unchanged tree doesn't recompile every minute.
+
+**Time in tests.** No wall-clock sleeps to "let something happen".
+Inject a `TimeProvider` and drive it with `FakeTimeProvider`. For code
+that arms a timer on a background task (retry backoffs), use
+`TimerAwareFakeTimeProvider` and advance with `AdvanceWhenArmedAsync`:
+`Advance` only fires timers that already exist, and "the API call was
+recorded" happens before the loop arms its next backoff, so advancing
+on that signal can leave the loop parked forever. Await the background
+task itself where there is one; poll an observable condition only for
+fire-and-forget work, and make every wait throw on a generous real-time
+bound (10 s) instead of falling through. Wall-clock perf budgets take the
+best of a few runs so JIT and a loaded runner don't fail them. A test
+that still hangs fails by name after 60 s (assembly-wide TUnit
+`[Timeout]` in `TestAssemblySetup.cs`).
+
 ### 1. Unit tests (C#)
 
 `OnaPlotter.Tests/*.cs` (root). Pure logic, services, math, store
@@ -244,7 +282,8 @@ aisLayer, mapRotation, ...). node:test runner. `npm run lint` covers
 `OnaPlotter/wwwroot/js`, `deploy` and `scripts`.
 
 ```bash
-node --test "OnaPlotter/wwwroot/js/*.test.js" "deploy/*.test.js"
+node --test OnaPlotter/wwwroot/js/*.test.js OnaPlotter/wwwroot/js/__tests__/*.test.mjs \
+  deploy/*.test.js scripts/__tests__/*.test.mjs
 npm run lint
 ```
 
