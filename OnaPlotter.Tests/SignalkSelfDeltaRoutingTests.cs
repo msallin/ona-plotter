@@ -34,9 +34,12 @@ public class SignalkSelfDeltaRoutingTests
         public int DataChanged;
         public NavigationData Data => Client.Data;
 
-        public void Self(string path, string valueJson) =>
-            Client.ProcessMessage(
-                $$"""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}""");
+        /// <summary>One self value; <paramref name="source"/> becomes the
+        /// update's <c>$source</c> (none when null).</summary>
+        public void Self(string path, string valueJson, string? source = null) =>
+            Client.ProcessMessage(source is null
+                ? $$"""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}"""
+                : $$"""{"context":"vessels.self","updates":[{"$source":"{{source}}","timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}""");
 
         public void SelfNoValue(string path) =>
             Client.ProcessMessage(
@@ -457,9 +460,11 @@ public class SignalkSelfDeltaRoutingTests
              "message":"Collision risk: ALPHA, CPA 0.42 NM in 6 min",
              "id":"n1","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":true},
              "data":{"targetRef":"vessels.urn:mrn:imo:mmsi:211234567","source":"ais","cpa":778,"tcpa":360,"range":4100,"targetCog":1.5,"targetSog":5}}
-            """);
+            """, "notificationsApi");
 
         var n = r.Notifications.Active.Single();
+        await Assert.That(n.Path).IsEqualTo("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(n.Source).IsEqualTo("notificationsApi");
         await Assert.That(n.Collision).IsEqualTo(new CollisionAlertData(
             "vessels.urn:mrn:imo:mmsi:211234567", "ais", 778, 360, 4100, 1.5, 5));
         await Assert.That(n.TargetRef).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
@@ -552,9 +557,9 @@ public class SignalkSelfDeltaRoutingTests
         // the target's path in `other`.
         var r = NewRig();
         r.Self("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567",
-            """{"state":"alarm","message":"m","other":"vessels.urn:mrn:imo:mmsi:211234567"}""");
+            """{"state":"alarm","message":"m","other":"vessels.urn:mrn:imo:mmsi:211234567"}""", "collision-alerts");
         r.Self("notifications.navigation.closestApproach.radar:r1-7",
-            """{"state":"alarm","message":"m","other":"free text, not a path"}""");
+            """{"state":"alarm","message":"m","other":"free text, not a path"}""", "collision-alerts");
         r.Self("notifications.security.collision.x",
             """{"state":"alarm","message":"m","other":"vessels.urn:mrn:imo:mmsi:1"}""");
 
@@ -571,7 +576,7 @@ public class SignalkSelfDeltaRoutingTests
         var r = NewRig();
         r.Client.ProcessMessage("""
             {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[
-              {"timestamp":"2025-01-01T11:59:50.000Z","values":[
+              {"$source":"collision-alerts","timestamp":"2025-01-01T11:59:50.000Z","values":[
                 {"path":"navigation.position","value":{"latitude":5,"longitude":6}},
                 {"path":"navigation.state","value":"Restricted Manoeuverability"},
                 {"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]}]}
@@ -595,5 +600,240 @@ public class SignalkSelfDeltaRoutingTests
             r.Client.ProcessMessage(
                 $$$"""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T{{{t}}}.000Z","values":[{"path":"navigation.collisionAlerts.status","value":{"evaluating":true}}]}]}""");
         await Assert.That(r.Data.CollisionAlertsStatusGap).IsEqualTo(TimeSpan.FromSeconds(30));
+    }
+    // --- Collision Alerts vs other publishers of the same paths -------
+    // Wire shapes as seen on signalk-server 2.31.0 / 2.38.0 with Collision
+    // Alerts 0.10.1 and SK Derived Data 1.48.0.
+
+    private const string CaPath = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567";
+    private const string DdKey = "notifications.navigation.closestApproach|derived-data|urn:mrn:imo:mmsi:211234567";
+
+    private const string PluginManaged = """
+        {"state":"alarm","method":["visual","sound"],"message":"Collision risk: ALPHA, CPA 0.00 NM in 2 min",
+         "id":"ca-1","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":true},
+         "data":{"targetRef":"vessels.urn:mrn:imo:mmsi:211234567","source":"ais","cpa":2,"tcpa":98}}
+        """;
+
+    private const string DerivedData = """
+        {"state":"alarm","method":["visual","sound"],"message":"Crossing vessel ALPHA 2.51 m away in 1.56  minutes",
+         "other":"vessels.urn:mrn:imo:mmsi:211234567","cpaPositions":{},"timestamp":"2026-12-05T09:21:18.075Z",
+         "id":"dd-1","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":false}}
+        """;
+
+    [Test]
+    public async Task DerivedDataNotification_OnThePluginsPath_KeptApart()
+    {
+        // Both publish on the same path: neither may overwrite the other,
+        // and Derived Data's must not pass for the plugin's.
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, "notificationsApi");
+        r.Self(CaPath, DerivedData, "derived-data");
+
+        await Assert.That(r.Notifications.TryGet(CaPath, out var plugin)).IsTrue();
+        await Assert.That(plugin.Id).IsEqualTo("ca-1");
+        await Assert.That(plugin.Collision).IsNotNull();
+        await Assert.That(r.Notifications.TryGet(DdKey, out var dd)).IsTrue();
+        await Assert.That(dd.Id).IsEqualTo("dd-1");
+        await Assert.That(dd.Source).IsEqualTo("derived-data");
+        await Assert.That(dd.TargetRef).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(dd.Collision).IsNull();
+        await Assert.That(r.Notifications.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix)).IsTrue();
+    }
+
+    [Test]
+    public async Task DerivedDataOnly_NothingOnThePluginsPath()
+    {
+        var r = NewRig();
+        r.Self(CaPath, DerivedData, "derived-data");
+
+        await Assert.That(r.Notifications.Contains(CaPath)).IsFalse();
+        await Assert.That(r.Notifications.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix)).IsFalse();
+        await Assert.That(r.Notifications.Contains(DdKey)).IsTrue();
+    }
+
+    [Test]
+    public async Task DerivedDataClear_ClearsOnlyItsOwn()
+    {
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, "notificationsApi");
+        r.Self(CaPath, DerivedData, "derived-data");
+
+        r.Self(CaPath, """{"state":"normal","timestamp":"2026-12-05T09:24:23.367Z","other":"vessels.urn:mrn:imo:mmsi:211234567","method":[]}""", "derived-data");
+
+        await Assert.That(r.Notifications.Contains(DdKey)).IsFalse();
+        await Assert.That(r.Notifications.Contains(CaPath)).IsTrue();
+    }
+
+    [Test]
+    public async Task PluginClearThroughTheApi_ClearsThePlugins()
+    {
+        // Managed clear: state normal, data still attached.
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, "notificationsApi");
+        r.Self(CaPath, DerivedData, "derived-data");
+
+        r.Self(CaPath, PluginManaged.Replace("\"state\":\"alarm\"", "\"state\":\"normal\""), "notificationsApi");
+
+        await Assert.That(r.Notifications.Contains(CaPath)).IsFalse();
+        await Assert.That(r.Notifications.Contains(DdKey)).IsTrue();
+    }
+
+    [Test]
+    public async Task ApiNotification_WithoutData_PluginsOnlyByItsId()
+    {
+        // Through the Notifications API $source names the server, so the
+        // payload decides: a known plugin id is the plugin's, anything else
+        // without the plugin's data block is not.
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, "notificationsApi");
+
+        r.Self(CaPath, """{"state":"warn","message":"other","id":"x-9"}""", "notificationsApi");
+        r.Self(CaPath, """{"state":"warn","message":"Collision risk: ALPHA","id":"ca-1"}""", "notificationsApi");
+
+        await Assert.That(r.Notifications.TryGet(CaPath, out var plugin)).IsTrue();
+        await Assert.That(plugin.Severity).IsEqualTo(AlarmSeverity.Warn);
+        await Assert.That(r.Notifications.Contains(
+            "notifications.navigation.closestApproach|notificationsApi|urn:mrn:imo:mmsi:211234567")).IsTrue();
+    }
+
+    [Test]
+    public async Task ApiNotification_PluginDataWithUnusableNumbers_StillThePlugins()
+    {
+        // data.targetRef names the plugin's block; the banner falls back to
+        // the message text.
+        var r = NewRig();
+        r.Self(CaPath, """{"state":"warn","message":"Collision risk: ALPHA","id":"ca-2","data":{"targetRef":"vessels.urn:mrn:imo:mmsi:211234567","cpa":"x"}}""",
+            "notificationsApi");
+
+        await Assert.That(r.Notifications.TryGet(CaPath, out var plugin)).IsTrue();
+        await Assert.That(plugin.Collision).IsNull();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("Collision-Alerts")]
+    [Arguments("signalk-server")]
+    public async Task ClosestApproachNotification_FromAnyoneButThePlugin_NotThePlugins(string? source)
+    {
+        // Even with the plugin's data block: only its $source, or the
+        // Notifications API, speaks for it.
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, source);
+
+        await Assert.That(r.Notifications.Contains(CaPath)).IsFalse();
+        await Assert.That(r.Notifications.Active.Single().Collision).IsNull();
+    }
+
+    [Test]
+    public async Task NullClear_GoesToThePublisherItCameFrom()
+    {
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, "notificationsApi");
+        r.Self(CaPath, DerivedData, "derived-data");
+
+        r.Self(CaPath, "null", "derived-data");
+        await Assert.That(r.Notifications.Contains(DdKey)).IsFalse();
+        await Assert.That(r.Notifications.Contains(CaPath)).IsTrue();
+
+        r.Self(CaPath, "null", "notificationsApi");
+        await Assert.That(r.Notifications.Contains(CaPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task NullClearThroughTheApi_AlsoClearsAnotherApiPublishersAlarm()
+    {
+        // A null through the Notifications API carries nothing to tell
+        // whose it was: both the plugin's and another API publisher's go.
+        var r = NewRig();
+        r.Self(CaPath, PluginManaged, "notificationsApi");
+        r.Self(CaPath, """{"state":"warn","message":"other","id":"x-9"}""", "notificationsApi");
+        r.Self(CaPath, DerivedData, "derived-data");
+        string apiKey = "notifications.navigation.closestApproach|notificationsApi|urn:mrn:imo:mmsi:211234567";
+        await Assert.That(r.Notifications.Contains(apiKey)).IsTrue();
+
+        r.Self(CaPath, "null", "notificationsApi");
+
+        await Assert.That(r.Notifications.Contains(CaPath)).IsFalse();
+        await Assert.That(r.Notifications.Contains(apiKey)).IsFalse();
+        await Assert.That(r.Notifications.Contains(DdKey)).IsTrue();
+    }
+
+    [Test]
+    public async Task OtherNotificationPaths_UnaffectedBySource()
+    {
+        var r = NewRig();
+        r.Self("notifications.environment.depth.belowKeel", """{"state":"alarm","message":"shallow"}""", "derived-data");
+        await Assert.That(r.Notifications.Active.Single().Path).IsEqualTo("notifications.environment.depth.belowKeel");
+    }
+
+    [Test]
+    [Arguments("derived-data")]
+    [Arguments(null)]
+    public async Task ClosestApproach_FromAnyoneButThePlugin_Dropped(string? source)
+    {
+        // SK Derived Data reports every vessel in range; it must not mark
+        // targets as judged by the plugin.
+        var r = NewRig();
+        string update = source is null ? "{" : $"{{\"$source\":\"{source}\",";
+        r.Client.ProcessMessage($$$"""
+            {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[
+              {{{update}}}"timestamp":"2025-01-01T11:59:50.000Z","values":[
+                {"path":"navigation.position","value":{"latitude":5,"longitude":6}},
+                {"path":"navigation.closestApproach","value":{"distance":2.5,"timeTo":93}}]}]}
+            """);
+
+        var v = r.Ais.GetVessels().Single();
+        await Assert.That(v.ServerCpaUpdatedUtc).IsNull();
+        await Assert.That(v.Latitude).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task ClosestApproach_DerivedDataNull_DoesNotClearThePlugins()
+    {
+        var r = NewRig();
+        r.Client.ProcessMessage("""
+            {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[
+              {"$source":"collision-alerts","values":[{"path":"navigation.position","value":{"latitude":5,"longitude":6}},
+                {"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]},
+              {"$source":"derived-data","values":[{"path":"navigation.closestApproach","value":null}]}]}
+            """);
+
+        await Assert.That(r.Ais.GetVessels().Single().ServerCpaMetres).IsEqualTo(778);
+    }
+
+    [Test]
+    public async Task PausedFromThePlugin_ProvesItIsThere()
+    {
+        var r = NewRig();
+        r.Self("navigation.collisionAlerts.paused", "0", "collision-alerts");
+
+        await Assert.That(r.Data.CollisionAlertsSeen).IsTrue();
+        await Assert.That(r.Data.CollisionAlertsPaused).IsEqualTo(0);
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("derived-data")]
+    [Arguments(null)]
+    public async Task PausedFromAnyoneElse_AppliedButProvesNothing(string? source)
+    {
+        // The flag still counts (a pause only ever means more local
+        // alarms), but it says nothing about who is on the server.
+        var r = NewRig();
+        r.Self("navigation.collisionAlerts.paused", "1", source);
+
+        await Assert.That(r.Data.CollisionAlertsSeen).IsFalse();
+        await Assert.That(r.Data.CollisionAlertsPaused).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task StatusHeartbeatFromThePlugin_ProvesItIsThere()
+    {
+        var r = NewRig();
+        r.Self("navigation.collisionAlerts.status", """{"evaluating":true}""", "derived-data");
+        await Assert.That(r.Data.CollisionAlertsSeen).IsFalse();
+        r.Self("navigation.collisionAlerts.status", """{"evaluating":true}""", "collision-alerts");
+        await Assert.That(r.Data.CollisionAlertsSeen).IsTrue();
     }
 }

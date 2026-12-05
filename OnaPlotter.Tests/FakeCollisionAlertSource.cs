@@ -15,6 +15,7 @@ internal sealed class FakeCollisionAlertSource : ICollisionAlertSource
     public CollisionAlertsPresence Presence { get; set; } = CollisionAlertsPresence.Absent;
     public CollisionAlertsQuiet Quiet { get; set; } = CollisionAlertsQuiet.None;
     public bool QuietIsStale { get; set; }
+    public string? OtherCpaPublisher { get; set; }
 
     public bool CoversTarget(AisVessel vessel, DateTime now) => Enabled && Covered.Contains(vessel.Context);
 }

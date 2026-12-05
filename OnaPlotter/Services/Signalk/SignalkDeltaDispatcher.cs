@@ -177,7 +177,8 @@ internal sealed class SignalkDeltaDispatcher
 
     /// <summary>Clears state the server re-publishes on reconnect
     /// (notifications, AtoNs, the Collision Alerts plugin's per-target
-    /// closest approach and status heartbeat) so nothing stale shows,
+    /// closest approach, status heartbeat and proof of presence) so
+    /// nothing stale shows,
     /// or stands in for the local CPA rule, while offline.</summary>
     public void ResetOnDisconnect()
     {
@@ -185,6 +186,7 @@ internal sealed class SignalkDeltaDispatcher
         _atons.Reset();
         _ais.ClearServerCollisionData();
         _data.ApplyCollisionAlertsStatus(null);
+        _data.ForgetCollisionAlertsSeen();
     }
 
     /// <summary>

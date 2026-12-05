@@ -12,7 +12,9 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// <param name="Path">Full SignalK path including the "notifications." prefix
 /// (e.g. "notifications.environment.depth.belowTransducer"). Used as the
 /// dedup key in the store and as <see cref="AlarmInfo.TargetKey"/> when
-/// surfaced as an alarm.</param>
+/// surfaced as an alarm. A closestApproach notification from a publisher
+/// other than the Collision Alerts plugin holds its store key here instead
+/// (<see cref="ClosestApproachPublishers.OtherPublisherKey"/>).</param>
 /// <param name="State">SignalK state string as published by the plugin:
 /// "emergency" | "alarm" | "warn" | "alert". Already mapped to
 /// <see cref="Severity"/>; kept as the original string for diagnostics.</param>
@@ -64,6 +66,10 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// <c>status.acknowledged</c> is true. Kept so a later rise in severity
 /// on a still-acknowledged notification shows again; see
 /// <see cref="HiddenByAcknowledge"/>.</param>
+/// <param name="Source">The update's <c>$source</c>: the publishing
+/// plugin's id, or "notificationsApi" for one raised through the server's
+/// Notifications API. Null when the server sent none and for entries
+/// raised on this plotter.</param>
 public sealed record ServerNotification(
     string Path,
     string State,
@@ -77,7 +83,8 @@ public sealed record ServerNotification(
     bool? MethodIncludesSound = null,
     CollisionAlertData? Collision = null,
     string? TargetRef = null,
-    AlarmSeverity? AcknowledgedAtSeverity = null)
+    AlarmSeverity? AcknowledgedAtSeverity = null,
+    string? Source = null)
 {
     /// <summary>True while the notification is acknowledged at its
     /// current severity or above: consumers show nothing for it. An

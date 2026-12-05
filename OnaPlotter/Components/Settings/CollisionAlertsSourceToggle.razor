@@ -25,10 +25,15 @@
 {
     <small class="text-muted d-block collision-alerts-cpa-switch">@_cpaSwitchNote</small>
 }
+@if (_otherPublisherNote is not null)
+{
+    <small class="text-muted d-block collision-alerts-other-publisher">@_otherPublisherNote</small>
+}
 
 @code {
     private string _status = "";
     private string? _cpaSwitchNote;
+    private string? _otherPublisherNote;
 
     protected override void OnInitialized()
     {
@@ -60,9 +65,11 @@
         var status = StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet,
             Client.Data.CollisionAlertsStatus?.Preset);
         var note = CpaSwitchNote(AppSettings.DisabledAlarmRules);
-        bool changed = status != _status || note != _cpaSwitchNote;
+        var other = OtherPublisherNote(Source.OtherCpaPublisher);
+        bool changed = status != _status || note != _cpaSwitchNote || other != _otherPublisherNote;
         _status = status;
         _cpaSwitchNote = note;
+        _otherPublisherNote = other;
         return changed;
     }
 
@@ -125,6 +132,14 @@
                  + "alarms still show. Switch CPA on and off again to hide them too.";
         return null;
     }
+
+    /// <summary>Another server plugin (SK Derived Data) raising CPA alarms
+    /// of its own; null when none is. Its alarms show beside this plotter's
+    /// and never stand in for them, so the helm is told to switch them off
+    /// there.</summary>
+    internal static string? OtherPublisherNote(string? publisher) => publisher is null
+        ? null
+        : $"{publisher} is also raising CPA alarms; turn its CPA notifications off to avoid duplicates.";
 
     private async Task OnChanged(ChangeEventArgs e)
     {

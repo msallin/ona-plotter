@@ -121,9 +121,9 @@ public sealed class AlarmManager : IAlarmManager
     private DateTime _lastEvaluation = DateTime.MinValue;
     private AlarmInfo? _lastSounding;
 
-    // Alarms the helm muted, with the severity they were muted at. The
-    // entry lives exactly as long as the alarm stays active; an
-    // escalation drops it so the worse condition sounds again.
+    // Alarms the helm muted, with the severity they were muted at, keyed
+    // by MuteKey. The entry lives exactly as long as the alarm stays
+    // active; an escalation drops it so the worse condition sounds again.
     private readonly Dictionary<AlarmKey, AlarmSeverity> _muted = [];
 
     public AlarmInfo? ActiveAlarm => ActiveAlarms.Count > 0 ? ActiveAlarms[0] : null;
@@ -403,6 +403,7 @@ public sealed class AlarmManager : IAlarmManager
                 _thisTick[new AlarmKey(alarm.RuleId, alarm.TargetKey)] = (alarm, rule);
             }
         }
+        KeepOneCpaPerTargetWithOtherServer();
 
         bool changed = false;
 
@@ -437,7 +438,9 @@ public sealed class AlarmManager : IAlarmManager
             {
                 LogHistory(_active[key].Info, now, DismissReason.AutoCleared);
                 _active.Remove(key);
-                _muted.Remove(key);
+                // The boat's CPA banner moved to another source: the
+                // helm's mute stays with the boat.
+                if (!CpaSiblingFiring(key)) _muted.Remove(MuteKey(key));
                 changed = true;
             }
             InvalidateActiveCache();
@@ -473,6 +476,7 @@ public sealed class AlarmManager : IAlarmManager
             }
         }
 
+        ReleaseCpaMutesWithoutAlarm();
         if (changed) FireAlarmsChanged();
     }
 
@@ -508,7 +512,7 @@ public sealed class AlarmManager : IAlarmManager
     {
         var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
         if (!_active.Remove(key, out var removed)) return Task.CompletedTask;
-        _muted.Remove(key);
+        _muted.Remove(MuteKey(key));
         InvalidateActiveCache();
         var now = UtcNow();
         LogHistory(removed.Info, now, DismissReason.UserDismissed);
@@ -548,7 +552,7 @@ public sealed class AlarmManager : IAlarmManager
         // alarm that has since escalated to an emergency or cleared.
         if (!_active.TryGetValue(key, out var entry) || !entry.Info.CanMute)
             return Task.CompletedTask;
-        _muted[key] = entry.Info.Severity;
+        _muted[MuteKey(key)] = entry.Info.Severity;
         _active[key] = entry with { Info = entry.Info with { Audible = false } };
         InvalidateActiveCache();
         FireAlarmsChanged();
@@ -567,10 +571,17 @@ public sealed class AlarmManager : IAlarmManager
     /// would last one tick. An escalation since the mute lifts it.</summary>
     private AlarmInfo ApplyMute(AlarmKey key, AlarmInfo info)
     {
-        if (!_muted.TryGetValue(key, out var mutedAt)) return info;
+        if (!_muted.TryGetValue(MuteKey(key), out var mutedAt)) return info;
+        // An alarm that may not be muted (an emergency) sounds whatever
+        // was muted before on its boat, and ends that mute.
+        if (!info.Muteable)
+        {
+            _muted.Remove(MuteKey(key));
+            return info;
+        }
         if (info.Severity > mutedAt)
         {
-            _muted.Remove(key);
+            _muted.Remove(MuteKey(key));
             return info;
         }
         return info.Audible ? info with { Audible = false } : info;
@@ -619,7 +630,7 @@ public sealed class AlarmManager : IAlarmManager
             {
                 LogHistory(_active[key].Info, now, DismissReason.UserSnoozed);
                 _active.Remove(key);
-                _muted.Remove(key);
+                _muted.Remove(MuteKey(key));
             }
             InvalidateActiveCache();
         }
@@ -712,6 +723,87 @@ public sealed class AlarmManager : IAlarmManager
         _ = PersistSnoozesAsync();
     }
 
+    /// <summary>
+    /// One CPA banner per boat when another server plugin (SK Derived
+    /// Data) alarms on a boat this plotter's CPA rule or the Collision
+    /// Alerts plugin alarms on too: the more severe one stays. On a tie the
+    /// one that may not be muted (an emergency) wins, then the one already
+    /// showing stays, so the banner (and this plotter's
+    /// publication of its own CPA alarm) doesn't flip with every change of
+    /// the other plugin's level; between two new ones the Collision Alerts
+    /// plugin's, then the other plugin's (a dismiss of a server alarm
+    /// reaches every plotter), then this plotter's. The dismiss cooldown,
+    /// the snooze and the mute (<see cref="MuteKey"/>) cover the whole CPA
+    /// family for the boat, so the one left out stays down with the one
+    /// shown.
+    /// </summary>
+    private void KeepOneCpaPerTargetWithOtherServer()
+    {
+        List<AlarmKey>? drop = null;
+        foreach (var (key, (info, _)) in _thisTick)
+        {
+            if (key.RuleId != AlarmRuleId.OtherServerCpa) continue;
+            foreach (var siblingId in (ReadOnlySpan<AlarmRuleId>)[AlarmRuleId.CollisionAlerts, AlarmRuleId.Cpa])
+            {
+                var siblingKey = new AlarmKey(siblingId, key.TargetKey);
+                if (!_thisTick.TryGetValue(siblingKey, out var sibling)) continue;
+                bool siblingWins;
+                if (sibling.info.Severity != info.Severity)
+                    siblingWins = sibling.info.Severity > info.Severity;
+                else if (sibling.info.Muteable != info.Muteable)
+                    siblingWins = !sibling.info.Muteable;
+                else if (_active.ContainsKey(siblingKey) != _active.ContainsKey(key))
+                    siblingWins = _active.ContainsKey(siblingKey);
+                else
+                    siblingWins = siblingId == AlarmRuleId.CollisionAlerts;
+                (drop ??= new List<AlarmKey>(2)).Add(siblingWins ? key : siblingKey);
+            }
+        }
+        if (drop is null) return;
+        foreach (var key in drop) _thisTick.Remove(key);
+    }
+
+    /// <summary>Key the helm's mute is held under: one per boat for the
+    /// CPA family (the one-banner collapse may hand the boat's banner to
+    /// another source, which must stay muted), the alarm's own key for
+    /// everything else.</summary>
+    private static AlarmKey MuteKey(AlarmKey key)
+        => key.RuleId.IsCpa() ? new AlarmKey(AlarmRuleId.Cpa, key.TargetKey) : key;
+
+    /// <summary>Drops the CPA mute of every boat no CPA source shows on any
+    /// more, however its last banner went (cleared, refused by a dismiss
+    /// cooldown after a hand-over, switched off), so a later encounter with
+    /// the boat sounds.</summary>
+    private void ReleaseCpaMutesWithoutAlarm()
+    {
+        if (_muted.Count == 0) return;
+        List<AlarmKey>? release = null;
+        foreach (var muteKey in _muted.Keys)
+        {
+            if (muteKey.RuleId != AlarmRuleId.Cpa) continue;
+            bool showing = false;
+            foreach (var id in AlarmRuleId.Cpa.CooldownFamily())
+            {
+                if (_active.ContainsKey(new AlarmKey(id, muteKey.TargetKey))) { showing = true; break; }
+            }
+            if (!showing) (release ??= new List<AlarmKey>(1)).Add(muteKey);
+        }
+        if (release is null) return;
+        foreach (var k in release) _muted.Remove(k);
+    }
+
+    /// <summary>True when another CPA source fires on the same boat this
+    /// tick.</summary>
+    private bool CpaSiblingFiring(AlarmKey key)
+    {
+        if (!key.RuleId.IsCpa()) return false;
+        foreach (var id in AlarmRuleId.Cpa.CooldownFamily())
+        {
+            if (id != key.RuleId && _thisTick.ContainsKey(new AlarmKey(id, key.TargetKey))) return true;
+        }
+        return false;
+    }
+
     private bool IsSnoozed(string targetKey)
     {
         if (!_snoozed.TryGetValue(targetKey, out var s)) return false;
@@ -722,21 +814,20 @@ public sealed class AlarmManager : IAlarmManager
 
     private void RecordDismissCooldown(AlarmKey key, AlarmSeverity severity, DateTime now)
     {
-        // Per-rule window: CPA (local or the server's Collision Alerts
-        // plugin) gets 15 min instead of the default 30s
+        // Per-rule window: CPA (local or a server plugin's) gets 15 min instead of the default 30s
         // (see CpaDismissCooldownSeconds for rationale). The key is
         // (rule, target), so dismissing one CPA target never silences
         // another. Other rules keep the default; add cases here as more
         // long-cycle threats surface a similar "dismissing every 30s is
         // noise" pattern.
-        int seconds = key.RuleId is AlarmRuleId.Cpa or AlarmRuleId.CollisionAlerts
+        int seconds = key.RuleId.IsCpa()
             ? CpaDismissCooldownSeconds
             : DismissCooldownSeconds;
         var cooldown = new DismissCooldown(now.AddSeconds(seconds), severity);
         _dismissCooldown[key] = cooldown;
-        // The local CPA rule and the server plugin judge the same boat;
-        // a dismiss of one must keep the other down too, or the boat
-        // comes straight back from the other source.
+        // The local CPA rule and the server plugins judge the same boat;
+        // a dismiss of one must keep the others down too, or the boat
+        // comes straight back from another source.
         foreach (var sibling in key.RuleId.CooldownFamily())
         {
             if (sibling != key.RuleId)

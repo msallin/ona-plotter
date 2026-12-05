@@ -281,6 +281,38 @@ public sealed class NavigationData
     /// installed".</summary>
     public int? CollisionAlertsPaused { get; private set; }
 
+    /// <summary>True once the Collision Alerts plugin itself (Signal K
+    /// <c>$source</c> <c>collision-alerts</c>) published its pause flag or
+    /// status heartbeat on this connection, live or in the connect-time
+    /// REST seed. The proof that the plugin, not another publisher of
+    /// <c>navigation.closestApproach</c> such as SK Derived Data, is on this
+    /// server: no target is left to the plugin without it. Cleared on
+    /// disconnect.</summary>
+    public bool CollisionAlertsSeen
+    {
+        get { lock (_lock) return _collisionAlertsSeen; }
+    }
+    private bool _collisionAlertsSeen;
+
+    /// <summary>Records that the plugin itself published; returns true the
+    /// first time on this connection.</summary>
+    public bool MarkCollisionAlertsSeen()
+    {
+        lock (_lock)
+        {
+            if (_collisionAlertsSeen) return false;
+            _collisionAlertsSeen = true;
+            return true;
+        }
+    }
+
+    /// <summary>Forgets <see cref="CollisionAlertsSeen"/>: the connection
+    /// dropped, and the next one has to show the plugin again.</summary>
+    public void ForgetCollisionAlertsSeen()
+    {
+        lock (_lock) _collisionAlertsSeen = false;
+    }
+
     /// <summary>Last status heartbeat of the Collision Alerts plugin
     /// (<c>navigation.collisionAlerts.status</c>); null on plugin versions
     /// that do not publish one.</summary>

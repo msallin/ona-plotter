@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
@@ -40,9 +41,19 @@ internal sealed class AisDeltaHandler
                 ? parsedTs
                 : null;
 
+            // Only the Collision Alerts plugin's closest approach tells
+            // which targets it judges. SK Derived Data publishes the same
+            // path for every vessel in range, so a closest approach from any
+            // other (or no) $source is dropped rather than taken for the
+            // plugin's.
+            bool fromCollisionAlerts = ClosestApproachPublishers.IsCollisionAlerts(update.Source);
+
             foreach (var val in update.Values)
             {
                 if (val.Path is null)
+                    continue;
+                if (!fromCollisionAlerts
+                    && string.Equals(val.Path, SkPaths.Navigation.ClosestApproach, StringComparison.Ordinal))
                     continue;
 
                 _ais.Apply(delta.Context!, val.Path, val.Value, skTs);

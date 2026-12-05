@@ -30,3 +30,12 @@ self-signed cert.
   ~12 k envelopes, ~3.5 MB. Used as the seed corpus for replay-based
   tests; safe to regenerate (the SK paths the test code reads from
   are stable across captures).
+- `sk2.31-collision-alerts-and-derived-data.jsonl`,
+  `sk2.31-derived-data-only.jsonl` — 25 s from signalk-server 2.31.0 with
+  notification management on, SK Derived Data 1.48.0 (CPA calculation and
+  notifications on) and Collision Alerts 0.10.1 (enabled / disabled), one
+  AIS target closing head-on. Ona's subscription shape
+  (`vessels.*` `navigation.closestApproach`, `vessels.self`
+  `notifications.*` and `navigation.collisionAlerts.paused`). Pin which
+  `$source` each publisher stamps (`DerivedDataCaptureReplayTests`);
+  copied to the test output.

@@ -36,4 +36,10 @@
     <ProjectReference Include="../OnaPlotter/OnaPlotter.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Small live captures replayed by tests (the large openplotter
+         corpus stays out of the output). -->
+    <None Include="fixtures/sk*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

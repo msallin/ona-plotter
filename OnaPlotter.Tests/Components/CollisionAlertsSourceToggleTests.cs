@@ -170,4 +170,32 @@ public class CollisionAlertsSourceToggleTests
         cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.EndsWith("Sailing area: Offshore."));
         await Assert.That(cut.Find(".collision-alerts-source").TextContent).EndsWith("Sailing area: Offshore.");
     }
+    // --- another plugin raising CPA alarms (SK Derived Data) -----------
+
+    [Test]
+    public async Task OtherPublisher_None_NoLine()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, _, _) = Render(ctx, presence: CollisionAlertsPresence.Active);
+        await Assert.That(cut.FindAll(".collision-alerts-other-publisher")).IsEmpty();
+    }
+
+    [Test]
+    public async Task OtherPublisher_DerivedData_ToldToSwitchItOff()
+    {
+        // Derived Data alone on the server: the plugin line says not found,
+        // the extra line says who else raises CPA alarms.
+        using var ctx = new BunitContext();
+        var (cut, _, source, client) = Render(ctx);
+        source.OtherCpaPublisher = "SK Derived Data";
+        client.RaiseDataChanged();
+
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent).StartsWith("Plugin not found");
+        await Assert.That(cut.Find(".collision-alerts-other-publisher").TextContent).IsEqualTo(
+            "SK Derived Data is also raising CPA alarms; turn its CPA notifications off to avoid duplicates.");
+
+        source.OtherCpaPublisher = null;
+        client.RaiseDataChanged();
+        await Assert.That(cut.FindAll(".collision-alerts-other-publisher")).IsEmpty();
+    }
 }

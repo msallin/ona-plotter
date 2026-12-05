@@ -40,6 +40,9 @@ public class CollisionAlertSourceTests
             Ais = new AisStore(Time);
             Source = new CollisionAlertSource(Settings, Data, Ais, Store, Client, Time);
             Client.Connect();
+            // The plugin showed itself on this connection (its pause flag
+            // from its own $source); tests of the opposite say so.
+            Data.MarkCollisionAlertsSeen();
         }
 
         /// <summary>A positioned target, optionally with a plugin
@@ -224,6 +227,92 @@ public class CollisionAlertSourceTests
         var v = r.Target(reportedAt: r.Now);
         r.Store.Apply("notifications.security.collision.urn_mrn_imo_mmsi_1", "alarm", "m");
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
+    }
+
+    // --- only the plugin's own data, once it showed itself -------------
+
+    [Test]
+    public async Task PluginNeverSeenOnThisConnection_NothingCovers()
+    {
+        // A report and a notification that look like the plugin's, but its
+        // pause flag never arrived from its own $source: SK Derived Data,
+        // say, on a server without the plugin.
+        var r = new Rig();
+        r.Data.ForgetCollisionAlertsSeen();
+        var v = r.Target(reportedAt: r.Now);
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
+
+        r.Store.Apply(PluginPath, "alarm", "m");
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
+
+        r.Data.MarkCollisionAlertsSeen();
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
+    }
+
+    [Test]
+    public async Task OtherPublishersAlarm_NeitherCoversNorHoldsBackBareCoverage()
+    {
+        // SK Derived Data's alarm on this very boat: not the plugin's, so it
+        // covers nothing, and does not count as the plugin alarming either.
+        var r = new Rig();
+        var v = r.Target(reportedAt: r.Now);
+        r.Store.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), "alarm",
+            "Crossing vessel ALPHA 2.51 m away in 1.56  minutes", targetRef: Context, source: "derived-data");
+
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
+        var unreported = r.Target("vessels.urn:mrn:imo:mmsi:222222222");
+        await Assert.That(r.Source.CoversTarget(unreported, r.Now)).IsFalse();
+    }
+
+    [Test]
+    public async Task OtherCpaPublisher_NamedForTenMinutesAfterItsLastAlarm()
+    {
+        var r = new Rig();
+        await Assert.That(r.Source.OtherCpaPublisher).IsNull();
+        string key = ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data");
+
+        r.Store.Apply(key, "alarm", "m", source: "derived-data");
+        await Assert.That(r.Source.OtherCpaPublisher).IsEqualTo("SK Derived Data");
+
+        r.Time.Advance(TimeSpan.FromMinutes(5));
+        r.Store.Clear(key);
+        r.Time.Advance(CollisionAlertSource.OtherPublisherMemory);
+        await Assert.That(r.Source.OtherCpaPublisher).IsEqualTo("SK Derived Data");
+        r.Time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(r.Source.OtherCpaPublisher).IsNull();
+    }
+
+    [Test]
+    public async Task OtherCpaPublisher_ForgottenOnDisconnect()
+    {
+        // The store empties without events on disconnect; the next
+        // connection's server has to show its own publishers.
+        var r = new Rig();
+        r.Store.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), "alarm", "m",
+            source: "derived-data");
+        await Assert.That(r.Source.OtherCpaPublisher).IsEqualTo("SK Derived Data");
+
+        r.Client.Disconnect();
+        await Assert.That(r.Source.OtherCpaPublisher).IsNull();
+        r.Client.Connect();
+        await Assert.That(r.Source.OtherCpaPublisher).IsNull();
+    }
+
+    [Test]
+    public async Task OtherCpaPublisher_NotThePluginNorOtherPaths()
+    {
+        var r = new Rig();
+        r.Store.Apply(PluginPath, "alarm", "m", source: "notificationsApi");
+        r.Store.Apply("notifications.security.collision.urn_mrn_imo_mmsi_1", "alarm", "m", source: "derived-data");
+        await Assert.That(r.Source.OtherCpaPublisher).IsNull();
+    }
+
+    [Test]
+    public async Task OtherCpaPublisher_UnknownSource_StillNamed()
+    {
+        var r = new Rig();
+        r.Store.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, null), "warn", "m");
+        await Assert.That(r.Source.OtherCpaPublisher).IsEqualTo("Another server plugin");
     }
 
     [Test]

@@ -78,8 +78,23 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     {
         var active = _store.Active;
         var shadowed = CollisionPathsShadowedByPlugin(active, ctx);
+        // Other plugins' CPA alarms, one per boat (the manager keys alarms
+        // by rule and boat, so a second would overwrite the first).
+        Dictionary<string, (AlarmInfo Alarm, string Key)>? otherCpa = null;
         foreach (var n in active)
         {
+            // Another plugin's CPA alarm on the Collision Alerts plugin's
+            // paths (SK Derived Data): shown as CPA, keyed by its boat.
+            if (ClosestApproachPublishers.IsOtherPublisherKey(n.Path))
+            {
+                if (n.HiddenByAcknowledge) continue;
+                var cpa = BuildOtherServerCpa(n, ctx, _api, _monitor);
+                if (ctx.IsSnoozed(cpa.TargetKey!)) continue;
+                otherCpa ??= new Dictionary<string, (AlarmInfo, string)>(StringComparer.Ordinal);
+                if (!otherCpa.TryGetValue(cpa.TargetKey!, out var held) || Outranks(cpa, n.Path, held.Alarm, held.Key))
+                    otherCpa[cpa.TargetKey!] = (cpa, n.Path);
+                continue;
+            }
             // Honour the helm's snooze. The TargetKey is the path
             // (see BuildAlarmInfo), so snoozing
             // notifications.environment.depth.belowSurface silences
@@ -105,7 +120,17 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin) && plugin >= n.Severity) continue;
             yield return BuildAlarmInfo(n, _api, _monitor);
         }
+        if (otherCpa is null) yield break;
+        foreach (var (alarm, _) in otherCpa.Values) yield return alarm;
     }
+
+    /// <summary>Which of two publishers' CPA alarms on one boat shows: the
+    /// more severe, on a tie the lower store key, so the choice does not
+    /// depend on the order the store lists them in.</summary>
+    private static bool Outranks(AlarmInfo a, string aKey, AlarmInfo b, string bKey)
+        => a.Severity != b.Severity
+            ? a.Severity > b.Severity
+            : string.CompareOrdinal(aKey, bKey) < 0;
 
     /// <summary>
     /// The <c>notifications.security.collision.&lt;target&gt;</c> paths
@@ -140,6 +165,58 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             return null;
         return shadowed;
     }
+
+    /// <summary>
+    /// A CPA alarm another server plugin raised on the Collision Alerts
+    /// plugin's paths (SK Derived Data:
+    /// <c>{state, message: "Crossing vessel ALPHA 2.51 m away in 1.56  minutes",
+    /// other: "vessels.urn:mrn:imo:mmsi:211234567"}</c>). Titled CPA and
+    /// keyed by its boat like <see cref="CpaAlarmRule"/>, so the per-vessel
+    /// snooze and the CPA dismiss cooldown cover it with the other CPA
+    /// sources; its own text, with any raw URN made readable. It never
+    /// covers a target: the local rule keeps judging the boat, and
+    /// <c>AlarmManager</c> shows one CPA banner per boat.
+    /// </summary>
+    internal static AlarmInfo BuildOtherServerCpa(ServerNotification n, AlarmEvaluationContext ctx,
+        INotificationsApi api, NotificationActionMonitor monitor)
+    {
+        string targetKey = OtherServerCpaTargetKey(n);
+        AisVessel? vessel = null;
+        foreach (var v in ctx.Vessels)
+        {
+            if (string.Equals(v.Context, targetKey, StringComparison.Ordinal))
+            {
+                vessel = v;
+                break;
+            }
+        }
+        string name = vessel?.Name ?? vessel?.Mmsi
+            ?? (AisVessel.ExtractMmsi(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
+            ?? "vessel";
+        // Led by the publisher: the numbers are its own, not this
+        // plotter's or the Collision Alerts plugin's.
+        string text = string.IsNullOrEmpty(n.Message)
+            ? $"{name}: collision risk"
+            : SanitiseUrnMmsi(n.Message);
+        string message = $"{ClosestApproachPublishers.DisplayName(n.Source)}: {text}";
+        return new AlarmInfo(
+            RuleId: AlarmRuleId.OtherServerCpa,
+            Title: "CPA",
+            Message: message,
+            Severity: n.Severity,
+            TargetKey: targetKey,
+            TargetLabel: name,
+            Acknowledger: BuildAcknowledger(n, api, monitor),
+            Audible: IsAudible(n),
+            Muteable: !IsEmergency(n));
+    }
+
+    /// <summary>This plotter's key for the boat of another plugin's CPA
+    /// alarm: its <c>other</c> field, else the target id in its path, as for
+    /// the Collision Alerts plugin's (<see cref="CollisionAlertsAlarmRule.LocalTargetKey"/>).</summary>
+    internal static string OtherServerCpaTargetKey(ServerNotification n)
+        => CollisionAlertsAlarmRule.LocalTargetKey(
+            n.TargetRef ?? CollisionAlertsAlarmRule.TargetRefFromPath(ClosestApproachPublishers.PathOfOtherPublisherKey(n.Path)));
 
     /// <summary>Builds the banner-facing AlarmInfo. The path becomes
     /// the <see cref="AlarmInfo.TargetKey"/> so two notifications under

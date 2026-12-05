@@ -420,6 +420,24 @@ severity
 (`ServerNotificationsAlarmRule.CollisionPathsShadowedByPlugin`, same
 sanitiser as `CpaAlarmRule`).
 
+**SK Derived Data writes the plugin's CPA paths.** Its CPA calc publishes
+`navigation.closestApproach` on every vessel and plain-delta
+`notifications.navigation.closestApproach.<vessel>` alarms. Only data whose
+Signal K `$source` is `collision-alerts` (or, for the plugin's managed
+notifications, `notificationsApi` plus a `data.targetRef` block / the held
+plugin id) is the plugin's: `AisDeltaHandler` drops other closest
+approaches, `ServerNotificationDeltaHandler` stores other publishers under
+`ClosestApproachPublishers.OtherPublisherKey` (so `CollisionAlertsAlarmRule.Owns`
+never matches them), and `CoversTarget` also needs
+`NavigationData.CollisionAlertsSeen` (the pause flag or heartbeat from
+the plugin's `$source` on this connection). Their alarms show through
+`ServerNotificationsAlarmRule` as `AlarmRuleId.OtherServerCpa`, keyed by
+vessel, in the CPA cooldown family, one per boat (highest severity);
+`AlarmManager` keeps one CPA banner per boat between it and the other two
+(on a tie an emergency, then the banner already showing) and holds the
+mute per boat for the whole CPA family (`MuteKey`; never on an emergency,
+released once no CPA source shows on the boat). Never key coverage on the path alone.
+
 **Long-press gesture.** Fires after 700 ms of stillness within an 8 px
 envelope, cancelled by Leaflet's `movestart`/`dragstart`/`zoomstart`.
 Don't retune without testing on a rocking boat with cold fingers.

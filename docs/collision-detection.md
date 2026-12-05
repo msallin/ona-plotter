@@ -97,7 +97,8 @@ boat comes from one of two places:
   is the local rule's while the plugin is paused
   (`navigation.collisionAlerts.paused`), while its status heartbeat says
   it is quiet or not evaluating or is stale, while OnaPlotter is
-  disconnected from the server, and when the plugin isn't installed.
+  disconnected from the server, and when the plugin isn't installed
+  (also when SK Derived Data publishes on the same paths, below).
 
 The split is per boat and fails open: OnaPlotter never switches its own
 alarm off just because the plugin exists. The status heartbeat
@@ -117,6 +118,51 @@ for every plotter aboard. When the reason comes from a status heartbeat
 that has stopped arriving, the chip adds *(last reported)*. The chip is
 not shown while OnaPlotter is disconnected or the plugin is switched off
 in Settings.
+
+#### SK Derived Data publishes on the same paths
+
+SK Derived Data's (deprecated) CPA / TCPA calculation publishes
+`navigation.closestApproach` on every boat in range and, with its
+notifications on, its own alarms under
+`notifications.navigation.closestApproach.<boat>`: the plugin's paths,
+with Derived Data's own thresholds and no data block. OnaPlotter tells the
+two apart by the `$source` Signal K stamps on every update, which a plugin's
+own data carries as its plugin id:
+
+| Data | `$source` | Counts as the plugin's |
+|------|-----------|------------------------|
+| `navigation.closestApproach` | `collision-alerts` / `derived-data` | only `collision-alerts` |
+| `navigation.collisionAlerts.paused` | `collision-alerts` | yes |
+| plugin alarm, notification management on | `notificationsApi` | yes, by its `data.targetRef` block (or the server id of the plugin's alarm already held) |
+| plugin alarm, notification management off | `collision-alerts` | yes |
+| Derived Data alarm (either) | `derived-data` | no |
+
+(Seen on signalk-server 2.31.0 and 2.38.0 with Collision Alerts 0.10.1
+and Derived Data 1.48.0.) A boat is left to the plugin only on the
+plugin's own data, and only once the plugin has shown itself on this
+connection: its pause flag (or status heartbeat) from its own `$source`,
+which it publishes on start and the server replays to every new
+subscriber. Anything else, a missing `$source` included, covers nothing,
+so with Derived Data and no Collision Alerts plugin OnaPlotter's own CPA
+alarm judges every boat.
+
+Derived Data's alarms still show, as **CPA** for their boat (named from
+AIS, never a raw URN), their text led by *SK Derived Data:* since the
+numbers are its own. The CPA snooze, mute and dismiss cover them together
+with OnaPlotter's own CPA alarm on the same boat, in both directions.
+When both alarm on one boat, one banner shows: the more severe; on a tie
+an emergency first, then the one already showing stays, and between two
+new ones the server's (its dismiss also acknowledges it on the server, for
+every plotter), the Collision Alerts plugin's before Derived Data's. A
+boat muted under one source stays muted when its banner passes to another
+at the same level; an emergency always sounds. Muting silences on the
+server only the alarm that was showing when you muted: if the banner
+then moves to another source, that one is muted on this plotter only and
+keeps sounding on the others. The
+CPA switch does not hide them (they are server alarms; switch them off in
+Derived Data). Settings names Derived Data under the CPA card while it
+raises alarms. Turn its CPA calculation off: see the
+[setup checklist](signalk-collision-alerts.md#4-remove-duplicate-alarm-sources).
 
 An OnaPlotter build from before the plugin support, on another device
 aboard, still raises its own CPA alarm and shares it as
@@ -183,7 +229,7 @@ Settings → Alarms:
 |-----------------------|-------------|-----------------------------------------------|
 | CPA & TCPA Alarm      | 0.1 nm / 30 min | Audible alarm fires when projected CPA is below the distance AND TCPA is inside the window. |
 | CPA & TCPA Awareness  | 1.0 nm / 30 min | Silent on-chart cross + hover label. Setter clamps awareness ≥ alarm so the alarm always sits inside an awareness band. |
-| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat with the values above; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found. |
+| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat with the values above; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found, and a further line names SK Derived Data (or another plugin) while it also raises CPA alarms. |
 | Depth Alarm           | 2 m         | Overrides CPA in the banner priority order.   |
 | Wind Shift Alarm      | 30° / 10 min| TWD change over the lookback, advisory-level (warn). |
 

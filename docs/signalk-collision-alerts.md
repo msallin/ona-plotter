@@ -93,8 +93,13 @@ behind charted land); both are optional.
 ## 4. Remove duplicate alarm sources
 
 - [ ] **SK Derived Data: turn its CPA / TCPA calculation off.** It
-      publishes alarms on the same paths, so every alarm would come
-      twice, with different numbers.
+      publishes closest approaches and alarms on the same paths as the
+      plugin, with its own thresholds. OnaPlotter never takes them for the
+      plugin's (it reads who sent each value), so they never silence its
+      own CPA alarm, but its alarms still show beside the plugin's: one
+      boat can alarm with two sets of numbers, and Freeboard and KIP show
+      both. While Derived Data raises alarms, *Settings → Alarms* says so
+      under the CPA card.
 - [ ] **Uninstall the older `signalk-collision-alerts` plugin** if it is
       installed, for the same reason. Its settings don't carry over.
 - [ ] **mayara (radar):** a current mayara plugin leaves radar collision
@@ -116,7 +121,8 @@ behind charted land); both are optional.
 - [ ] In OnaPlotter, *Settings → Alarms*, the CPA card's line under
       **Use the server's Collision Alerts plugin** reads *Plugin active*
       while targets are around (*Plugin found* with no traffic in range,
-      *paused* while the plugin is paused).
+      *paused* while the plugin is paused), and no line says *SK Derived
+      Data is also raising CPA alarms*.
 - [ ] OnaPlotter's *Paths* page lists the plugin's paths under
       **Collision alarms (Collision Alerts plugin)**: the pause flag reads
       *0 (running)*, and `vessels.*.navigation.closestApproach` counts the
@@ -172,6 +178,12 @@ behind charted land); both are optional.
   OnaPlotter's own CPA alarm is active meanwhile. A paused plugin can be
   resumed from the chip. With the heartbeat, the Settings line also names
   the plugin's sailing area.
+- SK Derived Data's CPA alarms, if its calculation is on, show as **CPA**
+  too, never in the plugin's place: OnaPlotter's own CPA alarm keeps
+  judging those boats, and one banner shows per boat (the more severe).
+  Snooze and dismiss cover both. Without the Collision Alerts plugin,
+  OnaPlotter raises every CPA alarm itself whatever Derived Data
+  publishes.
 - Turning **Use the server's Collision Alerts plugin** off makes
   OnaPlotter judge every boat itself again; the plugin's alarms still
   show.

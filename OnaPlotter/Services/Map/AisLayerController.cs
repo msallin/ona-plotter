@@ -317,22 +317,36 @@ public sealed class AisLayerController
         return accepted;
     }
 
-    /// <summary>Showing Collision Alerts plugin alarms by this plotter's
-    /// target key, refilled once per tick: the highest severity per
-    /// target. Empty while the plugin's alarms are switched off here,
-    /// since the banner then shows none of them either.</summary>
+    /// <summary>Showing server CPA alarms by this plotter's target key,
+    /// refilled once per tick: the highest severity per target. The
+    /// Collision Alerts plugin's are left out while they are switched off
+    /// here, since the banner then shows none of them either; another
+    /// plugin's (SK Derived Data) always show.</summary>
     private readonly Dictionary<string, AlarmSeverity> _pluginAlarms = new(StringComparer.Ordinal);
 
     private void FillPluginAlarms()
     {
         _pluginAlarms.Clear();
         if (_notifications.Count == 0) return;
-        if (AlarmRuleId.CollisionAlerts.IsDisabledIn(_settings.DisabledAlarmRules)) return;
+        bool collisionAlertsOff = AlarmRuleId.CollisionAlerts.IsDisabledIn(_settings.DisabledAlarmRules);
         foreach (var n in _notifications.Active)
         {
             // Hidden by an acknowledge: the banner shows nothing for it.
-            if (!CollisionAlertsAlarmRule.Owns(n.Path) || n.HiddenByAcknowledge) continue;
-            string key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+            if (n.HiddenByAcknowledge) continue;
+            string key;
+            if (CollisionAlertsAlarmRule.Owns(n.Path))
+            {
+                if (collisionAlertsOff) continue;
+                key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+            }
+            else if (ClosestApproachPublishers.IsOtherPublisherKey(n.Path))
+            {
+                key = ServerNotificationsAlarmRule.OtherServerCpaTargetKey(n);
+            }
+            else
+            {
+                continue;
+            }
             if (!_pluginAlarms.TryGetValue(key, out var prior) || n.Severity > prior)
                 _pluginAlarms[key] = n.Severity;
         }

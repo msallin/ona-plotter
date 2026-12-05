@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
@@ -61,6 +62,7 @@ internal sealed class SelfDeltaHandler
         [PerpendicularPassedNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
         [ArrivalCircleEnteredNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
         [SkPaths.Navigation.CollisionAlerts.Status] = static (h, _, v) => h.OnCollisionAlertsStatus(v),
+        [SkPaths.Navigation.CollisionAlerts.Paused] = static (h, p, v) => h.OnCollisionAlertsPaused(p, v),
     };
 
     private readonly NavigationData _data;
@@ -87,6 +89,10 @@ internal sealed class SelfDeltaHandler
     /// when it carried no timestamp.</summary>
     private DateTime? _observedUtc;
 
+    /// <summary><c>$source</c> of the update being applied; null when it
+    /// carried none.</summary>
+    private string? _source;
+
     /// <summary>Applies every value of a self-context delta. Returns true
     /// when navigation state (or the server notification set) changed.</summary>
     public bool Apply(SignalkDelta delta)
@@ -101,6 +107,7 @@ internal sealed class SelfDeltaHandler
             // clock; null falls back to arrival time.
             _observedUtc = _radar.ToClientClock(
                 SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts) ? ts : null);
+            _source = update.Source;
 
             foreach (var val in update.Values)
             {
@@ -131,7 +138,7 @@ internal sealed class SelfDeltaHandler
         // are exact paths above and never reach the store.
         if (path.StartsWith("notifications.", StringComparison.Ordinal))
         {
-            return _notifications.Route(path, value);
+            return _notifications.Route(path, value, _source);
         }
 
         // Plain booleans (leg-advance fallbacks and similar). ApplyBool
@@ -277,8 +284,21 @@ internal sealed class SelfDeltaHandler
     //   anything else (malformed)                           -> not evaluating
     // Stamped with the update's timestamp on the client clock, so a value
     // replayed on resubscribe isn't mistaken for a fresh heartbeat.
+    /// <summary>The pause flag, published by the plugin on start and on
+    /// every change. Seen from the plugin's own <c>$source</c> it is also
+    /// the proof that the plugin is on this server
+    /// (<see cref="NavigationData.CollisionAlertsSeen"/>), without which no
+    /// closest-approach data stands in for the local CPA rule.</summary>
+    private Outcome OnCollisionAlertsPaused(string path, DeltaValue value)
+    {
+        bool seen = ClosestApproachPublishers.IsCollisionAlerts(_source) && _data.MarkCollisionAlertsSeen();
+        bool changed = _data.Apply(path, value);
+        return seen || changed ? Outcome.Changed : Outcome.Handled;
+    }
+
     private Outcome OnCollisionAlertsStatus(DeltaValue value)
     {
+        if (ClosestApproachPublishers.IsCollisionAlerts(_source)) _data.MarkCollisionAlertsSeen();
         var sentUtc = _observedUtc ?? _data.Now;
         CollisionAlertsStatus? status = value.IsNull
             ? null

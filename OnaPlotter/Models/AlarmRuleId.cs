@@ -41,6 +41,15 @@ public enum AlarmRuleId
     /// counterpart (MOB, fire, remote collision, custom plugin alerts).
     /// Not switchable from Settings: the server owns these.</summary>
     ServerNotification,
+    /// <summary>Per-target CPA alarm another server plugin raises on the
+    /// Collision Alerts plugin's paths
+    /// (<c>notifications.navigation.closestApproach.*</c>), such as SK
+    /// Derived Data's. Shown as CPA and keyed by the target, so the CPA
+    /// snooze and dismiss cover it with <see cref="Cpa"/> and
+    /// <see cref="CollisionAlerts"/>, but never stands in for this
+    /// plotter's CPA rule and, like other server notifications, is not
+    /// switchable here.</summary>
+    OtherServerCpa,
 }
 
 /// <summary>Persistence mapping for <see cref="AlarmRuleId"/>.</summary>
@@ -66,6 +75,7 @@ public static class AlarmRuleIds
         AlarmRuleId.PositionLost => "POSITION LOST",
         AlarmRuleId.CollisionAlerts => "CPA SERVER",
         AlarmRuleId.ServerNotification => null,
+        AlarmRuleId.OtherServerCpa => null,
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unmapped AlarmRuleId"),
     };
 
@@ -73,7 +83,7 @@ public static class AlarmRuleIds
     /// running on this plotter). The "All client alarms" master switch
     /// leaves them alone.</summary>
     public static bool IsServerSourced(this AlarmRuleId id)
-        => id is AlarmRuleId.CollisionAlerts or AlarmRuleId.ServerNotification;
+        => id is AlarmRuleId.CollisionAlerts or AlarmRuleId.ServerNotification or AlarmRuleId.OtherServerCpa;
 
     /// <summary>Keys the "All client alarms off" master switch writes for
     /// the registered rules: every switchable rule running on this
@@ -91,16 +101,18 @@ public static class AlarmRuleIds
     }
 
     /// <summary>The ids that form one dismiss-cooldown family with
-    /// <paramref name="id"/>: the local CPA rule and the server plugin's
-    /// CPA alarms judge the same boats, so dismissing either keeps both
+    /// <paramref name="id"/>: the local CPA rule and the server plugins'
+    /// CPA alarms judge the same boats, so dismissing one keeps all of them
     /// down for that boat. Every other id is its own family.</summary>
-    public static ReadOnlySpan<AlarmRuleId> CooldownFamily(this AlarmRuleId id) => id switch
-    {
-        AlarmRuleId.Cpa or AlarmRuleId.CollisionAlerts => CpaFamily,
-        _ => default,
-    };
+    public static ReadOnlySpan<AlarmRuleId> CooldownFamily(this AlarmRuleId id) => id.IsCpa() ? CpaFamily : default;
 
-    private static readonly AlarmRuleId[] CpaFamily = [AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts];
+    /// <summary>True for the CPA alarm from any source: this plotter's
+    /// rule, the Collision Alerts plugin or another server plugin.</summary>
+    public static bool IsCpa(this AlarmRuleId id)
+        => id is AlarmRuleId.Cpa or AlarmRuleId.CollisionAlerts or AlarmRuleId.OtherServerCpa;
+
+    private static readonly AlarmRuleId[] CpaFamily =
+        [AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts, AlarmRuleId.OtherServerCpa];
 
     /// <summary>True when the helm has switched this alarm source off.
     /// Ids without a persisted key are never disabled.</summary>
