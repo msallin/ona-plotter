@@ -10,7 +10,7 @@
 @implements IAsyncDisposable
 @implements IMapShortcutHandler
 @inject SignalkClient SignalkClient
-@inject OnaPlotter.Services.State.MapBottomPanelState BottomPanel
+@inject OnaPlotter.Services.State.MapChromeState MapChrome
 @inject TrackBuffer TrackBuffer
 @inject AisStore AisStore
 @inject AtonStore Atons
@@ -1356,8 +1356,8 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // MainLayout chrome (the alarm banner) makes room for the bottom
-        // edit panels: route, region and anchor.
-        BottomPanel.Set(routeEditMode || polygonEditMode || anchorEditMode);
+        // edit panels (route, region, anchor) and the anchor alarm card.
+        MapChrome.Set(routeEditMode || polygonEditMode || anchorEditMode, AnchorDragging);
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of JS interop calls
@@ -4450,7 +4450,7 @@
         // console.
         mapInitialized = false;
         _disposing = true;
-        BottomPanel.Set(false);
+        MapChrome.Set(false, false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;

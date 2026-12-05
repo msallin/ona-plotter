@@ -641,12 +641,16 @@ test.describe('Alarm banner while editing a route or region', () => {
                     expect(overlaps(bannerBox, await page.locator('.route-edit-bar').boundingBox()),
                         'banner overlaps .route-edit-bar').toBe(false);
                     // A landscape phone has about 200 px above the edit
-                    // bar: two alarms (banner plus "+1 more") and the
+                    // bar. Two alarms (banner plus "+1 more") and the
                     // anchor card need a little more, so there the banner
-                    // draws over the card's top edge and the strip's;
-                    // the card still takes a tap (checked above).
+                    // draws over the card's top edge; the card still
+                    // takes a tap (checked above). The depth strip stacks
+                    // above the anchor card, which lifts it into the
+                    // banner's band there.
                     if (!(depth < 3 && vp.height <= 440)) {
                         expect(overlaps(bannerBox, await card.boundingBox()), 'banner overlaps the anchor card').toBe(false);
+                    }
+                    if (vp.height > 440) {
                         expect(overlaps(bannerBox, await page.locator('.hud-safety-strip').boundingBox()),
                             'banner overlaps .hud-safety-strip').toBe(false);
                     }
@@ -657,12 +661,13 @@ test.describe('Alarm banner while editing a route or region', () => {
     }
 });
 
-// The anchor set-radius panel (opened by tapping the anchor card) is a
-// bottom edit bar too, and the one a skipper reaches for during an
-// anchor-drag alarm. On a phone the banner moves to the top while it
-// is open, so every radius chip, the chain input, Set and Close take a
-// tap, and so do the banner's own controls.
-test.describe('Alarm banner over the anchor set-radius panel', () => {
+// During an anchor-drag alarm a phone's banner would sit on the bottom
+// band, over the anchor alarm card (the tap that opens the set-radius
+// panel) and then over the panel itself. While the card is up the
+// banner sits under the topbar instead: the card takes a real tap, and
+// every radius chip, the chain input, Set, Close, the banner's own
+// controls and the autopilot's Stby take one too.
+test.describe('Alarm banner during an anchor drag', () => {
     for (const vp of BANNER_VIEWPORTS.filter(v => v.compact)) {
         test.describe(vp.name, () => {
             test.use({
@@ -671,8 +676,11 @@ test.describe('Alarm banner over the anchor set-radius panel', () => {
                 isMobile: true,
             });
 
-            test('radius chips, Set, Close and the banner all take a tap', async ({ page }) => {
+            test('anchor card opens set-radius; chips, Set, Close, banner and Stby take a tap', async ({ page }) => {
                 const { assertBlazorErrorNotVisible } = collectErrors(page);
+                await page.addInitScript(() => {
+                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                });
                 await openMap(page, vp, buildDelta({
                     depth: 6.4,
                     extra: [
@@ -683,13 +691,25 @@ test.describe('Alarm banner over the anchor set-radius panel', () => {
                 }));
                 const stack = page.locator('.alarm-banner-stack');
                 await expect(stack).toContainText('ANCHOR DRAG');
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom before the panel opens').toBe(true);
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom with the anchor card up').toBe(false);
 
-                // Outside editing the phone banner sits over the anchor
-                // card (where the bottom-centre stack is), so a real tap
-                // cannot reach it; dispatch the card's click so this
-                // case covers the panel itself.
-                await page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm').dispatchEvent('click');
+                const stby = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged .ap-mode-btn', { hasText: 'Stby' });
+                const depthCard = page.locator('.hud-stack-bl > .hud-card').first();
+                const expectBannerClear = async (what) => {
+                    const bannerBox = await stack.boundingBox();
+                    expect(overlaps(bannerBox, await stby.boundingBox()), `banner overlaps Stby (${what})`).toBe(false);
+                    expect(overlaps(bannerBox, await depthCard.boundingBox()), `banner overlaps the depth card (${what})`).toBe(false);
+                };
+                await expectBannerTappable(page);
+                await expectBannerClear('card up');
+                // In landscape the centred anchor card itself reaches over
+                // the autopilot card's bottom row (HUD layout, with or
+                // without a banner), so Stby's tap is checked in portrait.
+                if (vp.height > 440) await expectTappable(stby, 'autopilot Stby');
+
+                const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+                await expectTappable(card, 'anchor alarm card');
+                await card.click();
                 const panel = page.locator('.anchor-edit-bar');
                 await expect(panel).toBeVisible();
 
@@ -705,12 +725,23 @@ test.describe('Alarm banner over the anchor set-radius panel', () => {
                 await expectBannerTappable(page);
                 expect(overlaps(await stack.boundingBox(), await panel.boundingBox()),
                     'banner overlaps the anchor panel').toBe(false);
+                await expectBannerClear('panel open');
 
-                // Closing the panel puts the banner back in the thumb zone.
+                // Still dragging after Close: the banner stays up top and
+                // the card stays reachable.
                 await close.click();
                 await expect(panel).toHaveCount(0);
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(true);
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(false);
+                await expectTappable(card, 'anchor alarm card after Close');
                 await assertBlazorErrorNotVisible();
+            });
+
+            // Without an anchor alarm the phone banner stays in the thumb
+            // zone (SHALLOW alone).
+            test('without an anchor drag the banner stays at the bottom', async ({ page }) => {
+                await openMap(page, vp, buildDelta({ depth: 1.5 }));
+                await expect(page.locator('.alarm-banner-stack')).toContainText('SHALLOW');
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom').toBe(true);
             });
         });
     }
