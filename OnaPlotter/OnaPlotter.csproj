@@ -102,13 +102,18 @@
        internals) on every otherwise no-op build. Release keeps the
        minute so a deployed bundle stays identifiable. -->
   <Target Name="StampBuildInfo" BeforeTargets="CoreCompile">
+    <!-- ConsoleOutput also captures stderr, so outside a git checkout
+         (or without git) it holds the error text, e.g. "fatal: not a
+         git repository ...", which would break the generated C#
+         string. Only a zero exit code yields a hash. -->
     <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true"
           ContinueOnError="true" StandardOutputImportance="low"
-          IgnoreExitCode="true">
+          StandardErrorImportance="low" IgnoreExitCode="true">
       <Output PropertyName="OnaGitHash" TaskParameter="ConsoleOutput" />
+      <Output PropertyName="OnaGitExitCode" TaskParameter="ExitCode" />
     </Exec>
     <PropertyGroup>
-      <OnaGitHash Condition="'$(OnaGitHash)' == ''">unknown</OnaGitHash>
+      <OnaGitHash Condition="'$(OnaGitExitCode)' != '0' Or '$(OnaGitHash)' == ''">unknown</OnaGitHash>
       <OnaBuildUtcFormat Condition="'$(Configuration)' == 'Release'">yyyy-MM-dd HH:mm</OnaBuildUtcFormat>
       <OnaBuildUtcFormat Condition="'$(OnaBuildUtcFormat)' == ''">yyyy-MM-dd</OnaBuildUtcFormat>
       <OnaBuildUtc>$([System.DateTime]::UtcNow.ToString($(OnaBuildUtcFormat)))</OnaBuildUtc>
