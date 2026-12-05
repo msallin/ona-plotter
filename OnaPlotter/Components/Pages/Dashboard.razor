@@ -554,7 +554,7 @@
         long VmgKn, long Xte, long Distance, long Brg, long Ttg,
         bool HasCourse, string? RouteName,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
-        string? TideStation, long TideStationDistance, bool TideStationFar, long LastReceivedSecond);
+        string? TideStation, string? TideStationDistance, bool TideStationFar, long LastReceivedSecond);
 
     private DashboardSnapshot _lastSnapshot;
 
@@ -576,7 +576,7 @@
             d.HasActiveCourse, d.ActiveRouteName,
             Q(d.TideHeightNow, 1), Q(d.TideHeightHigh, 1), Q(d.TideHeightLow, 1),
             Ticks(d.TideTimeHigh), Ticks(d.TideTimeLow), d.TideStationName,
-            Q(d.TideStationDistance / 100, 0), TidePrediction.IsStationFar(d.TideStationDistance),
+            TidePrediction.FormatDistance(d.TideStationDistance), TidePrediction.IsStationFar(d.TideStationDistance),
             // The "Last update" footer shows seconds.
             d.LastReceivedUtc is DateTime rx ? rx.Ticks / TimeSpan.TicksPerSecond : long.MinValue);
     }

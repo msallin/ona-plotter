@@ -118,6 +118,10 @@ public sealed class SignalkTideForecastSeeder
     {
         var url = _baseUrl.Combine(SignalKUrls.TidesPath);
         var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => Parse(root), ct);
+        // The connection ended while the request was out: a newer
+        // connection's loop owns the forecast now, and this answer (a
+        // 404 from the old server, say) must not overwrite it.
+        if (ct.IsCancellationRequested) return;
         if (!result.Success)
         {
             _logger.LogDebug("Tides resource {Url} failed: {Status} {Error}",

@@ -197,6 +197,23 @@ public class SignalkDeltaDispatcherTests
     }
 
     [Test]
+    public async Task ResetOnDisconnect_ClearsTideStationDistance_KeepsForecast()
+    {
+        // The next server may not publish a distance; a stale one would
+        // keep flagging the prediction. The forecast stays: it is only
+        // used while it matches the published next low.
+        var r = NewRig();
+        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"environment.tide.stationDistance","value":42000}]}]}""");
+        var forecast = new TideForecast("MLLW", "X", [new(TestClock.FixedUtcNow.AddHours(3), 0.3, IsLow: true)]);
+        r.Data.ApplyTideForecast(forecast);
+
+        r.Dispatcher.ResetOnDisconnect();
+
+        await Assert.That(r.Data.TideStationDistance).IsNull();
+        await Assert.That(r.Data.TideForecast).IsSameReferenceAs(forecast);
+    }
+
+    [Test]
     public async Task ResetOnDisconnect_ForgetsTheCollisionAlertsCoverageData()
     {
         // While offline nothing says the plugin still judges a target;

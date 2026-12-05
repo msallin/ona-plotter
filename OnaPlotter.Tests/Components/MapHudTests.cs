@@ -666,6 +666,22 @@ public class MapHudTests
 
     // --- Tide station distance ---
 
+    [Test]
+    [Arguments(10_490.0, 10_510.0, true)]    // "10 km" -> "11 km": repaint
+    [Arguments(10_510.0, 10_590.0, false)]   // both "11 km": no repaint
+    [Arguments(4_240.0, 4_260.0, true)]      // "4.2 km" -> "4.3 km"
+    public async Task HudSnapshot_StationDistance_FollowsDisplayedText(double from, double to, bool changes)
+    {
+        var data = new NavigationData();
+        var avg = new StubNavigationAverages();
+        var now = TestClock.FixedUtcNow;
+        data.Apply("environment.tide.stationDistance", from);
+        var before = HudSnapshot.From(data, avg, Live(), now);
+        data.Apply("environment.tide.stationDistance", to);
+        var after = HudSnapshot.From(data, avg, Live(), now);
+        await Assert.That(after.Equals(before)).IsEqualTo(!changes);
+    }
+
     private static (NavigationData Data, Microsoft.Extensions.Time.Testing.FakeTimeProvider Time) TideData(double? stationDistance)
     {
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);

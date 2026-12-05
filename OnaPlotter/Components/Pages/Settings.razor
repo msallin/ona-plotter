@@ -19,6 +19,7 @@
 @inject ISignalKBaseUrl SignalKBaseUrl
 @inject OnaPlotter.Services.Auth.AuthSession AuthSession
 @inject OnaPlotter.Services.Auth.ITokenStore Tokens
+@inject TimeProvider Time
 
 <PageTitle>Settings</PageTitle>
 
@@ -985,8 +986,8 @@
                     <input type="number" id="anchor-tide-horizon"
                            class="form-control" step="1" min="1" max="168"
                            aria-label="Anchor tide look-ahead in hours"
-                           value="@AppSettings.AnchorTideHorizonHours"
-                           @onchange="(e) => OnAnchorTideHorizonChanged(e)" />
+                           @bind:get="AnchorTideHorizonText"
+                           @bind:set="OnAnchorTideHorizonSetAsync" />
                     <span class="input-group-text">h</span>
                 </div>
                 <small class="text-muted">Plan for the lowest low water within this window (default 24 h covers a night with two unequal lows). Needs the tide plugin's <code>tides</code> resource; without it only the next low is checked.</small>
@@ -1055,9 +1056,12 @@
                                 </span>
                             }
                             <span class="text-muted d-block">
-                                @(tideData.TideForecast is not null
-                                    ? $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource"
-                                    : "Next low only (no tides resource on the server)")
+                                @(TideCoverageNow() switch
+                                {
+                                    TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
+                                    TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
+                                    _ => "Next low only (no tides resource on the server)",
+                                })
                             </span>
                         }
                         else { <span class="text-muted">&mdash; install the signalk-tides plugin (or signalk-tides-api)</span> }
@@ -1920,9 +1924,18 @@
     // Whole hours, 1..168 like the setting's own normalisation; say so
     // when the entry was changed so the input never shows a value the
     // setting didn't take.
-    private async Task OnAnchorTideHorizonChanged(ChangeEventArgs e)
+    // Bound (not a plain value attribute) so Blazor re-renders the
+    // field with the stored value when it differs from what was typed:
+    // entering 24.4 over a stored 24 shows 24 again.
+    private string AnchorTideHorizonText =>
+        AppSettings.AnchorTideHorizonHours.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task OnAnchorTideHorizonSetAsync(string? text)
     {
-        if (!TryNum(e, out double raw) || !double.IsFinite(raw)) return;
+        if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double raw)
+            || !double.IsFinite(raw))
+            return;
         double hours = System.Math.Clamp(System.Math.Round(raw, System.MidpointRounding.AwayFromZero), 1, 168);
         if (System.Math.Abs(hours - raw) > 0.001)
             Toasts.Show($"Set to {hours:F0} h (whole hours, range 1–168)");
@@ -2208,14 +2221,36 @@
         // "Signed in as" / form-fields swap doesn't wait for an
         // unrelated render. Dispose unsubscribes in DisposeAsync.
         Tokens.OnTokenChanged += HandleTokenChanged;
+        _renderedTideCoverage = TideCoverageNow();
+        SignalkClient.OnDataChanged += HandleDataChanged;
     }
 
     private void HandleTokenChanged() =>
         InvokeAsync(StateHasChanged);
 
+    private TideCoverage TideCoverageNow()
+    {
+        var d = SignalkClient.Data;
+        return TidePrediction.Coverage(d.TideHeightLow, d.TideTimeLow, d.TideForecast, Time.GetUtcNow().UtcDateTime);
+    }
+
+    // The checklist's forecast status is the one tide line that changes
+    // without the helm touching the page (forecast fetched, rejected,
+    // dropped). Re-render only when it moves, not on every delta.
+    private TideCoverage _renderedTideCoverage;
+
+    private void HandleDataChanged()
+    {
+        var coverage = TideCoverageNow();
+        if (coverage == _renderedTideCoverage) return;
+        _renderedTideCoverage = coverage;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     public ValueTask DisposeAsync()
     {
         Tokens.OnTokenChanged -= HandleTokenChanged;
+        SignalkClient.OnDataChanged -= HandleDataChanged;
         return ValueTask.CompletedTask;
     }
 

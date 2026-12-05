@@ -9,6 +9,18 @@ namespace OnaPlotter.Utilities;
 /// usable forecast was available.</summary>
 public readonly record struct LowWater(double Level, DateTime TimeUtc, bool FromForecast);
 
+/// <summary>How far ahead the lows are known, for the Settings status.</summary>
+public enum TideCoverage
+{
+    /// <summary>No tides resource: only the published next low.</summary>
+    NextLowNoForecast,
+    /// <summary>A tides resource that fails <see cref="TidePrediction.ForecastUsable"/>
+    /// (another datum or station, or a stalled plugin): only the next low.</summary>
+    NextLowForecastRejected,
+    /// <summary>The forecast's lows over the whole look-ahead.</summary>
+    LookAhead,
+}
+
 /// <summary>
 /// Tide-prediction rules shared by the ANCHOR TIDE alarm, the Auto anchor
 /// radius and the tide displays: which low water to plan for, and when a
@@ -33,6 +45,17 @@ public static class TidePrediction
     // differ by decimetres to metres.
     internal static readonly TimeSpan MatchTimeTolerance = TimeSpan.FromMinutes(15);
     internal const double MatchLevelToleranceMeters = 0.1;
+    // Keeps the inclusive 0.1 m limit inclusive in floating point
+    // (0.4 - 0.3 = 0.10000000000000003).
+    private const double LevelEpsilon = 1e-9;
+
+    /// <summary>How long a published low may lie in the past and still
+    /// vouch for the forecast. signalk-tides republishes every minute,
+    /// so the next low replaces a passed one within about a minute; the
+    /// grace covers that hand-over (and the 10 s subscription period)
+    /// so an alarm about a later low doesn't drop out and re-sound at
+    /// every low water. Longer means the plugin stopped updating.</summary>
+    internal static readonly TimeSpan PublishedLowGrace = TimeSpan.FromMinutes(2);
 
     /// <summary>
     /// The predicted lows after <paramref name="nowUtc"/> and no later
@@ -62,11 +85,7 @@ public static class TidePrediction
         if (busTime > nowUtc && busTime <= end)
             lows.Add(new LowWater(busLevel, busTime, FromForecast: false));
 
-        // A published low that has passed means the plugin stopped
-        // updating: heightNow is frozen too, so no forecast low can be
-        // judged against it.
-        if (forecast is not null && busTime > nowUtc - MatchTimeTolerance
-            && ContainsLow(forecast, busLevel, busTime))
+        if (forecast is not null && ForecastUsable(busLevel, busTime, forecast, nowUtc))
         {
             foreach (var e in forecast.Extremes)
             {
@@ -79,6 +98,26 @@ public static class TidePrediction
         }
         return lows;
     }
+
+    /// <summary>
+    /// Whether <see cref="LowWatersAhead"/> takes the forecast's lows: it
+    /// must contain the published next low (the datum check), and that
+    /// low must not have passed beyond <see cref="PublishedLowGrace"/>
+    /// (a passed low means the plugin stopped updating, so heightNow is
+    /// frozen too and no later low can be judged against it).
+    /// </summary>
+    public static bool ForecastUsable(double? heightLow, DateTime? timeLow, TideForecast? forecast, DateTime nowUtc) =>
+        forecast is not null
+        && heightLow is double level && double.IsFinite(level)
+        && timeLow is DateTime time
+        && time > nowUtc - PublishedLowGrace
+        && ContainsLow(forecast, level, time);
+
+    /// <summary>Which lows <see cref="LowWatersAhead"/> can see right now.</summary>
+    public static TideCoverage Coverage(double? heightLow, DateTime? timeLow, TideForecast? forecast, DateTime nowUtc) =>
+        forecast is null ? TideCoverage.NextLowNoForecast
+        : ForecastUsable(heightLow, timeLow, forecast, nowUtc) ? TideCoverage.LookAhead
+        : TideCoverage.NextLowForecastRejected;
 
     /// <summary>The lowest of <see cref="LowWatersAhead"/> (ties go to the
     /// earliest), or null when the window holds no low.</summary>
@@ -108,7 +147,7 @@ public static class TidePrediction
     private static bool Matches(TideExtreme e, double level, DateTime timeUtc) =>
         e.IsLow
         && (e.TimeUtc - timeUtc).Duration() <= MatchTimeTolerance
-        && Math.Abs(e.Level - level) <= MatchLevelToleranceMeters;
+        && Math.Abs(e.Level - level) <= MatchLevelToleranceMeters + LevelEpsilon;
 
     /// <summary>True when <c>environment.tide.stationDistance</c> is
     /// published and beyond <see cref="FarStationMeters"/>. An absent
