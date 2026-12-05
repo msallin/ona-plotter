@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 
@@ -14,20 +15,21 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class ToastServiceTests
 {
+    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
+
     [Test]
     public async Task Show_DedupesIdenticalActiveToasts_RefreshesExpiry()
     {
         // A flaky transport firing the same "Failed to fetch" 5 times
         // in 200 ms must not pile up. Same (message, level) -> the
         // existing toast's expiry is bumped, no second card appears.
-        // The 100 ms delay clears the Windows DateTime tick (~15.6 ms)
-        // by ~6x so the assertion is safe under CI clock contention.
-        var svc = new ToastService();
+        var clock = NewClock();
+        var svc = new ToastService(clock);
 
         svc.Show("Failed to fetch", ToastLevel.Error, durationSec: 6);
         var firstId = svc.Active[0].Id;
         var firstExpiry = svc.Active[0].ExpiresAt;
-        await Task.Delay(100);
+        clock.Advance(TimeSpan.FromMilliseconds(100));
         svc.Show("Failed to fetch", ToastLevel.Error, durationSec: 6);
 
         await Assert.That(svc.Active.Count).IsEqualTo(1);
@@ -48,14 +50,22 @@ public class ToastServiceTests
         //         toast is gone even though current ExpiresAt is t=1.6
         // Pin: after the original timer fires the toast must STILL be
         // present because its refreshed expiry hasn't elapsed yet.
-        var svc = new ToastService();
+        var clock = NewClock();
+        var svc = new ToastService(clock);
         svc.Show("Repeating", ToastLevel.Error, durationSec: 1);
-        await Task.Delay(600);
-        // Refresh: bumps ExpiresAt to ~now+1s.
+        clock.Advance(TimeSpan.FromMilliseconds(600));
+        // Refresh: bumps ExpiresAt to t=1.6.
         svc.Show("Repeating", ToastLevel.Error, durationSec: 1);
-        // Wait past the ORIGINAL 1s deadline (which fires at ~t=1.0)
-        // but well before the refreshed deadline (~t=1.6).
-        await Task.Delay(500);
+
+        // The auto-dismiss sweep runs as a thread-pool continuation of
+        // the timer and announces itself through OnChanged; wait for
+        // it so the assertion sees the post-sweep list.
+        var swept = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        svc.OnChanged += () => swept.TrySetResult();
+        // Step past the ORIGINAL 1s deadline but before the refreshed
+        // one (t=1.6).
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        await swept.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(svc.Active.Count)
             .IsEqualTo(1)
@@ -104,12 +114,13 @@ public class ToastServiceTests
     {
         // The MOB read-back use case: helm reads lat/lon aloud over
         // VHF; a 30 s timer dropping the card mid-sentence is the
-        // bug we're fixing. Pinned toasts must still be active a
-        // second after creation (any reasonable duration after).
-        var svc = new ToastService();
+        // bug we're fixing. Pinned toasts must still be active
+        // an hour after creation.
+        var clock = NewClock();
+        var svc = new ToastService(clock);
 
         var id = svc.Pinned("MOB! 47.123 N 8.456 E", ToastLevel.Error);
-        await Task.Delay(50);
+        clock.Advance(TimeSpan.FromHours(1));
 
         await Assert.That(svc.Active.Count).IsEqualTo(1);
         await Assert.That(svc.Active[0].Id).IsEqualTo(id);
