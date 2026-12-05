@@ -282,6 +282,10 @@ public sealed class MobService : IMobService, IDisposable
         var live = new LivePending(raise, new CancellationTokenSource());
         _pending[localId] = live;
         await PersistPendingAsync(ct);
+        // Disposed during the write: Dispose has already cancelled and
+        // dropped everything it knew about, so work started now would
+        // run with nothing left to stop it.
+        if (_disposed) return localId;
 
         // Pair the alarm with a persistent MOB waypoint. Best-effort:
         // alarm path is independent of the waypoint - a waypoint POST
@@ -482,6 +486,9 @@ public sealed class MobService : IMobService, IDisposable
     /// by that id can find the create.</summary>
     private void StartWaypointCreate(string localId, double lat, double lon, string? serverId = null)
     {
+        // Callers check after their awaits; this is the backstop, since
+        // a create registered after Dispose would never be cancelled.
+        if (_disposed) return;
         var create = new LiveWaypointCreate { ServerId = serverId };
         _waypointCreates[localId] = create;
         create.Task = CreateMobWaypointAsync(localId, lat, lon, create.Cts.Token);
@@ -914,6 +921,9 @@ public sealed class MobService : IMobService, IDisposable
         // a subsequent reload would land an emergency banner with no
         // marker, since the in-memory store is session-scoped.
         await _resolvedPositions.LoadAsync(ct).ConfigureAwait(false);
+        // Disposed during the reads: nothing may be started now, as
+        // Dispose can no longer reach it.
+        if (_disposed) return;
         foreach (var p in persisted)
         {
             // Re-seed the synthetic into the store. The store is
@@ -952,6 +962,7 @@ public sealed class MobService : IMobService, IDisposable
         // a cleared MOB has no PendingRaise entry by the time the
         // helm sees the toast.
         var persistedClears = await LoadPendingClearsAsync(ct).ConfigureAwait(false);
+        if (_disposed) return;
         foreach (var pc in persistedClears)
         {
             // Keying: replay uses NotificationId as the key. For

@@ -1880,6 +1880,35 @@ public class MobServiceTests
     }
 
     [Test]
+    public async Task Dispose_During_Raise_Persist_Starts_No_Background_Work()
+    {
+        // The service is disposed while RaiseAsync is still writing the
+        // pending raise. Dispose cancels only what it can see, so
+        // RaiseAsync must not start the waypoint create or the retry loop
+        // once that write returns: nothing would ever stop them.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Kv.ParkNextSet = parked;
+
+            var raise = f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await Assert.That(raise.IsCompleted).IsFalse();
+            f.Service.Dispose();
+            parked.SetResult();
+            var localId = await raise.WaitAsync(LoopSafetyTimeout);
+
+            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
+            await Assert.That(f.Service.GetWaypointCreateForTest(localId) is null).IsTrue();
+            await Assert.That(f.Service.GetRaiseLoopForTest(localId) is null).IsTrue();
+            // Nothing armed: no retry can fire however far time runs.
+            f.Clock.Advance(TimeSpan.FromMinutes(5));
+            await Assert.That(f.Clock.TimersCreated).IsEqualTo(0);
+            await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(0);
+        }
+    }
+
+    [Test]
     public async Task Dispose_Unsubscribes_From_Store_OnPathChanged()
     {
         // A disposed service should not respond to store
@@ -1910,6 +1939,12 @@ public class MobServiceTests
         public Task SetAsync(string k, string v, CancellationToken ct = default)
         {
             _s[k] = v;
+            if (ParkNextSet is { } park)
+            {
+                // One-shot: the write stays in flight until released.
+                ParkNextSet = null;
+                return park.Task;
+            }
             if (BeforeSetCompletes is { } hook && hook(k, v))
             {
                 // One-shot: the hook may trigger further writes.
@@ -1920,6 +1955,10 @@ public class MobServiceTests
             }
             return Task.CompletedTask;
         }
+
+        /// <summary>When set, the next write stores its value but does not
+        /// complete until this is resolved.</summary>
+        public TaskCompletionSource? ParkNextSet { get; set; }
 
         /// <summary>Runs on each write after storing it; returning true
         /// marks the hook as fired and makes the write then honour its
