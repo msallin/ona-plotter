@@ -13,16 +13,22 @@ public sealed class SafeJsModule
 {
     private readonly IJSObjectReference _module;
     private readonly Action<string, JSException>? _onJsException;
+    private readonly Action<string>? _onSuccess;
     private bool _disposed;
 
     /// <param name="module">The imported JS module.</param>
     /// <param name="onJsException">Handler for a <see cref="JSException"/>
     /// thrown by a void call (a JS-side regression rather than lifecycle
     /// noise). When null the exception propagates.</param>
-    public SafeJsModule(IJSObjectReference module, Action<string, JSException>? onJsException = null)
+    /// <param name="onSuccess">Called with the identifier after a void
+    /// call completes, so a wrapper that reports failures once can tell
+    /// when the function recovers.</param>
+    public SafeJsModule(IJSObjectReference module, Action<string, JSException>? onJsException = null,
+        Action<string>? onSuccess = null)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _onJsException = onJsException;
+        _onSuccess = onSuccess;
     }
 
     /// <summary>Subsequent calls silently no-op. Called before the page
@@ -35,6 +41,7 @@ public sealed class SafeJsModule
         try
         {
             await _module.InvokeVoidAsync(identifier, args);
+            _onSuccess?.Invoke(identifier);
         }
         catch (JSDisconnectedException) { /* page is unmounting */ }
         catch (ObjectDisposedException) { /* JS module disposed first */ }

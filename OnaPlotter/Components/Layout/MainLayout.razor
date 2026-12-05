@@ -1160,7 +1160,7 @@
                 catch (JSDisconnectedException) { }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"[auth] visibility hook failed: {ex.Message}");
+                    Logger.LogHandledError("[auth] visibility hook failed", ex);
                 }
 
                 // Pure-JS listener coalesced to one upcall per ~5 s rather
@@ -1211,7 +1211,7 @@
                 catch (JSDisconnectedException) { }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"[layout] alarm banner height hook failed: {ex.Message}");
+                    Logger.LogHandledError("[layout] alarm banner height hook failed", ex);
                 }
             }
             catch (JSDisconnectedException) { return; }

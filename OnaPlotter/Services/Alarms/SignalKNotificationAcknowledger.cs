@@ -66,7 +66,7 @@ public sealed record SignalKNotificationAcknowledger : IAlarmAcknowledger
             // Anything that still throws would otherwise end up as an
             // unobserved task exception, because the caller discards
             // the task.
-            NotificationActionMonitor.ReportException(action, _id, ex);
+            _monitor.ReportException(action, _id, ex);
         }
     }
 

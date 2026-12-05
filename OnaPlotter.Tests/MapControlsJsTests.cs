@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
@@ -17,7 +18,7 @@ public class MapControlsJsTests
     public async Task SetSignalKBaseUrlAsync_PassesUrl()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.SetSignalKBaseUrlAsync("https://sk.local:3000");
 
@@ -29,7 +30,7 @@ public class MapControlsJsTests
     public async Task SetMapOrientationAsync_PassesMode()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.SetMapOrientationAsync("course");
 
@@ -41,7 +42,7 @@ public class MapControlsJsTests
     public async Task SetFollowAsync_PassesBool()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.SetFollowAsync(true);
 
@@ -53,7 +54,7 @@ public class MapControlsJsTests
     public async Task ClearLaylinesAsync_NoArgs()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.ClearLaylinesAsync();
 
@@ -64,7 +65,7 @@ public class MapControlsJsTests
     public async Task SetNightModeAsync_PassesBoolAndTrackPalette()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.SetNightModeAsync(true);
         await sut.SetNightModeAsync(false);
@@ -80,7 +81,7 @@ public class MapControlsJsTests
     public async Task PanToAsync_PassesLatLon()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.PanToAsync(54.5, 11.2);
 
@@ -93,7 +94,7 @@ public class MapControlsJsTests
     public async Task ZoomToTrackAsync_NoArgs()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.ZoomToTrackAsync();
 
@@ -104,7 +105,7 @@ public class MapControlsJsTests
     public async Task FitBoundsAsync_PassesAllFourArgs()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.FitBoundsAsync(54.0, 11.0, 55.0, 12.0);
 
@@ -120,7 +121,7 @@ public class MapControlsJsTests
     public async Task EnableKeyboardShortcutsAsync_PassesDotNetRef()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
         // Concrete reference type just to exercise the generic; the
         // test class itself stands in for "any C# class".
         using var dotNetRef = DotNetObjectReference.Create(this);
@@ -138,7 +139,7 @@ public class MapControlsJsTests
     public async Task DisableKeyboardShortcutsAsync_NoArgs()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.DisableKeyboardShortcutsAsync();
 
@@ -149,7 +150,7 @@ public class MapControlsJsTests
     public async Task ApplyFrameAsync_PassesFrame()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
         var frame = new { pos = new { lat = 54.5, lon = 11.2 } };
 
         await sut.ApplyFrameAsync(frame);
@@ -162,7 +163,7 @@ public class MapControlsJsTests
     public async Task ClearCurrentArrowAsync_NoArgs()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.ClearCurrentArrowAsync();
 
@@ -173,7 +174,7 @@ public class MapControlsJsTests
     public async Task MarkDisposed_SubsequentCallsAreNoOps()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         sut.MarkDisposed();
         await sut.SetFollowAsync(true);
@@ -188,7 +189,7 @@ public class MapControlsJsTests
     public async Task JsDisconnectedException_IsSwallowed()
     {
         var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.SetFollowAsync(true);
         await Assert.That(fake.Calls.Count).IsEqualTo(1);
@@ -198,7 +199,7 @@ public class MapControlsJsTests
     public async Task ObjectDisposedException_IsSwallowed()
     {
         var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         await sut.SetNightModeAsync(true);
         await Assert.That(fake.Calls.Count).IsEqualTo(1);
@@ -217,10 +218,10 @@ public class MapControlsJsTests
         // would cascade past every subsequent _controlsJs call and
         // blank the chart.
         var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
-        // Must complete without throwing. Console.Error captures the
-        // diagnostic for the SK server log.
+        // Must complete without throwing; the diagnostic is logged as a
+        // handled error for the SK server log.
         await sut.PanToAsync(0, 0);
         await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
@@ -230,7 +231,7 @@ public class MapControlsJsTests
     {
         var fake = new RecordingJsRef();
         fake.Returns["getMapCenter"] = new double[] { 54.5, 11.2 };
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         var result = await sut.GetMapCenterAsync();
 
@@ -244,7 +245,7 @@ public class MapControlsJsTests
     public async Task GetMapCenterAsync_AfterDisposed_ReturnsNullWithoutCall()
     {
         var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
         sut.MarkDisposed();
 
         var result = await sut.GetMapCenterAsync();
@@ -257,10 +258,55 @@ public class MapControlsJsTests
     public async Task GetMapCenterAsync_OnDisconnected_ReturnsNull()
     {
         var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapControlsJs(fake);
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
         var result = await sut.GetMapCenterAsync();
 
         await Assert.That(result).IsNull();
+    }
+
+    [Test]
+    public async Task JsException_IsLoggedOncePerFunction()
+    {
+        // applyFrame runs every map frame: a persistent JS failure in it
+        // is logged (and relayed to the SK server log) once, not every
+        // tick. A different function failing is still logged.
+        var fake = new RecordingJsRef();
+        var logger = new RecordingLogger<MapControlsJs>();
+        var sut = new MapControlsJs(fake, logger);
+
+        for (int i = 0; i < 5; i++)
+        {
+            fake.ThrowJsExceptionNext = true;
+            await sut.ApplyFrameAsync(new { });
+        }
+        fake.ThrowJsExceptionNext = true;
+        await sut.PanToAsync(0, 0);
+
+        await Assert.That(fake.Calls.Count).IsEqualTo(6);
+        await Assert.That(logger.Entries.Count).IsEqualTo(2);
+        await Assert.That(logger.Entries.All(e => e.Level == LogLevel.Error)).IsTrue();
+        await Assert.That(logger.Entries[0].Message).Contains("'applyFrame'");
+        await Assert.That(logger.Entries[1].Message).Contains("'panTo'");
+    }
+
+    [Test]
+    public async Task JsException_AfterTheFunctionRecovered_IsLoggedAgain()
+    {
+        // applyFrame fails, recovers on the next frame, then fails again:
+        // the second fault is a new streak and is logged.
+        var fake = new RecordingJsRef();
+        var logger = new RecordingLogger<MapControlsJs>();
+        var sut = new MapControlsJs(fake, logger);
+
+        fake.ThrowJsExceptionNext = true;
+        await sut.ApplyFrameAsync(new { });
+        fake.ThrowJsExceptionNext = true;
+        await sut.ApplyFrameAsync(new { });
+        await sut.ApplyFrameAsync(new { });
+        fake.ThrowJsExceptionNext = true;
+        await sut.ApplyFrameAsync(new { });
+
+        await Assert.That(logger.Entries.Count).IsEqualTo(2);
     }
 }

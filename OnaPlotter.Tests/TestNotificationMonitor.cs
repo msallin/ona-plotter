@@ -10,5 +10,6 @@ namespace OnaPlotter.Tests;
 internal static class TestNotificationMonitor
 {
     public static NotificationActionMonitor Create() =>
-        new(new FakeToastService(), TimeProvider.System, new FakeSignalkClient());
+        new(new FakeToastService(), TimeProvider.System, new FakeSignalkClient(),
+            new RecordingLogger<NotificationActionMonitor>());
 }

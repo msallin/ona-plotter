@@ -44,8 +44,10 @@ public interface IToastService
     /// into the helm-facing UI. Use this in catch blocks where the
     /// exception is already-handled-but-informative.
     /// <para>
-    /// LOG REACH: the <c>Console.Error</c> write is intercepted by
-    /// <c>wwwroot/js/errorRelayBoot.js</c> and POSTed to the SignalK
+    /// LOG REACH: the entry is logged at Error level through
+    /// <see cref="HandledErrorLogging"/>, so it reaches the browser
+    /// console without Blazor's error bar, and
+    /// <c>wwwroot/js/errorRelayBoot.js</c> POSTs it to the SignalK
     /// server's <c>/log</c> endpoint (bounded at 800 chars message +
     /// 8000 chars stack). So a dev with SSH access to the boat reads
     /// the trace from the SK plugin log without the helm ever opening

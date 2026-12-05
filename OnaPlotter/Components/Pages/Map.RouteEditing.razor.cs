@@ -480,7 +480,7 @@ public partial class Map
         {
             var heldFor = (DateTime.UtcNow - _saveInFlightStartedUtc).TotalSeconds;
             if (heldFor < SaveInFlightTimeoutSec) return;
-            Console.Error.WriteLine($"[SaveRoute] _saveInFlight stuck for {heldFor:F0}s; resetting.");
+            Logger.LogHandledError($"[SaveRoute] _saveInFlight stuck for {heldFor:F0}s; resetting.");
         }
         _saveInFlight = true;
         _saveInFlightStartedUtc = DateTime.UtcNow;

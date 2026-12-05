@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Utilities;
 
@@ -13,10 +14,13 @@ namespace OnaPlotter.Services.Js;
 public sealed class MapControlsJs : IMapControlsJs
 {
     private readonly SafeJsModule _js;
+    private readonly ILogger _logger;
+    private readonly RepeatedFailureFilter _reported = new();
 
-    public MapControlsJs(IJSObjectReference module)
+    public MapControlsJs(IJSObjectReference module, ILogger logger)
     {
-        _js = new SafeJsModule(module, LogJsException);
+        _js = new SafeJsModule(module, LogJsException, _reported.Recovered);
+        _logger = logger;
     }
 
     public void MarkDisposed() => _js.MarkDisposed();
@@ -89,12 +93,18 @@ public sealed class MapControlsJs : IMapControlsJs
     public Task SetRangeScaleHiddenAsync(bool hidden)
         => _js.InvokeVoidAsync("setRangeScaleHidden", hidden);
 
-    // A real JS-side regression. Logged via Console.Error (errorRelayBoot
-    // forwards it to the SK server log) and swallowed: this wrapper runs
-    // from OnAfterRenderAsync, HandleSettingsChanged and the per-tick frame
-    // dispatch, and a propagated exception trips Blazor's error UI, which
-    // empties the chart for the rest of the session.
-    private static void LogJsException(string identifier, JSException ex)
-        => Console.Error.WriteLine(
-            $"[mapControls] JS '{identifier}' threw {ex.GetType().Name}: {ex.Message}");
+    // A real JS-side regression, swallowed: this wrapper runs from
+    // OnAfterRenderAsync, HandleSettingsChanged and the per-tick frame
+    // dispatch, and a propagated exception trips Blazor's error UI,
+    // which empties the chart for the rest of the session. Logged as a
+    // handled error (browser console + SignalK server log), once per
+    // failure streak of a JS function: a persistent failure in applyFrame
+    // would otherwise log and relay on every tick. A call that succeeds
+    // ends the streak, so a fault that comes back is logged again.
+    private void LogJsException(string identifier, JSException ex)
+    {
+        if (!_reported.ShouldReport(identifier)) return;
+        _logger.LogHandledError(
+            $"[mapControls] JS '{identifier}' threw (repeats are not logged until it succeeds again)", ex);
+    }
 }

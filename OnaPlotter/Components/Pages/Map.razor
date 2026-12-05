@@ -50,6 +50,7 @@
 @inject OnaPlotter.Services.Pois.IMarinePoiService MarinePois
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
+@inject ILogger<Map> Logger
 
 <PageTitle>Map</PageTitle>
 
@@ -1402,7 +1403,7 @@
             // Best-effort: a missing module file or a JSDisconnected at
             // boot leaves the page running its previous wake-up shape
             // rather than failing the whole Map mount.
-            Console.Error.WriteLine($"[map] visibility-edges hook failed: {ex.Message}");
+            Logger.LogHandledError("[map] visibility-edges hook failed", ex);
         }
 
         // Hand the loaded module to the radar overlay host so the
@@ -1436,7 +1437,7 @@
         // route sync uses it (SetRangeScaleHiddenAsync) to hide the
         // bottom-centre range scale while the route HUD card sits
         // in that slot. Other wrappers stay in their current order.
-        _controlsJs = new OnaPlotter.Services.Js.MapControlsJs(module);
+        _controlsJs = new OnaPlotter.Services.Js.MapControlsJs(module, Logger);
         _activeRouteSync = new OnaPlotter.Services.Map.ActiveRouteController(
             _routeJs,
             _controlsJs,
@@ -2383,6 +2384,11 @@
 
     private void HandleDataChangedThrottled() => _dataThrottle.Request();
 
+    // Data-tick failures: logged and toasted once per streak.
+    private OnaPlotter.Services.Map.TickFailureReporter? _dataTickFailuresInstance;
+    private OnaPlotter.Services.Map.TickFailureReporter _dataTickFailures =>
+        _dataTickFailuresInstance ??= new OnaPlotter.Services.Map.TickFailureReporter(Logger, Toasts);
+
     private async void HandleDataChanged()
     {
         if (!mapInitialized || module is null) return;
@@ -2554,6 +2560,7 @@
                 _lastPageSnapshot = pageSnap;
                 await InvokeAsync(StateHasChanged);
             }
+            _dataTickFailures.Succeeded();
         }
         catch (JSDisconnectedException) { }
         catch (ObjectDisposedException) { }
@@ -2564,8 +2571,9 @@
             // UI and freeze the render pass (hiding the own-boat marker,
             // for example). Swallow + log so the UI stays live
             // and the browser console still surfaces the regression for
-            // the dev. We fire at 1 Hz; a toast per tick would be spam.
-            Console.Error.WriteLine($"[interop] HandleDataChanged: {ex.Message}");
+            // the dev. We fire at 1 Hz; a toast or log line per tick would
+            // be spam, so both come once per failure streak.
+            _dataTickFailures.Failed("interop", "[interop] HandleDataChanged failed", ex);
         }
         catch (Exception ex)
         {
@@ -2577,9 +2585,9 @@
             // generic catch so a future surface (HTTP failure in a
             // sub-syncer, an alarm-rule throw, etc.) doesn't take
             // down the runtime over a recoverable per-tick failure.
-            // 1 Hz cadence -> log only, no toast spam.
-            Console.Error.WriteLine(
-                $"[handle-data] unhandled {ex.GetType().Name}: {ex.Message}");
+            // 1 Hz cadence -> one log line and one toast per exception
+            // type until a tick succeeds.
+            _dataTickFailures.Failed(ex.GetType().FullName ?? ex.GetType().Name, "[handle-data] tick failed", ex);
         }
     }
 
@@ -2969,7 +2977,7 @@
             catch (Exception ex)
             {
                 jsOk = false;
-                Console.Error.WriteLine($"[interop] setHarborMode: {ex.Message}");
+                Logger.LogHandledError("[interop] setHarborMode failed", ex);
             }
         }
         if (!jsOk)
