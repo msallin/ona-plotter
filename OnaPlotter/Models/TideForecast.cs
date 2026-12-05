@@ -16,4 +16,23 @@ public readonly record struct TideExtreme(DateTime TimeUtc, double Level, bool I
 public sealed record TideForecast(
     string? Datum,
     string? StationName,
-    IReadOnlyList<TideExtreme> Extremes);
+    IReadOnlyList<TideExtreme> Extremes)
+{
+    // Value equality over the extremes too (a record compares the list
+    // by reference), so a refetch returning the same forecast is not
+    // reported as a change.
+    public bool Equals(TideForecast? other) =>
+        other is not null
+        && Datum == other.Datum
+        && StationName == other.StationName
+        && Extremes.SequenceEqual(other.Extremes);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Datum);
+        hash.Add(StationName);
+        foreach (var e in Extremes) hash.Add(e);
+        return hash.ToHashCode();
+    }
+}

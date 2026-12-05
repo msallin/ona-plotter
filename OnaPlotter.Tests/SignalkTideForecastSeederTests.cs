@@ -121,6 +121,30 @@ public class SignalkTideForecastSeederTests
     }
 
     [Test]
+    public async Task Seed_SameForecastAgain_NoChangeEvent()
+    {
+        // The half-hourly refetch of an unchanged prediction must not
+        // re-render every page.
+        var r = Build(Respond(HttpStatusCode.OK, ReadmeBody));
+        await r.Seeder.SeedAsync(CancellationToken.None);
+        await r.Seeder.SeedAsync(CancellationToken.None);
+        await Assert.That(r.Changed).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Forecast_StructuralEquality()
+    {
+        var a = Parse(ReadmeBody)!;
+        var b = Parse(ReadmeBody)!;
+        var shifted = Parse(ReadmeBody.Replace("0.025", "0.030"))!;
+        await Assert.That(a).IsEqualTo(b);
+        await Assert.That(a.GetHashCode()).IsEqualTo(b.GetHashCode());
+        await Assert.That(a).IsNotEqualTo(shifted);
+        await Assert.That(a).IsNotEqualTo(a with { Datum = "LAT" });
+        await Assert.That(new NavigationData().ApplyTideForecast(null)).IsFalse();
+    }
+
+    [Test]
     public async Task Seed_NotFound_DropsHeldForecast()
     {
         // No provider, or signalk-tides with no station in range.

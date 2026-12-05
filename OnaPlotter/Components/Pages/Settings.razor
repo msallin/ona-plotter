@@ -1917,8 +1917,17 @@
     private Task OnAnchorTideMarginChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetAnchorTideSafetyMarginAsync, min: 0);
 
-    private Task OnAnchorTideHorizonChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetAnchorTideHorizonHoursAsync, min: 1);
+    // Whole hours, 1..168 like the setting's own normalisation; say so
+    // when the entry was changed so the input never shows a value the
+    // setting didn't take.
+    private async Task OnAnchorTideHorizonChanged(ChangeEventArgs e)
+    {
+        if (!TryNum(e, out double raw) || !double.IsFinite(raw)) return;
+        double hours = System.Math.Clamp(System.Math.Round(raw, System.MidpointRounding.AwayFromZero), 1, 168);
+        if (System.Math.Abs(hours - raw) > 0.001)
+            Toasts.Show($"Set to {hours:F0} h (whole hours, range 1–168)");
+        await AppSettings.SetAnchorTideHorizonHoursAsync(hours);
+    }
 
     private Task OnAnchorAutoRadiusMarginChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetAnchorAutoRadiusSafetyMarginAsync, min: 0);

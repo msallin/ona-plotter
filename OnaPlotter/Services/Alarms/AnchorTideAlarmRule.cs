@@ -69,7 +69,8 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
     // 30s (the manager's default cooldown) - the warning is about a
     // predicted event hours away, so the helm's "yes, I know" sticks
     // for that low. It re-arms when the warning gets worse (Warn ->
-    // Danger), once the dismissed low has passed (the next night's
+    // Danger) or moves to an earlier low, once the dismissed low has
+    // passed (the next night's
     // low is a new event; a 24 h look-ahead would otherwise let one
     // dismiss silence a multi-day stay), and when the anchor is lifted.
     private bool _dismissed;
@@ -157,7 +158,15 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             }
         }
         if (critical is not { } lw) return null;
-        if (_dismissed && criticalSeverity <= _dismissedSeverity) return null;
+        // Still the dismissed warning, or a milder or later one: stay
+        // quiet. A worse severity, or a low that now bites EARLIER than
+        // the dismissed one (depth reading dropped, so an earlier low
+        // reaches the severity), is news the helm hasn't acknowledged.
+        // The tolerance absorbs a refetch re-timing the same low.
+        if (_dismissed
+            && criticalSeverity <= _dismissedSeverity
+            && lw.TimeUtc >= _dismissedLowUtc - TidePrediction.MatchTimeTolerance)
+            return null;
         _dismissed = false;
         _lastSeverity = criticalSeverity;
         _lastLowUtc = lw.TimeUtc;
@@ -171,14 +180,14 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         if (mm == 60) { hh++; mm = 0; }
         string when = hh == 0 ? $"{mm}min" : $"{hh}h{mm:D2}";
         // Clock time, so the helm can tell which of the night's lows it is.
-        string at = Clock(lw.TimeUtc);
+        string at = Clock(lw.TimeUtc, ctx.Now);
         // The named low is the first at this severity; when a later one
         // is worse, say how much worse so the figure isn't read as the
         // size of the problem.
         string worse = worst is { } wl && wl.TimeUtc != lw.TimeUtc
             ? worstClearance <= 0
-                ? $"; {-worstClearance:F1}m short at LW {Clock(wl.TimeUtc)}"
-                : $"; {worstClearance:F1}m at LW {Clock(wl.TimeUtc)}"
+                ? $"; {-worstClearance:F1}m short at LW {Clock(wl.TimeUtc, ctx.Now)}"
+                : $"; {worstClearance:F1}m at LW {Clock(wl.TimeUtc, ctx.Now)}"
             : "";
         string far = TidePrediction.IsStationFar(d.TideStationDistance)
             ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance)} away, prediction less reliable"
@@ -206,8 +215,16 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             TimeToEventMinutes: minutesToLw);
     }
 
-    private static string Clock(DateTime utc) =>
-        utc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+    /// <summary>Beyond this a bare "08:09" could be today, tomorrow or
+    /// the day after; the low gets its weekday.</summary>
+    internal const double WeekdayAfterHours = 20.0;
+
+    // Local clock time of a low: "03:12" within WeekdayAfterHours,
+    // "Mon 08:09" beyond it.
+    internal static string Clock(DateTime utc, DateTime nowUtc) =>
+        utc.ToLocalTime().ToString(
+            (utc - nowUtc).TotalHours > WeekdayAfterHours ? "ddd HH:mm" : "HH:mm",
+            CultureInfo.InvariantCulture);
 
     public void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
