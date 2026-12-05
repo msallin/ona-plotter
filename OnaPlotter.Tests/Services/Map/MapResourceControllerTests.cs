@@ -27,11 +27,15 @@ public class MapResourceControllerTests
         public List<(string id, double[][] ring)> RegionFocus { get; } = [];
         public List<(double lat, double lon, double r)> CirclePreviews { get; } = [];
         public int CirclePreviewClears { get; private set; }
+        /// <summary>Runs after every Add*Async: stands in for a store drain
+        /// that lands in the interop await and mutates the caller's list.</summary>
+        public Action? AfterAdd { get; set; }
 
         public Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name,
             string? createdAtIso, bool isMob, bool isActive)
         {
             Waypoints.Add((id, lat, lon, name, createdAtIso, isMob, isActive));
+            AfterAdd?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -44,6 +48,7 @@ public class MapResourceControllerTests
         public Task AddNoteMarkerAsync(string id, double lat, double lon, string? title, string? description, string? createdAtIso)
         {
             Notes.Add((id, lat, lon, title, description, createdAtIso));
+            AfterAdd?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -64,6 +69,7 @@ public class MapResourceControllerTests
         {
             Regions.Add((id, rings, title, description, isHazard, areaSqM,
                          centerLat, centerLon, radiusMeters, createdAtIso));
+            AfterAdd?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -258,5 +264,69 @@ public class MapResourceControllerTests
         await Assert.That(js.WaypointRemoves).IsEquivalentTo(new[] { "w1" });
         await Assert.That(js.NoteRemoves).IsEquivalentTo(new[] { "n1" });
         await Assert.That(js.RegionRemoves).IsEquivalentTo(new[] { "r1" });
+    }
+
+    // Use case: the Map page passes its live loadedWaypoints / loadedNotes /
+    // loadedRegions, and its store-delta drains upsert into those lists
+    // while the walk awaits JS interop. The walk must cover the items it
+    // was given and not fault on the mutation.
+    private static List<SignalkWaypoint> Waypoints(int n) =>
+        [.. Enumerable.Range(0, n).Select(i => new SignalkWaypoint { Id = $"w{i}", Latitude = 47.0, Longitude = 8.0 + i })];
+    private static List<SignalkNote> NoteList(int n) =>
+        [.. Enumerable.Range(0, n).Select(i => new SignalkNote { Id = $"n{i}", Position = new NotePosition { Latitude = 47.0, Longitude = 8.0 + i } })];
+    private static List<SignalkRegion> RegionList(int n) =>
+        [.. Enumerable.Range(0, n).Select(i => new SignalkRegion { Id = $"r{i}", Name = $"R{i}" })];
+
+    [Test]
+    public async Task DrawAll_SourceListsMutatedMidWalk_DrawsTheSnapshot()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = new MapResourceController(js);
+        var waypoints = Waypoints(3);
+        var notes = NoteList(3);
+        var regions = RegionList(3);
+        int added = 0;
+        js.AfterAdd = () =>
+        {
+            added++;
+            // Upsert of an existing id (indexer set) and an insert both
+            // bump List<T>'s version.
+            waypoints[0] = new SignalkWaypoint { Id = "w0", Latitude = 1, Longitude = 1 };
+            waypoints.Add(new SignalkWaypoint { Id = $"late-w{added}", Latitude = 1, Longitude = 1 });
+            notes.Add(new SignalkNote { Id = $"late-n{added}", Position = new NotePosition { Latitude = 1, Longitude = 1 } });
+            if (regions.Count > 0) regions.RemoveAt(regions.Count - 1);
+        };
+
+        await ctrl.DrawAllAsync(waypoints, notes, regions);
+
+        await Assert.That(js.Waypoints.Select(w => w.id).ToArray()).IsEquivalentTo(new[] { "w0", "w1", "w2" });
+        await Assert.That(js.Notes.Select(n => n.id).ToArray()).IsEquivalentTo(new[] { "n0", "n1", "n2" });
+        await Assert.That(js.Regions.Select(r => r.id).ToArray()).IsEquivalentTo(new[] { "r0", "r1", "r2" });
+    }
+
+    [Test]
+    public async Task SetNotesVisible_SourceListMutatedMidWalk_DrawsTheSnapshot()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = new MapResourceController(js);
+        var notes = NoteList(3);
+        js.AfterAdd = () => notes.Add(new SignalkNote { Id = "late", Position = new NotePosition { Latitude = 1, Longitude = 1 } });
+
+        await ctrl.SetNotesVisibleAsync(true, notes);
+
+        await Assert.That(js.Notes.Select(n => n.id).ToArray()).IsEquivalentTo(new[] { "n0", "n1", "n2" });
+    }
+
+    [Test]
+    public async Task SetRegionsVisible_SourceListMutatedMidWalk_DrawsTheSnapshot()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = new MapResourceController(js);
+        var regions = RegionList(3);
+        js.AfterAdd = () => regions.Add(new SignalkRegion { Id = "late" });
+
+        await ctrl.SetRegionsVisibleAsync(true, regions);
+
+        await Assert.That(js.Regions.Select(r => r.id).ToArray()).IsEquivalentTo(new[] { "r0", "r1", "r2" });
     }
 }

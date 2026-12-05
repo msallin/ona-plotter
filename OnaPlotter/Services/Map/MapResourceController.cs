@@ -42,13 +42,20 @@ public sealed class MapResourceController
         IEnumerable<SignalkNote> notes,
         IEnumerable<SignalkRegion> regions)
     {
+        // Copied before the first await: the page passes its live lists,
+        // and its store-delta drains may upsert into them while an interop
+        // call is in flight, which would fault a live enumerator.
+        var waypointSnapshot = waypoints.ToArray();
+        var noteSnapshot = notes.ToArray();
+        var regionSnapshot = regions.ToArray();
+
         // Waypoints have nullable lat/lon on the model; guard each
         // even though GetAllAsync usually filters position-less rows
         // out before they reach us. MOB flags drive the JS pulsing-
         // red icon (active) / solid red icon (cleared, persistent
         // history) variants; non-MOB waypoints render as the plain
         // dot regardless of how they got here.
-        foreach (var wp in waypoints)
+        foreach (var wp in waypointSnapshot)
         {
             if (wp.Latitude is double lat && wp.Longitude is double lon)
             {
@@ -61,7 +68,7 @@ public sealed class MapResourceController
         // Notes use a bare position (not a GeoJSON Feature);
         // GetAllAsync already filters out entries without a position
         // so the nullability check is just defensive.
-        foreach (var n in notes)
+        foreach (var n in noteSnapshot)
         {
             if (n.Position is not null)
             {
@@ -74,7 +81,7 @@ public sealed class MapResourceController
         // Region polygons: OuterRings is in Leaflet [lat, lon] order
         // already, one ring per polygon (MultiPolygon produces
         // multiple).
-        foreach (var r in regions)
+        foreach (var r in regionSnapshot)
         {
             await _resourceJs.AddRegionAsync(
                 r.Id, r.OuterRings, r.Name, r.Description,
@@ -173,7 +180,8 @@ public sealed class MapResourceController
         _notesVisible = visible;
         if (visible)
         {
-            foreach (var n in notes)
+            // Snapshot: see DrawAllAsync.
+            foreach (var n in notes.ToArray())
             {
                 if (n.Position is null) continue;
                 await _resourceJs.AddNoteMarkerAsync(
@@ -194,7 +202,8 @@ public sealed class MapResourceController
         _regionsVisible = visible;
         if (visible)
         {
-            foreach (var r in regions)
+            // Snapshot: see DrawAllAsync.
+            foreach (var r in regions.ToArray())
             {
                 await _resourceJs.AddRegionAsync(
                     r.Id, r.OuterRings, r.Name, r.Description,

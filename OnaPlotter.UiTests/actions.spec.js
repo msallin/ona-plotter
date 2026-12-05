@@ -6,22 +6,35 @@
 import { test, expect } from '@playwright/test';
 import { collectErrors, waitForMapReady } from './helpers.js';
 
-test('right-click on map opens the context menu', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
-    await page.goto('map');
-    await waitForMapReady(page);
-
-    // Right-click somewhere in the middle of the map.
-    const map = page.locator('#mapDiv');
+/** Right-clicks the middle of the chart and waits for the context menu.
+ * waitForMapReady only waits for the app shell plus a fixed settle delay,
+ * which a cold WebKit can outlast before Map.razor reaches initMap; a
+ * right-click then lands on a bare div with no handler. initMap creates
+ * the Leaflet container and registers the contextmenu handler in one
+ * synchronous call, so the leaflet-container class is the signal that the
+ * handler is attached. The menu itself takes a JS -> .NET -> render round
+ * trip that can queue behind the map bootstrap, hence the default expect
+ * timeout rather than a tighter one. */
+async function openMapContextMenu(page) {
+    const map = page.locator('#mapDiv.leaflet-container');
+    await expect(map).toBeVisible({ timeout: 30_000 });
     const box = await map.boundingBox();
     if (!box) throw new Error('map not laid out');
     await map.click({
         button: 'right',
         position: { x: box.width / 2, y: box.height / 2 }
     });
+    await expect(page.locator('.map-context-menu')).toBeVisible();
+}
+
+test('right-click on map opens the context menu', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.goto('map');
+    await waitForMapReady(page);
+
+    await openMapContextMenu(page);
 
     // The four primary menu items should render.
-    await expect(page.locator('.map-context-menu')).toBeVisible({ timeout: 2000 });
     await expect(page.locator('.ctx-menu-item:has-text("Create Waypoint")')).toBeVisible();
     await expect(page.locator('.ctx-menu-item:has-text("Add Note")')).toBeVisible();
     await expect(page.locator('.ctx-menu-item:has-text("Add Region")')).toBeVisible();
@@ -33,13 +46,7 @@ test('Create Waypoint context-menu item opens the waypoint dialog', async ({ pag
     await page.goto('map');
     await waitForMapReady(page);
 
-    const map = page.locator('#mapDiv');
-    const box = await map.boundingBox();
-    if (!box) throw new Error('map not laid out');
-    await map.click({
-        button: 'right',
-        position: { x: box.width / 2, y: box.height / 2 }
-    });
+    await openMapContextMenu(page);
     await page.locator('.ctx-menu-item:has-text("Create Waypoint")').click();
 
     // Scope by the unique aria-label so the selector survives a future
@@ -62,13 +69,7 @@ test('Add Note context-menu item opens the note dialog with description field', 
     await page.goto('map');
     await waitForMapReady(page);
 
-    const map = page.locator('#mapDiv');
-    const box = await map.boundingBox();
-    if (!box) throw new Error('map not laid out');
-    await map.click({
-        button: 'right',
-        position: { x: box.width / 2, y: box.height / 2 }
-    });
+    await openMapContextMenu(page);
     await page.locator('.ctx-menu-item:has-text("Add Note")').click();
 
     // Note dialog has both the title input and the description textarea.
@@ -87,13 +88,7 @@ test('Add Region dialog shows radius preset chips', async ({ page }) => {
     await page.goto('map');
     await waitForMapReady(page);
 
-    const map = page.locator('#mapDiv');
-    const box = await map.boundingBox();
-    if (!box) throw new Error('map not laid out');
-    await map.click({
-        button: 'right',
-        position: { x: box.width / 2, y: box.height / 2 }
-    });
+    await openMapContextMenu(page);
     await page.locator('.ctx-menu-item:has-text("Add Region")').click();
 
     // Scope by the unique aria-label so a class refactor (or a second
