@@ -29,16 +29,24 @@ public class TrackSegmenterStressTests
         // typical micro-tweaks.
         var points = SyntheticTrack(50_000, seed: 12345);
 
-        var sw = Stopwatch.StartNew();
-        var segments = TrackSegmenter.Segment(points);
-        sw.Stop();
+        // Best of three: the first run pays JIT and any single run can
+        // be preempted on a loaded runner; an algorithmic regression
+        // slows every run, so the minimum still catches it.
+        TrackSegment[] segments = [];
+        double bestSeconds = double.MaxValue;
+        for (int run = 0; run < 3; run++)
+        {
+            var sw = Stopwatch.StartNew();
+            segments = TrackSegmenter.Segment(points);
+            bestSeconds = Math.Min(bestSeconds, sw.Elapsed.TotalSeconds);
+        }
 
         // 1-second budget. Local dev runs in ~150-200 ms; this is 5x
         // slack - still tight enough to catch a 5-10x regression on
         // a slow CI runner without flaking on noise.
-        await Assert.That(sw.Elapsed.TotalSeconds)
+        await Assert.That(bestSeconds)
             .IsLessThan(1.0)
-            .Because($"50k points should segment under 1s; took {sw.ElapsedMilliseconds}ms");
+            .Because($"50k points should segment under 1s; best of 3 took {bestSeconds * 1000:F0}ms");
 
         // Coverage: every input point sits inside exactly one output
         // segment (or in the merge-prefix that gets dropped, which
