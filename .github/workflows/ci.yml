@@ -18,6 +18,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Package downloads only: restore still resolves the floating
+      # versions against nuget.org, so a stale cache can't pin them.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - name: Install workloads
         run: dotnet workload install wasm-tools
 
@@ -37,6 +46,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
 
       - name: Install JS lint deps
         run: npm ci
@@ -52,24 +62,30 @@ jobs:
       - name: Test (C# unit + bUnit component)
         run: dotnet run --project OnaPlotter.Tests --configuration Release --no-build
 
-      # All JS unit tests: geoMath, chartOverzoom, markerLayer. Pure Node,
-      # no server dependency. Drops the single-quoted glob that bash
-      # couldn't expand (previous CI was red with "Could not find
-      # '.../OnaPlotter/wwwroot/js/*.test.js'"); bash's default globbing
-      # hands Node a concrete file list so new *.test.js files still
-      # pick up automatically.
+      # All JS unit tests: wwwroot/js interop modules (plus their
+      # __tests__/*.test.mjs ES-module suites), the deploy/ plugin shim
+      # and the scripts/ build helpers. Pure Node, no server dependency.
+      # Unquoted globs: bash expands them into a concrete file list, so
+      # new test files pick up automatically.
       - name: Test (JS unit)
         shell: bash
-        run: node --test OnaPlotter/wwwroot/js/*.test.js deploy/*.test.js
+        run: >-
+          node --test
+          OnaPlotter/wwwroot/js/*.test.js
+          OnaPlotter/wwwroot/js/__tests__/*.test.mjs
+          deploy/*.test.js
+          scripts/__tests__/*.test.mjs
 
   # End-to-end job: runs OnaPlotter + the dev SignalK stack from
   # docker/docker-compose.dev.yml and drives the Map page via Playwright.
   # Separate job so a pure-unit failure still reports quickly, and so
-  # docker setup doesn't slow down the C# build's feedback loop.
+  # docker setup doesn't slow down the C# build's feedback loop. It
+  # builds its own Release output and does not wait for the build job:
+  # running both side by side makes the PR wall time the longer of the
+  # two instead of their sum. A red build job still fails the run.
   e2e:
     # Playwright ships no Chromium build for Ubuntu 26.04 (ubuntu-latest).
     runs-on: ubuntu-24.04
-    needs: build
     steps:
       - uses: actions/checkout@v6
 
@@ -78,6 +94,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Package downloads only: restore still resolves the floating
+      # versions against nuget.org, so a stale cache can't pin them.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - name: Install workloads
         run: dotnet workload install wasm-tools
 
@@ -85,6 +110,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: OnaPlotter.UiTests/package-lock.json
 
       # Start the dev SignalK server + fake-data pump. --wait makes
       # compose block until the sk healthcheck passes (curl /signalk).
@@ -211,12 +238,22 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Package downloads only: restore still resolves the floating
+      # versions against nuget.org, so a stale cache can't pin them.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - name: Install workloads
         run: dotnet workload install wasm-tools
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+          cache: npm
 
       # esbuild is required by the Release minify and bundle targets.
       - name: Install JS toolchain (esbuild)
