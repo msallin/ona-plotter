@@ -50,7 +50,7 @@ public readonly record struct HudSnapshot(
     public readonly record struct DepthPart(
         long BelowKeel, long BelowTransducer, FieldFreshness Freshness, long Draft,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
-        string? TideStation, long TideStationDistance, bool TideStationFar,
+        string? TideStation, string? TideStationDistance, bool TideStationFar,
         long CurrentDrift, long CurrentSet);
 
     public readonly record struct CoursePart(
@@ -110,7 +110,9 @@ public readonly record struct HudSnapshot(
                 data.FreshnessOf(data.DepthUpdatedUtc), Q(data.DraftFromSignalK, 1),
                 Q(data.TideHeightNow, 1), Q(data.TideHeightHigh, 1), Q(data.TideHeightLow, 1),
                 Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),
-                data.TideStationName, Q(data.TideStationDistance / 100, 0),
+                // The text the HUD shows, so "10 km" -> "11 km" repaints
+                // and 10.49 -> 10.51 km (both "10 km") doesn't.
+                data.TideStationName, TidePrediction.FormatDistance(data.TideStationDistance),
                 TidePrediction.IsStationFar(data.TideStationDistance),
                 Q(data.CurrentDrift, 1), Q(data.CurrentSet, 2)),
             new CoursePart(

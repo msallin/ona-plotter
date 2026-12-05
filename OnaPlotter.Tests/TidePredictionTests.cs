@@ -62,6 +62,34 @@ public class TidePredictionTests
     }
 
     [Test]
+    [Arguments(-1.0, true)]     // plugin hands over to the next low within ~1 min
+    [Arguments(-2.0, false)]    // grace ends: the published low counts as passed
+    [Arguments(-5.0, false)]    // plugin stalled
+    public async Task PublishedLowJustPassed_GraceBeforeForecastIsDropped(double minutes, bool usable)
+    {
+        var f = Forecast(Low(minutes / 60, 0.3), Low(12.4, 0.0));
+        var published = Now.AddMinutes(minutes);
+        await Assert.That(TidePrediction.ForecastUsable(0.3, published, f, Now)).IsEqualTo(usable);
+        var lows = TidePrediction.LowWatersAhead(0.3, published, f, Now, 24);
+        await Assert.That(lows.Count).IsEqualTo(usable ? 1 : 0);
+    }
+
+    [Test]
+    public async Task Coverage_States()
+    {
+        await Assert.That(TidePrediction.Coverage(0.3, Now.AddHours(3), null, Now))
+            .IsEqualTo(TideCoverage.NextLowNoForecast);
+        await Assert.That(TidePrediction.Coverage(0.3, Now.AddHours(3), UnequalLows, Now))
+            .IsEqualTo(TideCoverage.LookAhead);
+        // Resource present but in another datum (levels a metre apart).
+        await Assert.That(TidePrediction.Coverage(1.3, Now.AddHours(3), UnequalLows, Now))
+            .IsEqualTo(TideCoverage.NextLowForecastRejected);
+        // Resource present, published low long past (plugin stalled).
+        await Assert.That(TidePrediction.Coverage(0.3, Now.AddHours(-1), Forecast(Low(-1, 0.3)), Now))
+            .IsEqualTo(TideCoverage.NextLowForecastRejected);
+    }
+
+    [Test]
     public async Task PublishedLowPassed_ForecastNotUsed()
     {
         // The plugin stopped updating (timeLow an hour past): heightNow is
@@ -153,6 +181,7 @@ public class TidePredictionTests
     [Arguments(-15.0, -0.099, true)]
     [Arguments(15.5, 0.0, false)]   // too far apart in time
     [Arguments(0.0, 0.11, false)]   // too far apart in level
+    [Arguments(0.0, 0.1, true)]     // exactly 0.1 m: 0.4 - 0.3 is 0.10000000000000003
     public async Task ContainsLow_Tolerances(double minutesOff, double levelOff, bool expected)
     {
         var f = Forecast(Low(3, 0.3));

@@ -198,6 +198,28 @@ public class SignalkTideForecastSeederTests
     }
 
     [Test]
+    public async Task Seed_ConnectionEndedDuringRequest_LeavesForecastAlone()
+    {
+        // The old server's 404 lands after the connection was torn down;
+        // a newer connection's forecast must survive it.
+        var data = new NavigationData();
+        var newer = Parse(ReadmeBody);
+        data.ApplyTideForecast(newer);
+        using var cts = new CancellationTokenSource();
+        var r = Build(() =>
+        {
+            cts.Cancel();
+            return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("") };
+        }, data);
+
+        try { await r.Seeder.SeedAsync(cts.Token); }
+        catch (OperationCanceledException) { }
+
+        await Assert.That(r.Data.TideForecast).IsSameReferenceAs(newer);
+        await Assert.That(r.Changed).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Seed_OkWithoutExtremes_DropsHeldForecast()
     {
         var data = new NavigationData();

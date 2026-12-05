@@ -177,7 +177,8 @@ internal sealed class SignalkDeltaDispatcher
 
     /// <summary>Clears state the server re-publishes on reconnect
     /// (notifications, AtoNs, the Collision Alerts plugin's per-target
-    /// closest approach, status heartbeat and proof of presence) so
+    /// closest approach, status heartbeat and proof of presence, the tide
+    /// station distance) so
     /// nothing stale shows,
     /// or stands in for the local CPA rule, while offline.</summary>
     public void ResetOnDisconnect()
@@ -187,6 +188,12 @@ internal sealed class SignalkDeltaDispatcher
         _ais.ClearServerCollisionData();
         _data.ApplyCollisionAlertsStatus(null);
         _data.ForgetCollisionAlertsSeen();
+        // The next server may not publish a distance at all (another
+        // tide plugin, or a station picked by hand); signalk-tides
+        // republishes it within a minute. The forecast stays: it is
+        // refetched first thing on reconnect and, until then, only used
+        // while it matches the published next low.
+        _data.ClearTideStationDistance();
     }
 
     /// <summary>

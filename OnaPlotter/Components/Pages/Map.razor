@@ -2276,7 +2276,10 @@
     /// reads.</summary>
     private readonly record struct MapPageSnapshot(
         bool HasActiveCourse, bool AnchorActive,
-        OnaPlotter.Components.Map.HudSnapshot AnchorPanelData);
+        OnaPlotter.Components.Map.HudSnapshot AnchorPanelData,
+        // The Auto chip's radius and breakdown: they also move with the
+        // tide forecast, which the HUD snapshot doesn't carry.
+        int? AutoRadius, string? AutoBreakdown);
 
     private MapPageSnapshot _lastPageSnapshot;
 
@@ -2521,7 +2524,9 @@
             var pageSnap = new MapPageSnapshot(
                 Data.HasActiveCourse,
                 Data.AnchorActive,
-                anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default);
+                anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
+                anchorEditMode ? AutoRadiusPreview() : null,
+                anchorEditMode ? AutoRadiusBreakdown() : null);
             if (!pageSnap.Equals(_lastPageSnapshot))
             {
                 _lastPageSnapshot = pageSnap;
