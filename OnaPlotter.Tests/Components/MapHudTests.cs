@@ -1014,4 +1014,83 @@ public class MapHudTests
         await Assert.That(ap.States).IsEmpty();
         await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task ApHold_AutopilotHudTurnedOffMidHold_DoesNotEngage()
+    {
+        // The helm presses Auto, then the autopilot card is switched off
+        // in Settings (another tab or device) before 600 ms. The card and
+        // its button leave, so the pointerup never reaches the hold.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        cut.Render(p => p.Add(x => x.ShowAutopilotHud, false));
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        await SettleAsync(cut);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
+
+    [Test]
+    public async Task ApHold_AutopilotStateLostMidHold_DoesNotEngage()
+    {
+        // The autopilot's state path drops out (pilot powered down, its
+        // NMEA source lost) while the helm holds Auto. The data tick
+        // repaints the HUD without the card; nothing may engage.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        cut.Instance.Data.ApplyString("steering.autopilot.state", null);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+        await Assert.That(cut.FindAll(".ap-engage-btn").Count).IsEqualTo(0);
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        await SettleAsync(cut);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
+
+    [Test]
+    public async Task ApHold_AutopilotStateBlipsMidHold_DoesNotEngage()
+    {
+        // The state drops out for one tick and comes back before 600 ms.
+        // The helm's release landed while the card was gone, so the
+        // re-rendered button never saw it: the old press must not engage.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(200));
+        cut.Instance.Data.ApplyString("steering.autopilot.state", null);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        cut.Instance.Data.ApplyString("steering.autopilot.state", "standby");
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+        await Assert.That(cut.FindAll(".ap-engage-btn").Count).IsEqualTo(3);
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        await SettleAsync(cut);
+
+        await Assert.That(ap.States).IsEmpty();
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ApHold_DisposedMidHold_DoesNotEngage()
+    {
+        // The helm presses Auto and navigates away from the chart before
+        // 600 ms: the HUD is torn down with the hold still pending.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        await ctx.DisposeComponentsAsync();
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        await Task.Delay(100);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
 }
