@@ -1,16 +1,21 @@
 # Collision detection
 
 OnaPlotter runs a proper Closest-Point-of-Approach (CPA) model rather than a
-proximity beeper. It classifies every AIS target into one of three bands:
+proximity beeper. Every AIS (and radar ARPA) target is in one of three bands:
 
-- **None** — not on a closing track, or beyond the awareness window.
-- **Awareness** — silent on-chart attention. Cross + hover label, no audio.
-  "Watch this one."
-- **Alarm** — audible klaxon + red-blink marker + always-on label.
+- **None** — nothing to show.
+- **Warning** — amber chip and CPA lines, and a banner row that is silent
+  unless you turn its sound on. "Watch this one."
+- **Alarm** — audible klaxon, red blinking chip, always-on label.
   "Act now."
 
-The two thresholds (alarm + awareness) replace the older single "guard zone"
-radius. Awareness is the wider band; alarm is the inner, strict band.
+Both bands are time-limited: a boat raises a band only when it gets close
+within that band's time. Which boats count as close depends on which side
+they pass: a boat crossing ahead of the bow is judged on where it crosses
+our course line, a boat passing on any other side only on how close it
+passes (the *passing distance*). The limits come from the **sailing area**
+you pick in Settings, and switch to harbour limits by themselves for slow,
+stopped and moored traffic and while you are at anchor.
 
 ## What you see on the map
 
@@ -35,12 +40,16 @@ distance rings (Settings → Display → Distance rings) act as measurement
 scaffolding; they have no alarm semantics.
 
 **AIS vessels** — triangles coloured by ship type. A 60-second fading trail
-shows recent positions. Vessels in the alarm tier turn red and blink with an
-always-visible label; vessels in the awareness tier turn amber with a hover
-label only.
+shows recent positions. Vessels in the alarm band turn red and blink with an
+always-visible label; vessels in the warning band get amber lines and a
+label on hover or tap. A snoozed boat never shows red: its alarm is capped
+at amber, and its popup says *Snoozed until hh:mm* with **Unsnooze**.
+While OnaPlotter's own CPA alarm raises nothing (Harbor mode, the CPA
+switch off, own position lost for 30 s) its own judgement paints nothing
+on the chip or in the vessel list either (a server plugin's alarm still
+does).
 
-**Crossing-situation lines** — drawn when a target's projected CPA falls into
-either tier:
+**Crossing-situation lines** — drawn for every target in either band:
 
 1. A dashed line from **own boat** to where own boat will be at the CPA
    timestamp (*own CPA point*).
@@ -49,7 +58,7 @@ either tier:
 3. A midpoint label showing the CPA distance in nautical miles and TCPA as
    minutes.
 
-Red for alarm-tier targets, amber for awareness-tier targets.
+Red for the alarm band, amber for the warning band.
 
 The colour follows whichever source raises the boat's CPA alarm (see
 [Two sources](#two-sources-the-server-plugin-first-this-plotter-for-the-rest)),
@@ -57,7 +66,9 @@ so the chart and the banner never disagree: a boat with a showing plugin
 alarm is red, one with a plugin warning at least amber, and a boat the
 plugin is judging never turns red from OnaPlotter's own thresholds alone,
 because OnaPlotter raises no alarm for it. Every other boat is coloured by
-OnaPlotter's own thresholds, as its own alarm is.
+OnaPlotter's own judgement, as its own alarm is: the chip, the vessel list
+(Layers panel) and the banner all read one evaluator
+(`CpaThreatEvaluator`), so they can't disagree.
 
 ## The alarm
 
@@ -210,40 +221,167 @@ after an acknowledge, the local rule judges the boat again.
   source raised it (a local alarm that is worse than a dismissed plugin
   warning still breaks through). Dismissing a plugin alarm also
   acknowledges it on the server, which clears it on every plotter.
-- **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes, for both
-  sources. Another dangerous vessel will still trigger the alarm. The
-  snooze is in-memory only, cleared by a page reload — a new watch is a
-  fresh start.
+- **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes (Settings
+  sets the length), for every CPA source. Another dangerous vessel will
+  still trigger the alarm. The snooze survives a page reload (it is kept
+  with an expiry in local storage); the chart chip follows it (amber at
+  most, popup *Snoozed until hh:mm* / **Unsnooze**). After the expiry the
+  boat alarms again if it still qualifies.
+- **Warning rows** — a local CPA warning shows as a banner row without
+  sound (unless *Sound the warning* is on) and can be snoozed or dismissed
+  like an alarm. A dismissed warning that turns into an alarm breaks
+  through the 15-minute cooldown. The banner shows at most three rows,
+  most severe and most imminent first; silent CPA warnings don't take one
+  of those three (an alarm or another rule's warning keeps its row), and
+  show beside them, at most three. A warning that beeps (its sound on)
+  counts like any alarm.
+- **Banner text** — `BOAT: CPA 0.34nm T -8′`; once the closest approach
+  is behind (the alarm holds up to 30 s past it) it reads
+  `BOAT: CPA 0.01nm passing`.
 
 Audio cadence is set by `Services/Alarms/AlarmAudioPolicy.cs`: a beep every
 1 s for `danger` (CPA alarms from either source, SHALLOW) and every 3 s for
-`warn` (WIND SHIFT, the plugin's CPA warnings). A single repeating tone so
-it's obvious to a sleeping captain. Awareness-tier targets never trigger
-audio.
+`warn` (WIND SHIFT, the plugin's CPA warnings, OnaPlotter's own CPA warning
+when its sound is on). A single repeating tone so it's obvious to a
+sleeping captain. OnaPlotter's own CPA warning is silent by default; the
+plugin's warnings sound as the server sends them (its notification's
+`method`), which OnaPlotter doesn't change. Only the alarm band is shared
+with other plotters (`notifications.security.collision.<boat>`); each
+plotter raises its own warnings.
 
 ## Tuning
 
-Settings → Alarms:
+Settings → Alarms, the **CPA alarm** card:
 
-| Setting               | Default     | What it does                                  |
-|-----------------------|-------------|-----------------------------------------------|
-| CPA & TCPA Alarm      | 0.1 nm / 30 min | Audible alarm fires when projected CPA is below the distance AND TCPA is inside the window. |
-| CPA & TCPA Awareness  | 1.0 nm / 30 min | Silent on-chart cross + hover label. Setter clamps awareness ≥ alarm so the alarm always sits inside an awareness band. |
-| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat with the values above; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found, and a further line names SK Derived Data (or another plugin) while it also raises CPA alarms. |
-| Depth Alarm           | 2 m         | Overrides CPA in the banner priority order.   |
-| Wind Shift Alarm      | 30° / 10 min| TWD change over the lookback, advisory-level (warn). |
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| Sailing area | Along the coast | A preset of both bands and the passing distance (table below), shown as words ("Alarm within 50 m ahead in 2 min"; metres below 0.1 nm). **Custom** starts from the current numbers and makes them editable. |
+| Alarm within … nm ahead in … min | 0.25 nm / 6 min | A boat crossing ahead inside these limits sounds the alarm. Custom only; values below 0.1 nm show their metres beside the input. |
+| Warning within … nm ahead in … min | 0.5 nm / 12 min | The same, for the warning; never narrower than the alarm on either axis. |
+| Sound the warning (soft pulse) | Off | Off: the warning shows on the banner and the chart without sound. On: it beeps every 3 s. The alarm always sounds. |
+| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat itself; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found, and a further line names SK Derived Data (or another plugin) while it also raises CPA alarms. |
 
-The **CPA** switch on the card hides both sources; the "All client alarms"
-master switch leaves the plugin's server alarms on. The CPA and
-awareness values apply only to the boats this plotter judges itself; the
-plugin's limits are set in its own settings on the server. When the
-plugin's status heartbeat reports it, the line under the switch ends with
-the plugin's sailing area (*In harbour*, *Along the coast*, *Offshore*).
+| Sailing area | Warning | Alarm | Passing distance |
+|--------------|---------|-------|------------------|
+| In harbour | 100 m / 5 min | 50 m / 2 min | 15 m |
+| Along the coast | 0.5 nm / 12 min | 0.25 nm / 6 min | 50 m |
+| Offshore | 1 nm / 20 min | 0.5 nm / 10 min | 100 m |
+| Custom | yours | yours | 50 m |
 
-All persisted to `localStorage` via `IAppSettings`; they take effect live —
-no reload needed. The classifier runs server-side
-(`Cpa.ClassifyThreat` inside `AisLayerController.BuildSnapshot`); the JS layer
-just reads the precomputed `cpaThreat` field on each vessel payload.
+The presets are the Collision Alerts plugin's; the plugin's own limits are
+set in its settings on the server. The **CPA** switch on the card hides
+both sources; the "All client alarms" master switch leaves the plugin's
+server alarms on. When the plugin's status heartbeat reports it, the line
+under the plugin switch ends with the plugin's sailing area.
+
+All persisted to `localStorage` via `IAppSettings`
+(`cpaSailingArea.v1`, `cpaAlarmNm.v1`, `tcpaAlarmMin.v1`, `cpaWarnNm.v1`,
+`tcpaWarnMin.v1`, `cpaWarnAudible.v1`); they take effect live.
+
+**Coming from the two-band model** (alarm 0.1 nm / 30 min, awareness
+1.0 nm / 30 min): limits never changed from those defaults (or never
+stored) become *Along the coast*. Anything else is kept as **Custom**,
+the alarm band from the old alarm and the warning band from the old
+awareness, and a one-time toast says the CPA alarm now judges crossing
+ahead and to review Settings > Alarms.
+
+## How a boat is judged
+
+### Ahead, astern, passing
+
+For each target OnaPlotter projects both boats on their current course
+and speed (the target dead-reckoned from its last fix to now) and
+computes the closest approach (CPA, TCPA) and where the target crosses
+our course line (the *bow crossing*: distance ahead of the GPS antenna,
+negative astern, and the time to it). A band is raised when:
+
+- the target **crosses ahead** within the band's distance and time, or
+- it **passes within the passing distance** (capped at the band's
+  distance) within the band's time, on any side: head-on, overtaking,
+  crossing behind.
+
+A boat crossing behind us, or passing more than the passing distance off,
+stays quiet: a head-on boat passing 80 m to starboard along the coast is
+no alarm, a boat crossing 200 m ahead in 4 minutes is.
+
+While own ship is stopped (below 0.5 kn, or at anchor) it has no bow:
+nothing crosses ahead, so a band is raised by the closest approach alone,
+and any approach within the warning distance warns. A stopped boat can't
+get out of the way, so the passing distance is at least 50 m. Drifting
+(stopped, not at anchor) with a target on your limits (6 kn or more, or
+restricted), the alarm takes the whole alarm distance: an 8 kn ship
+passing 100 m off a drifting yacht sounds. At anchor, see below.
+
+### Targets without COG
+
+Many transponders drop COG at rest. A target under 0.5 kn without a COG
+is judged as stopped (where it is); a moving target without COG can't be
+projected and gets no band.
+
+### Hysteresis
+
+A raised band holds until the target is beyond 1.2 × the band's distance
+or time, or 30 s past its closest approach. A crossing that COG noise
+flips from just ahead to just astern holds the band but never raises it.
+So a boat wobbling around the alarm distance sounds once, not every few
+seconds, and the banner doesn't drop while the boat is still alongside.
+When a target moves to other limits (overtaking begins, both slow under
+3 kn) a band already raised holds until it would be released on the old
+limits too, so a set switch never drops an alarm in one report.
+
+The band each boat holds lives in `CpaThreatEvaluator`, a singleton shared
+by the alarm rule (1 Hz), the chart chip (each AIS push) and the vessel
+list. State not refreshed for 30 s (Harbor mode, the rule switched off)
+starts fresh.
+
+### Harbour limits by themselves
+
+`CpaLimitSelector` picks the limits per target:
+
+- **Harbour limits** when own ship is stopped (below 0.5 kn) or at anchor,
+  when both boats have been under 3 kn for 30 s (released only above
+  3 kn + 0.25 m/s), or when the target is stopped or moored
+  (`MooredVesselTracker`: a moored / anchored navigation state, or under
+  1 kn for 60 s).
+- **Your limits capped to harbour distances** while own ship overtakes a
+  slower boat (own speed along its course faster than it, and more than
+  22.5° abaft its beam, within 1 nm).
+
+On harbour and capped limits only the alarm is harbour-tight (15 m
+passing); the warning keeps your sailing area's passing distance (50 m
+along the coast, 100 m offshore), so overtaking a 3 kn boat 40 m off
+warns silently and never sounds.
+- **Your limits** otherwise, and always for a target not under command,
+  restricted in its ability to manoeuvre or aground, and for a target
+  making 6 kn or more toward a stopped own ship.
+
+A moored hull is never exempt: motoring at 1.5 kn toward a berthed boat
+30 m dead ahead alarms; one 20 m beside the track (outside the 15 m
+harbour alarm passing distance) only warns, silently. A stopped boat dead ahead at 6 kn
+warns from 5 minutes and alarms from 2 minutes out.
+
+### At anchor
+
+At anchor (the anchor alarm plugin has a drop point and own ship makes
+under 1 kn; above that it is under way, anchor alarm left on or not) own
+ship counts as stopped and the swing circle is the measure: the passing distance, and
+with it the alarm, grows to the anchor alarm's radius (at least 50 m,
+never past the warning distance). With harbour limits the warning
+shrinks onto the same circle, so a dinghy motoring past 70 m off a 60 m
+swing circle is no news, one 55 m off alarms. A fast ferry (6 kn or more)
+keeps your limits: passing 300 m off it warns, and only coming inside the
+swing circle would sound.
+
+### Slow targets and old fixes
+
+A class B boat below 2 kn reports every 3 minutes, so its position is
+mostly dead reckoned. Raising (never holding) is careful about that:
+
+- a raise extrapolates a fix at most 60 s (display and holding use the
+  full 210 s);
+- a target under 3 kn judged on harbour limits raises the alarm only once
+  its last *reported* position is inside the limits too, or that report is
+  40 s old; until then it shows as a warning.
 
 ## How the math works (`OnaPlotter/Utilities/Cpa.cs`)
 
@@ -252,77 +390,43 @@ equirectangular projection is accurate to a fraction of a percent. Polar
 regions are the exception (see the *Limitations* section below).
 
 Given two vessels with positions in degrees and (COG, SOG) in (radians from
-north, m/s), the math is:
+north, m/s), `Cpa.ComputePassage`:
 
-1. Pick a local origin at the midpoint of the two vessels, project both
-   positions to metres using `metresPerDegLon = 111_320 · cos(midLat)`.
-2. Build 2-D velocity vectors from (COG, SOG):
-   `v = (sin(COG) · SOG, cos(COG) · SOG)`.
-3. Relative position `dp = own - target`; relative velocity `dv = vₒ − vₜ`.
-4. Minimise `|dp + dv·t|²` analytically:
-   `t* = −(dp · dv) / (dv · dv)`.
-5. If `t* < 0`, the CPA has already happened — vessels are diverging, return
-   `null`.
-6. Otherwise plug `t*` back in:
-   `cpa = |dp + dv·t*|` (metres → nm by dividing by 1852),
-   `tcpa = t*` (seconds → minutes by dividing by 60).
+1. Projects both positions to metres around their midpoint
+   (`metresPerDegLon = 111_320 · cos(midLat)`); the target's position
+   relative to own ship is `r`.
+2. Builds velocities `v = (sin(COG) · SOG, cos(COG) · SOG)`; a boat below
+   0.5 kn (0.26 m/s) counts as stopped (zero velocity). The relative
+   velocity is `v = vₜ − vₒ`.
+3. Minimises `|r + v·t|²`: `t* = −(r · v) / (v · v)`; TCPA is `t*`
+   (negative once passed), CPA is `|r + v·t*|`.
+4. Bow crossing, with `u` own course: `across = v.x·u.y − v.y·u.x`,
+   `time = −(r.x·u.y − r.y·u.x) / across`, `distance = (r + v·time) · u`;
+   none while own ship is stopped or the target moves parallel to our
+   course.
 
-Two edge cases:
-
-- **Both stationary** — return `null` (no approach is happening).
-- **Parallel courses at same speed** — `|dv|² ≈ 0`; return the current
-  separation with `TCPA = 0` (they're already at their minimum distance).
-
-The SOG stationary threshold is 0.1 m/s (~0.2 kn).
-
-## Auto-muting moored vessels
-
-A harbour tug drifting on its lines, a fishing boat jogging on station, or
-a ferry waiting for a berth should not keep waking the captain.
-`MooredVesselTracker` watches every AIS vessel:
-
-- SOG stays below 0.514 m/s (~1 kn) for 60 s straight → vessel is *moored*
-  and skipped by the CPA loop.
-- SOG climbs back above the threshold → clock resets, vessel becomes a
-  candidate again immediately.
-- Vessel drops off AIS range → `Cleanup(activeContexts)` evicts its entry so
-  the dictionary doesn't grow without bound.
-
-The dwell is short enough (60 s vs. earlier 120 s) that anchored neighbours
-stop chattering the CPA alarm within a minute of settling, but long enough
-that a vessel briefly slowing through a turn doesn't get silently exempted
-from the projection. See `OnaPlotter.Tests/MooredVesselTrackerTests.cs`.
+Nothing closes (both stopped, or same course and speed): no passage at
+all, so two boats abreast or at anchor never alarm on their steady
+distance. The zones (`CpaZones`) and the limit choice (`CpaLimitSelector`)
+are pure and fuzz-tested.
 
 ## Performance
 
 The alarm pipeline is debounced to 1 Hz even if SignalK deltas arrive at 3+
-Hz. Work per tick:
-
-- `AisStore.GetVessels()` — a cached array rebuilt only when the backing
-  dictionary version changed.
-- For each vessel: early-out if position / COG / SOG is null, then the moored
-  check (O(1) dictionary lookup), then the snooze check (same), then
-  `Cpa.Compute` (constant work). First match raises the alarm and exits.
-
-On a busy coastline with 40 AIS targets that's ~40 constant-time checks per
-second — negligible even on a Pi.
+Hz. Per target per tick: an early-out if position / COG / SOG is null, the
+moored check (O(1) dictionary lookup), one `ComputePassage` (constant
+work) and the zone judgement; a second projection only on a raise from an
+old fix or a slow target. The evaluator answers a second consumer at the
+same instant from its cache. COLREGS runs only for boats in a band.
 
 ## What's drawn in JavaScript
 
-The Leaflet side (`wwwroot/js/leafletInterop.js`) owns the visual crossing
-lines so they can update on every position fix without Blazor re-renders.
-C# and JS each have their own copy of the CPA math:
-
-- **C# `Utilities/Cpa.cs`** — used by `Services/AlarmManager` (via
-  `CpaAlarmRule`) to drive the banner, and by `Map.razor.BuildVesselList`
-  to sort the vessel list.
-- **JS `geoMath.js:computeCpa`** — used by `updateAisTargets` to colour
-  targets and draw crossing lines. Covered by Node's `node:test` suite in
-  `geoMath.test.js`.
-
-Both implementations are ported from the same derivation and exercised by
-parallel test suites. The JS copy cannot call into Blazor during the AIS
-push, which happens at 3 Hz on a fast delta feed.
+All CPA math and classification is C#. The Leaflet side
+(`wwwroot/js/aisLayer.js`) only renders what `AisLayerController` pushes:
+the `cpaThreat` band (`none` / `warn` / `alarm`), the `cpaOverlay` mode,
+the CPA points (`cpaPointLat/Lon`, `ownCpaPointLat/Lon`), and
+`snoozedUntil` for the popup. CSS classes `cpa-warn` / `cpa-danger` and
+`cpa-x-warn` / `cpa-x-danger` follow the band.
 
 ## Limitations
 
@@ -341,28 +445,32 @@ push, which happens at 3 Hz on a fast delta feed.
   and run through the same CPA / snooze / banner pipeline as AIS vessels
   - they render as outline triangles to keep them visually distinct on
   the chart but participate in the same alarm logic.
-- **No buddy-list integration yet** — the `BuddyListApi` detects
-  `sbender9/signalk-buddylist-plugin`, but the UI doesn't yet mark buddies
-  specially or exempt them from CPA alarms. On the roadmap.
+- **Bow crossing from the GPS antenna** — the crossing distance is
+  measured from the antenna, not the bow; inside the passing distance this
+  doesn't matter, and the ahead/astern call near the bow is held by the
+  hysteresis.
 
 ## Where things live
 
 | Concern                        | File                                                      |
 |--------------------------------|-----------------------------------------------------------|
-| CPA math + ClassifyThreat (C#) | `OnaPlotter/Utilities/Cpa.cs`                             |
-| CPA math (JS)                  | `OnaPlotter/wwwroot/js/geoMath.js` (`computeCpa`)         |
-| Alarm + awareness thresholds   | `OnaPlotter/Services/AppSettingsService.cs` (`CpaAlarmNm`, `TcpaAlarmMin`, `CpaAwarenessNm`, `TcpaAwarenessMin`) |
-| Moored auto-mute               | `OnaPlotter/Services/MooredVesselTracker.cs`              |
-| Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeActiveAsync`, `SnoozeAsync`) |
+| CPA / bow crossing math        | `OnaPlotter/Utilities/Cpa.cs` (`ComputePassage`)          |
+| Bands, presets, hysteresis     | `OnaPlotter/Utilities/CpaZones.cs`                        |
+| Harbour / cut limits, anchor   | `OnaPlotter/Utilities/CpaLimitSelector.cs`                |
+| The one classifier (stateful)  | `OnaPlotter/Services/Alarms/CpaThreatEvaluator.cs`        |
+| CPA settings + migration       | `OnaPlotter/Services/AppSettingsService.cs` (`LoadCpaAsync`, `CpaZoneSet`) |
+| Moored classification          | `OnaPlotter/Services/MooredVesselTracker.cs`              |
+| Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeAsync`, snooze ledger) |
 | CPA alarm rule                 | `OnaPlotter/Services/Alarms/CpaAlarmRule.cs`              |
 | Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
 | Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
-| Chip classifier (C#)           | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `ThreatToWireString`) |
+| Chart chip                     | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `CapForSnooze`, `ThreatToWireString`) |
+| Vessel list                    | `OnaPlotter/Services/Map/VesselListBuilder.cs`            |
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
 | Quiet chip on the map          | `OnaPlotter/Components/Map/CollisionAlertsQuietChip.razor` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
 | Chip rendering + CPA lines     | `OnaPlotter/wwwroot/js/aisLayer.js`                       |
 | Distance rings (helm scaffold) | `OnaPlotter/wwwroot/js/aisLayer.js` (`setDistanceRings`)  |
-| Settings UI                    | `OnaPlotter/Components/Pages/Settings.razor`              |
-| Tests                          | `OnaPlotter.Tests/CpaTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `geoMath.test.js` |
+| Settings UI                    | `OnaPlotter/Components/Settings/CpaAlarmCard.razor`       |
+| Tests                          | `OnaPlotter.Tests/CpaScenarioTests.cs` (encounters end to end), `CpaPassageTests.cs`, `CpaZonesTests.cs`, `CpaZonesFuzzTests.cs`, `CpaLimitSelectorTests.cs`, `CpaThreatEvaluatorTests.cs`, `CpaSettingsTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `DerivedDataCpaTests.cs` |

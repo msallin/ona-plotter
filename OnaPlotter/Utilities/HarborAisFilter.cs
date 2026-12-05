@@ -8,6 +8,9 @@ namespace OnaPlotter.Utilities;
 /// out of <c>Map.razor.PushAisTargets</c> so the moored-filter contract
 /// is unit-testable without bUnit + JS interop; Map.razor delegates the
 /// filtering decision and stays focused on the JS-payload assembly.
+/// <para>Hiding is all the moored classification does here. Outside
+/// Harbor mode a moored hull is still judged for CPA, on harbour limits
+/// (<see cref="CpaLimitSelector"/>), never exempted.</para>
 /// </summary>
 public static class HarborAisFilter
 {

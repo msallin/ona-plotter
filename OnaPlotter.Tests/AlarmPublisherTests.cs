@@ -74,6 +74,9 @@ public class AlarmPublisherTests
             _active.Select(a => (a, _ruleFor(a))).ToList();
         public int HiddenAlarmsCount => 0;
         public IReadOnlyList<SnoozedTarget> SnoozedTargets => [];
+        public int SnoozeVersion => 0;
+        public DateTime? SnoozedUntil(string targetKey) => null;
+        public bool IsSnoozed(string targetKey) => false;
         public IReadOnlyList<DismissedAlarm> DismissedHistory => [];
         public int SnoozeDurationMinutes => 10;
         public IReadOnlyList<AlarmRuleId> RegisteredRuleIds => [];

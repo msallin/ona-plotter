@@ -124,7 +124,7 @@ public class AisVesselPresentationTests
 
     [Test]
     [Arguments(Cpa.Threat.Alarm, AisCpaOverlay.Alarm)]
-    [Arguments(Cpa.Threat.Awareness, AisCpaOverlay.Awareness)]
+    [Arguments(Cpa.Threat.Warn, AisCpaOverlay.Warn)]
     [Arguments(Cpa.Threat.None, AisCpaOverlay.None)]
     public async Task CpaOverlay_FollowsThreatForClosingTarget(Cpa.Threat threat, AisCpaOverlay expected)
     {

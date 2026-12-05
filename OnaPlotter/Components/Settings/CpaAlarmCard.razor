@@ -1,0 +1,124 @@
+@* The CPA alarm card on the Settings page: the rule switch, the sailing
+   area (a preset of both tiers plus the passing distance), the two tiers
+   (read-only words for a preset, editable numbers for Custom, which
+   starts from the preset's numbers), whether the warning tier beeps, and
+   the Collision Alerts plugin switch. *@
+
+@using System.Globalization
+@using OnaPlotter.Models
+@using OnaPlotter.Utilities
+@implements IDisposable
+@inject IAppSettings AppSettings
+
+<AlarmRuleEnableToggle Rule="AlarmRuleId.Cpa" AlsoControls="AlarmRuleId.CollisionAlerts" />
+<label class="form-label">CPA alarm</label>
+<div class="btn-group w-100" role="group" aria-label="Sailing area">
+    @foreach (var (area, label) in Areas)
+    {
+        <input type="radio" class="btn-check" name="cpa-area" autocomplete="off"
+               id="@($"cpa-area-{area.ToString().ToLowerInvariant()}")"
+               checked="@(AppSettings.CpaSailingArea == area)"
+               @onchange="() => AppSettings.SetCpaSailingAreaAsync(area)" />
+        <label class="btn btn-outline-secondary btn-sm"
+               for="@($"cpa-area-{area.ToString().ToLowerInvariant()}")">@label</label>
+    }
+</div>
+
+@if (AppSettings.CpaSailingArea == CpaSailingArea.Custom)
+{
+    <div class="input-group mt-2 cpa-tier-alarm">
+        <span class="input-group-text">Alarm within</span>
+        <input type="number" class="form-control" step="0.01" min="0.01" max="5"
+               id="cpa-alarm-nm" aria-label="Alarm distance in nautical miles"
+               value="@Nm(AppSettings.CpaAlarmNm)"
+               @onchange="e => SetNumAsync(e, AppSettings.SetCpaAlarmNmAsync)" />
+        <span class="input-group-text">nm@(MetresHint(AppSettings.CpaAlarmNm)) ahead in</span>
+        <input type="number" class="form-control" step="1" min="1" max="120"
+               id="cpa-alarm-min" aria-label="Alarm time in minutes"
+               value="@Min(AppSettings.TcpaAlarmMin)"
+               @onchange="e => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync)" />
+        <span class="input-group-text">min</span>
+    </div>
+    <div class="input-group mt-2 cpa-tier-warn">
+        <span class="input-group-text">Warning within</span>
+        <input type="number" class="form-control" step="0.01" min="0.01" max="10"
+               id="cpa-warn-nm" aria-label="Warning distance in nautical miles"
+               value="@Nm(AppSettings.CpaWarnNm)"
+               @onchange="e => SetNumAsync(e, AppSettings.SetCpaWarnNmAsync)" />
+        <span class="input-group-text">nm@(MetresHint(AppSettings.CpaWarnNm)) ahead in</span>
+        <input type="number" class="form-control" step="1" min="1" max="120"
+               id="cpa-warn-min" aria-label="Warning time in minutes"
+               value="@Min(AppSettings.TcpaWarnMin)"
+               @onchange="e => SetNumAsync(e, AppSettings.SetTcpaWarnMinAsync)" />
+        <span class="input-group-text">min</span>
+    </div>
+}
+else
+{
+    @* A preset reads as words; Custom (which starts from these numbers)
+       makes them editable. *@
+    <div class="mt-2 cpa-summary">
+        <div class="cpa-tier-alarm">Alarm within <strong>@Distance(AppSettings.CpaAlarmNm)</strong> ahead in <strong>@Min(AppSettings.TcpaAlarmMin) min</strong></div>
+        <div class="cpa-tier-warn">Warning within <strong>@Distance(AppSettings.CpaWarnNm)</strong> ahead in <strong>@Min(AppSettings.TcpaWarnMin) min</strong></div>
+    </div>
+}
+<small class="text-muted d-block mt-1 cpa-help">
+    Boats crossing ahead inside these limits alarm. Boats crossing behind you or passing
+    more than @PassingText off stay quiet. Harbour limits apply by themselves when both
+    boats are under 3 kn, to stopped and moored boats, and while you are at anchor.
+</small>
+
+<div class="form-check form-switch mt-2">
+    <input class="form-check-input" type="checkbox" role="switch"
+           id="cpa-warn-audible"
+           checked="@AppSettings.CpaWarnAudible"
+           @onchange="e => AppSettings.SetCpaWarnAudibleAsync(e.Value is bool b && b)" />
+    <label class="form-check-label" for="cpa-warn-audible">Sound the warning (soft pulse)</label>
+</div>
+<small class="text-muted d-block cpa-warn-audible-note">
+    @(AppSettings.CpaWarnAudible
+        ? "On: the warning beeps every 3 s; the alarm keeps its klaxon."
+        : "Off: the warning shows in the banner and on the chart without sound.")
+</small>
+
+<CollisionAlertsSourceToggle />
+
+@code {
+    private static readonly (CpaSailingArea Area, string Label)[] Areas =
+    [
+        (CpaSailingArea.Harbour, "In harbour"),
+        (CpaSailingArea.Coastal, "Along the coast"),
+        (CpaSailingArea.Offshore, "Offshore"),
+        (CpaSailingArea.Custom, "Custom"),
+    ];
+
+    /// <summary>"15 m" / "50 m" / "100 m": the chosen set's passing
+    /// distance, rounded to the metre.</summary>
+    private string PassingText => $"{AppSettings.CpaZoneSet.PassingM:F0} m";
+
+    // Three decimals keep 50 m (0.027 nm) in a custom input.
+    private static string Nm(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>A short distance reads in metres: "50 m" below 0.1 nm,
+    /// else "0.25 nm".</summary>
+    private static string Distance(double nm) => nm < 0.1
+        ? $"{Math.Round(nm * 1852):F0} m"
+        : $"{Nm(nm)} nm";
+
+    /// <summary>" (50 m)" after a custom value below 0.1 nm.</summary>
+    private static string MetresHint(double nm) => nm < 0.1 ? $" ({Math.Round(nm * 1852):F0} m)" : "";
+    private static string Min(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+
+    /// <summary>Non-numeric input keeps the existing value; the service
+    /// applies floors and the warning &gt;= alarm rule.</summary>
+    private static Task SetNumAsync(ChangeEventArgs e, Func<double, Task> set)
+        => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+            ? set(v)
+            : Task.CompletedTask;
+
+    protected override void OnInitialized() => AppSettings.OnSettingsChanged += Changed;
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => AppSettings.OnSettingsChanged -= Changed;
+}

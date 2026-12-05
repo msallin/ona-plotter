@@ -68,7 +68,7 @@ public class MapAisJsTests
                     Context = "v1", Lat = 1.5, Lon = 2.5,
                     MarkerTone = OnaPlotter.Services.Map.AisTone.Danger,
                     VectorTone = OnaPlotter.Services.Map.AisTone.Ship,
-                    CpaOverlay = OnaPlotter.Services.Map.AisCpaOverlay.Awareness,
+                    CpaOverlay = OnaPlotter.Services.Map.AisCpaOverlay.Warn,
                     LastAisSeen = "2026-01-01T11:59:00Z",
                     TrailAppend = [1.5, 2.5],
                     TrailTrim = 2,
@@ -84,7 +84,7 @@ public class MapAisJsTests
         await Assert.That(root.GetProperty("removed")[0].GetString()).IsEqualTo("v2");
         await Assert.That(v.GetProperty("markerTone").GetString()).IsEqualTo("danger");
         await Assert.That(v.GetProperty("vectorTone").GetString()).IsEqualTo("ship");
-        await Assert.That(v.GetProperty("cpaOverlay").GetString()).IsEqualTo("awareness");
+        await Assert.That(v.GetProperty("cpaOverlay").GetString()).IsEqualTo("warn");
         await Assert.That(v.GetProperty("trailTrim").GetInt32()).IsEqualTo(2);
         await Assert.That(v.TryGetProperty("static", out _)).IsFalse();
         await Assert.That(v.TryGetProperty("trail", out _)).IsFalse();

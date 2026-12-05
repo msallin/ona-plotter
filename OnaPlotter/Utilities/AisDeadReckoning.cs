@@ -35,6 +35,15 @@ public static class AisDeadReckoning
     /// </list>
     /// </summary>
     public static Position? PositionAt(AisVessel v, DateTime nowUtc)
+        => PositionAt(v, nowUtc, MaxProjectionAge);
+
+    /// <summary>
+    /// As <see cref="PositionAt(AisVessel, DateTime)"/>, but extrapolates
+    /// at most <paramref name="maxExtrapolation"/> past the fix: a fix
+    /// 90 s old with a 60 s cap is advanced 60 s. Staleness still follows
+    /// <see cref="MaxProjectionAge"/>.
+    /// </summary>
+    public static Position? PositionAt(AisVessel v, DateTime nowUtc, TimeSpan maxExtrapolation)
     {
         if (v.Latitude is not double lat || v.Longitude is not double lon) return null;
         if (v.PositionUpdatedUtc is not DateTime fixUtc) return new Position(lat, lon);
@@ -47,6 +56,7 @@ public static class AisDeadReckoning
             || !double.IsFinite(sog) || !double.IsFinite(cog) || sog <= 0)
             return new Position(lat, lon);
 
+        if (age > maxExtrapolation) age = maxExtrapolation > TimeSpan.Zero ? maxExtrapolation : TimeSpan.Zero;
         var (pLat, pLon) = GeoMath.DestPoint(lat, lon, cog, sog * age.TotalSeconds);
         return new Position(pLat, pLon);
     }

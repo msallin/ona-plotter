@@ -20,13 +20,16 @@ public class AppSettingsServiceTests
         // declared field default and the InitializeAsync fallback
         // surfaces here.
         await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(2.0);
-        // Two-tier CPA defaults: alarm tier strict (0.1 nm / 30 min),
-        // awareness tier wider (1.0 nm / 30 min). Pinning both keeps
-        // a future tweak to either side from sneaking through unseen.
-        await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.1);
-        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(30.0);
-        await Assert.That(svc.CpaAwarenessNm).IsEqualTo(1.0);
-        await Assert.That(svc.TcpaAwarenessMin).IsEqualTo(30.0);
+        // CPA defaults: the Coastal sailing area (alarm 0.25 nm / 6 min,
+        // warning 0.5 nm / 12 min), warning silent.
+        await Assert.That(svc.CpaSailingArea).IsEqualTo(OnaPlotter.Utilities.CpaSailingArea.Coastal);
+        await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.25);
+        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(6.0);
+        await Assert.That(svc.CpaWarnNm).IsEqualTo(0.5);
+        await Assert.That(svc.TcpaWarnMin).IsEqualTo(12.0);
+        await Assert.That(svc.CpaZoneSet).IsEqualTo(OnaPlotter.Utilities.CpaZones.Coastal);
+        await Assert.That(svc.CpaWarnAudible).IsFalse();
+        await Assert.That(svc.CpaModelNoticePending).IsFalse();
         await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
     }
 

@@ -46,15 +46,15 @@ public enum AisTone
     [JsonStringEnumMemberName("radar")] Radar,
 }
 
-/// <summary>Closing-encounter overlay for a target. <see cref="Alarm"/>
-/// always draws; <see cref="Awareness"/> draws only while the helm has
-/// the target click-selected (a renderer-local UI state).</summary>
+/// <summary>Closing-encounter overlay for a target: red with a pinned
+/// chip for <see cref="Alarm"/>, amber with a chip on hover / tap for
+/// <see cref="Warn"/>.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AisCpaOverlay>))]
 public enum AisCpaOverlay
 {
     [JsonStringEnumMemberName("none")] None,
     [JsonStringEnumMemberName("alarm")] Alarm,
-    [JsonStringEnumMemberName("awareness")] Awareness,
+    [JsonStringEnumMemberName("warn")] Warn,
 }
 
 /// <summary>
@@ -164,7 +164,7 @@ public sealed record AisVesselPayload
     [JsonPropertyName("vectorEndLon"), JsonIgnore(Condition = SkipNull)]
     public double? VectorEndLon { get; init; }
 
-    /// <summary>"none" / "awareness" / "alarm" threat band.</summary>
+    /// <summary>"none" / "warn" / "alarm" threat band.</summary>
     [JsonPropertyName("cpaThreat")] public string CpaThreat { get; init; } = "none";
 
     [JsonPropertyName("cpaOverlay")] public AisCpaOverlay CpaOverlay { get; init; }
@@ -198,9 +198,16 @@ public sealed record AisVesselPayload
     [JsonPropertyName("colregsGiveWay"), JsonIgnore(Condition = SkipDefault)]
     public bool ColregsGiveWay { get; init; }
 
-    /// <summary>Popup offers "Snooze alarm" (threatening, not a buddy).</summary>
+    /// <summary>Popup offers "Snooze alarm" (threatening, not a buddy,
+    /// not already snoozed).</summary>
     [JsonPropertyName("snoozable"), JsonIgnore(Condition = SkipDefault)]
     public bool Snoozable { get; init; }
+
+    /// <summary>End of the helm's snooze on this boat, ISO 8601 UTC; the
+    /// popup shows "Snoozed until hh:mm" with Unsnooze. Null when not
+    /// snoozed.</summary>
+    [JsonPropertyName("snoozedUntil"), JsonIgnore(Condition = SkipNull)]
+    public string? SnoozedUntil { get; init; }
 
     /// <summary>Popup values, rounded to their display precision so an
     /// unchanged reading doesn't count as a change.</summary>

@@ -64,6 +64,46 @@ describe('AIS popup', () => {
         };
         assertInert(buildAisPopupHtml(rec));
     });
+
+    it('escapes the Unsnooze link of a snoozed boat', () => {
+        const rec = {
+            v: {
+                context: `vessels.urn:mrn:imo:mmsi:${ATTR_PAYLOAD}`,
+                lastAisSeen: '2026-05-17T11:42:13Z',
+                snoozedUntil: '2026-05-17T11:52:13Z',
+            },
+            s: { title: 'X', name: ATTR_PAYLOAD, mmsi: '' },
+        };
+        assertInert(buildAisPopupHtml(rec));
+    });
+});
+
+describe('AIS popup snooze row', () => {
+    const base = { context: 'vessels.urn:mrn:imo:mmsi:211234567', lastAisSeen: '2026-05-17T11:42:13Z' };
+    // No MMSI: the flag lookup needs a DOM.
+    const s = { title: 'ALPHA', name: 'ALPHA', mmsi: '' };
+
+    it('offers Snooze on a threatening boat', () => {
+        const html = buildAisPopupHtml({ v: { ...base, snoozable: true }, s });
+        assert.ok(html.includes('data-ona-snooze="1"'));
+        assert.ok(!html.includes('data-ona-unsnooze'));
+    });
+
+    it('shows the snooze end and Unsnooze on a snoozed boat', () => {
+        // Snoozed until 11:52 UTC; rendered in the tablet's local time.
+        const until = '2026-05-17T11:52:13Z';
+        const d = new Date(until);
+        const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const html = buildAisPopupHtml({ v: { ...base, snoozedUntil: until }, s });
+        assert.ok(html.includes(`Snoozed until ${hhmm}`));
+        assert.ok(html.includes('data-ona-unsnooze="1"'));
+        assert.ok(!html.includes('data-ona-snooze="1"'));
+    });
+
+    it('shows neither on a quiet boat', () => {
+        const html = buildAisPopupHtml({ v: { ...base }, s });
+        assert.ok(!html.includes('snooze'));
+    });
 });
 
 describe('marine POI popup', () => {

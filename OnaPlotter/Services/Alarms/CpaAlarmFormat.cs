@@ -15,9 +15,14 @@ internal static class CpaAlarmFormat
     /// prime glyph for minutes, signed leading dash so it reads as
     /// "time-minus-N" rather than "T plus N". Helm reads CPA distance +
     /// time-to-encounter as one phrase.
-    /// <code>("ALPHA", 0.4213, 5.4, " - Crossing, give way") -> "ALPHA: CPA 0.42nm T -5′ - Crossing, give way"</code></summary>
+    /// A closest approach already behind (an alarm held a little past it)
+    /// reads "passing" instead of a countdown.
+    /// <code>("ALPHA", 0.4213, 5.4, " - Crossing, give way") -> "ALPHA: CPA 0.42nm T -5′ - Crossing, give way"
+    /// ("ALPHA", 0.0108, -0.2, "")                       -> "ALPHA: CPA 0.01nm passing"</code></summary>
     public static string Message(string name, double cpaNm, double tcpaMin, string colregsSuffix)
-        => $"{name}: CPA {cpaNm:F2}nm T -{tcpaMin:F0}′{colregsSuffix}";
+        => tcpaMin < 0
+            ? $"{name}: CPA {cpaNm:F2}nm passing{colregsSuffix}"
+            : $"{name}: CPA {cpaNm:F2}nm T -{tcpaMin:F0}′{colregsSuffix}";
 
     /// <summary>
     /// COLREGS classification + own role for the banner, e.g.

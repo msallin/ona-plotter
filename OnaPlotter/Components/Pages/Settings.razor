@@ -752,56 +752,11 @@
         </div>
     </div>
 
-    @* CPA & TCPA Alarm — inner band, audible klaxon + red-blink + always-on label. *@
+    @* CPA alarm: sailing area, the two tiers, warning sound, plugin source. *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Cpa" AlsoControls="AlarmRuleId.CollisionAlerts" />
-                <label class="form-label">CPA &amp; TCPA Alarm</label>
-                <div class="input-group">
-                    <span class="input-group-text">CPA</span>
-                    <input type="number" class="form-control" step="0.05" min="0.01" max="5"
-                           aria-label="Alarm CPA distance in nautical miles"
-                           value="@AppSettings.CpaAlarmNm.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
-                           @onchange="(e) => OnCpaAlarmNmChanged(e)" />
-                    <span class="input-group-text">nm</span>
-                </div>
-                <div class="input-group mt-2">
-                    <span class="input-group-text">TCPA</span>
-                    <input type="number" class="form-control" step="1" min="1" max="120"
-                           aria-label="Alarm TCPA window in minutes"
-                           value="@AppSettings.TcpaAlarmMin"
-                           @onchange="(e) => OnTcpaAlarmMinChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Audible klaxon + red-blink + always-on label fires when a vessel's projected CPA falls below this distance AND its TCPA is inside this window.</small>
-                <CollisionAlertsSourceToggle />
-            </div>
-        </div>
-    </div>
-
-    @* CPA & TCPA Awareness — outer band, silent on-chart cross + hover label. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <label class="form-label">CPA &amp; TCPA Awareness</label>
-                <div class="input-group">
-                    <span class="input-group-text">CPA</span>
-                    <input type="number" class="form-control" step="0.1" min="0.01" max="10"
-                           aria-label="Awareness CPA distance in nautical miles"
-                           value="@AppSettings.CpaAwarenessNm.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
-                           @onchange="(e) => OnCpaAwarenessNmChanged(e)" />
-                    <span class="input-group-text">nm</span>
-                </div>
-                <div class="input-group mt-2">
-                    <span class="input-group-text">TCPA</span>
-                    <input type="number" class="form-control" step="1" min="1" max="120"
-                           aria-label="Awareness TCPA window in minutes"
-                           value="@AppSettings.TcpaAwarenessMin"
-                           @onchange="(e) => OnTcpaAwarenessMinChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Silent on-chart cross + hover label - "watch this one". Automatically clamped to be at least the alarm values; values below alarm don't make sense.</small>
+                <CpaAlarmCard />
             </div>
         </div>
     </div>
@@ -1785,17 +1740,6 @@
     private Task OnDepthChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetDepthAlarmThresholdAsync, min: 0);
 
-    private Task OnCpaAlarmNmChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetCpaAlarmNmAsync);
-
-    private Task OnTcpaAlarmMinChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync);
-
-    private Task OnCpaAwarenessNmChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetCpaAwarenessNmAsync);
-
-    private Task OnTcpaAwarenessMinChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetTcpaAwarenessMinAsync);
 
     private async Task OnHeadingPrefChanged(bool magnetic)
         => await AppSettings.SetPreferMagneticHeadingAsync(magnetic);

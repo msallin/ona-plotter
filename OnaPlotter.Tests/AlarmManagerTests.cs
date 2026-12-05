@@ -39,7 +39,7 @@ public class AlarmManagerTests
         IAlarmRule[] rules =
         [
             new ShallowAlarmRule(),
-            new CpaAlarmRule(new OnaPlotter.Services.MooredVesselTracker(), FakeCollisionAlertSource.None),
+            TestCpaRule.Create(),
             new WindShiftAlarmRule(),
         ];
         var mgr = AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), settings);
@@ -209,13 +209,8 @@ public class AlarmManagerTests
     {
         var (mgr, clock, settings, _) = NewMgr();
         // Own at origin, going north at 5 kn. Target 0.4 nm north going
-        // south at 5 kn (inside the 0.5 nm default guard zone -> Danger
-        // band). Not 1 nm: that (1/60 deg lat) sits right at the
-        // outer-ring boundary, and with the current-distance gate (alarm
-        // rule shares the chart-overlay's Cpa.ClassifyThreat) it lands on
-        // the wrong side and the alarm would not fire. 0.4 nm is
-        // comfortably inside the guard zone and exercises the head-on
-        // geometry.
+        // south at 5 kn: head-on, closest approach 0 in 2.4 min, inside
+        // the Coastal alarm tier (6 min) -> Danger band.
         var data = Nav(lat: 0, lon: 0, cogRad: 0, sogMs: 2.57);   // ~5 kn
         var target = Vessel("vessels.ctx1", 0.4/60.0, 0, cogRad: Math.PI, sogMs: 2.57);
 
@@ -781,6 +776,130 @@ public class AlarmManagerTests
 
         await Assert.That(mgr.SnoozedTargets.Count).IsEqualTo(0);
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
+    }
+
+    // --- snooze ledger read by the chart / vessel list -----------------
+
+    [Test]
+    public async Task IsSnoozed_FalseForUnknownTarget()
+    {
+        var (mgr, _, _) = NewMgrWith(new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x"));
+        await Assert.That(mgr.IsSnoozed("vessels.x")).IsFalse();
+        await Assert.That(mgr.SnoozedUntil("vessels.x")).IsNull();
+    }
+
+    [Test]
+    public async Task IsSnoozed_TrueUntilExpiry_ThenFalse()
+    {
+        var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
+        var (mgr, clock, settings) = NewMgrWith(a);
+        mgr.Evaluate(Nav(), []);
+        var start = clock.Now;
+        int before = mgr.SnoozeVersion;
+        await mgr.SnoozeActiveAsync();
+
+        await Assert.That(mgr.IsSnoozed("vessels.x")).IsTrue();
+        await Assert.That(mgr.IsSnoozed("vessels.y")).IsFalse();
+        await Assert.That(mgr.SnoozedUntil("vessels.x"))
+            .IsEqualTo(start.AddMinutes(mgr.SnoozeDurationMinutes));
+        await Assert.That(mgr.SnoozeVersion).IsGreaterThan(before);
+
+        int snoozedVersion = mgr.SnoozeVersion;
+        clock.Now = start.AddMinutes(mgr.SnoozeDurationMinutes);
+        await Assert.That(mgr.IsSnoozed("vessels.x")).IsFalse()
+            .Because("a snooze ends at its expiry instant");
+        await Assert.That(mgr.SnoozedUntil("vessels.x")).IsNull();
+        await Assert.That(mgr.SnoozeVersion).IsGreaterThan(snoozedVersion);
+    }
+
+    [Test]
+    public async Task IsSnoozed_UnsnoozeBumpsVersion()
+    {
+        var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
+        var (mgr, _, _) = NewMgrWith(a);
+        mgr.Evaluate(Nav(), []);
+        await mgr.SnoozeActiveAsync();
+        int v = mgr.SnoozeVersion;
+
+        await mgr.UnsnoozeAsync("vessels.x");
+
+        await Assert.That(mgr.IsSnoozed("vessels.x")).IsFalse();
+        await Assert.That(mgr.SnoozeVersion).IsGreaterThan(v);
+    }
+
+    [Test]
+    public async Task IsSnoozed_SurvivesReload()
+    {
+        // The ledger is persisted: a page reload mid-snooze keeps the boat
+        // quiet on the chart as well as on the banner.
+        var kv = new InMemoryKeyValueStore();
+        var clock = new MutableClock();
+        var time = new DelegateTimeProvider(() => clock.Now);
+        var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
+        var first = AlarmManagerFactory.Create([a], time, new FakeSettings(), kv);
+        first.Evaluate(Nav(), []);
+        await first.SnoozeActiveAsync();
+
+        var second = AlarmManagerFactory.Create([a], time, new FakeSettings(), kv);
+        await second.InitializeAsync();
+
+        await Assert.That(second.IsSnoozed("vessels.x")).IsTrue();
+        await Assert.That(second.SnoozeVersion).IsGreaterThan(0);
+    }
+
+    /// <summary>A CPA alarm on its own target, audible or not.</summary>
+    private sealed class CpaStub(string target, AlarmSeverity sev, bool audible, double tte) : IAlarmRule
+    {
+        public AlarmRuleId Id => AlarmRuleId.Cpa;
+        public string Title => "CPA";
+        public int Priority => 200;
+        public bool AutoClear => true;
+        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+            => new(AlarmRuleId.Cpa, "CPA", target, sev, target, target, TimeToEventMinutes: tte, Audible: audible);
+    }
+
+    [Test]
+    public async Task StackCap_SilentCpaWarnings_DontTakeASlot()
+    {
+        // Three silent CPA warnings and three other alarms: every one of the
+        // others keeps its row; the warnings show beside them.
+        var a = new StubRule("A", 100, AlarmSeverity.Danger);
+        var b = new StubRule("B", 300, AlarmSeverity.Warn);
+        var c = new StubRule("C", 400, AlarmSeverity.Warn);
+        var (mgr, _, _) = NewMgrWith(a, b, c,
+            new CpaStub("vessels.w1", AlarmSeverity.Warn, false, 3),
+            new CpaStub("vessels.w2", AlarmSeverity.Warn, false, 4),
+            new CpaStub("vessels.w3", AlarmSeverity.Warn, false, 5));
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(6);
+        await Assert.That(mgr.ActiveAlarms.Where(x => x.RuleId != AlarmRuleId.Cpa).Select(x => x.Title))
+            .IsEquivalentTo(["A", "B", "C"]);
+        await Assert.That(mgr.HiddenAlarmsCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task StackCap_SilentCpaWarnings_CappedOnTheirOwn()
+    {
+        var rules = Enumerable.Range(1, 5)
+            .Select(i => (IAlarmRule)new CpaStub($"vessels.w{i}", AlarmSeverity.Warn, false, i)).ToArray();
+        var (mgr, _, _) = NewMgrWith(rules);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(AlarmManager.MaxSilentCpaWarnings);
+        await Assert.That(mgr.HiddenAlarmsCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StackCap_AudibleCpaWarnings_CountAsBefore()
+    {
+        var rules = Enumerable.Range(1, 4)
+            .Select(i => (IAlarmRule)new CpaStub($"vessels.w{i}", AlarmSeverity.Warn, true, i)).ToArray();
+        var (mgr, _, _) = NewMgrWith(rules);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(AlarmManager.MaxActiveAlarms);
+        await Assert.That(mgr.HiddenAlarmsCount).IsEqualTo(1);
     }
 
     [Test]

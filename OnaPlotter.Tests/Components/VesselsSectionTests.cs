@@ -2,6 +2,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -17,12 +18,12 @@ public class VesselsSectionTests
         double? cpa = null, double? tcpa = null, bool buddy = false,
         string? colregsLabel = null, string? colregsRole = null,
         double? loa = null, double? beam = null,
-        double? distNm = null) =>
+        double? distNm = null, Cpa.Threat threat = Cpa.Threat.None) =>
         new(Context: ctx, DisplayName: name, Mmsi: mmsi,
             CpaNm: cpa, TcpaMin: tcpa, DistanceNm: distNm, BearingDeg: null,
             SogKn: null, ShipType: null, IsBuddy: buddy,
             ColregsLabel: colregsLabel, ColregsRole: colregsRole,
-            LengthOverallMeters: loa, BeamMeters: beam);
+            LengthOverallMeters: loa, BeamMeters: beam, Threat: threat);
 
     // Sections start collapsed and stay that way until the helm taps
     // the header. Earlier we auto-expanded on any danger / warn CPA,
@@ -37,11 +38,13 @@ public class VesselsSectionTests
     }
 
     [Test]
-    public async Task DangerClass_AppliedWhen_Cpa_BelowPointFive_Tcpa_Below10()
+    public async Task DangerClass_FollowsTheAlarmBand()
     {
+        // The row colour is the chart chip's band, not a list-only
+        // threshold, so list, chip and banner agree.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Near", cpa: 0.3, tcpa: 5) }));
+            .Add(x => x.Vessels, new[] { V("c1", "Near", cpa: 0.3, tcpa: 5, threat: Cpa.Threat.Alarm) }));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("vessel-danger");
@@ -49,11 +52,11 @@ public class VesselsSectionTests
     }
 
     [Test]
-    public async Task WarnClass_AppliedWhen_Cpa_BelowOne_Tcpa_Below20()
+    public async Task WarnClass_FollowsTheWarningBand()
     {
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Nearish", cpa: 0.8, tcpa: 15) }));
+            .Add(x => x.Vessels, new[] { V("c1", "Nearish", cpa: 0.8, tcpa: 15, threat: Cpa.Threat.Warn) }));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("vessel-warn");
@@ -62,9 +65,11 @@ public class VesselsSectionTests
     [Test]
     public async Task Safe_Vessel_HasNeitherDangerNorWarn()
     {
+        // Close figures alone don't colour a row: a boat passing 0.1 nm
+        // astern is no threat.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Safe", cpa: 3.0, tcpa: 30) }));
+            .Add(x => x.Vessels, new[] { V("c1", "Safe", cpa: 0.1, tcpa: 3) }));
         Expand(cut);
 
         await Assert.That(cut.Markup).DoesNotContain("vessel-danger");
@@ -108,7 +113,7 @@ public class VesselsSectionTests
         // unrelated edit flows.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Near", cpa: 0.2, tcpa: 4) }));
+            .Add(x => x.Vessels, new[] { V("c1", "Near", cpa: 0.2, tcpa: 4, threat: Cpa.Threat.Alarm) }));
         await Assert.That(cut.FindAll(".vessel-row").Count).IsEqualTo(0);
 
         cut.Find(".section-toggle").Click();

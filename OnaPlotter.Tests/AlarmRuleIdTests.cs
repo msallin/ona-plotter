@@ -118,7 +118,7 @@ public class AlarmRuleIdTests
             new AnchorDragAlarmRule(),
             new AnchorTideAlarmRule(),
             new DeadmanAlarmRule(new DeadmanTracker(TimeProvider.System)),
-            new CpaAlarmRule(new MooredVesselTracker(), FakeCollisionAlertSource.None),
+            TestCpaRule.Create(),
             new HazardousRegionAlarmRule(new RegionStore()),
             new WindShiftAlarmRule(),
             new WaypointApproachAlarmRule(),

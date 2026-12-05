@@ -60,10 +60,28 @@ public class AisLayerControllerTests
         IMooredVesselTracker? tracker = null,
         TimeProvider? time = null,
         ICollisionAlertSource? source = null,
-        ServerNotificationStore? notifications = null) =>
-        new(js, store, tracker ?? new MooredVesselTracker(), settings ?? new FakeSettings(),
+        ServerNotificationStore? notifications = null,
+        ISnoozeLedger? snoozes = null) =>
+        NewServiceWith(store, js, settings, tracker ?? new MooredVesselTracker(), time, source, notifications, snoozes);
+
+    private static AisLayerController NewServiceWith(
+        AisStore store, IMapAisJs js, IAppSettings? settings, IMooredVesselTracker tracker,
+        TimeProvider? time, ICollisionAlertSource? source, ServerNotificationStore? notifications,
+        ISnoozeLedger? snoozes, ICpaThreatEvaluator? evaluator = null) =>
+        new(js, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(),
             source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
+            snoozes ?? FakeSnoozeLedger.None,
             time ?? new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc)));
+
+    /// <summary>A target 1000 m north of own ship (heading north at
+    /// 5 m/s) heading west at 5 m/s, placed east so it crosses own course
+    /// line <paramref name="aheadM"/> ahead of the bow.</summary>
+    private static void SeedCrosserAhead(AisStore store, string context, double ownLat, double ownLon, double aheadM)
+    {
+        double metresPerDegLon = 111_320.0 * Math.Cos(ownLat * Math.PI / 180.0);
+        SeedVessel(store, context, ownLat + 1000 / 111_320.0, ownLon + (1000 - aheadM) / metresPerDegLon,
+            sog: 5.0, cog: 1.5 * Math.PI);
+    }
 
     private static void SeedVessel(AisStore store, string context, double lat, double lon,
         double? sog = 5.0, double? cog = 1.5, string? name = null)
@@ -196,57 +214,32 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task ChipClassifier_Anchored_NarrowsToAnchorRadius()
+    public async Task ChipClassifier_Anchored_JudgesOnTheSwingCircle()
     {
-        // Helm-flagged regression: visible guard-zone rings narrow
-        // to the anchor swing radius (e.g. 0.05 nm) when the SK
-        // anchoralarm-plugin is active, but the chart-side chip
-        // classifier was still using the underway threshold (0.5 nm
-        // default), so amber chips appeared OUTSIDE the visible
-        // rings. Pin: when anchored with a 30 m max-radius, a vessel
-        // with CPA = 0.09 nm gets cpaThreat = "none" (not "warning"),
-        // because 0.09 nm > anchor-narrowed warning band of
-        // ~0.0162 * 2 = ~0.032 nm.
-        var ownLat = 47.0; var ownLon = 8.0;
-        // Place the AIS target ahead of own boat at a distance whose
-        // CPA works out to ~0.09 nm given matching headings.
-        // 0.0015 deg lat = ~0.09 nm. Same lon so target is straight
-        // ahead. Closing speed: own going north, target going south.
+        // At anchor with a 60 m swing radius, two slow boats motoring past
+        // at 2 kn: one 40 m off (inside the circle) paints, one 90 m off
+        // (outside it, inside the underway warning distance) doesn't.
+        const double ownLat = 47.0, ownLon = 8.0;
+        double mPerDegLon = 111_320.0 * Math.Cos(ownLat * Math.PI / 180.0);
         var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", ownLat + 0.0015, ownLon,
-            sog: 5.0, cog: Math.PI);  // south-bound
+        // Both 100 m south of the yacht heading north at 1 m/s: 100 s out.
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", ownLat - 100 / 111_320.0, ownLon + 40 / mPerDegLon,
+            sog: 1.0, cog: 0.0);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", ownLat - 100 / 111_320.0, ownLon + 90 / mPerDegLon,
+            sog: 1.0, cog: 0.0);
+        var nav = new NavigationData();
+        nav.ApplyPosition(ownLat, ownLon);
+        nav.Apply("navigation.speedOverGround", 0.3);    // swinging
+        nav.Apply("navigation.courseOverGroundTrue", 2.0);
+        nav.ApplyAnchorPosition(ownLat, ownLon);
+        nav.Apply("navigation.anchor.maxRadius", 60.0);
         var js = new FakeAisJs();
 
-        // Anchored own-boat with a tight 30 m radius.
-        var nav = new NavigationData();
-        nav.Apply("navigation.position", JsonSerializer.SerializeToElement(
-            new { latitude = ownLat, longitude = ownLon }));
-        nav.Apply("navigation.speedOverGround", 0.05);          // basically still
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);
-        nav.ApplyAnchorPosition(ownLat, ownLon);
-        nav.Apply("navigation.anchor.maxRadius", 30.0);
+        await NewService(store, js).PushAsync(nav);
 
-        var settings = new FakeSettings
-        {
-            CpaAlarmNm = 0.5,
-            TcpaAlarmMin = 30.0,
-            CpaAwarenessNm = 1.0,
-            TcpaAwarenessMin = 30.0,
-        };
-        var svc = NewService(store, js, settings);
-
-        await svc.PushAsync(nav);
-
-        var entry = js.V(0)[0];
-        // 0.09 nm CPA is OUTSIDE the anchor-narrowed band (both tiers
-        // collapse to ~0.0162 nm at anchor) - the chip should be
-        // classified None. Without the anchor-narrowing the underway
-        // awareness band (1.0 nm) would have classified this awareness.
-        await Assert.That(entry.CpaThreat)
-            .IsEqualTo("none")
-            .Because("anchored chip classifier must use the narrowed " +
-                     "anchor radius so chips don't appear outside the " +
-                     "visible guard-zone rings");
+        var byCtx = js.V(0).ToDictionary(v => v.Context, v => v.CpaThreat);
+        await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:111"]).IsEqualTo("alarm");
+        await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:222"]).IsEqualTo("none");
     }
 
     [Test]
@@ -380,12 +373,9 @@ public class AisLayerControllerTests
     }
 
     // --- Threat-band integration pins ---------------------------------
-    // The two-tier classification is unit-tested at the helper
-    // level (CpaTests.ClassifyThreat_*); these tests pin that the
-    // plumbing through BuildSnapshot ends up writing the right
-    // wire-string into the JS-bound payload. Cheap insurance against
-    // a future plumbing regression that swaps Cpa.ClassifyThreat for
-    // an inline implementation.
+    // The bands are unit-tested in CpaZonesTests / CpaThreatEvaluatorTests;
+    // these tests pin that the plumbing through BuildSnapshot ends up
+    // writing the right wire-string into the JS-bound payload.
 
     [Test]
     public async Task BuildSnapshot_AlarmTier_GeometryProducesAlarmWireString()
@@ -462,23 +452,13 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task BuildSnapshot_AwarenessTier_GeometryProducesAwarenessWireString()
+    public async Task BuildSnapshot_WarnTier_GeometryProducesWarnWireString()
     {
-        // Crossing target with a deliberate lateral offset so the
-        // projected CPA lands between the alarm tier (0.1 nm default)
-        // and the awareness tier (1.0 nm default). Geometry: target
-        // 0.5 nm north and 0.5 nm east of own, heading south at the
-        // same speed. As own goes north and target goes south, they
-        // cross paths with ~0.5 nm lateral separation -> CPA ~0.5 nm
-        // -> Awareness band.
+        // A crosser that passes 700 m ahead of the bow: outside the alarm
+        // tier (0.25 nm), inside the warning tier (0.5 nm).
         const double ownLat = 47.0, ownLon = 8.0;
-        double metresPerDegLon = 111_320.0 * Math.Cos(ownLat * Math.PI / 180.0);
-        double dLat = (0.5 * 1852.0) / 111_320.0;
-        double dLon = (0.5 * 1852.0) / metresPerDegLon;
-
         var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + dLat, ownLon + dLon, sog: 5.0, cog: Math.PI);
+        SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 700);
 
         var nav = new NavigationData();
         nav.ApplyPosition(ownLat, ownLon);
@@ -489,7 +469,7 @@ public class AisLayerControllerTests
 
         await svc.PushAsync(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("awareness");
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("warn");
     }
 
     [Test]
@@ -524,8 +504,8 @@ public class AisLayerControllerTests
     public async Task BuildSnapshot_BuddyVessel_ProducesNoneWireString_EvenInAlarmTier()
     {
         // Same alarm-tier geometry as the band test above, but the
-        // vessel is on the buddy list. ClassifyThreat short-circuits
-        // to None when isBuddy=true, regardless of distance.
+        // vessel is on the buddy list: the evaluator returns None for a
+        // buddy, regardless of distance.
         const double ownLat = 47.0, ownLon = 8.0;
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
@@ -657,7 +637,7 @@ public class AisLayerControllerTests
     [Test]
     public async Task PluginWarning_PaintsAwareness()
     {
-        await Assert.That(await PushPluginScene(headOn: false, "warn", covered: true)).IsEqualTo("awareness");
+        await Assert.That(await PushPluginScene(headOn: false, "warn", covered: true)).IsEqualTo("warn");
     }
 
     [Test]
@@ -665,13 +645,13 @@ public class AisLayerControllerTests
     {
         // The plugin judges this boat and only warns; the local rule
         // stays silent, so the chip must not show red.
-        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: true)).IsEqualTo("awareness");
+        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: true)).IsEqualTo("warn");
     }
 
     [Test]
     public async Task Covered_NoNotification_CapsLocalAlarmAtAwareness()
     {
-        await Assert.That(await PushPluginScene(headOn: true, null, covered: true)).IsEqualTo("awareness");
+        await Assert.That(await PushPluginScene(headOn: true, null, covered: true)).IsEqualTo("warn");
     }
 
     [Test]
@@ -681,6 +661,136 @@ public class AisLayerControllerTests
         // isn't sure about: the local rule raises its own alarm, red chip.
         await Assert.That(await PushPluginScene(headOn: true, null, covered: false)).IsEqualTo("alarm");
         await Assert.That(await PushPluginScene(headOn: true, "warn", covered: false)).IsEqualTo("alarm");
+    }
+
+    // --- chip and banner read one evaluator -------------------------------
+
+    [Test]
+    public async Task ChipAndBanner_AgreeThroughAFlicker()
+    {
+        // A crosser whose bow crossing wanders across the alarm distance
+        // (0.25 nm) with COG noise. The rule and the chart share
+        // the evaluator, so whatever the hysteresis decides, the chip
+        // shows what the banner shows, sample by sample.
+        const double ownLat = 47.0, ownLon = 8.0;
+        var tracker = new MooredVesselTracker();
+        var evaluator = new CpaThreatEvaluator(tracker);
+        var rule = TestCpaRule.Create(tracker: tracker, evaluator: evaluator);
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var store = new AisStore(time);
+        var js = new FakeAisJs();
+        var settings = new FakeSettings();
+        var svc = NewServiceWith(store, js, settings, tracker, time, null, null, null, evaluator);
+        var nav = OwnAt(ownLat, ownLon);
+        var mismatches = new List<string>();
+        var banners = new List<string>();
+        double[] aheadNm = [0.24, 0.27, 0.24, 0.29, 0.31, 0.24];
+        for (int i = 0; i < aheadNm.Length; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(2));
+            var now = time.GetUtcNow().UtcDateTime;
+            SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadNm[i] * 1852);
+            var alarms = rule.CheckMany(new AlarmEvaluationContext(nav, store.GetVessels(), settings, now, _ => false)).ToList();
+            await svc.PushAsync(nav);
+            string banner = alarms.Count == 0 ? "none" : alarms[0].Severity == AlarmSeverity.Danger ? "alarm" : "warn";
+            // Deltas carry only changed vessels: the newest one sent.
+            string chip = js.Updates.SelectMany(u => u.Vessels).Last().CpaThreat;
+            banners.Add(banner);
+            if (banner != chip) mismatches.Add($"{aheadNm[i]} nm: banner {banner}, chip {chip}");
+        }
+        await Assert.That(mismatches).IsEmpty();
+        await Assert.That(string.Join(",", banners)).IsEqualTo("alarm,alarm,alarm,alarm,warn,alarm")
+            .Because("held through 0.27 / 0.29 nm, released past 0.30 nm");
+    }
+
+    // --- chips follow the helm's snooze and Harbor mode ---------------
+    // A snoozed boat raises no banner from any CPA source, and Harbor mode
+    // silences the local rule: the chip must not show red for either.
+
+    [Test]
+    public async Task SnoozedBoat_LocalAlarm_CappedAtWarning_OffersUnsnooze()
+    {
+        var (store, nav) = PluginScene(headOn: true);
+        var until = new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc);
+        var snoozes = new FakeSnoozeLedger();
+        snoozes.Snooze(PluginTarget, until);
+        var js = new FakeAisJs();
+        await NewService(store, js, snoozes: snoozes).PushAsync(nav);
+
+        var v = js.V(0)[0];
+        await Assert.That(v.CpaThreat).IsEqualTo("warn");
+        await Assert.That(v.Pulse).IsFalse();
+        await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);
+        await Assert.That(v.Snoozable).IsFalse()
+            .Because("the popup offers Unsnooze instead");
+        await Assert.That(v.SnoozedUntil).IsEqualTo("2026-01-01T12:10:00Z");
+    }
+
+    [Test]
+    public async Task SnoozedBoat_PluginAlarm_CappedAtWarning()
+    {
+        var (store, nav) = PluginScene(headOn: false);
+        var notifications = new ServerNotificationStore();
+        notifications.Apply(PluginPath, "alarm", "Collision risk");
+        var snoozes = new FakeSnoozeLedger();
+        snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
+        var js = new FakeAisJs();
+        await NewService(store, js, notifications: notifications, snoozes: snoozes).PushAsync(nav);
+
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("warn");
+    }
+
+    [Test]
+    public async Task SnoozedBuddy_CarriesNoSnoozeField()
+    {
+        var (store, nav) = PluginScene(headOn: true);
+        store.UpdateBuddies(new[] { PluginTarget });
+        var snoozes = new FakeSnoozeLedger();
+        snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
+        var js = new FakeAisJs();
+        await NewService(store, js, snoozes: snoozes).PushAsync(nav);
+
+        await Assert.That(js.V(0)[0].SnoozedUntil).IsNull();
+    }
+
+    [Test]
+    public async Task Unsnooze_RepaintsWithinTheSkipWindow()
+    {
+        var (store, nav) = PluginScene(headOn: true);
+        var snoozes = new FakeSnoozeLedger();
+        snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, snoozes: snoozes);
+        await svc.PushAsync(nav);
+        snoozes.Unsnooze(PluginTarget);
+        await svc.PushAsync(nav);
+
+        await Assert.That(js.Updates.Count).IsEqualTo(2);
+        await Assert.That(js.V(1)[0].CpaThreat).IsEqualTo("alarm");
+        await Assert.That(js.V(1)[0].Snoozable).IsTrue();
+    }
+
+    [Test]
+    public async Task HarborMode_LocalThreatPaintsNothing()
+    {
+        await Assert.That(await PushPluginScene(headOn: true, null,
+            settings: new FakeSettings { HarborMode = true })).IsEqualTo("none");
+    }
+
+    [Test]
+    public async Task HarborMode_PluginAlarmStillPaints()
+    {
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true,
+            settings: new FakeSettings { HarborMode = true })).IsEqualTo("alarm");
+    }
+
+    [Test]
+    public async Task CapForSnooze_OnlyLowersTheAlarmBand()
+    {
+        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.Alarm, snoozed: true)).IsEqualTo(Cpa.Threat.Warn);
+        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.Warn, snoozed: true)).IsEqualTo(Cpa.Threat.Warn);
+        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.None, snoozed: true)).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.Alarm, snoozed: false)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -705,7 +815,7 @@ public class AisLayerControllerTests
 
     [Test]
     [Arguments("alarm", "alarm")]
-    [Arguments("warn", "awareness")]
+    [Arguments("warn", "warn")]
     public async Task DerivedDataAlarm_PaintsLikeTheBanner(string state, string chip)
     {
         // SK Derived Data's alarm shows in the banner as CPA; the chip
@@ -806,7 +916,7 @@ public class AisLayerControllerTests
         var js = new FakeAisJs();
         var svc = NewService(store, js, source: source);
         await svc.PushAsync(nav);
-        await Assert.That(js.V(0).Single().CpaThreat).IsEqualTo("awareness");
+        await Assert.That(js.V(0).Single().CpaThreat).IsEqualTo("warn");
 
         source.Covered.Clear();
         source.Quiet = CollisionAlertsQuiet.Paused;
@@ -818,14 +928,14 @@ public class AisLayerControllerTests
 
     [Test]
     [Arguments(Cpa.Threat.None, null, false, Cpa.Threat.None)]
-    [Arguments(Cpa.Threat.Awareness, null, true, Cpa.Threat.Awareness)]
+    [Arguments(Cpa.Threat.Warn, null, true, Cpa.Threat.Warn)]
     [Arguments(Cpa.Threat.Alarm, null, false, Cpa.Threat.Alarm)]
-    [Arguments(Cpa.Threat.Alarm, null, true, Cpa.Threat.Awareness)]
-    [Arguments(Cpa.Threat.None, AlarmSeverity.Warn, true, Cpa.Threat.Awareness)]
-    [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, true, Cpa.Threat.Awareness)]
+    [Arguments(Cpa.Threat.Alarm, null, true, Cpa.Threat.Warn)]
+    [Arguments(Cpa.Threat.None, AlarmSeverity.Warn, true, Cpa.Threat.Warn)]
+    [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, true, Cpa.Threat.Warn)]
     [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, false, Cpa.Threat.Alarm)]
     [Arguments(Cpa.Threat.None, AlarmSeverity.Danger, true, Cpa.Threat.Alarm)]
-    [Arguments(Cpa.Threat.Awareness, AlarmSeverity.Danger, false, Cpa.Threat.Alarm)]
+    [Arguments(Cpa.Threat.Warn, AlarmSeverity.Danger, false, Cpa.Threat.Alarm)]
     public async Task CombineWithPlugin_Table(Cpa.Threat local, AlarmSeverity? plugin, bool covered, Cpa.Threat expected)
     {
         await Assert.That(AisLayerController.CombineWithPlugin(local, plugin, covered)).IsEqualTo(expected);
@@ -844,7 +954,7 @@ public class AisLayerControllerTests
         await Assert.That(AisLayerController.ThreatToWireString(
             OnaPlotter.Utilities.Cpa.Threat.Alarm)).IsEqualTo("alarm");
         await Assert.That(AisLayerController.ThreatToWireString(
-            OnaPlotter.Utilities.Cpa.Threat.Awareness)).IsEqualTo("awareness");
+            OnaPlotter.Utilities.Cpa.Threat.Warn)).IsEqualTo("warn");
         await Assert.That(AisLayerController.ThreatToWireString(
             OnaPlotter.Utilities.Cpa.Threat.None)).IsEqualTo("none");
     }
@@ -1123,18 +1233,16 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task AwarenessTarget_OverlayIsSelectionGated_NoPulse()
+    public async Task WarnTarget_AmberOverlay_NoPulse()
     {
         const double ownLat = 47.0, ownLon = 8.0;
-        double metresPerDegLon = 111_320.0 * Math.Cos(ownLat * Math.PI / 180.0);
         var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + 926.0 / 111_320.0, ownLon + 926.0 / metresPerDegLon, sog: 5.0, cog: Math.PI);
+        SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 700);
         var js = new FakeAisJs();
         await NewService(store, js).PushAsync(OwnAt(ownLat, ownLon));
 
         var v = js.V(0)[0];
-        await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Awareness);
+        await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Warn);
         await Assert.That(v.Pulse).IsFalse();
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);
         await Assert.That(v.Snoozable).IsTrue();

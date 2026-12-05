@@ -814,6 +814,15 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
                 buddy.getAttribute('data-is') === '1').catch(() => {});
             return;
         }
+        const unsnooze = e.target.closest('a[data-ona-unsnooze]');
+        if (unsnooze) {
+            e.preventDefault();
+            e.stopPropagation();
+            dotNetRef.invokeMethodAsync('OnUnsnoozeVessel',
+                unsnooze.getAttribute('data-ctx') || '',
+                unsnooze.getAttribute('data-nm') || '').catch(() => {});
+            return;
+        }
         const snooze = e.target.closest('a[data-ona-snooze]');
         if (snooze) {
             e.preventDefault();

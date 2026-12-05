@@ -41,11 +41,10 @@ Work through this list once per boat. Each step says why it matters.
       Available*, search for "Collision Alerts") and restart the server.
       It starts by itself; if its plugin page shows it as off, enable it.
 - [ ] **Sailing area: "Along the coast"** for everyday sailing, or the
-      area you are in. Keep the plugin's own distances and times. Don't
-      copy OnaPlotter's CPA settings (0.1 NM / 30 min) into it: the
-      plugin judges where a boat will cross ahead of your bow and how
-      close it passes alongside, not a plain closest-approach circle, so
-      the same numbers mean something different there.
+      area you are in. Keep the plugin's own distances and times. Pick
+      the same sailing area in OnaPlotter (Settings > Alarms > CPA
+      alarm): its presets use the plugin's numbers, so a boat handed
+      back to OnaPlotter is judged alike.
 - [ ] **Keep "Send each boat's closest approach to chart apps" on.**
       OnaPlotter reads it to know which boats the plugin is judging.
       With it off, OnaPlotter can't tell, and raises its own CPA alarm,

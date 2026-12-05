@@ -41,9 +41,11 @@ public static class SettingKeys
     public const string DepthAlarmThreshold = "depthAlarmThreshold.v1";
     public const string CpaAlarmNm = "cpaAlarmNm.v1";
     public const string TcpaAlarmMin = "tcpaAlarmMin.v1";
-    public const string CpaAwarenessNm = "cpaAwarenessNm.v1";
-    public const string TcpaAwarenessMin = "tcpaAwarenessMin.v1";
-    public const string CpaDebounceSeconds = "cpaDebounceSeconds.v1";
+    public const string CpaSailingArea = "cpaSailingArea.v1";
+    public const string CpaWarnNm = "cpaWarnNm.v1";
+    public const string TcpaWarnMin = "tcpaWarnMin.v1";
+    public const string CpaWarnAudible = "cpaWarnAudible.v1";
+    public const string CpaModelNoticeShown = "cpaModelNoticeShown.v1";
     public const string WindShiftAlarmThreshold = "windShiftAlarmThreshold.v1";
     public const string WindShiftLookbackMinutes = "windShiftLookbackMinutes.v1";
     public const string WindShiftMinTrueWindSpeed = "windShiftMinTrueWindSpeed.v1";
@@ -127,6 +129,10 @@ public static class SettingKeys
     public const string LegacyCpaAlarmThreshold = "cpaAlarmThreshold";
     public const string LegacyGuardZoneLookaheadMinutes = "guardZoneLookaheadMinutes";
     public const string LegacyPreferMagneticCourse = "preferMagneticCourse.v1";
+    // The two-tier CPA model's outer tier; read once into the sailing-area
+    // model (AppSettingsService.LoadCpaAsync), then removed.
+    public const string LegacyCpaAwarenessNm = "cpaAwarenessNm.v1";
+    public const string LegacyTcpaAwarenessMin = "tcpaAwarenessMin.v1";
 
     /// <summary>
     /// (legacy, current) pairs migrated by <see cref="AppSettingsService"/>

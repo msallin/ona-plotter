@@ -219,12 +219,6 @@ function flushVectorTips() {
 const AIS_LABEL_MIN_ZOOM = 12;
 let labelZoomOk = true;
 
-// Helm-click selection for awareness-tier overlays: alarm-tier targets
-// always draw their overlay, awareness targets only while selected.
-// Clicking the selected target again clears it; clicking another
-// awareness target moves the selection.
-let selectedAwarenessCtx = null;
-
 /**
  * Applies a C# trail update to the renderer's point list. A full `trail`
  * returns a new list; otherwise `trailTrim` points (clamped to what is
@@ -558,21 +552,24 @@ function flagImgHtml(mmsi) {
  *   <tr><td>Last</td><td>13:42 (3 min ago)</td></tr>
  */
 function formatLastAisSeenRow(lastAisSeenIso, ageSec) {
-    let hhmm = null;
-    if (typeof lastAisSeenIso === 'string' && lastAisSeenIso.length > 0) {
-        const d = new Date(lastAisSeenIso);
-        if (!isNaN(d.getTime())) {
-            const h = String(d.getHours()).padStart(2, '0');
-            const m = String(d.getMinutes()).padStart(2, '0');
-            hhmm = `${h}:${m}`;
-        }
-    }
+    const hhmm = localHhMm(lastAisSeenIso);
     const ago = formatAgo(ageSec);
     if (!hhmm && !ago) return '';
     let cell;
     if (hhmm && ago) cell = `${hhmm} (${ago})`;
     else cell = hhmm ?? ago;
     return `<tr><td>Last</td><td>${cell}</td></tr>`;
+}
+
+/**
+ * Local 24h "hh:mm" of an ISO instant, or null when missing / unparsable.
+ * Input "2026-05-17T11:42:13Z" in UTC+2 -> "13:42".
+ */
+function localHhMm(iso) {
+    if (typeof iso !== 'string' || iso.length === 0) return null;
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return null;
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /**
@@ -656,9 +653,15 @@ export function buildAisPopupHtml(rec) {
         ? `<a href="#" ${buddyAttrs} class="ais-popup-buddy">${buddyLabel}</a>`
         : '';
     const snoozeAttrs = `data-ona-snooze="1" data-ctx="${esc(v.context)}" data-nm="${esc(s.name || mmsi)}"`;
-    const snoozeHtml = v.snoozable
-        ? `<a href="#" ${snoozeAttrs} class="ais-popup-snooze">♫ Snooze alarm</a>`
-        : '';
+    // A snoozed boat offers Unsnooze instead, with the snooze's end.
+    const snoozedUntil = localHhMm(v.snoozedUntil);
+    const unsnoozeAttrs = `data-ona-unsnooze="1" data-ctx="${esc(v.context)}" data-nm="${esc(s.name || mmsi)}"`;
+    const snoozeHtml = snoozedUntil
+        ? `<span class="ais-popup-snoozed">Snoozed until ${snoozedUntil}</span>` +
+          `<a href="#" ${unsnoozeAttrs} class="ais-popup-snooze">Unsnooze</a>`
+        : v.snoozable
+            ? `<a href="#" ${snoozeAttrs} class="ais-popup-snooze">♫ Snooze alarm</a>`
+            : '';
 
     let linksHtml = '';
     if (mmsi || snoozeHtml) {
@@ -755,7 +758,6 @@ export function updateAisTargets(update) {
 function removeVessel(ctx, rec) {
     rec.dispose();
     vessels.delete(ctx);
-    if (selectedAwarenessCtx === ctx) selectedAwarenessCtx = null;
 }
 
 function renderVessel(rec, v) {
@@ -778,9 +780,9 @@ function renderVessel(rec, v) {
 
     renderVector(rec, v, s);
 
-    const showOverlay = v.cpaOverlay === 'alarm'
-        || (v.cpaOverlay === 'awareness' && rec.ctx === selectedAwarenessCtx);
-    if (showOverlay) renderCpaOverlay(rec);
+    // Both bands draw: red with the chip pinned open, amber with the
+    // chip on hover / tap.
+    if (v.cpaOverlay === 'alarm' || v.cpaOverlay === 'warn') renderCpaOverlay(rec);
     else rec.removeCpaOverlay();
 }
 
@@ -845,9 +847,7 @@ function bindMarker(rec, marker) {
             else if (flags.polygonEdit)  editModeAddPoint('polygon', ll.lat, ll.lng);
             else                         editModeAddPoint('measure', ll.lat, ll.lng);
             marker.closePopup();
-            return;
         }
-        toggleAwarenessOverlay(rec);
     });
 
     // maxWidth 420 keeps the MarineTraffic / VesselFinder / Snooze row
@@ -1132,7 +1132,7 @@ function renderCpaOverlay(rec) {
         }
         rec.cpaSeverity = severity;
     }
-    // Escalation awareness -> alarm pins the chip open.
+    // Escalation warn -> alarm pins the chip open.
     if (tt.options.permanent !== isDanger) {
         tt.options.permanent = isDanger;
         if (isDanger) segment.openTooltip();
@@ -1156,24 +1156,6 @@ export function cpaChipCompact(lengthPx, wasCompact) {
     if (lengthPx < CPA_COMPACT_ENTER_PX) return true;
     if (lengthPx > CPA_COMPACT_LEAVE_PX) return false;
     return wasCompact ?? lengthPx < (CPA_COMPACT_ENTER_PX + CPA_COMPACT_LEAVE_PX) / 2;
-}
-
-/**
- * Helm tap on a marker outside edit modes. Awareness-tier targets
- * toggle their overlay; tapping another awareness target moves the
- * selection. Draws immediately rather than on the next push.
- */
-function toggleAwarenessOverlay(rec) {
-    if (!rec.v || rec.v.cpaOverlay !== 'awareness') return;
-    if (selectedAwarenessCtx === rec.ctx) {
-        selectedAwarenessCtx = null;
-        rec.removeCpaOverlay();
-        return;
-    }
-    const prev = selectedAwarenessCtx ? vessels.get(selectedAwarenessCtx) : null;
-    selectedAwarenessCtx = rec.ctx;
-    if (prev && prev.v?.cpaOverlay !== 'alarm') prev.removeCpaOverlay();
-    renderCpaOverlay(rec);
 }
 
 /** Pans the map to an AIS vessel and opens its popup. Returns true
@@ -1331,7 +1313,6 @@ export function dispose() {
     tipLayers.clear();
     dirtyTipColors.clear();
     if (mapRef) mapRef.off('zoomend', onZoomEndLabels);
-    selectedAwarenessCtx = null;
     appliedSeq = -1;
     clearDistanceRings();
     selfLat = 0; selfLon = 0;

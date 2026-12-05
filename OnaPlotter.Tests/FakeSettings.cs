@@ -1,4 +1,5 @@
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -47,11 +48,17 @@ internal sealed class FakeSettings : IAppSettings
     public bool HarborMode { get; set; }
     public bool SidebarCollapsed { get; set; }
     public double DepthAlarmThreshold { get; set; } = 3.0;
-    public double CpaAlarmNm { get; set; } = 0.1;
-    public double TcpaAlarmMin { get; set; } = 30.0;
-    public double CpaAwarenessNm { get; set; } = 1.0;
-    public double TcpaAwarenessMin { get; set; } = 30.0;
-    public double CpaDebounceSeconds { get; set; }
+    // CPA: the Coastal preset, as in production. The numbers count only
+    // with CpaSailingArea = Custom.
+    public CpaSailingArea CpaSailingArea { get; set; } = CpaSailingArea.Coastal;
+    public double CpaAlarmNm { get; set; } = 0.25;
+    public double TcpaAlarmMin { get; set; } = 6.0;
+    public double CpaWarnNm { get; set; } = 0.5;
+    public double TcpaWarnMin { get; set; } = 12.0;
+    public CpaZones.ZoneSet CpaZoneSet
+        => CpaZones.ForArea(CpaSailingArea, CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
+    public bool CpaWarnAudible { get; set; }
+    public bool CpaModelNoticePending { get; set; }
     public double WindShiftAlarmThreshold { get; set; } = 15.0;
     public double WindShiftLookbackMinutes { get; set; } = 5.0;
     public double WindShiftMinTrueWindSpeed { get; set; } = 3.0;
@@ -182,11 +189,18 @@ internal sealed class FakeSettings : IAppSettings
     }
     public Task ApplyLargeScreenFirstRunDefaultsAsync(bool isLargeTouchScreen) => Task.CompletedTask;
     public Task SetDepthAlarmThresholdAsync(double v) => Task.CompletedTask;
-    public Task SetCpaAlarmNmAsync(double v) { CpaAlarmNm = v; return Task.CompletedTask; }
-    public Task SetTcpaAlarmMinAsync(double v) { TcpaAlarmMin = v; return Task.CompletedTask; }
-    public Task SetCpaAwarenessNmAsync(double v) { CpaAwarenessNm = v; return Task.CompletedTask; }
-    public Task SetTcpaAwarenessMinAsync(double v) { TcpaAwarenessMin = v; return Task.CompletedTask; }
-    public Task SetCpaDebounceSecondsAsync(double v) { CpaDebounceSeconds = v; return Task.CompletedTask; }
+    public Task SetCpaSailingAreaAsync(CpaSailingArea v)
+    {
+        CpaSailingArea = v;
+        if (CpaZones.PresetNumbers(v) is { } p) (CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin) = p;
+        return Task.CompletedTask;
+    }
+    public Task SetCpaAlarmNmAsync(double v) { CpaAlarmNm = v; CpaSailingArea = CpaSailingArea.Custom; return Task.CompletedTask; }
+    public Task SetTcpaAlarmMinAsync(double v) { TcpaAlarmMin = v; CpaSailingArea = CpaSailingArea.Custom; return Task.CompletedTask; }
+    public Task SetCpaWarnNmAsync(double v) { CpaWarnNm = v; CpaSailingArea = CpaSailingArea.Custom; return Task.CompletedTask; }
+    public Task SetTcpaWarnMinAsync(double v) { TcpaWarnMin = v; CpaSailingArea = CpaSailingArea.Custom; return Task.CompletedTask; }
+    public Task SetCpaWarnAudibleAsync(bool v) { CpaWarnAudible = v; return Task.CompletedTask; }
+    public Task AcknowledgeCpaModelNoticeAsync() { CpaModelNoticePending = false; return Task.CompletedTask; }
     public Task SetWindShiftAlarmThresholdAsync(double v) => Task.CompletedTask;
     public Task SetWindShiftLookbackMinutesAsync(double v) => Task.CompletedTask;
     public Task SetWindShiftMinTrueWindSpeedAsync(double v) { WindShiftMinTrueWindSpeed = v; return Task.CompletedTask; }

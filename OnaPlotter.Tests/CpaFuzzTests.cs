@@ -4,7 +4,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Property-based fuzz tests for <see cref="Cpa"/>. Random inputs across
-/// realistic ranges feed Compute and ClassifyThreat; the invariants below
+/// realistic ranges feed Compute; the invariants below
 /// pin behaviour the alarm pipeline depends on. Hand-picked geometries
 /// live in <see cref="CpaTests"/>; this file is the random-input
 /// belt-and-braces.
@@ -194,8 +194,6 @@ public class CpaFuzzTests
         await Assert.That(compared).IsGreaterThan(50);
     }
 
-    // === ClassifyThreat ===
-
     [Test]
     public async Task Compute_Monotone_FartherInitialSeparationNeverYieldsCloserCpa()
     {
@@ -232,142 +230,5 @@ public class CpaFuzzTests
                 .Because("doubling lateral offset should not produce a smaller CPA");
         }
         await Assert.That(compared).IsGreaterThan(50);
-    }
-
-    [Test]
-    public async Task ClassifyThreat_BuddyAlwaysNone()
-    {
-        // The buddy-list opt-out must hold regardless of CPA / TCPA
-        // values. A regression that ignored the buddy flag would paint
-        // a friend's boat red on the chart - guaranteed UX bug.
-        var rng = new Random(Seed ^ 5);
-        for (int i = 0; i < 500; i++)
-        {
-            double cpa = rng.NextDouble() * 5.0;
-            double tcpa = rng.NextDouble() * 30.0;
-            double alarmCpa = rng.NextDouble() * 2.0 + 0.1;
-            double alarmTcpa = rng.NextDouble() * 30.0 + 1.0;
-            double awarenessCpa = alarmCpa + rng.NextDouble() * 2.0;
-            double awarenessTcpa = alarmTcpa + rng.NextDouble() * 30.0;
-
-            var t = Cpa.ClassifyThreat(cpa, tcpa,
-                alarmCpa, alarmTcpa, awarenessCpa, awarenessTcpa, isBuddy: true);
-            await Assert.That(t).IsEqualTo(Cpa.Threat.None);
-        }
-    }
-
-    [Test]
-    public async Task ClassifyThreat_AlarmImpliesInsideAlarmTier()
-    {
-        // If the result is Alarm, the inputs must satisfy: the
-        // projected CPA is within the alarm-tier CPA limit AND the
-        // TCPA is inside the alarm-tier window. Catches a regression
-        // where someone widens the band accidentally (e.g. replacing
-        // <= with <, or using the awareness threshold for the alarm
-        // gate).
-        var rng = new Random(Seed ^ 6);
-        int sawAlarm = 0;
-        for (int i = 0; i < 1000; i++)
-        {
-            double cpa = rng.NextDouble() * 5.0;
-            double tcpa = rng.NextDouble() * 30.0 + 0.01;       // > 0 to avoid the early-exit
-            double alarmCpa = rng.NextDouble() * 2.0 + 0.1;
-            double alarmTcpa = rng.NextDouble() * 30.0 + 1.0;
-            double awarenessCpa = alarmCpa + rng.NextDouble() * 2.0;
-            double awarenessTcpa = alarmTcpa + rng.NextDouble() * 30.0;
-
-            var t = Cpa.ClassifyThreat(cpa, tcpa,
-                alarmCpa, alarmTcpa, awarenessCpa, awarenessTcpa, isBuddy: false);
-            if (t == Cpa.Threat.Alarm)
-            {
-                sawAlarm++;
-                await Assert.That(cpa).IsLessThanOrEqualTo(alarmCpa);
-                await Assert.That(tcpa).IsLessThanOrEqualTo(alarmTcpa);
-            }
-        }
-        await Assert.That(sawAlarm).IsGreaterThan(20);
-    }
-
-    [Test]
-    public async Task ClassifyThreat_AwarenessImpliesInsideAwarenessTier()
-    {
-        // Awareness fires when the projected CPA is inside the
-        // awareness-tier CPA limit, the TCPA is inside the awareness
-        // window, AND the alarm-tier criteria aren't simultaneously
-        // satisfied (otherwise it would be Alarm). Pin both halves so
-        // the band is provably narrower than "anything that doesn't
-        // alarm".
-        var rng = new Random(Seed ^ 7);
-        int sawAwareness = 0;
-        for (int i = 0; i < 1000; i++)
-        {
-            double cpa = rng.NextDouble() * 5.0;
-            double tcpa = rng.NextDouble() * 30.0 + 0.01;
-            double alarmCpa = rng.NextDouble() * 2.0 + 0.1;
-            double alarmTcpa = rng.NextDouble() * 30.0 + 1.0;
-            double awarenessCpa = alarmCpa + rng.NextDouble() * 2.0;
-            double awarenessTcpa = alarmTcpa + rng.NextDouble() * 30.0;
-
-            var t = Cpa.ClassifyThreat(cpa, tcpa,
-                alarmCpa, alarmTcpa, awarenessCpa, awarenessTcpa, isBuddy: false);
-            if (t == Cpa.Threat.Awareness)
-            {
-                sawAwareness++;
-                await Assert.That(cpa).IsLessThanOrEqualTo(awarenessCpa);
-                await Assert.That(tcpa).IsLessThanOrEqualTo(awarenessTcpa);
-                // Not simultaneously inside the alarm tier (else it
-                // would have classified Alarm).
-                bool insideAlarm = cpa <= alarmCpa && tcpa <= alarmTcpa;
-                await Assert.That(insideAlarm).IsFalse();
-            }
-        }
-        await Assert.That(sawAwareness).IsGreaterThan(20);
-    }
-
-    [Test]
-    public async Task ClassifyThreat_NoneOutsideAwarenessCpa()
-    {
-        // Symmetric: if projected CPA exceeds the awareness-tier limit,
-        // classification is always None regardless of TCPA, because the
-        // awareness band is the outer envelope. This is the anti-
-        // clutter contract.
-        var rng = new Random(Seed ^ 8);
-        int checks = 0;
-        for (int i = 0; i < 1000; i++)
-        {
-            double alarmCpa = rng.NextDouble() * 1.0 + 0.1;
-            double alarmTcpa = rng.NextDouble() * 20.0 + 5.0;
-            double awarenessCpa = alarmCpa + rng.NextDouble() * 1.0;
-            double awarenessTcpa = alarmTcpa + rng.NextDouble() * 20.0;
-            // Force cpa outside the awareness band.
-            double cpa = awarenessCpa + 0.1 + rng.NextDouble() * 5.0;
-            double tcpa = rng.NextDouble() * 5.0 + 0.5;        // otherwise eligible
-
-            var t = Cpa.ClassifyThreat(cpa, tcpa,
-                alarmCpa, alarmTcpa, awarenessCpa, awarenessTcpa, isBuddy: false);
-            await Assert.That(t).IsEqualTo(Cpa.Threat.None);
-            checks++;
-        }
-        await Assert.That(checks).IsGreaterThan(900);
-    }
-
-    [Test]
-    public async Task ClassifyThreat_NullOrZeroTcpaIsNone()
-    {
-        // tcpa <= 0 means "CPA is in the past" - the rule must say
-        // None, not Awareness, regardless of cpa value. Mirror of the
-        // null-cpa case.
-        await Assert.That(Cpa.ClassifyThreat(0.1, null,
-            0.5, 10.0, 1.0, 10.0, isBuddy: false))
-            .IsEqualTo(Cpa.Threat.None);
-        await Assert.That(Cpa.ClassifyThreat(null, 5.0,
-            0.5, 10.0, 1.0, 10.0, isBuddy: false))
-            .IsEqualTo(Cpa.Threat.None);
-        await Assert.That(Cpa.ClassifyThreat(0.1, 0.0,
-            0.5, 10.0, 1.0, 10.0, isBuddy: false))
-            .IsEqualTo(Cpa.Threat.None);
-        await Assert.That(Cpa.ClassifyThreat(0.1, -5.0,
-            0.5, 10.0, 1.0, 10.0, isBuddy: false))
-            .IsEqualTo(Cpa.Threat.None);
     }
 }
