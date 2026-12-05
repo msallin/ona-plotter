@@ -2132,6 +2132,16 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // Subscribe before the first await: a page left while the
+        // settings load is disposed mid-await, and DisposeAsync can only
+        // unsubscribe what is already subscribed.
+        // Token state (login from another tab, auto-login completing,
+        // expiry timeout) re-renders the "Signed in as" / form-fields
+        // swap without waiting for an unrelated render.
+        Tokens.OnTokenChanged += HandleTokenChanged;
+        _renderedTideCoverage = TideCoverageNow();
+        SignalkClient.OnDataChanged += HandleDataChanged;
+
         // Ensure the settings read from localStorage are loaded BEFORE
         // the first render, so every @AppSettings.X binding shows the
         // persisted value instead of the ctor default. InitializeAsync
@@ -2159,14 +2169,6 @@
             loginPassword = AppSettings.StoredPassword;
             loginRememberPassword = true;
         }
-
-        // Re-render whenever the token state changes (login from
-        // another tab, auto-login completing, expiry timeout) so the
-        // "Signed in as" / form-fields swap doesn't wait for an
-        // unrelated render. Dispose unsubscribes in DisposeAsync.
-        Tokens.OnTokenChanged += HandleTokenChanged;
-        _renderedTideCoverage = TideCoverageNow();
-        SignalkClient.OnDataChanged += HandleDataChanged;
     }
 
     private void HandleTokenChanged() =>
