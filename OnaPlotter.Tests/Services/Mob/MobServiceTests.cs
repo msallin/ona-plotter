@@ -871,6 +871,47 @@ public class MobServiceTests
     }
 
     [Test]
+    public async Task Echo_During_ServerId_Persist_Still_Lets_Clear_Stop_Waypoint_Retry()
+    {
+        // The WS echo lands while the raise loop is still persisting the
+        // freshly recorded server id, so the reconcile cancels the loop
+        // mid-write. The waypoint create (retrying offline) must still
+        // learn the server id: the helm then clears by that id, and the
+        // retry has to stop and the seeded pin be deactivated.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            f.Api.NextServerId = "srv-persist";
+            f.Kv.BeforeSetCompletes = (key, value) =>
+            {
+                if (key != "mob.pendingRaise.v1" || !value.Contains("srv-persist")) return false;
+                f.Store.Apply(MobPathPrefix + "srv-persist", "emergency", "MOB",
+                    id: "srv-persist",
+                    status: new NotificationStatus(false, false, false, true, true));
+                return true;
+            };
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var create = f.Service.GetWaypointCreateForTest(localId);
+            await Assert.That(create).IsNotNull();
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            await f.Clock.WaitForTimersCreatedAsync(1);
+            await Assert.That(f.Service.GetPendingForTest(localId)).IsNull();
+
+            await f.Service.ClearAsync("srv-persist");
+            var clearLoop = f.Service.GetClearLoopForTest("srv-persist");
+            if (clearLoop is not null) await clearLoop.WaitAsync(LoopSafetyTimeout);
+            // Well past every backoff: a surviving retry would PUT again.
+            f.Clock.Advance(TimeSpan.FromMinutes(5));
+            await create!.WaitAsync(LoopSafetyTimeout);
+
+            await Assert.That(waypoints.PutCalls.Count(p => p.IsActive == true)).IsEqualTo(1);
+            await Assert.That(waypoints.PutCalls.Count(p => p.IsActive == false)).IsEqualTo(1);
+        }
+    }
+
+    [Test]
     public async Task Clear_After_Waypoint_Put_Lands_Skips_AlarmId_Rewrite()
     {
         // The waypoint PUT reached the server, then the helm cleared
@@ -1859,7 +1900,24 @@ public class MobServiceTests
         public Task<string?> GetAsync(string k, CancellationToken ct = default)
             => Task.FromResult(_s.TryGetValue(k, out var v) ? v : null);
         public Task SetAsync(string k, string v, CancellationToken ct = default)
-        { _s[k] = v; return Task.CompletedTask; }
+        {
+            _s[k] = v;
+            if (BeforeSetCompletes is { } hook && hook(k, v))
+            {
+                // One-shot: the hook may trigger further writes.
+                BeforeSetCompletes = null;
+                // A real store (JS interop) observes the token while the
+                // write is in flight; cancelled by then, it throws.
+                ct.ThrowIfCancellationRequested();
+            }
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Runs on each write after storing it; returning true
+        /// marks the hook as fired and makes the write then honour its
+        /// token. Lets a test land other events while a write is still
+        /// in flight.</summary>
+        public Func<string, string, bool>? BeforeSetCompletes { get; set; }
         public Task RemoveAsync(string k, CancellationToken ct = default)
         { _s.Remove(k); return Task.CompletedTask; }
     }
