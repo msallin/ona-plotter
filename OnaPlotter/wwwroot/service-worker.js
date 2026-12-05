@@ -1316,7 +1316,12 @@
 //               under the topbar while a bottom edit panel or the anchor
 //               alarm card is up, with toasts below it
 //               (alarmBannerLayout.js).
-const CACHE_NAME = 'ona-plotter-v137';
+// v137 -> v138: hudLayout.js publishes the corner card widths
+//               (--br/--bl/--tl-stack-w); on a landscape phone the anchor
+//               alarm card slides clear of the autopilot card. MapHud
+//               cancels a pending autopilot hold when its button goes;
+//               handled errors log without Blazor's error bar.
+const CACHE_NAME = 'ona-plotter-v138';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

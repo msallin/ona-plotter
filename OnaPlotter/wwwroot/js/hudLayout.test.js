@@ -4,7 +4,7 @@
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bottomStackOffset, observeBottomStack, detachBottomStack } from './hudLayout.js';
+import { bottomStackOffset, sideStackOffset, observeBottomStack, detachBottomStack } from './hudLayout.js';
 
 describe('bottomStackOffset', () => {
     it('is zero for an empty stack', () => {
@@ -31,12 +31,36 @@ describe('bottomStackOffset', () => {
     });
 });
 
+describe('sideStackOffset', () => {
+    it('is zero without cards', () => {
+        assert.equal(sideStackOffset([], 8), 0);
+    });
+
+    it('is zero when every card is hidden', () => {
+        // Editing hides the corner cards (display: none, zero wide).
+        assert.equal(sideStackOffset([0, 0], 8), 0);
+    });
+
+    it('ignores negative or missing widths', () => {
+        assert.equal(sideStackOffset([-5, NaN, undefined], 8), 0);
+    });
+
+    it('takes the widest card plus the gap, rounded up', () => {
+        // Phone landscape: heading compass (86 px) under the full
+        // autopilot card (265.6 px) + 8 px HUD gap.
+        assert.equal(sideStackOffset([265.6, 86], 8), 274);
+    });
+});
+
 // Minimal DOM + observer stand-ins: a map div inside a .map-container
 // that holds a .hud-stack-bc and, unless brHeight is null, a
 // .hud-stack-br of the given heights. `children` is mutable: push
 // fakeBar()s to model the edit panels Blazor renders into the container.
 function fakeStack(height) {
-    return { height, getBoundingClientRect() { return { height: this.height }; } };
+    return { height, children: [], getBoundingClientRect() { return { height: this.height }; } };
+}
+function fakeCard(width) {
+    return { width, getBoundingClientRect() { return { width: this.width }; } };
 }
 function fakeBar(height, ...classes) {
     return { ...fakeStack(height), classes: ['route-edit-bar', ...classes] };
@@ -48,19 +72,24 @@ function firstEditBar(children) {
     return children.find(c => c.classes.includes('route-edit-bar')
         && !c.classes.includes('anchor-edit-bar')) ?? null;
 }
-function fakeMap(stackHeight, brHeight = null) {
+// `left: true` adds the two left corner stacks (.hud-stack-bl / -tl).
+function fakeMap(stackHeight, brHeight = null, { left = false } = {}) {
     const props = {};
     const stack = fakeStack(stackHeight);
     const br = brHeight === null ? null : fakeStack(brHeight);
+    const bl = left ? fakeStack(56) : null;
+    const tl = left ? fakeStack(97) : null;
     const container = {
         style: { setProperty: (k, v) => { props[k] = v; } },
         children: [],
         querySelector: (sel) => (sel === '.hud-stack-bc' ? stack
             : sel === '.hud-stack-br' ? br
+            : sel === '.hud-stack-bl' ? bl
+            : sel === '.hud-stack-tl' ? tl
             : sel === EDIT_BAR_SELECTOR ? firstEditBar(container.children) : null),
     };
     const mapElement = { closest: (sel) => (sel === '.map-container' ? container : null) };
-    return { mapElement, container, stack, br, props };
+    return { mapElement, container, stack, br, bl, tl, props };
 }
 
 function installObserverStub() {
@@ -74,7 +103,7 @@ function installObserverStub() {
     const mutationObservers = [];
     globalThis.MutationObserver = class {
         constructor(cb) { this.cb = cb; this.disconnected = false; mutationObservers.push(this); }
-        observe(el, opts) { this.target = el; this.opts = opts; }
+        observe(el, opts) { this.target ??= el; this.opts ??= opts; (this.targets ??= []).push(el); }
         disconnect() { this.disconnected = true; }
     };
     observers.mutation = mutationObservers;
@@ -212,5 +241,76 @@ describe('observeBottomStack', () => {
         assert.equal(props['--edit-bar-h'], '70px');
         assert.ok(!observers[0].targets.includes(routeBar));
         assert.ok(observers[0].targets.includes(polygonBar));
+    });
+
+    it('publishes the widest bottom-right card and follows its width', () => {
+        // Phone landscape: the full autopilot card above the compass.
+        const observers = installObserverStub();
+        const { mapElement, br, props } = fakeMap(0, 247);
+        const autopilot = fakeCard(266);
+        const compass = fakeCard(86);
+        br.children.push(autopilot, compass);
+        observeBottomStack(mapElement);
+        assert.equal(props['--br-stack-w'], '274px');
+        assert.ok(observers[0].targets.includes(autopilot));
+        assert.ok(observers[0].targets.includes(compass));
+        assert.ok(observers.mutation[0].targets.includes(br));
+
+        // A card swapped for another of the same height: only the
+        // corner's child list changes.
+        const radar = fakeCard(250);
+        br.children.splice(1, 1, radar);
+        observers.mutation[0].cb();
+        assert.equal(props['--br-stack-w'], '274px');
+        assert.ok(observers[0].targets.includes(radar));
+        assert.ok(!observers[0].targets.includes(compass));
+        br.children.splice(1, 1, compass);
+        observers.mutation[0].cb();
+
+        // A card that only changes width republishes through its own
+        // observation (the zero-wide stack does not resize).
+        autopilot.width = 236;
+        observers[0].cb();
+        assert.equal(props['--br-stack-w'], '244px');
+
+        // The autopilot card leaves: it is no longer observed and the
+        // compass alone sets the width.
+        br.children.splice(0, 1);
+        observers[0].cb();
+        assert.equal(props['--br-stack-w'], '94px');
+        assert.ok(!observers[0].targets.includes(autopilot));
+    });
+
+    it('publishes no corner width without that stack', () => {
+        // CSS reads the missing property as 0 (var fallback).
+        installObserverStub();
+        const { mapElement, props } = fakeMap(72);
+        observeBottomStack(mapElement);
+        assert.equal(props['--br-stack-w'], undefined);
+        assert.equal(props['--bl-stack-w'], undefined);
+        assert.equal(props['--tl-stack-w'], undefined);
+    });
+
+    it('publishes the widest left corner cards and follows them', () => {
+        // Phone landscape: SOG/COG top left, depth bottom left; the helm
+        // taps the depth card and it expands.
+        const observers = installObserverStub();
+        const { mapElement, bl, tl, props } = fakeMap(100, 247, { left: true });
+        const depth = fakeCard(73);
+        const sog = fakeCard(82);
+        bl.children.push(depth);
+        tl.children.push(sog);
+        observeBottomStack(mapElement);
+        assert.equal(props['--bl-stack-w'], '81px');
+        assert.equal(props['--tl-stack-w'], '90px');
+        assert.equal(props['--br-stack-w'], '0px');
+        assert.ok(observers[0].targets.includes(depth));
+        assert.ok(observers[0].targets.includes(sog));
+        assert.ok(observers.mutation[0].targets.includes(bl));
+        assert.ok(observers.mutation[0].targets.includes(tl));
+
+        depth.width = 140;
+        observers[0].cb();
+        assert.equal(props['--bl-stack-w'], '148px');
     });
 });
