@@ -40,9 +40,9 @@ const VIEWPORTS = [
 // alarm colour + warning glyph + threshold label. SOG / COG / wind /
 // heading values land in the realistic-cruising-sailboat range.
 // `sog` (m/s) and `depth` (m) override speed and depth for the editing
-// cases, which need a depth above the alarm threshold: the SHALLOW
-// banner would cover the edit bar's buttons on a phone. `extra` appends
-// further path/value pairs.
+// cases: a depth above the alarm threshold keeps the SHALLOW banner out
+// of a case, a lower one raises it. `extra` appends further path/value
+// pairs.
 function buildDelta({ sog = 2.57, depth = 2.0, extra = [] } = {}) {
     return {
         context: 'vessels.self',
@@ -116,6 +116,13 @@ async function stubSignalk(page, delta) {
             contentType: 'application/json',
             body: JSON.stringify({}),
         });
+    });
+
+    // Server notifications come from the stubbed stream only: a
+    // SignalK server left running on the dev port would otherwise add
+    // its own alarms (a MOB raised by another session) to the banner.
+    await page.route(/\/signalk\/v2\/api\/notifications(\/.*)?$/, route => {
+        route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });
 
     // Mock the SignalK WebSocket: the app sends a subscribe payload,
@@ -244,17 +251,26 @@ async function openMap(page, vp, delta) {
     }, { timeout: 10000 });
 }
 
-async function startRouteEdit(page) {
+/**
+ * Starts drawing a new route, or with `kind` 'Region' a new polygon
+ * region (picked in the Add Region dialog).
+ */
+async function startEdit(page, kind = 'Route') {
     const barButton = label =>
         page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: label }) });
     const add = barButton('Add');
     if (await add.isVisible()) {
         await add.click();
-        await page.locator('.ctrl-more-item', { hasText: /^\s*Route\s*$/ }).click();
+        // The item text is its icon glyph (if any) plus the label.
+        await page.locator('.ctrl-more-item', { hasText: new RegExp(`(^|\\s)${kind}\\s*$`) }).click();
     } else {
         // Phones fold Add into the More menu.
         await barButton('More').click();
-        await page.locator('.ctrl-more-item', { hasText: 'Add Route' }).click();
+        await page.locator('.ctrl-more-item', { hasText: `Add ${kind}` }).click();
+    }
+    if (kind === 'Region') {
+        await page.getByRole('tab', { name: 'Polygon' }).click();
+        await page.locator('.map-btn', { hasText: 'Start drawing' }).click();
     }
     await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
@@ -295,7 +311,7 @@ test.describe('HUD while editing a route', () => {
             await openMap(page, vp, buildDelta({ depth: 6.4 }));
             await expectCornerCardsVisible(page, true);
 
-            await startRouteEdit(page);
+            await startEdit(page);
             await expectCornerCardsVisible(page, false);
 
             const strip = page.locator('.hud-safety-strip');
@@ -328,7 +344,7 @@ test.describe('HUD while editing a route', () => {
         const { assertBlazorErrorNotVisible } = collectErrors(page);
         await openMap(page, EDIT_VIEWPORTS[0], buildDelta({ sog: 0, depth: 6.4 }));
 
-        await startRouteEdit(page);
+        await startEdit(page);
         await expectCornerCardsVisible(page, false);
         const strip = page.locator('.hud-safety-strip');
         await expect(strip).toBeVisible();
@@ -376,7 +392,7 @@ test.describe('HUD while editing a route', () => {
                 const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
                 await expect(ap).toBeVisible();
 
-                await startRouteEdit(page);
+                await startEdit(page);
                 // One waypoint so the list shows as well, placed on open
                 // chart (no marker, card or control in the way).
                 const map = await page.locator('#mapDiv').boundingBox();
@@ -440,7 +456,7 @@ test.describe('HUD while editing a route', () => {
     test('safety strip clears the edit controls on a short narrow map (500x420)', async ({ page }) => {
         const { assertBlazorErrorNotVisible } = collectErrors(page);
         await openMap(page, { width: 500, height: 420 }, buildDelta({ depth: 6.4 }));
-        await startRouteEdit(page);
+        await startEdit(page);
         const strip = page.locator('.hud-safety-strip');
         await expect(strip).toBeVisible();
         const stripBox = await strip.boundingBox();
@@ -468,12 +484,175 @@ test.describe('HUD while editing a route', () => {
             const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
             await expect(card).toBeVisible();
 
-            await startRouteEdit(page);
+            await startEdit(page);
             await expect(card).toBeVisible();
             const cardBox = await card.boundingBox();
             const barBox = await page.locator('.route-edit-bar').boundingBox();
             expect(overlaps(cardBox, barBox), 'anchor card overlaps .route-edit-bar').toBe(false);
             await assertBlazorErrorNotVisible();
+        });
+    }
+});
+
+// Alarm banner while editing a route or region. On a phone the banner normally
+// sits at the bottom, above the control bar, which is where the edit bar
+// and the safety cards lifted above it are; while editing it moves under
+// the topbar. Every control of the banner, the edit bar and an engaged
+// autopilot must take a tap. The phones run with touch (coarse pointer)
+// and the mobile viewport so landscape gets the compact tier, as on a
+// real phone.
+const BANNER_VIEWPORTS = EDIT_VIEWPORTS.map(vp => ({
+    ...vp,
+    touch: true,
+    compact: Math.min(vp.width, vp.height) < 500,
+}));
+
+/**
+ * Asserts a tap at the centre of `locator` reaches it: the element
+ * there is the control (or inside it), and Playwright's trial click
+ * finds nothing intercepting it.
+ */
+async function expectTappable(locator, what) {
+    await expect(locator, `${what} visible`).toBeVisible();
+    const hit = await locator.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return el.contains(at) ? 'self' : `${at?.tagName}.${at?.className}`;
+    });
+    expect(hit, `element at the centre of ${what}`).toBe('self');
+    await locator.click({ trial: true, timeout: 2000 });
+}
+
+/** Every visible control in the alarm banner stack takes a tap. */
+async function expectBannerTappable(page) {
+    const controls = page.locator('.alarm-banner-stack').locator('button, [role="button"]');
+    let checked = 0;
+    for (const control of await controls.all()) {
+        if (!await control.isVisible()) continue;
+        await expectTappable(control, `banner control "${(await control.textContent()).trim().slice(0, 40)}"`);
+        checked++;
+    }
+    expect(checked, 'banner controls checked').toBeGreaterThan(0);
+}
+
+/**
+ * Adds points on the left of the chart, spread over the band between
+ * the alarm banner and the edit bar so no tap lands on either (the
+ * waypoint list and the lifted cards sit on the right).
+ */
+async function addPoints(page, count) {
+    const map = await page.locator('#mapDiv').boundingBox();
+    const banner = await page.locator('.alarm-banner-stack').boundingBox();
+    const bar = await page.locator('.route-edit-bar').boundingBox();
+    const top = Math.max(map.y, banner ? banner.y + banner.height : 0) + 24;
+    const bottom = Math.min(map.y + map.height, bar.y) - 24;
+    for (let i = 0; i < count; i++) {
+        const y = bottom - (bottom - top) * (i + 0.5) / count;
+        await page.mouse.click(map.x + map.width * (0.15 + 0.05 * i), y);
+    }
+    await expect(page.locator('.route-edit-list-count')).toHaveText(String(count));
+}
+
+/** True when the banner stack sits in the lower half of the viewport. */
+async function bannerAtBottom(page, vp) {
+    const box = await page.locator('.alarm-banner-stack').boundingBox();
+    return box.y > vp.height / 2;
+}
+
+test.describe('Alarm banner while editing a route or region', () => {
+    for (const vp of BANNER_VIEWPORTS) {
+        test.describe(vp.name, () => {
+            test.use({
+                viewport: { width: vp.width, height: vp.height },
+                hasTouch: vp.touch,
+                isMobile: vp.compact,
+            });
+
+            // SHALLOW (1.5 m under the 3.0 m threshold) with the
+            // autopilot engaged in AUTO, drawing a route and a region
+            // (which shares the edit bar). Save needs 2 route waypoints,
+            // 3 region vertices.
+            for (const { kind, points } of [{ kind: 'Route', points: 2 }, { kind: 'Region', points: 3 }]) {
+                test(`${kind}: SHALLOW banner, edit bar and autopilot Stby all take a tap`, async ({ page }) => {
+                    const { assertBlazorErrorNotVisible } = collectErrors(page);
+                    await page.addInitScript(() => {
+                        localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                    });
+                    await openMap(page, vp, buildDelta({ depth: 1.5 }));
+                    const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
+                    await expect(banner).toContainText('SHALLOW');
+                    // Outside editing a phone keeps the banner in the thumb zone.
+                    expect(await bannerAtBottom(page, vp), 'banner at the bottom before editing').toBe(vp.compact);
+
+                    await startEdit(page, kind);
+                    await addPoints(page, points);
+                    await expect(banner).toContainText('SHALLOW');
+
+                    const bar = page.locator('.route-edit-bar');
+                    await expectTappable(bar.locator('.map-btn', { hasText: 'Cancel' }), 'Cancel');
+                    await expectTappable(bar.locator('.map-btn', { hasText: /^\s*Save\s*$/ }), 'Save');
+                    await expectBannerTappable(page);
+                    const stby = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged .ap-mode-btn', { hasText: 'Stby' });
+                    await expectTappable(stby, 'autopilot Stby');
+
+                    // The whole banner is on screen and clear of the edit bar.
+                    const bannerBox = await page.locator('.alarm-banner-stack').boundingBox();
+                    expect(bannerBox.y >= 0 && bannerBox.y + bannerBox.height <= vp.height,
+                        'banner inside the viewport').toBe(true);
+                    expect(overlaps(bannerBox, await bar.boundingBox()), 'banner overlaps .route-edit-bar').toBe(false);
+
+                    // Back to its place once editing ends.
+                    await bar.locator('.map-btn', { hasText: 'Cancel' }).click();
+                    if (kind === 'Route') {
+                        await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
+                    }
+                    await expect(bar).toHaveCount(0);
+                    expect(await bannerAtBottom(page, vp), 'banner at the bottom after editing').toBe(vp.compact);
+                    await assertBlazorErrorNotVisible();
+                });
+            }
+
+            // A dragging anchor: its alarm in the banner and its card
+            // lifted above the edit bar. Alone, and with SHALLOW on top
+            // (dragging into the shallows), which adds the "+1 more" row.
+            for (const depth of [6.4, 1.5]) {
+                const label = depth < 3 ? 'SHALLOW + anchor drag' : 'anchor drag';
+                test(`${label}: banner clears the anchor card and the edit bar`, async ({ page }) => {
+                    const { assertBlazorErrorNotVisible } = collectErrors(page);
+                    await openMap(page, vp, buildDelta({
+                        depth,
+                        extra: [
+                            { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+                            { path: 'navigation.anchor.maxRadius', value: 30 },
+                            { path: 'navigation.anchor.currentRadius', value: 60 },
+                        ],
+                    }));
+                    const stack = page.locator('.alarm-banner-stack');
+                    await expect(stack).toContainText('ANCHOR DRAG');
+                    if (depth < 3) await expect(stack).toContainText('SHALLOW');
+
+                    await startEdit(page);
+                    const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+                    await expectTappable(card, 'anchor alarm card');
+                    await expectTappable(page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }), 'Cancel');
+                    await expectBannerTappable(page);
+
+                    const bannerBox = await stack.boundingBox();
+                    expect(overlaps(bannerBox, await page.locator('.route-edit-bar').boundingBox()),
+                        'banner overlaps .route-edit-bar').toBe(false);
+                    // A landscape phone has about 200 px above the edit
+                    // bar: two alarms (banner plus "+1 more") and the
+                    // anchor card need a little more, so there the banner
+                    // draws over the card's top edge and the strip's;
+                    // the card still takes a tap (checked above).
+                    if (!(depth < 3 && vp.height <= 440)) {
+                        expect(overlaps(bannerBox, await card.boundingBox()), 'banner overlaps the anchor card').toBe(false);
+                        expect(overlaps(bannerBox, await page.locator('.hud-safety-strip').boundingBox()),
+                            'banner overlaps .hud-safety-strip').toBe(false);
+                    }
+                    await assertBlazorErrorNotVisible();
+                });
+            }
         });
     }
 });
