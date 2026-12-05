@@ -3511,13 +3511,22 @@ html, body {
        card (.page-map-anchor-dragging), the tap that opens set-radius.
        While any of them is up the banner goes back under the topbar, as
        on wider screens, so every alarm and bottom control stays
-       tappable. Up there it draws over the chart chips, snooze chips,
-       toasts and the top of the upper corner cards; while editing over
-       the edit hint and the head of the waypoint list (which scrolls). */
+       tappable. Up there it draws over the chart chips, snooze chips and
+       the top of the upper corner cards (toasts start below it, next
+       rule); while editing, over the edit hint and the head of the
+       waypoint list (which scrolls). */
     .page-map.page-map-bottom-panel .alarm-banner-stack,
     .page-map.page-map-anchor-dragging .alarm-banner-stack {
         top: var(--below-topbar);
         bottom: auto;
+    }
+    /* Toasts drop in under the topbar too (compact toast rules above):
+       start them below the banner, whose live height
+       alarmBannerLayout.js publishes (0 without an alarm), so a toast
+       and its action (Undo) are never hidden behind it. */
+    .page-map.page-map-bottom-panel .toast-stack,
+    .page-map.page-map-anchor-dragging .toast-stack {
+        top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 8px);
     }
     .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
     .alarm-banner-stack > .alarm-banner:not(:first-child) { display: none; }
