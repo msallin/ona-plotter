@@ -1396,12 +1396,27 @@
         _ = RunApHoldAsync(mode, _apHoldCts.Token);
     }
 
+    /// <summary>Drops a pending hold when editing starts: the compact
+    /// card removes the engage buttons (and CSS hides a standby card), so
+    /// the pointerup that would end the hold never arrives and the timer
+    /// would engage the autopilot from a press that is already over.</summary>
+    protected override void OnParametersSet()
+    {
+        if (Editing && _apHoldCts is not null)
+        {
+            _apHoldCts.Cancel();
+            _apHoldCts = null;
+            holding = null;
+        }
+    }
+
     private async Task RunApHoldAsync(string mode, CancellationToken ct)
     {
         try
         {
-            await Task.Delay(ApHoldMs, ct);
-            if (ct.IsCancellationRequested) return;
+            await Task.Delay(TimeSpan.FromMilliseconds(ApHoldMs), Time, ct);
+            // Editing: second line of defence behind OnParametersSet.
+            if (ct.IsCancellationRequested || Editing) return;
             holding = null;
             await Autopilot.SetStateAsync(mode);
             await InvokeAsync(StateHasChanged);
