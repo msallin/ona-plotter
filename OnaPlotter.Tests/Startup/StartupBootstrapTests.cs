@@ -14,16 +14,20 @@ namespace OnaPlotter.Tests.Startup;
 /// </summary>
 public class StartupBootstrapTests
 {
-    private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(2);
+    /// <summary>Safety bound for waiting on a background warning. A
+    /// passing wait returns as soon as the warning lands; the bound only
+    /// matters when it never does, so it is sized for a loaded runner.</summary>
+    private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(10);
 
     private static Task Pending() => new TaskCompletionSource().Task;
 
     private static async Task WaitForWarning(CapturingLogger logger, int count)
     {
         var deadline = DateTime.UtcNow + Prompt;
-        while (logger.Entries.Count(e => e.Level == LogLevel.Warning) < count
-               && DateTime.UtcNow < deadline)
+        while (logger.Entries.Count(e => e.Level == LogLevel.Warning) < count)
         {
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException($"Timed out waiting for {count} warning(s)");
             await Task.Delay(10);
         }
     }

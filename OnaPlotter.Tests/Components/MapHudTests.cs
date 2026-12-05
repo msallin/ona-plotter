@@ -970,8 +970,9 @@ public class MapHudTests
         return (cut, ap, time);
     }
 
-    /// <summary>Lets the hold's continuation (posted to the renderer's
-    /// dispatcher once the fake clock passes the threshold) run.</summary>
+    /// <summary>Gives a (wrongly) pending hold's continuation, posted to
+    /// the renderer's dispatcher once the fake clock passes the
+    /// threshold, the chance to run before a "did not engage" check.</summary>
     private static async Task SettleAsync(IRenderedComponent<MapHud> cut)
     {
         for (int i = 0; i < 10; i++)
@@ -990,7 +991,9 @@ public class MapHudTests
 
         await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
         time.Advance(TimeSpan.FromMilliseconds(700));
-        await SettleAsync(cut);
+        // The engage re-renders the card; wait for it rather than for a
+        // fixed number of dispatcher turns.
+        cut.WaitForState(() => ap.States.Count > 0);
 
         await Assert.That(ap.States).IsEquivalentTo(new[] { "auto" });
     }
