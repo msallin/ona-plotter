@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
@@ -11,13 +12,15 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class NotificationActionMonitorTests
 {
-    private static (NotificationActionMonitor Monitor, FakeToastService Toasts, FakeTimeProvider Time, FakeSignalkClient Client) Create()
+    private static (NotificationActionMonitor Monitor, FakeToastService Toasts, FakeTimeProvider Time, FakeSignalkClient Client) Create(
+        RecordingLogger<NotificationActionMonitor>? logger = null)
     {
         var toasts = new FakeToastService();
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var client = new FakeSignalkClient();
         client.Connect();
-        return (new NotificationActionMonitor(toasts, time, client), toasts, time, client);
+        return (new NotificationActionMonitor(toasts, time, client, logger ?? new RecordingLogger<NotificationActionMonitor>()),
+            toasts, time, client);
     }
 
     // --- Classify ------------------------------------------------------
@@ -116,6 +119,30 @@ public class NotificationActionMonitorTests
         var (monitor, toasts, _, _) = Create();
         monitor.Report(NotificationAction.Silence, "id-1", ApiResult.Fail("boom", 500));
         await Assert.That(toasts.Shown).IsEmpty();
+    }
+
+    [Test]
+    public async Task Report_Failed_LogsAHandledError()
+    {
+        // At Error level (console.error, relayed to the SK server log),
+        // never Critical, which would raise Blazor's error bar.
+        var logger = new RecordingLogger<NotificationActionMonitor>();
+        var (monitor, _, _, _) = Create(logger);
+        monitor.Report(NotificationAction.Silence, "id-1", ApiResult.Fail("boom", 500));
+        await Assert.That(logger.Entries.Count).IsEqualTo(1);
+        await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Error);
+        await Assert.That(logger.Entries[0].Message).Contains("id-1 failed (500): boom");
+    }
+
+    [Test]
+    public async Task ReportException_LogsAHandledError()
+    {
+        var logger = new RecordingLogger<NotificationActionMonitor>();
+        var (monitor, _, _, _) = Create(logger);
+        monitor.ReportException(NotificationAction.Acknowledge, "id-2", new HttpRequestException("socket reset"));
+        await Assert.That(logger.Entries.Count).IsEqualTo(1);
+        await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Error);
+        await Assert.That(logger.Entries[0].Message).Contains("id-2 threw");
     }
 
     [Test]

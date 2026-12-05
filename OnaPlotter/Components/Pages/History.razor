@@ -19,6 +19,7 @@
 @inject IConfirmationService Confirmations
 @inject OnaPlotter.Services.ShareService ShareService
 @inject OnaPlotter.Services.State.HistoryPageState State
+@inject ILogger<History> Logger
 @using OnaPlotter.Services.Js
 
 <PageTitle>History</PageTitle>
@@ -597,9 +598,10 @@
         catch (JSException ex)
         {
             // Silent swallow would hide a Leaflet / CDN failure; log so
-            // the browser console tells a developer what broke. The
-            // user sees an empty map rather than the Blazor error UI.
-            Console.Error.WriteLine($"[history] init: {ex.Message}");
+            // the browser console and the SignalK server log tell a
+            // developer what broke. The user sees an empty map rather
+            // than the Blazor error UI.
+            Logger.LogHandledError("[history] init failed", ex);
         }
     }
 
@@ -1308,7 +1310,7 @@
             // A Leaflet teardown error must not surface in Blazor's error
             // UI while the helm is already navigating away.
             try { await _map.DisposeMapAsync(); }
-            catch (JSException ex) { Console.Error.WriteLine($"[history] dispose: {ex.Message}"); }
+            catch (JSException ex) { Logger.LogHandledError("[history] dispose failed", ex); }
             catch (TaskCanceledException) { }
             _map.MarkDisposed();
         }

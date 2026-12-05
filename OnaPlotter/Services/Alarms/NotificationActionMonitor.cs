@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Services.Alarms;
@@ -52,8 +53,9 @@ public enum NotificationActionOutcome
 /// actions it knows will fail. Reset on every reconnect because the
 /// server setting can change while the plotter is away.</item>
 /// <item>Benign: no output.</item>
-/// <item>Failed: written to <see cref="Console.Error"/>, which
-/// errorRelayBoot forwards to the SignalK server log.</item>
+/// <item>Failed: logged as a handled error
+/// (<see cref="HandledErrorLogging"/>), which errorRelayBoot forwards to
+/// the SignalK server log.</item>
 /// </list>
 /// </summary>
 public sealed class NotificationActionMonitor : IDisposable
@@ -64,13 +66,16 @@ public sealed class NotificationActionMonitor : IDisposable
     private readonly IToastService _toasts;
     private readonly TimeProvider _time;
     private readonly ISignalkClient _signalk;
+    private readonly ILogger<NotificationActionMonitor> _logger;
     private DateTimeOffset? _lastPermissionToast;
 
-    public NotificationActionMonitor(IToastService toasts, TimeProvider time, ISignalkClient signalk)
+    public NotificationActionMonitor(IToastService toasts, TimeProvider time, ISignalkClient signalk,
+        ILogger<NotificationActionMonitor> logger)
     {
         _toasts = toasts;
         _time = time;
         _signalk = signalk;
+        _logger = logger;
         _signalk.OnConnectionChanged += HandleConnectionChanged;
     }
 
@@ -100,7 +105,7 @@ public sealed class NotificationActionMonitor : IDisposable
                     "Dismiss and mute apply to this display only.");
                 return;
             case NotificationActionOutcome.Failed:
-                Console.Error.WriteLine(
+                _logger.LogHandledError(
                     $"[notifications] {Verb(action)} {notificationId} failed " +
                     $"({result.StatusCode?.ToString() ?? "no response"}): {result.Error ?? "(no body)"}");
                 return;
@@ -111,9 +116,8 @@ public sealed class NotificationActionMonitor : IDisposable
 
     /// <summary>Records an exception thrown by the transport. Callers
     /// fire and forget, so this is the only place it gets seen.</summary>
-    public static void ReportException(NotificationAction action, string notificationId, Exception ex) =>
-        Console.Error.WriteLine(
-            $"[notifications] {Verb(action)} {notificationId} threw {ex.GetType().Name}: {ex.Message}");
+    public void ReportException(NotificationAction action, string notificationId, Exception ex) =>
+        _logger.LogHandledError($"[notifications] {Verb(action)} {notificationId} threw", ex);
 
     /// <summary>
     /// Maps a response to an outcome. The benign 400s match the messages

@@ -20,6 +20,7 @@
 @inject OnaPlotter.Services.Auth.AuthSession AuthSession
 @inject OnaPlotter.Services.Auth.ITokenStore Tokens
 @inject TimeProvider Time
+@inject ILogger<Settings> Logger
 
 <PageTitle>Settings</PageTitle>
 
@@ -1973,10 +1974,10 @@
             // while inspecting their CSV. The inline polar-status-error
             // card already renders polarError; a transient toast on
             // top duplicates the same string. Devs still see the trace
-            // via Console.Error - helpful when the parse path itself
-            // throws unexpectedly.
+            // in the console and the SignalK server log - helpful when
+            // the parse path itself throws unexpectedly.
             polarError = ex.Message;
-            Console.Error.WriteLine($"OnaPlotter: Polar import failed: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
+            Logger.LogHandledError("OnaPlotter: Polar import failed", ex);
         }
     }
 

@@ -67,6 +67,22 @@ public class SafeJsModuleTests
     }
 
     [Test]
+    public async Task InvokeVoid_Success_GoesToSuccessHandler_FailureDoesNot()
+    {
+        var fake = new RecordingJsRef();
+        var succeeded = new List<string>();
+        var sut = new SafeJsModule(fake, (_, _) => { }, succeeded.Add);
+
+        await sut.InvokeVoidAsync("ok");
+        fake.ThrowJsExceptionNext = true;
+        await sut.InvokeVoidAsync("boom");
+        fake.ThrowDisconnectedNext = true;
+        await sut.InvokeVoidAsync("gone");
+
+        await Assert.That(succeeded).IsEquivalentTo(new[] { "ok" });
+    }
+
+    [Test]
     public async Task Invoke_ReturnsModuleValue()
     {
         var fake = new RecordingJsRef();

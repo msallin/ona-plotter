@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 
@@ -155,7 +156,25 @@ public class ToastServiceTests
         // log via errorRelayBoot.js).
         await Assert.That(toast.Message)
             .DoesNotContain("browser console")
-            .Because("dev-channel logging is via Console.Error + the SK relay; toast stays helm-facing only");
+            .Because("dev-channel logging is via the handled-error log + the SK relay; toast stays helm-facing only");
+    }
+
+    [Test]
+    public async Task LogException_LogsAHandledError_WithSanitisedAction()
+    {
+        // Error level reaches console.error and the SK server relay;
+        // Critical (or Console.Error) would also raise Blazor's error
+        // bar over a page that handled the failure. A waypoint name
+        // with an embedded newline must not split the log entry.
+        var logger = new RecordingLogger<ToastService>();
+        var svc = new ToastService(TimeProvider.System, logger);
+
+        svc.LogException(new InvalidOperationException("oops"), "Save waypoint 'A\nB'");
+
+        await Assert.That(logger.Entries.Count).IsEqualTo(1);
+        await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Error);
+        await Assert.That(logger.Entries[0].Message).DoesNotContain("\n");
+        await Assert.That(logger.Entries[0].Message).Contains("failed");
     }
 
     [Test]

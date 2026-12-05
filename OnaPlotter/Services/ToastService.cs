@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Services;
@@ -11,13 +13,20 @@ public sealed class ToastService : IToastService
 {
     private readonly List<Toast> _toasts = [];
     private readonly TimeProvider _time;
+    private readonly ILogger _logger;
 
-    public ToastService(TimeProvider time)
+    public ToastService(TimeProvider time, ILogger<ToastService> logger)
     {
         _time = time;
+        _logger = logger;
     }
 
-    /// <summary>System clock; DI resolves <see cref="ToastService(TimeProvider)"/>.</summary>
+    /// <summary>For tests that only look at the toasts: discards
+    /// <see cref="LogException"/>'s log entry. DI resolves
+    /// <see cref="ToastService(TimeProvider, ILogger{ToastService})"/>.</summary>
+    public ToastService(TimeProvider time) : this(time, NullLogger<ToastService>.Instance) { }
+
+    /// <summary>System clock, no logging; see <see cref="ToastService(TimeProvider)"/>.</summary>
     public ToastService() : this(TimeProvider.System) { }
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
@@ -105,12 +114,10 @@ public sealed class ToastService : IToastService
     /// <inheritdoc/>
     public void LogException(Exception ex, string action)
     {
-        // Console.Error in Blazor WASM lands in the browser DevTools'
-        // console at error level. The errorRelayBoot.js bootstrap also
-        // picks these console.error writes up and POSTs them to the
-        // SignalK server's /log endpoint, so a dev with SSH access to
-        // the boat reads the trace from the SK plugin log without the
-        // helm opening DevTools. The toast stays helm-facing only.
+        // Logged as a handled error (HandledErrorLogging): the browser
+        // console gets it at error level and errorRelayBoot.js forwards
+        // it to the SignalK server log, without Blazor's error bar. The
+        // toast stays helm-facing only.
         //
         // Sanitise the action subject: newlines and control chars in
         // user-supplied verb phrases (e.g. a waypoint name interpolated
@@ -119,7 +126,7 @@ public sealed class ToastService : IToastService
         // aggregation. Strip them at the boundary; the toast itself
         // is auto-encoded by Blazor at render time.
         var safeAction = SanitiseLogText(action);
-        Console.Error.WriteLine($"OnaPlotter: {safeAction} failed: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
+        _logger.LogHandledError($"OnaPlotter: {safeAction} failed", ex);
         Show($"{action} failed", ToastLevel.Error, durationSec: 6);
     }
 
