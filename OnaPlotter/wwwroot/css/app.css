@@ -3482,7 +3482,7 @@ html, body {
 }
 /* Compact tier (phones, both orientations): the banner moves to the
    bottom of the screen, in the thumb zone and just above the map's
-   control bar (except over a bottom edit panel, below), and shows
+   control bar (except with bottom panels or cards up, below), and shows
    only the top alarm; "+N more" opens the log. A phone must never be
    left with only the blinking topbar icon for a DANGER alarm: a guest
    or co-skipper does not know what that icon means. Actions go
@@ -3504,19 +3504,18 @@ html, body {
     .page-map .alarm-banner-stack {
         bottom: calc(var(--safe-bottom) + var(--ctrl-bar-height-compact) + var(--ctrl-bar-offset) + 8px);
     }
-    /* While a bottom edit panel is open (route or region editing, the
-       anchor drop / set-radius panel; MainLayout sets
-       .page-map-bottom-panel), that band belongs to the panel (Save,
-       Cancel, radius chips, Set, Close) and, while editing, to the
-       safety cards lifted above it (autopilot Stby, anchor drag). The
-       banner goes back under the topbar, as on wider screens, so every
-       alarm and panel control stays tappable. Up there it draws over the
-       chart chips, snooze chips and toasts; while editing over the edit
-       hint, the head of the waypoint list (which scrolls) and, with a
-       second alarm's "+N more" row on a landscape phone, the top edge of
-       the depth + SOG strip; with the anchor panel, which keeps the HUD,
-       over the top of the upper corner cards. */
-    .page-map.page-map-bottom-panel .alarm-banner-stack {
+    /* That band also holds the bottom edit panels (route and region
+       editing, the anchor drop / set-radius panel; MainLayout sets
+       .page-map-bottom-panel) with the safety cards lifted above them
+       while editing (autopilot Stby, anchor drag), and the anchor alarm
+       card (.page-map-anchor-dragging), the tap that opens set-radius.
+       While any of them is up the banner goes back under the topbar, as
+       on wider screens, so every alarm and bottom control stays
+       tappable. Up there it draws over the chart chips, snooze chips,
+       toasts and the top of the upper corner cards; while editing over
+       the edit hint and the head of the waypoint list (which scrolls). */
+    .page-map.page-map-bottom-panel .alarm-banner-stack,
+    .page-map.page-map-anchor-dragging .alarm-banner-stack {
         top: var(--below-topbar);
         bottom: auto;
     }
@@ -3990,7 +3989,8 @@ html, body {
 
 /* Compact tier: the alarm banner sits at the bottom, so the chips stay
    tucked under the topbar even while an alarm is showing. While a bottom
-   edit panel is open the banner is up here too and covers them. */
+   edit panel or the anchor alarm card is up the banner is up here too
+   and covers them. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .snooze-chips.snooze-chips-below-banner { top: calc(var(--below-topbar) + 4px); }
 }

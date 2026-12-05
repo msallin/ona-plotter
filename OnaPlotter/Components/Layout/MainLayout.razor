@@ -15,7 +15,7 @@
 @inject OnaPlotter.Services.Api.ISignalKBaseUrl SkBaseUrl
 @inject ILogger<MainLayout> Logger
 @inject DeadmanTracker Deadman
-@inject OnaPlotter.Services.State.MapBottomPanelState MapBottomPanel
+@inject OnaPlotter.Services.State.MapChromeState MapChrome
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -709,7 +709,7 @@
         // Sticky: once the chip shows, a later poll that matches keeps it
         // up because the helm has already SEEN the prompt.
         Updates.OnChanged += Rerender;
-        MapBottomPanel.Changed += Rerender;
+        MapChrome.Changed += Rerender;
         // Re-render when the route changes so the topbar zoom
         // buttons appear/disappear based on IsMapRoute.
         Nav.LocationChanged += HandleLocationChanged;
@@ -842,13 +842,15 @@
     // control bar, toasts, alarm banner) off these instead of
     // descendant :has() queries that re-match on every DOM change.
     // Big-screen mode only applies on the map, where Settings.BigType
-    // scales the chart chrome; page-map-bottom-panel marks an open
-    // bottom edit panel there (it moves the phone alarm banner off it).
+    // scales the chart chrome. page-map-bottom-panel (an open bottom
+    // edit panel) and page-map-anchor-dragging (the anchor alarm card
+    // is up) keep the phone alarm banner off the bottom band.
     private string PageRouteClass =>
         _isMapRoute
             ? "page-map"
               + (Settings.BigType ? " page-big-type" : "")
-              + (MapBottomPanel.Open ? " page-map-bottom-panel" : "")
+              + (MapChrome.BottomPanelOpen ? " page-map-bottom-panel" : "")
+              + (MapChrome.AnchorDragging ? " page-map-anchor-dragging" : "")
         : _isHistoryRoute ? "page-history"
         : "";
 
@@ -1428,7 +1430,7 @@
         Alarms.OnAlarmChanged -= HandleAlarmChanged;
         Alarms.OnAlarmsChanged -= Rerender;
         Updates.OnChanged -= Rerender;
-        MapBottomPanel.Changed -= Rerender;
+        MapChrome.Changed -= Rerender;
         Nav.LocationChanged -= HandleLocationChanged;
         if (snoozeCountdownTimer is not null) await snoozeCountdownTimer.DisposeAsync();
         if (firstRunOfflineTimer is not null) await firstRunOfflineTimer.DisposeAsync();
