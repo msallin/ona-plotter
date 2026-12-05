@@ -89,7 +89,7 @@ builder.Services.AddSingleton<UpdateChecker>();
 // Page-state caches so History / Stats keep their range and data across navigation.
 builder.Services.AddSingleton<StatsPageState>();
 builder.Services.AddSingleton<HistoryPageState>();
-builder.Services.AddSingleton<MapEditingState>();
+builder.Services.AddSingleton<MapBottomPanelState>();
 builder.Services.AddSingleton<ServerNotificationStore>();
 builder.Services.AddSingleton<AtonStore>();
 // Alarm rules are DI-registered; AlarmManager picks them up via

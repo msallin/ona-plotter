@@ -656,3 +656,62 @@ test.describe('Alarm banner while editing a route or region', () => {
         });
     }
 });
+
+// The anchor set-radius panel (opened by tapping the anchor card) is a
+// bottom edit bar too, and the one a skipper reaches for during an
+// anchor-drag alarm. On a phone the banner moves to the top while it
+// is open, so every radius chip, the chain input, Set and Close take a
+// tap, and so do the banner's own controls.
+test.describe('Alarm banner over the anchor set-radius panel', () => {
+    for (const vp of BANNER_VIEWPORTS.filter(v => v.compact)) {
+        test.describe(vp.name, () => {
+            test.use({
+                viewport: { width: vp.width, height: vp.height },
+                hasTouch: true,
+                isMobile: true,
+            });
+
+            test('radius chips, Set, Close and the banner all take a tap', async ({ page }) => {
+                const { assertBlazorErrorNotVisible } = collectErrors(page);
+                await openMap(page, vp, buildDelta({
+                    depth: 6.4,
+                    extra: [
+                        { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+                        { path: 'navigation.anchor.maxRadius', value: 30 },
+                        { path: 'navigation.anchor.currentRadius', value: 60 },
+                    ],
+                }));
+                const stack = page.locator('.alarm-banner-stack');
+                await expect(stack).toContainText('ANCHOR DRAG');
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom before the panel opens').toBe(true);
+
+                // Outside editing the phone banner sits over the anchor
+                // card (where the bottom-centre stack is), so a real tap
+                // cannot reach it; dispatch the card's click so this
+                // case covers the panel itself.
+                await page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm').dispatchEvent('click');
+                const panel = page.locator('.anchor-edit-bar');
+                await expect(panel).toBeVisible();
+
+                const chips = panel.locator('.anchor-edit-chips > .map-btn');
+                expect(await chips.count(), 'radius chips').toBeGreaterThan(1);
+                for (const chip of await chips.all()) {
+                    await expectTappable(chip, `radius chip "${(await chip.textContent()).trim()}"`);
+                }
+                await expectTappable(panel.locator('.anchor-edit-chain-input'), 'chain length');
+                await expectTappable(panel.locator('.anchor-edit-set'), 'Set');
+                const close = panel.locator('.map-btn', { hasText: /^\s*Close\s*$/ });
+                await expectTappable(close, 'Close');
+                await expectBannerTappable(page);
+                expect(overlaps(await stack.boundingBox(), await panel.boundingBox()),
+                    'banner overlaps the anchor panel').toBe(false);
+
+                // Closing the panel puts the banner back in the thumb zone.
+                await close.click();
+                await expect(panel).toHaveCount(0);
+                expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(true);
+                await assertBlazorErrorNotVisible();
+            });
+        });
+    }
+});
