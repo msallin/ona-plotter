@@ -95,7 +95,12 @@
        so the generated file participates in the same build pass. On
        build environments without git (CI containers, tarball builds)
        the Exec's ContinueOnError gracefully yields an empty hash;
-       the timestamp alone is still useful. -->
+       the timestamp alone is still useful.
+       Debug builds stamp the date only: a minute-resolution stamp
+       changes BuildInfo.g.cs every minute, which recompiles this
+       project and everything referencing it (the test project sees
+       internals) on every otherwise no-op build. Release keeps the
+       minute so a deployed bundle stays identifiable. -->
   <Target Name="StampBuildInfo" BeforeTargets="CoreCompile">
     <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true"
           ContinueOnError="true" StandardOutputImportance="low"
@@ -104,7 +109,9 @@
     </Exec>
     <PropertyGroup>
       <OnaGitHash Condition="'$(OnaGitHash)' == ''">unknown</OnaGitHash>
-      <OnaBuildUtc>$([System.DateTime]::UtcNow.ToString(`yyyy-MM-dd HH:mm`))</OnaBuildUtc>
+      <OnaBuildUtcFormat Condition="'$(Configuration)' == 'Release'">yyyy-MM-dd HH:mm</OnaBuildUtcFormat>
+      <OnaBuildUtcFormat Condition="'$(OnaBuildUtcFormat)' == ''">yyyy-MM-dd</OnaBuildUtcFormat>
+      <OnaBuildUtc>$([System.DateTime]::UtcNow.ToString($(OnaBuildUtcFormat)))</OnaBuildUtc>
       <OnaBuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</OnaBuildInfoFile>
     </PropertyGroup>
     <ItemGroup>
