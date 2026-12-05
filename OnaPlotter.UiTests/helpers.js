@@ -127,7 +127,9 @@ export function seededRandom(seed) {
     };
 }
 
-/** Wait for the Blazor app's #app shell to populate and Leaflet to attach.
+/** Wait for the Blazor app's #app shell to populate, then settle briefly.
+ * Not a Leaflet-ready signal: on the map page wait for
+ * '#mapDiv.leaflet-container' before interacting with the chart itself.
  * Also dismisses the welcome card + touch-coachmark + any transient load
  * toasts so follow-up clicks aren't intercepted by overlays. The real
  * app persists the "welcome dismissed" flag in localStorage per device

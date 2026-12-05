@@ -187,4 +187,80 @@ public class CoalescingIdQueueTests
         await Assert.That(batches[1]).IsEquivalentTo(new[] { "late" });
         await Assert.That(drained).IsEqualTo(2);
     }
+
+    // Use case: the Map page holds its resource drains while its first-render
+    // bootstrap enumerates the same lists across JS-interop awaits.
+    [Test]
+    public async Task StartGate_HoldsBatches_UntilItCompletes_ThenFoldsEverythingIntoOne()
+    {
+        var batches = new List<string[]>();
+        var start = new TaskCompletionSource();
+        var q = new CoalescingIdQueue(b => { batches.Add(b); return Task.CompletedTask; }, startAfter: start.Task);
+
+        q.Enqueue("a");
+        // Several dispatcher turns pass while the gate is shut: nothing may run.
+        for (int i = 0; i < 5; i++) await Task.Yield();
+        q.Enqueue("b");
+        q.Enqueue("a");
+
+        await Assert.That(batches.Count).IsEqualTo(0);
+        await Assert.That(q.WhenIdleAsync().IsCompleted).IsFalse();
+
+        start.SetResult();
+        await q.WhenIdleAsync();
+
+        await Assert.That(batches.Count).IsEqualTo(1);
+        await Assert.That(batches[0].OrderBy(x => x).ToArray()).IsEquivalentTo(new[] { "a", "b" });
+    }
+
+    [Test]
+    public async Task StartGate_AlreadyCompleted_DrainsAsWithoutAGate()
+    {
+        var batches = new List<string[]>();
+        var q = new CoalescingIdQueue(b => { batches.Add(b); return Task.CompletedTask; }, startAfter: Task.CompletedTask);
+
+        q.Enqueue("a");
+        await q.WhenIdleAsync();
+        q.Enqueue("b");
+        await q.WhenIdleAsync();
+
+        await Assert.That(batches.Count).IsEqualTo(2);
+        await Assert.That(batches[0]).IsEquivalentTo(new[] { "a" });
+        await Assert.That(batches[1]).IsEquivalentTo(new[] { "b" });
+    }
+
+    [Test]
+    public async Task StartGate_OnDrained_WaitsForTheGateToo()
+    {
+        int drained = 0;
+        var start = new TaskCompletionSource();
+        var q = new CoalescingIdQueue(_ => Task.CompletedTask, () => drained++, start.Task);
+
+        q.Enqueue("a");
+        for (int i = 0; i < 5; i++) await Task.Yield();
+        await Assert.That(drained).IsEqualTo(0);
+
+        start.SetResult();
+        await q.WhenIdleAsync();
+        await Assert.That(drained).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task StartGate_Faulted_EndsEveryDrainWithItsException_WithoutRunningABatch()
+    {
+        int calls = 0;
+        int drained = 0;
+        var q = new CoalescingIdQueue(_ => { calls++; return Task.CompletedTask; }, () => drained++,
+            Task.FromException(new InvalidOperationException("gate")));
+
+        q.Enqueue("a");
+        await Assert.That(async () => await q.WhenIdleAsync()).Throws<InvalidOperationException>();
+        // The queue is not wedged: a later enqueue schedules a new drain,
+        // which hits the same faulted gate.
+        q.Enqueue("b");
+        await Assert.That(async () => await q.WhenIdleAsync()).Throws<InvalidOperationException>();
+
+        await Assert.That(calls).IsEqualTo(0);
+        await Assert.That(drained).IsEqualTo(0);
+    }
 }

@@ -1581,7 +1581,8 @@
         // lands between the read and the subscribe doesn't fall on
         // the floor. The per-id handlers go through CoalescingIdQueue
         // so a Replace that fires 50+ Changed events still coalesces to
-        // one drain pass.
+        // one drain pass; they hold until the snapshot is drawn
+        // (_resourceBootstrapDone).
         ResourceStore.OnRouteChanged += _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved += _routeRemovals.Enqueue;
         ResourceStore.OnWaypointChanged += _waypointChanges.Enqueue;
@@ -1591,47 +1592,58 @@
         ResourceStore.OnRegionChanged += _regionChanges.Enqueue;
         ResourceStore.OnRegionRemoved += _regionRemovals.Enqueue;
 
-        // Resources (routes / waypoints / notes / regions) come from
-        // ResourceStore. The store is populated at app startup
-        // (ConnectionBootstrap kicks RefreshAllAsync) and kept fresh via SK
-        // resources.* deltas + reconnect reconcile, so reading the
-        // snapshot here avoids a duplicate REST round-trip on every
-        // mount. Cold-start cases where
-        // the startup-load hasn't completed yet land an empty
-        // snapshot; the per-id Changed events fired during the
-        // store's bulk Replace then drop the markers in via
-        // ApplyWaypointChangedFromStoreAsync etc. a moment later
-        // (idempotent JS-side: AddWaypointMarker returns early when
-        // the id is already on the map).
-        availableRoutes = [.. ResourceStore.Routes];
-        loadedWaypoints = [.. ResourceStore.Waypoints];
-        loadedNotes     = [.. ResourceStore.Notes];
-        loadedRegions   = [.. ResourceStore.Regions];
-        // Mirror regions into the singleton store; the
-        // HazardousRegionAlarmRule reads from there.
-        RegionStore.SetRegions(loadedRegions);
+        // try/finally: a throw before or during the draw must not park
+        // the queues for the rest of the page's life (an unhandled
+        // render exception does not unmount the page). Opened after a
+        // teardown, the drains are no-ops: they bail on !mapInitialized.
+        try
+        {
+            // Resources (routes / waypoints / notes / regions) come from
+            // ResourceStore. The store is populated at app startup
+            // (ConnectionBootstrap kicks RefreshAllAsync) and kept fresh via SK
+            // resources.* deltas + reconnect reconcile, so reading the
+            // snapshot here avoids a duplicate REST round-trip on every
+            // mount. Cold-start cases where
+            // the startup-load hasn't completed yet land an empty
+            // snapshot; the per-id Changed events fired during the
+            // store's bulk Replace then drop the markers in via
+            // ApplyWaypointChangedFromStoreAsync etc. a moment later
+            // (idempotent JS-side: AddWaypointMarker returns early when
+            // the id is already on the map).
+            availableRoutes = [.. ResourceStore.Routes];
+            loadedWaypoints = [.. ResourceStore.Waypoints];
+            loadedNotes     = [.. ResourceStore.Notes];
+            loadedRegions   = [.. ResourceStore.Regions];
+            // Mirror regions into the singleton store; the
+            // HazardousRegionAlarmRule reads from there.
+            RegionStore.SetRegions(loadedRegions);
 
-        PrecomputeRouteBounds();
-        RebuildFilteredLayers();
-        StateHasChanged();
+            PrecomputeRouteBounds();
+            RebuildFilteredLayers();
+            StateHasChanged();
 
-        // First-paint barrier. Everything above is the chart shell
-        // + the resource snapshot the helm sees on reload. The
-        // bootstrap below (marker pushes, charts/radars/buddies
-        // fetch, settings restore, layer pushes) would otherwise stack
-        // 96+ microtasks behind a single timer-fire and pin the main
-        // thread for ~2.5 s on a throttled / slow client. Yielding
-        // here gives the browser a chance to paint the shell
-        // before the heavy fan-out runs; each subsequent Task.Yield
-        // breaks the next batch into its own timer-fire so the
-        // helm sees progressive paint instead of one giant hang.
-        await Task.Yield();
+            // First-paint barrier. Everything above is the chart shell
+            // + the resource snapshot the helm sees on reload. The
+            // bootstrap below (marker pushes, charts/radars/buddies
+            // fetch, settings restore, layer pushes) would otherwise stack
+            // 96+ microtasks behind a single timer-fire and pin the main
+            // thread for ~2.5 s on a throttled / slow client. Yielding
+            // here gives the browser a chance to paint the shell
+            // before the heavy fan-out runs; each subsequent Task.Yield
+            // breaks the next batch into its own timer-fire so the
+            // helm sees progressive paint instead of one giant hang.
+            await Task.Yield();
 
-        // Batch-push markers via the resource controller. The page
-        // still owns loadedWaypoints / loadedNotes / loadedRegions
-        // because the CRUD flows on Map.razor.cs need them; the
-        // controller is the rendering facade.
-        await _resources!.DrawAllAsync(loadedWaypoints, loadedNotes, loadedRegions);
+            // Batch-push markers via the resource controller. The page
+            // still owns loadedWaypoints / loadedNotes / loadedRegions
+            // because the CRUD flows on Map.razor.cs need them; the
+            // controller is the rendering facade.
+            await _resources!.DrawAllAsync(loadedWaypoints, loadedNotes, loadedRegions);
+        }
+        finally
+        {
+            _resourceBootstrapDone.TrySetResult();
+        }
 
         await Task.Yield();
 
@@ -1725,8 +1737,12 @@
         // writes SetEnabledRoutesAsync(enabledRoutes) on every
         // iteration, which would mid-loop wipe the persisted set.
         var routesToRestore = Settings.EnabledRouteIds.ToList();
-        foreach (var route in availableRoutes)
-            if (routesToRestore.Contains(route.Id))
+        // Looked up per id instead of walking availableRoutes: the route
+        // queue drains between these awaits and upserts into that list,
+        // which would fault an enumerator; the lookup also takes the
+        // latest geometry and skips a route deleted meanwhile.
+        foreach (var routeId in routesToRestore)
+            if (availableRoutes.Find(r => r.Id == routeId) is { } route)
                 await ToggleRoute(route, true);
 
         // Quick-bar membership. Seed the controller's local mirror
@@ -3523,6 +3539,18 @@
     private readonly CoalescingIdQueue _regionChanges;
     private readonly CoalescingIdQueue _regionRemovals;
 
+    /// <summary>Holds every resource queue until the first-render
+    /// bootstrap has drawn the resource snapshot. That draw walks
+    /// loadedWaypoints / loadedNotes / loadedRegions across JS-interop
+    /// awaits, and a drain landing in one of those awaits would upsert
+    /// into the list being enumerated (InvalidOperationException, page
+    /// dead) or drop a marker that the walk then draws back. Changes
+    /// that arrive meanwhile stay queued and apply on top of the drawn
+    /// snapshot. Opened in a finally, so a failed draw degrades to the
+    /// old unordered behaviour instead of freezing marker updates.</summary>
+    private readonly TaskCompletionSource _resourceBootstrapDone =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>Set by a region batch that changed loadedRegions; the
     /// drain end pushes the list to RegionStore once, so
     /// HazardousRegionAlarmRule re-evaluates against the final state
@@ -3531,15 +3559,25 @@
 
     public Map()
     {
-        _routeChanges = new(DrainRouteChangesAsync);
-        _routeRemovals = new(DrainRouteRemovalsAsync);
-        _waypointChanges = new(DrainWaypointChangesAsync);
-        _waypointRemovals = new(DrainWaypointRemovalsAsync);
-        _noteChanges = new(DrainNoteChangesAsync);
-        _noteRemovals = new(DrainNoteRemovalsAsync);
-        _regionChanges = new(DrainRegionChangesAsync, PushRegionsIfDirty);
-        _regionRemovals = new(DrainRegionRemovalsAsync, PushRegionsIfDirty);
+        var bootstrapped = _resourceBootstrapDone.Task;
+        _routeChanges = new(DrainRouteChangesAsync, startAfter: bootstrapped);
+        _routeRemovals = new(DrainRouteRemovalsAsync, startAfter: bootstrapped);
+        _waypointChanges = new(DrainWaypointChangesAsync, startAfter: bootstrapped);
+        _waypointRemovals = new(DrainWaypointRemovalsAsync, startAfter: bootstrapped);
+        _noteChanges = new(DrainNoteChangesAsync, startAfter: bootstrapped);
+        _noteRemovals = new(DrainNoteRemovalsAsync, startAfter: bootstrapped);
+        _regionChanges = new(DrainRegionChangesAsync, PushRegionsIfDirty, bootstrapped);
+        _regionRemovals = new(DrainRegionRemovalsAsync, PushRegionsIfDirty, bootstrapped);
     }
+
+    /// <summary>Drops ids the store holds again by the time a removal
+    /// batch runs. The change and removal queues drain independently
+    /// (and both wait for <see cref="_resourceBootstrapDone"/>), so a
+    /// delete followed by a re-create of the same id can reach the
+    /// change drain first; applying the stale removal afterwards would
+    /// take a live resource off the chart.</summary>
+    private static string[] StillRemoved<T>(string[] batch, Func<string, T?> lookup) where T : class =>
+        Array.FindAll(batch, id => lookup(id) is null);
 
     private void PushRegionsIfDirty()
     {
@@ -3631,6 +3669,8 @@
     private async Task DrainRouteRemovalsAsync(string[] batch)
     {
         if (!mapInitialized || _routeJs is null) return;
+        batch = StillRemoved(batch, ResourceStore.GetRoute);
+        if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
         int removed = availableRoutes.RemoveAll(r => removedSet.Contains(r.Id));
@@ -3695,6 +3735,8 @@
     private async Task DrainWaypointRemovalsAsync(string[] batch)
     {
         if (!mapInitialized || _resources is null) return;
+        batch = StillRemoved(batch, ResourceStore.GetWaypoint);
+        if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
         int removed = loadedWaypoints.RemoveAll(w => removedSet.Contains(w.Id));
@@ -3734,6 +3776,8 @@
     private async Task DrainNoteRemovalsAsync(string[] batch)
     {
         if (!mapInitialized || _resources is null) return;
+        batch = StillRemoved(batch, ResourceStore.GetNote);
+        if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
         int removed = loadedNotes.RemoveAll(n => removedSet.Contains(n.Id));
@@ -3772,6 +3816,8 @@
     private async Task DrainRegionRemovalsAsync(string[] batch)
     {
         if (!mapInitialized || _resources is null) return;
+        batch = StillRemoved(batch, ResourceStore.GetRegion);
+        if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
         int removed = loadedRegions.RemoveAll(r => removedSet.Contains(r.Id));
