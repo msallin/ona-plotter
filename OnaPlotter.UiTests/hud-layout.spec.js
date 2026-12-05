@@ -733,10 +733,7 @@ test.describe('Alarm banner during an anchor drag', () => {
                 };
                 await expectBannerTappable(page);
                 await expectBannerClear('card up');
-                // In landscape the centred anchor card itself reaches over
-                // the autopilot card's bottom row (HUD layout, with or
-                // without a banner), so Stby's tap is checked in portrait.
-                if (vp.height > 440) await expectTappable(stby, 'autopilot Stby');
+                await expectTappable(stby, 'autopilot Stby');
 
                 const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
                 await expectTappable(card, 'anchor alarm card');
@@ -836,4 +833,105 @@ test.describe('Toasts below the alarm banner', () => {
         await expectBannerTappable(page);
         await assertBlazorErrorNotVisible();
     });
+});
+
+// An anchor drag with the full autopilot card up, not editing. The
+// centred anchor card and the bottom-right autopilot card share the
+// lower half of the map; on a landscape phone neither may cover the
+// other: every autopilot control (Stby, the engage modes, the nudges)
+// and the whole anchor card take a tap, and both stay on the map. The
+// anchor card also keeps clear of the left corner cards (SOG / COG, and
+// depth, also in big type or expanded) wherever the room between the
+// corners allows. On a 667 px landscape phone it does not; there the
+// anchor card runs over the left corners by design (app.css), so only
+// the autopilot and anchor checks apply. A corner card the helm taps
+// open still draws over everything, the anchor card included. Portrait is the control, where
+// the corner stack already sits above the anchor card.
+const ANCHOR_BESIDE_AUTOPILOT = [
+    { name: 'iphone-portrait', width: 393, height: 852, clearsLeft: true },
+    { name: 'iphone-landscape', width: 852, height: 393, clearsLeft: true },
+    { name: 'iphone-landscape-big', width: 852, height: 393, bigType: true, clearsLeft: true },
+    { name: 'iphone-landscape-depth-expanded', width: 852, height: 393, expandDepth: true, clearsLeft: true },
+    { name: 'phone-667-landscape', width: 667, height: 375, clearsLeft: false },
+    { name: 'phone-667-landscape-big', width: 667, height: 375, bigType: true, clearsLeft: false },
+    { name: 'phone-667-landscape-depth-expanded', width: 667, height: 375, expandDepth: true, clearsLeft: false },
+];
+
+test.describe('Anchor drag beside the autopilot card', () => {
+    for (const vp of ANCHOR_BESIDE_AUTOPILOT) {
+        test.describe(vp.name, () => {
+            test.use({
+                viewport: { width: vp.width, height: vp.height },
+                hasTouch: true,
+                isMobile: true,
+            });
+
+            test('anchor card and every autopilot control take a tap', async ({ page }) => {
+                const { assertBlazorErrorNotVisible } = collectErrors(page);
+                await page.addInitScript((bigType) => {
+                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                    if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
+                }, !!vp.bigType);
+                await openMap(page, vp, buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
+                const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+                const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+                await expect(card).toBeVisible();
+                await expect(ap).toBeVisible();
+                if (vp.bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
+                if (vp.expandDepth) {
+                    const depth = page.locator('.hud-stack-bl > .hud-card').first();
+                    await depth.click();
+                    await expect(depth).toHaveClass(/\bhud-panel-expanded\b/);
+                }
+
+                const map = await page.locator('.map-container').boundingBox();
+                for (const [what, locator] of [['anchor card', card], ['autopilot card', ap]]) {
+                    const box = await locator.boundingBox();
+                    expect(box.x >= map.x - 1 && box.y >= map.y - 1
+                        && box.x + box.width <= map.x + map.width + 1
+                        && box.y + box.height <= map.y + map.height + 1,
+                        `${what} lies inside the map`).toBe(true);
+                }
+                const cardBox = await card.boundingBox();
+                expect(overlaps(cardBox, await ap.boundingBox()),
+                    'anchor card overlaps the autopilot card').toBe(false);
+                if (vp.clearsLeft) {
+                    for (const corner of ['bl', 'tl']) {
+                        for (const other of await page.locator(`.hud-stack-${corner} > *`).all()) {
+                            const box = await other.boundingBox();
+                            if (!box || box.width < 1) continue;
+                            expect(overlaps(cardBox, box), `anchor card overlaps a .hud-stack-${corner} card`).toBe(false);
+                        }
+                    }
+                }
+
+                // The whole card shows: its corners (inset past the
+                // rounding) and centre hit the card, not a card over it.
+                // A corner card the helm expanded draws over everything
+                // until tapped closed (app.css), so it may cover a corner
+                // of the anchor card, never its centre.
+                const covered = await card.evaluate(el => {
+                    const r = el.getBoundingClientRect();
+                    const points = [[8, 8], [r.width - 8, 8], [8, r.height - 8],
+                        [r.width - 8, r.height - 8], [r.width / 2, r.height / 2]];
+                    return points
+                        .map(([x, y], i) => [x, y, document.elementFromPoint(r.x + x, r.y + y), i === points.length - 1])
+                        .filter(([, , at, centre]) => !el.contains(at)
+                            && (centre || !at?.closest('.hud-panel-expanded')))
+                        .map(([x, y, at]) => `(${Math.round(x)}, ${Math.round(y)}): ${at?.tagName}.${at?.className}`);
+                });
+                expect(covered, 'points of the anchor card covered by another element').toEqual([]);
+
+                await expectTappable(ap.locator('.ap-mode-btn', { hasText: 'Stby' }), 'autopilot Stby');
+                for (const mode of ['Auto', 'Wind', 'Route']) {
+                    await expectTappable(ap.locator('.ap-engage-btn', { hasText: mode }), `autopilot ${mode}`);
+                }
+                for (const nudge of await ap.locator('.ap-btn').all()) {
+                    await expectTappable(nudge, `autopilot nudge "${(await nudge.textContent()).trim()}"`);
+                }
+                await expectTappable(card, 'anchor alarm card');
+                await assertBlazorErrorNotVisible();
+            });
+        });
+    }
 });

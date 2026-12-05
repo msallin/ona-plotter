@@ -28,13 +28,14 @@ public class AppCssTokenTests
     // Tokens defined outside app.css: Bootstrap's --bs-* palette, the
     // course-up properties mapRotation.js writes inline on the map
     // container (--map-rot, --map-overscan-x / -y), the bottom HUD
-    // stack and route-edit bar heights hudLayout.js publishes there
-    // (--bc-stack-h, --br-stack-h, --edit-bar-h), the alarm banner
+    // stack and route-edit bar sizes hudLayout.js publishes there
+    // (--bc-stack-h, --br-stack-h, the corner widths --br-stack-w /
+    // --bl-stack-w / --tl-stack-w, --edit-bar-h), the alarm banner
     // height alarmBannerLayout.js publishes on the document root
     // (--alarm-banner-h), and the context-menu room ContextMenuPlacement
     // writes inline (--ctx-room).
     private static readonly Regex ExternallyDefined = new(
-        @"^--(bs-|map-rot$|map-overscan-[xy]$|b[cr]-stack-h$|edit-bar-h$|alarm-banner-h$|ctx-room$)", RegexOptions.Compiled);
+        @"^--(bs-|map-rot$|map-overscan-[xy]$|b[cr]-stack-h$|(br|bl|tl)-stack-w$|edit-bar-h$|alarm-banner-h$|ctx-room$)", RegexOptions.Compiled);
 
     // "/* ... */" comments, including multi-line ones.
     private static readonly Regex Comment = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);

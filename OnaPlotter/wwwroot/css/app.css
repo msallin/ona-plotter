@@ -1722,6 +1722,40 @@ h2 {
         bottom: var(--hud-edge);
         max-width: calc(50% - 170px - var(--hud-edge) - var(--hud-gap));
     }
+    /* The corner's cards still overflow that cap (a full autopilot
+       card is wider than the room beside the bar), and an anchor alarm
+       card is wider than the bar, so centred they meet and the anchor
+       card takes the taps meant for Stby and the engage buttons. The
+       centre stack stays centred while it clears the widest card of
+       each side (hudLayout.js publishes the widths plus the gap as
+       --br-stack-w, --bl-stack-w and --tl-stack-w; a tall top-left card
+       or an expanded depth card reaches down beside the stack) and
+       otherwise slides sideways and narrows to the room between them.
+       Where even its narrowest is wider than that room (a 667 px phone
+       with the full autopilot card), the right side wins: the stack's
+       right edge stays clear of the autopilot card and the card, aligned
+       to that edge, runs over the left corner cards. Those are readouts
+       and stay readable beside it; the autopilot card is the control
+       that must take a tap, and the anchor card draws above the corners
+       so it stays whole (except under a corner card the helm tapped open,
+       which overlays everything until tapped closed; see
+       .hud-panel-expanded). Editing lifts the right corner above the
+       centre stack instead (below). */
+    .map-container:not(.editing) > .hud-stack-bc {
+        --bc-room-left: calc(var(--hud-edge) + max(var(--bl-stack-w, 0px), var(--tl-stack-w, 0px)));
+        --bc-room-right: calc(var(--hud-edge) + var(--br-stack-w, 0px));
+        max-width: min(760px, calc(100% - var(--bc-room-left) - var(--bc-room-right)));
+        align-items: flex-end;
+        transform: translateX(min(
+            max(-50%, calc(var(--bc-room-left) - 50cqw)),
+            calc(50cqw - var(--bc-room-right) - 100%)));
+    }
+    /* Fullscreen moves the corners in from the edges (see the fullscreen
+       safe-area rules below); the centre stack keeps clear of them there. */
+    html:fullscreen .map-container:not(.editing) > .hud-stack-bc {
+        --bc-room-left: calc(max(24px, var(--safe-left)) + max(var(--bl-stack-w, 0px), var(--tl-stack-w, 0px)));
+        --bc-room-right: calc(max(24px, var(--safe-right)) + var(--br-stack-w, 0px));
+    }
 }
 /* Compact map: the chart quick-chips take their own band along the
    top edge (see the Quick Chart Switcher rules), so the two top
