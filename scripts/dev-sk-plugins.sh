@@ -23,8 +23,9 @@
 #
 # Run AFTER `scripts/dev-sk.sh up` (the SK container has to be up
 # so we can `docker exec` into it). The script:
-#   1. Fixes the node_modules ownership so the plugin's npm install
-#      doesn't fail on the SK container's default root-owned dir.
+#   1. Creates node_modules (a fresh sk-data volume has none) and
+#      fixes its ownership so the plugin's npm install doesn't fail
+#      on the SK container's default root-owned dir.
 #   2. Runs `npm install` from inside the container to land the
 #      packages in /home/node/.signalk/node_modules.
 #   3. Writes plugin-config-data/<id>.json with enabled=true so the
@@ -46,7 +47,7 @@ PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate")
 
 echo "==> Fixing node_modules ownership in $CONTAINER..."
 docker exec --user 0 "$CONTAINER" \
-    chown -R node:node /home/node/.signalk/node_modules
+    sh -c "mkdir -p /home/node/.signalk/node_modules && chown -R node:node /home/node/.signalk/node_modules"
 
 echo "==> Installing plugins (this may take ~30s the first time)..."
 docker exec "$CONTAINER" sh -c \
