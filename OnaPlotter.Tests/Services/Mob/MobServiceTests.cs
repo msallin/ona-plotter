@@ -854,12 +854,20 @@ public class MobServiceTests
             // The failed PUT parks the waypoint retry on its backoff.
             await f.Clock.WaitForTimersCreatedAsync(1);
             await Assert.That(f.Service.GetPendingForTest(localId)).IsNull();
+            // Captured before the clear removes them: awaited below so the
+            // counts see whatever a surviving retry or rewrite would send.
+            var create = f.Service.GetWaypointCreateForTest(localId);
+            var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
+            await Assert.That(create).IsNotNull();
+            await Assert.That(rewrite).IsNotNull();
 
             await f.Service.ClearAsync("srv-offline-wp");
             var clearLoop = f.Service.GetClearLoopForTest("srv-offline-wp");
             if (clearLoop is not null) await clearLoop.WaitAsync(LoopSafetyTimeout);
             // Well past every backoff: a surviving retry would PUT again.
             f.Clock.Advance(TimeSpan.FromMinutes(5));
+            await create!.WaitAsync(LoopSafetyTimeout);
+            await rewrite!.WaitAsync(LoopSafetyTimeout);
 
             var activePuts = waypoints.PutCalls.Where(p => p.IsActive == true).ToList();
             var deactivatePuts = waypoints.PutCalls.Where(p => p.IsActive == false).ToList();
