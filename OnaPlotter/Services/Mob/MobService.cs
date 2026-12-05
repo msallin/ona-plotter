@@ -138,6 +138,18 @@ public sealed class MobService : IMobService, IDisposable
     private readonly Dictionary<string, LivePendingClear> _pendingClears =
         new(StringComparer.Ordinal);
 
+    /// <summary>MOB waypoint creates keyed by the raise's localId, kept
+    /// apart from <see cref="_pending"/> on purpose: the WS echo of the
+    /// server twin retires the pending raise (and cancels its loop) while
+    /// the waypoint PUT may still be in flight or retrying offline, and
+    /// that PUT must still land - it is the chart pin other plotters
+    /// navigate back to. An entry lives for the whole MOB and is only
+    /// cancelled and removed when the MOB ends: <see cref="ClearAsync"/>,
+    /// the server twin disappearing (cleared elsewhere), or
+    /// <see cref="Dispose"/>.</summary>
+    private readonly Dictionary<string, LiveWaypointCreate> _waypointCreates =
+        new(StringComparer.Ordinal);
+
     private bool _disposed;
 
     /// <summary>WS connection. The service subscribes to
@@ -274,21 +286,13 @@ public sealed class MobService : IMobService, IDisposable
         // Pair the alarm with a persistent MOB waypoint. Best-effort:
         // alarm path is independent of the waypoint - a waypoint POST
         // failure (offline, server reject, ...) does NOT abort the
-        // notification side. Stored on LivePending so the retry-loop's
-        // success path can await it before firing UpdateMobAlarmIdAsync;
-        // assigned BEFORE Task.Run schedules the loop so the loop's
-        // threadpool task can never observe a null CreateTask.
-        // Skipped when no position is available (the waypoint needs
-        // lat/lon).
+        // notification side. Registered in _waypointCreates BEFORE
+        // Task.Run schedules the loop so the loop's success path always
+        // finds it for the mobAlarmId rewrite. Skipped when no position
+        // is available (the waypoint needs lat/lon).
         if (latitude is double mobLat && longitude is double mobLon)
         {
-            // Cancellation token piggy-backs the loop's CTS so a
-            // Service.Dispose / ClearAsync teardown unwinds a parked
-            // HTTP POST instead of leaking a Task that holds the test
-            // runner alive past process exit (a TaskCompletionSource
-            // park has no GC affinity but the test framework's
-            // shutdown coordination waits on outstanding work).
-            live.CreateTask = CreateMobWaypointAsync(localId, mobLat, mobLon, live.Cts.Token);
+            StartWaypointCreate(localId, mobLat, mobLon);
         }
 
         // Background retry. The CTS is the loop's exit signal
@@ -471,24 +475,92 @@ public sealed class MobService : IMobService, IDisposable
         return null;
     }
 
+    /// <summary>Starts <see cref="CreateMobWaypointAsync"/> under its own
+    /// cancellation, tracked in <see cref="_waypointCreates"/>.
+    /// <paramref name="serverId"/> is the raise's server id when already
+    /// known (a reload replaying a raise whose POST landed), so a clear
+    /// by that id can find the create.</summary>
+    private void StartWaypointCreate(string localId, double lat, double lon, string? serverId = null)
+    {
+        var create = new LiveWaypointCreate { ServerId = serverId };
+        _waypointCreates[localId] = create;
+        create.Task = CreateMobWaypointAsync(localId, lat, lon, create.Cts.Token);
+    }
+
+    /// <summary>Ends the waypoint create of a MOB that is over: cancels a
+    /// PUT still in flight or retrying, and stops a pending mobAlarmId
+    /// rewrite (see <see cref="UpdateMobAlarmIdWhenCreatedAsync"/>). The
+    /// CTS is left undisposed: it carries no timer, and the rewrite may
+    /// still read its token after this runs.</summary>
+    private void CancelWaypointCreate(string localId)
+    {
+        if (_waypointCreates.Remove(localId, out var create))
+        {
+            try { create.Cts.Cancel(); } catch { /* best-effort: a callback threw */ }
+        }
+    }
+
+    /// <summary>The localId of the waypoint create paired with
+    /// <paramref name="id"/>, which may be the localId itself or the
+    /// server id the raise POST returned. Lets a clear by server id
+    /// reach the create after the WS echo retired the pending raise.</summary>
+    private string? FindWaypointCreate(string id)
+    {
+        foreach (var (localId, create) in _waypointCreates)
+        {
+            if (string.Equals(localId, id, StringComparison.Ordinal)
+                || string.Equals(create.ServerId, id, StringComparison.Ordinal))
+            {
+                return localId;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Waits for the waypoint create, then rewrites its
+    /// <c>mobAlarmId</c> via <see cref="UpdateMobAlarmIdAsync"/>. Skipped
+    /// when the create was abandoned (null result) or the MOB ended in
+    /// the meantime: the clear's deactivate PUT owns the waypoint then,
+    /// and a rewrite carrying <c>isActive: true</c> landing after it
+    /// would re-activate the pin. A clear arriving while the rewrite PUT
+    /// is in flight cancels that request; the server may still have
+    /// applied it, which the clear loop's retried deactivate settles.</summary>
+    private async Task UpdateMobAlarmIdWhenCreatedAsync(LiveWaypointCreate create, string newAlarmId)
+    {
+        try
+        {
+            if (await create.Task.ConfigureAwait(false) is not { } wp) return;
+            var ct = create.Cts.Token;
+            if (ct.IsCancellationRequested) return;
+            await UpdateMobAlarmIdAsync(wp, newAlarmId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Fire-and-forget: anything escaping would surface only as
+            // an unobserved task exception.
+            _logger.LogWarning(ex, "[mob] waypoint mobAlarmId rewrite to {ServerId} failed", newAlarmId);
+        }
+    }
+
     /// <summary>Update the MOB waypoint's <c>mobAlarmId</c> from the
     /// localId to the server-assigned notification id. Called from
     /// the notification retry loop's success path so any plotter
     /// observing <c>notifications.mob.&lt;serverId&gt;</c> can
     /// correlate the waypoint by mobAlarmId. Takes the waypoint
-    /// instance by reference (stamped on <see cref="LivePending.CreatedWaypoint"/>
-    /// at create-time) rather than looking it up via id - the WS echo
+    /// instance returned by the create rather than looking it up via id - the WS echo
     /// of the just-created waypoint may not have landed in the resource
     /// cache yet, and a cache lookup race would silently no-op leaving
     /// the wrong mobAlarmId on the wire.</summary>
-    private async Task UpdateMobAlarmIdAsync(SignalkWaypoint wp, string newAlarmId)
+    private async Task UpdateMobAlarmIdAsync(SignalkWaypoint wp, string newAlarmId, CancellationToken ct)
     {
         try
         {
             // Preserve all current fields; only mobAlarmId changes.
             var result = await _waypoints.UpdateAsync(
                 wp, wp.Name ?? "", wp.Description,
-                isMob: true, isActive: wp.IsMobActive, mobAlarmId: newAlarmId);
+                isMob: true, isActive: wp.IsMobActive, mobAlarmId: newAlarmId, ct);
+            // Cancelled because the MOB ended: nothing to report.
+            if (ct.IsCancellationRequested) return;
             if (!result.Success)
             {
                 _logger.LogWarning(
@@ -505,6 +577,10 @@ public sealed class MobService : IMobService, IDisposable
             _logger.LogInformation(
                 "[mob] waypoint mobAlarmId updated {WpId} -> {ServerId}",
                 wp.Id, newAlarmId);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The MOB ended while the rewrite was in flight.
         }
         catch (Exception ex)
         {
@@ -590,7 +666,17 @@ public sealed class MobService : IMobService, IDisposable
         // dropping the entry first would force every clear into the
         // tier-3 scan, which misses a waypoint whose create is still in
         // flight.
-        SignalkWaypoint? mobWp = FindMobWaypoint(id, matchedLocalId);
+        // The waypoint create outlives the pending raise (the WS echo
+        // retires the raise), so resolve it separately: a clear by server
+        // id after the echo still has to stop a PUT that is in flight or
+        // retrying, and find a seeded waypoint that still carries the
+        // localId as its mobAlarmId.
+        string? createLocalId = matchedLocalId ?? FindWaypointCreate(id);
+        SignalkWaypoint? mobWp = FindMobWaypoint(id, matchedLocalId ?? createLocalId);
+        if (createLocalId is not null)
+        {
+            CancelWaypointCreate(createLocalId);
+        }
 
         // PARA-003: race-window zombie. When the helm clears while
         // the notification POST is still in flight, the loop hasn't
@@ -849,7 +935,7 @@ public sealed class MobService : IMobService, IDisposable
             if (p.WaypointPostPending
                 && p.Latitude is double rLat && p.Longitude is double rLon)
             {
-                live.CreateTask = CreateMobWaypointAsync(p.LocalId, rLat, rLon, live.Cts.Token);
+                StartWaypointCreate(p.LocalId, rLat, rLon, p.ServerId);
             }
             live.Loop = Task.Run(() => RunRaiseLoopAsync(p, live.Cts.Token));
         }
@@ -963,6 +1049,24 @@ public sealed class MobService : IMobService, IDisposable
         if (!path.StartsWith(MobPathPrefix, StringComparison.Ordinal)) return;
         var serverId = path[MobPathPrefix.Length..];
         if (string.IsNullOrEmpty(serverId)) return;
+        // A server twin removed: the MOB was cleared on another plotter
+        // or on the server, so a waypoint PUT or alarm-id rewrite still
+        // pending here must not re-activate the pin after that clear's
+        // deactivate. Checked before the pending-raise match because the
+        // echo may already have retired the raise. Matched on the server
+        // id only - the local synthetic's own path (keyed by the
+        // localId) is removed by every reconcile and must not end it.
+        if (!_store.Contains(path))
+        {
+            foreach (var (createLocalId, create) in _waypointCreates)
+            {
+                if (string.Equals(create.ServerId, serverId, StringComparison.Ordinal))
+                {
+                    CancelWaypointCreate(createLocalId);
+                    break;
+                }
+            }
+        }
         string? matchedLocalId = null;
         PendingRaise? matchedPending = null;
         foreach (var (localId, live) in _pending)
@@ -1157,20 +1261,23 @@ public sealed class MobService : IMobService, IDisposable
                     // our id, no update needed) or when the waypoint
                     // wasn't created (offline raise, optional dep).
                     //
-                    // Awaits the create task so the order is
-                    // deterministic: if the notification POST returns
-                    // faster than the waypoint POST (often the case in
-                    // production - same SK server, similar latency),
-                    // CreatedWaypoint would otherwise be null when we
-                    // read it here and the cross-plotter update would
-                    // silently skip. Awaiting the task lands us at the
-                    // moment CreateMobWaypointAsync has settled (success
-                    // or failure); a null return means failure and the
-                    // skip is correct.
-                    if (live.CreatedWaypoint is { } liveWp
-                        && !string.Equals(result.Value, pending.LocalId, StringComparison.Ordinal))
+                    // The rewrite waits for the waypoint create in the
+                    // background: the notification POST often returns
+                    // before the waypoint PUT (same SK server, similar
+                    // latency), and this loop's reconciliation below must
+                    // not be held up by an offline waypoint retry. The
+                    // create runs under its own cancellation, so the
+                    // reconcile dropping this pending raise (here or on
+                    // the WS echo) leaves it and the rewrite running;
+                    // only the MOB ending stops them. Recording the
+                    // server id lets a clear by that id find the create.
+                    if (_waypointCreates.TryGetValue(pending.LocalId, out var create))
                     {
-                        _ = UpdateMobAlarmIdAsync(liveWp, result.Value);
+                        create.ServerId = result.Value;
+                        if (!string.Equals(result.Value, pending.LocalId, StringComparison.Ordinal))
+                        {
+                            create.Rewrite = UpdateMobAlarmIdWhenCreatedAsync(create, result.Value);
+                        }
                     }
 
                     // Order race: the server's WS echo of
@@ -1478,6 +1585,11 @@ public sealed class MobService : IMobService, IDisposable
             liveClear.Cts.Dispose();
         }
         _pendingClears.Clear();
+        foreach (var create in _waypointCreates.Values)
+        {
+            try { create.Cts.Cancel(); } catch { /* best-effort */ }
+        }
+        _waypointCreates.Clear();
     }
 
     /// <summary>Test seam: returns the running retry-loop Task for
@@ -1487,6 +1599,17 @@ public sealed class MobService : IMobService, IDisposable
     /// Task.Delay waits.</summary>
     internal Task? GetRaiseLoopForTest(string localId) =>
         _pending.TryGetValue(localId, out var l) ? l.Loop : null;
+
+    /// <summary>Test seam: the waypoint create task for a localId, or
+    /// null once the MOB has ended (fetch it first).</summary>
+    internal Task? GetWaypointCreateForTest(string localId) =>
+        _waypointCreates.TryGetValue(localId, out var c) ? c.Task : null;
+
+    /// <summary>Test seam: the background mobAlarmId rewrite for a
+    /// localId's waypoint, or null once the MOB has ended (the entry is
+    /// removed then, so fetch it first).</summary>
+    internal Task? GetAlarmIdRewriteForTest(string localId) =>
+        _waypointCreates.TryGetValue(localId, out var c) ? c.Rewrite : null;
 
     /// <summary>Test-only inspection of the pending-raise record for
     /// a given localId. Returns null if no entry tracked. Used to
@@ -1544,22 +1667,29 @@ public sealed class MobService : IMobService, IDisposable
         /// reload, pending entry retired) still falls back to the
         /// scan in <see cref="MobService.FindMobWaypoint"/>.</summary>
         public OnaPlotter.Models.SignalkWaypoint? CreatedWaypoint { get; set; }
-        /// <summary>Awaitable handle to the in-flight
-        /// <see cref="MobService.CreateMobWaypointAsync"/> task. The
-        /// notification retry loop awaits this BEFORE firing
-        /// <see cref="MobService.UpdateMobAlarmIdAsync"/> so the cross-
-        /// plotter mobAlarmId update never races the create POST:
-        /// otherwise a notification POST that returns faster than the
-        /// resource POST would read a null <see cref="CreatedWaypoint"/>
-        /// and silently skip the update. Null when no waypoint was
-        /// paired (raise without lat/lon).</summary>
-        public Task<OnaPlotter.Models.SignalkWaypoint?>? CreateTask { get; set; }
 
         public LivePending(PendingRaise raise, CancellationTokenSource cts)
         {
             Raise = raise;
             Cts = cts;
         }
+    }
+
+    /// <summary>A MOB waypoint create (<see cref="MobService.CreateMobWaypointAsync"/>)
+    /// and the cancellation that ends it with the MOB. See
+    /// <see cref="MobService._waypointCreates"/>.</summary>
+    private sealed class LiveWaypointCreate
+    {
+        public CancellationTokenSource Cts { get; } = new();
+        /// <summary>Resolves to the created waypoint, or null when the
+        /// create was cancelled or abandoned by a clear.</summary>
+        public Task<OnaPlotter.Models.SignalkWaypoint?> Task { get; set; } =
+            System.Threading.Tasks.Task.FromResult<OnaPlotter.Models.SignalkWaypoint?>(null);
+        /// <summary>Server id the raise POST returned, once it has.</summary>
+        public string? ServerId { get; set; }
+        /// <summary>The background mobAlarmId rewrite, once started.
+        /// Production ignores it; tests await it.</summary>
+        public Task Rewrite { get; set; } = System.Threading.Tasks.Task.CompletedTask;
     }
 
     /// <summary>Mirror of <see cref="LivePending"/> for the cleared
