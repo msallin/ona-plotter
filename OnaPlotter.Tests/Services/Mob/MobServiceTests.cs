@@ -920,6 +920,156 @@ public class MobServiceTests
     }
 
     [Test]
+    public async Task Clear_During_AlarmId_Rewrite_Deactivates_After_It_Settles()
+    {
+        // The rewrite (isActive=true) is on the wire when the helm clears.
+        // The server applies it late, after the clear started. The clear's
+        // deactivate must wait for it and be the last write, otherwise the
+        // pin ends up active everywhere once the clear loop has finished.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            waypoints.UpdateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Api.NextServerId = "srv-rewrite-late";
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            await WaitUntilAsync(() => waypoints.UpdateCalls.Count == 1, "rewrite sent");
+            var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
+            await Assert.That(rewrite).IsNotNull();
+
+            await f.Service.ClearAsync("srv-rewrite-late");
+            var clearLoop = f.Service.GetClearLoopForTest("srv-rewrite-late");
+            await Assert.That(clearLoop).IsNotNull();
+            // Let the clear loop act: it either parks on the rewrite
+            // (arming its settle bound, timer 1) or, wrongly, deactivates.
+            await WaitUntilAsync(() => f.Clock.TimersCreated > 0 || waypoints.ServerWrites.Count > 1,
+                "clear loop to wait or deactivate");
+            await Assert.That(waypoints.ServerWrites.Count).IsEqualTo(1);   // the create only
+            await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(1);
+
+            waypoints.UpdateGate.TrySetResult();
+            await rewrite!.WaitAsync(LoopSafetyTimeout);
+            await clearLoop.WaitAsync(LoopSafetyTimeout);
+
+            var writes = waypoints.ServerWrites;
+            await Assert.That(writes.Count).IsEqualTo(3);   // create, rewrite, deactivate
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
+            // The deactivate keeps the server id the rewrite applied.
+            await Assert.That(writes[^1].MobAlarmId).IsEqualTo("srv-rewrite-late");
+        }
+    }
+
+    [Test]
+    public async Task Clear_Redeactivates_When_Rewrite_Outlasts_The_Settle_Bound()
+    {
+        // The in-flight rewrite outlasts the clear's settle bound. The
+        // clear deactivates anyway, keeps its entry, and once the late
+        // rewrite has been applied deactivates again, ending inactive.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            waypoints.UpdateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Api.NextServerId = "srv-rewrite-stuck";
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            await WaitUntilAsync(() => waypoints.UpdateCalls.Count == 1, "rewrite sent");
+            var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
+            await Assert.That(rewrite).IsNotNull();
+
+            await f.Service.ClearAsync("srv-rewrite-stuck");
+            var clearLoop = f.Service.GetClearLoopForTest("srv-rewrite-stuck");
+            await Assert.That(clearLoop).IsNotNull();
+            // Timer 1 is the clear's settle bound: let it expire.
+            await f.Clock.AdvanceWhenArmedAsync(1, MobService.RewriteSettleBound + TimeSpan.FromSeconds(1));
+            await WaitUntilAsync(() => waypoints.ServerWrites.Count == 2, "first deactivate");
+            await Assert.That(waypoints.ServerWrites[^1].IsActive == false).IsTrue();
+
+            // The late rewrite lands, then the loop's 1 s retry (timer 2)
+            // re-sends the deactivate.
+            waypoints.UpdateGate.TrySetResult();
+            await rewrite!.WaitAsync(LoopSafetyTimeout);
+            await f.Clock.AdvanceWhenArmedAsync(2, TimeSpan.FromSeconds(1));
+            await clearLoop!.WaitAsync(LoopSafetyTimeout);
+
+            var writes = waypoints.ServerWrites;
+            await Assert.That(writes.Count).IsEqualTo(4);   // create, deactivate, rewrite, deactivate
+            await Assert.That(writes[2].IsActive == true).IsTrue();
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Clear_After_AlarmId_Rewrite_Applied_Leaves_Pin_Inactive()
+    {
+        // Ordinary order: the rewrite has been applied before the helm
+        // clears. The deactivate is the last write and carries the server
+        // id.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            f.Api.NextServerId = "srv-rewrite-done";
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
+            await Assert.That(rewrite).IsNotNull();
+            await rewrite!.WaitAsync(LoopSafetyTimeout);
+
+            await f.Service.ClearAsync("srv-rewrite-done");
+            var clearLoop = f.Service.GetClearLoopForTest("srv-rewrite-done");
+            if (clearLoop is not null) await clearLoop.WaitAsync(LoopSafetyTimeout);
+
+            var writes = waypoints.ServerWrites;
+            await Assert.That(writes.Count).IsEqualTo(3);
+            await Assert.That(writes[1].IsActive == true).IsTrue();
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
+            await Assert.That(writes[^1].MobAlarmId).IsEqualTo("srv-rewrite-done");
+        }
+    }
+
+    [Test]
+    public async Task Remote_Clear_During_AlarmId_Rewrite_Deactivates_After_It_Settles()
+    {
+        // Another plotter clears (the server twin disappears) while this
+        // plotter's rewrite is on the wire. That plotter's deactivate may
+        // be applied before the late rewrite, so this plotter deactivates
+        // again once its rewrite has settled.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            waypoints.UpdateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Api.NextServerId = "srv-remote-late";
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            await WaitUntilAsync(() => waypoints.UpdateCalls.Count == 1, "rewrite sent");
+            var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
+            await Assert.That(rewrite).IsNotNull();
+
+            f.Store.Apply(MobPathPrefix + "srv-remote-late", "emergency", "MOB",
+                id: "srv-remote-late",
+                status: new NotificationStatus(false, false, false, true, true));
+            f.Store.Clear(MobPathPrefix + "srv-remote-late");
+            Task? clearLoop = null;
+            await WaitUntilAsync(() => (clearLoop = f.Service.GetClearLoopForTest("srv-remote-late")) is not null,
+                "post-rewrite deactivate queued");
+
+            waypoints.UpdateGate.TrySetResult();
+            await rewrite!.WaitAsync(LoopSafetyTimeout);
+            await clearLoop!.WaitAsync(LoopSafetyTimeout);
+
+            var writes = waypoints.ServerWrites;
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
+            await Assert.That(writes[^1].MobAlarmId).IsEqualTo("srv-remote-late");
+            // Only the waypoint is ours to fix; the notification was
+            // cleared by the other plotter.
+            await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(0);
+        }
+    }
+
+    [Test]
     public async Task Clear_After_Waypoint_Put_Lands_Skips_AlarmId_Rewrite()
     {
         // The waypoint PUT reached the server, then the helm cleared
@@ -944,6 +1094,7 @@ public class MobServiceTests
             await WaitUntilAsync(() => waypoints.PutCalls.Any(p => p.IsActive == false), "deactivate PUT");
 
             await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(0);
+            await Assert.That(waypoints.ServerWrites[^1].IsActive == false).IsTrue();
         }
     }
 
@@ -1114,14 +1265,12 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_During_Waypoint_Create_Doesnt_Stamp_Stale_State()
+    public async Task ClearAsync_During_Waypoint_Create_Deactivates_After_The_Put_Settles()
     {
-        // Helm clears MOB before the waypoint POST returns.
-        // The CTS threaded into CreateMobWaypointAsync via live.Cts
-        // unwinds the gated FakeWaypointApi.CreateAsync cleanly when
-        // ClearAsync's CancelAndDropPending fires - no leaked Task
-        // hanging the test runner. Pin both the unwind and the
-        // notification-side clear.
+        // Helm clears MOB while the waypoint PUT (isActive=true) is on
+        // the wire. Aborting it client-side would not stop the server
+        // applying it, so the clear waits for it and deactivates after:
+        // the deactivate is the last write and the pin ends inactive.
         var (f, waypoints) = NewFixtureWithWaypoints();
         using (f)
         {
@@ -1129,23 +1278,32 @@ public class MobServiceTests
             f.Api.SuspendRaise = true;
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
-            // Wait for the create call to ENTER the gate - race
-            // window is now open.
             await WaitForWaypointCreateAsync(waypoints, target: 1);
-            await Assert.That(waypoints.CreateCalls.Count).IsEqualTo(1);
+            var create = f.Service.GetWaypointCreateForTest(localId);
+            await Assert.That(create).IsNotNull();
 
-            // Helm clears NOW. Cancellation propagates into the
-            // gated CreateAsync's WaitAsync(ct), unwinds via OCE.
-            // No need to TrySetResult on the gate after - the
-            // cancellation already drained the wait.
             var cleared = await f.Service.ClearAsync(localId);
             await Assert.That(cleared).IsTrue();
-            await Task.Delay(50);
-
-            // Notification side cleared cleanly.
+            // Notification side cleared at once.
             await Assert.That(f.Store.Active.Any(n => n.Path == MobPathPrefix + localId)).IsFalse();
+            var clearLoop = f.Service.GetClearLoopForTest(localId);
+            await Assert.That(clearLoop).IsNotNull();
+            // Let the clear loop act: it either parks on the PUT (arming
+            // its settle bound, timer 1) or, wrongly, deactivates now.
+            await WaitUntilAsync(() => f.Clock.TimersCreated > 0 || waypoints.ServerWrites.Count > 0,
+                "clear loop to wait or deactivate");
+            await Assert.That(waypoints.ServerWrites.Count).IsEqualTo(0);
+
+            // The server applies the PUT late; the deactivate follows it.
+            waypoints.CreateGate.TrySetResult();
+            await create!.WaitAsync(LoopSafetyTimeout);
+            await WaitUntilAsync(() => waypoints.ServerWrites.Count == 2, "deactivate after the PUT");
+
+            await Assert.That(waypoints.ServerWrites[0].IsActive == true).IsTrue();
+            await Assert.That(waypoints.ServerWrites[^1].IsActive == false).IsTrue();
         }
     }
+
 
     [Test]
     public async Task ServerEcho_With_Matching_ServerId_Removes_Local_Synthetic()
@@ -2222,7 +2380,7 @@ public class MobServiceTests
             CancellationToken ct = default)
             => UpdateAsync(waypoint, name, description, null, null, null, ct);
 
-        public Task<ApiResult> UpdateAsync(
+        public async Task<ApiResult> UpdateAsync(
             SignalkWaypoint waypoint, string name, string? description,
             bool? isMob, bool? isActive, string? mobAlarmId,
             CancellationToken ct = default)
@@ -2233,7 +2391,38 @@ public class MobServiceTests
                 NextUpdateThrow = null;
                 throw ex;
             }
-            return Task.FromResult(ApiResult.Ok);
+            var write = new ServerWrite(waypoint.Id, isActive, mobAlarmId);
+            if (UpdateGate is { } gate)
+            {
+                try { await gate.Task.WaitAsync(ct); }
+                catch (OperationCanceledException)
+                {
+                    // Abandoned client-side, but the request reached the
+                    // server, which still applies it when the gate opens.
+                    _ = gate.Task.ContinueWith(_ => RecordServerWrite(write), TaskScheduler.Default);
+                    throw;
+                }
+            }
+            // Applied before the response goes back, as on a real server.
+            RecordServerWrite(write);
+            return ApiResult.Ok;
+        }
+
+        /// <summary>When set, UpdateAsync requests are applied by the
+        /// server, and answered, only once this is resolved.</summary>
+        public TaskCompletionSource? UpdateGate { get; set; }
+
+        /// <summary>Waypoint writes in the order the server applied them;
+        /// the last one per id is the pin's server-side state.</summary>
+        public sealed record ServerWrite(string? Id, bool? IsActive, string? MobAlarmId);
+        private readonly List<ServerWrite> _serverWrites = [];
+        public IReadOnlyList<ServerWrite> ServerWrites
+        {
+            get { lock (_serverWrites) return [.. _serverWrites]; }
+        }
+        private void RecordServerWrite(ServerWrite write)
+        {
+            lock (_serverWrites) _serverWrites.Add(write);
         }
 
         // PUT-with-id: the MOB-pipeline create path. Records the same
@@ -2265,10 +2454,20 @@ public class MobServiceTests
             // PUT-with-id. The id is captured in PutCalls when a
             // test specifically wants to pin it.
             CreateCalls.Add(new CreateCall(name, lat, lon, description, isMob, isActive, mobAlarmId));
-            if (CreateGate is { } gate)
+            // Gates the create PUT only; a clear's deactivate PUT goes
+            // straight through.
+            if (CreateGate is { } gate && isActive != false)
             {
                 try { await gate.Task.WaitAsync(ct); }
-                catch (OperationCanceledException) { return ApiResult.Fail("cancelled"); }
+                catch (OperationCanceledException)
+                {
+                    // Abandoned client-side, but the request reached the
+                    // server, which still applies it when the gate opens.
+                    _ = gate.Task.ContinueWith(
+                        _ => RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId)),
+                        TaskScheduler.Default);
+                    return ApiResult.Fail("cancelled");
+                }
             }
             if (AfterNextPut is { } afterPut)
             {
@@ -2285,8 +2484,9 @@ public class MobServiceTests
             if (NextCreateResult is { } result)
             {
                 NextCreateResult = null;
-                return result.Success ? ApiResult.Ok : ApiResult.Fail(result.Error ?? "fail");
+                if (!result.Success) return ApiResult.Fail(result.Error ?? "fail");
             }
+            RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId));
             return ApiResult.Ok;
         }
     }
