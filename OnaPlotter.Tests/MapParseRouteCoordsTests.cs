@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests;
 
@@ -31,8 +32,8 @@ public class MapParseRouteCoordsTests
         var coords = Map.ParseRouteCoords(RouteWithCoordinates("[[24.95, 60.15], [24.96, 60.16]]"));
 
         await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.15, 24.95 });
-        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.16, 24.96 });
+        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.15, 24.95 }, CollectionOrdering.Matching);
+        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.16, 24.96 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -44,8 +45,8 @@ public class MapParseRouteCoordsTests
             "[[24.95, 60.19], [24.96, null], [24.97, 60.19]]"));
 
         await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.19, 24.95 });
-        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.19, 24.97 });
+        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.19, 24.95 }, CollectionOrdering.Matching);
+        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.19, 24.97 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -55,7 +56,7 @@ public class MapParseRouteCoordsTests
             """[[24.95, 60.15], ["24.96", "60.16"], [24.97], [], 5, [24.98, 60.18]]"""));
 
         await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.18, 24.98 });
+        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.18, 24.98 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -64,7 +65,7 @@ public class MapParseRouteCoordsTests
         var coords = Map.ParseRouteCoords(RouteWithCoordinates("[[24.95, 60.18, 1.5], [24.96, 60.18, 0]]"));
 
         await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.18, 24.95 });
+        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.18, 24.95 }, CollectionOrdering.Matching);
     }
 
     [Test]
