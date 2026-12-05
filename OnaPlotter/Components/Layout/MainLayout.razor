@@ -15,6 +15,7 @@
 @inject OnaPlotter.Services.Api.ISignalKBaseUrl SkBaseUrl
 @inject ILogger<MainLayout> Logger
 @inject DeadmanTracker Deadman
+@inject OnaPlotter.Services.State.MapEditingState MapEditing
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -708,6 +709,7 @@
         // Sticky: once the chip shows, a later poll that matches keeps it
         // up because the helm has already SEEN the prompt.
         Updates.OnChanged += Rerender;
+        MapEditing.Changed += Rerender;
         // Re-render when the route changes so the topbar zoom
         // buttons appear/disappear based on IsMapRoute.
         Nav.LocationChanged += HandleLocationChanged;
@@ -840,9 +842,13 @@
     // control bar, toasts, alarm banner) off these instead of
     // descendant :has() queries that re-match on every DOM change.
     // Big-screen mode only applies on the map, where Settings.BigType
-    // scales the chart chrome.
+    // scales the chart chrome; page-map-editing marks route / region
+    // editing there (it moves the phone alarm banner off the edit bar).
     private string PageRouteClass =>
-        _isMapRoute ? (Settings.BigType ? "page-map page-big-type" : "page-map")
+        _isMapRoute
+            ? "page-map"
+              + (Settings.BigType ? " page-big-type" : "")
+              + (MapEditing.Active ? " page-map-editing" : "")
         : _isHistoryRoute ? "page-history"
         : "";
 
@@ -1422,6 +1428,7 @@
         Alarms.OnAlarmChanged -= HandleAlarmChanged;
         Alarms.OnAlarmsChanged -= Rerender;
         Updates.OnChanged -= Rerender;
+        MapEditing.Changed -= Rerender;
         Nav.LocationChanged -= HandleLocationChanged;
         if (snoozeCountdownTimer is not null) await snoozeCountdownTimer.DisposeAsync();
         if (firstRunOfflineTimer is not null) await firstRunOfflineTimer.DisposeAsync();

@@ -10,6 +10,7 @@
 @implements IAsyncDisposable
 @implements IMapShortcutHandler
 @inject SignalkClient SignalkClient
+@inject OnaPlotter.Services.State.MapEditingState EditingState
 @inject TrackBuffer TrackBuffer
 @inject AisStore AisStore
 @inject AtonStore Atons
@@ -1354,6 +1355,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // MainLayout chrome (the alarm banner) follows the edit mode.
+        EditingState.Set(routeEditMode || polygonEditMode);
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of JS interop calls
@@ -4446,6 +4449,7 @@
         // console.
         mapInitialized = false;
         _disposing = true;
+        EditingState.Set(false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
