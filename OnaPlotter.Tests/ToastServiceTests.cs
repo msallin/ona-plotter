@@ -187,4 +187,38 @@ public class ToastServiceTests
 
         await Assert.That(svc.Active.Count).IsEqualTo(2);
     }
+
+    // Use case: alarm sound failed to wire up at boot. The helm must not
+    // lose the "unavailable - Retry" card to a timer.
+    [Test]
+    public async Task PinnedAction_OutlivesAnyDuration_AndCarriesTheAction()
+    {
+        var now = TestClock.FixedUtcNow;
+        var svc = new ToastService(new DelegateTimeProvider(() => now));
+        int retries = 0;
+
+        var id = svc.PinnedAction("Alarm sound unavailable", "Retry",
+            () => { retries++; return Task.CompletedTask; }, ToastLevel.Error);
+        now = now.AddDays(1);
+
+        await Assert.That(svc.Active.Count).IsEqualTo(1);
+        var t = svc.Active[0];
+        await Assert.That(t.Id).IsEqualTo(id);
+        await Assert.That(t.IsPinned).IsTrue();
+        await Assert.That(t.Level).IsEqualTo(ToastLevel.Error);
+        await Assert.That(t.ActionLabel).IsEqualTo("Retry");
+        await t.Action!();
+        await Assert.That(retries).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PinnedAction_DismissedExplicitly_Removes()
+    {
+        var svc = new ToastService();
+
+        var id = svc.PinnedAction("Deadman tracking unavailable", "Retry", () => Task.CompletedTask);
+        svc.Dismiss(id);
+
+        await Assert.That(svc.Active.Count).IsEqualTo(0);
+    }
 }

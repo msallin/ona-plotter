@@ -876,12 +876,84 @@
     // that follows it.
     private const string LeafletModulePath = "./js/leafletInterop.js";
 
+    /// <summary>Optional JS wiring failed in JS (typically an import
+    /// that WebKit aborts with "Importing a module script failed" while
+    /// the page navigates, a half-refilled service-worker cache, or a
+    /// wifi drop): the feature stays off and the rest keeps wiring up.
+    /// console.warn, not the error relay, since the common cause is
+    /// benign.</summary>
+    private void WarnWiringFailed(string feature, JSException ex) =>
+        Logger.LogWarning(ex, "[layout] {Feature} unavailable: JS wiring failed", feature);
+
+    /// <summary>Same, for wiring an alarm path depends on: logged as an
+    /// error, and the helm gets a pinned card with Retry, since the app
+    /// keeps running without the feature for the rest of the session.
+    /// Tapping Retry dismisses the card and re-runs the step, which
+    /// shows a fresh card if it fails again.</summary>
+    private void ReportSafetyWiringFailed(string feature, JSException ex, Func<Task> retry)
+    {
+        Logger.LogError(ex, "[layout] {Feature} unavailable: JS wiring failed", feature);
+        Toasts.PinnedAction($"{feature} unavailable", "Retry", retry, ToastLevel.Error);
+    }
+
+    // Import attempts per safety module. A failed import stays failed in
+    // the browser's module map for the page's lifetime, so importing the
+    // same URL again rejects without fetching; each retry asks for a
+    // distinct URL instead. Safe because nothing else imports these two
+    // modules and neither imports another module.
+    //   attempt 0: "./js/deadman.js"
+    //   attempt 2: "./js/deadman.js?retry=2"
+    private int _audioImportAttempts;
+    private int _deadmanImportAttempts;
+
+    private static string ImportUrl(string path, int attempt) =>
+        attempt == 0 ? path : $"{path}?retry={attempt}";
+
+    /// <summary>Imports the alarm-sound module (kept once loaded) and
+    /// applies the current alarm state. Runs at first render and from
+    /// the Retry card. JSDisconnectedException propagates: at first
+    /// render it ends the wiring sequence; from Retry, RunToastAction
+    /// absorbs it.</summary>
+    private async Task WireAlarmSoundAsync()
+    {
+        try
+        {
+            audioModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import", ImportUrl("./js/platform/audioAlert.js", _audioImportAttempts++));
+            // An alarm or a dropped link from before the module loaded
+            // starts sounding now.
+            await ApplyAudioAsync(rearm: false);
+        }
+        catch (JSException ex) { ReportSafetyWiringFailed("Alarm sound", ex, WireAlarmSoundAsync); }
+    }
+
+    /// <summary>Imports deadman.js and attaches its input listener
+    /// (attachDeadman is idempotent, so a retry after a partial
+    /// failure is safe). Same callers and exception contract as
+    /// <see cref="WireAlarmSoundAsync"/>.</summary>
+    private async Task WireDeadmanAsync()
+    {
+        try
+        {
+            deadmanModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import", ImportUrl("./js/deadman.js", _deadmanImportAttempts++));
+            await deadmanModule.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
+        }
+        catch (JSException ex) { ReportSafetyWiringFailed("Deadman tracking", ex, WireDeadmanAsync); }
+    }
+
     /// <summary>Imports the module on first use; null when the page has
-    /// disconnected.</summary>
+    /// disconnected or the import failed.</summary>
     private async Task<IJSObjectReference?> EnsureLeafletAsync()
     {
         try { return leafletModule ??= await JS.InvokeAsync<IJSObjectReference>("import", LeafletModulePath); }
         catch (JSDisconnectedException) { return null; }
+        // Left null so the next topbar action retries the import.
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "[layout] map module import failed");
+            return null;
+        }
     }
 
     private async Task InvokeLeafletAsync(string identifier, params object?[] args)
@@ -1098,55 +1170,58 @@
         {
             await Settings.InitializeAsync();
             ShowCpaModelNotice();
-            // First-run default below 1024 px (iPad portrait and
-            // smaller): collapse the sidebar to the icon rail so the
-            // chart keeps room for the full control bar. The check happens AFTER
-            // Settings.InitializeAsync so any persisted user choice
-            // wins; ApplyMobileFirstRunDefaultsAsync is a no-op once
-            // the helm has toggled the chevron at least once.
+            // One JSDisconnectedException guard for the whole wiring
+            // sequence: it means the layout is being torn down, so the
+            // remaining steps (and the first-run offline timer below)
+            // have nothing left to attach to. Every step is otherwise
+            // independent and best-effort: a JSException (failed import
+            // or setup call) switches that one feature off and the rest
+            // still wire up.
             try
             {
-                // Kept for the app's lifetime: the alarm-log dialog uses
-                // its focus trap every time it opens.
-                viewportModule = await JS.InvokeAsync<IJSObjectReference>(
-                    "import", "./js/platform/viewport.js");
-                bool collapseRail = await viewportModule.InvokeAsync<bool>("prefersCollapsedRail");
-                await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
-                // A 24" helm touchscreen starts in Big screen mode; the
-                // helm's own toggle wins on every later visit.
-                var screen = await viewportModule.InvokeAsync<ScreenProbe>("screenProbe");
-                await Settings.ApplyLargeScreenFirstRunDefaultsAsync(
-                    DisplayClass.IsLargeTouchScreen(screen.Width, screen.Height, screen.CoarsePrimaryPointer));
-            }
-            catch (JSDisconnectedException) { }
-            StateHasChanged();
-            // One guard for the whole module wiring sequence: a
-            // JSDisconnectedException here means the layout is being
-            // torn down, so the remaining steps (and the first-run
-            // offline timer below) have nothing left to attach to.
-            try
-            {
-                audioModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/audioAlert.js");
-                // An alarm or a dropped link from before the module loaded
-                // starts sounding now.
-                await ApplyAudioAsync(rearm: false);
-                fsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/fullscreen.js");
+                // First-run default below 1024 px (iPad portrait and
+                // smaller): collapse the sidebar to the icon rail so the
+                // chart keeps room for the full control bar. The check happens AFTER
+                // Settings.InitializeAsync so any persisted user choice
+                // wins; ApplyMobileFirstRunDefaultsAsync is a no-op once
+                // the helm has toggled the chevron at least once.
+                try
+                {
+                    // Kept for the app's lifetime: the alarm-log dialog uses
+                    // its focus trap every time it opens.
+                    viewportModule = await JS.InvokeAsync<IJSObjectReference>(
+                        "import", "./js/platform/viewport.js");
+                    bool collapseRail = await viewportModule.InvokeAsync<bool>("prefersCollapsedRail");
+                    await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
+                    // A 24" helm touchscreen starts in Big screen mode; the
+                    // helm's own toggle wins on every later visit.
+                    var screen = await viewportModule.InvokeAsync<ScreenProbe>("screenProbe");
+                    await Settings.ApplyLargeScreenFirstRunDefaultsAsync(
+                        DisplayClass.IsLargeTouchScreen(screen.Width, screen.Height, screen.CoarsePrimaryPointer));
+                }
+                catch (JSException ex) { WarnWiringFailed("Screen layout defaults", ex); }
+                StateHasChanged();
+
+                await WireAlarmSoundAsync();
                 // Theme module applies theme + night-mode classes to <html>
                 // so body background + anything outside .page honours the
                 // palette. Both writes go through the helper's whitelist so
                 // a corrupt Settings store can't smuggle a class injection.
-                themeModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/themeApply.js");
-                await themeModule.InvokeVoidAsync("setTheme", EffectiveTheme);
-                await themeModule.InvokeVoidAsync("setNightMode",
-                    Settings.NightMode);
+                try
+                {
+                    themeModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/themeApply.js");
+                    await themeModule.InvokeVoidAsync("setTheme", EffectiveTheme);
+                    await themeModule.InvokeVoidAsync("setNightMode",
+                        Settings.NightMode);
+                }
+                catch (JSException ex) { WarnWiringFailed("Theme", ex); }
+                // One DotNetObjectReference serves the fullscreen-state,
+                // tab-visible and deadman-touch callbacks.
                 fsSelfRef = DotNetObjectReference.Create(this);
-                await fsModule.InvokeVoidAsync("subscribe", fsSelfRef);
 
                 // Hook tab-visibilitychange so the not-logged-in chip
                 // re-probes the server the moment the helm returns from
-                // signing in via the SK admin tab. The same fsSelfRef
-                // doubles as the JSInvokable target - one DotNetObjectReference
-                // serves both fullscreen-state and tab-visible callbacks.
+                // signing in via the SK admin tab.
                 // Best-effort: a missing module file or a JSDisconnected at
                 // boot leaves us on the 5-min poll fallback rather than
                 // failing the whole layout init.
@@ -1158,6 +1233,7 @@
                         "attachVisibilityListener", fsSelfRef, nameof(OnTabVisible));
                 }
                 catch (JSDisconnectedException) { }
+                catch (JSException ex) { WarnWiringFailed("Tab-visibility login re-probe", ex); }
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"[auth] visibility hook failed: {ex.Message}");
@@ -1167,23 +1243,29 @@
                 // than Razor @onpointerdown / @onkeydown handlers, which
                 // would marshal every input into WASM. The rule fires
                 // after minutes, so the precision loss is invisible.
-                deadmanModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/deadman.js");
-                await deadmanModule.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
-                // Wire a native click listener to the fullscreen button
-                // (NOT via Blazor @onclick). Safari / iOS reject
-                // requestFullscreen() if the call isn't synchronous with
-                // a user gesture, and Blazor's event dispatcher crosses
-                // enough async boundaries to break the gesture chain.
-                // Resolve fullscreen support BEFORE attaching the trigger
-                // so an unsupported browser (iPad Safari tab mode) hides
-                // the button entirely; no point wiring a listener to an
-                // element about to unmount via the d-none class swap.
-                fullscreenSupported = await fsModule.InvokeAsync<bool>("isSupported");
-                if (fullscreenSupported)
+                await WireDeadmanAsync();
+
+                try
                 {
-                    await fsModule.InvokeVoidAsync("attachTrigger", fsBtnRef);
+                    fsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/fullscreen.js");
+                    await fsModule.InvokeVoidAsync("subscribe", fsSelfRef);
+                    // Wire a native click listener to the fullscreen button
+                    // (NOT via Blazor @onclick). Safari / iOS reject
+                    // requestFullscreen() if the call isn't synchronous with
+                    // a user gesture, and Blazor's event dispatcher crosses
+                    // enough async boundaries to break the gesture chain.
+                    // Resolve fullscreen support BEFORE attaching the trigger
+                    // so an unsupported browser (iPad Safari tab mode) hides
+                    // the button entirely; no point wiring a listener to an
+                    // element about to unmount via the d-none class swap.
+                    fullscreenSupported = await fsModule.InvokeAsync<bool>("isSupported");
+                    if (fullscreenSupported)
+                    {
+                        await fsModule.InvokeVoidAsync("attachTrigger", fsBtnRef);
+                    }
+                    isFullscreen = await fsModule.InvokeAsync<bool>("getState");
                 }
-                isFullscreen = await fsModule.InvokeAsync<bool>("getState");
+                catch (JSException ex) { WarnWiringFailed("Fullscreen", ex); }
                 StateHasChanged();
 
                 // Wake lock is now managed from here rather than from the
@@ -1191,11 +1273,15 @@
                 // mid-watch doesn't drop the screen lock. Lives in its own
                 // tiny module (wakeLock.js) so importing doesn't drag the
                 // whole Leaflet bundle in.
-                wakeLockModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/wakeLock.js");
-                if (Settings.KeepScreenAwake)
+                try
                 {
-                    await wakeLockModule.InvokeVoidAsync("setWakeLock", true);
+                    wakeLockModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/wakeLock.js");
+                    if (Settings.KeepScreenAwake)
+                    {
+                        await wakeLockModule.InvokeVoidAsync("setWakeLock", true);
+                    }
                 }
+                catch (JSException ex) { WarnWiringFailed("Keep screen awake", ex); }
 
                 // Publishes the banner stack's height (--alarm-banner-h)
                 // so phone toasts clear a banner under the topbar. Layout
@@ -1209,6 +1295,7 @@
                     await alarmBannerModule.InvokeVoidAsync("observeAlarmBanner", _alarmStackRef);
                 }
                 catch (JSDisconnectedException) { }
+                catch (JSException ex) { WarnWiringFailed("Alarm banner layout", ex); }
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"[layout] alarm banner height hook failed: {ex.Message}");
@@ -1345,7 +1432,8 @@
         Toasts.Dismiss(t.Id);
         if (t.Action is null) return;
         try { await t.Action(); }
-        catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
+        catch (JSDisconnectedException) { /* app is going away */ }
+        catch (Exception ex) { Toasts.LogException(ex, t.ActionLabel ?? "Toast action"); }
     }
 
     private void RefreshSnoozeCountdown()

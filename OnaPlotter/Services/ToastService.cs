@@ -103,6 +103,17 @@ public sealed class ToastService : IToastService
     }
 
     /// <inheritdoc/>
+    public Guid PinnedAction(string message, string actionLabel, Func<Task> action,
+        ToastLevel level = ToastLevel.Info)
+    {
+        var t = new Toast(Guid.NewGuid(), message, level, DateTime.MaxValue,
+            actionLabel, action, IsPinned: true);
+        _toasts.Add(t);
+        OnChanged?.Invoke();
+        return t.Id;
+    }
+
+    /// <inheritdoc/>
     public void LogException(Exception ex, string action)
     {
         // Console.Error in Blazor WASM lands in the browser DevTools'
