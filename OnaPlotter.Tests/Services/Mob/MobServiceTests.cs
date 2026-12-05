@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -14,11 +13,17 @@ namespace OnaPlotter.Tests.Services.Mob;
 /// duplicates, reload, dispose).
 ///
 /// <para>Every test runs against a hand-rolled fake API + store +
-/// in-memory KV + a <see cref="FakeTimeProvider"/> so the retry-
-/// loop backoff is deterministic. The retry-loop Task is exposed
+/// in-memory KV + a <see cref="TimerAwareFakeTimeProvider"/> so the
+/// retry-loop backoff is deterministic. The retry-loop Task is exposed
 /// by <c>MobService.GetRaiseLoopForTest</c> and awaited explicitly
-/// instead of polling on a wall-clock <c>Task.Delay</c>; same for
-/// observing pending-state changes - the tests don't sleep.</para>
+/// instead of polling on a wall-clock <c>Task.Delay</c>.</para>
+///
+/// <para>Advancing the clock: the loops record their API call and only
+/// afterwards arm the backoff timer, so "the call happened" is not a
+/// safe moment to advance - the advance can land first and the timer
+/// then parks forever. Advance through
+/// <see cref="TimerAwareFakeTimeProvider.AdvanceWhenArmedAsync"/>,
+/// which waits for the timer itself.</para>
 /// </summary>
 public class MobServiceTests
 {
@@ -38,10 +43,10 @@ public class MobServiceTests
         public FakeNotificationsApi Api { get; }
         public ServerNotificationStore Store { get; }
         public InMemoryKv Kv { get; }
-        public FakeTimeProvider Clock { get; }
+        public TimerAwareFakeTimeProvider Clock { get; }
 
         public Fixture(MobService svc, FakeNotificationsApi api,
-            ServerNotificationStore store, InMemoryKv kv, FakeTimeProvider clock)
+            ServerNotificationStore store, InMemoryKv kv, TimerAwareFakeTimeProvider clock)
         {
             Service = svc;
             Api = api;
@@ -57,7 +62,7 @@ public class MobServiceTests
     /// every collaborator present, defaulting to inert fakes.</summary>
     private static MobService NewService(
         FakeNotificationsApi api, ServerNotificationStore store, InMemoryKv kv,
-        ResolvedPositionStore positions, FakeTimeProvider clock,
+        ResolvedPositionStore positions, TimeProvider clock,
         FakeWaypointApi? waypoints = null, FakeWaypointReader? reader = null,
         FakeToastService? toasts = null, FakeSignalkClient? signalk = null) =>
         new(api, store, kv, positions, clock,
@@ -73,7 +78,7 @@ public class MobServiceTests
         var store = new ServerNotificationStore();
         var kv = new InMemoryKv();
         var positions = new ResolvedPositionStore(kv);
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var svc = NewService(api, store, kv, positions, clock);
         return new Fixture(svc, api, store, kv, clock);
     }
@@ -91,7 +96,7 @@ public class MobServiceTests
         var store = new ServerNotificationStore();
         var kv = new InMemoryKv();
         var positions = new ResolvedPositionStore(kv);
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         // Pin a non-UTC local zone by default so the local-vs-UTC
         // contract on the MOB waypoint name (helm watch, not UTC)
         // is observable from tests. CET (UTC+02:00 in May / DST) is
@@ -110,7 +115,7 @@ public class MobServiceTests
         var store = new ServerNotificationStore();
         var kv = new InMemoryKv();
         var positions = new ResolvedPositionStore(kv);
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone(
             "Test+02", TimeSpan.FromHours(2), "Test+02", "Test+02"));
         var waypoints = new FakeWaypointApi();
@@ -125,45 +130,42 @@ public class MobServiceTests
     /// so the test can return before the POST lands; the wait gives
     /// the background continuation a deterministic observation window
     /// without a wall-clock sleep.</summary>
-    private static async Task WaitForWaypointCreateAsync(
-        FakeWaypointApi waypoints, int target,
-        TimeSpan? timeout = null)
-    {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(2));
-        while (waypoints.CreateCalls.Count < target && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(10);
-        }
-    }
+    private static Task WaitForWaypointCreateAsync(FakeWaypointApi waypoints, int target) =>
+        WaitUntilAsync(() => waypoints.CreateCalls.Count >= target, $"{target} waypoint create call(s)");
 
     /// <summary>Awaits the background retry loop for a localId. Used
     /// in place of wall-clock Task.Delay so tests are deterministic.
     /// Returns immediately if the loop already exited (success or
     /// cancel); otherwise blocks until the Task.Run handle completes.
     /// Tests that expect the loop to PARK indefinitely (e.g. on a
-    /// FakeTimeProvider Task.Delay with no advance) must spin-wait
-    /// on observable state instead - see <see cref="WaitForRaiseCountAsync"/>.</summary>
+    /// fake-clock backoff with no advance) wait for the parked timer
+    /// instead - see <see cref="TimerAwareFakeTimeProvider.WaitForTimersCreatedAsync"/>.</summary>
     private static Task AwaitRaiseLoopAsync(MobService svc, string localId)
     {
         var t = svc.GetRaiseLoopForTest(localId);
-        return t ?? Task.CompletedTask;
+        // Real-time safety net only: a loop parked on an un-advanced
+        // fake timer fails the test instead of hanging the run.
+        return t?.WaitAsync(LoopSafetyTimeout) ?? Task.CompletedTask;
     }
 
-    /// <summary>Spin-wait until <paramref name="api"/> has recorded
-    /// at least <paramref name="target"/> RaiseMobAsync calls, or the
-    /// timeout expires. Use in tests that rely on FakeTimeProvider
-    /// Task.Delay parks: the test must observe each iteration's POST
-    /// land before advancing the clock for the next backoff window,
-    /// because Clock.Advance is a no-op for timers that haven't been
-    /// registered yet.</summary>
-    private static async Task WaitForRaiseCountAsync(
-        FakeNotificationsApi api, int target,
-        TimeSpan? timeout = null)
+    /// <summary>Upper bound for awaiting a background loop or polling
+    /// a fire-and-forget continuation. Only reached when the code under
+    /// test is broken.</summary>
+    private static readonly TimeSpan LoopSafetyTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>Polls <paramref name="condition"/> until it holds and
+    /// throws when <see cref="LoopSafetyTimeout"/> passes first. For
+    /// fire-and-forget continuations with no task to await; the throw
+    /// turns a missed condition into a named failure rather than a
+    /// silent fall-through.</summary>
+    private static async Task WaitUntilAsync(Func<bool> condition, string description)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
-        while (api.RaiseMobCalls.Count < target && DateTime.UtcNow < deadline)
+        var deadline = DateTime.UtcNow + LoopSafetyTimeout;
+        while (!condition())
         {
-            await Task.Delay(10);
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException($"Timed out waiting for: {description}");
+            await Task.Delay(5);
         }
     }
 
@@ -335,8 +337,8 @@ public class MobServiceTests
 
             var localId = await f.Service.RaiseAsync("MOB", latitude: null, longitude: null);
 
-            // Give the fire-and-forget continuation a beat to NOT run.
-            await Task.Delay(50);
+            // RaiseAsync decides synchronously whether to start the
+            // waypoint create, so there is no continuation to wait for.
             await Assert.That(waypoints.CreateCalls.Count).IsEqualTo(0);
             // Notification side still landed - alarm pipeline armed.
             var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
@@ -395,7 +397,7 @@ public class MobServiceTests
         // so a failed waypoint POST that only logs and dissolves into
         // the WASM console is invisible. Pin that the toast delegate
         // is invoked with a helm-readable message.
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var api = new FakeNotificationsApi();
         var store = new ServerNotificationStore();
         var kv = new InMemoryKv();
@@ -408,9 +410,7 @@ public class MobServiceTests
 
         await svc.RaiseAsync("MOB", 47.5, 8.5);
         await WaitForWaypointCreateAsync(waypoints, target: 1);
-        // Spin briefly for the toast continuation to land.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-        while (toastService.Warnings.Count == 0 && DateTime.UtcNow < deadline) await Task.Delay(10);
+        await WaitUntilAsync(() => toastService.Warnings.Count > 0, "waypoint-failure toast");
 
         // The retry-loop wording reflects the new offline-resilient
         // behaviour: the create is queued for retry rather than
@@ -441,27 +441,19 @@ public class MobServiceTests
             f.Api.SuspendRaise = true;   // notification side parked - irrelevant to this test
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
-            // Wait for the first attempt (which fails) to record.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-            while (waypoints.PutCalls.Count < 1 && DateTime.UtcNow < deadline)
-                await Task.Delay(10);
-            await Assert.That(waypoints.PutCalls.Count).IsGreaterThanOrEqualTo(1);
 
             // Network returns: subsequent PUTs succeed (NextCreateResult
-            // already drained on the first call). Advance the clock past
-            // the first backoff slot (1 s) so the loop's next iteration
-            // fires immediately.
-            f.Clock.Advance(TimeSpan.FromSeconds(2));
+            // already drained on the first call). The failed first PUT
+            // arms the 1 s backoff (timer 1, the notification side is
+            // parked on its gate); step past it so the retry fires.
+            await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(2));
+            await Assert.That(waypoints.PutCalls.Count).IsGreaterThanOrEqualTo(1);
 
-            // Spin until the loop's success path flips
+            // Wait for the loop's success path to flip
             // WaypointPostPending back to false.
-            deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-            while (DateTime.UtcNow < deadline)
-            {
-                var pending = f.Service.GetPendingForTest(localId);
-                if (pending is { WaypointPostPending: false }) break;
-                await Task.Delay(10);
-            }
+            await WaitUntilAsync(
+                () => f.Service.GetPendingForTest(localId) is { WaypointPostPending: false },
+                "waypoint retry to land");
 
             var pendingFinal = f.Service.GetPendingForTest(localId);
             await Assert.That(pendingFinal).IsNotNull();
@@ -501,9 +493,7 @@ public class MobServiceTests
             // MobService has progressed past the seed point); the PUT
             // is parked, simulating "request in flight forever" which
             // is observationally identical to "offline".
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-            while (waypoints.CreateCalls.Count == 0 && DateTime.UtcNow < deadline)
-                await Task.Delay(10);
+            await WaitForWaypointCreateAsync(waypoints, target: 1);
 
             // The chart-rendering contract: ApplyLocal was called with
             // a waypoint carrying the MOB metadata + the position the
@@ -541,8 +531,9 @@ public class MobServiceTests
 
             await f.Service.RaiseAsync("MOB", latitude: null, longitude: null);
 
-            // Give the fire-and-forget continuation a beat to NOT run.
-            await Task.Delay(50);
+            // RaiseAsync decides synchronously whether to start the
+            // waypoint create (and its cache seed), so there is no
+            // continuation to wait for.
             await Assert.That(reader.AppliedLocal.Count).IsEqualTo(0);
             await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
         }
@@ -609,33 +600,27 @@ public class MobServiceTests
         var ok = await f.Service.ClearAsync("bar");
         await Assert.That(ok).IsTrue();
 
-        // First attempt fires immediately and fails.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-        while (f.Api.ClearCalls.Count < 1 && DateTime.UtcNow < deadline)
-            await Task.Delay(10);
+        // First attempt fires immediately and fails; the loop then
+        // parks on the 1s backoff (timer 1).
+        await f.Clock.WaitForTimersCreatedAsync(1);
         // Pending entry is persisted to KV between attempts so a
         // reload mid-retry would replay it.
         var stored = await f.Kv.GetAsync("mob.pendingClear.v1");
         await Assert.That(stored).IsNotNull();
         await Assert.That(stored!).Contains("bar");
 
-        // Drain the backoff schedule until both failures are spent
-        // + the third succeeds. The clear loop reads the latest
-        // pending state each iteration so dropping the entry is the
-        // signal that everything converged.
-        f.Clock.Advance(TimeSpan.FromSeconds(2));
-        deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-        while (f.Service.GetPendingClearForTest("bar") is not null
-            && DateTime.UtcNow < deadline)
-        {
-            f.Clock.Advance(TimeSpan.FromSeconds(2));
-            await Task.Delay(10);
-        }
+        // Drain the backoff schedule: attempt 2 fails and arms the 2s
+        // backoff (timer 2), attempt 3 succeeds and the loop exits.
+        var loop = f.Service.GetClearLoopForTest("bar");
+        await Assert.That(loop).IsNotNull();
+        f.Clock.Advance(TimeSpan.FromSeconds(1));
+        await f.Clock.AdvanceWhenArmedAsync(2, TimeSpan.FromSeconds(2));
+        await loop!.WaitAsync(LoopSafetyTimeout);
         await Assert.That(f.Service.GetPendingClearForTest("bar")).IsNull();
         // Storage key was wiped on the final drop.
         var storedAfter = await f.Kv.GetAsync("mob.pendingClear.v1");
         await Assert.That(storedAfter).IsNull();
-        await Assert.That(f.Api.ClearCalls.Count).IsGreaterThanOrEqualTo(3);
+        await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(3);
     }
 
     [Test]
@@ -710,10 +695,8 @@ public class MobServiceTests
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             await AwaitRaiseLoopAsync(f.Service, localId);
             // The Update is fire-and-forgotten from the retry loop's
-            // success path; spin briefly until it lands.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-            while (waypoints.UpdateCalls.Count == 0 && DateTime.UtcNow < deadline)
-                await Task.Delay(10);
+            // success path; wait until it lands.
+            await WaitUntilAsync(() => waypoints.UpdateCalls.Count > 0, "mobAlarmId waypoint update");
 
             await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(1);
             var update = waypoints.UpdateCalls[0];
@@ -907,9 +890,7 @@ public class MobServiceTests
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
             // Wait for the create call to ENTER the gate - race
             // window is now open.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-            while (waypoints.CreateCalls.Count == 0 && DateTime.UtcNow < deadline)
-                await Task.Delay(10);
+            await WaitForWaypointCreateAsync(waypoints, target: 1);
             await Assert.That(waypoints.CreateCalls.Count).IsEqualTo(1);
 
             // Helm clears NOW. Cancellation propagates into the
@@ -1085,17 +1066,13 @@ public class MobServiceTests
         f.Api.NextServerId = "after-retries";
 
         var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
-        // First attempt is unconditional (no backoff). Wait for it
-        // to land before advancing the clock - a Clock.Advance
-        // before the loop has registered its Task.Delay timer is a
-        // no-op, leaving the timer parked at the wrong deadline.
-        await WaitForRaiseCountAsync(f.Api, 1);
-        // Step past the 1s backoff for attempt 2, wait for it.
-        f.Clock.Advance(TimeSpan.FromSeconds(1));
-        await WaitForRaiseCountAsync(f.Api, 2);
-        // Step past the 2s backoff for attempt 3 (success), then
-        // await the loop to fully unwind through the success path.
-        f.Clock.Advance(TimeSpan.FromSeconds(2));
+        // Attempt 1 is unconditional and fails; the loop then arms
+        // the 1s backoff (timer 1). Step past it for attempt 2.
+        await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(1));
+        // Attempt 2 fails and arms the 2s backoff (timer 2). Step past
+        // it for attempt 3 (success), then await the loop to unwind
+        // through the success path.
+        await f.Clock.AdvanceWhenArmedAsync(2, TimeSpan.FromSeconds(2));
         await AwaitRaiseLoopAsync(f.Service, localId);
 
         await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(3);
@@ -1181,21 +1158,19 @@ public class MobServiceTests
         f.Api.NextServerId = "after-resume";
 
         await f.Service.InitializeAsync();
-        // Yield so the replayed Task.Run can register its first
-        // Task.Delay timer with the FakeTimeProvider before we
-        // advance - otherwise the advance fires no timers and the
-        // delay parks at the wrong deadline.
-        await Task.Delay(50);
+        // The replayed loop starts on a backoff wait (timer 1). Wait
+        // for it to exist so the advances below reach it.
+        await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(1));
 
         // After 1s, the saved AttemptCount=2 wait of 2s hasn't
-        // expired - no POST yet.
-        f.Clock.Advance(TimeSpan.FromSeconds(1));
-        await Task.Delay(20);
+        // expired - no POST yet, and the loop is still on its first
+        // timer (a 1s wait would have fired and armed timer 2).
         await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(0);
+        await Assert.That(f.Clock.TimersCreated).IsEqualTo(1);
 
-        // Step past the 2s backoff -> attempt fires.
-        f.Clock.Advance(TimeSpan.FromSeconds(2));
-        await WaitForRaiseCountAsync(f.Api, 1);
+        // Step past the 2s backoff -> attempt fires and succeeds.
+        f.Clock.Advance(TimeSpan.FromSeconds(1));
+        await AwaitRaiseLoopAsync(f.Service, "slow-id");
         await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
     }
 
@@ -1371,7 +1346,7 @@ public class MobServiceTests
         var store = new ServerNotificationStore();
         var kv = new InMemoryKv();
         var positions = new ResolvedPositionStore(kv);
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var signalk = new FakeSignalkClient();
         var svc = NewService(api, store, kv, positions, clock, signalk: signalk);
         return (new Fixture(svc, api, store, kv, clock), signalk);
@@ -1504,29 +1479,17 @@ public class MobServiceTests
         var ok = await f.Service.ClearAsync("bar");
         await Assert.That(ok).IsTrue();
 
-        // First attempt fires immediately and fails; spin until it
-        // records.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-        while (f.Api.ClearCalls.Count < 1 && DateTime.UtcNow < deadline)
-            await Task.Delay(10);
-        await Assert.That(f.Api.ClearCalls.Count).IsGreaterThanOrEqualTo(1);
-
-        // Advance past the backoff slot on every spin until the loop has
-        // retired the pending-clear entry (both bits cleared). The
-        // failed attempt is recorded before the loop schedules its
-        // backoff timer, so a single advance can land before that timer
-        // exists and never fire it.
-        deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-        while (f.Service.GetPendingClearForTest("bar") is not null
-            && DateTime.UtcNow < deadline)
-        {
-            f.Clock.Advance(TimeSpan.FromSeconds(2));
-            await Task.Delay(10);
-        }
+        // First attempt fires immediately and fails, then the loop
+        // arms its 1s backoff (timer 1). Step past it; the retry
+        // succeeds and retires the pending-clear entry.
+        var loop = f.Service.GetClearLoopForTest("bar");
+        await Assert.That(loop).IsNotNull();
+        await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(1));
+        await loop!.WaitAsync(LoopSafetyTimeout);
 
         await Assert.That(f.Service.GetPendingClearForTest("bar")).IsNull();
         // Both calls hit the server-side DELETE - the loop retried.
-        await Assert.That(f.Api.ClearCalls.Count).IsGreaterThanOrEqualTo(2);
+        await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(2);
         await Assert.That(f.Api.ClearCalls.All(c => c == "bar")).IsTrue();
     }
 
@@ -1548,6 +1511,8 @@ public class MobServiceTests
         // ClearAsync cancels the CTS before the loop has even
         // executed its first line and no API call gets recorded.
         await f.Api.WaitForSuspendedRaiseAsync();
+        var loop = f.Service.GetRaiseLoopForTest(localId);
+        await Assert.That(loop).IsNotNull();
 
         var ok = await f.Service.ClearAsync(localId);
 
@@ -1555,12 +1520,13 @@ public class MobServiceTests
         await Assert.That(f.Store.Active.Any(n => n.Path == path)).IsFalse();
         // No REST clear fired - no serverId existed.
         await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(0);
-        // Retry loop must have been cancelled. Releasing the
-        // SuspendRaise gate here would let any leaked loop fire a
-        // POST; a leaked loop fails the assertion below.
+        // The in-flight POST is still parked on the gate. Releasing it
+        // must end the loop without any clock advance (no retry is
+        // scheduled); advancing afterwards then proves nothing else
+        // fires.
         f.Api.SuspendRaise = false;
+        await loop!.WaitAsync(LoopSafetyTimeout);
         f.Clock.Advance(TimeSpan.FromMinutes(2));
-        await Task.Delay(50);   // give a hypothetical leaked task a chance
         await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
         // The single call recorded is the one suspended at the time
         // of cancel; no successful follow-up.
@@ -1609,27 +1575,22 @@ public class MobServiceTests
         f.Api.FailRaiseCount = 1000;   // never succeed
         f.Api.SuspendRaise = false;     // let the first attempt fly
         var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
-        // Spin-wait until the first POST is recorded - the loop's
-        // first iteration is unconditional (no backoff). Awaiting
-        // the loop Task itself would hang forever because attempts
-        // 2+ are gated on Task.Delay against FakeTimeProvider, which
-        // we never advance in this test.
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (f.Api.RaiseMobCalls.Count == 0 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(10);
-        }
-        await Assert.That(f.Api.RaiseMobCalls.Count).IsGreaterThanOrEqualTo(1);
-        // Loop is now parked on the 1s backoff awaiting the next tick.
-        var atDispose = f.Api.RaiseMobCalls.Count;
+        var loop = f.Service.GetRaiseLoopForTest(localId);
+        await Assert.That(loop).IsNotNull();
+        // The first attempt is unconditional and fails; wait for the
+        // loop to park on the 1s backoff (timer 1), which we never
+        // advance before disposing.
+        await f.Clock.WaitForTimersCreatedAsync(1);
+        await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
 
         f.Service.Dispose();
 
-        // Advance well past the backoff schedule. A leaked loop
-        // would fire more attempts.
+        // Dispose cancels the parked wait, so the loop finishes
+        // without a clock advance. Advancing well past the backoff
+        // schedule afterwards then proves no attempt follows.
+        await loop!.WaitAsync(LoopSafetyTimeout);
         f.Clock.Advance(TimeSpan.FromMinutes(5));
-        await Task.Delay(20);
-        await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(atDispose);
+        await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
     }
 
     [Test]

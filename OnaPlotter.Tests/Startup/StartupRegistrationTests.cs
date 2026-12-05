@@ -83,10 +83,19 @@ public class StartupRegistrationTests
         }
     }
 
+    /// <summary>Polls until <paramref name="cond"/> holds and throws when
+    /// the bound passes first. The bound is a safety net sized for a
+    /// loaded runner; a passing wait returns as soon as the condition
+    /// holds.</summary>
     private static async Task WaitFor(Func<bool> cond)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-        while (!cond() && DateTime.UtcNow < deadline) await Task.Delay(10);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!cond())
+        {
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException("Timed out waiting for the condition");
+            await Task.Delay(10);
+        }
     }
 
     [Test]
