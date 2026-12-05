@@ -150,6 +150,21 @@ public sealed class MobService : IMobService, IDisposable
     private readonly Dictionary<string, LiveWaypointCreate> _waypointCreates =
         new(StringComparer.Ordinal);
 
+    /// <summary>Makes "check the MOB has not ended, then send the
+    /// mobAlarmId rewrite" atomic against <see cref="CancelWaypointCreate"/>.
+    /// A clear therefore either stops the rewrite before it is sent, or
+    /// finds it sent and waits for it (see
+    /// <see cref="WaypointWritesSettledAsync"/>). Blazor WASM is
+    /// single-threaded; the lock keeps the guarantee on a thread pool too.</summary>
+    private readonly Lock _rewriteGate = new();
+
+    /// <summary>How long a clear waits for an in-flight mobAlarmId
+    /// rewrite before sending its deactivate anyway. Well above the
+    /// HTTP client timeout, so a rewrite always settles first in
+    /// practice; when it does not, the clear re-sends the deactivate
+    /// once it has (see the clear loop).</summary>
+    internal static readonly TimeSpan RewriteSettleBound = TimeSpan.FromSeconds(30);
+
     private bool _disposed;
 
     /// <summary>WS connection. The service subscribes to
@@ -431,13 +446,14 @@ public sealed class MobService : IMobService, IDisposable
             ApiResult result;
             try
             {
+                // Not cancellable once sent, for the same reason as the
+                // mobAlarmId rewrite: aborting client-side does not stop
+                // the server applying this isActive=true PUT, so a clear
+                // waits for it to settle (WaypointWritesSettledAsync) and
+                // deactivates afterwards. The HTTP client timeout bounds it.
                 result = await _waypoints.PutWithIdAsync(
                     waypointId, name, lat, lon, description: null,
-                    isMob: true, isActive: true, mobAlarmId: localId, ct: ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return null;
+                    isMob: true, isActive: true, mobAlarmId: localId).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -446,6 +462,10 @@ public sealed class MobService : IMobService, IDisposable
                 attempt++;
                 continue;
             }
+
+            // The MOB ended while the PUT was out: abandon the create;
+            // the clear's deactivate (sent after this settles) owns the pin.
+            if (ct.IsCancellationRequested) return null;
 
             if (result.Success)
             {
@@ -495,15 +515,71 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <summary>Ends the waypoint create of a MOB that is over: cancels a
-    /// PUT still in flight or retrying, and stops a pending mobAlarmId
-    /// rewrite (see <see cref="UpdateMobAlarmIdWhenCreatedAsync"/>). The
-    /// CTS is left undisposed: it carries no timer, and the rewrite may
-    /// still read its token after this runs.</summary>
-    private void CancelWaypointCreate(string localId)
+    /// PUT still in flight or retrying, and stops a mobAlarmId rewrite
+    /// that has not been sent yet (see
+    /// <see cref="UpdateMobAlarmIdWhenCreatedAsync"/>). Returns the
+    /// create so the caller can wait for a rewrite already sent. The CTS
+    /// is left undisposed: it carries no timer, and the rewrite may still
+    /// read its token after this runs.</summary>
+    private LiveWaypointCreate? CancelWaypointCreate(string localId)
     {
-        if (_waypointCreates.Remove(localId, out var create))
+        if (!_waypointCreates.Remove(localId, out var create)) return null;
+        lock (_rewriteGate)
         {
             try { create.Cts.Cancel(); } catch { /* best-effort: a callback threw */ }
+        }
+        return create;
+    }
+
+    /// <summary>Completes once every waypoint write of
+    /// <paramref name="create"/> has settled: the create itself and, if it
+    /// was sent, the mobAlarmId rewrite. Resolves to the alarm id the
+    /// rewrite applied, or null when there was none or it failed. Never
+    /// throws. A clear awaits this before its deactivate PUT, so the
+    /// deactivate is the last write: a rewrite carries isActive=true, and
+    /// one applied after the deactivate would leave the pin active.</summary>
+    private async Task<string?> WaypointWritesSettledAsync(LiveWaypointCreate create)
+    {
+        try
+        {
+            await create.Task.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The create's own failure is not the clear's concern; it
+            // only waits for the write to be over.
+            _logger.LogWarning(ex, "[mob] waypoint create failed before a clear");
+        }
+        return await create.Rewrite.ConfigureAwait(false);
+    }
+
+    /// <summary>Queues a waypoint-only deactivate for a MOB cleared on
+    /// another plotter while this plotter's mobAlarmId rewrite was in
+    /// flight. The clear loop sends it once the rewrite has settled.
+    /// Fire-and-forget from the store's change event, so nothing may
+    /// escape.</summary>
+    private async Task DeactivateAfterRewriteAsync(string serverId, LiveWaypointCreate create, SignalkWaypoint wp)
+    {
+        try
+        {
+            await QueuePendingClearAsync(serverId,
+                new PendingClear(
+                    NotificationId: serverId,
+                    NotificationDeletePending: false,
+                    WaypointId: wp.Id,
+                    WaypointDeactivatePending: true,
+                    WaypointName: wp.Name,
+                    WaypointLat: wp.Latitude,
+                    WaypointLon: wp.Longitude,
+                    WaypointMobAlarmId: wp.MobAlarmId,
+                    WaypointCreatedAt: wp.CreatedAt,
+                    AttemptCount: 0),
+                CancellationToken.None,
+                settleBeforeDeactivate: WaypointWritesSettledAsync(create)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[mob] queueing the post-rewrite waypoint deactivate failed for {Id}", serverId);
         }
     }
 
@@ -525,27 +601,34 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <summary>Waits for the waypoint create, then rewrites its
-    /// <c>mobAlarmId</c> via <see cref="UpdateMobAlarmIdAsync"/>. Skipped
-    /// when the create was abandoned (null result) or the MOB ended in
-    /// the meantime: the clear's deactivate PUT owns the waypoint then,
-    /// and a rewrite carrying <c>isActive: true</c> landing after it
-    /// would re-activate the pin. A clear arriving while the rewrite PUT
-    /// is in flight cancels that request; the server may still have
-    /// applied it, which the clear loop's retried deactivate settles.</summary>
-    private async Task UpdateMobAlarmIdWhenCreatedAsync(LiveWaypointCreate create, string newAlarmId)
+    /// <c>mobAlarmId</c> via <see cref="UpdateMobAlarmIdAsync"/>. Resolves
+    /// to <paramref name="newAlarmId"/> when the rewrite was applied, else
+    /// null; never throws.
+    /// <para>Skipped when the create was abandoned (null result) or the
+    /// MOB ended before the rewrite was sent: the clear's deactivate PUT
+    /// owns the waypoint then. Once sent, the rewrite is not cancelled -
+    /// aborting the request client-side does not stop the server applying
+    /// it, and a rewrite (isActive=true) applied after the clear's
+    /// deactivate would leave the pin active. The clear waits for it to
+    /// settle instead (<see cref="WaypointWritesSettledAsync"/>).</para></summary>
+    private async Task<string?> UpdateMobAlarmIdWhenCreatedAsync(LiveWaypointCreate create, string newAlarmId)
     {
         try
         {
-            if (await create.Task.ConfigureAwait(false) is not { } wp) return;
-            var ct = create.Cts.Token;
-            if (ct.IsCancellationRequested) return;
-            await UpdateMobAlarmIdAsync(wp, newAlarmId, ct).ConfigureAwait(false);
+            if (await create.Task.ConfigureAwait(false) is not { } wp) return null;
+            lock (_rewriteGate)
+            {
+                if (create.Cts.IsCancellationRequested) return null;
+                create.SentRewriteWaypoint = wp;
+            }
+            return await UpdateMobAlarmIdAsync(wp, newAlarmId).ConfigureAwait(false) ? newAlarmId : null;
         }
         catch (Exception ex)
         {
             // Fire-and-forget: anything escaping would surface only as
             // an unobserved task exception.
             _logger.LogWarning(ex, "[mob] waypoint mobAlarmId rewrite to {ServerId} failed", newAlarmId);
+            return null;
         }
     }
 
@@ -557,24 +640,23 @@ public sealed class MobService : IMobService, IDisposable
     /// instance returned by the create rather than looking it up via id - the WS echo
     /// of the just-created waypoint may not have landed in the resource
     /// cache yet, and a cache lookup race would silently no-op leaving
-    /// the wrong mobAlarmId on the wire.</summary>
-    private async Task UpdateMobAlarmIdAsync(SignalkWaypoint wp, string newAlarmId, CancellationToken ct)
+    /// the wrong mobAlarmId on the wire. Returns whether the server
+    /// accepted it.</summary>
+    private async Task<bool> UpdateMobAlarmIdAsync(SignalkWaypoint wp, string newAlarmId)
     {
         try
         {
             // Preserve all current fields; only mobAlarmId changes.
             var result = await _waypoints.UpdateAsync(
                 wp, wp.Name ?? "", wp.Description,
-                isMob: true, isActive: wp.IsMobActive, mobAlarmId: newAlarmId, ct);
-            // Cancelled because the MOB ended: nothing to report.
-            if (ct.IsCancellationRequested) return;
+                isMob: true, isActive: wp.IsMobActive, mobAlarmId: newAlarmId);
             if (!result.Success)
             {
                 _logger.LogWarning(
                     "[mob] waypoint mobAlarmId update failed for {WpId}: {Error}",
                     wp.Id, result.Error ?? "(no body)");
                 _toasts.Warning($"MOB cross-plotter correlation failed - other plotters may not find this MOB by its server id");
-                return;
+                return false;
             }
             // Mirror the new id on the in-memory copy so a subsequent
             // clear (helm clears immediately) snapshots the correct
@@ -584,15 +666,13 @@ public sealed class MobService : IMobService, IDisposable
             _logger.LogInformation(
                 "[mob] waypoint mobAlarmId updated {WpId} -> {ServerId}",
                 wp.Id, newAlarmId);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // The MOB ended while the rewrite was in flight.
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[mob] waypoint mobAlarmId update threw for {WpId}", wp.Id);
             _toasts.Warning($"MOB cross-plotter correlation failed: {ex.Message}");
+            return false;
         }
     }
 
@@ -680,10 +760,7 @@ public sealed class MobService : IMobService, IDisposable
         // localId as its mobAlarmId.
         string? createLocalId = matchedLocalId ?? FindWaypointCreate(id);
         SignalkWaypoint? mobWp = FindMobWaypoint(id, matchedLocalId ?? createLocalId);
-        if (createLocalId is not null)
-        {
-            CancelWaypointCreate(createLocalId);
-        }
+        var endedCreate = createLocalId is null ? null : CancelWaypointCreate(createLocalId);
 
         // PARA-003: race-window zombie. When the helm clears while
         // the notification POST is still in flight, the loop hasn't
@@ -785,7 +862,9 @@ public sealed class MobService : IMobService, IDisposable
                 WaypointMobAlarmId: mobWp?.MobAlarmId,
                 WaypointCreatedAt: mobWp?.CreatedAt,
                 AttemptCount: 0);
-            await QueuePendingClearAsync(clearKey, pendingClear, ct).ConfigureAwait(false);
+            await QueuePendingClearAsync(clearKey, pendingClear, ct,
+                settleBeforeDeactivate: endedCreate is null ? null : WaypointWritesSettledAsync(endedCreate))
+                .ConfigureAwait(false);
         }
 
         // ClearAsync's contract is "local clear succeeded"; the server-
@@ -828,10 +907,12 @@ public sealed class MobService : IMobService, IDisposable
     /// from a previous attempt, only the notification DELETE is left).
     /// Cancels and respawns the loop when the bits change so the new
     /// state is read on the next iteration.</summary>
-    private async Task QueuePendingClearAsync(string clearKey, PendingClear pending, CancellationToken ct)
+    private async Task QueuePendingClearAsync(string clearKey, PendingClear pending, CancellationToken ct,
+        Task<string?>? settleBeforeDeactivate = null)
     {
         if (_pendingClears.TryGetValue(clearKey, out var existing))
         {
+            if (settleBeforeDeactivate is not null) existing.SettleBeforeDeactivate = settleBeforeDeactivate;
             // Merge: OR the pending bits; prefer the new NotificationId
             // (covers the deferred-clear upgrade where the raise loop
             // discovers the serverId and rewrites the placeholder id).
@@ -850,7 +931,10 @@ public sealed class MobService : IMobService, IDisposable
             await PersistPendingClearsAsync(ct).ConfigureAwait(false);
             return;
         }
-        var live = new LivePendingClear(pending, new CancellationTokenSource());
+        var live = new LivePendingClear(pending, new CancellationTokenSource())
+        {
+            SettleBeforeDeactivate = settleBeforeDeactivate,
+        };
         _pendingClears[clearKey] = live;
         await PersistPendingClearsAsync(ct).ConfigureAwait(false);
         live.Loop = Task.Run(() => RunClearLoopAsync(clearKey, live.Cts.Token));
@@ -1074,6 +1158,13 @@ public sealed class MobService : IMobService, IDisposable
                 if (string.Equals(create.ServerId, serverId, StringComparison.Ordinal))
                 {
                     CancelWaypointCreate(createLocalId);
+                    // A rewrite already on the wire may be applied after
+                    // that plotter's deactivate; deactivate again once it
+                    // has settled so ours is the last write.
+                    if (create.SentRewriteWaypoint is { } sentWp && !create.Rewrite.IsCompleted)
+                    {
+                        _ = DeactivateAfterRewriteAsync(serverId, create, sentWp);
+                    }
                     break;
                 }
             }
@@ -1464,6 +1555,29 @@ public sealed class MobService : IMobService, IDisposable
                 && pending.WaypointLat is double lat
                 && pending.WaypointLon is double lon)
             {
+                // The deactivate must be the last write to the pin: wait
+                // for a create / mobAlarmId rewrite of the ended MOB that
+                // is still on the wire. If one outlasts the bound, send
+                // anyway and keep the bit set so a later iteration
+                // re-sends once it has settled.
+                bool writesSettled = true;
+                string? appliedAlarmId = null;
+                if (liveTop.SettleBeforeDeactivate is { } settle)
+                {
+                    try
+                    {
+                        appliedAlarmId = await settle.WaitAsync(RewriteSettleBound, _time, ct).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        writesSettled = false;
+                        _logger.LogWarning(
+                            "[mob] waypoint write still in flight after {Bound} for {WpId}; deactivating now and again once it settles",
+                            RewriteSettleBound, pending.WaypointId);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                }
+
                 ApiResult result;
                 try
                 {
@@ -1471,7 +1585,9 @@ public sealed class MobService : IMobService, IDisposable
                         pending.WaypointId, pending.WaypointName ?? "", lat, lon,
                         description: null,
                         isMob: true, isActive: false,
-                        mobAlarmId: pending.WaypointMobAlarmId,
+                        // Keep the server id a settled rewrite just wrote
+                        // rather than reverting to the snapshot's localId.
+                        mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
                         ct: ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
@@ -1482,7 +1598,7 @@ public sealed class MobService : IMobService, IDisposable
                         attempt, pending.WaypointId);
                     result = ApiResult.Fail(ex.Message);
                 }
-                if (result.Success)
+                if (result.Success && writesSettled)
                 {
                     waypointDone = true;
                     _logger.LogInformation(
@@ -1705,9 +1821,13 @@ public sealed class MobService : IMobService, IDisposable
             System.Threading.Tasks.Task.FromResult<OnaPlotter.Models.SignalkWaypoint?>(null);
         /// <summary>Server id the raise POST returned, once it has.</summary>
         public string? ServerId { get; set; }
-        /// <summary>The background mobAlarmId rewrite, once started.
-        /// Production ignores it; tests await it.</summary>
-        public Task Rewrite { get; set; } = System.Threading.Tasks.Task.CompletedTask;
+        /// <summary>The background mobAlarmId rewrite, once scheduled;
+        /// resolves to the alarm id it applied, or null.</summary>
+        public Task<string?> Rewrite { get; set; } =
+            System.Threading.Tasks.Task.FromResult<string?>(null);
+        /// <summary>The waypoint the rewrite was sent for, set (under
+        /// <see cref="MobService._rewriteGate"/>) once it is on the wire.</summary>
+        public OnaPlotter.Models.SignalkWaypoint? SentRewriteWaypoint { get; set; }
     }
 
     /// <summary>Mirror of <see cref="LivePending"/> for the cleared
@@ -1721,6 +1841,11 @@ public sealed class MobService : IMobService, IDisposable
         public PendingClear Clear { get; set; }
         public CancellationTokenSource Cts { get; }
         public Task Loop { get; set; } = Task.CompletedTask;
+        /// <summary>Waypoint writes of the ended MOB still settling (see
+        /// <see cref="MobService.WaypointWritesSettledAsync"/>); the
+        /// deactivate PUT waits for them. Session-scoped: after a reload
+        /// nothing of the old session is in flight.</summary>
+        public Task<string?>? SettleBeforeDeactivate { get; set; }
 
         public LivePendingClear(PendingClear clear, CancellationTokenSource cts)
         {
