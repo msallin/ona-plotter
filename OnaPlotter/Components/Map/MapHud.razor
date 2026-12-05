@@ -5,6 +5,7 @@
 @inject IToastService Toasts
 @inject INavigationAverages Avg
 @inject TimeProvider Time
+@implements IDisposable
 
 @* All the floating HUD panels overlaid on the map:
    top-left (speed/course/position), top-right (wind), bottom-left (depth),
@@ -478,7 +479,7 @@
    opt-in per user feedback (accidental taps on a touch device).
    Stacked just above the heading compass so the helm sees AP state
    and the compass needle in the same eye scan. *@
-@if (ShowAutopilotHud && Data.AutopilotState is not null)
+@if (ShowAutopilotCard)
 {
         <div class="hud-panel hud-card autopilot-panel @(Data.AutopilotState != "standby" ? "ap-engaged" : "") @(Editing ? "ap-compact" : "")">
             <div class="hud-label">Autopilot</div>
@@ -1396,18 +1397,21 @@
         _ = RunApHoldAsync(mode, _apHoldCts.Token);
     }
 
-    /// <summary>Drops a pending hold when editing starts: the compact
-    /// card removes the engage buttons (and CSS hides a standby card), so
-    /// the pointerup that would end the hold never arrives and the timer
-    /// would engage the autopilot from a press that is already over.</summary>
-    protected override void OnParametersSet()
+    private bool ShowAutopilotCard => ShowAutopilotHud && Data.AutopilotState is not null;
+
+    /// <summary>True while Auto / Wind / Route are on screen: the full
+    /// autopilot card, not the compact one editing shows.</summary>
+    private bool EngageButtonsShown => ShowAutopilotCard && !Editing;
+
+    /// <summary>Drops a pending hold once a render has taken the engage
+    /// buttons away (editing started, the card was switched off, the
+    /// autopilot state dropped out). The pointerup that would end the
+    /// hold can no longer reach the hold, so the timer would otherwise
+    /// engage the autopilot from a press that is already over, even if
+    /// the buttons come back before it runs out.</summary>
+    protected override void OnAfterRender(bool firstRender)
     {
-        if (Editing && _apHoldCts is not null)
-        {
-            _apHoldCts.Cancel();
-            _apHoldCts = null;
-            holding = null;
-        }
+        if (!EngageButtonsShown) CancelApHold();
     }
 
     private async Task RunApHoldAsync(string mode, CancellationToken ct)
@@ -1415,8 +1419,10 @@
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(ApHoldMs), Time, ct);
-            // Editing: second line of defence behind OnParametersSet.
-            if (ct.IsCancellationRequested || Editing) return;
+            // Second line of defence behind OnAfterRender: the parameters
+            // or the data may already have taken the buttons away before
+            // the HUD repainted.
+            if (ct.IsCancellationRequested || !EngageButtonsShown) return;
             holding = null;
             await Autopilot.SetStateAsync(mode);
             await InvokeAsync(StateHasChanged);
@@ -1426,12 +1432,21 @@
 
     private void ApHoldEnd()
     {
+        if (CancelApHold()) _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Cancels a pending hold; true when one was drawn as
+    /// holding, so the caller can repaint the button.</summary>
+    private bool CancelApHold()
+    {
         _apHoldCts?.Cancel();
         _apHoldCts = null;
-        if (holding is not null)
-        {
-            holding = null;
-            _ = InvokeAsync(StateHasChanged);
-        }
+        if (holding is null) return false;
+        holding = null;
+        return true;
     }
+
+    /// <summary>The map page is going away (the helm navigated off the
+    /// chart): a hold still pending must not engage the autopilot.</summary>
+    public void Dispose() => CancelApHold();
 }
