@@ -7,6 +7,11 @@ public interface IWaypointApi
 {
     Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default);
 
+    /// <summary>Fetches one waypoint as the server holds it now. Fails
+    /// with <see cref="ApiResult{T}.StatusCode"/> 404 when it does not
+    /// exist; transport failures and timeouts fail without a status.</summary>
+    Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default);
+
     /// <summary>Creates a waypoint; <see cref="ApiResult{T}.Value"/>
     /// is the server-assigned id on success.</summary>
     Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description = null, CancellationToken ct = default);
