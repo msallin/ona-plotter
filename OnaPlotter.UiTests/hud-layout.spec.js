@@ -607,9 +607,10 @@ async function editStoredRoute(page) {
     await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
 
-// Floor of the open waypoint list's height on a compact map: header and
-// one 44 px row, the calc(2 * 44px) floor of --edit-room in app.css.
-const LIST_FLOOR = '88px';
+// Floor of the open waypoint list's height on a compact map: the header
+// and one whole 44 px row with the list's borders and item padding,
+// --edit-list-floor in app.css (44 + 2 + 8 + 44).
+const LIST_FLOOR = '98px';
 
 /**
  * True when the open waypoint list is held at its floor (LIST_FLOOR):
@@ -808,6 +809,18 @@ test.describe('Planning on a portrait phone', () => {
             await header.click({ position: { x: 12, y: 22 } });
             await expect(page.locator('.route-edit-wp-row')).toHaveCount(STORED_ROUTE_COORDS.length);
             expect(await listAtFloor(page), 'open list held at its floor').toBe(true);
+            // At the floor the first row, remove button included, is
+            // whole inside the scrolling items.
+            const firstRow = await page.locator('.route-edit-list-items').evaluate(ol => {
+                const view = ol.getBoundingClientRect();
+                const top = view.top + ol.clientTop;
+                const row = ol.querySelector('.route-edit-wp-row').getBoundingClientRect();
+                const remove = ol.querySelector('.route-edit-wp-remove').getBoundingClientRect();
+                return { inView: row.top >= top && row.bottom <= top + ol.clientHeight, row: row.height, remove: remove.height };
+            });
+            expect(firstRow.row, 'row height').toBeGreaterThanOrEqual(44);
+            expect(firstRow.remove, 'remove button height').toBeGreaterThanOrEqual(44);
+            expect(firstRow.inView, 'first row whole in the list at its floor').toBe(true);
             await expectTappable(header, 'open list header');
             await expectNoOverlaps(page, [
                 ...PLANNING_OVERLAYS.filter(sel => sel !== '.hud-safety-strip'),
