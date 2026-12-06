@@ -392,6 +392,11 @@ public sealed class MobService : IMobService, IDisposable
             };
             await PersistPendingAsync(CancellationToken.None);
         }
+        // Cleared (or disposed) during that write: the clear found no
+        // waypoint to deactivate, so seeding an active pin now would
+        // leave one in the cache that nothing ever flips. Leaving
+        // create.Waypoint null also tells a remote clear no PUT was sent.
+        if (ct.IsCancellationRequested) return null;
 
         // Build the in-memory wp once - same instance returned on
         // success and stamped on live.CreatedWaypoint so ClearAsync's
