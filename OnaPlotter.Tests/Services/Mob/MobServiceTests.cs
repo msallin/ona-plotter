@@ -178,6 +178,12 @@ public class MobServiceTests
         return [.. waypoints.ServerWrites.Where(w => w.Id == pinId)];
     }
 
+    /// <summary>Alarm-id rewrites sent: UpdateAsync calls that keep the pin
+    /// active. A remote-clear deactivate also goes through UpdateAsync
+    /// (with isActive=false) and is not counted.</summary>
+    private static int RewriteCalls(FakeWaypointApi waypoints) =>
+        waypoints.UpdateCalls.Count(u => u.IsActive == true);
+
     /// <summary>Waits until the server has applied at least
     /// <paramref name="count"/> deactivates to the MOB pin. A deactivate
     /// is recorded in PutCalls when sent and in ServerWrites only once
@@ -878,8 +884,11 @@ public class MobServiceTests
             f.Store.Clear(MobPathPrefix + "srv-remote-clear");
             waypoints.CreateGate.TrySetResult();
             await rewrite!.WaitAsync(LoopSafetyTimeout);
+            // The create PUT landed late, so this plotter deactivates it.
+            await WaitForAppliedDeactivatesAsync(waypoints, 1);
 
-            await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(0);
+            await Assert.That(RewriteCalls(waypoints)).IsEqualTo(0);
+            await Assert.That(PinWrites(waypoints)[^1].IsActive == false).IsTrue();
         }
     }
 
@@ -1165,8 +1174,97 @@ public class MobServiceTests
             await Assert.That(writes.Count).IsEqualTo(2);   // create, deactivate
             await Assert.That(writes[0].IsActive == true).IsTrue();
             await Assert.That(writes[^1].IsActive == false).IsTrue();
-            await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(0);
+            await Assert.That(RewriteCalls(waypoints)).IsEqualTo(0);
             await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(0);
+        }
+    }
+
+    /// <summary>Raises a MOB whose create PUT and alarm-id rewrite both
+    /// complete, then has another plotter clear it: the server twin
+    /// arrives and disappears. Returns the pin's id once this plotter's
+    /// follow-up for that clear has run (read the pin, then deactivate
+    /// it or not) and its clear entry is gone.</summary>
+    private static async Task<string> RaiseThenClearElsewhereAsync(
+        Fixture f, FakeWaypointApi waypoints, string serverId,
+        Func<FakeWaypointApi.ServerWrite, FakeWaypointApi.ServerWrite>? serverStateBeforeClear = null)
+    {
+        f.Api.NextServerId = serverId;
+        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        await AwaitRaiseLoopAsync(f.Service, localId);
+        var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
+        await Assert.That(rewrite).IsNotNull();
+        await rewrite!.WaitAsync(LoopSafetyTimeout);
+        var pinId = waypoints.PutCalls[0].Id;
+        if (serverStateBeforeClear is not null) waypoints.EditServerDoc(pinId, serverStateBeforeClear);
+
+        f.Store.Apply(MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
+            status: new NotificationStatus(false, false, false, true, true));
+        f.Store.Clear(MobPathPrefix + serverId);
+        await WaitUntilAsync(
+            () => Volatile.Read(ref waypoints.GetCalls) > 0 && f.Service.GetPendingClearForTest(serverId) is null,
+            "remote-clear follow-up to finish");
+        return pinId;
+    }
+
+    [Test]
+    public async Task Remote_Clear_After_Writes_Completed_Deactivates_A_Still_Active_Pin()
+    {
+        // Our writes have all completed, yet the server's pin is active
+        // when the other plotter's clear reaches us: e.g. a create retry
+        // whose earlier response was lost landed after that plotter's
+        // deactivate. This plotter deactivates it, from the server's copy
+        // so the other plotter's edits (here a description) survive.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            var pinId = await RaiseThenClearElsewhereAsync(f, waypoints, "srv-late-retry",
+                doc => doc with { IsActive = true, Description = "seen from the cockpit" });
+
+            var doc = waypoints.ServerDoc(pinId)!;
+            await Assert.That(doc.IsActive == false).IsTrue();
+            await Assert.That(doc.Description).IsEqualTo("seen from the cockpit");
+            await Assert.That(doc.MobAlarmId).IsEqualTo("srv-late-retry");
+            await Assert.That(PinWrites(waypoints)[^1].IsActive == false).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Remote_Clear_Leaves_An_Already_Inactive_Pin_Alone()
+    {
+        // The other plotter deactivated the pin and renamed it. Nothing of
+        // ours landed after that, so this plotter must not write: a PUT
+        // from its snapshot would undo the rename.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            var pinId = await RaiseThenClearElsewhereAsync(f, waypoints, "srv-already-off",
+                doc => doc with { IsActive = false, Name = "MOB recovered 14:20", Description = "crew back aboard" });
+            int writesBefore = waypoints.ServerWrites.Count;
+
+            var doc = waypoints.ServerDoc(pinId)!;
+            await Assert.That(doc.IsActive == false).IsTrue();
+            await Assert.That(doc.Name).IsEqualTo("MOB recovered 14:20");
+            await Assert.That(doc.Description).IsEqualTo("crew back aboard");
+            await Assert.That(waypoints.ServerWrites.Count).IsEqualTo(writesBefore);
+            await Assert.That(waypoints.PutCalls.Count(p => p.IsActive == false)).IsEqualTo(0);
+        }
+    }
+
+    [Test]
+    public async Task Remote_Clear_Deactivates_When_The_Pin_Cannot_Be_Read()
+    {
+        // Without an answer from the server this plotter cannot tell
+        // whether its writes landed last, so it deactivates from its own
+        // copy: an active pin for a cleared MOB is the failure to avoid.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            waypoints.GetFails = true;
+            var pinId = await RaiseThenClearElsewhereAsync(f, waypoints, "srv-unreadable",
+                doc => doc with { IsActive = true });
+
+            await Assert.That(waypoints.ServerDoc(pinId)!.IsActive == false).IsTrue();
+            await Assert.That(waypoints.PutCalls.Count(p => p.IsActive == false)).IsEqualTo(1);
         }
     }
 
@@ -2500,7 +2598,8 @@ public class MobServiceTests
                 NextUpdateThrow = null;
                 throw ex;
             }
-            var write = new ServerWrite(waypoint.Id, isActive, mobAlarmId);
+            var write = new ServerWrite(waypoint.Id, isActive, mobAlarmId, name, description,
+                waypoint.Latitude, waypoint.Longitude, isMob);
             if (UpdateGate is { } gate)
             {
                 try { await gate.Task.WaitAsync(ct); }
@@ -2523,15 +2622,58 @@ public class MobServiceTests
 
         /// <summary>Waypoint writes in the order the server applied them;
         /// the last one per id is the pin's server-side state.</summary>
-        public sealed record ServerWrite(string? Id, bool? IsActive, string? MobAlarmId);
+        public sealed record ServerWrite(string? Id, bool? IsActive, string? MobAlarmId,
+            string? Name = null, string? Description = null,
+            double? Latitude = null, double? Longitude = null, bool? IsMob = null);
         private readonly List<ServerWrite> _serverWrites = [];
+        private readonly Dictionary<string, ServerWrite> _serverDocs = [];
         public IReadOnlyList<ServerWrite> ServerWrites
         {
             get { lock (_serverWrites) return [.. _serverWrites]; }
         }
         private void RecordServerWrite(ServerWrite write)
         {
-            lock (_serverWrites) _serverWrites.Add(write);
+            lock (_serverWrites)
+            {
+                _serverWrites.Add(write);
+                if (write.Id is { } id) _serverDocs[id] = write;
+            }
+        }
+
+        /// <summary>Changes the server's copy of a waypoint without a
+        /// recorded write, as another plotter would.</summary>
+        public void EditServerDoc(string id, Func<ServerWrite, ServerWrite> edit)
+        {
+            lock (_serverWrites) _serverDocs[id] = edit(_serverDocs[id]);
+        }
+
+        /// <summary>The server's current copy of a waypoint.</summary>
+        public ServerWrite? ServerDoc(string id)
+        {
+            lock (_serverWrites) return _serverDocs.GetValueOrDefault(id);
+        }
+
+        /// <summary>GetAsync fails like an unreachable server.</summary>
+        public bool GetFails { get; set; }
+        public int GetCalls;
+
+        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref GetCalls);
+            if (GetFails) return Task.FromResult(ApiResult<SignalkWaypoint>.Fail("network"));
+            if (ServerDoc(id) is not { } doc)
+                return Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not found", 404));
+            return Task.FromResult(ApiResult<SignalkWaypoint>.Ok(new SignalkWaypoint
+            {
+                Id = id,
+                Name = doc.Name,
+                Description = doc.Description,
+                Latitude = doc.Latitude,
+                Longitude = doc.Longitude,
+                IsMob = doc.IsMob == true,
+                IsMobActive = doc.IsActive == true,
+                MobAlarmId = doc.MobAlarmId,
+            }));
         }
 
         // PUT-with-id: the MOB-pipeline create path. Records the same
@@ -2581,7 +2723,7 @@ public class MobServiceTests
                     // Abandoned client-side, but the request reached the
                     // server, which still applies it when the gate opens.
                     _ = gate.Task.ContinueWith(
-                        _ => RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId)),
+                        _ => RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId, name, description, lat, lon, isMob)),
                         TaskScheduler.Default);
                     return ApiResult.Fail("cancelled");
                 }
@@ -2603,7 +2745,7 @@ public class MobServiceTests
                 NextCreateResult = null;
                 if (!result.Success) return ApiResult.Fail(result.Error ?? "fail");
             }
-            RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId));
+            RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId, name, description, lat, lon, isMob));
             return ApiResult.Ok;
         }
     }

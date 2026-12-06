@@ -47,6 +47,9 @@ public class MergedPlaceSearchServiceTests
 
     private sealed class FakeWaypointApi : IWaypointApi
     {
+        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
+            => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
+
         public List<SignalkWaypoint> Waypoints { get; } = [];
         public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) =>
             Task.FromResult(Waypoints.ToList());

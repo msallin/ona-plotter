@@ -38,6 +38,16 @@ public sealed class WaypointApi : IWaypointApi
         return waypoints;
     }
 
+    public async Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(id)) return ApiResult<SignalkWaypoint>.Fail("waypoint id required");
+        var result = await ResourceHttp.GetJsonAsync<SignalkWaypoint>(
+            _http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), _logger, ct);
+        if (!result.Success) return result;
+        if (result.Value is null) return ApiResult<SignalkWaypoint>.Fail("empty waypoint body");
+        return ApiResult<SignalkWaypoint>.Ok(ResourceNormalizer.Waypoint(id, result.Value));
+    }
+
     public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon,
         string? description = null, CancellationToken ct = default)
         => CreateAsync(name, lat, lon, description, null, null, null, ct);

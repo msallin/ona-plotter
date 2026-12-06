@@ -564,10 +564,11 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <summary>Queues a waypoint-only deactivate for a MOB cleared on
-    /// another plotter while this plotter's create PUT or mobAlarmId
-    /// rewrite was still outstanding. The clear loop sends it once those
-    /// writes have settled. Fire-and-forget from the store's change
-    /// event, so nothing may escape.</summary>
+    /// another plotter after this plotter sent waypoint writes for it.
+    /// The clear loop runs it once those writes have settled, checking
+    /// the server's copy first (<see cref="PendingClear.WaypointCheckServerFirst"/>).
+    /// Fire-and-forget from the store's change event, so nothing may
+    /// escape.</summary>
     private async Task DeactivateAfterWritesAsync(string serverId, LiveWaypointCreate create, SignalkWaypoint wp)
     {
         try
@@ -583,7 +584,8 @@ public sealed class MobService : IMobService, IDisposable
                     WaypointLon: wp.Longitude,
                     WaypointMobAlarmId: wp.MobAlarmId,
                     WaypointCreatedAt: wp.CreatedAt,
-                    AttemptCount: 0),
+                    AttemptCount: 0,
+                    WaypointCheckServerFirst: true),
                 CancellationToken.None,
                 settleBeforeDeactivate: WaypointWritesSettledAsync(create)).ConfigureAwait(false);
         }
@@ -937,6 +939,9 @@ public sealed class MobService : IMobService, IDisposable
                 WaypointLon = pending.WaypointLon ?? existing.Clear.WaypointLon,
                 WaypointMobAlarmId = pending.WaypointMobAlarmId ?? existing.Clear.WaypointMobAlarmId,
                 WaypointCreatedAt = pending.WaypointCreatedAt ?? existing.Clear.WaypointCreatedAt,
+                // A clear from this helm deactivates unconditionally;
+                // only a pure remote-clear follow-up checks first.
+                WaypointCheckServerFirst = existing.Clear.WaypointCheckServerFirst && pending.WaypointCheckServerFirst,
             };
             await PersistPendingClearsAsync(ct).ConfigureAwait(false);
             return;
@@ -1168,16 +1173,15 @@ public sealed class MobService : IMobService, IDisposable
                 if (string.Equals(create.ServerId, serverId, StringComparison.Ordinal))
                 {
                     CancelWaypointCreate(createLocalId);
-                    // A create PUT or alarm-id rewrite (both isActive=true)
-                    // still outstanding may be applied after that
-                    // plotter's deactivate; deactivate again once they have
-                    // settled so ours is the last write. Writes that
-                    // already finished preceded that clear and need
-                    // nothing more; no recorded waypoint means no PUT was
-                    // ever sent.
-                    bool writesOutstanding = !create.Task.IsCompleted
-                        || (create.RewriteSent && !create.Rewrite.IsCompleted);
-                    if (writesOutstanding && create.Waypoint is { } wp)
+                    // Any create PUT or alarm-id rewrite we sent (both
+                    // isActive=true) may have been applied after that
+                    // plotter's deactivate - even one that has completed
+                    // here, e.g. a retry whose earlier attempt's response
+                    // was lost, or a removal delta that arrived late. So
+                    // once our writes have settled, check the pin and
+                    // deactivate it if it is still active. No recorded
+                    // waypoint means no PUT was ever sent.
+                    if (create.Waypoint is { } wp)
                     {
                         _ = DeactivateAfterWritesAsync(serverId, create, wp);
                     }
@@ -1594,17 +1598,64 @@ public sealed class MobService : IMobService, IDisposable
                     catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 }
 
+                // A remote-clear follow-up first reads the pin as the server
+                // holds it: already inactive (or gone) needs no write, and
+                // an active one is deactivated from the server's copy so
+                // the other plotter's edits survive. Without an answer it
+                // deactivates from our snapshot: an active pin is the
+                // failure to avoid.
+                SignalkWaypoint? serverCopy = null;
+                bool alreadyInactive = false;
+                if (pending.WaypointCheckServerFirst)
+                {
+                    try
+                    {
+                        var current = await _waypoints.GetAsync(pending.WaypointId, ct).ConfigureAwait(false);
+                        if (current.Success && current.Value is { } cur)
+                        {
+                            if (cur.IsMobActive) serverCopy = cur;
+                            else alreadyInactive = true;
+                        }
+                        else if (current.StatusCode == 404)
+                        {
+                            alreadyInactive = true;
+                        }
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex,
+                            "[mob] reading {WpId} before the deactivate failed; deactivating from the recorded copy",
+                            pending.WaypointId);
+                    }
+                }
+
                 ApiResult result;
                 try
                 {
-                    result = await _waypoints.PutWithIdAsync(
-                        pending.WaypointId, pending.WaypointName ?? "", lat, lon,
-                        description: null,
-                        isMob: true, isActive: false,
-                        // Keep the server id a settled rewrite just wrote
-                        // rather than reverting to the snapshot's localId.
-                        mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
-                        ct: ct).ConfigureAwait(false);
+                    if (alreadyInactive)
+                    {
+                        result = ApiResult.Ok;
+                    }
+                    else if (serverCopy is not null)
+                    {
+                        result = await _waypoints.UpdateAsync(
+                            serverCopy, serverCopy.Name ?? "", serverCopy.Description,
+                            isMob: true, isActive: false,
+                            mobAlarmId: serverCopy.MobAlarmId,
+                            ct: ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        result = await _waypoints.PutWithIdAsync(
+                            pending.WaypointId, pending.WaypointName ?? "", lat, lon,
+                            description: null,
+                            isMob: true, isActive: false,
+                            // Keep the server id a settled rewrite just wrote
+                            // rather than reverting to the snapshot's localId.
+                            mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
+                            ct: ct).ConfigureAwait(false);
+                    }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch (Exception ex)
@@ -1918,7 +1969,12 @@ public sealed record PendingRaise(
 /// waypoint state at clear time. The retry loop's PUT rebuilds the
 /// resource body from these fields verbatim (idempotent on
 /// <see cref="WaypointId"/>) so a reload mid-retry doesn't need access
-/// to the live resource cache.</para></summary>
+/// to the live resource cache.</para>
+/// <para><see cref="WaypointCheckServerFirst"/> marks the waypoint-only
+/// follow-up to a MOB cleared on another plotter: the loop reads the
+/// pin first, leaves it alone when it is already inactive or gone, and
+/// otherwise deactivates the server's copy so that plotter's edits
+/// survive.</para></summary>
 public sealed record PendingClear(
     string NotificationId,
     bool NotificationDeletePending,
@@ -1929,4 +1985,5 @@ public sealed record PendingClear(
     double? WaypointLon,
     string? WaypointMobAlarmId,
     DateTime? WaypointCreatedAt,
-    int AttemptCount);
+    int AttemptCount,
+    bool WaypointCheckServerFirst = false);
