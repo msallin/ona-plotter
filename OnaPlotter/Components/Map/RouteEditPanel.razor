@@ -2,6 +2,10 @@
    anchored top-right, and the control bar above the bottom controls.
    Visible only while the parent is in edit mode.
 
+   The hint is the empty state: it explains how to start and goes away
+   with the first waypoint, when the list and the markers show what a
+   tap does.
+
    The list is a mirror of the JS routeEditCoords array; the parent
    polls getEditRouteCoords on a timer (same one that updates Stats)
    and re-renders this panel with the new Coords array. Per-row remove
@@ -9,31 +13,35 @@
    consistent.
 
    The list header is a clickable toggle that collapses the panel to
-   just the header chip. A long waypoint list at the
-   top-right corner shares screen real estate with the HUD-tr stack
-   (wind dial + speed + heading + ...). Collapsing reduces the route
-   panel to the count chip so the HUDs underneath stay visible while
-   the helm works on the map. Re-expand by tapping the header. *@
+   just the header chip. On a compact map (phone) the list starts
+   collapsed: expanded it would cover the chart the helm taps to plot
+   the route. Elsewhere it starts expanded and the helm collapses it
+   when it crowds the HUD-tr stack. Re-expand by tapping the header. *@
 
-<div class="route-edit-hint">
-    Tap map to add waypoints. Drag waypoints to reposition.
-</div>
+@if (Coords is not { Length: > 0 })
+{
+    <div class="route-edit-hint">
+        Tap map to add waypoints. Drag waypoints to reposition.
+    </div>
+}
 
 @if (Coords is { Length: > 0 })
 {
-    <div class="route-edit-list @(_collapsed ? "collapsed" : "")"
+    @* .collapsible: only the route list toggles, so only it gets the
+       taller expanded sheet on compact maps (app.css). *@
+    <div class="route-edit-list collapsible @(IsCollapsed ? "collapsed" : "")"
          aria-label="Route waypoints">
         <button type="button"
                 class="route-edit-list-header"
                 @onclick="ToggleCollapsed"
-                aria-expanded="@(!_collapsed ? "true" : "false")"
+                aria-expanded="@(!IsCollapsed ? "true" : "false")"
                 aria-controls="route-edit-list-items"
-                title="@(_collapsed ? "Show waypoints" : "Hide waypoints")">
-            <span class="route-edit-list-chevron">@(_collapsed ? "▸" : "▾")</span>
+                title="@(IsCollapsed ? "Show waypoints" : "Hide waypoints")">
+            <span class="route-edit-list-chevron">@(IsCollapsed ? "▸" : "▾")</span>
             <span>Waypoints</span>
             <span class="route-edit-list-count">@Coords.Length</span>
         </button>
-        @if (!_collapsed)
+        @if (!IsCollapsed)
         {
             @* @ref grabs the <ol> so OnAfterRenderAsync can scroll the
                newest entry into view after an Add. JS-side scrollIntoView
@@ -62,7 +70,7 @@
     </div>
 }
 
-<div class="route-edit-bar">
+<div class="route-edit-bar" @ref="_barRef">
     <input type="text" class="route-name-input" aria-label="Route name"
            value="@Name" @oninput="OnNameInput" />
     <span class="route-edit-stats">@Stats</span>
@@ -72,10 +80,16 @@
     }
     @* Reverse: flips waypoint order. Classic case: "I planned the
        outbound, now I want the return leg" - without this the helm
-       would re-add waypoints in opposite order. *@
-    <button class="map-btn" @onclick="OnReverse"
+       would re-add waypoints in opposite order. A compact map shows
+       the glyph instead of the word so the name input keeps its room;
+       the aria-label names the button either way. *@
+    <button class="map-btn route-edit-reverse" @onclick="OnReverse"
             disabled="@(!enoughPoints || Saving)"
-            title="@(!enoughPoints ? "Need at least 2 waypoints" : "Reverse waypoint order")">Reverse</button>
+            aria-label="Reverse waypoint order"
+            title="@(!enoughPoints ? "Need at least 2 waypoints" : "Reverse waypoint order")">
+        <span class="route-edit-reverse-glyph" aria-hidden="true">&#8644;</span>
+        <span class="route-edit-reverse-label">Reverse</span>
+    </button>
     @* Save is the primary action in every flow, not Save & Go:
          (a) editing an active route makes Save and Save & Go the
              *same* operation (the route is already active), and
@@ -120,13 +134,22 @@
 @code {
     [Inject] private Microsoft.JSInterop.IJSRuntime JS { get; set; } = default!;
 
-    /// <summary>Helm-toggled collapse state for the waypoint list.
-    /// Defaults to expanded; toggling sticks for the lifetime of the
-    /// edit session (the panel unmounts on Cancel / Save so a fresh
-    /// edit starts expanded again). The helm collapses when a long
-    /// list crowds the HUD-tr stack; re-expands to review or remove
-    /// waypoints.</summary>
-    private bool _collapsed;
+    /// <summary>Collapse state of the waypoint list; null until the
+    /// map's layout tier is known (first render). The default follows
+    /// the tier: collapsed on a compact map, expanded elsewhere. A
+    /// helm toggle sticks for the lifetime of the edit session (the
+    /// panel unmounts on Cancel / Save, so a fresh edit starts from
+    /// the tier default again).</summary>
+    private bool? _collapsed;
+
+    /// <summary>Collapsed while the tier is still unknown: a list that
+    /// opens a frame late on a wide map costs nothing, one that covers
+    /// a phone's chart for a frame flickers.</summary>
+    private bool IsCollapsed => _collapsed ?? true;
+
+    /// <summary>Ref to the edit bar, always rendered, so the tier can be
+    /// read from an element inside the map container.</summary>
+    private ElementReference _barRef;
 
     /// <summary>Ref to the &lt;ol&gt; so we can auto-scroll the latest
     /// waypoint into view when the parent appends a new entry. Without
@@ -173,17 +196,31 @@
         await NameChanged.InvokeAsync(newName);
     }
 
-    private void ToggleCollapsed() => _collapsed = !_collapsed;
+    private void ToggleCollapsed() => _collapsed = !IsCollapsed;
 
-    /// <summary>Scroll the &lt;ol&gt; to the bottom after an Add so the
-    /// newest waypoint stays visible. Triggered when the parent
-    /// re-renders with a higher Coords.Length than last seen; skipped
-    /// when the list is collapsed (the ref isn't rendered) and on
-    /// equal-or-smaller counts (e.g. a Remove shouldn't auto-jump).</summary>
+    /// <summary>On the first render, reads the map's layout tier to pick
+    /// the list's default. After that, scrolls the &lt;ol&gt; to the
+    /// bottom after an Add so the newest waypoint stays visible.
+    /// Triggered when the parent re-renders with a higher Coords.Length
+    /// than last seen; skipped when the list is collapsed (the ref
+    /// isn't rendered) and on equal-or-smaller counts (e.g. a Remove
+    /// shouldn't auto-jump). Until the tier is known the count isn't
+    /// recorded, so a route opened for editing on a wide map scrolls
+    /// to its last waypoint once the list expands.</summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender)
+        {
+            bool compact = await IsCompactMapAsync();
+            // A tap on the header during the interop round trip wins.
+            _collapsed ??= compact;
+            StateHasChanged();
+            return;
+        }
+        if (_collapsed is null) return;
+
         int count = Coords?.Length ?? 0;
-        if (!_collapsed && count > _lastSeenCount)
+        if (!IsCollapsed && count > _lastSeenCount)
         {
             try
             {
@@ -193,5 +230,19 @@
             catch (Microsoft.JSInterop.JSException) { /* helper not loaded yet; harmless */ }
         }
         _lastSeenCount = count;
+    }
+
+    /// <summary>True when the map this panel sits in is on the compact
+    /// tier. app.css publishes the tier as the --map-tier token; the
+    /// threshold lives only there. Any interop failure reads as the
+    /// wide tier, which only leaves the list expanded.</summary>
+    private async Task<bool> IsCompactMapAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<string?>("mapLayoutTier", _barRef) == "compact";
+        }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { return false; }
+        catch (Microsoft.JSInterop.JSException) { return false; /* helper not loaded yet */ }
     }
 }

@@ -5,16 +5,35 @@ using OnaPlotter.Components.Map;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// bUnit smoke tests for RouteEditPanel. It's a pure parameter-in,
-/// event-out component with no DI - ideal starter target for the new
-/// Blazor component test harness.
+/// bUnit tests for RouteEditPanel: a parameter-in, event-out component
+/// whose only JS calls are the layout-tier read on its first render
+/// (mapLayoutTier, picks the list's default) and the scroll-to-newest
+/// after an Add (scrollElementToBottom).
 /// </summary>
 public class RouteEditPanelTests
 {
+    /// <summary>A context whose map reports <paramref name="tier"/> as
+    /// its layout tier ("compact" on a phone, "" on a wider map).
+    /// Strict interop, so an unexpected JS call fails the test.</summary>
+    private static BunitContext NewContext(string tier = "")
+    {
+        var ctx = new BunitContext();
+        ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetResult(tier);
+        ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true);
+        return ctx;
+    }
+
+    private static readonly double[][] ThreeWaypoints =
+    {
+        new[] { 48.2, 11.5 },
+        new[] { 48.3, 11.6 },
+        new[] { 48.4, 11.7 },
+    };
+
     [Test]
     public async Task Renders_Name_And_Stats()
     {
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.Name, "Morning Sail")
             .Add(x => x.Stats, "4 WP / 2.3 nm"));
@@ -27,7 +46,7 @@ public class RouteEditPanelTests
     [Test]
     public async Task NameInput_Raises_NameChanged()
     {
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
         string? captured = null;
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.Name, "")
@@ -41,7 +60,7 @@ public class RouteEditPanelTests
     [Test]
     public async Task SaveButton_Fires_OnSave_AndIsPrimary()
     {
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
         int fires = 0;
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.OnSave, EventCallback.Factory.Create(this, () => fires++)));
@@ -62,7 +81,7 @@ public class RouteEditPanelTests
     {
         // Save & Go activates the new route immediately after save. Pins
         // that the callback is wired and distinct from plain OnSave.
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
         int saveFires = 0, goFires = 0;
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.OnSave,      EventCallback.Factory.Create(this, () => saveFires++))
@@ -82,7 +101,7 @@ public class RouteEditPanelTests
         // No "Undo" button: the per-waypoint × on the list rows plus
         // marker-drag-to-reposition cover the same UX, so Undo would
         // be redundant chrome. Assert Cancel wires.
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
         int cancel = 0;
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.OnCancel, EventCallback.Factory.Create(this, () => cancel++)));
@@ -101,7 +120,7 @@ public class RouteEditPanelTests
         // course: Save and Save & Go would perform identical operations
         // (the route is already active), so the "& Go" button is
         // hidden to remove the duplicated verb. Save remains primary.
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.IsEditingExisting, true)
             .Add(x => x.IsEditingActiveRoute, true));
@@ -114,7 +133,7 @@ public class RouteEditPanelTests
     [Test]
     public async Task List_Hidden_When_Coords_Missing_Or_Empty()
     {
-        using var ctx = new Bunit.BunitContext();
+        using var ctx = NewContext();
 
         // Null coords: no list element.
         var noCoords = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, null));
@@ -128,13 +147,7 @@ public class RouteEditPanelTests
     [Test]
     public async Task Renders_Numbered_Rows_For_Each_Coord()
     {
-        using var ctx = new Bunit.BunitContext();
-        // Accept any JS invocation: OnAfterRenderAsync calls
-        // scrollElementToBottom on the items <ol> ref when Coords
-        // arrives non-empty (helm-feedback auto-scroll behaviour).
-        // Loose mode no-ops the call - we're testing markup, not
-        // JS side effects.
-        ctx.JSInterop.Mode = Bunit.JSRuntimeMode.Loose;
+        using var ctx = NewContext();
         var coords = new double[][]
         {
             new[] { 48.2144, 11.5753 },
@@ -163,8 +176,7 @@ public class RouteEditPanelTests
     [Test]
     public async Task Remove_Button_Fires_OnRemoveWaypoint_With_Index()
     {
-        using var ctx = new Bunit.BunitContext();
-        ctx.JSInterop.Mode = Bunit.JSRuntimeMode.Loose;
+        using var ctx = NewContext();
         int? removed = null;
         var coords = new double[][]
         {
@@ -190,8 +202,7 @@ public class RouteEditPanelTests
         // right corner crowds the HUD stack; the header must collapse
         // to a small chip on tap so the chart underneath is usable
         // again. Re-tap expands.
-        using var ctx = new Bunit.BunitContext();
-        ctx.JSInterop.Mode = Bunit.JSRuntimeMode.Loose;
+        using var ctx = NewContext();
         var coords = new double[][]
         {
             new[] { 48.2, 11.5 },
@@ -199,7 +210,7 @@ public class RouteEditPanelTests
         };
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, coords));
 
-        // Default state: expanded. Items list rendered.
+        // Default on a wide map: expanded. Items list rendered.
         await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(2);
         await Assert.That(cut.Find(".route-edit-list").GetAttribute("class") ?? "")
             .DoesNotContain("collapsed");
@@ -228,8 +239,7 @@ public class RouteEditPanelTests
         // waypoints" while collapsed. Pin that the count remains
         // visible in both states - otherwise the helm has to expand
         // to check the running total.
-        using var ctx = new Bunit.BunitContext();
-        ctx.JSInterop.Mode = Bunit.JSRuntimeMode.Loose;
+        using var ctx = NewContext();
         var coords = new double[][]
         {
             new[] { 48.2, 11.5 },
@@ -247,8 +257,7 @@ public class RouteEditPanelTests
     {
         // Covers the SW quadrant - negative lat/lon should render with S/W
         // suffixes, not minus signs, and use absolute-value degrees.
-        using var ctx = new Bunit.BunitContext();
-        ctx.JSInterop.Mode = Bunit.JSRuntimeMode.Loose;
+        using var ctx = NewContext();
         var coords = new double[][] { new[] { -33.8688, -151.2093 } };
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, coords));
 
@@ -258,5 +267,136 @@ public class RouteEditPanelTests
         await Assert.That(coord).Contains("151.2093");
         await Assert.That(coord).Contains("W");
         await Assert.That(coord.Contains('-')).IsFalse();
+    }
+
+    [Test]
+    public async Task Hint_Shows_Only_While_No_Waypoints()
+    {
+        // The hint is the empty state: it tells the helm how to start
+        // and gives the chart back once the first waypoint is down.
+        using var ctx = NewContext();
+
+        var none = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, null));
+        await Assert.That(none.FindAll(".route-edit-hint").Count).IsEqualTo(1);
+
+        var empty = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, System.Array.Empty<double[]>()));
+        await Assert.That(empty.FindAll(".route-edit-hint").Count).IsEqualTo(1);
+
+        var one = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, new[] { new[] { 48.2, 11.5 } }));
+        await Assert.That(one.FindAll(".route-edit-hint").Count).IsEqualTo(0);
+
+        // Removing the last waypoint brings it back.
+        one.Render(p => p.Add(x => x.Coords, System.Array.Empty<double[]>()));
+        await Assert.That(one.FindAll(".route-edit-hint").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task List_Starts_Collapsed_On_Compact_Map()
+    {
+        // Portrait phone: an open list covers the chart the helm taps to
+        // plot the route, so it starts as the count chip.
+        using var ctx = NewContext("compact");
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        // Collapsed is also the look while the tier is unknown, so wait
+        // for the render that applies it (the first render is the other).
+        cut.WaitForState(() => cut.RenderCount >= 2);
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(0);
+        await Assert.That(cut.Find(".route-edit-list").ClassList.Contains("collapsed")).IsTrue();
+        await Assert.That(cut.Find(".route-edit-list-header").GetAttribute("aria-expanded"))
+            .IsEqualTo("false");
+        await Assert.That(cut.Find(".route-edit-list-count").TextContent.Trim()).IsEqualTo("3");
+
+        // One tap opens it, and the helm's choice holds on later renders.
+        cut.Find(".route-edit-list-header").Click();
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+        cut.Render(p => p.Add(x => x.Coords, ThreeWaypoints.Append(new[] { 48.5, 11.8 }).ToArray()));
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(4);
+        // The tier is read once per edit session.
+        await Assert.That(ctx.JSInterop.Invocations["mapLayoutTier"].Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task List_Starts_Expanded_On_Wide_Map()
+    {
+        // Tablet / helm: room for the list beside the chart.
+        using var ctx = NewContext("");
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        cut.WaitForState(() => cut.FindAll(".route-edit-wp-row").Count == 3);
+        var list = cut.Find(".route-edit-list");
+        await Assert.That(list.ClassList.Contains("collapsed")).IsFalse();
+        await Assert.That(list.ClassList.Contains("collapsible")).IsTrue();
+        await Assert.That(cut.Find(".route-edit-list-header").GetAttribute("aria-expanded"))
+            .IsEqualTo("true");
+        // The route opened for editing scrolls to its last waypoint.
+        await Assert.That(ctx.JSInterop.Invocations["scrollElementToBottom"].Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task List_Starts_Expanded_When_Tier_Read_Fails()
+    {
+        // The tier helper missing (index.html not loaded yet) must not
+        // reach Blazor's error UI; the list falls back to expanded.
+        using var ctx = new BunitContext();
+        ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetException(new Microsoft.JSInterop.JSException("not a function"));
+        ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true);
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        cut.WaitForState(() => cut.FindAll(".route-edit-wp-row").Count == 3);
+        await Assert.That(cut.Find(".route-edit-list").ClassList.Contains("collapsed")).IsFalse();
+    }
+
+    [Test]
+    public async Task Header_Tap_Before_Tier_Read_Wins()
+    {
+        // The tier round trip is async: a tap on the header while it is
+        // in flight is the helm's choice and the late tier must not undo it.
+        using var ctx = new BunitContext();
+        var tier = ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true);
+        ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true);
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        // Unknown tier renders collapsed; the tap opens it.
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(0);
+        cut.Find(".route-edit-list-header").Click();
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+
+        int rendersBefore = cut.RenderCount;
+        tier.SetResult("compact");
+        cut.WaitForState(() => cut.RenderCount > rendersBefore);
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Reverse_Button_Keeps_Accessible_Name()
+    {
+        // app.css shows the glyph on a compact map and the word
+        // elsewhere; the markup carries both, and the aria-label names
+        // the button for a screen reader on every tier.
+        using var ctx = NewContext();
+        int reversed = 0;
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Coords, ThreeWaypoints)
+            .Add(x => x.OnReverse, EventCallback.Factory.Create(this, () => reversed++)));
+
+        var reverse = cut.Find("button.route-edit-reverse");
+        await Assert.That(reverse.GetAttribute("aria-label")).IsEqualTo("Reverse waypoint order");
+        await Assert.That(reverse.QuerySelector(".route-edit-reverse-glyph")!.GetAttribute("aria-hidden"))
+            .IsEqualTo("true");
+        await Assert.That(reverse.QuerySelector(".route-edit-reverse-label")!.TextContent.Trim())
+            .IsEqualTo("Reverse");
+        await Assert.That(reverse.HasAttribute("disabled")).IsFalse();
+        reverse.Click();
+        await Assert.That(reversed).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Reverse_Disabled_Below_Two_Waypoints()
+    {
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, new[] { new[] { 48.2, 11.5 } }));
+
+        await Assert.That(cut.Find("button.route-edit-reverse").HasAttribute("disabled")).IsTrue();
     }
 }

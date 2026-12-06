@@ -156,4 +156,21 @@ public class PolygonEditPanelTests
         cut.Find(".route-edit-hazard input[type=\"checkbox\"]").Change(false);
         await Assert.That(captured!.Value).IsFalse();
     }
+
+    [Test]
+    public async Task Hint_Shows_Only_While_No_Vertices()
+    {
+        // Same empty state as the route panel: the hint goes with the
+        // first vertex and comes back when the last one is removed.
+        using var ctx = new Bunit.BunitContext();
+
+        var none = ctx.Render<PolygonEditPanel>(p => p.Add(x => x.Coords, null));
+        await Assert.That(none.FindAll(".route-edit-hint").Count).IsEqualTo(1);
+
+        var one = ctx.Render<PolygonEditPanel>(p => p.Add(x => x.Coords, new[] { new[] { 47.4, 8.5 } }));
+        await Assert.That(one.FindAll(".route-edit-hint").Count).IsEqualTo(0);
+
+        one.Render(p => p.Add(x => x.Coords, System.Array.Empty<double[]>()));
+        await Assert.That(one.FindAll(".route-edit-hint").Count).IsEqualTo(1);
+    }
 }

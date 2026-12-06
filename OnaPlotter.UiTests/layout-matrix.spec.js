@@ -20,6 +20,7 @@ import { collectErrors, waitForMapReady } from './helpers.js';
 const VIEWPORTS = [
     { name: 'phone-375',           width: 375,  height: 667,  touch: true },
     { name: 'phone-390',           width: 390,  height: 844,  touch: true },
+    { name: 'phone-412',           width: 412,  height: 915,  touch: true },
     { name: 'phone-landscape',     width: 844,  height: 390,  touch: true },
     { name: 'phone-promax-land',   width: 932,  height: 430,  touch: true },
     { name: 'ipad-mini-portrait',  width: 744,  height: 1133, touch: true },

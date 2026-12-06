@@ -1321,7 +1321,11 @@
 //               alarm card slides clear of the autopilot card. MapHud
 //               cancels a pending autopilot hold when its button goes;
 //               handled errors log without Blazor's error bar.
-const CACHE_NAME = 'ona-plotter-v138';
+// v138 -> v139: route / polygon edit hint only until the first point;
+//               on compact maps the chart chips step aside while editing,
+//               the waypoint list starts collapsed (--map-tier token,
+//               window.mapLayoutTier) and the edit bar is opaque.
+const CACHE_NAME = 'ona-plotter-v139';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
