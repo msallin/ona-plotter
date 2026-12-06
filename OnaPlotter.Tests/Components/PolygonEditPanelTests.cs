@@ -173,4 +173,38 @@ public class PolygonEditPanelTests
         one.Render(p => p.Add(x => x.Coords, System.Array.Empty<double[]>()));
         await Assert.That(one.FindAll(".route-edit-hint").Count).IsEqualTo(1);
     }
+
+    [Test]
+    [Arguments(1, "1 of 3 vertices")]
+    [Arguments(2, "2 of 3 vertices")]
+    public async Task Stats_Count_Toward_Three_Below_The_Minimum(int vertices, string expected)
+    {
+        // The hint ("Needs at least 3") is gone after the first vertex
+        // and a touch screen shows no title on the disabled Save, so the
+        // stats say how far the helm is from a saveable region.
+        using var ctx = new Bunit.BunitContext();
+        var coords = Enumerable.Range(0, vertices).Select(i => new[] { 47.4 + i * 0.01, 8.5 }).ToArray();
+        var cut = ctx.Render<PolygonEditPanel>(p => p
+            .Add(x => x.Coords, coords)
+            .Add(x => x.Stats, $"{vertices} vertices"));
+
+        await Assert.That(cut.Find(".route-edit-stats").TextContent.Trim()).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(0, "0 vertices")]
+    [Arguments(3, "3 vertices / 1.2 ha")]
+    [Arguments(12, "12 vertices / 40 ha")]
+    public async Task Stats_Show_The_Parent_Text_Otherwise(int vertices, string stats)
+    {
+        // No vertices: the hint explains the minimum. Three or more: the
+        // parent's count and area.
+        using var ctx = new Bunit.BunitContext();
+        var coords = Enumerable.Range(0, vertices).Select(i => new[] { 47.4 + i * 0.01, 8.5 }).ToArray();
+        var cut = ctx.Render<PolygonEditPanel>(p => p
+            .Add(x => x.Coords, coords)
+            .Add(x => x.Stats, stats));
+
+        await Assert.That(cut.Find(".route-edit-stats").TextContent.Trim()).IsEqualTo(stats);
+    }
 }

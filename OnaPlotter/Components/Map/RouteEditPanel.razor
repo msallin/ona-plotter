@@ -35,7 +35,7 @@
                 class="route-edit-list-header"
                 @onclick="ToggleCollapsed"
                 aria-expanded="@(!IsCollapsed ? "true" : "false")"
-                aria-controls="route-edit-list-items"
+                aria-controls="@(IsCollapsed ? null : "route-edit-list-items")"
                 title="@(IsCollapsed ? "Show waypoints" : "Hide waypoints")">
             <span class="route-edit-list-chevron">@(IsCollapsed ? "▸" : "▾")</span>
             <span>Waypoints</span>
@@ -142,9 +142,12 @@
     /// the tier default again).</summary>
     private bool? _collapsed;
 
-    /// <summary>Collapsed while the tier is still unknown: a list that
-    /// opens a frame late on a wide map costs nothing, one that covers
-    /// a phone's chart for a frame flickers.</summary>
+    /// <summary>Collapsed while the tier is still unknown. In the app
+    /// (WebAssembly) the tier is read synchronously right after the
+    /// first render, in the same frame, so this default is not seen.
+    /// On an asynchronous runtime a list that opens a frame late on a
+    /// wide map costs less than one covering a phone's chart for a
+    /// frame.</summary>
     private bool IsCollapsed => _collapsed ?? true;
 
     /// <summary>Ref to the edit bar, always rendered, so the tier can be
@@ -199,7 +202,9 @@
     private void ToggleCollapsed() => _collapsed = !IsCollapsed;
 
     /// <summary>On the first render, reads the map's layout tier to pick
-    /// the list's default. After that, scrolls the &lt;ol&gt; to the
+    /// the list's default: synchronously on WebAssembly's in-process
+    /// runtime, so the default lands in the same frame, else through
+    /// an interop round trip. After that, scrolls the &lt;ol&gt; to the
     /// bottom after an Add so the newest waypoint stays visible.
     /// Triggered when the parent re-renders with a higher Coords.Length
     /// than last seen; skipped when the list is collapsed (the ref
@@ -211,8 +216,10 @@
     {
         if (firstRender)
         {
-            bool compact = await IsCompactMapAsync();
-            // A tap on the header during the interop round trip wins.
+            bool compact = JS is IJSInProcessRuntime inProcess
+                ? IsCompactMap(inProcess)
+                : await IsCompactMapAsync();
+            // A tap on the header during an async round trip wins.
             _collapsed ??= compact;
             StateHasChanged();
             return;
@@ -236,6 +243,17 @@
     /// tier. app.css publishes the tier as the --map-tier token; the
     /// threshold lives only there. Any interop failure reads as the
     /// wide tier, which only leaves the list expanded.</summary>
+    private bool IsCompactMap(IJSInProcessRuntime inProcess)
+    {
+        try
+        {
+            return inProcess.Invoke<string?>("mapLayoutTier", _barRef) == "compact";
+        }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { return false; }
+        catch (Microsoft.JSInterop.JSException) { return false; /* helper not loaded yet */ }
+    }
+
+    /// <inheritdoc cref="IsCompactMap"/>
     private async Task<bool> IsCompactMapAsync()
     {
         try

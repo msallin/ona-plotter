@@ -53,17 +53,24 @@
         <input type="checkbox" checked="@IsHazard" @onchange="OnIsHazardChanged" />
         <span>Hazard</span>
     </label>
-    <span class="route-edit-stats">@Stats</span>
+    @* The hint leaves with the first vertex and a touch screen never
+       shows the disabled Save's title, so below 3 vertices the stats
+       count toward the minimum ("2 of 3 vertices"). *@
+    @{ int vertexCount = Coords?.Length ?? 0; }
+    <span class="route-edit-stats">@(vertexCount is > 0 and < MinVertices ? $"{vertexCount} of {MinVertices} vertices" : Stats)</span>
     <button class="map-btn" @onclick="OnUndo"
             disabled="@((Coords?.Length ?? 0) == 0)"
             title="@((Coords?.Length ?? 0) == 0 ? "Nothing to undo" : "Remove last vertex")">Undo</button>
     <button class="map-btn active" @onclick="OnSave"
-            disabled="@(Coords is null || Coords.Length < 3)"
-            title="@(Coords is null || Coords.Length < 3 ? "Need at least 3 vertices" : "Save region")">Save</button>
+            disabled="@(vertexCount < MinVertices)"
+            title="@(vertexCount < MinVertices ? "Need at least 3 vertices" : "Save region")">Save</button>
     <button class="map-btn" @onclick="OnCancel">Cancel</button>
 </div>
 
 @code {
+    /// <summary>Fewest vertices a region can be saved with.</summary>
+    private const int MinVertices = 3;
+
     [Parameter] public string Name { get; set; } = "";
     [Parameter] public EventCallback<string> NameChanged { get; set; }
     [Parameter] public string Stats { get; set; } = "";

@@ -471,10 +471,20 @@ test.describe('HUD while editing a route', () => {
                 // the edit bar; there the card draws over the waypoint list
                 // by design (app.css), so only the other controls must
                 // stay clear.
+                // A compact map starts the list collapsed: open it, so the
+                // sheet itself is checked, not just its header chip.
+                const list = page.locator('.route-edit-list');
+                if (vp.height > 440 && /\bcollapsed\b/.test(await list.getAttribute('class'))) {
+                    await page.locator('.route-edit-list-header').click();
+                    await expect(page.locator('.route-edit-wp-row')).toHaveCount(1);
+                }
+                // Where the map leaves the open list only its floor (a
+                // small phone with the anchor card and the alarm banner
+                // up too), the card draws over it by design as well.
                 const apBox = await ap.boundingBox();
                 // No hint once a waypoint is down.
                 const mustClear = ['.route-edit-bar', '.hud-safety-strip'];
-                if (vp.height > 440) mustClear.push('.route-edit-list');
+                if (vp.height > 440 && !await listAtFloor(page)) mustClear.push('.route-edit-list');
                 if (withAnchor) mustClear.push('.hud-stack-bc > .anchor-alarm');
                 for (const sel of mustClear) {
                     const box = await page.locator(sel).boundingBox();
@@ -595,6 +605,15 @@ async function editStoredRoute(page) {
     await page.locator('.chart-panel .section-toggle', { hasText: 'Routes' }).click();
     await page.locator('.chart-panel .route-action-btn', { hasText: 'Edit' }).click();
     await expect(page.locator('.route-edit-bar')).toBeVisible();
+}
+
+/**
+ * True when the open waypoint list is held at its floor (header and one
+ * 44 px row, app.css): the map has no room left above the lifted cards.
+ */
+async function listAtFloor(page) {
+    const maxHeight = await page.locator('.route-edit-list').evaluate(el => getComputedStyle(el).maxHeight);
+    return parseFloat(maxHeight) <= 88;
 }
 
 /** Alpha of a computed CSS colour ("rgb(...)" is opaque). */
@@ -752,6 +771,54 @@ test.describe('Planning on a portrait phone', () => {
         await page.locator('.route-edit-list-header').click();
         await expect(rows).toHaveCount(0);
         await assertBlazorErrorNotVisible();
+    });
+
+    // The smallest phone with everything lifted above the edit bar: an
+    // engaged autopilot and an anchor drag alarm card, with the anchor
+    // drag alarm in the banner. Nothing is left for the open list above
+    // the lifted cards, so it holds at its floor, clear of the edit bar
+    // and the anchor card; the autopilot card and the depth + SOG strip
+    // draw over it (app.css). Its header is under the autopilot card, so
+    // the test opens it with a DOM click.
+    test.describe('375x667', () => {
+        test.use({ viewport: { width: 375, height: 667 } });
+
+        test('stored route, autopilot and anchor drag: the open list clears the bar and the anchor card', async ({ page }) => {
+            const { assertBlazorErrorNotVisible } = collectErrors(page);
+            await page.addInitScript(() => {
+                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+            });
+            await stubSignalk(page, buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
+            await stubStoredRoute(page);
+            await page.goto('/map');
+            await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
+            const anchor = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+            await expect(anchor).toBeVisible();
+            await expect(ap).toBeVisible();
+            await editStoredRoute(page);
+
+            await page.locator('.route-edit-list-header').dispatchEvent('click');
+            await expect(page.locator('.route-edit-wp-row')).toHaveCount(STORED_ROUTE_COORDS.length);
+            expect(await listAtFloor(page), 'open list held at its floor').toBe(true);
+            await expectNoOverlaps(page, [
+                ...PLANNING_OVERLAYS.filter(sel => sel !== '.hud-safety-strip'),
+                '.hud-stack-bc > .anchor-panel.anchor-alarm',
+            ]);
+            // The strip stays clear of the bar and the anchor card, and
+            // draws over the list it shares the height with.
+            await expectNoOverlaps(page, ['.hud-safety-strip', '.route-edit-bar', '.hud-stack-bc > .anchor-panel.anchor-alarm']);
+            const z = sel => page.locator(sel).evaluate(el => Number(getComputedStyle(el).zIndex));
+            expect(await z('.hud-safety-strip'), 'strip above the list').toBeGreaterThan(await z('.route-edit-list'));
+            // The anchor card (it opens set-radius), Stby and the edit
+            // bar's actions take a tap.
+            await expectTappable(anchor, 'anchor alarm card');
+            await expectTappable(ap.locator('.ap-mode-btn', { hasText: 'Stby' }), 'autopilot Stby');
+            const bar = page.locator('.route-edit-bar');
+            await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
+            await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
+            await assertBlazorErrorNotVisible();
+        });
     });
 
     test('Harbor mode: its chip stays while planning, the edit overlay below it', async ({ page }) => {

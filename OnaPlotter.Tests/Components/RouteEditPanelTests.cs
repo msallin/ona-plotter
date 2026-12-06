@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Components.Map;
 
@@ -348,13 +349,61 @@ public class RouteEditPanelTests
     }
 
     [Test]
+    public async Task Tier_Is_Read_Synchronously_On_An_InProcess_Runtime()
+    {
+        // WebAssembly's runtime is in-process: the tier is read in the
+        // first render's after-render pass, so a wide map never shows a
+        // collapsed list for a frame.
+        using var ctx = NewContext("");
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        var read = ctx.JSInterop.Invocations["mapLayoutTier"].Single();
+        await Assert.That(read.InvocationMethodName).IsEqualTo("Invoke");
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments("compact", 0)]
+    [Arguments("", 3)]
+    public async Task Async_Runtime_Applies_The_Tier_When_It_Arrives(string tierValue, int rows)
+    {
+        // Off WebAssembly the read is a round trip: collapsed until it
+        // answers, then the tier's default.
+        using var ctx = new BunitContext();
+        var js = new AsyncOnlyJsRuntime();
+        ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(0);
+
+        int rendersBefore = cut.RenderCount;
+        js.Tier.SetResult(tierValue);
+        cut.WaitForState(() => cut.RenderCount > rendersBefore);
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(rows);
+    }
+
+    [Test]
+    public async Task Async_Runtime_Failure_Reads_As_Wide()
+    {
+        using var ctx = new BunitContext();
+        var js = new AsyncOnlyJsRuntime();
+        ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        int rendersBefore = cut.RenderCount;
+        js.Tier.SetException(new Microsoft.JSInterop.JSException("mapLayoutTier is not a function"));
+        cut.WaitForState(() => cut.RenderCount > rendersBefore);
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task Header_Tap_Before_Tier_Read_Wins()
     {
-        // The tier round trip is async: a tap on the header while it is
-        // in flight is the helm's choice and the late tier must not undo it.
+        // On an asynchronous runtime a tap on the header while the tier
+        // read is in flight is the helm's choice; the late tier must not
+        // undo it.
         using var ctx = new BunitContext();
-        var tier = ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true);
-        ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true);
+        var js = new AsyncOnlyJsRuntime();
+        ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
 
         // Unknown tier renders collapsed; the tap opens it.
@@ -363,9 +412,55 @@ public class RouteEditPanelTests
         await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
 
         int rendersBefore = cut.RenderCount;
-        tier.SetResult("compact");
+        js.Tier.SetResult("compact");
         cut.WaitForState(() => cut.RenderCount > rendersBefore);
         await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Header_Names_The_Items_Only_While_They_Render()
+    {
+        // aria-controls must point at an element that exists.
+        using var ctx = NewContext("compact");
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+        var header = cut.Find(".route-edit-list-header");
+        await Assert.That(header.HasAttribute("aria-controls")).IsFalse();
+
+        header.Click();
+        await Assert.That(cut.Find(".route-edit-list-header").GetAttribute("aria-controls"))
+            .IsEqualTo("route-edit-list-items");
+        await Assert.That(cut.FindAll("#route-edit-list-items").Count).IsEqualTo(1);
+    }
+
+    /// <summary>An IJSRuntime that is not in-process (as on a server or
+    /// a test host): mapLayoutTier answers when <see cref="Tier"/> is
+    /// completed; every other call completes at once.</summary>
+    private sealed class AsyncOnlyJsRuntime : Microsoft.JSInterop.IJSRuntime
+    {
+        // The answers live on a separate non-interop type: the Blazor
+        // BL0016 analyzer treats every call on an IJSRuntime
+        // implementation as a JS interop call, the fake's own included.
+        private readonly TierAnswers _answers = new();
+
+        public TaskCompletionSource<string?> Tier => _answers.Tier;
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+            => _answers.Answer<TValue>(identifier);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+            => _answers.Answer<TValue>(identifier);
+
+        private sealed class TierAnswers
+        {
+            public TaskCompletionSource<string?> Tier { get; } = new();
+
+            public async ValueTask<TValue> Answer<TValue>(string identifier)
+            {
+                if (identifier != "mapLayoutTier") return default!;
+                object? tier = await Tier.Task;
+                return (TValue)tier!;
+            }
+        }
     }
 
     [Test]

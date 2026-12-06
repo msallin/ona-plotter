@@ -72,6 +72,10 @@ function firstEditBar(children) {
     return children.find(c => c.classes.includes('route-edit-bar')
         && !c.classes.includes('anchor-edit-bar')) ?? null;
 }
+const SAFETY_STRIP_SELECTOR = ':scope > .hud-safety-strip';
+function fakeStrip(height) {
+    return { ...fakeStack(height), classes: ['hud-safety-strip'] };
+}
 // `left: true` adds the two left corner stacks (.hud-stack-bl / -tl).
 function fakeMap(stackHeight, brHeight = null, { left = false } = {}) {
     const props = {};
@@ -86,7 +90,9 @@ function fakeMap(stackHeight, brHeight = null, { left = false } = {}) {
             : sel === '.hud-stack-br' ? br
             : sel === '.hud-stack-bl' ? bl
             : sel === '.hud-stack-tl' ? tl
-            : sel === EDIT_BAR_SELECTOR ? firstEditBar(container.children) : null),
+            : sel === EDIT_BAR_SELECTOR ? firstEditBar(container.children)
+            : sel === SAFETY_STRIP_SELECTOR ? container.children.find(c => c.classes.includes('hud-safety-strip')) ?? null
+            : null),
     };
     const mapElement = { closest: (sel) => (sel === '.map-container' ? container : null) };
     return { mapElement, container, stack, br, bl, tl, props };
@@ -207,6 +213,31 @@ describe('observeBottomStack', () => {
         mutations.cb();
         assert.equal(props['--edit-bar-h'], '0px');
         assert.ok(!observers[0].targets.includes(bar));
+    });
+
+    it('tracks the editing safety strip as it comes and goes', () => {
+        // Phone portrait: the depth + SOG strip is 92 px tall while editing.
+        const observers = installObserverStub();
+        const { mapElement, container, props } = fakeMap(0, 108);
+        observeBottomStack(mapElement);
+        assert.equal(props['--safety-strip-h'], '0px');
+
+        const strip = fakeStrip(92);
+        container.children.push(fakeBar(112), strip);
+        observers.mutation[0].cb();
+        assert.equal(props['--safety-strip-h'], '100px');
+        assert.equal(props['--edit-bar-h'], '120px');
+        assert.ok(observers[0].targets.includes(strip));
+
+        // Short map: the readouts go side by side.
+        strip.height = 46;
+        observers[0].cb();
+        assert.equal(props['--safety-strip-h'], '54px');
+
+        container.children = [];
+        observers.mutation[0].cb();
+        assert.equal(props['--safety-strip-h'], '0px');
+        assert.ok(!observers[0].targets.includes(strip));
     });
 
     it('ignores the anchor panel bar, which shares the edit bar styling', () => {
