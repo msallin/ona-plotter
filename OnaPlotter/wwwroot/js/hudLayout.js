@@ -16,9 +16,13 @@
 //     --tl-stack-w).
 //   - the route / polygon edit bar (.route-edit-bar, above the control
 //     bar): while editing, the cards that stay on screen (anchor drag
-//     alarm, engaged autopilot) are lifted above it (--edit-bar-h). The
-//     bar comes and goes with edit mode, so it is picked up from the
-//     container's children on every change instead of once at attach.
+//     alarm, engaged autopilot) are lifted above it (--edit-bar-h).
+//   - the editing safety strip (.hud-safety-strip, depth + SOG): on a
+//     compact map it sits bottom-left above the edit bar, and the open
+//     waypoint list stops above it (--safety-strip-h).
+//   The bar and the strip come and go with edit mode, so they are
+//   picked up from the container's children on every change instead of
+//   once at attach.
 // This module only measures and publishes those sizes as custom
 // properties on .map-container; every layout decision stays in app.css.
 
@@ -65,8 +69,12 @@ const STACKS = [
 // Direct child only (the edit panels render straight into the
 // container), and not the anchor panel, which reuses the bar's styling
 // ("route-edit-bar anchor-edit-bar") but is not an edit mode.
-const EDIT_BAR = ':scope > .route-edit-bar:not(.anchor-edit-bar)';
-const EDIT_BAR_PROP = '--edit-bar-h';
+// Edit-mode children measured while present: selector -> property
+// (0px while absent).
+const EDIT_CHILDREN = [
+    [':scope > .route-edit-bar:not(.anchor-edit-bar)', '--edit-bar-h'],
+    [':scope > .hud-safety-strip', '--safety-strip-h'],
+];
 // Published widths of a corner's widest card: stack selector -> property.
 const SIDE_STACKS = [
     ['.hud-stack-br', '--br-stack-w'],
@@ -94,7 +102,8 @@ export function observeBottomStack(mapElement) {
         .filter(([el]) => el);
     if (stacks.length === 0) return;
 
-    let editBar = null;
+    // Element currently observed per EDIT_CHILDREN entry.
+    const editChildren = EDIT_CHILDREN.map(([sel, prop]) => ({ sel, prop, el: null }));
     // The corner cards, each observed so a card that only changes width
     // (the stack's own box stays zero wide) republishes too.
     const sides = SIDE_STACKS
@@ -111,14 +120,16 @@ export function observeBottomStack(mapElement) {
             const offset = bottomStackOffset(el.getBoundingClientRect().height, gap);
             container.style.setProperty(prop, `${offset}px`);
         }
-        const bar = container.querySelector?.(EDIT_BAR) ?? null;
-        if (bar !== editBar) {
-            if (editBar) observer.unobserve(editBar);
-            if (bar) observer.observe(bar);
-            editBar = bar;
+        for (const child of editChildren) {
+            const el = container.querySelector?.(child.sel) ?? null;
+            if (el !== child.el) {
+                if (child.el) observer.unobserve(child.el);
+                if (el) observer.observe(el);
+                child.el = el;
+            }
+            const offset = el ? bottomStackOffset(el.getBoundingClientRect().height, gap) : 0;
+            container.style.setProperty(child.prop, `${offset}px`);
         }
-        const barOffset = bar ? bottomStackOffset(bar.getBoundingClientRect().height, gap) : 0;
-        container.style.setProperty(EDIT_BAR_PROP, `${barOffset}px`);
 
         for (const side of sides) {
             const cards = [...side.stack.children];

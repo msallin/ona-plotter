@@ -1817,11 +1817,18 @@ h2 {
 /* Compact map: the edit hint and the waypoint list take the top, so
    the strip sits bottom-left on the same baseline as the lifted
    autopilot card (bottom-right): above the edit bar and any anchor
-   alarm card, from the heights hudLayout.js publishes. */
+   alarm card, from the heights hudLayout.js publishes. The open
+   waypoint list stops above both; where the map has no room for that
+   the strip, like the autopilot card, draws over the list, so depth
+   and SOG stay readable. An open Layers panel keeps the top. */
 @container map (max-width: 719px) or (max-height: 440px) {
     .map-container > .hud-safety-strip {
         top: auto;
         bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
+        z-index: calc(var(--z-controls) + 20);
+    }
+    .map-container:has(> .chart-panel) > .hud-safety-strip {
+        z-index: var(--z-hud);
     }
 }
 /* Short map (phone landscape, a short narrow window): readouts side by
@@ -8136,8 +8143,13 @@ div.collision-quiet-chip { cursor: default; }
    banner moves under the topbar while an edit panel is open; its live
    height comes from alarmBannerLayout.js, 0 without an alarm). The open
    route list is a sheet over at most half the chart; the polygon list,
-   which does not collapse, stays at a third. Either stops above the
-   edit bar (live height from hudLayout.js) on a short map. */
+   which does not collapse, stays at a third. Either stops above what
+   sits over the edit bar: the lifted anchor alarm card, then the
+   higher of the autopilot card and the depth + SOG strip (live heights
+   from hudLayout.js). On a map too short for all of that (a small phone
+   with the alarm banner, an anchor drag card and the autopilot up) it
+   keeps the header and one row, and the autopilot card draws over it
+   (Stby wins). */
 @container map (max-width: 719px) or (max-height: 440px) {
     /* .map-container prefix: these outrank the base edit rules that
        follow later in the file. */
@@ -8182,7 +8194,11 @@ div.collision-quiet-chip { cursor: default; }
 
     .map-container > :is(.route-edit-hint, .route-edit-list) {
         --edit-top: calc(var(--hud-edge) + max(var(--alarm-banner-h, 0px), var(--edit-chip-band, 0px)));
-        --edit-room: calc(100cqb - var(--edit-top) - var(--panel-bottom) - var(--edit-bar-h, 0px) - var(--hud-gap));
+        --edit-room: max(
+            calc(100cqb - var(--edit-top) - var(--panel-bottom) - var(--edit-bar-h, 0px)
+                 - var(--bc-stack-h, 0px) - max(var(--br-stack-h, 0px), var(--safety-strip-h, 0px))
+                 - var(--hud-gap)),
+            calc(2 * 44px));
     }
     .map-container:has(> .chart-quick-bar > .harbor-chip) > :is(.route-edit-hint, .route-edit-list) {
         --edit-chip-band: calc(44px + var(--hud-gap));

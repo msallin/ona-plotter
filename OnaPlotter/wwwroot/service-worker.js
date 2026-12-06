@@ -1324,7 +1324,8 @@
 // v138 -> v139: route / polygon edit hint only until the first point;
 //               on compact maps the chart chips step aside while editing,
 //               the waypoint list starts collapsed (--map-tier token,
-//               window.mapLayoutTier) and the edit bar is opaque.
+//               window.mapLayoutTier) and the edit bar is opaque;
+//               hudLayout.js publishes --safety-strip-h.
 const CACHE_NAME = 'ona-plotter-v139';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
