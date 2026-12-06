@@ -169,6 +169,23 @@ public class MobServiceTests
         }
     }
 
+    /// <summary>The writes the server applied to the MOB pin, in order.
+    /// The pin is the waypoint the create PUT targets; writes to any
+    /// other waypoint are left out, so "the last write" is per pin.</summary>
+    private static List<FakeWaypointApi.ServerWrite> PinWrites(FakeWaypointApi waypoints)
+    {
+        var pinId = waypoints.PutCalls.First(p => p.IsActive != false).Id;
+        return [.. waypoints.ServerWrites.Where(w => w.Id == pinId)];
+    }
+
+    /// <summary>Waits until the server has applied at least
+    /// <paramref name="count"/> deactivates to the MOB pin. A deactivate
+    /// is recorded in PutCalls when sent and in ServerWrites only once
+    /// applied, so assertions on the pin's final state wait for this.</summary>
+    private static Task WaitForAppliedDeactivatesAsync(FakeWaypointApi waypoints, int count) =>
+        WaitUntilAsync(() => PinWrites(waypoints).Count(w => w.IsActive == false) >= count,
+            $"{count} applied deactivate(s) on the pin");
+
     // ------------------------------------------------------------
     // Local-first happy path
     // ------------------------------------------------------------
@@ -562,8 +579,8 @@ public class MobServiceTests
             int appliedAfterRaise = reader.AppliedLocal.Count;
 
             // Park the deactivate PUT so the test observes the cache
-            // before the server's WS echo could possibly arrive.
-            waypoints.CreateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // before the server has applied (or answered) it.
+            waypoints.DeactivateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cleared = await f.Service.ClearAsync(localId);
 
             await Assert.That(cleared).IsTrue();
@@ -576,8 +593,12 @@ public class MobServiceTests
             await Assert.That(deactivated.IsMob).IsTrue();
             await Assert.That(deactivated.IsMobActive).IsFalse();
             await Assert.That(deactivated.MobAlarmId).IsEqualTo(localId);
+            // The server has not applied the deactivate: the cache moved
+            // on its own.
+            await Assert.That(PinWrites(waypoints).Any(w => w.IsActive == false)).IsFalse();
 
-            waypoints.CreateGate.TrySetResult();
+            waypoints.DeactivateGate.TrySetResult();
+            await WaitForAppliedDeactivatesAsync(waypoints, 1);
         }
     }
 
@@ -952,8 +973,9 @@ public class MobServiceTests
             await rewrite!.WaitAsync(LoopSafetyTimeout);
             await clearLoop.WaitAsync(LoopSafetyTimeout);
 
-            var writes = waypoints.ServerWrites;
+            var writes = PinWrites(waypoints);
             await Assert.That(writes.Count).IsEqualTo(3);   // create, rewrite, deactivate
+            await Assert.That(writes[1].IsActive == true).IsTrue();
             await Assert.That(writes[^1].IsActive == false).IsTrue();
             // The deactivate keeps the server id the rewrite applied.
             await Assert.That(writes[^1].MobAlarmId).IsEqualTo("srv-rewrite-late");
@@ -983,8 +1005,8 @@ public class MobServiceTests
             await Assert.That(clearLoop).IsNotNull();
             // Timer 1 is the clear's settle bound: let it expire.
             await f.Clock.AdvanceWhenArmedAsync(1, MobService.RewriteSettleBound + TimeSpan.FromSeconds(1));
-            await WaitUntilAsync(() => waypoints.ServerWrites.Count == 2, "first deactivate");
-            await Assert.That(waypoints.ServerWrites[^1].IsActive == false).IsTrue();
+            await WaitForAppliedDeactivatesAsync(waypoints, 1);
+            await Assert.That(PinWrites(waypoints)[^1].IsActive == false).IsTrue();
 
             // The late rewrite lands, then the loop's 1 s retry (timer 2)
             // re-sends the deactivate.
@@ -993,7 +1015,7 @@ public class MobServiceTests
             await f.Clock.AdvanceWhenArmedAsync(2, TimeSpan.FromSeconds(1));
             await clearLoop!.WaitAsync(LoopSafetyTimeout);
 
-            var writes = waypoints.ServerWrites;
+            var writes = PinWrites(waypoints);
             await Assert.That(writes.Count).IsEqualTo(4);   // create, deactivate, rewrite, deactivate
             await Assert.That(writes[2].IsActive == true).IsTrue();
             await Assert.That(writes[^1].IsActive == false).IsTrue();
@@ -1021,7 +1043,7 @@ public class MobServiceTests
             var clearLoop = f.Service.GetClearLoopForTest("srv-rewrite-done");
             if (clearLoop is not null) await clearLoop.WaitAsync(LoopSafetyTimeout);
 
-            var writes = waypoints.ServerWrites;
+            var writes = PinWrites(waypoints);
             await Assert.That(writes.Count).IsEqualTo(3);
             await Assert.That(writes[1].IsActive == true).IsTrue();
             await Assert.That(writes[^1].IsActive == false).IsTrue();
@@ -1060,7 +1082,9 @@ public class MobServiceTests
             await rewrite!.WaitAsync(LoopSafetyTimeout);
             await clearLoop!.WaitAsync(LoopSafetyTimeout);
 
-            var writes = waypoints.ServerWrites;
+            var writes = PinWrites(waypoints);
+            await Assert.That(writes.Count).IsEqualTo(3);   // create, rewrite, deactivate
+            await Assert.That(writes[1].IsActive == true).IsTrue();
             await Assert.That(writes[^1].IsActive == false).IsTrue();
             await Assert.That(writes[^1].MobAlarmId).IsEqualTo("srv-remote-late");
             // Only the waypoint is ours to fix; the notification was
@@ -1091,10 +1115,12 @@ public class MobServiceTests
             waypoints.AfterNextPut = async () => await f.Service.ClearAsync("srv-cleared");
             waypoints.CreateGate.TrySetResult();
             await rewrite!.WaitAsync(LoopSafetyTimeout);
-            await WaitUntilAsync(() => waypoints.PutCalls.Any(p => p.IsActive == false), "deactivate PUT");
+            await WaitForAppliedDeactivatesAsync(waypoints, 1);
 
             await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(0);
-            await Assert.That(waypoints.ServerWrites[^1].IsActive == false).IsTrue();
+            var writes = PinWrites(waypoints);
+            await Assert.That(writes.Count).IsEqualTo(2);   // create, deactivate
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
         }
     }
 
@@ -1297,10 +1323,12 @@ public class MobServiceTests
             // The server applies the PUT late; the deactivate follows it.
             waypoints.CreateGate.TrySetResult();
             await create!.WaitAsync(LoopSafetyTimeout);
-            await WaitUntilAsync(() => waypoints.ServerWrites.Count == 2, "deactivate after the PUT");
+            await WaitForAppliedDeactivatesAsync(waypoints, 1);
 
-            await Assert.That(waypoints.ServerWrites[0].IsActive == true).IsTrue();
-            await Assert.That(waypoints.ServerWrites[^1].IsActive == false).IsTrue();
+            var writes = PinWrites(waypoints);
+            await Assert.That(writes.Count).IsEqualTo(2);   // create, deactivate
+            await Assert.That(writes[0].IsActive == true).IsTrue();
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
         }
     }
 
@@ -2437,6 +2465,10 @@ public class MobServiceTests
             string? Description, bool? IsMob, bool? IsActive, string? MobAlarmId);
         public List<PutCall> PutCalls { get; } = [];
 
+        /// <summary>When set, deactivate PUTs (isActive=false) are neither
+        /// applied nor answered until this is resolved.</summary>
+        public TaskCompletionSource? DeactivateGate { get; set; }
+
         /// <summary>One-shot hook run inside the next PutWithIdAsync after
         /// its gate, before it returns.</summary>
         public Func<Task>? AfterNextPut { get; set; }
@@ -2454,8 +2486,12 @@ public class MobServiceTests
             // PUT-with-id. The id is captured in PutCalls when a
             // test specifically wants to pin it.
             CreateCalls.Add(new CreateCall(name, lat, lon, description, isMob, isActive, mobAlarmId));
-            // Gates the create PUT only; a clear's deactivate PUT goes
-            // straight through.
+            if (isActive == false && DeactivateGate is { } deactivateGate)
+            {
+                await deactivateGate.Task.WaitAsync(ct);
+            }
+            // Gates the create PUT only; a clear's deactivate PUT has its
+            // own gate above.
             if (CreateGate is { } gate && isActive != false)
             {
                 try { await gate.Task.WaitAsync(ct); }
