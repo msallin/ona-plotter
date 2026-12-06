@@ -140,6 +140,9 @@ and (pointer: coarse)`. `pointer: coarse` sizes targets, it never picks a
 layout: it matches the iPad and the 24" helm screen alike. The tier list
 heads `app.css`; `layout-matrix.spec.js` asserts no overlap, nothing
 clipped and 44 px targets across phones, iPads, notebooks and the helm.
+A component that must know the tier from code reads the `--map-tier`
+token (`compact` or empty, published on the map's children;
+`window.mapLayoutTier`), never a breakpoint of its own.
 
 ## Design decisions
 

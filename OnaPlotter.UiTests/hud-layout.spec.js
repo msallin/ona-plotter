@@ -352,13 +352,18 @@ test.describe('HUD while editing a route', () => {
             await expect(strip.locator('.hud-safety-depth')).toContainText('6.4');
             await expect(strip.locator('.hud-safety-sog')).toContainText('5.0');
 
-            // One waypoint so the waypoint list shows, then check the
-            // strip clears every edit control.
+            // The hint is up until the first waypoint; the strip clears it.
+            const hintBox = await page.locator('.route-edit-hint').boundingBox();
+            expect(overlaps(await strip.boundingBox(), hintBox), 'strip overlaps .route-edit-hint').toBe(false);
+
+            // One waypoint so the waypoint list shows (and the hint goes),
+            // then check the strip clears every edit control.
             const map = await page.locator('#mapDiv').boundingBox();
             await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
             await expect(page.locator('.route-edit-list')).toBeVisible();
+            await expect(page.locator('.route-edit-hint')).toHaveCount(0);
             const stripBox = await strip.boundingBox();
-            for (const sel of ['.route-edit-hint', '.route-edit-list', '.route-edit-bar']) {
+            for (const sel of ['.route-edit-list', '.route-edit-bar']) {
                 const box = await page.locator(sel).boundingBox();
                 expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
             }
@@ -467,7 +472,8 @@ test.describe('HUD while editing a route', () => {
                 // by design (app.css), so only the other controls must
                 // stay clear.
                 const apBox = await ap.boundingBox();
-                const mustClear = ['.route-edit-bar', '.route-edit-hint', '.hud-safety-strip'];
+                // No hint once a waypoint is down.
+                const mustClear = ['.route-edit-bar', '.hud-safety-strip'];
                 if (vp.height > 440) mustClear.push('.route-edit-list');
                 if (withAnchor) mustClear.push('.hud-stack-bc > .anchor-alarm');
                 for (const sel of mustClear) {
@@ -516,6 +522,324 @@ test.describe('HUD while editing a route', () => {
             await assertBlazorErrorNotVisible();
         });
     }
+});
+
+// Planning a route on a portrait phone: the chart is the work surface.
+// While editing on a compact map the chart chips step aside (Layers still
+// toggles charts), the hint shows only until the first waypoint, the
+// waypoint list starts as a small chip at the top and opens as a sheet of
+// 44 px rows, and the edit bar is opaque with the full name field. Runs
+// with touch and the mobile viewport, as on a real phone. A tablet in
+// portrait keeps the wide-map behaviour.
+const PLANNING_PHONE = { name: 'phone-412', width: 412, height: 915 };
+const PLANNING_TABLET = { name: 'ipad-portrait', width: 834, height: 1194 };
+
+// A stored ten-waypoint route around the mocked boat (43.2 N, 7.6 W).
+const STORED_ROUTE_ID = 'urn:mrn:signalk:uuid:4f3c2a10-0000-4000-8000-00000000a001';
+const STORED_ROUTE_COORDS = [
+    [-7.640, 43.170], [-7.625, 43.180], [-7.610, 43.188], [-7.596, 43.195],
+    [-7.582, 43.203], [-7.570, 43.212], [-7.561, 43.222], [-7.552, 43.232],
+    [-7.545, 43.243], [-7.538, 43.255],
+];
+
+/** Shows both built-in charts on the map and as quick chips. */
+async function seedQuickBarCharts(page) {
+    await page.addInitScript(() => {
+        localStorage.setItem('ona.enabledChartIds.v1', 'osm\nopenseamap');
+        localStorage.setItem('ona.quickBarChartIds.v1', 'osm\nopenseamap');
+    });
+}
+
+/** Serves STORED_ROUTE from the routes resource (after stubSignalk, so it wins). */
+async function stubStoredRoute(page) {
+    await page.route(/\/signalk\/v2\/api\/resources\/routes\/?(\?.*)?$/, route => {
+        route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                [STORED_ROUTE_ID]: {
+                    name: 'Ria de Ares out and back',
+                    feature: {
+                        type: 'Feature',
+                        geometry: { type: 'LineString', coordinates: STORED_ROUTE_COORDS },
+                        properties: {},
+                    },
+                },
+            }),
+        });
+    });
+}
+
+function layersButton(page) {
+    return page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'Layers' }) });
+}
+
+/**
+ * Waits for the seeded chart chips. The chart page draws them on its
+ * next render after the settings load, and the stubbed stream alone
+ * re-renders only the HUD, so opening and closing Layers (which keeps
+ * the chips on screen) provides that render.
+ */
+async function expectQuickChips(page) {
+    await layersButton(page).click();
+    await expect(page.locator('.chart-panel')).toBeVisible();
+    await expect(page.locator('.chart-quick-chip')).toHaveCount(2);
+    await layersButton(page).click();
+    await expect(page.locator('.chart-panel')).toHaveCount(0);
+    await expect(page.locator('.chart-quick-chip').first()).toBeVisible();
+}
+
+/** Opens the stored route for editing from the Layers panel. */
+async function editStoredRoute(page) {
+    await layersButton(page).click();
+    await page.locator('.chart-panel .section-toggle', { hasText: 'Routes' }).click();
+    await page.locator('.chart-panel .route-action-btn', { hasText: 'Edit' }).click();
+    await expect(page.locator('.route-edit-bar')).toBeVisible();
+}
+
+/** Alpha of a computed CSS colour ("rgb(...)" is opaque). */
+function cssAlpha(color) {
+    const m = /rgba?\(([^)]+)\)/.exec(color);
+    if (!m) return Number.NaN;
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+    return parts.length > 3 ? Number(parts[3]) : 1;
+}
+
+/** Asserts no two of the given (visible) overlays share any area. */
+async function expectNoOverlaps(page, selectors) {
+    const present = [];
+    for (const sel of selectors) {
+        const el = page.locator(sel);
+        if (await el.count() === 0) continue;
+        const box = await el.first().boundingBox();
+        if (box && box.width > 0 && box.height > 0) present.push({ sel, box });
+    }
+    for (let i = 0; i < present.length; i++) {
+        for (let j = i + 1; j < present.length; j++) {
+            expect(overlaps(present[i].box, present[j].box),
+                `${present[i].sel} overlaps ${present[j].sel}`).toBe(false);
+        }
+    }
+}
+
+const PLANNING_OVERLAYS = [
+    '.route-edit-hint', '.route-edit-list', '.route-edit-bar',
+    '.hud-safety-strip', '.map-controls', '.chart-quick-bar',
+];
+
+test.describe('Planning on a portrait phone', () => {
+    test.use({
+        viewport: { width: PLANNING_PHONE.width, height: PLANNING_PHONE.height },
+        // Dark theme, so the screenshots compare with a dark-theme phone.
+        colorScheme: 'dark',
+        deviceScaleFactor: 1,
+        hasTouch: true,
+        isMobile: true,
+    });
+
+    test('new route: chips step aside, hint until the first waypoint, chart stays clear', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await seedQuickBarCharts(page);
+        await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
+        await expectQuickChips(page);
+        const chips = page.locator('.chart-quick-chip');
+
+        await startEdit(page);
+        await expect(page.locator('.chart-quick-bar')).toBeHidden();
+        const map = await page.locator('#mapDiv').boundingBox();
+        const hint = page.locator('.route-edit-hint');
+        await expect(hint).toBeVisible();
+        expect((await hint.boundingBox()).y - map.y, 'hint at the top edge').toBeLessThan(40);
+        await expectNoOverlaps(page, PLANNING_OVERLAYS);
+
+        const spot = await freeChartPoint(page);
+        expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
+        await page.mouse.click(spot.x, spot.y);
+        await expect(page.locator('.route-edit-list-count')).toHaveText('1');
+        await expect(hint).toHaveCount(0);
+
+        // The list is a chip at the top until the helm opens it.
+        const list = page.locator('.route-edit-list');
+        await expect(list).toHaveClass(/\bcollapsed\b/);
+        await expect(page.locator('.route-edit-wp-row')).toHaveCount(0);
+        const listBox = await list.boundingBox();
+        expect(listBox.y - map.y, 'list chip at the top edge').toBeLessThan(40);
+        expect(listBox.height, 'list chip height').toBeLessThanOrEqual(60);
+
+        // The chart down the middle, where the route goes, is chart.
+        for (const fy of [0.2, 0.35, 0.5, 0.65]) {
+            const hit = await page.evaluate(([x, y]) => {
+                const el = document.elementFromPoint(x, y);
+                return document.getElementById('mapDiv').contains(el) ? 'map' : `${el?.tagName}.${el?.className}`;
+            }, [map.x + map.width / 2, map.y + map.height * fy]);
+            expect(hit, `element at (0.5, ${fy}) of the map`).toBe('map');
+        }
+
+        // The edit bar keeps to the lower 30 % of the map, opaque, with
+        // the name field readable and every action a full touch target.
+        const bar = page.locator('.route-edit-bar');
+        const barBox = await bar.boundingBox();
+        expect(barBox.y, 'edit bar in the lower 30 % of the map')
+            .toBeGreaterThanOrEqual(map.y + map.height * 0.7);
+        const barBg = await bar.evaluate(el => getComputedStyle(el).backgroundColor);
+        expect(cssAlpha(barBg), `edit bar background ${barBg}`).toBe(1);
+        const listBg = await list.evaluate(el => getComputedStyle(el).backgroundColor);
+        expect(cssAlpha(listBg), `list background ${listBg}`).toBe(1);
+        const nameBox = await bar.locator('.route-name-input').boundingBox();
+        expect(nameBox.width, 'name input width').toBeGreaterThanOrEqual(160);
+        for (const label of ['Save', 'Save & Go', 'Cancel']) {
+            const box = await bar.getByRole('button', { name: label, exact: true }).boundingBox();
+            expect(box.height, `${label} height`).toBeGreaterThanOrEqual(44);
+        }
+        const reverse = bar.locator('.route-edit-reverse');
+        await expect(reverse).toHaveAttribute('aria-label', 'Reverse waypoint order');
+        await expect(reverse.locator('.route-edit-reverse-glyph')).toBeVisible();
+        await expect(reverse.locator('.route-edit-reverse-label')).toBeHidden();
+        expect((await reverse.boundingBox()).width, 'Reverse width').toBeGreaterThanOrEqual(44);
+        await expectNoOverlaps(page, PLANNING_OVERLAYS);
+
+        // Cancel brings the chart chips back.
+        await bar.locator('.map-btn', { hasText: 'Cancel' }).click();
+        await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
+        await expect(bar).toHaveCount(0);
+        await expect(chips.first()).toBeVisible();
+        await assertBlazorErrorNotVisible();
+    });
+
+    test('stored route: the list opens as a sheet of touch-sized rows', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await seedQuickBarCharts(page);
+        await stubSignalk(page, buildDelta({ depth: 6.4 }));
+        await stubStoredRoute(page);
+        await page.goto('/map');
+        await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
+        await expectQuickChips(page);
+        await editStoredRoute(page);
+
+        const list = page.locator('.route-edit-list');
+        await expect(page.locator('.route-edit-list-count')).toHaveText(String(STORED_ROUTE_COORDS.length));
+        await expect(list).toHaveClass(/\bcollapsed\b/);
+        await expect(page.locator('.route-edit-hint')).toHaveCount(0);
+        await expect(page.locator('.chart-quick-bar')).toBeHidden();
+        // Let the tiles and the route settle for the picture.
+        await page.waitForTimeout(800);
+        await page.screenshot({
+            path: `screenshots/${test.info().project.name}/planning-${PLANNING_PHONE.name}-collapsed.png`,
+            animations: 'disabled',
+        });
+
+        await page.locator('.route-edit-list-header').click();
+        const rows = page.locator('.route-edit-wp-row');
+        await expect(rows).toHaveCount(STORED_ROUTE_COORDS.length);
+        const map = await page.locator('#mapDiv').boundingBox();
+        const listBox = await list.boundingBox();
+        expect(listBox.height, 'open list height').toBeLessThanOrEqual(map.height * 0.5 + 1);
+        for (const row of (await rows.all()).slice(0, 3)) {
+            const box = await row.boundingBox();
+            expect(box.height, 'row height').toBeGreaterThanOrEqual(44);
+            expect(box.height, 'row height').toBeLessThanOrEqual(48);
+            const remove = await row.locator('.route-edit-wp-remove').boundingBox();
+            expect(remove.width, 'remove width').toBeGreaterThanOrEqual(44);
+            expect(remove.height, 'remove height').toBeGreaterThanOrEqual(44);
+        }
+        await expectNoOverlaps(page, PLANNING_OVERLAYS);
+        await page.waitForTimeout(300);
+        await page.screenshot({
+            path: `screenshots/${test.info().project.name}/planning-${PLANNING_PHONE.name}-expanded.png`,
+            animations: 'disabled',
+        });
+
+        await page.locator('.route-edit-list-header').click();
+        await expect(rows).toHaveCount(0);
+        await assertBlazorErrorNotVisible();
+    });
+
+    test('Harbor mode: its chip stays while planning, the edit overlay below it', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await seedQuickBarCharts(page);
+        await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
+        await expectQuickChips(page);
+        await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
+        await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
+        const harbor = page.locator('.chart-quick-bar > .harbor-chip');
+        await expect(harbor).toBeVisible();
+
+        await startEdit(page);
+        await expect(harbor).toBeVisible();
+        await expect(page.locator('.chart-quick-chip').first()).toBeHidden();
+        const harborBox = await harbor.boundingBox();
+        const hintBox = await page.locator('.route-edit-hint').boundingBox();
+        expect(hintBox.y, 'hint below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
+
+        const spot = await freeChartPoint(page);
+        expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
+        await page.mouse.click(spot.x, spot.y);
+        await expect(page.locator('.route-edit-list-count')).toHaveText('1');
+        const listBox = await page.locator('.route-edit-list').boundingBox();
+        expect(listBox.y, 'list below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
+        await expectNoOverlaps(page, PLANNING_OVERLAYS);
+        await assertBlazorErrorNotVisible();
+    });
+});
+
+// A landscape phone has the least height: with a Harbor chip up the open
+// waypoint list still stops above the edit bar, so Save and Cancel take
+// a tap.
+test.describe('Planning on a landscape phone', () => {
+    test.use({
+        viewport: { width: PLANNING_PHONE.height, height: PLANNING_PHONE.width },
+        deviceScaleFactor: 1,
+        hasTouch: true,
+        isMobile: true,
+    });
+
+    test('Harbor mode: the open list stops above the edit bar', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await seedQuickBarCharts(page);
+        await stubSignalk(page, buildDelta({ depth: 6.4 }));
+        await stubStoredRoute(page);
+        await page.goto('/map');
+        await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
+        await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
+        await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
+        await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
+        await editStoredRoute(page);
+
+        await page.locator('.route-edit-list-header').click();
+        await expect(page.locator('.route-edit-wp-row')).toHaveCount(STORED_ROUTE_COORDS.length);
+        const bar = page.locator('.route-edit-bar');
+        expect(overlaps(await page.locator('.route-edit-list').boundingBox(), await bar.boundingBox()),
+            'open list overlaps .route-edit-bar').toBe(false);
+        await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
+        await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
+        await assertBlazorErrorNotVisible();
+    });
+});
+
+test.describe('Planning on a portrait tablet', () => {
+    test.use({
+        viewport: { width: PLANNING_TABLET.width, height: PLANNING_TABLET.height },
+        hasTouch: true,
+    });
+
+    test('chips stay, the list opens expanded, Reverse keeps its word', async ({ page }) => {
+        const { assertBlazorErrorNotVisible } = collectErrors(page);
+        await seedQuickBarCharts(page);
+        await openMap(page, PLANNING_TABLET, buildDelta({ depth: 6.4 }));
+        await expectQuickChips(page);
+        await startEdit(page);
+        await expect(page.locator('.chart-quick-chip').first()).toBeVisible();
+
+        const spot = await freeChartPoint(page);
+        expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
+        await page.mouse.click(spot.x, spot.y);
+        await expect(page.locator('.route-edit-wp-row')).toHaveCount(1);
+        await expect(page.locator('.route-edit-list')).not.toHaveClass(/\bcollapsed\b/);
+        const reverse = page.locator('.route-edit-bar .route-edit-reverse');
+        await expect(reverse.locator('.route-edit-reverse-label')).toBeVisible();
+        await expect(reverse.locator('.route-edit-reverse-glyph')).toBeHidden();
+        await assertBlazorErrorNotVisible();
+    });
 });
 
 // Alarm banner while editing a route or region. On a phone the banner normally
@@ -627,6 +951,13 @@ test.describe('Alarm banner while editing a route or region', () => {
                     await expectBannerTappable(page);
                     const stby = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged .ap-mode-btn', { hasText: 'Stby' });
                     await expectTappable(stby, 'autopilot Stby');
+                    // The waypoint list starts below the banner, so its
+                    // header (the only way to open it) takes a tap. On a
+                    // landscape phone the autopilot card draws over the
+                    // list by design (Stby wins, see app.css).
+                    if (kind === 'Route' && vp.height > 440) {
+                        await expectTappable(page.locator('.route-edit-list-header'), 'waypoint list header');
+                    }
 
                     // The whole banner is on screen and clear of the edit bar.
                     const bannerBox = await page.locator('.alarm-banner-stack').boundingBox();

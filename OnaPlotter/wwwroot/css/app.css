@@ -5,7 +5,10 @@
      `map` size container on .map-container:
        @container map (max-width: 719px) or (max-height: 440px)
                                         compact map: 4-button bar with
-                                        MOB, chip band, bottom sheets
+                                        MOB, chip band, bottom sheets;
+                                        publishes --map-tier: compact on
+                                        the map's children for the few
+                                        components that must know
        @container map (min-width: 720px) and (max-width: 1023px)
                                         medium map: full, slimmer bar
        @container map (max-width: 1279px)
@@ -3547,8 +3550,8 @@ html, body {
        on wider screens, so every alarm and bottom control stays
        tappable. Up there it draws over the chart chips, snooze chips and
        the top of the upper corner cards (toasts start below it, next
-       rule); while editing, over the edit hint and the head of the
-       waypoint list (which scrolls). */
+       rule); the edit hint and waypoint list start below it on a
+       compact map. */
     .page-map.page-map-bottom-panel .alarm-banner-stack,
     .page-map.page-map-anchor-dragging .alarm-banner-stack {
         top: var(--below-topbar);
@@ -4898,9 +4901,12 @@ html.night-mode-global body {
 
    Tokens are redefined on the map's children because a container
    query cannot style the container itself; --panel-bottom is
-   recomputed there for the same reason (it resolves where defined). */
+   recomputed there for the same reason (it resolves where defined).
+   --map-tier names the tier for components that read it from script
+   (window.mapLayoutTier), so the threshold lives only here. */
 @container map (max-width: 719px) or (max-height: 440px) {
     .map-container > * {
+        --map-tier: compact;
         --ctrl-bar-height: var(--ctrl-bar-height-compact);
         --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
         --hud-font-value:   clamp(1.1rem, 3.2cqb, 1.4rem);
@@ -8087,7 +8093,9 @@ div.collision-quiet-chip { cursor: default; }
     display: flex;
     gap: 6px;
     align-items: center;
-    background: rgba(15, 17, 22, 0.92);
+    /* Opaque: AIS labels and the chart drawn through a translucent
+       bar read as part of it. */
+    background: var(--hud-card-bg);
     border-radius: 8px;
     padding: 8px 12px;
     border: 1px solid rgba(167, 139, 250, 0.3);
@@ -8112,14 +8120,24 @@ div.collision-quiet-chip { cursor: default; }
 .route-edit-bar > .route-edit-stats {
     flex: 0 0 auto;
 }
+/* Reverse shows its word; the glyph stands in on compact maps. */
+.route-edit-reverse-glyph { display: none; }
 
-/* Compact map: route / polygon editing becomes a bottom sheet. The
-   bar spans the map and wraps (name + stats on one row, actions on
-   the next) so Save, Save & Go and Cancel are always on screen; a
-   horizontally scrolling bar hid them past the right edge. The hint
-   and the waypoint list stack under the chip band at the top, and
-   the list is capped to a third of the chart so the area the helm
-   taps to add waypoints stays clear. */
+/* Compact map: route / polygon editing becomes a bottom sheet and the
+   chart is the work surface. The bar spans the map and wraps (name +
+   stats on one row, actions on the next) so Save, Save & Go and Cancel
+   are always on screen; a horizontally scrolling bar would hide them
+   past the right edge. Reverse shrinks to its glyph so the name field
+   keeps room for a real name. The chart chips step aside while editing
+   (Layers still toggles charts); the Harbor and Collision Alerts chips
+   are safety state and stay. The hint (shown until the first waypoint)
+   and the waypoint list (a chip until the helm opens it) take the top
+   edge, below a safety chip or the alarm banner when one is up (the
+   banner moves under the topbar while an edit panel is open; its live
+   height comes from alarmBannerLayout.js, 0 without an alarm). The open
+   route list is a sheet over at most half the chart; the polygon list,
+   which does not collapse, stays at a third. Either stops above the
+   edit bar (live height from hudLayout.js) on a short map. */
 @container map (max-width: 719px) or (max-height: 440px) {
     /* .map-container prefix: these outrank the base edit rules that
        follow later in the file. */
@@ -8131,17 +8149,50 @@ div.collision-quiet-chip { cursor: default; }
         flex-wrap: wrap;
         overflow-x: visible;
     }
-    .map-container .route-edit-bar > .route-name-input { flex: 1 1 8rem; }
+    .map-container .route-edit-bar > .route-name-input {
+        flex: 1 1 10rem;
+        min-width: 0;
+        text-overflow: ellipsis;
+    }
+    .map-container .route-edit-bar > .route-edit-stats {
+        font-size: 0.72rem;
+        padding: 0 4px;
+        white-space: nowrap;
+    }
     .map-container .route-edit-bar > .map-btn {
         flex: 1 1 auto;
         min-height: 44px;
+    }
+    .map-container .route-edit-bar > .route-edit-reverse {
+        flex: 0 0 auto;
+        min-width: 44px;
+        padding: 0 10px;
+    }
+    .map-container .route-edit-reverse-label { display: none; }
+    .map-container .route-edit-reverse-glyph {
+        display: inline;
+        font-size: 1.1rem;
+        line-height: 1;
+    }
+
+    /* The Collision Alerts chip carries .harbor-chip too, so
+       .harbor-chip covers both safety chips. */
+    .map-container.editing > .chart-quick-bar > .chart-quick-chip { display: none; }
+    .map-container.editing > .chart-quick-bar:not(:has(> .harbor-chip)) { display: none; }
+
+    .map-container > :is(.route-edit-hint, .route-edit-list) {
+        --edit-top: calc(var(--hud-edge) + max(var(--alarm-banner-h, 0px), var(--edit-chip-band, 0px)));
+        --edit-room: calc(100cqb - var(--edit-top) - var(--panel-bottom) - var(--edit-bar-h, 0px) - var(--hud-gap));
+    }
+    .map-container:has(> .chart-quick-bar > .harbor-chip) > :is(.route-edit-hint, .route-edit-list) {
+        --edit-chip-band: calc(44px + var(--hud-gap));
     }
     /* Centred across the full width (left + right + auto margins);
        left: 50% plus a transform would leave it only half the map to
        wrap in, three lines on a phone, running into the list and the
        editing safety strip. */
     .map-container .route-edit-hint {
-        top: calc(var(--hud-edge) + 44px + var(--hud-gap));
+        top: var(--edit-top);
         left: var(--hud-edge);
         right: var(--hud-edge);
         transform: none;
@@ -8150,10 +8201,20 @@ div.collision-quiet-chip { cursor: default; }
         max-width: calc(100% - 2 * var(--hud-edge));
     }
     .map-container .route-edit-list {
-        top: calc(var(--hud-edge) + 44px + var(--hud-gap) + 44px);
+        top: var(--edit-top);
         right: var(--hud-edge);
         max-width: calc(100% - 2 * var(--hud-edge));
-        max-height: 33cqb;
+        max-height: min(33cqb, var(--edit-room));
+    }
+    .map-container .route-edit-list.collapsible:not(.collapsed) {
+        max-height: min(50cqb, var(--edit-room));
+    }
+}
+/* Compact map on a touch screen: 44 px rows, so more of the list fits
+   in the sheet; the 44 px remove button sets the height. */
+@media (pointer: coarse) {
+    @container map (max-width: 719px) or (max-height: 440px) {
+        .map-container .route-edit-wp-row { padding: 0 8px; }
     }
 }
 
@@ -8179,18 +8240,18 @@ div.collision-quiet-chip { cursor: default; }
 }
 
 /* ===== Route + Polygon edit panels: theme-aware overrides =====
-   The base `.route-edit-bar` / `.route-edit-list` / `.route-edit-hint`
-   rules above hard-code dark backgrounds, which leaves these panels
-   as dark blobs in light + high-contrast themes with the slate-900
-   route name input + the violet stats text rendering as low-contrast
-   or unreadable. Mirrors the anchor-panel theme override pattern.
+   The bar and list take the theme's opaque --hud-card-bg; the hint
+   and the violet accents are tuned for the dark theme, so the light
+   and high-contrast themes re-tint the borders, hint and text here
+   (the slate-900 name input and violet-400 stats would read as
+   low-contrast on white). Mirrors the anchor-panel theme overrides.
    Both light branches keep the violet identity for stats / list
    header / count - "violet means route" stays consistent with the
    dark theme - but use violet-700 so it clears AA contrast
    on white. */
 :root.theme-effective-light .route-edit-bar,
 :root.theme-effective-light .route-edit-list {
-    background: rgba(255, 255, 255, 0.96);
+    background: var(--hud-card-bg);
     color: var(--sk-text);
     /* Violet-700 instead of violet-400 alpha so the panel border
        reads at AA contrast on a near-white surface; the dark-theme
@@ -8473,18 +8534,14 @@ div.collision-quiet-chip { cursor: default; }
 }
 
 /* Theme-aware overrides for the panel chrome. The shared
-   `.route-edit-bar` rule hard-codes a dark `rgba(15,17,22,0.92)`
-   background, which leaves the panel as a dark blob in light +
-   high-contrast modes while title / Drop / Cancel resolve to slate-
-   900 / black on top of it - unreadable. These rules give the
-   anchor panel an opaque-white surface and contrast-correct text
-   in the light branches. `:root.theme-effective-light` matches both
-   `theme-light` and `theme-system` resolved against a light OS,
-   mirroring the existing light-cascade convention in the app.
-   (The route + polygon edit panels share the same dark-only flaw;
-   out of scope here, follow-up TODO.) */
+   `.route-edit-bar` surface follows --hud-card-bg; these rules give
+   the anchor panel an opaque-white surface and contrast-correct text
+   (title / Drop / Cancel) in the light branches.
+   `:root.theme-effective-light` matches both `theme-light` and
+   `theme-system` resolved against a light OS, mirroring the existing
+   light-cascade convention in the app. */
 :root.theme-effective-light .anchor-edit-bar {
-    background: rgba(255, 255, 255, 0.96);
+    background: var(--hud-card-bg);
     color: var(--sk-text);
     /* Slate-700 on white: AA-clear silhouette without the alarm tone
        a deep-amber would carry. The dark-theme rule sets the same
@@ -8675,7 +8732,7 @@ div.collision-quiet-chip { cursor: default; }
        expanded HUD is still helm-driven; the route panel is the
        active interaction surface. */
     z-index: calc(var(--z-controls) + 10);
-    background: rgba(15, 17, 22, 0.92);
+    background: var(--hud-card-bg);
     border-radius: 8px;
     border: 1px solid rgba(167, 139, 250, 0.3);
     color: var(--sk-text);
@@ -8831,6 +8888,8 @@ div.collision-quiet-chip { cursor: default; }
 @media (pointer: coarse) {
     .route-edit-list { width: fit-content; max-width: 250px; font-size: 0.8rem; }
     .route-edit-wp-row { padding: 6px 10px; }
+    /* The header toggles the list, so it is a touch target too. */
+    .route-edit-list-header { min-height: 44px; }
     /* 44x44 to match WCAG / Apple HIG per the comment above. */
     .route-edit-wp-remove {
         width: 44px;
@@ -10463,7 +10522,7 @@ div.collision-quiet-chip { cursor: default; }
    edit" via shape + position rather than hue. */
 .night-mode-global .route-edit-bar,
 .night-mode-global .route-edit-list {
-    background: rgba(30, 5, 5, 0.92);
+    background: var(--hud-card-bg);
     color: var(--sk-text);
     border-color: rgba(255, 154, 107, 0.45);
 }

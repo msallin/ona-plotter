@@ -2,11 +2,15 @@
    at the top, numbered vertex list anchored top-right, name input + save
    bar above the bottom controls. Parent polls getPolygonEditCoords on
    a timer; vertex count and area are derived in C# via
-   PolygonGeometry so the formula is unit-tested without a browser. *@
+   PolygonGeometry so the formula is unit-tested without a browser.
+   The hint is the empty state and goes away with the first vertex. *@
 
-<div class="route-edit-hint">
-    Tap map to add polygon vertices. Drag to reposition. Needs at least 3.
-</div>
+@if (Coords is not { Length: > 0 })
+{
+    <div class="route-edit-hint">
+        Tap map to add polygon vertices. Drag to reposition. Needs at least 3.
+    </div>
+}
 
 @if (Coords is { Length: > 0 })
 {
