@@ -557,6 +557,35 @@ public class MobServiceTests
     }
 
     [Test]
+    public async Task Clear_Before_Waypoint_Exists_Seeds_No_Active_Pin()
+    {
+        // The helm clears while the waypoint create is still saving its
+        // id, before it has seeded the pin or sent a PUT. The clear finds
+        // no waypoint to deactivate, so the create must not seed an
+        // active pin afterwards: nothing would ever flip it.
+        var (f, waypoints, reader) = NewFixtureWithWaypointsAndReader();
+        using (f)
+        {
+            f.Api.SuspendRaise = true;
+            var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Kv.ParkWhen = value => value.Contains("\"WaypointPostPending\":true");
+            f.Kv.ParkNextSet = parked;
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var create = f.Service.GetWaypointCreateForTest(localId);
+            await Assert.That(create).IsNotNull();
+            await Assert.That(create!.IsCompleted).IsFalse();
+
+            await f.Service.ClearAsync(localId);
+            parked.SetResult();
+            await create.WaitAsync(LoopSafetyTimeout);
+
+            await Assert.That(reader.AppliedLocal.Any(w => w.IsMobActive)).IsFalse();
+            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
+        }
+    }
+
+    [Test]
     public async Task ClearAsync_Offline_Applies_Local_Waypoint_Deactivate_Before_Server_Catches_Up()
     {
         // Helm-flagged scenario (companion of the offline-raise fix):
@@ -2173,7 +2202,7 @@ public class MobServiceTests
         public Task SetAsync(string k, string v, CancellationToken ct = default)
         {
             _s[k] = v;
-            if (ParkNextSet is { } park)
+            if (ParkNextSet is { } park && (ParkWhen is null || ParkWhen(v)))
             {
                 // One-shot: the write stays in flight until released.
                 ParkNextSet = null;
@@ -2193,6 +2222,10 @@ public class MobServiceTests
         /// <summary>When set, the next write stores its value but does not
         /// complete until this is resolved.</summary>
         public TaskCompletionSource? ParkNextSet { get; set; }
+
+        /// <summary>Limits <see cref="ParkNextSet"/> to the first write
+        /// whose value matches; null parks the next write of any value.</summary>
+        public Func<string, bool>? ParkWhen { get; set; }
 
         /// <summary>Runs on each write after storing it; returning true
         /// marks the hook as fired and makes the write then honour its
