@@ -8148,8 +8148,10 @@ div.collision-quiet-chip { cursor: default; }
    higher of the autopilot card and the depth + SOG strip (live heights
    from hudLayout.js). On a map too short for all of that (a small phone
    with the alarm banner, an anchor drag card and the autopilot up) it
-   keeps the header and one row, and the autopilot card draws over it
-   (Stby wins). */
+   keeps the header and one row. The autopilot card and the depth + SOG
+   strip draw over that row (Stby wins) and, with a tall alarm banner,
+   over the right end of the header; the rest of the header stays
+   tappable. */
 @container map (max-width: 719px) or (max-height: 440px) {
     /* .map-container prefix: these outrank the base edit rules that
        follow later in the file. */
@@ -8194,10 +8196,12 @@ div.collision-quiet-chip { cursor: default; }
 
     .map-container > :is(.route-edit-hint, .route-edit-list) {
         --edit-top: calc(var(--hud-edge) + max(var(--alarm-banner-h, 0px), var(--edit-chip-band, 0px)));
+        /* The published stack heights include the HUD gap above them.
+           The 88 px floor (header + one row) is pinned by LIST_FLOOR in
+           hud-layout.spec.js. */
         --edit-room: max(
             calc(100cqb - var(--edit-top) - var(--panel-bottom) - var(--edit-bar-h, 0px)
-                 - var(--bc-stack-h, 0px) - max(var(--br-stack-h, 0px), var(--safety-strip-h, 0px))
-                 - var(--hud-gap)),
+                 - var(--bc-stack-h, 0px) - max(var(--br-stack-h, 0px), var(--safety-strip-h, 0px))),
             calc(2 * 44px));
     }
     .map-container:has(> .chart-quick-bar > .harbor-chip) > :is(.route-edit-hint, .route-edit-list) {

@@ -607,13 +607,17 @@ async function editStoredRoute(page) {
     await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
 
+// Floor of the open waypoint list's height on a compact map: header and
+// one 44 px row, the calc(2 * 44px) floor of --edit-room in app.css.
+const LIST_FLOOR = '88px';
+
 /**
- * True when the open waypoint list is held at its floor (header and one
- * 44 px row, app.css): the map has no room left above the lifted cards.
+ * True when the open waypoint list is held at its floor (LIST_FLOOR):
+ * the map has no room left above the lifted cards.
  */
 async function listAtFloor(page) {
     const maxHeight = await page.locator('.route-edit-list').evaluate(el => getComputedStyle(el).maxHeight);
-    return parseFloat(maxHeight) <= 88;
+    return maxHeight === LIST_FLOOR;
 }
 
 /** Alpha of a computed CSS colour ("rgb(...)" is opaque). */
@@ -777,9 +781,11 @@ test.describe('Planning on a portrait phone', () => {
     // engaged autopilot and an anchor drag alarm card, with the anchor
     // drag alarm in the banner. Nothing is left for the open list above
     // the lifted cards, so it holds at its floor, clear of the edit bar
-    // and the anchor card; the autopilot card and the depth + SOG strip
-    // draw over it (app.css). Its header is under the autopilot card, so
-    // the test opens it with a DOM click.
+    // and the anchor card. The autopilot card and the depth + SOG strip
+    // draw over its one row and, with a tall alarm banner (how tall
+    // depends on the fonts), over the right end of the header (app.css),
+    // so the header takes the tap at its left end while collapsed and
+    // at its centre once open.
     test.describe('375x667', () => {
         test.use({ viewport: { width: 375, height: 667 } });
 
@@ -798,9 +804,11 @@ test.describe('Planning on a portrait phone', () => {
             await expect(ap).toBeVisible();
             await editStoredRoute(page);
 
-            await page.locator('.route-edit-list-header').dispatchEvent('click');
+            const header = page.locator('.route-edit-list-header');
+            await header.click({ position: { x: 12, y: 22 } });
             await expect(page.locator('.route-edit-wp-row')).toHaveCount(STORED_ROUTE_COORDS.length);
             expect(await listAtFloor(page), 'open list held at its floor').toBe(true);
+            await expectTappable(header, 'open list header');
             await expectNoOverlaps(page, [
                 ...PLANNING_OVERLAYS.filter(sel => sel !== '.hud-safety-strip'),
                 '.hud-stack-bc > .anchor-panel.anchor-alarm',
