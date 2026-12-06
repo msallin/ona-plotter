@@ -101,6 +101,9 @@ public class OwnPlacesIndexTests
 
     private sealed class FakeWaypointApi : IWaypointApi
     {
+        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
+            => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
+
         public List<SignalkWaypoint> Waypoints { get; } = [];
         public int LoadCount { get; private set; }
         public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
@@ -252,6 +255,9 @@ public class OwnPlacesIndexTests
     /// deterministically (no Task.Delay sleeps).</summary>
     private sealed class GatedWaypointApi : IWaypointApi
     {
+        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
+            => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
+
         public List<SignalkWaypoint> Waypoints { get; } = [];
         public int LoadCount { get; private set; }
         public TaskCompletionSource Gate { get; } = new();

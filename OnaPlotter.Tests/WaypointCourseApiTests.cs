@@ -55,6 +55,45 @@ public class WaypointCourseApiTests
     }
 
     [Test]
+    public async Task WaypointApi_Get_FetchesOneWaypointById()
+    {
+        // MobService reads the pin's current server state before a
+        // corrective deactivate; pin the URL and the parsed MOB fields.
+        string? requested = null;
+        var body = """
+        { "name": "MOB: 14:00:00", "description": "edited",
+          "feature": { "type":"Feature",
+            "geometry": { "type":"Point", "coordinates": [8.5, 47.4] },
+            "properties": { "name": "MOB: 14:00:00", "isMob": true, "isActive": true, "mobAlarmId": "srv-1" } } }
+        """;
+        var http = ApiTestHelpers.JsonClient(req => { requested = req.RequestUri!.AbsoluteUri; return body; });
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+
+        var result = await api.GetAsync("wp 1");
+
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(requested).IsEqualTo(ApiTestHelpers.TestBase + "/signalk/v2/api/resources/waypoints/wp%201");
+        var wp = result.Value!;
+        await Assert.That(wp.Id).IsEqualTo("wp 1");
+        await Assert.That(wp.Latitude).IsEqualTo(47.4);
+        await Assert.That(wp.IsMob).IsTrue();
+        await Assert.That(wp.IsMobActive).IsTrue();
+        await Assert.That(wp.MobAlarmId).IsEqualTo("srv-1");
+    }
+
+    [Test]
+    public async Task WaypointApi_Get_Missing_FailsWith404()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => "{}", HttpStatusCode.NotFound);
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+
+        var result = await api.GetAsync("gone");
+
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.StatusCode).IsEqualTo(404);
+    }
+
+    [Test]
     public async Task WaypointApi_Create_EmitsFeatureProperties()
     {
         // Pins the SignalK resource-API compatibility contract: every
