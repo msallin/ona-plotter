@@ -66,10 +66,14 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           tags: ${{ steps.meta.outputs.arch_tag }}
           provenance: true
-          # GitHub Actions cache: arch-scoped so amd64 and arm64
-          # don't trample each other.
-          cache-from: type=gha,scope=docker-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
+          # Layer cache lives in GHCR, not the Actions cache: the gha
+          # backend with mode=max pushed the repo past the 10 GB free
+          # Actions cache quota (billed storage), while public GHCR
+          # package storage is free. One ref per arch so amd64 and
+          # arm64 don't trample each other; image-manifest=true stores
+          # the cache as a plain OCI image manifest.
+          cache-from: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache-${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true
 
   manifest:
     needs: build
