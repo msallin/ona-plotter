@@ -1094,6 +1094,54 @@ public class MobServiceTests
     }
 
     [Test]
+    public async Task Remote_Clear_During_Create_Put_Deactivates_After_It_Settles()
+    {
+        // Another plotter clears (the server twin disappears) while this
+        // plotter's create PUT (isActive=true) is still on the wire. The
+        // server applies it late, possibly after that plotter's
+        // deactivate, so this plotter deactivates the pin itself once the
+        // PUT has settled - after the echo retired the pending raise that
+        // also held the waypoint's details.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            waypoints.CreateGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Api.NextServerId = "srv-remote-create";
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await WaitForWaypointCreateAsync(waypoints, target: 1);
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            var create = f.Service.GetWaypointCreateForTest(localId);
+            await Assert.That(create).IsNotNull();
+
+            f.Store.Apply(MobPathPrefix + "srv-remote-create", "emergency", "MOB",
+                id: "srv-remote-create",
+                status: new NotificationStatus(false, false, false, true, true));
+            await Assert.That(f.Service.GetPendingForTest(localId)).IsNull();
+            f.Store.Clear(MobPathPrefix + "srv-remote-create");
+            Task? clearLoop = null;
+            await WaitUntilAsync(() => (clearLoop = f.Service.GetClearLoopForTest("srv-remote-create")) is not null,
+                "post-create deactivate queued");
+            // It waits for the PUT (arming its settle bound, timer 1)
+            // rather than deactivating ahead of it.
+            await WaitUntilAsync(() => f.Clock.TimersCreated > 0 || waypoints.ServerWrites.Count > 0,
+                "clear loop to wait or deactivate");
+            await Assert.That(waypoints.ServerWrites.Count).IsEqualTo(0);
+
+            waypoints.CreateGate.TrySetResult();
+            await create!.WaitAsync(LoopSafetyTimeout);
+            await clearLoop!.WaitAsync(LoopSafetyTimeout);
+
+            var writes = PinWrites(waypoints);
+            await Assert.That(writes.Count).IsEqualTo(2);   // create, deactivate
+            await Assert.That(writes[0].IsActive == true).IsTrue();
+            await Assert.That(writes[^1].IsActive == false).IsTrue();
+            await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(0);
+            await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(0);
+        }
+    }
+
+    [Test]
     public async Task Clear_After_Waypoint_Put_Lands_Skips_AlarmId_Rewrite()
     {
         // The waypoint PUT reached the server, then the helm cleared

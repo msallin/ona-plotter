@@ -341,9 +341,13 @@ public sealed class MobService : IMobService, IDisposable
     /// <see cref="InitializeAsync"/>.</para>
     ///
     /// <para>Returns the in-memory <see cref="SignalkWaypoint"/> once
-    /// the PUT lands; null on cancellation.</para></summary>
-    private async Task<SignalkWaypoint?> CreateMobWaypointAsync(string localId, double lat, double lon, CancellationToken ct = default)
+    /// the PUT lands; null on cancellation. Records that waypoint on
+    /// <paramref name="create"/> before the first PUT, so a clear can
+    /// deactivate it even after the pending raise that also holds its id
+    /// was retired.</para></summary>
+    private async Task<SignalkWaypoint?> CreateMobWaypointAsync(string localId, double lat, double lon, LiveWaypointCreate create)
     {
+        var ct = create.Cts.Token;
 
         // Resolve / persist the waypoint id + name up front so a
         // cancel mid-retry leaves a replayable record. On the first
@@ -404,6 +408,7 @@ public sealed class MobService : IMobService, IDisposable
             IsMobActive = true,
             MobAlarmId = localId,
         };
+        create.Waypoint = wp;
 
         // Local-first: seed the waypoint into the resource cache BEFORE
         // the first PUT attempt so the chart renders the MOB pin
@@ -511,7 +516,7 @@ public sealed class MobService : IMobService, IDisposable
         if (_disposed) return;
         var create = new LiveWaypointCreate { ServerId = serverId };
         _waypointCreates[localId] = create;
-        create.Task = CreateMobWaypointAsync(localId, lat, lon, create.Cts.Token);
+        create.Task = CreateMobWaypointAsync(localId, lat, lon, create);
     }
 
     /// <summary>Ends the waypoint create of a MOB that is over: cancels a
@@ -554,11 +559,11 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <summary>Queues a waypoint-only deactivate for a MOB cleared on
-    /// another plotter while this plotter's mobAlarmId rewrite was in
-    /// flight. The clear loop sends it once the rewrite has settled.
-    /// Fire-and-forget from the store's change event, so nothing may
-    /// escape.</summary>
-    private async Task DeactivateAfterRewriteAsync(string serverId, LiveWaypointCreate create, SignalkWaypoint wp)
+    /// another plotter while this plotter's create PUT or mobAlarmId
+    /// rewrite was still outstanding. The clear loop sends it once those
+    /// writes have settled. Fire-and-forget from the store's change
+    /// event, so nothing may escape.</summary>
+    private async Task DeactivateAfterWritesAsync(string serverId, LiveWaypointCreate create, SignalkWaypoint wp)
     {
         try
         {
@@ -619,7 +624,7 @@ public sealed class MobService : IMobService, IDisposable
             lock (_rewriteGate)
             {
                 if (create.Cts.IsCancellationRequested) return null;
-                create.SentRewriteWaypoint = wp;
+                create.RewriteSent = true;
             }
             return await UpdateMobAlarmIdAsync(wp, newAlarmId).ConfigureAwait(false) ? newAlarmId : null;
         }
@@ -1158,12 +1163,18 @@ public sealed class MobService : IMobService, IDisposable
                 if (string.Equals(create.ServerId, serverId, StringComparison.Ordinal))
                 {
                     CancelWaypointCreate(createLocalId);
-                    // A rewrite already on the wire may be applied after
-                    // that plotter's deactivate; deactivate again once it
-                    // has settled so ours is the last write.
-                    if (create.SentRewriteWaypoint is { } sentWp && !create.Rewrite.IsCompleted)
+                    // A create PUT or alarm-id rewrite (both isActive=true)
+                    // still outstanding may be applied after that
+                    // plotter's deactivate; deactivate again once they have
+                    // settled so ours is the last write. Writes that
+                    // already finished preceded that clear and need
+                    // nothing more; no recorded waypoint means no PUT was
+                    // ever sent.
+                    bool writesOutstanding = !create.Task.IsCompleted
+                        || (create.RewriteSent && !create.Rewrite.IsCompleted);
+                    if (writesOutstanding && create.Waypoint is { } wp)
                     {
-                        _ = DeactivateAfterRewriteAsync(serverId, create, sentWp);
+                        _ = DeactivateAfterWritesAsync(serverId, create, wp);
                     }
                     break;
                 }
@@ -1825,9 +1836,13 @@ public sealed class MobService : IMobService, IDisposable
         /// resolves to the alarm id it applied, or null.</summary>
         public Task<string?> Rewrite { get; set; } =
             System.Threading.Tasks.Task.FromResult<string?>(null);
-        /// <summary>The waypoint the rewrite was sent for, set (under
-        /// <see cref="MobService._rewriteGate"/>) once it is on the wire.</summary>
-        public OnaPlotter.Models.SignalkWaypoint? SentRewriteWaypoint { get; set; }
+        /// <summary>Set (under <see cref="MobService._rewriteGate"/>) once
+        /// the rewrite is on the wire.</summary>
+        public bool RewriteSent { get; set; }
+        /// <summary>The waypoint being created: id, name, position,
+        /// created time and alarm id. Recorded before the first PUT; null
+        /// until then. Same instance the rewrite updates.</summary>
+        public OnaPlotter.Models.SignalkWaypoint? Waypoint { get; set; }
     }
 
     /// <summary>Mirror of <see cref="LivePending"/> for the cleared
