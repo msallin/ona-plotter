@@ -158,14 +158,16 @@ const METRES_PER_PIXEL_ZOOM0 = 40_075_016.686 / 256;
 // so a larger gap means a stale or simulated radar position.
 const ANTENNA_MAX_OFFSET_METRES = 100;
 
-// No spoke for this long on an open socket clears the picture and
-// reports `stale`. A radar turns at 12-48 RPM, so 5 s is at least one
-// full revolution missed.
+// No spoke for this long on a socket (open, or still in its handshake)
+// clears the picture and reports `stale`. A radar turns at 12-48 RPM,
+// so 5 s is at least one full revolution missed.
 const STALE_MS = 5000;
 
-// A socket the server accepted that then stays silent for this long is
-// replaced by a fresh one at once: a half-open link (wifi roam, a relay
-// that died without a FIN) never fires `close`. A warming radar sends no
+// A socket that stays silent for this long - accepted by the server, or
+// still in a handshake that never completes - is replaced by a fresh
+// one at once: a half-open link (wifi roam, a relay that died without a
+// FIN) never fires `close`, and a handshake on a dead link only gives
+// up at the browser's TCP timeout (75-120 s). A warming radar sends no
 // spokes either, yet its open socket is what tells mayara someone
 // watches the antenna (AutoStandby holds a watched radar up), so the
 // replacement opens without a backoff gap and the receiver stays
@@ -648,19 +650,20 @@ class RadarOverlay {
         this.paused = false;
         this._retryTimer = null;
         // Reconnect delay for the next attempt; null = start of the
-        // ladder. Reset by the first spoke frame, not by `open`.
+        // ladder. Reset by the first message, not by `open`.
         this._reconnectMs = null;
 
         // Stream state reported to C# (see _setState); null until the
         // first report.
         this.host = cfg.host ?? null;
         this.state = null;
-        // performance.now() of the last frame with a usable spoke, and
-        // of the current socket's open; null = none yet. Monotonic, so
-        // a wall-clock step (GPS / NTP time set) never fakes or hides
-        // a stall.
+        // performance.now() of the last frame with a usable spoke, of
+        // the current socket's open and of its creation; null = none
+        // yet. Monotonic, so a wall-clock step (GPS / NTP time set)
+        // never fakes or hides a stall.
         this.lastSpokeAt = null;
         this._openedAt = null;
+        this._createdAt = null;
 
         // rAF throttle for the CSS-position update path. We only
         // actually touch DOM when the boat moves or the range
@@ -792,8 +795,9 @@ class RadarOverlay {
         this.ws = ws;
         this.lastSpokeAt = null;
         this._openedAt = null;
+        this._createdAt = performance.now();
         this._setState('connecting');
-        // The backoff resets on the first spoke frame, not on `open`:
+        // The backoff resets on the first message, not on `open`:
         // a server that accepts the upgrade and then drops the socket
         // (radar gone, plugin restarting) must keep stretching the wait.
         ws.addEventListener('open', () => {
@@ -825,11 +829,11 @@ class RadarOverlay {
         this._retryLater();
     }
 
-    /** The server accepted the current socket, which then stayed silent
-     *  for DEAD_SOCKET_MS (see there): open a fresh one at once, from
-     *  the start of the backoff ladder in case it fails. The picture
-     *  was cleared when the socket went stale; the state goes from
-     *  `stale` to `connecting`. */
+    /** The current socket stayed silent for DEAD_SOCKET_MS (see there),
+     *  accepted or still in its handshake: open a fresh one at once,
+     *  from the start of the backoff ladder in case it fails. The
+     *  picture was cleared when the socket went stale; the state goes
+     *  from `stale` to `connecting`. */
     _replaceSilentSocket() {
         this._dropSocket();
         this._reconnectMs = null;
@@ -851,8 +855,8 @@ class RadarOverlay {
         // will never succeed); doubling each attempt up to a minute
         // matches what a thoughtful operator would tolerate while
         // still recovering quickly when the link comes back. Reset
-        // happens on the first spoke frame, and when a silent socket
-        // the server accepted is replaced.
+        // happens on the first message, and when a silent socket is
+        // replaced.
         if (this._reconnectMs == null) this._reconnectMs = 3000;
         const delay = this._reconnectMs;
         this._reconnectMs = Math.min(delay * 2, 60000);
@@ -939,17 +943,17 @@ class RadarOverlay {
 
     /**
      * Stale watchdog step, called once a second by the module timer
-     * (and directly by tests). An open socket that delivered no usable
-     * spoke for STALE_MS - since its last spoke, or since it opened -
-     * clears the picture and reports `stale`. Closed and paused
-     * overlays are already blank.
+     * (and directly by tests). A socket that delivered no usable spoke
+     * for STALE_MS - since its last spoke, else since it opened, else
+     * since it was created (a handshake that never completes) - clears
+     * the picture and reports `stale`; after DEAD_SOCKET_MS it is
+     * replaced. Closed and paused overlays are already blank.
      *
      * @param {number} now  performance.now() timestamp
      */
     checkStale(now) {
         if (this.destroyed || !this.ws) return;
-        const since = this.lastSpokeAt ?? this._openedAt;
-        if (since === null) return;
+        const since = this.lastSpokeAt ?? this._openedAt ?? this._createdAt;
         const silent = now - since;
         if (this.state === 'stale') {
             if (silent > DEAD_SOCKET_MS) this._replaceSilentSocket();

@@ -560,9 +560,11 @@ public sealed class RadarOverlayManager
             return;
         }
         _streamStates.TryGetValue(radarId, out var prev);
-        // A dead stream cycles stale / closed -> connecting with a growing
-        // backoff; the reconnect alone brings no picture, so the helm's
-        // NO DATA chip stays up until spokes flow.
+        // A dead stream reports stale or closed, then connecting for the
+        // replacement socket: a silent socket the server accepted is
+        // replaced at once, one the server closed after a growing backoff.
+        // The reconnect alone brings no picture, so the helm's NO DATA
+        // chip stays up until spokes flow.
         if (state == SpokeStreamState.Connecting
             && prev is SpokeStreamState.Stale or SpokeStreamState.Closed) return;
         if (prev == state) return;

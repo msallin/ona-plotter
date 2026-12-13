@@ -582,8 +582,9 @@ variation, never COG or 0); per spoke the opt-in wire bearing, else angle
 + heading, else the wire bearing, else the spoke is not painted. JS
 reports `OnSpokeStreamState` (`connecting`, `live`, `stale`, `closed`,
 `noHeading`, `dropped`); 5 s without spokes, a socket close or a page
-pause clears the canvas. A socket the server accepted that stays silent
-for 30 s is replaced at once, never backed off: an attached spoke socket
+pause clears the canvas. A socket that stays silent for 30 s (accepted,
+or stuck in its handshake) is replaced at once, never backed off; a
+socket the server closes backs off. An attached spoke socket
 is what keeps mayara's AutoStandby from standing a warming radar down.
 The NO DATA / NO HDG chips come from
 `RadarStreamChip` only, so the HUD card and Layers agree. Weak returns
