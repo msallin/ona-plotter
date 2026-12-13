@@ -97,6 +97,19 @@ public class PointForecastCacheTests
     }
 
     [Test]
+    public async Task Clear_DropsEveryCell()
+    {
+        var (cache, _) = Create();
+        cache.Put(47.35, 8.55, 36, Points, TestClock.FixedUtcNow);
+        cache.Put(10, 10, 36, Points, TestClock.FixedUtcNow);
+
+        cache.Clear();
+
+        await Assert.That(cache.Count).IsEqualTo(0);
+        await Assert.That(cache.TryGet(47.35, 8.55, 36, TimeSpan.FromHours(1), out _, out _)).IsFalse();
+    }
+
+    [Test]
     [Arguments(47.374, 8.541, 947, 171)]
     [Arguments(47.376, 8.524, 948, 170)]
     [Arguments(0.0, 0.0, 0, 0)]
