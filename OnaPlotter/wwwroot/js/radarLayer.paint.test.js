@@ -790,12 +790,95 @@ test('no spoke for 5 s clears the picture and reports stale; the next spoke repo
 test('an open socket that never delivers a spoke goes stale', () => {
     const host = fakeHost();
     const o = start({ host });
-    o.rec.checkStale(performance.now() + 60_000);
-    assert.equal(o.rec.state, 'connecting', 'not open yet: the connect itself is pending');
     fire(o.socket, 'open');
-    o.rec.checkStale(o.rec._openedAt + 6000);
+    o.rec.checkStale(o.rec._openedAt + STALE_MS);
+    assert.equal(o.rec.state, 'connecting', 'within 5 s of the open nothing happens');
+    o.rec.checkStale(o.rec._openedAt + STALE_MS + 1);
     assert.equal(o.rec.state, 'stale');
 });
+
+test('a handshake that never completes goes stale after 5 s and is replaced after 30 s', (t) => {
+    // A dead link: the upgrade request goes out, nothing answers, and
+    // the browser fires neither `open` nor `close` until its TCP
+    // timeout. The helm must see NO DATA and a fresh attempt long
+    // before that.
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const host = fakeHost();
+    const o = start({ host });
+    o.rec.checkStale(clock + STALE_MS);
+    assert.equal(o.rec.state, 'connecting', 'within 5 s of the attempt nothing happens');
+    o.rec.checkStale(clock + STALE_MS + 1);
+    assert.equal(o.rec.state, 'stale');
+    o.rec.checkStale(clock + DEAD_SOCKET_MS);
+    assert.equal(o.rec.ws, o.socket, 'kept up to the limit');
+
+    const opened = sockets.length;
+    clock += DEAD_SOCKET_MS + 1;
+    o.rec.checkStale(clock);
+    assert.equal(o.socket.closed, true);
+    assert.equal(sockets.length, opened + 1, 'no backoff gap');
+    assert.equal(o.rec.ws, sockets.at(-1));
+    assert.equal(o.rec._retryTimer, null);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'stale', 'connecting']);
+
+    // The replacement's own clock starts at its creation.
+    o.rec.checkStale(clock + STALE_MS);
+    assert.equal(o.rec.state, 'connecting');
+    o.rec.checkStale(clock + STALE_MS + 1);
+    assert.equal(o.rec.state, 'stale');
+});
+
+test('a handshake that completes late counts silence from the open', (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    const o = start();
+    clock += STALE_MS + 1;
+    o.rec.checkStale(clock);
+    assert.equal(o.rec.state, 'stale');
+    clock += 20_000;
+    fire(o.socket, 'open');
+    o.rec.checkStale(clock + DEAD_SOCKET_MS);
+    assert.equal(o.rec.ws, o.socket, 'an accepted socket gets its full 30 s');
+    o.rec.checkStale(clock + DEAD_SOCKET_MS + 1);
+    assert.notEqual(o.rec.ws, o.socket);
+});
+
+for (const [name, stop] of [
+    ['pause', () => radar.setRadarPaused(true)],
+    ['stop', (o) => radar.disableRadarOverlay(o.radarId)],
+]) {
+    test(`a ${name} while a replacement socket connects leaves no socket or timer`, (t) => {
+        let clock = 1000;
+        t.mock.method(performance, 'now', () => clock);
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const o = start();
+        try {
+            clock += STALE_MS + 1;
+            o.rec.checkStale(clock);
+            clock += DEAD_SOCKET_MS;
+            o.rec.checkStale(clock);
+            const replacement = o.rec.ws;
+            assert.notEqual(replacement, o.socket);
+
+            stop(o);
+            assert.equal(replacement.closed, true);
+            assert.equal(o.rec.ws, null);
+            assert.equal(o.rec._retryTimer, null);
+            // The closed replacement's late events and the watchdog
+            // open nothing.
+            const opened = sockets.length;
+            fire(replacement, 'close');
+            o.rec.checkStale(clock + 2 * DEAD_SOCKET_MS);
+            t.mock.timers.tick(120_000);
+            assert.equal(sockets.length, opened);
+            assert.equal(o.rec.ws, null);
+        } finally {
+            radar.setRadarPaused(false);
+        }
+    });
+}
 
 test('a noHeading overlay whose spokes stop goes stale', () => {
     radar.setBoatState(10, 20, null);

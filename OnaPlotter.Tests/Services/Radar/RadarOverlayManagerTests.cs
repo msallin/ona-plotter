@@ -1957,8 +1957,9 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task Reconnect_After_A_Dead_Stream_Keeps_No_Data_Until_Spokes_Flow()
     {
-        // A dead stream cycles stale -> closed -> connecting; the chip
-        // must not blink off for each reconnect attempt.
+        // A silent stream goes stale -> connecting, a server-closed one
+        // closed -> connecting; the chip must not blink off for each
+        // reconnect attempt.
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         using var page = new CancellationTokenSource();
