@@ -293,6 +293,24 @@ public class MapControlsTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Layers_Button_Has_Stable_Hook_And_Marks_Active_While_Panel_Open(bool open)
+    {
+        // The Layers panel opens from this button: hudLayout.js measures
+        // button.ctrl-btn-layers to line the panel up with it, and
+        // layout-matrix.spec.js / hud-layout.spec.js assert against the
+        // same class, so the hook must not depend on the label text.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p.Add(x => x.LayersPanelOpen, open));
+
+        var buttons = cut.FindAll(".map-controls button.ctrl-btn-layers");
+        await Assert.That(buttons.Count).IsEqualTo(1);
+        await Assert.That(buttons[0].TextContent).Contains("Layers");
+        await Assert.That(buttons[0].ClassList.Contains("active")).IsEqualTo(open);
+    }
+
+    [Test]
     public async Task Route_Menu_Item_Disabled_During_Edit()
     {
         // Tapping "Route" while already editing would double-start the

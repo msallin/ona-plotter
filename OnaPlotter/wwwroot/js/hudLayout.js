@@ -1,19 +1,23 @@
 // HUD layout measurement for the chart page.
 //
 // The bottom HUD stacks change height whenever a card appears, expands
-// or wraps. Three layouts need a live height:
+// or wraps. Several layouts need a live size:
 //   - .hud-stack-bc (anchor watch + active route, above the control
 //     bar): on maps too narrow for the bottom corner cards to sit
-//     beside it, CSS lifts those corners above it (--bc-stack-h).
-//   - .hud-stack-br (bottom-right corner cards): the Layers panel docks
-//     on the right and opens above them instead of over them
-//     (--br-stack-h).
+//     beside it, CSS lifts those corners above it (--bc-stack-h); the
+//     Layers panel opens above it while the map has the room.
+//   - .hud-stack-br (bottom-right corner cards): the edit-mode
+//     waypoint list keeps clear of them, and the Layers panel opens
+//     above them where its span reaches theirs and the map has the
+//     room (--br-stack-h).
 //   - the corner stacks beside the bottom-centre one (.hud-stack-br,
 //     .hud-stack-bl, .hud-stack-tl): on a short, wide map (phone
 //     landscape) the bottom corners keep the bottom edge and the
 //     bottom-centre stack is kept clear of their cards sideways, by
 //     the widest card's width (--br-stack-w, --bl-stack-w,
-//     --tl-stack-w).
+//     --tl-stack-w). --br-stack-w also tells the Layers panel whether
+//     its span reaches the bottom-right cards, and how far to slide
+//     left to clear them when it cannot open above them.
 //   - the route / polygon edit bar (.route-edit-bar, above the control
 //     bar): while editing, the cards that stay on screen (anchor drag
 //     alarm, engaged autopilot) are lifted above it (--edit-bar-h).
@@ -23,6 +27,13 @@
 //   The bar and the strip come and go with edit mode, so they are
 //   picked up from the container's children on every change instead of
 //   once at attach.
+//   - the control bar's Layers button: the Layers panel opens from it,
+//     so the button's right edge is published as its distance in from
+//     the map's right edge (--layers-btn-right). The bar is centred and
+//     sized by its content, so the button moves whenever the bar's
+//     width changes (labels, keyboard hints, the Stop and Race buttons,
+//     the compact tier, Big screen mode, a font swap) and whenever the
+//     map's width changes; both are observed.
 // This module only measures and publishes those sizes as custom
 // properties on .map-container; every layout decision stays in app.css.
 
@@ -60,6 +71,29 @@ export function sideStackOffset(cardWidths, gap) {
     const widest = Math.max(0, ...cardWidths.filter(w => w > 0));
     return bottomStackOffset(widest, gap);
 }
+
+/**
+ * Distance from the map's right edge in to the Layers button's right
+ * edge, in whole px and never negative (a button poking past the map
+ * edge lines the panel up with the edge).
+ *
+ * Example: (1280, 890) -> 390; (1280.4, 889.8) -> 391; (800, 810) -> 0.
+ *
+ * @param {number} containerRight  the map container's right edge in px
+ * @param {number} buttonRight     the Layers button's right edge in px
+ * @returns {number} offset in whole px
+ */
+export function anchorRightOffset(containerRight, buttonRight) {
+    if (!Number.isFinite(containerRight) || !Number.isFinite(buttonRight)) return 0;
+    return Math.max(0, Math.round(containerRight - buttonRight));
+}
+
+// The control bar and the Layers button in it, and the property the
+// button's offset is published as (absent while there is no button;
+// app.css then falls back to the map edge).
+const CONTROL_BAR = '.map-controls';
+const LAYERS_BUTTON = '.ctrl-btn-layers';
+const LAYERS_PROP = '--layers-btn-right';
 
 // Published stack heights: stack selector -> custom property.
 const STACKS = [
@@ -113,6 +147,8 @@ export function observeBottomStack(mapElement) {
     // ResizeObserver can exist before publish starts (un)observing the bar.
     const observer = new ResizeObserver(publish);
     _observer = observer;
+    // Control bar currently observed (Blazor may replace the element).
+    let controlBar = null;
     function publish() {
         // HUD gap, read off a stack (the edit bar has none of its own).
         const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap) || 0;
@@ -139,8 +175,30 @@ export function observeBottomStack(mapElement) {
             const widths = cards.map(card => card.getBoundingClientRect().width);
             container.style.setProperty(side.prop, `${sideStackOffset(widths, gap)}px`);
         }
+        publishLayersAnchor();
+    }
+    function publishLayersAnchor() {
+        const bar = container.querySelector?.(CONTROL_BAR) ?? null;
+        if (bar !== controlBar) {
+            if (controlBar) observer.unobserve(controlBar);
+            if (bar) observer.observe(bar);
+            controlBar = bar;
+        }
+        const button = bar?.querySelector?.(LAYERS_BUTTON) ?? null;
+        if (!button) {
+            container.style.removeProperty(LAYERS_PROP);
+            return;
+        }
+        const offset = anchorRightOffset(
+            container.getBoundingClientRect().right,
+            button.getBoundingClientRect().right);
+        container.style.setProperty(LAYERS_PROP, `${offset}px`);
     }
     for (const [el] of stacks) observer.observe(el);
+    // The map's own width moves the centred bar. The container is sized
+    // by the page, not by its content, so the properties published on it
+    // cannot resize it and loop this observer.
+    observer.observe(container);
     // Direct children only: the edit panels render straight into the
     // container, and a subtree watch would fire on every HUD repaint.
     _mutations = new MutationObserver(publish);

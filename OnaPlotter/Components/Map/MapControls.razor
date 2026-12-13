@@ -359,8 +359,10 @@
        More menu still carries a Layers row for the desktop overflow
        but it's gated by .ctrl-more-overflow which only shows on
        phone - on phone the bar version is enough so the duplicate
-       is suppressed below in the @media block. *@
-    <button class="ctrl-btn @(LayersPanelOpen ? "active" : "")" @onclick="OnToggleLayers"
+       is suppressed below in the @media block.
+       ctrl-btn-layers is the hook hudLayout.js measures so the panel
+       opens from this button. *@
+    <button class="ctrl-btn ctrl-btn-layers @(LayersPanelOpen ? "active" : "")" @onclick="OnToggleLayers"
             title="Layers panel">
         <span class="ctrl-ico">@((MarkupString)Icons.Layers)</span>
         <span class="ctrl-lbl">Layers</span>

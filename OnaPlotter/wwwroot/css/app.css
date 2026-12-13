@@ -5518,20 +5518,82 @@ html.night-mode-global body {
 }
 
 .chart-panel {
-    /* Docked to the right edge instead of floating over the middle of
-       the chart where own ship usually is: above the control bar and
-       above the bottom-right HUD cards (their live height comes from
-       hudLayout.js as --br-stack-h), so it never covers HDG or depth.
-       The 18rem cap keeps a usable panel under a tall corner stack; it
-       then overlaps the cards rather than shrinking to a sliver. On a
-       compact map it becomes a full-width bottom sheet (see the rule
-       after this one). */
-    --layers-bottom: min(
-        max(var(--panel-bottom), calc(var(--hud-edge) + var(--br-stack-h, 0px))),
-        calc(100cqb - 18rem));
+    /* Opens from the control bar's Layers button: its right edge lines
+       up with the button's (hudLayout.js publishes the button's distance
+       in from the map's right edge as --layers-btn-right) and it grows
+       up and to the left, so the panel appears where the helm tapped.
+       The clamp is a safety bound that keeps the widest panel inside the
+       map (a bar wider than the map puts the button past its edge). */
+    --layers-panel-max-w: 24rem;
+    --layers-min-w: 220px;
+    --layers-right-max: calc(100cqi - var(--hud-edge) - var(--layers-panel-max-w));
+    --layers-btn-edge: clamp(var(--hud-edge), var(--layers-btn-right, var(--hud-edge)), var(--layers-right-max));
+    /* Above the bar and the bottom-centre cards (anchor watch, active
+       route; the edit bar too while editing), so they stay readable
+       beside the open panel. */
+    --layers-lift: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
+    /* The bottom corner cards (depth and tide left; heading, autopilot
+       right) are never hidden by the panel. Its left edge never passes
+       the bottom-left cards: it is sized to its content (fit-content)
+       between that bound and its right edge, so where the room is
+       short it narrows instead of reaching over them. Where its span
+       reaches the bottom-right cards (the bar runs under them on a
+       mid-width map), in this order:
+         1. it opens above that stack too, while that leaves 18rem;
+         2. otherwise it keeps the lift above the bottom-centre cards
+            and slides left until it clears them, narrowing towards the
+            bottom-left bound if it has to;
+         3. only where that leaves less than its min-width does it drop
+            flush above the bar on the button (and cover cards).
+       The corner stacks' insets and the right stack's bottom
+       (--layers-bl-edge, --layers-br-edge, --layers-br-bottom) follow
+       their tier, see the rules after this one; --bl-stack-w and
+       --br-stack-w are the widest card plus the HUD gap, --br-stack-h
+       the stack height plus the gap (hudLayout.js).
+       No CSS if(): each flag below is a max(0px, ...) term that is 0px
+       on one side of its condition and, times 1e6, larger than any map
+       on the other, so a surrounding min() / max() picks a side.
+       - overlap: how far the panel's span at the button reaches into
+         the right stack (positive while they overlap);
+       - short: 0px while the map has 18rem above the right stack (and
+         the bottom-centre cards), huge without it;
+       - slide: 0px unless both, then the overlap;
+       - tight: 0px unless sliding leaves less than the min-width
+         between the bottom-left bound and the slid right edge. */
+    --layers-bl-edge: var(--hud-edge);
+    --layers-br-edge: var(--hud-edge);
+    --layers-br-bottom: var(--hud-edge);
+    --layers-left-bound: calc(var(--layers-bl-edge) + var(--bl-stack-w, 0px));
+    --layers-br-top: calc(var(--layers-br-bottom) + var(--br-stack-h, 0px));
+    --layers-br-overlap: calc(var(--layers-br-edge) + var(--br-stack-w, 0px) - var(--layers-btn-edge));
+    --layers-br-short: calc(max(0px, calc(18rem - (100cqb - var(--hud-edge)
+        - max(var(--layers-lift), var(--layers-br-top))))) * 1e6);
+    --layers-slide: min(max(0px, var(--layers-br-overlap)), var(--layers-br-short));
+    --layers-tight: min(calc(var(--layers-slide) * 1e6),
+        calc(max(0px, calc(var(--layers-min-w) - (100cqi - var(--layers-left-bound)
+            - var(--layers-btn-edge) - var(--layers-slide)))) * 1e6));
+    --layers-right: min(calc(var(--layers-btn-edge) + max(0px, calc(var(--layers-slide) - var(--layers-tight)))),
+        var(--layers-right-max));
+    --layers-left: max(var(--hud-edge), calc(var(--layers-left-bound) - var(--layers-tight)));
+    /* The right stack's top while lifting above it; far below the map
+       (out of the max() below) without an overlap or without the room. */
+    --layers-br-clear: calc(var(--layers-br-top)
+        - max(0px, calc(1px - var(--layers-br-overlap))) * 1e6
+        - var(--layers-br-short));
+    --layers-target: calc(max(var(--layers-lift), var(--layers-br-clear)) - var(--layers-tight));
+    --layers-room: calc(100cqb - var(--hud-edge) - var(--layers-target));
+    /* Lifted while that leaves 18rem of panel; with less (a short map)
+       it drops flush above the bar and covers the cards rather than
+       shrinking to a sliver. */
+    --layers-bottom: max(var(--panel-bottom),
+        calc(var(--layers-target) - max(0px, calc(18rem - var(--layers-room))) * 1e6));
     position: absolute;
     bottom: var(--layers-bottom);
-    right: var(--hud-edge);
+    right: var(--layers-right);
+    left: var(--layers-left);
+    width: fit-content;
+    /* Right-aligned at --layers-right when narrower than the room. */
+    margin-left: auto;
     z-index: var(--z-controls);
     background: var(--panel-bg);
     color: var(--panel-text);
@@ -5544,11 +5606,15 @@ html.night-mode-global body {
        panel reads as an overlay without melting the GPU. */
     border-radius: 8px;
     padding: 10px 14px;
-    min-width: 220px;
-    max-width: min(24rem, calc(100cqi - 2 * var(--hud-edge)));
-    /* Sized to the map, never the viewport: everything between the bar
-       and the top edge of the chart, so no row ever ends up clipped
-       by the map's overflow:hidden where it can't be scrolled to. */
+    min-width: var(--layers-min-w);
+    /* Never wider than the room between its bounds, even below its
+       min-content (it then scrolls inside), so long content cannot push
+       its right edge onto the bottom-right cards. */
+    max-width: min(var(--layers-panel-max-w), calc(100cqi - var(--layers-left) - var(--layers-right)));
+    /* Sized to the map, never the viewport: everything between its
+       bottom and the top edge of the chart, so no row ever ends up
+       clipped by the map's overflow:hidden where it can't be scrolled
+       to. */
     max-height: calc(100cqb - var(--layers-bottom) - var(--hud-edge));
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -5558,25 +5624,46 @@ html.night-mode-global body {
     contain: layout paint;
 }
 
-/* Below 1280 px the bottom-right cards already sit above the
-   bottom-centre stack, so the panel clears both. */
+/* The bottom-right stack's baseline per tier (see .hud-stack-br): at
+   the map edge from 1280 px, above the bar and the bottom-centre stack
+   below that, and above the edit bar while editing. */
 @container map (max-width: 1279px) {
     .chart-panel {
-        --layers-bottom: min(
-            calc(var(--panel-bottom) + var(--bc-stack-h, 0px) + var(--br-stack-h, 0px)),
-            calc(100cqb - 18rem));
+        --layers-br-bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 0px));
     }
 }
-/* Compact map (same tier as the compact control bar): a bottom sheet
-   right above the bar. On a short landscape map the 18rem floor above
-   would otherwise push the docked panel down over the bar. */
-@container map (max-width: 719px) or (max-height: 440px) {
+.map-container.editing > .chart-panel {
+    --layers-br-bottom: var(--layers-lift);
+}
+html:fullscreen .chart-panel {
+    --layers-bl-edge: max(24px, var(--safe-left));
+    --layers-br-edge: max(24px, var(--safe-right));
+}
+
+/* Short map (phone landscape): a pop-over flush above the bar, on the
+   button, using all the height left; lifting it above the cards would
+   leave a sliver, so it covers them while open. */
+@container map (max-height: 440px) {
+    .map-container .chart-panel {
+        --layers-bottom: var(--panel-bottom);
+        --layers-slide: 0px;
+        --layers-left-bound: var(--hud-edge);
+    }
+}
+/* Narrow map (phone portrait, iPad mini portrait with the sidebar): a
+   full-width bottom sheet right above the bar, capped at 60 % of the
+   map so the chart around own ship stays in view; it covers the bottom
+   cards while open. After the short-map rule so the sheet geometry
+   wins on a map that is both. */
+@container map (max-width: 719px) {
     .map-container .chart-panel {
         --layers-bottom: var(--panel-bottom);
         left: var(--hud-edge);
         right: var(--hud-edge);
+        width: auto;
         min-width: 0;
         max-width: none;
+        max-height: min(60cqb, calc(100cqb - var(--panel-bottom) - var(--hud-edge)));
     }
 }
 
@@ -5644,7 +5731,7 @@ html.night-mode-global body {
     .section-toggle { min-height: 48px; padding: 12px 4px !important; }
     /* Wider panel on touch so the descriptions don't push the reorder
        controls off-screen on portrait-phone widths. */
-    .chart-panel { min-width: min(300px, calc(100cqi - 2 * var(--hud-edge))); padding: 14px 16px; }
+    .chart-panel { --layers-min-w: min(300px, calc(100cqi - 2 * var(--hud-edge))); padding: 14px 16px; }
     /* Destructive-action buttons in Layers rows: keep them tappable
        without growing the row height. 40 px is the commercial-chart-
        plotter standard. */
@@ -7486,7 +7573,7 @@ html.night-mode-global body {
 }
 .page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 1rem; }
 /* Layers panel at helm size: wider, with readable section headers. */
-.page.page-big-type .chart-panel { max-width: min(30rem, calc(100cqi - 2 * var(--hud-edge))); font-size: 1.05rem; }
+.page.page-big-type .chart-panel { --layers-panel-max-w: 30rem; font-size: 1.05rem; }
 .page.page-big-type .chart-panel-header,
 .page.page-big-type .section-toggle { font-size: 0.95rem; }
 .page.page-big-type .ctrl-more-item {

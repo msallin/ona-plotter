@@ -1,10 +1,11 @@
 // Tests for hudLayout.js. Covers the stack heights the bottom corner
-// HUD cards and the Layers panel are lifted by.
+// HUD cards are lifted by and the Layers button offset the Layers panel
+// opens from.
 // Run with: node --test OnaPlotter/wwwroot/js/hudLayout.test.js
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bottomStackOffset, sideStackOffset, observeBottomStack, detachBottomStack } from './hudLayout.js';
+import { bottomStackOffset, sideStackOffset, anchorRightOffset, observeBottomStack, detachBottomStack } from './hudLayout.js';
 
 describe('bottomStackOffset', () => {
     it('is zero for an empty stack', () => {
@@ -52,6 +53,34 @@ describe('sideStackOffset', () => {
     });
 });
 
+describe('anchorRightOffset', () => {
+    it('is zero for non-finite edges', () => {
+        assert.equal(anchorRightOffset(NaN, 890), 0);
+        assert.equal(anchorRightOffset(1280, undefined), 0);
+        assert.equal(anchorRightOffset(Infinity, 890), 0);
+        assert.equal(anchorRightOffset(1280, -Infinity), 0);
+    });
+
+    it('is the distance from the map edge in to the button edge', () => {
+        // Notebook (1440 x 900, sidebar open): 1280 px map, the centred
+        // bar's Layers button ends at 890 px.
+        assert.equal(anchorRightOffset(1280, 890), 390);
+    });
+
+    it('rounds fractional layout edges', () => {
+        assert.equal(anchorRightOffset(1280.4, 889.8), 391);
+        assert.equal(anchorRightOffset(1280.2, 890), 390);
+    });
+
+    it('is zero when the button pokes past the map edge', () => {
+        assert.equal(anchorRightOffset(800, 810), 0);
+    });
+
+    it('is zero when the button ends on the map edge', () => {
+        assert.equal(anchorRightOffset(800, 800), 0);
+    });
+});
+
 // Minimal DOM + observer stand-ins: a map div inside a .map-container
 // that holds a .hud-stack-bc and, unless brHeight is null, a
 // .hud-stack-br of the given heights. `children` is mutable: push
@@ -76,20 +105,39 @@ const SAFETY_STRIP_SELECTOR = ':scope > .hud-safety-strip';
 function fakeStrip(height) {
     return { ...fakeStack(height), classes: ['hud-safety-strip'] };
 }
+// The control bar and its Layers button. `buttonRight` is the button's
+// right edge in px; null leaves the bar without a Layers button.
+function fakeControlBar(buttonRight) {
+    const button = buttonRight === null ? null
+        : { right: buttonRight, getBoundingClientRect() { return { right: this.right }; } };
+    return {
+        button,
+        querySelector: (sel) => (sel === '.ctrl-btn-layers' ? button : null),
+    };
+}
 // `left: true` adds the two left corner stacks (.hud-stack-bl / -tl).
-function fakeMap(stackHeight, brHeight = null, { left = false } = {}) {
+// `controlBar` is a fakeControlBar() or null (no bar rendered); the
+// container's right edge is `right` px (mutable: `container.right`).
+function fakeMap(stackHeight, brHeight = null, { left = false, controlBar = null, right = 1280 } = {}) {
     const props = {};
     const stack = fakeStack(stackHeight);
     const br = brHeight === null ? null : fakeStack(brHeight);
     const bl = left ? fakeStack(56) : null;
     const tl = left ? fakeStack(97) : null;
     const container = {
-        style: { setProperty: (k, v) => { props[k] = v; } },
+        right,
+        controlBar,
+        style: {
+            setProperty: (k, v) => { props[k] = v; },
+            removeProperty: (k) => { delete props[k]; },
+        },
         children: [],
+        getBoundingClientRect() { return { right: this.right }; },
         querySelector: (sel) => (sel === '.hud-stack-bc' ? stack
             : sel === '.hud-stack-br' ? br
             : sel === '.hud-stack-bl' ? bl
             : sel === '.hud-stack-tl' ? tl
+            : sel === '.map-controls' ? container.controlBar
             : sel === EDIT_BAR_SELECTOR ? firstEditBar(container.children)
             : sel === SAFETY_STRIP_SELECTOR ? container.children.find(c => c.classes.includes('hud-safety-strip')) ?? null
             : null),
@@ -143,15 +191,17 @@ describe('observeBottomStack', () => {
         assert.equal(props['--bc-stack-h'], '0px');
     });
 
-    it('publishes the bottom-right stack for the Layers panel', () => {
-        // Desktop with the HDG card bottom right: the panel opens above it.
+    it('publishes the bottom-right stack height', () => {
+        // Desktop with the HDG card bottom right: the edit-mode waypoint
+        // list keeps clear of it.
         const observers = installObserverStub();
-        const { mapElement, br, props } = fakeMap(0, 108);
+        const { mapElement, container, stack, br, props } = fakeMap(0, 108);
         observeBottomStack(mapElement);
         assert.equal(props['--bc-stack-h'], '0px');
         assert.equal(props['--br-stack-h'], '116px');
         assert.equal(observers.length, 1);
-        assert.equal(observers[0].targets.length, 2);
+        assert.equal(observers[0].targets.length, 3);
+        for (const el of [stack, br, container]) assert.ok(observers[0].targets.includes(el));
 
         br.height = 0;
         observers[0].cb();
@@ -343,5 +393,85 @@ describe('observeBottomStack', () => {
         depth.width = 140;
         observers[0].cb();
         assert.equal(props['--bl-stack-w'], '148px');
+    });
+
+    it('publishes the Layers button offset at attach and observes bar and map', () => {
+        // Notebook (1440 x 900, sidebar open): 1280 px map, Layers button
+        // ends 390 px in from its right edge.
+        const observers = installObserverStub();
+        const controlBar = fakeControlBar(890);
+        const { mapElement, container, props } = fakeMap(0, 108, { controlBar });
+        observeBottomStack(mapElement);
+        assert.equal(props['--layers-btn-right'], '390px');
+        assert.ok(observers[0].targets.includes(controlBar));
+        assert.ok(observers[0].targets.includes(container));
+    });
+
+    it('republishes when the bar grows and moves the button', () => {
+        // A route goes active: Stop joins the centred bar, which grows
+        // both ways and moves the Layers button right.
+        const observers = installObserverStub();
+        const controlBar = fakeControlBar(890);
+        const { mapElement, props } = fakeMap(0, 108, { controlBar });
+        observeBottomStack(mapElement);
+
+        controlBar.button.right = 930;
+        observers[0].cb();
+        assert.equal(props['--layers-btn-right'], '350px');
+    });
+
+    it('republishes when the map narrows', () => {
+        // The sidebar widens: the map loses 160 px and the centred bar
+        // follows half of it.
+        const observers = installObserverStub();
+        const controlBar = fakeControlBar(890);
+        const { mapElement, container, props } = fakeMap(0, 108, { controlBar });
+        observeBottomStack(mapElement);
+
+        container.right = 1120;
+        controlBar.button.right = 810;
+        observers[0].cb();
+        assert.equal(props['--layers-btn-right'], '310px');
+    });
+
+    it('publishes no offset without a bar or a Layers button', () => {
+        // CSS then falls back to the map edge (var fallback).
+        installObserverStub();
+        const { mapElement, props } = fakeMap(0, 108);
+        observeBottomStack(mapElement);
+        assert.equal(props['--layers-btn-right'], undefined);
+
+        detachBottomStack();
+        const noButton = fakeMap(0, 108, { controlBar: fakeControlBar(null) });
+        observeBottomStack(noButton.mapElement);
+        assert.equal(noButton.props['--layers-btn-right'], undefined);
+    });
+
+    it('drops the offset and follows a bar that leaves and returns', () => {
+        // Blazor re-renders the bar as a new element: the old one stops
+        // being observed, the new one is, and the offset follows it.
+        const observers = installObserverStub();
+        const first = fakeControlBar(890);
+        const { mapElement, container, props } = fakeMap(0, 108, { controlBar: first });
+        observeBottomStack(mapElement);
+
+        container.controlBar = null;
+        observers.mutation[0].cb();
+        assert.equal(props['--layers-btn-right'], undefined);
+        assert.ok(!observers[0].targets.includes(first));
+
+        const second = fakeControlBar(900);
+        container.controlBar = second;
+        observers.mutation[0].cb();
+        assert.equal(props['--layers-btn-right'], '380px');
+        assert.ok(observers[0].targets.includes(second));
+    });
+
+    it('re-attaching with a bar still disconnects the previous observer', () => {
+        const observers = installObserverStub();
+        observeBottomStack(fakeMap(10, null, { controlBar: fakeControlBar(890) }).mapElement);
+        observeBottomStack(fakeMap(20, null, { controlBar: fakeControlBar(890) }).mapElement);
+        assert.equal(observers[0].disconnected, true);
+        assert.equal(observers[1].disconnected, false);
     });
 });

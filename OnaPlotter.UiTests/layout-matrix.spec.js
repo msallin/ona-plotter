@@ -136,12 +136,29 @@ for (const vp of VIEWPORTS) {
             });
         }
 
-        test(`Layers panel stays inside the map (${vp.width}x${vp.height})`, async ({ page }) => {
+        test(`Layers panel opens from its button inside the map (${vp.width}x${vp.height})`, async ({ page }) => {
             await page.goto('map');
             await waitForMapReady(page);
-            await page.locator('.map-controls .ctrl-btn', { hasText: 'Layers' }).click();
+            // Opening the panel never shifts or resizes the chart: same
+            // viewport box, same map size. (Not the pan transform: Follow
+            // is on by default and pans after a moving boat.)
+            const chartPosition = () => page.evaluate(() => ({
+                viewport: JSON.stringify(document.querySelector('.map-viewport')?.getBoundingClientRect()),
+                map: `${document.getElementById('mapDiv')?.offsetWidth}x${document.getElementById('mapDiv')?.offsetHeight}`,
+            }));
+            const layers = page.locator('.map-controls .ctrl-btn-layers');
+            // A click scrolls its target into view, which would scroll
+            // the clipping map container itself if the bar ever ran past
+            // it ("chart overlays fit" reports that); do that first so
+            // only the panel opening is measured.
+            await layers.scrollIntoViewIfNeeded();
+            const chartBefore = await chartPosition();
+            await layers.click();
             const panel = page.locator('.chart-panel');
             await expect(panel).toBeVisible();
+            await expect(layers).toHaveClass(/active/);
+            expect(await chartPosition(), 'chart moved when the panel opened').toEqual(chartBefore);
+
             const [m] = await boxes(page, ['.map-container']);
             const [p] = await boxes(page, ['.chart-panel']);
             expect(p.y >= m.y - 1 && p.y + p.h <= m.y + m.h + 1, 'panel height fits the map').toBe(true);
@@ -149,13 +166,49 @@ for (const vp of VIEWPORTS) {
             // Never over the control bar: MOB stays one tap away.
             const [bar] = await boxes(page, ['.map-controls']);
             expect(intersects(p, bar), 'panel covers the control bar').toBe(false);
-            // Docked right, it opens above the bottom-right HUD cards
-            // (HDG, depth) instead of over them. A compact map's bottom
-            // sheet covers the corners by design.
+
+            // It opens from the Layers button: straight above it, and on
+            // a wide map with its right edge on the button's. A narrow
+            // map's bottom sheet spans the map, capped at 60 % of it.
+            const [btn] = await boxes(page, ['.map-controls .ctrl-btn-layers']);
+            const corner = await boxes(page, ['.hud-stack-br .hud-card']);
+            const overButton = p.x < btn.x + btn.w && p.x + p.w > btn.x;
+            if (m.w >= 720) {
+                // A bar wider than the map ("chart overlays fit" reports
+                // it) puts the button past the map edge; the panel then
+                // stays clamped inside the map, checked above. Otherwise
+                // it is over the button with its right edge on the
+                // button's, or, with no room above the bottom-right cards,
+                // slid left just clear of them.
+                if (bar.x >= m.x - 1 && bar.x + bar.w <= m.x + m.w + 1) {
+                    const onButton = overButton && Math.abs((p.x + p.w) - (btn.x + btn.w)) <= 2;
+                    const slidClear = corner.length > 0 && corner.every(card => p.x + p.w <= card.x + 1);
+                    expect(onButton || slidClear, 'panel neither on the button nor slid clear of the corner').toBe(true);
+                }
+            } else {
+                expect(overButton, 'panel is not over the Layers button').toBe(true);
+                expect(p.h, 'bottom sheet taller than 60 % of the map').toBeLessThanOrEqual(0.6 * m.h + 1);
+            }
+            // Never over the bottom corner cards (depth left; heading,
+            // autopilot right): it opens above the right ones or slides
+            // clear, and never reaches past the left ones. Only the
+            // compact tiers' sheet and pop-over cover them by design.
             if (m.w >= 720 && m.h >= 440) {
-                for (const card of await boxes(page, ['.hud-stack-br .hud-card'])) {
+                for (const card of corner) {
                     expect(intersects(p, card), 'panel covers a bottom-right HUD card').toBe(false);
                 }
+                for (const card of await boxes(page, ['.hud-stack-bl .hud-card'])) {
+                    expect(intersects(p, card), 'panel covers a bottom-left HUD card').toBe(false);
+                }
+            }
+            // Either above the bottom-centre cards (anchor watch, route,
+            // when the server reports any; hud-layout.spec.js stubs an
+            // anchor watch) or, without the room, flush above the bar over
+            // them; never half over a card.
+            for (const card of await boxes(page, ['.hud-stack-bc .hud-card'])) {
+                const above = p.y + p.h <= card.y + 1;
+                const dropped = bar.y - (p.y + p.h) <= 8;
+                expect(above || dropped, 'panel half covers a bottom-centre card').toBe(true);
             }
         });
     });
