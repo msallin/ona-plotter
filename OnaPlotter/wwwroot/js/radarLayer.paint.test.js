@@ -76,8 +76,9 @@ class FakeSocket {
 globalThis.WebSocket = FakeSocket;
 
 const radar = await import('./radarLayer.js');
-const { overlayFor, pixelPriority, STALE_MS, DEAD_SOCKET_MS } = radar._internal;
-const map = { on() {}, off() {}, getPanes: () => ({ overlayPane: {} }) };
+const { overlayFor, pixelPriority, STALE_MS, DEAD_SOCKET_MS, ANTENNA_REPOSITION_MIN_MS } = radar._internal;
+// Zoom 15: ~4.7 m per screen pixel at latitude 10.
+const map = { on() {}, off() {}, getPanes: () => ({ overlayPane: {} }), getZoom: () => 15 };
 
 // --- Spoke encoding (RadarMessage.spokes = field 2) ---------------------
 
@@ -486,7 +487,56 @@ test('antenna position from the spokes anchors canvas and rings', () => {
     const anchors = leaflet.anchors.length;
     send({ angle: 17, range: 1000, data: cells(16), lat: 10.000201, lon: 20.0003 });
     assert.equal(leaflet.anchors.length, anchors);
-    assert.deepEqual(o.rec.antenna, { lat: 10.0002, lon: 20.0003 });
+    assert.deepEqual(o.rec.antenna, { lat: 10.000201, lon: 20.0003 }, 'recorded for the next reposition');
+});
+
+test('under way the antenna moves the canvas once per screen pixel, at most four times a second', (t) => {
+    // 20 kn is ~10 m/s; spokes report the antenna at radar rate. At
+    // zoom 15 one screen pixel is ~4.7 m here.
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    radar.setBoatState(10, 20, 0);
+    start();
+    send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
+    const anchors = leaflet.anchors.length;
+    const ring = leaflet.groups.at(-1).layers.find(l => l.kind === 'circle');
+    const north = (metres) => 10 + metres / 111_320;
+
+    // 2 m: under a pixel, nothing moves.
+    clock += 300;
+    send({ angle: 17, range: 1000, data: cells(16), lat: north(2), lon: 20 });
+    assert.equal(leaflet.anchors.length, anchors);
+
+    // 6 m: a pixel and more, canvas and rings follow.
+    clock += 300;
+    send({ angle: 18, range: 1000, data: cells(16), lat: north(6), lon: 20 });
+    assert.equal(leaflet.anchors.length, anchors + 1);
+    assert.equal(leaflet.anchors.at(-1).lat, north(6));
+    assert.deepEqual(ring.latlng, [north(6), 20]);
+
+    // Another 6 m inside the window waits for the next frame after it.
+    clock += ANTENNA_REPOSITION_MIN_MS - 1;
+    send({ angle: 19, range: 1000, data: cells(16), lat: north(12), lon: 20 });
+    assert.equal(leaflet.anchors.length, anchors + 1);
+    clock += 1;
+    send({ angle: 20, range: 1000, data: cells(16), lat: north(13), lon: 20 });
+    assert.equal(leaflet.anchors.length, anchors + 2);
+    assert.equal(leaflet.anchors.at(-1).lat, north(13));
+});
+
+test('a boat fix places the canvas at the latest antenna position', (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    radar.setBoatState(10, 20, 0);
+    start();
+    send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
+    // Under a pixel: recorded, not placed.
+    clock += 300;
+    send({ angle: 17, range: 1000, data: cells(16), lat: 10.00001, lon: 20 });
+    assert.equal(leaflet.anchors.at(-1).lat, 10);
+
+    radar.setBoatState(10.00002, 20, 0);
+    assert.equal(leaflet.anchors.at(-1).lat, 10.00001);
 });
 
 test('spokes that stop carrying a position hand the anchor back to own boat', () => {
@@ -772,7 +822,7 @@ test('frames dropped mid-zoom keep a live stream from going stale', (t) => {
     assert.equal(o.rec.state, 'live', 'would be stale counting from the last painted frame');
 });
 
-test('a stale socket that stays silent is abandoned and reopened', (t) => {
+test('a stale socket that stays silent is replaced at once', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     radar.setBoatState(10, 20, 0);
     const host = fakeHost();
@@ -787,17 +837,75 @@ test('a stale socket that stays silent is abandoned and reopened', (t) => {
     // A half-open socket never fires `close`.
     const opened = sockets.length;
     o.rec.checkStale(t0 + DEAD_SOCKET_MS + 1);
-    assert.equal(o.rec.ws, null);
-    assert.equal(o.rec.state, 'closed');
-    t.mock.timers.tick(3000);
-    assert.equal(sockets.length, opened + 1, 'reconnected after the backoff');
+    assert.equal(o.socket.closed, true);
+    assert.equal(sockets.length, opened + 1, 'no backoff gap');
+    assert.equal(o.rec.ws, sockets.at(-1));
     assert.equal(o.rec.state, 'connecting');
     // The abandoned socket's late events change nothing.
     fire(o.socket, 'close');
     sendOn(o.socket, { angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.rec.state, 'connecting');
     assert.equal(o.litCount(), 0);
-    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'stale', 'closed', 'connecting']);
+    t.mock.timers.tick(60_000);
+    assert.equal(sockets.length, opened + 1, 'no reconnect timer left behind');
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'stale', 'connecting']);
+
+    // The new socket's first spoke paints as usual.
+    fire(sockets.at(-1), 'open');
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.rec.state, 'live');
+    assert.equal(o.lit(7, 4), true);
+});
+
+test('a warming radar keeps a spoke socket attached: each silent socket is replaced without a gap', (t) => {
+    // mayara holds an antenna up only while a spoke receiver is
+    // attached. A warming radar sends no spokes for minutes; growing
+    // reconnect gaps would leave it unwatched just as transmit begins.
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const o = start();
+    for (let round = 0; round < 6; round++) {
+        const socket = o.rec.ws;
+        fire(socket, 'open');
+        clock += STALE_MS + 1;
+        o.rec.checkStale(clock);
+        assert.equal(o.rec.state, 'stale');
+        clock += DEAD_SOCKET_MS;
+        o.rec.checkStale(clock);
+        assert.equal(socket.closed, true, `round ${round}: silent socket given up`);
+        assert.notEqual(o.rec.ws, socket, `round ${round}: replaced in the same step`);
+        assert.equal(o.rec.ws, sockets.at(-1));
+    }
+    assert.equal(o.rec._retryTimer, null);
+});
+
+test('a replacement socket the server refuses backs off from the start of the ladder', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const o = start();
+    // Two refusals stretch the ladder to 12 s.
+    fire(o.rec.ws, 'close');
+    t.mock.timers.tick(3000);
+    fire(o.rec.ws, 'close');
+    t.mock.timers.tick(6000);
+    assert.equal(o.rec._reconnectMs, 12_000);
+
+    // Accepted, then silent: replaced at once.
+    fire(o.rec.ws, 'open');
+    const openedAt = o.rec._openedAt;
+    o.rec.checkStale(openedAt + STALE_MS + 1);
+    o.rec.checkStale(openedAt + DEAD_SOCKET_MS + 1);
+    const replacement = o.rec.ws;
+    assert.notEqual(replacement, null);
+
+    // The replacement fails before opening: 3 s, not 12 s.
+    const opened = sockets.length;
+    fire(replacement, 'close');
+    assert.equal(o.rec.state, 'closed');
+    t.mock.timers.tick(2999);
+    assert.equal(sockets.length, opened);
+    t.mock.timers.tick(1);
+    assert.equal(sockets.length, opened + 1);
 });
 
 test('a repeated start for a running overlay reports its state again', () => {
