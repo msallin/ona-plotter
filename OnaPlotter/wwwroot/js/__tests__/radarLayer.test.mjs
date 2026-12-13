@@ -117,13 +117,12 @@ test('headingToSpokeOffset: quarter turn east is +N/4', () => {
 
 // --- computeSpokeIndex policy --------------------------------------------
 //
-// Pins the default behaviour. A provider (e.g. Mayara) can put a
-// bow-relative value (~0) in the wire bearing instead of the spec's
-// true-north reading, which paints spokes bow-up regardless of actual
-// heading, only looking correct when the boat points near north. So
-// the default path composes angle + heading and treats the wire
-// bearing as untrusted; the opt-in path stays available for installs
-// whose provider verifiably emits true-north.
+// Pins the order: opt-in wire bearing, then angle + own true heading,
+// then the wire bearing, else -1 (do not paint). The radar's own
+// heading input behind the wire bearing can be magnetic, so with a
+// true heading of our own the default path composes angle + heading;
+// the opt-in path stays available for installs whose provider
+// verifiably emits true-north.
 
 const { computeSpokeIndex } = _internal;
 
@@ -224,3 +223,26 @@ test('computeSpokeIndex: wire bearing trusted without double-counting alignment'
     assert.equal(computeSpokeIndex({ angle: 512 }, 0, 2048, false, 0), 512);
 });
 
+
+test('computeSpokeIndex: no heading falls back to the wire bearing', () => {
+    // The server had a true heading the plotter lacks.
+    assert.equal(computeSpokeIndex({ angle: 0, bearing: 300 }, null, 2048, false), 300);
+    assert.equal(computeSpokeIndex({ angle: 0, bearing: 300 }, null, 2048, false, 28), 328, 'trim applies');
+    assert.equal(computeSpokeIndex({ angle: 0, bearing: 0 }, null, 2048, false), 0, 'bearing 0 is a bearing');
+});
+
+test('computeSpokeIndex: no heading and no bearing returns -1', () => {
+    // Never magnetic, COG or 0: the spoke is not painted.
+    assert.equal(computeSpokeIndex({ angle: 100 }, null, 2048, false), -1);
+    assert.equal(computeSpokeIndex({ angle: 100 }, undefined, 2048, true), -1);
+    assert.equal(computeSpokeIndex({ angle: 100, bearing: null }, null, 2048, false, 28), -1);
+});
+
+test('computeSpokeIndex: heading 0 is a heading', () => {
+    // Due north must not read as "no heading".
+    assert.equal(computeSpokeIndex({ angle: 100, bearing: 7 }, 0, 2048, false), 100);
+});
+
+test('computeSpokeIndex opt-in: no bearing and no heading returns -1', () => {
+    assert.equal(computeSpokeIndex({ angle: 5 }, null, 2048, true), -1);
+});

@@ -137,6 +137,9 @@
     --map-buddy:        #e9c46a;     /* buddy vessel; also snooze / star glyph */
     --map-danger:       #c4453e;     /* CPA alarm colour on AIS targets */
     --map-radar:        #b08d5a;     /* Mayara radar ARPA markers */
+    --map-radar-ring:   #94a3b8;     /* radar range-ring stroke */
+    --map-radar-ring-label: #94a3b8; /* inner range-ring labels */
+    --map-radar-ring-label-active: #e2e8f0; /* outer (range) ring label */
     --map-current:      #a78bfa;     /* tidal-current arrow + route-edit preview */
     --map-current-rgb:  167, 139, 250;
     --map-bearing:      #06b6d4;     /* cyan bearing-to-WP line */
@@ -4800,6 +4803,11 @@ html, body {
     --map-anchor-ok: #ff9a9a;
     --map-own: #ff6f6f;
     --map-cog-vector: #ffa0a0;
+    /* Radar rings sit in overlayPane, outside the pane filter that
+       red-shifts the sweep, so they take night tokens instead. */
+    --map-radar-ring: rgba(255, 120, 120, 0.55);
+    --map-radar-ring-label: rgba(255, 130, 130, 0.85);
+    --map-radar-ring-label-active: #ffcccc;
 
     /* Sidebar + topbar token overrides. These are read by the
        SCOPED rules in MainLayout.razor.css (.sidebar / .top-row),
@@ -5780,6 +5788,13 @@ html.night-mode-global body {
     border-radius: 4px;
 }
 
+/* Range-ring circles. The CSS stroke beats the SVG attribute Leaflet
+   writes from the `color` option, so night mode recolours the rings
+   through the token. */
+.radar-ring {
+    stroke: var(--map-radar-ring);
+}
+
 /* On-map distance labels for the radar range rings (radarLayer.js).
    One label per ring, anchored at the top of each ring (due true-
    north from own-boat) so the helm can read the radius without
@@ -5790,7 +5805,7 @@ html.night-mode-global body {
    range" - read together. The text-shadow gives legibility on
    any chart background without a heavy box around the text. */
 .radar-ring-label {
-    color: #94a3b8;
+    color: var(--map-radar-ring-label);
     font-size: 10px;
     font-weight: 500;
     line-height: 1;
@@ -5808,7 +5823,7 @@ html.night-mode-global body {
 }
 
 .radar-ring-label--active {
-    color: #e2e8f0;
+    color: var(--map-radar-ring-label-active);
     font-size: 11px;
     font-weight: 700;
 }
