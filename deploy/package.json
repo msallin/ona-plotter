@@ -50,6 +50,7 @@
     "recommends": [
       "signalk-anchoralarm-plugin",
       "signalk-tides",
+      "@signalk/open-meteo-provider",
       "signalk-buddylist-plugin",
       "signalk-parquet",
       "@marineyachtradar/signalk-plugin",
