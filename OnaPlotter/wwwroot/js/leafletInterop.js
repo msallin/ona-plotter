@@ -18,6 +18,7 @@ import * as aisLayerMod from './aisLayer.js';
 import { withOverzoom } from './overzoomLayer.js';
 import { pointToSegmentPixels } from './geomPixels.js';
 import { decideDownshift } from './chartDownshift.js';
+import { chartStackOpacities } from './chartStack.js';
 import * as activeRouteLayerMod from './activeRouteLayer.js';
 import * as courseLineLayerMod from './courseLineLayer.js';
 import * as routeEditLayerMod from './routeEditLayer.js';
@@ -1333,12 +1334,9 @@ export function addChartLayer(id, tileUrl, minZoom, maxZoom, opacity, bounds, up
         minZoom: minZ,
         maxNativeZoom: native,
         maxZoom: native,
-        // 1.0 default: restackChartOpacities runs after addLayer and
-        // overrides this anyway (single-chart -> 1.0; stacked -> ramp
-        // from 1.0 down). The literal here matches the default-final
-        // state so a layer that's added but somehow never restacked
-        // (defensive only - this path shouldn't exist) still renders
-        // at full contrast.
+        // Initial value only (the descriptor's SignalkChart.Opacity):
+        // restackChartOpacities runs right after addTo and overrides
+        // it (base charts: 1.0 alone, else the ramp; overlays: 1.0).
         opacity: opacity || 1.0,
         // keepBuffer: rings of off-screen tiles kept decoded so a small
         // zig-zag doesn't re-fetch. Every ring on a Retina iPad is
@@ -1443,39 +1441,24 @@ export function removeChartLayer(id) {
     restackChartOpacities();
 }
 
-// Graduated opacity for stacked charts. The bottom (primary) chart
-// always renders at full opacity so a single-chart helm sees the
-// chart's authored colours / contrast verbatim; any dim makes raster
-// MBTiles look noticeably less crisp than they should. Each chart stacked ABOVE the primary then ramps
-// down to 0.45 so the helm reads the stack as layers rather than the
-// topmost chart hiding what's underneath. The 0.45 floor keeps the
-// top layer visible on a 4+ chart stack.
+// Graduated opacity for stacked charts. A single base chart renders at
+// full opacity so the helm sees its authored colours verbatim; base
+// charts stacked above it ramp down so the stack reads as layers.
+// Overlay charts (chartOverlayPane) stay at 1.0: they carry their own
+// transparency. The ramp itself lives in chartStack.js
+// (chartStackOpacities), pinned by chartStack.test.js; this function
+// only reads layer state and applies the result.
 function restackChartOpacities() {
     if (!map || chartLayers.size === 0) return;
-    // Order layers by their current z-index (bottom -> top). setZIndex
-    // is the source of truth (setChartLayerOrder + addChartLayer's
-    // initial 50 both set it), so this matches the visible draw order.
-    const ordered = [];
-    for (const [, layer] of chartLayers.entries()) {
-        ordered.push(layer);
-    }
-    ordered.sort((a, b) => (a.options.zIndex ?? 50) - (b.options.zIndex ?? 50));
-    if (ordered.length === 1) {
-        // Single chart: full opacity. Helm wants the chart's own
-        // contrast, no client-side dimming.
-        ordered[0].setOpacity(1.0);
-        return;
-    }
-    // Linear ramp 1.0 (bottom) -> 0.45 (top). Bottom keeps full
-    // opacity so the primary chart is never dimmed; ramp slope is
-    // 0.55 so a 2-chart stack lands at (1.0, 0.45) and a 4-chart
-    // stack at (1.0, ~0.82, ~0.63, 0.45).
-    const top = ordered.length - 1;
-    for (let i = 0; i < ordered.length; i++) {
-        const t = i / top;                       // 0..1, bottom->top
-        const opacity = 1.0 - 0.55 * t;
-        ordered[i].setOpacity(opacity);
-    }
+    // setZIndex is the source of truth for draw order within a pane
+    // (setChartLayerOrder + addChartLayer's initial 50 both set it).
+    const layers = [];
+    for (const [, layer] of chartLayers.entries()) layers.push(layer);
+    const opacities = chartStackOpacities(layers.map(layer => ({
+        zIndex: layer.options.zIndex,
+        overlay: layer.options.pane === CHART_OVERLAY_PANE,
+    })));
+    layers.forEach((layer, i) => layer.setOpacity(opacities[i]));
 }
 
 // Apply a user-chosen chart draw order. `orderedIds` is bottom-to-top,

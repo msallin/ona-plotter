@@ -281,8 +281,8 @@ drop anchor at sundown.
 `OnaPlotter/wwwroot/js/*.test.js` (plus `js/__tests__/*.test.mjs`,
 `deploy/*.test.js`, `scripts/__tests__/`). Pure-JS modules (geoMath,
 geomPixels, markerLayer, popupHelpers, overzoomLayer, chartDownshift,
-aisLayer, mapRotation, ...). node:test runner. `npm run lint` covers
-`OnaPlotter/wwwroot/js`, `deploy` and `scripts`.
+chartStack, aisLayer, mapRotation, ...). node:test runner. `npm run
+lint` covers `OnaPlotter/wwwroot/js`, `deploy` and `scripts`.
 
 ```bash
 node --test OnaPlotter/wwwroot/js/*.test.js OnaPlotter/wwwroot/js/__tests__/*.test.mjs \
@@ -528,7 +528,11 @@ directory's `metadata.json`; a `.mbtiles` file is always listed as
 id. Convention: name an overlay MBTiles file with an `-overlay` token
 (`usace-surveys-overlay.mbtiles`). Only the exact word counts
 (`overlays`, `overlayer` stay base charts). Anything else: extend
-`IsOverlay` (and `SignalkChartOverlayTests`). Overzoom is per chart:
+`IsOverlay` (and `SignalkChartOverlayTests`). Stack opacity
+(`chartStack.js`): base charts ramp 1.0 (bottom) to 0.45 (top), a lone
+base chart stays 1.0, overlays always render at 1.0 because they carry
+their own alpha; the descriptor's `Opacity` is only the initial value.
+Overzoom is per chart:
 `ChartLayerController` resolves the upscale levels (helm setting x the
 chart's `AllowUpscale`) and `overzoomLayer.js` (`withOverzoom`) applies
 them; the built-in OSM / OpenSeaMap opt out.

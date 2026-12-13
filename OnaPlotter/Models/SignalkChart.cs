@@ -98,11 +98,13 @@ public sealed class SignalkChart
     public bool IsTrustedAttribution { get; set; } = false;
 
     /// <summary>
-    /// Per-tile opacity (0..1). SK chart-server charts default to 0.8
-    /// so they layer cleanly over basemaps; built-in OSM is 1.0 since
-    /// it IS the basemap, OpenSeaMap is 0.8 because it's a transparent
-    /// seamark overlay. Pinned in <c>BuiltInCharts</c> when the chart
-    /// is synthesised on the client.
+    /// Descriptor opacity (0..1): 0.8 by default, 1.0 for the built-in
+    /// OSM, 0.8 for OpenSeaMap (pinned in <c>BuiltInCharts</c>). On the
+    /// Map page it is only the layer's initial opacity: the chart stack
+    /// (<c>chartStack.js</c>) then sets every layer's opacity, base
+    /// charts 1.0 alone or a 1.0 -> 0.45 ramp when stacked, overlay
+    /// charts (<see cref="IsOverlay"/>) always 1.0 because they carry
+    /// their own transparency. The History page uses a fixed 0.85.
     /// </summary>
     [JsonPropertyName("opacity")]
     public double Opacity { get; set; } = 0.8;
