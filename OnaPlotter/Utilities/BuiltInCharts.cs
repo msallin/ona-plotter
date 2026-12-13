@@ -76,8 +76,9 @@ public static class BuiltInCharts
             Attribution = "<a href=\"https://www.openseamap.org/\" target=\"_blank\" rel=\"noreferrer\">&copy; OpenSeaMap</a>",
             // Trusted (same rationale as the OSM entry above).
             IsTrustedAttribution = true,
-            // 0.8 opacity so the seamark glyphs blend over whatever
-            // basemap (OSM / SignalK chart) is below.
+            // 0.8 only reaches the History page's built-in base layers.
+            // On the Map page OpenSeaMap is an overlay and chartStack.js
+            // always draws it at 1.0.
             Opacity = 0.8,
         },
     ];

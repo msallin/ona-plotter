@@ -24,7 +24,7 @@ public class SignalkChartOverlayTests
     [Test]
     [Arguments("signalk-charts:seamarks", null, true)]
     [Arguments("SeaMark-Layer", null, true)]
-    [Arguments("my-overlay", "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", true)]
+    [Arguments("my-tiles", "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", true)]
     [Arguments("osm-proxy", "/signalk/chart-tiles/SEAMARK/{z}/{x}/{y}", true)]
     [Arguments("noaa-enc", "/signalk/chart-tiles/noaa/{z}/{x}/{y}", false)]
     [Arguments("", null, false)]

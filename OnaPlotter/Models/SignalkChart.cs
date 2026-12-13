@@ -104,7 +104,9 @@ public sealed class SignalkChart
     /// (<c>chartStack.js</c>) then sets every layer's opacity, base
     /// charts 1.0 alone or a 1.0 -> 0.45 ramp when stacked, overlay
     /// charts (<see cref="IsOverlay"/>) always 1.0 because they carry
-    /// their own transparency. The History page uses a fixed 0.85.
+    /// their own transparency. On the History page, SignalK charts use a
+    /// fixed 0.85 and only the built-in OSM / OpenSeaMap base layers use
+    /// this value.
     /// </summary>
     [JsonPropertyName("opacity")]
     public double Opacity { get; set; } = 0.8;
