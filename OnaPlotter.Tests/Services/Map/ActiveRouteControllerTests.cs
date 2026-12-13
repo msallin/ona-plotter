@@ -649,4 +649,51 @@ public class ActiveRouteControllerTests
 
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
     }
+
+    [Test]
+    public async Task Pressed_Waypoint_Null_While_Nothing_Is_Drawn_For_An_Unknown_Leg()
+    {
+        // Geometry fetched, but neither pointIndex nor the next point has
+        // arrived: nothing is drawn, so there is nothing to press on.
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        var data = new NavigationData();
+        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        await Assert.That(api.FetchCount).IsEqualTo(1);
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(0);
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Excludes_The_Drawn_Next_Waypoint_Even_If_The_Leg_Is_Unknown_Now()
+    {
+        // Drawn with WP 2 as next; a later state without pointIndex or next
+        // point (same href) must still not offer the drawn pulse.
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
+        var later = new NavigationData();
+        later.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+
+        await Assert.That(sync.ResolvePressedWaypoint(later, 48.01, 7.82, PressMpp)).IsNull();
+        await Assert.That(sync.ResolvePressedWaypoint(later, 48.02, 7.84, PressMpp)?.Index).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Null_During_A_Forced_Refetch_After_A_Failed_Fetch()
+    {
+        // Forced refresh (route edited in place) whose fetch fails: the old
+        // overlay was cleared, nothing new is drawn.
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        api.ThrowOnFetch = () => new HttpRequestException("down");
+
+        await sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
+    }
 }
