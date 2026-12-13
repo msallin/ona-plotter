@@ -38,6 +38,12 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
     internal static readonly TimeSpan UnknownEndWindow = TimeSpan.FromHours(24);
     internal static readonly TimeSpan StaleAfter = WeatherPoller.WarningsRefresh * 2;
     internal const int MaxMessageLength = 160;
+    /// <summary>Longest type and source kept in the banner. With the
+    /// longest end and "as of" times the parenthesis stays under 85
+    /// characters, so type + times always fit in
+    /// <see cref="MaxMessageLength"/>.</summary>
+    internal const int MaxTypeLength = 60;
+    internal const int MaxSourceLength = 40;
     internal const string NotificationPrefix = "notifications.environment.weather.";
 
     public AlarmRuleId Id => AlarmRuleId.Weather;
@@ -124,9 +130,11 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
     }
 
     /// <summary>
-    /// Banner text, details cut so the whole stays within
-    /// <see cref="MaxMessageLength"/> and the end time always shows.
-    /// <paramref name="asOf"/> marks a warning not refreshed since then.
+    /// Banner text within <see cref="MaxMessageLength"/>: type and source
+    /// are capped (<see cref="MaxTypeLength"/>, <see cref="MaxSourceLength"/>)
+    /// and the details get the room left, so the end time and
+    /// <paramref name="asOf"/> (a warning not refreshed since then) always
+    /// show.
     /// <code>
     /// "Gale warning: Southwest 8 to severe gale 9 (until 18:00, MetService)"
     /// "Gale warning: Southwest 8 (until 18:00, MetService, as of 12:15)"
@@ -135,21 +143,20 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
     /// </summary>
     internal static string Message(WeatherWarning w, string? until, string? asOf = null)
     {
-        string head = w.Type ?? "Weather warning";
+        string head = Cut(w.Type ?? "Weather warning", MaxTypeLength);
         var parts = new List<string>(3);
         if (until is not null) parts.Add("until " + until);
-        if (w.Source is { } source) parts.Add(source);
+        if (w.Source is { } source) parts.Add(Cut(source, MaxSourceLength));
         if (asOf is not null) parts.Add("as of " + asOf);
         string tail = parts.Count > 0 ? $" ({string.Join(", ", parts)})" : "";
-        if (w.Details is not { } details) return Fit(head + tail);
         int room = MaxMessageLength - head.Length - 2 - tail.Length;
-        if (room <= 1) return Fit(head + tail);
-        if (details.Length > room) details = details[..(room - 1)].TrimEnd() + "…";
-        return $"{head}: {details}{tail}";
+        if (w.Details is not { } details || room < 2) return head + tail;
+        return $"{head}: {Cut(details, room)}{tail}";
     }
 
-    private static string Fit(string s) =>
-        s.Length <= MaxMessageLength ? s : s[..(MaxMessageLength - 1)] + "…";
+    // "Southwest 8 to severe gale 9", 12 -> "Southwest 8…"
+    private static string Cut(string s, int max) =>
+        s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "\u2026";
 
     private bool RaisedByNotification(WeatherWarning w)
     {
