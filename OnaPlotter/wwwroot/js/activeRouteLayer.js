@@ -22,9 +22,9 @@ const activeWpIcon = L.divIcon({
     iconAnchor: [12, 12]
 });
 
-// Radius of the invisible tap disc over each waypoint dot: half the hit
-// line's 36 px width, so a tap near the line still opens the route popup
-// and only a tap on the waypoint itself skips to it.
+// Largest radius of the invisible tap disc over each waypoint dot: half
+// the hit line's 36 px width, so a tap near the line still opens the
+// route popup and only a tap on the waypoint itself skips to it.
 const WP_HIT_RADIUS_PX = 18;
 // Classes of the invisible tap targets; the stopping dim leaves them alone.
 const WP_HIT_CLASS = 'route-wp-hit';
@@ -51,6 +51,10 @@ let wpLabels = [];
 // tooltips without redrawing the route.
 let wpMarkers = [];
 let nextWpIdx = -1;
+// Hit discs of the drawn route ({ disc, i, dotRadius }) and its coords,
+// so a zoom can resize the discs to the new waypoint spacing.
+let hitDiscs = [];
+let drawnCoords = null;
 // Cached call args so refreshActiveRoute() can re-issue the original
 // setActiveRoute with the latest palette after a theme / night-mode
 // toggle. The polyline colour is set at L.polyline construction
@@ -86,6 +90,29 @@ export function init(map, deps) {
     getDotNetRef = deps.getDotNetRef;
     getEditModeFlags = deps.getEditModeFlags;
     editModeAddPoint = deps.editModeAddPoint;
+    map.on('zoomend', resizeHitDiscs);
+}
+
+// Radius of waypoint i's hit disc at the current zoom: a third of the
+// pixel gap to its nearest neighbouring waypoint, capped at
+// WP_HIT_RADIUS_PX and never smaller than the dot itself. On a dense
+// route (or zoomed out) the discs would otherwise tile the whole line,
+// and every tap meant for the route popup would hit a skip instead; a
+// third leaves at least a third of every leg to the hit line.
+// (gap 120 px -> 18, gap 30 px -> 10, gap 6 px on a 5 px dot -> 5)
+function hitRadiusFor(coords, i, dotRadius) {
+    const p = mapRef.latLngToLayerPoint(coords[i]);
+    let gap = Infinity;
+    for (const j of [i - 1, i + 1]) {
+        if (j < 0 || j >= coords.length) continue;
+        gap = Math.min(gap, p.distanceTo(mapRef.latLngToLayerPoint(coords[j])));
+    }
+    return Math.max(dotRadius, Math.min(WP_HIT_RADIUS_PX, gap / 3));
+}
+
+function resizeHitDiscs() {
+    if (!mapRef || !drawnCoords) return;
+    for (const h of hitDiscs) h.disc.setRadius(hitRadiusFor(drawnCoords, h.i, h.dotRadius));
 }
 
 // applyFrame consults this to decide whether to redraw the course
@@ -146,6 +173,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     const idx = Math.max(0, Math.min(coords.length - 1, wpIdx | 0));
     nextWpIdx = idx;
     wpMarkers = new Array(coords.length).fill(null);
+    drawnCoords = coords;
     activeRouteLayer = L.layerGroup().addTo(mapRef);
     // Hide the course-line layer's own pulsing destination marker
     // for the duration of this route - our nextWpMarker (drawn
@@ -234,8 +262,9 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
         const isNext = i === idx;
         if (isNext) continue;
 
+        const dotRadius = isPassed ? 3 : 5;
         L.circleMarker(coords[i], {
-            radius: isPassed ? 3 : 5,
+            radius: dotRadius,
             color: colors.bearing,
             fillColor: isPassed ? '#64748b' : colors.bearing,
             fillOpacity: isPassed ? 0.35 : 1,
@@ -245,11 +274,15 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
         }).addTo(activeRouteLayer);
         // The dot is 3-5 px: a miserable finger target. An invisible disc
         // drawn after it (so on top) carries the tooltip and the tap, the
-        // same trick as the hit line. Where discs of neighbouring WPs
-        // overlap at low zoom, the later one wins.
-        // No stroke: it would widen the disc past WP_HIT_RADIUS_PX.
+        // same trick as the hit line; hitRadiusFor keeps the discs of
+        // neighbouring WPs apart. No stroke: it would widen the disc.
+        // A saved waypoint under a route vertex has its own hit buffer in
+        // the same overlay pane: whichever layer was added last wins the
+        // tap. The active route is redrawn on every course change, so it
+        // is usually on top and the tap offers the skip rather than the
+        // waypoint popup.
         const hit = L.circleMarker(coords[i], {
-            radius: WP_HIT_RADIUS_PX,
+            radius: hitRadiusFor(coords, i, dotRadius),
             stroke: false,
             opacity: 0,
             fillOpacity: 0,
@@ -265,6 +298,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
         if (tappable) attachJumpHandler(hit, routeId, i);
         hit.addTo(activeRouteLayer);
         wpMarkers[i] = hit;
+        hitDiscs.push({ disc: hit, i, dotRadius });
     }
 
     // Pulsing marker at the next waypoint.
@@ -324,10 +358,12 @@ export function setActiveRouteWaypointLabels(labels) {
 // is in route-edit / polygon-edit / measure mode the tap means "a point
 // here" instead, snapped to the waypoint, and never re-routes. Stops
 // Leaflet's bubbling so the click doesn't also reach the map's own
-// click handler underneath.
+// click handler underneath. The second click of a double-tap (a zoom
+// gesture, detail 2) is dropped so it doesn't act on the waypoint twice.
 function attachJumpHandler(layer, routeId, pointIndex) {
     layer.on('click', (e) => {
         if (e && e.originalEvent) L.DomEvent.stopPropagation(e);
+        if (e && e.originalEvent && e.originalEvent.detail > 1) return;
         const flags = getEditModeFlags();
         if (flags.routeEdit || flags.polygonEdit || flags.measure) {
             const ll = layer.getLatLng();
@@ -356,6 +392,8 @@ function removeActiveRouteLayer() {
     nextWpMarker = null;
     wpMarkers = [];
     nextWpIdx = -1;
+    hitDiscs = [];
+    drawnCoords = null;
     // Hand the destination pulse back to courseLineLayer so a
     // Navigate-Here destination (without an active route) still
     // gets a visible marker.
@@ -432,7 +470,10 @@ export function setActiveRouteStoppingPolyline(stopping) {
 }
 
 export function dispose() {
+    if (mapRef) mapRef.off('zoomend', resizeHitDiscs);
     activeRouteLayer = null;
+    hitDiscs = [];
+    drawnCoords = null;
     nextWpMarker = null;
     wpMarkers = [];
     wpLabels = [];
