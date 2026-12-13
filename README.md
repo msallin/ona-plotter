@@ -50,6 +50,9 @@ SignalK webapp on a Pi, or runs standalone from any browser.
 - **Route + waypoint editing.** Tap-to-add, drag-to-move with dashed
   ghost + live Δ-distance, numbered waypoint list, undo. Reverse,
   save-as-copy, GPX import/export.
+- **Active route re-routing.** Tap a waypoint of the active route to
+  make it the next one (confirmed), or long-press / right-click it and
+  pick *Make WP N next* (with Undo).
 - **Regions.** Circle (radius preset 100 m / 250 m / 500 m / 1 nm /
   2 nm) and polygon (numbered vertices, draggable, area readout in
   m² / ha / km²).

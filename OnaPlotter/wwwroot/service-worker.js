@@ -1333,7 +1333,10 @@
 //               bool and reports stream state; HudRadarCard /
 //               RadarsSection / MapHud / LayersPanel take StreamStates
 //               (NO DATA / NO HDG chips); radarPane; clutter filter.
-const CACHE_NAME = 'ona-plotter-v141';
+// v141 -> v142: Make WP N next in the chart menu on an active-route
+//               waypoint; waypoint tap targets widened (route-wp-hit);
+//               OnMapContextMenu takes metersPerPixel.
+const CACHE_NAME = 'ona-plotter-v142';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -22,6 +22,17 @@ const activeWpIcon = L.divIcon({
     iconAnchor: [12, 12]
 });
 
+// Radius of the invisible tap disc over each waypoint dot: half the hit
+// line's 36 px width, so a tap near the line still opens the route popup
+// and only a tap on the waypoint itself skips to it.
+const WP_HIT_RADIUS_PX = 18;
+// Classes of the invisible tap targets; the stopping dim leaves them alone.
+const WP_HIT_CLASS = 'route-wp-hit';
+const HIT_LINE_CLASS = 'route-hit-line';
+// Style of each layer before the stopping dim, so the restore puts it back.
+// Weak so a torn-down route's layers don't linger.
+const preStopStyles = new WeakMap();
+
 let mapRef = null;
 let colors = null;
 let getDotNetRef = null;
@@ -35,8 +46,8 @@ let activeOverlayHidden = false;
 // indexed like the route coords: { full, short } or null. Kept across
 // redraws of the same route, dropped with it (clearActiveRoute).
 let wpLabels = [];
-// Tooltip owner per waypoint index (a dot, or for the next waypoint the
-// pulse marker, which replaces its dot) so a label update rewrites
+// Tooltip owner per waypoint index (a dot's hit disc, or for the next
+// waypoint the pulse marker, which replaces its dot) so a label update rewrites
 // tooltips without redrawing the route.
 let wpMarkers = [];
 let nextWpIdx = -1;
@@ -97,6 +108,8 @@ export function isOverlayHidden() { return activeOverlayHidden; }
 // the new next-WP via the JumpToRouteWaypoint JSInvokable on the C#
 // side). Pass an empty string to disable taps - e.g. when the active
 // "course" is a single waypoint destination, not a multi-WP route.
+// The chart menu's "Make WP N next" row needs nothing from here: C#
+// resolves the pressed waypoint from the same geometry.
 //
 // routeName is shown as the title of the tap-the-line popup
 // (Deactivate / Edit / Delete) so the helm doesn't have to read a
@@ -178,6 +191,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     if (tappable) {
         const hitLine = L.polyline(coords, {
             color: colors.bearing, weight: 36, opacity: 0, interactive: true,
+            className: HIT_LINE_CLASS,
         }).addTo(activeRouteLayer);
         const popupOptions = { className: 'route-popup', maxWidth: 320, autoClose: true };
         hitLine.bindPopup(() => buildActiveRoutePopupHtml(routeId, routeName, coords.length, totalNm), popupOptions);
@@ -213,30 +227,44 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     }
 
     // Waypoint markers (skip the next WP - it gets the pulsing marker
-    // below). Each remaining dot is tappable: clicking asks the C# side
-    // to jump pointIndex to that WP (the on-the-fly leg-skip gesture).
+    // below). Each remaining waypoint is tappable: clicking asks the C#
+    // side to jump pointIndex to that WP (the on-the-fly leg-skip gesture).
     for (let i = 0; i < coords.length; i++) {
         const isPassed = i < idx;
         const isNext = i === idx;
         if (isNext) continue;
 
-        const dot = L.circleMarker(coords[i], {
+        L.circleMarker(coords[i], {
             radius: isPassed ? 3 : 5,
             color: colors.bearing,
             fillColor: isPassed ? '#64748b' : colors.bearing,
             fillOpacity: isPassed ? 0.35 : 1,
             weight: isPassed ? 1 : 1.5,
-            opacity: isPassed ? 0.35 : 1
+            opacity: isPassed ? 0.35 : 1,
+            interactive: false,
+        }).addTo(activeRouteLayer);
+        // The dot is 3-5 px: a miserable finger target. An invisible disc
+        // drawn after it (so on top) carries the tooltip and the tap, the
+        // same trick as the hit line. Where discs of neighbouring WPs
+        // overlap at low zoom, the later one wins.
+        // No stroke: it would widen the disc past WP_HIT_RADIUS_PX.
+        const hit = L.circleMarker(coords[i], {
+            radius: WP_HIT_RADIUS_PX,
+            stroke: false,
+            opacity: 0,
+            fillOpacity: 0,
+            interactive: true,
+            className: WP_HIT_CLASS,
         });
-        dot.bindTooltip(waypointTooltip(i), {
+        hit.bindTooltip(waypointTooltip(i), {
             permanent: false,
             direction: 'right',
             offset: [8, 0],
             className: 'route-wp-tooltip'
         });
-        if (tappable) attachJumpHandler(dot, routeId, i);
-        dot.addTo(activeRouteLayer);
-        wpMarkers[i] = dot;
+        if (tappable) attachJumpHandler(hit, routeId, i);
+        hit.addTo(activeRouteLayer);
+        wpMarkers[i] = hit;
     }
 
     // Pulsing marker at the next waypoint.
@@ -291,13 +319,23 @@ export function setActiveRouteWaypointLabels(labels) {
     applyNextWpTitle();
 }
 
-// Wires a click on a route-polyline waypoint dot to the C# handler
-// that PUTs /activeRoute/pointIndex with the absolute leg index.
-// Stops Leaflet's bubbling so the click doesn't also pan/zoom the map
-// or trigger the long-press context menu underneath.
+// Wires a click on a waypoint's hit disc to the C# handler that PUTs
+// /activeRoute/pointIndex with the absolute leg index. While the helm
+// is in route-edit / polygon-edit / measure mode the tap means "a point
+// here" instead, snapped to the waypoint, and never re-routes. Stops
+// Leaflet's bubbling so the click doesn't also reach the map's own
+// click handler underneath.
 function attachJumpHandler(layer, routeId, pointIndex) {
     layer.on('click', (e) => {
         if (e && e.originalEvent) L.DomEvent.stopPropagation(e);
+        const flags = getEditModeFlags();
+        if (flags.routeEdit || flags.polygonEdit || flags.measure) {
+            const ll = layer.getLatLng();
+            if (flags.routeEdit)        editModeAddPoint('route', ll.lat, ll.lng);
+            else if (flags.polygonEdit) editModeAddPoint('polygon', ll.lat, ll.lng);
+            else                        editModeAddPoint('measure', ll.lat, ll.lng);
+            return;
+        }
         const dotNetRef = getDotNetRef();
         if (!dotNetRef) return;
         dotNetRef.invokeMethodAsync('JumpToRouteWaypoint', routeId, pointIndex)
@@ -368,17 +406,29 @@ export function setActiveOverlayHidden(hidden) {
 // landed) but never tear them down - the delta drives the real
 // teardown via SyncActiveRouteAsync. Iterates the layer group's
 // children with setStyle so polyline + waypoint dots all dim
-// together. Course-line dimming is delegated to the courseLineLayer.
+// together, and the restore puts back each layer's own style (passed
+// legs and dots are drawn dim to begin with). The invisible tap targets
+// (hit line, waypoint discs) are skipped so neither the dim nor the
+// restore paints them in. The pulse marker has no setStyle and is left
+// alone. Course-line dimming is delegated to the courseLineLayer.
 export function setActiveRouteStoppingPolyline(stopping) {
-    if (!mapRef) return;
-    const opacity = stopping ? 0.3 : 1.0;
-    const fillOpacity = stopping ? 0.3 : 1.0;
-    if (activeRouteLayer) {
-        activeRouteLayer.eachLayer(function (l) {
-            try { l.setStyle({ opacity: opacity, fillOpacity: fillOpacity }); }
-            catch (_) { /* tooltips have no setStyle; ignore */ }
-        });
-    }
+    if (!mapRef || !activeRouteLayer) return;
+    activeRouteLayer.eachLayer(function (l) {
+        const cls = l.options && l.options.className;
+        if (cls === WP_HIT_CLASS || cls === HIT_LINE_CLASS) return;
+        if (typeof l.setStyle !== 'function') return;
+        if (stopping) {
+            if (!preStopStyles.has(l)) {
+                preStopStyles.set(l, { opacity: l.options.opacity, fillOpacity: l.options.fillOpacity });
+            }
+            l.setStyle({ opacity: 0.3, fillOpacity: 0.3 });
+        } else {
+            const original = preStopStyles.get(l);
+            if (!original) return;
+            l.setStyle(original);
+            preStopStyles.delete(l);
+        }
+    });
 }
 
 export function dispose() {

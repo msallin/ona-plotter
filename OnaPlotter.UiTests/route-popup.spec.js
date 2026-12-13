@@ -86,10 +86,10 @@ test.describe('Route popups', () => {
             const mod = await import('/_content/OnaPlotter/js/leafletInterop.js')
                 .catch(() => import('/js/leafletInterop.js'));
             mod.fitBounds(47.5, 7.5, 49.5, 8.5);
-            // setActiveRoute(coords, wpIdx, routeId, routeName) -
+            // setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) -
             // wpIdx=1 means "next WP is index 1" so coords.slice(0,1)
             // is dotted (passed) and coords.slice(0) is solid (future).
-            mod.setActiveRoute(coords, 1, 'active-route-id', 'Active Test');
+            mod.setActiveRoute(coords, 1, 'active-route-id', 'Active Test', 6.2);
             // Wait for the layer to render.
             await new Promise(r => setTimeout(r, 50));
             // Find the hit polyline (weight 36 transparent) inside
@@ -128,7 +128,7 @@ test.describe('Route popups', () => {
             const mod = await import('/_content/OnaPlotter/js/leafletInterop.js')
                 .catch(() => import('/js/leafletInterop.js'));
             mod.fitBounds(47.5, 7.5, 49.5, 8.5);
-            mod.setActiveRoute(coords, 1, 'active-route-id', 'Active Test');
+            mod.setActiveRoute(coords, 1, 'active-route-id', 'Active Test', 6.2);
             await new Promise(r => setTimeout(r, 50));
             const paths = document.querySelectorAll('.leaflet-overlay-pane path');
             const hit = Array.from(paths).find(p => p.getAttribute('stroke-width') === '36');
@@ -138,8 +138,13 @@ test.describe('Route popups', () => {
             if (!btn) return { foundBtn: false };
             const labelBeforeClick = btn.textContent;
             btn.click();
-            // Tick for popup teardown.
-            await new Promise(r => setTimeout(r, 80));
+            // Leaflet fades a closing popup out before it removes it, so
+            // give the teardown up to a second rather than one tick. A
+            // two-step confirm would keep the popup open for good.
+            const deadline = performance.now() + 1000;
+            while (document.querySelector('.route-popup') && performance.now() < deadline) {
+                await new Promise(r => setTimeout(r, 25));
+            }
             return {
                 foundBtn: true,
                 labelBeforeClick,
@@ -151,5 +156,34 @@ test.describe('Route popups', () => {
         // Single-tap label - not "Really?" or any confirming variant.
         expect(result.labelBeforeClick).toBe('Deactivate');
         expect(result.popupGoneAfterClick).toBe(true);
+    });
+
+    test('Stop Navigation dim and restore leave the invisible tap targets invisible', async ({ page }) => {
+        // The hit line (36 px) and the waypoint hit discs are opacity 0;
+        // the stopping dim must not paint them in at 30 %, nor the
+        // restore at 100 %.
+        const result = await page.evaluate(async (coords) => {
+            const mod = await import('/_content/OnaPlotter/js/leafletInterop.js')
+                .catch(() => import('/js/leafletInterop.js'));
+            mod.fitBounds(47.5, 7.5, 49.5, 8.5);
+            mod.setActiveRoute(coords, 1, 'active-route-id', 'Active Test', 6.2);
+            await new Promise(r => setTimeout(r, 50));
+            // The hit line is a stroke, the discs are fill only.
+            const opacities = () => [
+                ...Array.from(document.querySelectorAll('.leaflet-overlay-pane path.route-hit-line'))
+                    .map(p => p.getAttribute('stroke-opacity')),
+                ...Array.from(document.querySelectorAll('.leaflet-overlay-pane path.route-wp-hit'))
+                    .map(p => p.getAttribute('fill-opacity')),
+            ];
+            mod.setActiveRouteStopping(true);
+            const dimmed = opacities();
+            mod.setActiveRouteStopping(false);
+            return { dimmed, restored: opacities() };
+        }, COORDS);
+
+        // One hit line plus discs on WP 1 and WP 3 (WP 2 is the pulse).
+        expect(result.dimmed).toHaveLength(3);
+        expect(result.dimmed).toEqual(['0', '0', '0']);
+        expect(result.restored).toEqual(['0', '0', '0']);
     });
 });

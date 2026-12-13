@@ -563,4 +563,74 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(ActiveRoute("/resources/routes/r2", 55.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
         await Assert.That(js.Labels.Count).IsEqualTo(pushes);
     }
+
+    // --- ResolvePressedWaypoint (chart menu "Make WP N next") ---
+
+    // Three WPs ~1.9 km apart; 10 m/px puts the 24 px reach at 240 m.
+    private static readonly double[][] PressRoute = [[48.00, 7.80], [48.01, 7.82], [48.02, 7.84]];
+    private const double PressMpp = 10;
+
+    [Test]
+    public async Task Pressed_Waypoint_Resolves_On_The_Drawn_Route()
+    {
+        // Typical use: next WP is WP 2, the helm long-presses WP 3.
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsEqualTo(2);
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)).IsEqualTo(0);
+        // The pulse (next WP) is never offered.
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp)).IsNull();
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Null_Before_Any_Route_Is_Drawn()
+    {
+        var (sync, _, _, _, _, _) = NewSync();
+        var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Null_While_The_Geometry_Is_Still_The_Previous_Routes()
+    {
+        // The course switched to r2 (delta landed) but SyncAsync has not
+        // refetched yet: r1's geometry must not resolve an index for r2.
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
+
+        var switched = ActiveRoute("/resources/routes/r2", 48.01, 7.82, pointIndex: 1);
+
+        await Assert.That(sync.ResolvePressedWaypoint(switched, 48.02, 7.84, PressMpp)).IsNull();
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Null_After_Deactivation()
+    {
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
+        var none = new NavigationData();
+        await sync.SyncAsync(none, new HashSet<string>(), []);
+
+        await Assert.That(sync.ResolvePressedWaypoint(none, 48.02, 7.84, PressMpp)).IsNull();
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Excludes_The_Clamped_Next_Waypoint()
+    {
+        // A server pointIndex past the end (geometry shortened) draws the
+        // pulse on the last WP; the menu must exclude that one too.
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        var data = ActiveRoute("/resources/routes/r1", 48.02, 7.84, pointIndex: 5);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp)).IsEqualTo(1);
+    }
 }

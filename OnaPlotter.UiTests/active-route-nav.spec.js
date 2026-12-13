@@ -133,18 +133,22 @@ test.describe('Active route survives page navigation', () => {
         // fails the regression test below would be vacuous (no anchor
         // ⇒ no auto-clear path ⇒ the assertion would pass for the
         // wrong reason).
-        const anchorRendered = await page.evaluate(() => {
+        const anchorRendered = await page.evaluate(colours => {
             const paths = document.querySelectorAll('.leaflet-overlay-pane path');
             // The anchor is drawn as an L.circle (filled circle)
             // distinguishable by a non-zero fill on a circular SVG d=
             // attribute. We check for any path with a non-trivial
-            // arc (a/A command) that isn't the boat or a measure dot.
+            // arc (a/A command) that isn't the boat, a measure dot or
+            // part of the active route (its waypoint dots and their
+            // invisible hit discs are circles too).
             return Array.from(paths).some(p => {
+                if (p.classList.contains('route-wp-hit')) return false;
                 const fill = (p.getAttribute('fill') || '').toLowerCase();
                 const d = p.getAttribute('d') || '';
-                return d.includes('a') && fill !== 'none' && fill !== '#ff9a6b';
+                return d.includes('a') && fill !== 'none'
+                    && !colours.includes(fill) && fill !== '#64748b';
             });
-        });
+        }, ACTIVE_ROUTE_COLOURS);
         expect(anchorRendered).toBe(true);
     });
 
