@@ -514,12 +514,21 @@ server when deployed as a webapp. Pointing at a remote server via
 `SignalK:ServerUrl` 404s the flag and hides via `onerror`. Don't make
 anything safety-critical depend on it.
 
-**Chart overlays vs base charts.** `SignalkChart.IsOverlay` (built-in
-`openseamap`, an id containing `seamark`, or a `/seamark/` tile path)
-puts a chart in `chartOverlayPane` (z 260), above the weather radar
-pane (z 250); base charts stay in `tilePane` (z 200). An overlay plugin
-that matches none of these draws under the rain: extend `IsOverlay`
-(and `SignalkChartOverlayTests`). Overzoom is per chart:
+**Chart overlays vs base charts.** `SignalkChart.IsOverlay` (chart
+`type` "overlay"; an id with `overlay` as a whole `-` / `_` / `.` / `:`
+delimited word, e.g. `usace-surveys-overlay`; built-in `openseamap`; an
+id containing `seamark`; or a `/seamark/` tile path; all
+case-insensitive) puts a chart in `chartOverlayPane` (z 260), above the
+weather radar pane (z 250); base charts stay in `tilePane` (z 200). An
+overlay that matches none of these draws under the rain and can be
+hidden under a base chart. Footgun: @signalk/charts-plugin copies the
+MBTiles-spec `type` ("overlay" | "baselayer") only from a tile
+directory's `metadata.json`; a `.mbtiles` file is always listed as
+`tilelayer`, whatever its metadata says, and its file name becomes the
+id. Convention: name an overlay MBTiles file with an `-overlay` token
+(`usace-surveys-overlay.mbtiles`). Only the exact word counts
+(`overlays`, `overlayer` stay base charts). Anything else: extend
+`IsOverlay` (and `SignalkChartOverlayTests`). Overzoom is per chart:
 `ChartLayerController` resolves the upscale levels (helm setting x the
 chart's `AllowUpscale`) and `overzoomLayer.js` (`withOverzoom`) applies
 them; the built-in OSM / OpenSeaMap opt out.

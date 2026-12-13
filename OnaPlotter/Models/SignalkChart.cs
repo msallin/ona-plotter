@@ -108,22 +108,59 @@ public sealed class SignalkChart
     public double Opacity { get; set; } = 0.8;
 
     /// <summary>
-    /// True for a transparent overlay chart (OpenSeaMap seamarks and the
-    /// like) rather than a base chart. Overlays are drawn in their own
-    /// map pane above the weather radar, so precipitation never hides a
-    /// buoy or light; base charts stay below it. SignalK chart servers
-    /// carry no overlay field, so it is recognised from the descriptor:
-    /// the built-in OpenSeaMap id, an id containing "seamark", or a tile
-    /// URL with a <c>/seamark/</c> path segment.
-    /// <para>Example: id "signalk-charts:seamarks" -> overlay;
+    /// True for a transparent overlay chart (OpenSeaMap seamarks, depth
+    /// surveys and the like) rather than a base chart. Overlays are drawn
+    /// in their own map pane above the weather radar and the base charts,
+    /// so precipitation or an opaque chart never hides a buoy, light or
+    /// sounding. The SignalK charts API has no dedicated overlay field, so
+    /// it is recognised from the descriptor:
+    /// <list type="bullet">
+    /// <item>a <see cref="Type"/> of "overlay" (case-insensitive): the
+    /// MBTiles-spec value ("overlay" | "baselayer") that
+    /// @signalk/charts-plugin copies only from a tile directory's
+    /// metadata.json; a .mbtiles file is always listed as "tilelayer";</item>
+    /// <item>an id with "overlay" as a whole word between '-', '_', '.' or
+    /// ':' delimiters (case-insensitive), the naming convention that works
+    /// for .mbtiles files, whose file name becomes the id;</item>
+    /// <item>the built-in OpenSeaMap id, an id containing "seamark", or a
+    /// tile URL with a <c>/seamark/</c> path segment.</item>
+    /// </list>
+    /// The id token must be exactly "overlay": "overlays" and "overlayer"
+    /// do not count, so the rule stays a single documented spelling and a
+    /// base chart bundle named e.g. "noaa-with-overlays" is not lifted
+    /// above the radar by accident.
+    /// <para>Example: type "overlay", id "usace-cwbl-2026" -> overlay;
+    /// id "usace-surveys-overlay" -> overlay;
+    /// id "signalk-charts:depth_overlay" -> overlay;
+    /// id "signalk-charts:seamarks" -> overlay;
     /// url "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png" -> overlay;
-    /// id "noaa-enc", url "/charts/noaa/{z}/{x}/{y}" -> base chart.</para>
+    /// id "overlays" or "overlayer" -> base chart;
+    /// type "tilelayer", id "noaa-enc", url "/charts/noaa/{z}/{x}/{y}" -> base chart.</para>
     /// </summary>
     [JsonIgnore]
     public bool IsOverlay =>
-        Identifier == OnaPlotter.Utilities.BuiltInCharts.OpenSeaMapIdentifier
+        string.Equals(Type, "overlay", StringComparison.OrdinalIgnoreCase)
+        || HasIdToken("overlay")
+        || Identifier == OnaPlotter.Utilities.BuiltInCharts.OpenSeaMapIdentifier
         || Identifier.Contains("seamark", StringComparison.OrdinalIgnoreCase)
         || (GetTileUrl()?.Contains("/seamark/", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private static readonly char[] IdTokenDelimiters = ['-', '_', '.', ':'];
+
+    /// <summary>
+    /// True when <paramref name="token"/> is one of the delimiter-separated
+    /// words of <see cref="Identifier"/>, ignoring case.
+    /// <para>Example: "signalk-charts:depth_overlay" splits into
+    /// "signalk", "charts", "depth", "overlay" -> matches "overlay".</para>
+    /// </summary>
+    private bool HasIdToken(string token)
+    {
+        foreach (var part in Identifier.Split(IdTokenDelimiters))
+        {
+            if (part.Equals(token, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Returns the tile URL, preferring tilemapUrl (v1) over url (v2).
