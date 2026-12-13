@@ -1,6 +1,6 @@
-// Tests for the radarLayer helpers exported via _internal. The render
-// loop itself depends on Leaflet + Canvas + DOM and isn't unit-tested
-// here - the helpers are the policy decisions worth pinning.
+// Tests for the radarLayer helpers exported via _internal. The paint
+// loop is covered by radarLayer.paint.test.js; these pin the policy
+// helpers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,76 +15,39 @@ const { _internal } = await import('../radarLayer.js');
 
 const { shouldSuppressLowReturn, parseHexRgba, parseLegendColor } = _internal;
 
-test('shouldSuppressLowReturn: normal pixel below mediumReturn is suppressed', () => {
-    // A typical recreational radar ships mediumReturn = 5; bytes 1..4
-    // are the blue sea-clutter ramp the user wants gone (metadata path).
-    const legend = { mediumReturn: 5 };
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#000033ff' }, 1, legend), true);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#0000ccff' }, 4, legend), true);
+// shouldSuppressLowReturn(pixelType, index, mediumReturn, filterEnabled)
+// mirrors RadarSpokeMath.ShouldSuppressLowReturn in C#.
+
+test('shouldSuppressLowReturn: filter off shows every return', () => {
+    // Default: weak returns are often exactly small craft and buoys.
+    for (let i = 0; i < 16; i++) assert.equal(shouldSuppressLowReturn('normal', i, 5, false), false);
 });
 
-test('shouldSuppressLowReturn: blue-dominant normal pixel above mediumReturn is also suppressed', () => {
-    // Common radar palettes keep painting blue-tinged normals above the
-    // mediumReturn metadata cutoff (bytes 5-7 are #0000ff / #0033cc /
-    // #006699). The colour check is the user-facing fix: anything
-    // that LOOKS blue gets dropped regardless of intensity class.
-    const legend = { mediumReturn: 5 };
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#0000ffff' }, 5, legend), true);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#0033ccff' }, 6, legend), true);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#006699ff' }, 7, legend), true);
+test('shouldSuppressLowReturn: filter on hides normal bytes 1..mediumReturn-1', () => {
+    assert.equal(shouldSuppressLowReturn('normal', 0, 5, true), false, 'byte 0 is no echo already');
+    assert.equal(shouldSuppressLowReturn('normal', 1, 5, true), true);
+    assert.equal(shouldSuppressLowReturn('normal', 4, 5, true), true);
+    assert.equal(shouldSuppressLowReturn('normal', 5, 5, true), false, 'mediumReturn itself shows');
+    assert.equal(shouldSuppressLowReturn('normal', 255, 5, true), false);
 });
 
-test('shouldSuppressLowReturn: green-dominant normal pixel above mediumReturn is kept', () => {
-    // Bytes 8+ on common palettes transition to green-dominant
-    // (#009966, #00cc33, #00ff00, ...) - those are real targets
-    // and must stay visible.
-    const legend = { mediumReturn: 5 };
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#009966ff' }, 8, legend), false);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#00cc33ff' }, 9, legend), false);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#00ff00ff' }, 10, legend), false);
+test('shouldSuppressLowReturn: colour plays no part', () => {
+    // A strong normal return drawn blue (mayara's ramp) stays visible.
+    assert.equal(shouldSuppressLowReturn('normal', 30, 21, true), false);
 });
 
-test('shouldSuppressLowReturn: red / yellow normals are kept', () => {
-    const legend = { mediumReturn: 5 };
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#ffff00ff' }, 13, legend), false);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#ff0000ff' }, 15, legend), false);
+test('shouldSuppressLowReturn: doppler / history / target border always show', () => {
+    for (const type of ['dopplerApproaching', 'dopplerReceding', 'history', 'targetBorder', undefined]) {
+        assert.equal(shouldSuppressLowReturn(type, 2, 5, true), false, String(type));
+    }
 });
 
-test('shouldSuppressLowReturn: index 0 (no echo) is never suppressed', () => {
-    // Byte 0 is the "no echo" marker - already transparent in any
-    // sane palette. The metadata-path is gated on index >= 1 so the
-    // rule can't include it. The colour-path could otherwise - a
-    // pixel of #000088ff at index 0 would be blue-dominant - so
-    // pin both gating cases.
-    const legend = { mediumReturn: 5 };
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#00000000' }, 0, legend), false);
-});
-
-test('shouldSuppressLowReturn: doppler / history / target border kept regardless of colour', () => {
-    // Doppler-receding is rendered as a pale blue (`#90d0f0`) and
-    // would otherwise be caught by the colour check; we explicitly
-    // gate on type === 'normal' so semantic markers stay visible.
-    const legend = { mediumReturn: 5 };
-    assert.equal(shouldSuppressLowReturn({ type: 'dopplerReceding', color: '#90d0f0ff' }, 18, legend), false);
-    assert.equal(shouldSuppressLowReturn({ type: 'dopplerApproaching', color: '#0000ffff' }, 17, legend), false);
-    assert.equal(shouldSuppressLowReturn({ type: 'history', color: '#0000ffff' }, 19, legend), false);
-    assert.equal(shouldSuppressLowReturn({ type: 'targetBorder', color: '#0000ffff' }, 16, legend), false);
-});
-
-test('shouldSuppressLowReturn: colour check still fires when legend lacks mediumReturn', () => {
-    // A provider that doesn't ship mediumReturn but does paint sea
-    // clutter as blue still gets the noise cleaned up via the colour-
-    // only path.
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#0000ffff' }, 5, {}), true);
-    assert.equal(shouldSuppressLowReturn({ type: 'normal', color: '#00ff00ff' }, 5, {}), false);
-});
-
-test('shouldSuppressLowReturn: null pixel returns false', () => {
-    // Defensive: a malformed legend.pixels[] entry shouldn't crash
-    // the legend setup - it just renders transparent via the
-    // existing parseLegendColor path.
-    assert.equal(shouldSuppressLowReturn(null, 2, { mediumReturn: 5 }), false);
-    assert.equal(shouldSuppressLowReturn(undefined, 2, { mediumReturn: 5 }), false);
+test('shouldSuppressLowReturn: no usable mediumReturn hides nothing', () => {
+    // The C# DTO sends 0 when the legend has no mediumReturn.
+    assert.equal(shouldSuppressLowReturn('normal', 1, 0, true), false);
+    assert.equal(shouldSuppressLowReturn('normal', 1, 1, true), false);
+    assert.equal(shouldSuppressLowReturn('normal', 1, undefined, true), false);
+    assert.equal(shouldSuppressLowReturn('normal', 1, 2, true), true, 'smallest band: byte 1');
 });
 
 test('parseLegendColor: hex string round-trips', () => {

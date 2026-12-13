@@ -23,9 +23,8 @@ public class RadarSpokeMathTests
     public async Task WrapSpoke_PositiveModuloIntoRange(int i, int n, int expected)
     {
         // C#'s `%` preserves the dividend's sign (so -1 % 4096 = -1),
-        // which would land an attacker-supplied or malformed spoke
-        // index at a negative LUT offset. WrapSpoke restores the
-        // mathematical [0, n) wrap.
+        // which would turn angle + a negative trim into a negative
+        // spoke index. WrapSpoke restores the mathematical [0, n) wrap.
         await Assert.That(RadarSpokeMath.WrapSpoke(i, n)).IsEqualTo(expected);
     }
 
@@ -95,87 +94,95 @@ public class RadarSpokeMathTests
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_NonNormalPixel_NeverSuppressed()
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(4)]
+    [Arguments(5)]
+    [Arguments(255)]
+    public async Task ShouldSuppressLowReturn_FilterOff_ShowsEveryReturn(int index)
     {
-        // Doppler / history / target-border markers ALWAYS render
-        // regardless of colour or index. Otherwise an MARPA target's
-        // border could vanish behind the noise filter - bad.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("doppler", "#0000FF", 1, 4)).IsFalse();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("history", "#0000FF", 1, 4)).IsFalse();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("targetBorder", "#0000FF", 1, 4)).IsFalse();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn(null, "#0000FF", 1, 4)).IsFalse();
+        // Default: every return the radar reports is painted.
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", index, 5, false)).IsFalse();
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_NormalBelowMediumReturn_Suppressed()
+    [Arguments(0, false)]    // byte 0 is "no echo" already
+    [Arguments(1, true)]
+    [Arguments(4, true)]
+    [Arguments(5, false)]    // mediumReturn itself shows
+    [Arguments(6, false)]
+    [Arguments(255, false)]
+    [Arguments(-1, false)]
+    public async Task ShouldSuppressLowReturn_FilterOn_HidesWeakBand(int index, bool expected)
     {
-        // Index 1 < mediumReturn 4: legend itself flags as sea clutter.
-        // Colour irrelevant here - metadata wins.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF0000", 1, 4)).IsTrue();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF0000", 3, 4)).IsTrue();
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", index, 5, true)).IsEqualTo(expected);
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_NormalAtMediumReturn_NotSuppressedByMetadata()
+    [Arguments("dopplerApproaching")]
+    [Arguments("dopplerReceding")]
+    [Arguments("history")]
+    [Arguments("targetBorder")]
+    [Arguments(null)]
+    public async Task ShouldSuppressLowReturn_NonNormalPixel_AlwaysShows(string? type)
     {
-        // Index == mediumReturn is the threshold: NOT suppressed by
-        // the metadata branch (the JS uses `<`, not `<=`). Colour
-        // check still applies.
-        // Red-dominant -> not suppressed.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF0000", 4, 4)).IsFalse();
-        // Blue-dominant -> still suppressed by colour fallback.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#0000FF", 4, 4)).IsTrue();
+        // An ARPA border or a doppler echo must never vanish behind
+        // the clutter filter.
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn(type, 2, 5, true)).IsFalse();
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_BlueDominant_Suppressed()
+    [Arguments(null)]
+    [Arguments(int.MinValue)]
+    [Arguments(0)]           // the DTO's value for a legend without mediumReturn
+    [Arguments(1)]
+    public async Task ShouldSuppressLowReturn_NoWeakBand_HidesNothing(int? mediumReturn)
     {
-        // Pure blue + blue-cyan + navy: B is strictly greater than
-        // both R and G. Cyan (B == G) is the boundary case, pinned
-        // separately below.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#0000FF", 99, null)).IsTrue();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#0080FF", 99, null)).IsTrue();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#000080", 99, null)).IsTrue();
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", 1, mediumReturn, true)).IsFalse();
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_BlueExactlyEqualToOther_NotSuppressed()
+    public async Task ShouldSuppressLowReturn_MayaraLegend_HidesLowerThirdOnly()
     {
-        // The JS check is strict `>`: cyan (R=0, G=255, B=255) has
-        // B == G, so blue is NOT strictly dominant and the pixel
-        // renders normally. Pin the strict-greater semantic.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#00FFFF", 99, null)).IsFalse();
+        // mayara builds 64 normal levels: mediumReturn = 21, the lower
+        // third ramps up in blue. With the filter on bytes 1..20 hide;
+        // byte 21 (blue fading into green) and everything stronger stay.
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", 20, 21, true)).IsTrue();
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", 21, 21, true)).IsFalse();
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", 20, 21, false)).IsFalse();
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", int.MaxValue, 21, true)).IsFalse();
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_RedDominant_NotSuppressed()
+    [Arguments("normal", 0, 0)]              // no echo
+    [Arguments("targetBorder", 0, 0)]        // byte 0 is no echo whatever the legend says
+    [Arguments("normal", 1, 3)]
+    [Arguments("normal", 15, 17)]
+    [Arguments("normal", 197, 199)]          // cap below doppler
+    [Arguments("normal", 255, 199)]
+    [Arguments("dopplerApproaching", 17, 200)]
+    [Arguments("dopplerReceding", 18, 200)]
+    [Arguments("targetBorder", 16, 255)]
+    [Arguments("history", 30, 1)]
+    [Arguments("dopplerRain", 60, 1)]
+    [Arguments(null, 9, 11)]                 // unknown type ranks as normal
+    [Arguments("static", 9, 11)]
+    public async Task PixelPriority_RanksLegendEntries(string? type, int index, int expected)
     {
-        // Strong-echo red (and orange / yellow) must always render.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF0000", 99, null)).IsFalse();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF8000", 99, null)).IsFalse();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FFFF00", 99, null)).IsFalse();
+        await Assert.That((int)RadarSpokeMath.PixelPriority(type, index)).IsEqualTo(expected);
     }
 
     [Test]
-    public async Task ShouldSuppressLowReturn_NoLegendMedium_FallsBackToColour()
+    public async Task PixelPriority_SmallTargetsBeatClutterAndTrails()
     {
-        // legendMediumReturn=null -> only the colour rule applies.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#0000FF", 1, null)).IsTrue();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FFFFFF", 1, null)).IsFalse();
-    }
-
-    [Test]
-    public async Task ShouldSuppressLowReturn_LegendMediumZero_NoIndexBranch()
-    {
-        // legendMediumReturn=0 means the `index >= 1 && index < 0`
-        // expression is always false, so the metadata branch never
-        // fires; only the colour rule decides. Pin the strict-less-
-        // than boundary so a refactor to `index <= medium` doesn't
-        // shift the cutoff silently.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF0000", 0, 0)).IsFalse();
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#FF0000", 1, 0)).IsFalse();
-        // Blue-dominant still suppressed via the colour fallback.
-        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", "#0000FF", 1, 0)).IsTrue();
+        // The order that keeps a one-cell buoy or an ARPA border visible
+        // when four range cells share one pixel.
+        await Assert.That(RadarSpokeMath.PixelPriority("targetBorder", 16))
+            .IsGreaterThan(RadarSpokeMath.PixelPriority("dopplerApproaching", 17));
+        await Assert.That(RadarSpokeMath.PixelPriority("dopplerApproaching", 17))
+            .IsGreaterThan(RadarSpokeMath.PixelPriority("normal", 255));
+        await Assert.That(RadarSpokeMath.PixelPriority("normal", 1))
+            .IsGreaterThan(RadarSpokeMath.PixelPriority("history", 30));
     }
 
     [Test]

@@ -6,9 +6,10 @@ namespace OnaPlotter.Models;
 /// plugin could otherwise return absurd <c>spokesPerRevolution</c> /
 /// <c>maxSpokeLength</c> values and the JS layer would obediently
 /// allocate for them; on a phone helm that either crashes the tab or
-/// drags the whole page down. The canvas is a <c>(maxLen / 2)</c>
-/// square ImageData (16 MB at the 4096 cap) plus the per-spoke pixel
-/// tables <c>radarLayer.js</c> keeps (2 x 2 bytes x spokes x maxLen).
+/// drags the whole page down. <c>radarLayer.js</c> keeps one
+/// <c>(maxLen / 2)</c> square ImageData plus a 4-byte spoke stamp per
+/// pixel (2 MB at maxLen 1024, 32 MB at the 4096 cap); its memory does
+/// not depend on the spoke count.
 /// The numbers here are well above the largest real-world radar
 /// (typical recreational unit ships at 2048/1024).
 /// <para>There are no geometry defaults: an overlay starts only once
