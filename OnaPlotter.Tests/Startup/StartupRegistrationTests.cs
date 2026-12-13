@@ -26,7 +26,7 @@ public class StartupRegistrationTests
     {
         var descriptors = HostedDescriptors();
 
-        await Assert.That(descriptors.Count).IsEqualTo(6);
+        await Assert.That(descriptors.Count).IsEqualTo(7);
         await Assert.That(descriptors[0].ImplementationType).IsEqualTo(typeof(SettingsBootstrap));
         await Assert.That(descriptors[1].ImplementationType).IsEqualTo(typeof(ConnectionBootstrap));
         await Assert.That(descriptors[2].ImplementationType).IsEqualTo(typeof(SafetyBootstrap));
@@ -35,6 +35,7 @@ public class StartupRegistrationTests
         // The login poller runs after SettingsBootstrap.
         await Assert.That(descriptors[4].ImplementationFactory).IsNotNull();
         await Assert.That(descriptors[5].ImplementationFactory).IsNotNull();
+        await Assert.That(descriptors[6].ImplementationFactory).IsNotNull();
     }
 
     [Test]
@@ -53,6 +54,26 @@ public class StartupRegistrationTests
             .IsSameReferenceAs(provider.GetRequiredService<StaleDataMonitor>());
         await Assert.That(descriptors[5].ImplementationFactory!(provider))
             .IsSameReferenceAs(provider.GetRequiredService<OnaPlotter.Services.Auth.LoginStatusPoller>());
+    }
+
+    [Test]
+    public async Task WeatherPoller_Hosted_Registration_Forwards_To_The_Singleton()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var time = new FakeTimeProvider();
+        var api = new FakeWeatherApi();
+        services.AddSingleton<TimeProvider>(time);
+        services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
+        services.AddSingleton<OnaPlotter.Services.Api.IWeatherApi>(api);
+        services.AddSingleton(new OnaPlotter.Services.Weather.PointForecastSource(
+            api, new OnaPlotter.Services.Weather.PointForecastCache(time), time));
+        services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
+        services.AddOnaStartup();
+        using var provider = services.BuildServiceProvider();
+
+        await Assert.That(HostedDescriptors()[6].ImplementationFactory!(provider))
+            .IsSameReferenceAs(provider.GetRequiredService<OnaPlotter.Services.Weather.WeatherPoller>());
     }
 
     [Test]

@@ -1,0 +1,101 @@
+using OnaPlotter.Models;
+using OnaPlotter.Services.Weather;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Pins the weather store's change reporting: each Apply says whether
+/// anything changed and raises <see cref="WeatherForecastStore.Changed"/>
+/// exactly then, and losing the provider drops the forecast.
+/// </summary>
+public class WeatherForecastStoreTests
+{
+    private static WeatherPointForecast Forecast(double wind = 5) =>
+        new(47, 8, TestClock.FixedUtcNow, [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: wind)]);
+
+    private static (WeatherForecastStore Store, List<int> Raised) Create()
+    {
+        var store = new WeatherForecastStore();
+        var raised = new List<int>();
+        store.Changed += () => raised.Add(store.Version);
+        return (store, raised);
+    }
+
+    [Test]
+    public async Task NewStore_IsUnknownAndEmpty()
+    {
+        var store = new WeatherForecastStore();
+        await Assert.That(store.Availability).IsEqualTo(WeatherAvailability.Unknown);
+        await Assert.That(store.OwnForecast).IsNull();
+        await Assert.That(store.LastFailure).IsNull();
+    }
+
+    [Test]
+    public async Task ApplyAvailability_RaisesOnlyOnChange()
+    {
+        var (store, raised) = Create();
+
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo")).IsTrue();
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo")).IsFalse();
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenWeather")).IsTrue();
+
+        await Assert.That(raised).IsEquivalentTo(new[] { 1, 2 });
+        await Assert.That(store.ProviderName).IsEqualTo("OpenWeather");
+    }
+
+    [Test]
+    public async Task ApplyForecast_EqualRefetch_IsNoChange()
+    {
+        var (store, raised) = Create();
+
+        await Assert.That(store.ApplyForecast(Forecast())).IsTrue();
+        // A different instance with the same content.
+        await Assert.That(store.ApplyForecast(Forecast())).IsFalse();
+        await Assert.That(store.ApplyForecast(Forecast(wind: 6))).IsTrue();
+
+        await Assert.That(raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ApplyFailure_KeepsTheForecast_SuccessClearsTheFailure()
+    {
+        var (store, _) = Create();
+        store.ApplyForecast(Forecast());
+
+        await Assert.That(store.ApplyFailure(WeatherFailure.Transient, "timeout")).IsTrue();
+        await Assert.That(store.ApplyFailure(WeatherFailure.Transient, "timeout")).IsFalse();
+        await Assert.That(store.OwnForecast).IsNotNull();
+        await Assert.That(store.LastFailureMessage).IsEqualTo("timeout");
+
+        // Same forecast again, but the failure clears: still a change.
+        await Assert.That(store.ApplyForecast(Forecast())).IsTrue();
+        await Assert.That(store.LastFailure).IsNull();
+        await Assert.That(store.LastFailureMessage).IsNull();
+    }
+
+    [Test]
+    [Arguments(WeatherAvailability.NoProvider)]
+    [Arguments(WeatherAvailability.NoWeatherApi)]
+    [Arguments(WeatherAvailability.Unknown)]
+    public async Task LosingTheProvider_DropsForecastAndName(WeatherAvailability availability)
+    {
+        var (store, _) = Create();
+        store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
+        store.ApplyForecast(Forecast());
+
+        await Assert.That(store.ApplyAvailability(availability, "ignored")).IsTrue();
+
+        await Assert.That(store.OwnForecast).IsNull();
+        await Assert.That(store.ProviderName).IsNull();
+    }
+
+    [Test]
+    public async Task ApplyAvailability_ClearsAFailure()
+    {
+        var (store, _) = Create();
+        store.ApplyFailure(WeatherFailure.Auth, null);
+
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Unknown, null)).IsTrue();
+        await Assert.That(store.LastFailure).IsNull();
+    }
+}
