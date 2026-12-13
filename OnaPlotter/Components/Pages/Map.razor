@@ -85,6 +85,7 @@
             ShowWeatherHud="Settings.ShowWeatherHud"
             Radars="RadarOverlay.Radars"
             RadarCapabilities="RadarOverlay.Capabilities"
+            RadarStreamStates="RadarOverlay.SpokeStreamStates"
             OnSetRadarPower="(t) => SetRadarPowerAsync(t.radarId, t.power)"
             OnSetRadarRange="(t) => SetRadarRangeAsync(t.radarId, t.rangeMeters)"
             ExpandAllHud="Settings.ExpandAllHud"
@@ -546,6 +547,7 @@
                      AvailableRadars="RadarOverlay.Radars"
                      EnabledRadars="RadarOverlay.EnabledRadarIds"
                      RadarCapabilities="RadarOverlay.Capabilities"
+                     RadarStreamStates="RadarOverlay.SpokeStreamStates"
                      ShipLinesVisible="Settings.ShipLinesVisible"
                      OnToggleShipLines="OnToggleShipLines"
                      LaylinesVisible="Settings.LaylinesVisible"
@@ -1468,6 +1470,7 @@
             // fresh module.
             RadarOverlay.OnHostModuleReplaced();
             RadarOverlay.OnError = msg => Toasts.Error(msg);
+            RadarOverlay.OnWarning = msg => Toasts.Warning(msg);
             RadarOverlay.OnChanged += HandleRadarChanged;
             // Live radar state (stream + REST fallback poll) for as long
             // as the page is mounted; DisposeAsync cancels it.
@@ -1848,6 +1851,10 @@
         // running overlay (e.g. on quick navigate-back) would stay on
         // whatever value its enable-time cfg captured.
         await _controlsJs.SetRadarUseWireBearingAsync(Settings.RadarUseWireBearing);
+        // "Hide weak radar returns": same lifecycle reason; a new
+        // overlay also gets it in its start config.
+        _cachedRadarClutterFilter = Settings.RadarClutterFilter;
+        await _controlsJs.SetRadarClutterFilterAsync(_cachedRadarClutterFilter);
         // Radar bearing trim: push the helm-side correction so any
         // active overlay picks it up on its next sweep. Same lifecycle
         // reason as the useWireBearing push above.
@@ -2019,6 +2026,7 @@
     private (bool Enabled, int Count) _cachedRadarRangeRings;
     private (bool Enabled, double BaseNm, int Count) _cachedDistanceRings;
     private bool _cachedRadarUseWireBearing;
+    private bool _cachedRadarClutterFilter;
     private double _cachedRadarBearingCorrection;
     private bool _cachedAtonsVisible;
     private bool _cachedAisLabelsVisible;
@@ -2065,6 +2073,12 @@
             {
                 _cachedRadarUseWireBearing = Settings.RadarUseWireBearing;
                 _ = _controlsJs.SetRadarUseWireBearingAsync(Settings.RadarUseWireBearing);
+            }
+
+            if (Settings.RadarClutterFilter != _cachedRadarClutterFilter)
+            {
+                _cachedRadarClutterFilter = Settings.RadarClutterFilter;
+                _ = _controlsJs.SetRadarClutterFilterAsync(Settings.RadarClutterFilter);
             }
 
             if (Settings.RadarBearingCorrectionDeg != _cachedRadarBearingCorrection)

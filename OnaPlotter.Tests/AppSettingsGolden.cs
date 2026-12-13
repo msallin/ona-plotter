@@ -167,6 +167,8 @@ SetRadarBearingCorrectionDegAsync(12.5) => radarBearingCorrection.v1=12.5;
 SetRadarBearingCorrectionDegAsync(-7.3) => radarBearingCorrection.v1=-7.3;
 SetRadarBearingCorrectionDegAsync(99999.9) => radarBearingCorrection.v1=180;
 SetRadarBearingCorrectionDegAsync(NaN) => radarBearingCorrection.v1=NaN;
+SetRadarClutterFilterAsync(True) => radarClutterFilter.v1=true;
+SetRadarClutterFilterAsync(False) => radarClutterFilter.v1=false;
 SetRadarRangeRingsCountAsync(3) => radarRangeRingsCount.v1=3;
 SetRadarRangeRingsCountAsync(-5) => radarRangeRingsCount.v1=1;
 SetRadarRangeRingsCountAsync(99999) => radarRangeRingsCount.v1=8;

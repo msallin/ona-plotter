@@ -154,6 +154,7 @@ public class ChartLayerControllerTests
         public double DistanceRingsBaseNm => 0.5;
         public int DistanceRingsCount => 4;
         public bool RadarUseWireBearing => false;
+        public bool RadarClutterFilter => false;
         public double RadarBearingCorrectionDeg => 0.0;
         public bool TideVisible => true;
         public bool AtonsVisible => true;
@@ -190,6 +191,7 @@ public class ChartLayerControllerTests
         public Task SetDistanceRingsBaseNmAsync(double v) => Task.CompletedTask;
         public Task SetDistanceRingsCountAsync(int v) => Task.CompletedTask;
         public Task SetRadarUseWireBearingAsync(bool v) => Task.CompletedTask;
+        public Task SetRadarClutterFilterAsync(bool v) => Task.CompletedTask;
         public Task SetRadarBearingCorrectionDegAsync(double v) => Task.CompletedTask;
         public Task SetTideVisibleAsync(bool v) => Task.CompletedTask;
         public Task SetAtonsVisibleAsync(bool v) => Task.CompletedTask;

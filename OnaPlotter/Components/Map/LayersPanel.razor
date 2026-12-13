@@ -61,6 +61,7 @@
     <RadarsSection Radars="AvailableRadars"
                    Enabled="EnabledRadars"
                    Capabilities="RadarCapabilities"
+                   StreamStates="RadarStreamStates"
                    OnToggle="OnToggleRadar"
                    OnSetPower="OnSetRadarPower"
                    OnSetRange="OnSetRadarRange" />
@@ -211,6 +212,10 @@
     [Parameter] public IReadOnlySet<string> EnabledRadars { get; set; } = new HashSet<string>();
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> RadarCapabilities { get; set; } =
         new Dictionary<string, RadarCapabilities?>();
+    /// <summary>Spoke-stream state per open radar overlay; the radar rows'
+    /// NO DATA / NO HDG chip.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> RadarStreamStates { get; set; } =
+        new Dictionary<string, string>();
     [Parameter] public bool ShipLinesVisible { get; set; } = true;
     [Parameter] public EventCallback<bool> OnToggleShipLines { get; set; }
     [Parameter] public bool LaylinesVisible { get; set; }

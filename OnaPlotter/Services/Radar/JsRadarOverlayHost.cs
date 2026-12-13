@@ -45,6 +45,7 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost, IDisposable
                 opacity = cfg.Opacity,
                 useWireBearing = cfg.UseWireBearing,
                 hasSparseSpokes = cfg.HasSparseSpokes,
+                clutterFilter = cfg.ClutterFilter,
                 host = _selfRef ??= DotNetObjectReference.Create(this),
             });
         }

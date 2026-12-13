@@ -158,6 +158,7 @@ public sealed class AppSettingsService : IAppSettings
         _radarRangeRingsEnabled,
         _radarRangeRingsCount,
         _radarUseWireBearing,
+        _radarClutterFilter,
         _radarBearingCorrectionDeg,
         _preferMagneticHeading,
         _autoAdvanceWaypoints,
@@ -552,6 +553,11 @@ public sealed class AppSettingsService : IAppSettings
     /// for why most installs should leave it off.</summary>
     public bool RadarUseWireBearing => _radarUseWireBearing.Value;
     private readonly Setting<bool> _radarUseWireBearing = Setting.Bool(SettingKeys.RadarUseWireBearing, false);
+    /// <summary>Hide normal radar returns below the legend's
+    /// medium-return level. Default false; see
+    /// <see cref="IMapDisplaySettings.RadarClutterFilter"/>.</summary>
+    public bool RadarClutterFilter => _radarClutterFilter.Value;
+    private readonly Setting<bool> _radarClutterFilter = Setting.Bool(SettingKeys.RadarClutterFilter, false);
     /// <summary>Helm-side bearing trim in degrees, added to every spoke's
     /// canvas index on top of the radar's installation
     /// <c>bearingAlignment</c>. Default 0; clamped to -180..180. See
@@ -1211,6 +1217,8 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetDistanceRingsCountAsync(int value) => SetAsync(_distanceRingsCount, value);
 
     public Task SetRadarUseWireBearingAsync(bool value) => SetAsync(_radarUseWireBearing, value);
+
+    public Task SetRadarClutterFilterAsync(bool value) => SetAsync(_radarClutterFilter, value);
 
     public Task SetRadarBearingCorrectionDegAsync(double value) => SetAsync(_radarBearingCorrectionDeg, value);
 

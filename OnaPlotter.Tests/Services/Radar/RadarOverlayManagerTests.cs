@@ -1870,4 +1870,166 @@ public class RadarOverlayManagerTests
 
         await Assert.That(r.Host.Ranges).IsEquivalentTo([("nav1", 3704), ("nav1", 3704)]);
     }
+
+    // --- stream health, clutter filter, dropped overlays -------------------
+
+    [Test]
+    public async Task Reconnect_After_A_Dead_Stream_Keeps_No_Data_Until_Spokes_Flow()
+    {
+        // A dead stream cycles stale -> closed -> connecting; the chip
+        // must not blink off for each reconnect attempt.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("connecting");
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Stale);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("stale");
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Closed);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("closed");
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("live");
+
+        // A reconnect after a live stream (no stale in between) is just
+        // opening: no chip.
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("connecting");
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task No_Heading_Warns_At_Most_Every_Ten_Minutes()
+    {
+        // Compass drops out: the overlay can't place spokes north-up.
+        // A flickering compass toasts once; the NO HDG chip shows each
+        // dropout.
+        var r = NewRig();
+        var warnings = new List<string>();
+        r.Mgr.OnWarning = warnings.Add;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        await Assert.That(warnings).IsEmpty();
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav2", SpokeStreamState.NoHeading);
+
+        await Assert.That(warnings).IsEquivalentTo([RadarOverlayManager.NoHeadingMessage]);
+        await Assert.That(r.Errors).IsEmpty();
+
+        // The heading comes back, and is lost again hours into the
+        // passage: announced again.
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Time.Advance(RadarOverlayManager.NoHeadingToastSpacing - TimeSpan.FromSeconds(1));
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        await Assert.That(warnings.Count).IsEqualTo(1);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Time.Advance(TimeSpan.FromSeconds(1));
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        await Assert.That(warnings.Count).IsEqualTo(2);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task No_Heading_From_An_Overlay_That_Is_Off_Does_Not_Warn()
+    {
+        var r = NewRig();
+        var warnings = new List<string>();
+        r.Mgr.OnWarning = warnings.Add;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+
+        await Assert.That(warnings).IsEmpty();
+        page.Cancel();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Start_Config_Carries_The_Clutter_Filter_Setting(bool hide)
+    {
+        var (mgr, host, _) = NewManager(new FakeSettings { RadarClutterFilter = hide });
+
+        await mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(host.Started.Single().ClutterFilter).IsEqualTo(hide);
+    }
+
+    [Test]
+    public async Task Dropped_Overlay_Of_A_Transmitting_Radar_Reopens()
+    {
+        // The JS layer dropped the overlay when a range-ring refresh
+        // failed. The radar still transmits: the picture comes back
+        // without the helm re-ticking.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
+
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Dropped);
+        await WaitUntil(() => changes > 0);
+
+        await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
+        await Assert.That(r.Host.Started.Count).IsEqualTo(2);
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav1")).IsFalse();
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Dropped_Overlay_Ticked_On_A_Standby_Radar_Shows_Unticked()
+    {
+        // The helm ticked a standby radar by hand; its overlay is gone, so
+        // the box must not keep claiming a picture. Not a sticky-off: the
+        // next transmit opens it as usual.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+        await r.Mgr.OnUserToggleAsync(Radar("nav1", "standby"), enabled: true);
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
+
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Dropped);
+        await WaitUntil(() => changes > 0);
+
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        await Assert.That(r.Mgr.IsUserDisabled("nav1")).IsFalse();
+        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "transmit")));
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Dropped_Report_For_An_Overlay_That_Is_Off_Changes_Nothing()
+    {
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        r.Host.RaiseStreamState("nav1", SpokeStreamState.Dropped);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+
+        await Assert.That(r.Host.Stopped).IsEmpty();
+        await Assert.That(r.Host.Started).IsEmpty();
+        await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
+        page.Cancel();
+    }
 }

@@ -29,10 +29,12 @@ public class HudRadarCardTests
         RadarInfo[] radars,
         IReadOnlyDictionary<string, RadarCapabilities?>? caps = null,
         Action<(string, RadarPower)>? onPower = null,
-        Action<(string, int)>? onRange = null) =>
+        Action<(string, int)>? onRange = null,
+        IReadOnlyDictionary<string, string>? streamStates = null) =>
         ctx.Render<HudRadarCard>(p => p
             .Add(x => x.Radars, radars)
             .Add(x => x.Capabilities, caps ?? new Dictionary<string, RadarCapabilities?>())
+            .Add(x => x.StreamStates, streamStates ?? new Dictionary<string, string>())
             .Add(x => x.OnSetPower, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<(string, RadarPower)>(p, t => onPower?.Invoke(t)))
             .Add(x => x.OnSetRange, Microsoft.AspNetCore.Components.EventCallback.Factory
@@ -328,5 +330,50 @@ public class HudRadarCardTests
         };
         var cut = Render(ctx, [Radar("r1", range: 463)], caps);
         await Assert.That(cut.Find(".radar-hud-range-value").TextContent.Trim()).IsEqualTo("1/4 nm");
+    }
+
+    // --- spoke-stream chip ----------------------------------------------
+
+    [Test]
+    [Arguments("stale", "radar-status-nodata", "NO DATA")]
+    [Arguments("closed", "radar-status-nodata", "NO DATA")]
+    [Arguments("noHeading", "radar-status-nohdg", "NO HDG")]
+    public async Task Open_Overlay_Without_A_Picture_Shows_Why(string state, string cssClass, string label)
+    {
+        // Transmitting radar, overlay open, chart empty: the card says
+        // why beside the TRANSMIT chip, so the helm doesn't read an
+        // empty sweep as "nothing out there".
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, string> { ["r1"] = state });
+
+        var chip = cut.Find(".hud-card-title ." + cssClass);
+        await Assert.That(chip.TextContent.Trim()).IsEqualTo(label);
+        await Assert.That(cut.FindAll(".hud-card-title .radar-status-chip").Count).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments("live")]
+    [Arguments("connecting")]
+    public async Task Painting_Overlay_Shows_Only_The_Status_Chip(string state)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, string> { ["r1"] = state });
+
+        await Assert.That(cut.FindAll(".hud-card-title .radar-status-chip").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Stream_Chip_Follows_The_Displayed_Radar()
+    {
+        // Two radars: the card shows the transmitting one, whose stream
+        // is fine; the other's NO HDG is not this card's business.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("r1", status: "standby"), Radar("r2")],
+            streamStates: new Dictionary<string, string> { ["r1"] = "noHeading", ["r2"] = "live" });
+
+        await Assert.That(cut.FindAll(".radar-status-nohdg").Count).IsEqualTo(0);
+
+        cut.Find(".radar-hud-picker").Change("r1");
+        await Assert.That(cut.FindAll(".radar-status-nohdg").Count).IsEqualTo(1);
     }
 }

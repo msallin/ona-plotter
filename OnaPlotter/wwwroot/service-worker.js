@@ -1328,7 +1328,12 @@
 //               hudLayout.js publishes --safety-strip-h.
 // v139 -> v140: weather forecast (HUD card, Dashboard, route waypoints,
 //               Forecast here) and the WEATHER alarm.
-const CACHE_NAME = 'ona-plotter-v140';
+// v140 -> v141: radar overlay for Radar API 3.4.0 (/spokes, live state
+//               from radars.*.controls.*); startRadarOverlay returns a
+//               bool and reports stream state; HudRadarCard /
+//               RadarsSection / MapHud / LayersPanel take StreamStates
+//               (NO DATA / NO HDG chips); radarPane; clutter filter.
+const CACHE_NAME = 'ona-plotter-v141';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

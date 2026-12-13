@@ -133,6 +133,7 @@ public class ActiveRouteControllerTests
         public Task SetRadarRangeRingsAsync(bool enabled, int count) => Task.CompletedTask;
         public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
         public Task SetRadarUseWireBearingAsync(bool value) => Task.CompletedTask;
+        public Task SetRadarClutterFilterAsync(bool enabled) => Task.CompletedTask;
         public Task SetRadarBearingCorrectionAsync(double degrees) => Task.CompletedTask;
         public Task SetNightModeAsync(bool enabled) => Task.CompletedTask;
         public Task SetGuardZoneAsync(double radiusNm, double lookaheadMin, double outerRingMultiplier) => Task.CompletedTask;

@@ -124,6 +124,7 @@ public sealed class RadarOverlayManager
     private string? _serverVersion;
     private bool _unsupportedServer;
     private bool _unsupportedToastShown;
+    private DateTime? _noHeadingToastAt;
 
     private CancellationTokenSource? _loopCts;
     private bool _discoveryPending;
@@ -136,7 +137,9 @@ public sealed class RadarOverlayManager
     /// <summary>Last spoke-stream state the JS layer reported per radar
     /// (<see cref="SpokeStreamState"/>), only for overlays that are open
     /// or opening. Empty for overlays that haven't reported; cleared when
-    /// an overlay stops.</summary>
+    /// an overlay stops. A reconnect that follows a stale or closed
+    /// stream keeps that state until spokes flow again: the attempt has
+    /// brought no data yet.</summary>
     public IReadOnlyDictionary<string, string> SpokeStreamStates => _streamStates;
 
     /// <summary>Radar API version from the last radar list; null when
@@ -157,6 +160,23 @@ public sealed class RadarOverlayManager
     /// Null in tests that assert on the captured fake-host calls
     /// instead.</summary>
     public Action<string>? OnError { get; set; }
+
+    /// <summary>Optional sink for user-facing warnings (toasts): the
+    /// overlay is open but can't paint for a reason on the boat's side
+    /// (no true heading).</summary>
+    public Action<string>? OnWarning { get; set; }
+
+    /// <summary>Shortest spacing of two <see cref="NoHeadingMessage"/>
+    /// toasts: a heading lost mid-passage is announced, a flickering
+    /// compass doesn't toast on every dropout (the NO HDG chip shows
+    /// each one).</summary>
+    public static readonly TimeSpan NoHeadingToastSpacing = TimeSpan.FromMinutes(10);
+
+    /// <summary>Toast text when an overlay enters
+    /// <see cref="SpokeStreamState.NoHeading"/>, at most every
+    /// <see cref="NoHeadingToastSpacing"/>.</summary>
+    public const string NoHeadingMessage =
+        "Radar overlay needs a true heading (navigation.headingTrue, or headingMagnetic + magneticVariation)";
 
     public RadarOverlayManager(IRadarApi radarApi, IRadarOverlayHost host,
                                ISignalKBaseUrl baseUrl, IMapDisplaySettings settings,
@@ -531,11 +551,58 @@ public sealed class RadarOverlayManager
         // an overlay torn down after DisableAsync forgot it must not
         // linger as a state of an overlay that is off.
         if (!_enabled.Contains(radarId) && radarId != _startingId) return;
-        if (_streamStates.TryGetValue(radarId, out var prev) && prev == state) return;
+        if (state == SpokeStreamState.Dropped)
+        {
+            _ = OnOverlayDroppedAsync(radarId);
+            return;
+        }
+        _streamStates.TryGetValue(radarId, out var prev);
+        // A dead stream cycles stale / closed -> connecting with a growing
+        // backoff; the reconnect alone brings no picture, so the helm's
+        // NO DATA chip stays up until spokes flow.
+        if (state == SpokeStreamState.Connecting
+            && prev is SpokeStreamState.Stale or SpokeStreamState.Closed) return;
+        if (prev == state) return;
         _streamStates = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal)
         {
             [radarId] = state,
         };
+        if (state == SpokeStreamState.NoHeading
+            && (_noHeadingToastAt is not DateTime last || UtcNow() - last >= NoHeadingToastSpacing))
+        {
+            _noHeadingToastAt = UtcNow();
+            OnWarning?.Invoke(NoHeadingMessage);
+        }
+        RaiseChanged();
+    }
+
+    // The JS layer dropped an overlay on its own (its map failed under a
+    // range-ring refresh). Forget it as if stopped and run the auto pass
+    // at once: a transmitting radar's overlay reopens, and one the helm
+    // ticked on a radar that isn't transmitting shows unticked instead
+    // of claiming a picture nothing paints.
+    private async Task OnOverlayDroppedAsync(string radarId)
+    {
+        var ct = _loopCts?.Token ?? CancellationToken.None;
+        try
+        {
+            await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
+            await _gate.WaitAsync(ct);
+            try
+            {
+                if (!_enabled.Contains(radarId)) return;
+                await DisableAsync(radarId, ct);
+                await ApplyAutoToggleAsync(ct);
+            }
+            finally { _gate.Release(); }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Radar {RadarId} overlay reopen after the JS layer dropped it failed: {Message}",
+                radarId, ex.Message);
+            return;
+        }
         RaiseChanged();
     }
 
@@ -705,7 +772,8 @@ public sealed class RadarOverlayManager
             Legend: caps.Legend,
             Opacity: OverlayOpacity,
             UseWireBearing: _settings.RadarUseWireBearing,
-            HasSparseSpokes: caps.HasSparseSpokes);
+            HasSparseSpokes: caps.HasSparseSpokes,
+            ClutterFilter: _settings.RadarClutterFilter);
 
         bool started;
         _startingId = id;

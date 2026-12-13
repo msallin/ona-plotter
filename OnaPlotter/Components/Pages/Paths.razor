@@ -15,6 +15,8 @@
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
 @inject TimeProvider Time
+@inject OnaPlotter.Services.Radar.RadarStateStore RadarState
+@inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
 @implements IDisposable
 
 <PageTitle>Paths</PageTitle>
@@ -43,10 +45,11 @@
 
     @foreach (var group in VisibleGroups)
     {
+        string title = group.DisplayTitle;
         <h5 class="page-section-header mt-4">
-            @group.Title
+            @title
         </h5>
-        <div class="paths-table" role="table" aria-label="@group.Title paths">
+        <div class="paths-table" role="table" aria-label="@title paths">
             <div class="paths-row paths-row-header" role="row">
                 <span role="columnheader">Live</span>
                 <span role="columnheader">Path</span>
@@ -91,7 +94,14 @@
         Func<NavigationData, string?>? GetValue = null,
         Func<HashSet<string>, bool>? IsLive = null);
 
-    private record PathGroup(string Title, List<PathInfo> Paths);
+    private record PathGroup(string Title, List<PathInfo> Paths)
+    {
+        /// <summary>A title that follows live state (re-evaluated on
+        /// every render); <see cref="Title"/> when null.</summary>
+        public Func<string>? LiveTitle { get; init; }
+
+        public string DisplayTitle => LiveTitle?.Invoke() ?? Title;
+    }
 
     // --- Value formatters --------------------------------------------
     // Kept inline so the table row declaration stays one-liner-shaped.
@@ -111,6 +121,36 @@
         lat is double la && lon is double lo ? $"{la:F5}, {lo:F5}" : null;
 
     private const string TidesPlugins = "<code>signalk-tides</code> or <code>signalk-tides-api</code>";
+    private const string RadarPlugin =
+        "<code>mayara-server</code> + its plugin <code>@marineyachtradar/signalk-plugin</code>";
+    private const string RadarServer =
+        "<code>signalk-server</code> Radar API " + RadarApiVersion.Minimum
+        + "+ (provider: <code>@marineyachtradar/signalk-plugin</code>)";
+
+    /// <summary>Title of the radar group: the Radar API requirement, and
+    /// what the server reports when the radar list showed it too old (or
+    /// silent about its version). The verdict comes from the radar list
+    /// the chart page read; before that the title states the requirement
+    /// only.</summary>
+    internal static string RadarGroupTitle(bool unsupported, string? serverVersion) =>
+        $"Radar API {RadarApiVersion.Minimum}+ REQUIRED (signalk-server with the mayara plugin)"
+        + (unsupported ? $" - server reports {serverVersion ?? "no version"}, radar overlay off" : "");
+
+    /// <summary>One stream-fed radar field per radar, e.g.
+    /// "nav0231A transmit, nav0231B standby"; null until the stream
+    /// named any radar.</summary>
+    internal static string? RadarStreamValue(
+        IReadOnlyDictionary<string, OnaPlotter.Services.Radar.RadarLiveEntry> entries,
+        Func<OnaPlotter.Services.Radar.RadarLiveEntry, string?> field)
+    {
+        var parts = entries
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => (kv.Key, Value: field(kv.Value)))
+            .Where(p => p.Value is not null)
+            .Select(p => $"{p.Key} {p.Value}")
+            .ToList();
+        return parts.Count > 0 ? string.Join(", ", parts) : null;
+    }
     private const string CollisionAlertsPlugin = "<code>@signalk/collision-alerts</code>";
     private const string WeatherPlugins =
         "<code>@signalk/open-meteo-provider</code> (no key; no warnings), "
@@ -194,6 +234,10 @@
     protected override void OnInitialized()
     {
         SignalkClient.OnDataChanged += HandleDataChanged;
+        // Radar control values don't raise OnDataChanged; the radar rows
+        // and the radar group title follow them through the same throttle.
+        RadarState.OnChanged += HandleDataChanged;
+        RadarOverlay.OnChanged += HandleDataChanged;
         // Resource deltas don't fire OnDataChanged (those are for
         // navigation paths). Re-render on every per-type change so
         // the cached-count column stays current as routes / waypoints
@@ -513,21 +557,49 @@
                     "<code>signalk-openweather-provider</code>",
                     GetValue: _ => WeatherWarningsValue(Weather)),
             ]),
-            new PathGroup("Radar API (REST + tile streams)",
+            // Radar: live status and range ride the v1 stream (the plugin
+            // relays mayara's controls onto it); REST lists the radars,
+            // fills in for a radar the stream doesn't follow, and carries
+            // the spoke socket and the control writes.
+            new PathGroup(RadarGroupTitle(false, null),
             [
+                new("radars.*.controls.power",
+                    "Live radar status (transmit / standby / warming) for the HUD, Layers panel "
+                    + "and the overlay opening by itself on transmit; published on change",
+                    RadarPlugin + " (relayed onto <code>/signalk/v1/stream</code>)",
+                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => e.Status)),
+                new("radars.*.controls.range",
+                    "Live radar range for the HUD and Layers panel; the picture and its rings "
+                    + "follow the range each spoke carries",
+                    RadarPlugin + " (relayed onto <code>/signalk/v1/stream</code>)",
+                    GetValue: _ => RadarStreamValue(RadarState.Entries,
+                        e => e.Range is int m ? m.ToString(System.Globalization.CultureInfo.InvariantCulture) + " m" : null)),
+                new("radars.*.targets.*",
+                    "Radar ARPA targets beside AIS (a lost target is removed)",
+                    RadarPlugin,
+                    IsLive: s => s.Any(p => p.StartsWith("radars.", StringComparison.Ordinal)
+                                         && p.Contains(".targets.", StringComparison.Ordinal))),
                 new("/signalk/v2/api/vessels/self/radars",
-                    "Radar overlay listing + per-radar control (range, gain, sea / rain clutter)",
-                    "<code>mayara-server</code> + <code>signalk-radar</code> bridge plugin",
+                    $"Radar list (its version must be {RadarApiVersion.Minimum}+ for the overlay) + power / range writes",
+                    RadarServer,
+                    IsLive: _ => true),
+                new("/signalk/v2/api/vessels/self/radars/{id}/capabilities",
+                    "Spoke geometry, colour legend and range list; the overlay never opens without them",
+                    RadarServer,
                     IsLive: _ => true),
                 new("/signalk/v2/api/vessels/self/radars/{id}/state",
-                    "Live radar status and range shown in the HUD and Layers panel",
-                    "<code>mayara-server</code> + <code>signalk-radar</code> bridge plugin",
+                    "Status and range for a radar the stream doesn't follow (polled every 10 s)",
+                    RadarServer,
                     IsLive: _ => true),
                 new("/signalk/v2/api/vessels/self/radars/{id}/spokes",
-                    "Live PPI spoke stream painted on the chart map (Radar API 3.4.0+)",
-                    "<code>mayara-server</code> radar driver",
+                    "Spoke stream painted on the chart: north-up, needs a true heading "
+                    + "(NO HDG otherwise); cleared after 5 s without spokes (NO DATA)",
+                    RadarServer,
                     IsLive: _ => true),
-            ]),
+            ])
+            {
+                LiveTitle = () => RadarGroupTitle(RadarOverlay.IsServerUnsupported, RadarOverlay.ServerVersion),
+            },
         ];
 
         _ = RefreshLiveStateAsync();
@@ -596,13 +668,15 @@
     private IEnumerable<PathGroup> VisibleGroups =>
         string.IsNullOrWhiteSpace(filter)
             ? groups
-            : groups.Select(g => new PathGroup(g.Title,
-                g.Paths.Where(p =>
+            : groups.Select(g => g with
+              {
+                  Paths = g.Paths.Where(p =>
                     p.Path.Contains(filter, StringComparison.OrdinalIgnoreCase)
                     || p.UsedFor.Contains(filter, StringComparison.OrdinalIgnoreCase)
                     || p.Plugin.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                    || g.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                ).ToList()))
+                    || g.DisplayTitle.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                  ).ToList(),
+              })
               .Where(g => g.Paths.Count > 0);
 
     private void OnFilterInput(ChangeEventArgs e)
@@ -613,6 +687,8 @@
     public void Dispose()
     {
         SignalkClient.OnDataChanged -= HandleDataChanged;
+        RadarState.OnChanged -= HandleDataChanged;
+        RadarOverlay.OnChanged -= HandleDataChanged;
         _renderThrottle.Dispose();
         ResourceStore.OnRouteChanged -= HandleResourceChanged;
         ResourceStore.OnRouteRemoved -= HandleResourceChanged;

@@ -11,7 +11,7 @@ namespace OnaPlotter.Tests.Services.Radar;
 /// </summary>
 public class JsRadarOverlayHostTests
 {
-    private static RadarOverlayStartConfig Cfg(bool sparse = false) => new(
+    private static RadarOverlayStartConfig Cfg(bool sparse = false, bool clutter = false) => new(
         RadarId: "nav1",
         SpokeDataUrl: "wss://boat.local/signalk/v2/api/vessels/self/radars/nav1/spokes",
         SpokesPerRevolution: 2048,
@@ -20,7 +20,8 @@ public class JsRadarOverlayHostTests
         Legend: null,
         Opacity: 0.5,
         UseWireBearing: true,
-        HasSparseSpokes: sparse);
+        HasSparseSpokes: sparse,
+        ClutterFilter: clutter);
 
     private static object? Field(object payload, string name) =>
         payload.GetType().GetProperty(name)!.GetValue(payload);
@@ -40,7 +41,7 @@ public class JsRadarOverlayHostTests
         using var host = new JsRadarOverlayHost();
         host.SetModule(js);
 
-        bool started = await host.StartOverlayAsync(Cfg(sparse: true));
+        bool started = await host.StartOverlayAsync(Cfg(sparse: true, clutter: true));
 
         await Assert.That(started).IsTrue();
         var (id, args) = js.Calls.Single();
@@ -52,6 +53,7 @@ public class JsRadarOverlayHostTests
         await Assert.That(Field(payload, "range")).IsEqualTo(1852);
         await Assert.That((bool)Field(payload, "useWireBearing")!).IsTrue();
         await Assert.That((bool)Field(payload, "hasSparseSpokes")!).IsTrue();
+        await Assert.That((bool)Field(payload, "clutterFilter")!).IsTrue();
         var callback = (DotNetObjectReference<JsRadarOverlayHost>)Field(payload, "host")!;
         await Assert.That(ReferenceEquals(callback.Value, host)).IsTrue();
     }

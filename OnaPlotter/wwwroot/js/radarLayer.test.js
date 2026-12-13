@@ -190,7 +190,7 @@ test('a ring refresh that throws drops the overlay', (t) => {
         radar.setRangeRingsConfig(true, 4);
         assert.equal(radar.getActiveRadarCount(), 0);
         assert.equal(open().length, 0, 'its socket is closed');
-        assert.equal(states.at(-1), 'closed', 'C# learns nothing is painted');
+        assert.equal(states.at(-1), 'dropped', 'C# learns the overlay is gone');
     } finally {
         radar.setBoatState(null, null, null);
         radar.tearDownAllRadarOverlays();

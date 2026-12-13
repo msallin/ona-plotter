@@ -81,6 +81,7 @@ public static class SettingKeys
     public const string DistanceRingsBaseNm = "distanceRingsBaseNm.v1";
     public const string DistanceRingsCount = "distanceRingsCount.v1";
     public const string RadarUseWireBearing = "radarUseWireBearing.v1";
+    public const string RadarClutterFilter = "radarClutterFilter.v1";
     public const string RadarBearingCorrection = "radarBearingCorrection.v1";
     public const string PreferMagneticHeading = "preferMagneticHeading.v1";
     public const string CogReadoutSource = "cogReadoutSource.v1";

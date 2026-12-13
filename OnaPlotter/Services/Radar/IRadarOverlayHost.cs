@@ -63,6 +63,10 @@ public static class SpokeStreamState
     /// <summary>Spokes arriving but none can be placed north-up: no
     /// true heading and no wire bearing.</summary>
     public const string NoHeading = "noHeading";
+    /// <summary>The JS layer dropped the overlay on its own (its map
+    /// failed). Never recorded as a state: the manager forgets the
+    /// overlay and reopens it on an immediate auto pass.</summary>
+    public const string Dropped = "dropped";
 }
 
 /// <summary>Configuration handed to the JS layer when starting an
@@ -85,7 +89,11 @@ public sealed record RadarOverlayStartConfig(
     /// <see cref="SpokesPerRevolution"/> (capabilities
     /// <c>hasSparseSpokes</c>, e.g. Furuno); the JS layer fills the gap
     /// between consecutive spokes.</summary>
-    bool HasSparseSpokes = false);
+    bool HasSparseSpokes = false,
+    /// <summary>Helm setting "Hide weak radar returns": the JS layer
+    /// leaves normal returns below the legend's <c>mediumReturn</c>
+    /// transparent.</summary>
+    bool ClutterFilter = false);
 
 /// <summary>Surfaced to the manager when starting an overlay fails;
 /// the manager translates this to a user-visible toast.</summary>

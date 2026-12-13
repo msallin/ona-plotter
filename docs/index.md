@@ -69,7 +69,7 @@ them.
 | [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) | Same forecast offline from GRIB files (no waves or warnings) |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | History and Stats pages, server-side track, Wind Rose history |
-| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar targets alongside AIS |
+| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flags in AIS popups |
 
 ## Keyboard shortcuts (Map page)

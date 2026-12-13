@@ -5756,6 +5756,12 @@ html.night-mode-global body {
 .radar-status-warming,
 .radar-status-preparing { background: rgba(251, 191,  36, 0.18); color: var(--sev-warn); border-color: rgba(251, 191,  36, 0.45); }
 .radar-status-off      { background: rgba(239,  68,  68, 0.18); color: #f87171; border-color: rgba(239,  68,  68, 0.45); }
+/* Why an open overlay paints nothing (RadarStreamChip): NO DATA = no
+   spokes arriving (warning), NO HDG = no true heading to place them
+   (danger). Severity tokens only, so night mode and the light theme
+   recolour them with the rest of the severity palette. */
+.radar-status-nodata { background: var(--sev-warn-bg);   color: var(--sev-warn);   border-color: rgba(var(--sev-warn-rgb), 0.45); }
+.radar-status-nohdg  { background: var(--sev-danger-bg); color: var(--sev-danger); border-color: rgba(var(--sev-danger-rgb), 0.45); }
 
 /* Inline radar control row sitting under the device name. Power
    button + range dropdown. Sized like the existing Layers-panel

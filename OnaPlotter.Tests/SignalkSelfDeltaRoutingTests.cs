@@ -368,6 +368,48 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task Radar_LostTarget_LeavesAisStore()
+    {
+        // ARPA gives a target up: the plugin sends it once more with
+        // status "lost". The chart drops it instead of leaving a ghost
+        // on its last position.
+        var r = NewRig();
+        r.Self("radars.r1.targets.7", """{"status":"tracking","position":{"latitude":1,"longitude":2}}""");
+        r.Self("radars.r1.targets.8", """{"status":"tracking","position":{"latitude":3,"longitude":4}}""");
+        await Assert.That(r.Ais.GetVessels().Count).IsEqualTo(2);
+
+        r.Self("radars.r1.targets.7", """{"status":"lost","position":{"latitude":1,"longitude":2}}""");
+
+        await Assert.That(r.Ais.GetVessels().Single().Context).IsEqualTo("radar.r1.8");
+    }
+
+    [Test]
+    [Arguments("acquiring")]
+    [Arguments("tracking")]
+    [Arguments("LOST")]
+    public async Task Radar_TargetNotLost_Stays(string status)
+    {
+        var r = NewRig();
+        r.Self("radars.r1.targets.7", $$$"""{"status":"{{{status}}}","position":{"latitude":1,"longitude":2}}""");
+
+        await Assert.That(r.Ais.GetVessels().Single().Latitude).IsEqualTo(1.0);
+    }
+
+    [Test]
+    public async Task Radar_LostStatusField_LeavesAisStore()
+    {
+        // Per-field shape of the same event.
+        var r = NewRig();
+        r.Self("radars.r1.targets.7.position", """{"latitude":1,"longitude":2}""");
+        r.Self("radars.r1.targets.7.status", "\"tracking\"");
+        await Assert.That(r.Ais.GetVessels().Count).IsEqualTo(1);
+
+        r.Self("radars.r1.targets.7.status", "\"lost\"");
+
+        await Assert.That(r.Ais.GetVessels()).IsEmpty();
+    }
+
+    [Test]
     public async Task Radar_PowerAndRange_LandInRadarStateStore_WithoutDataChanged()
     {
         // The mayara plugin relays mayara's control values onto the

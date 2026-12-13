@@ -260,7 +260,7 @@
                     <span class="form-check-label">Show radar control HUD</span>
                 </label>
                 <small class="text-muted d-block mt-1">
-                    Adds the Radar card: status, range stepper, Standby / Transmit (600 ms hold). Auto-hidden when no radar plugin is detected.
+                    Adds the Radar card: status, range stepper, Standby / Transmit, and NO DATA / NO HDG when an open overlay can't paint. Auto-hidden when no radar plugin is detected.
                 </small>
             </div>
         </div>
@@ -598,6 +598,23 @@
                 </div>
                 <small class="text-muted">Default 4 = quarter / half / three-quarter / full radar range.</small>
                 <hr />
+                <label class="form-label">Weak returns</label>
+                <div class="form-check form-switch mb-2">
+                    <input type="checkbox" class="form-check-input" role="switch"
+                           id="radar-clutter-filter"
+                           checked="@AppSettings.RadarClutterFilter"
+                           @onchange="OnRadarClutterFilterChanged" />
+                    <label class="form-check-label" for="radar-clutter-filter">
+                        Hide weak radar returns
+                    </label>
+                </div>
+                <small class="text-muted">
+                    Hides echoes below the medium-return level the radar's colour legend
+                    defines (sea clutter); a radar whose legend defines none shows every
+                    return regardless. Off (default) shows every return: weak ones are
+                    often small craft and buoys at range.
+                </small>
+                <hr />
                 <label class="form-label">Spoke bearing source</label>
                 <div class="form-check form-switch mb-2">
                     <input type="checkbox" class="form-check-input" role="switch"
@@ -605,16 +622,19 @@
                            checked="@AppSettings.RadarUseWireBearing"
                            @onchange="OnRadarUseWireBearingChanged" />
                     <label class="form-check-label" for="radar-use-wire-bearing">
-                        Trust the radar's <code>bearing</code> field as true-north (advanced)
+                        Prefer the radar's <code>bearing</code> field over own heading (advanced)
                     </label>
                 </div>
                 <small class="text-muted">
-                    Off (default): spoke direction is composed from the radar's bow-relative
-                    angle plus the boat's true heading. On: trust the wire's <code>bearing</code>
-                    as already true-north. Leave off unless your radar provider verifiably
-                    emits true-north bearings; some (e.g. Mayara without an HS sensor) fill the
-                    field with the radar's internal value, which paints spokes bow-up regardless
-                    of heading.
+                    The overlay is north-up and needs a true heading
+                    (<code>navigation.headingTrue</code>, or <code>headingMagnetic</code> plus
+                    <code>magneticVariation</code>). Off (default): spoke direction is the radar's
+                    bow-relative angle plus that heading; the radar's <code>bearing</code> is used
+                    only while the plotter has none. On: the <code>bearing</code> wins. Mayara fills
+                    it from the radar's own heading input when one is wired, which may be magnetic,
+                    so leave this off unless that input is true. With neither a heading nor a
+                    bearing nothing is painted, a toast says so, and the radar card and the
+                    Layers radar row show NO HDG.
                 </small>
                 <hr />
                 <label class="form-label" for="radar-bearing-correction">Bearing trim</label>
@@ -1887,6 +1907,9 @@
 
     private Task OnRadarUseWireBearingChanged(ChangeEventArgs e)
         => AppSettings.SetRadarUseWireBearingAsync(IsOn(e));
+
+    private Task OnRadarClutterFilterChanged(ChangeEventArgs e)
+        => AppSettings.SetRadarClutterFilterAsync(IsOn(e));
 
     private Task OnRadarBearingCorrectionChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetRadarBearingCorrectionDegAsync);

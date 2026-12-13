@@ -35,6 +35,7 @@ internal sealed class FakeSettings : IAppSettings
     public double DistanceRingsBaseNm { get; set; } = 0.5;
     public int DistanceRingsCount { get; set; } = 4;
     public bool RadarUseWireBearing { get; set; } = false;
+    public bool RadarClutterFilter { get; set; } = false;
     public double RadarBearingCorrectionDeg { get; set; } = 0.0;
     public bool TideVisible { get; set; } = true;
     public bool AtonsVisible { get; set; } = true;
@@ -172,6 +173,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetDistanceRingsBaseNmAsync(double v) { DistanceRingsBaseNm = v; return Task.CompletedTask; }
     public Task SetDistanceRingsCountAsync(int v) { DistanceRingsCount = v; return Task.CompletedTask; }
     public Task SetRadarUseWireBearingAsync(bool v) { RadarUseWireBearing = v; return Task.CompletedTask; }
+    public Task SetRadarClutterFilterAsync(bool v) { RadarClutterFilter = v; return Task.CompletedTask; }
     public Task SetRadarBearingCorrectionDegAsync(double v) { RadarBearingCorrectionDeg = v; return Task.CompletedTask; }
     public Task SetTideVisibleAsync(bool v) { TideVisible = v; return Task.CompletedTask; }
     public Task SetSidebarCollapsedAsync(bool v) { SidebarCollapsed = v; return Task.CompletedTask; }
