@@ -5522,11 +5522,15 @@ html.night-mode-global body {
        up with the button's (hudLayout.js publishes the button's distance
        in from the map's right edge as --layers-btn-right) and it grows
        up and to the left, so the panel appears where the helm tapped.
-       The clamp is a safety bound that keeps the widest panel inside the
-       map (a bar wider than the map puts the button past its edge). */
+       The clamp is a safety bound that keeps the panel inside the map (a
+       bar wider than the map puts the button past its edge). It only
+       has to leave the min-width: the panel narrows between its left
+       bound and this edge (fit-content, max-width below). Sizing it by
+       --layers-panel-max-w instead would stop a wide panel's slide (Big
+       screen mode's) short of the bottom-right cards. */
     --layers-panel-max-w: 24rem;
     --layers-min-w: 220px;
-    --layers-right-max: calc(100cqi - var(--hud-edge) - var(--layers-panel-max-w));
+    --layers-right-max: calc(100cqi - var(--hud-edge) - var(--layers-min-w));
     --layers-btn-edge: clamp(var(--hud-edge), var(--layers-btn-right, var(--hud-edge)), var(--layers-right-max));
     /* Above the bar and the bottom-centre cards (anchor watch, active
        route; the edit bar too while editing), so they stay readable

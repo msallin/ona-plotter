@@ -1377,6 +1377,10 @@ const LAYERS_VIEWPORTS = [
     // left, and the depth card bounds how far. Its sections are opened
     // so it is as wide as it gets and has to narrow.
     { name: 'window-820', width: 820, height: 700, touch: false, phone: false, expand: true },
+    // A slightly narrower window in Big screen mode: the wider panel
+    // still slides all the way clear of the bottom-right cards,
+    // narrowing between the corners rather than stopping short.
+    { name: 'window-800-big', width: 800, height: 700, touch: false, phone: false, expand: true, bigType: true },
     { name: 'iphone-landscape', width: 852, height: 393, touch: true, phone: true },
     { name: 'iphone-portrait', width: 393, height: 852, touch: true, phone: true },
 ];
@@ -1420,6 +1424,11 @@ test.describe('Layers panel opens from its button', () => {
                         localStorage.setItem('ona.showAutopilotHud.v1', 'true');
                     });
                 }
+                if (vp.bigType) {
+                    await page.addInitScript(() => {
+                        localStorage.setItem('ona.bigType.v1', 'true');
+                    });
+                }
                 await openMap(page, vp, buildDelta({ depth: 8, extra: ANCHOR_HOLDING }));
                 const anchorCard = page.locator('.hud-stack-bc > .anchor-panel');
                 await expect(anchorCard).toBeVisible();
@@ -1443,18 +1452,21 @@ test.describe('Layers panel opens from its button', () => {
                 // than the map (ipad-portrait) puts the button past the map
                 // edge; the panel then stays clamped inside the map.
                 const barInMap = bar.x >= map.x - 1 && bar.x + bar.width <= map.x + map.width + 1;
+                // With no room above the bottom-right cards the panel slides
+                // left just clear of them instead of staying on the button.
+                const slidClear = cornerBoxes.length > 0
+                    && cornerBoxes.every(box => panelRight <= box.x + 1);
                 if (map.width >= 720 && barInMap) {
-                    // Over the button with its right edge on the button's,
-                    // or, with no room above the bottom-right cards, slid
-                    // left just clear of them.
+                    // Over the button with its right edge on the button's.
                     const onButton = Math.abs(panelRight - (button.x + button.width)) <= 2
                         && panel.x < button.x + button.width;
-                    const slidClear = cornerBoxes.length > 0
-                        && cornerBoxes.every(box => panelRight <= box.x + 1);
                     expect(onButton || slidClear, 'panel neither on the button nor slid clear of the corner').toBe(true);
                 } else {
-                    expect(panel.x < button.x + button.width && panelRight > button.x,
-                        'panel is not over the Layers button').toBe(true);
+                    // Sliding happens only from 720 px up; a phone's panel
+                    // is always over the button.
+                    const overButton = panel.x < button.x + button.width && panelRight > button.x;
+                    expect(overButton || (map.width >= 720 && slidClear),
+                        'panel neither over the Layers button nor slid clear of the corner').toBe(true);
                 }
                 if (!vp.phone) {
                     const card = await anchorCard.boundingBox();
