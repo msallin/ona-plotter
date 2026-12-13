@@ -1,14 +1,26 @@
 using System.Globalization;
+using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Display formatting for Weather API values, which arrive in SI units.
 /// Shared by the forecast card, the route forecast and the WEATHER alarm
-/// so a forecast reads the same wherever the helm sees it.
+/// so a forecast reads the same wherever the helm sees it. Every helper
+/// returns "--" (readings) or "" (optional columns) for a missing value.
 /// </summary>
 public static class WeatherFormat
 {
+    /// <summary>Gusts from here (Beaufort 8, gale) draw in the warn colour.</summary>
+    public const double StrongGustKn = 34;
+    /// <summary>Gusts from here (Beaufort 10, storm) draw in the danger colour.</summary>
+    public const double GaleGustKn = 48;
+
+    /// <summary>Pressure spread over the tendency window that still reads
+    /// as steady, in hPa.</summary>
+    internal const double TendencyDeadBandHpa = 1.0;
+    internal static readonly TimeSpan TendencyWindow = TimeSpan.FromHours(3);
+
     /// <summary>
     /// Wall-clock time of <paramref name="utc"/> in <paramref name="zone"/>:
     /// "HH:mm" on the same local day as <paramref name="nowUtc"/>,
@@ -24,5 +36,144 @@ public static class WeatherFormat
         return local.Date == today
             ? local.ToString("HH:mm", CultureInfo.InvariantCulture)
             : local.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Whole knots: 7.2 m/s -> "14"; null -> "--".</summary>
+    public static string Knots(double? ms) =>
+        ms is double v && double.IsFinite(v)
+            ? Math.Round(v * Format.MsToKnots).ToString("0", CultureInfo.InvariantCulture)
+            : "--";
+
+    /// <summary>Gust suffix: 10.3 m/s -> "g20"; null -> "".</summary>
+    public static string Gust(double? ms) =>
+        ms is double v && double.IsFinite(v) ? "g" + Knots(v) : "";
+
+    /// <summary>CSS class for a gust: "wx-gale" from
+    /// <see cref="GaleGustKn"/>, "wx-strong" from <see cref="StrongGustKn"/>,
+    /// else "".</summary>
+    public static string GustClass(double? ms)
+    {
+        if (ms is not double v || !double.IsFinite(v)) return "";
+        double kn = v * Format.MsToKnots;
+        return kn >= GaleGustKn ? "wx-gale" : kn >= StrongGustKn ? "wx-strong" : "";
+    }
+
+    /// <summary>Hectopascal, whole: 101320 Pa -> "1013"; null -> "--".</summary>
+    public static string Pressure(double? pa) =>
+        pa is double v && double.IsFinite(v)
+            ? Math.Round(v / 100).ToString("0", CultureInfo.InvariantCulture)
+            : "--";
+
+    /// <summary>
+    /// Significant wave height and period, falling back to the swell when
+    /// the provider gives no wind sea; "" when neither is known.
+    /// <code>
+    /// (1.24, 7.1) -> "1.2 m / 7 s"    (1.2, null) -> "1.2 m"    (null, _) -> ""
+    /// </code>
+    /// </summary>
+    public static string Waves(WeatherPoint p)
+    {
+        var (height, period) = p.WaveHeightM is not null
+            ? (p.WaveHeightM, p.WavePeriodS)
+            : (p.SwellHeightM, p.SwellPeriodS);
+        if (height is not double h || !double.IsFinite(h)) return "";
+        string s = h.ToString("0.0", CultureInfo.InvariantCulture) + " m";
+        return period is double t && double.IsFinite(t)
+            ? s + " / " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
+            : s;
+    }
+
+    /// <summary>Precipitation in millimetres: 0.0004 m -> "0.4 mm"; dry
+    /// (rounds to 0.0) or unknown -> "".</summary>
+    public static string Precip(double? metres)
+    {
+        if (metres is not double m || !double.IsFinite(m)) return "";
+        double mm = m * 1000;
+        return mm < 0.05 ? "" : mm.ToString("0.0", CultureInfo.InvariantCulture) + " mm";
+    }
+
+    /// <summary>
+    /// One-line wind: speed, direction it blows FROM, gust.
+    /// <code>
+    /// (7.2 m/s, 230 deg, gust 10.3 m/s) -> "14 kn 230° g20"
+    /// (7.2 m/s, no direction, no gust)  -> "14 kn"
+    /// </code>
+    /// </summary>
+    public static string WindSummary(WeatherPoint p)
+    {
+        var parts = new List<string>(3) { Knots(p.WindSpeedMs) + " kn" };
+        if (p.WindDirectionRad is double d && double.IsFinite(d)) parts.Add(Format.Degrees(d) + "°");
+        if (Gust(p.GustMs) is { Length: > 0 } g) parts.Add(g);
+        return string.Join(' ', parts);
+    }
+
+    /// <summary>Arrow for a pressure tendency: rising "↗", falling "↘",
+    /// steady "→", unknown "".</summary>
+    public static string TendencyGlyph(WeatherTendency? tendency) => tendency switch
+    {
+        WeatherTendency.Rising => "↗",
+        WeatherTendency.Falling => "↘",
+        WeatherTendency.Steady => "→",
+        _ => "",
+    };
+
+    /// <summary>
+    /// Pressure tendency over the <see cref="TendencyWindow"/> from
+    /// <paramref name="fromUtc"/>: the provider's own tendency on the
+    /// record at or after <paramref name="fromUtc"/> wins; otherwise the
+    /// pressure change from that record to the first one at least three
+    /// hours later, steady within ±<see cref="TendencyDeadBandHpa"/>.
+    /// Null when the points don't cover the window.
+    /// <code>
+    /// 1013.0 -> 1011.5 hPa over 3 h -> Falling     1013.0 -> 1013.8 -> Steady
+    /// </code>
+    /// </summary>
+    public static WeatherTendency? Tendency(IReadOnlyList<WeatherPoint> points, DateTime fromUtc)
+    {
+        WeatherPoint? first = null;
+        foreach (var p in points)
+        {
+            if (first is null)
+            {
+                if (p.TimeUtc < fromUtc) continue;
+                if (p.PressureTendency is { } given) return given;
+                if (p.PressurePa is null) return null;
+                first = p;
+                continue;
+            }
+            if (p.TimeUtc - first.TimeUtc < TendencyWindow || p.PressurePa is null) continue;
+            double delta = (p.PressurePa.Value - first.PressurePa!.Value) / 100;
+            return delta > TendencyDeadBandHpa ? WeatherTendency.Rising
+                : delta < -TendencyDeadBandHpa ? WeatherTendency.Falling
+                : WeatherTendency.Steady;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Beaufort force and name for a wind speed in m/s ("F5 Fresh"), so a
+    /// sailor can match a measured speed to forecast language. Null below
+    /// Force 1 (under 0.3 m/s) so a calm marina shows no row rather than
+    /// "F0 Calm".
+    /// </summary>
+    public static string? Beaufort(double? speedMs)
+    {
+        if (speedMs is not double s || double.IsNaN(s)) return null;
+        return s switch
+        {
+            < 0.3 => null,
+            < 1.5 => "F1 Light air",
+            < 3.3 => "F2 Light breeze",
+            < 5.5 => "F3 Gentle",
+            < 7.9 => "F4 Moderate",
+            < 10.7 => "F5 Fresh",
+            < 13.8 => "F6 Strong",
+            < 17.1 => "F7 Near gale",
+            < 20.7 => "F8 Gale",
+            < 24.4 => "F9 Strong gale",
+            < 28.4 => "F10 Storm",
+            < 32.6 => "F11 Violent storm",
+            _ => "F12 Hurricane",
+        };
     }
 }

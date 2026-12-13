@@ -211,3 +211,79 @@ export async function dismissInitialOverlays(page) {
     }
     await page.waitForTimeout(100);
 }
+
+/** Hourly point-forecast records from the current hour on, shaped like
+ * those of the open-meteo provider plugin (SI units, water.* included). */
+export function weatherForecast(hours = 36) {
+    const start = new Date();
+    start.setUTCMinutes(0, 0, 0);
+    return Array.from({ length: hours }, (_, h) => ({
+        date: new Date(start.getTime() + h * 3600_000).toISOString(),
+        type: 'point',
+        description: 'Overcast',
+        outside: { temperature: 287.15, pressure: 101300 - h * 60, cloudCover: 0.8 },
+        water: { waveSignificantHeight: 1.2, wavePeriod: 7, waveDirection: 4.0 },
+        // A gale-band gust at +3 h and +4 h: one of them is a 3-hourly
+        // row whichever record the card starts from.
+        wind: { speedTrue: 7.2, directionTrue: 4.01, gust: 10.3 + (h === 3 || h === 4 ? 8 : 0) },
+    }));
+}
+
+// Weather API responses go to the SignalK origin, which is another
+// origin than the app on the dev host: answer with CORS allowed.
+function fulfillJson(route, status, body) {
+    return route.fulfill({
+        status,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(body),
+    });
+}
+
+/**
+ * Stubs the SignalK Weather API (/signalk/v2/api/weather) with one
+ * provider. `warnings` is the warnings array to serve; null answers
+ * the way open-meteo does (400, the provider throws). No SignalK server
+ * is needed.
+ */
+export async function mockWeather(page, { provider = 'OpenMeteo', forecast = weatherForecast(), warnings = null } = {}) {
+    await page.route(/\/signalk\/v2\/api\/weather\/.*/, route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/_providers')) {
+            return fulfillJson(route, 200, { '@signalk/open-meteo-provider': { name: provider, isDefault: true } });
+        }
+        if (path.endsWith('/forecasts/point')) return fulfillJson(route, 200, forecast);
+        if (path.endsWith('/warnings')) {
+            return warnings === null
+                ? fulfillJson(route, 400, { statusCode: 400, state: 'FAILED', message: 'open-meteo' })
+                : fulfillJson(route, 200, warnings);
+        }
+        return fulfillJson(route, 404, { message: 'not stubbed' });
+    });
+}
+
+/** Stubs a server with the Weather API but no provider plugin
+ * (`_providers` answers `{}`). Any other weather request fails the test. */
+export async function mockWeatherAbsent(page) {
+    const unexpected = [];
+    await page.route(/\/signalk\/v2\/api\/weather\/.*/, route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/_providers')) return fulfillJson(route, 200, {});
+        unexpected.push(path);
+        return fulfillJson(route, 400, { statusCode: 400, state: 'FAILED', message: 'No providers registered!' });
+    });
+    return unexpected;
+}
+
+/** Replaces the SignalK stream with one that sends a single self delta
+ * carrying `values` (path/value pairs), so the app has a position
+ * without a SignalK server. */
+export async function stubSelfDelta(page, values) {
+    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
+        ws.onMessage(() => { /* ignore subscribe messages */ });
+        setTimeout(() => ws.send(JSON.stringify({
+            context: 'vessels.self',
+            updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values }],
+        })), 100);
+    });
+}

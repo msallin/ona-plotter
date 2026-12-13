@@ -225,7 +225,7 @@
                 @* Beaufort tracks the smoothed wind speed too; an
                    instantaneous gust shouldn't flip the chip from
                    Bft 4 to Bft 5 and back on the same gust cycle. *@
-                @if (BeaufortLabel(Avg.TwsMean1Min ?? Avg.AwsMean1Min ?? Data.WindSpeedTrue ?? Data.WindSpeedApparent) is string bf)
+                @if (WeatherFormat.Beaufort(Avg.TwsMean1Min ?? Avg.AwsMean1Min ?? Data.WindSpeedTrue ?? Data.WindSpeedApparent) is string bf)
                 {
                     <div class="hud-extra-row" title="Beaufort scale (smoothed wind speed)">
                         <span class="hud-extra-k">Bft</span>
@@ -375,15 +375,21 @@
 </div>
 }
 
-@* === Bottom-right stack: radar + race + autopilot + heading compass ===
+@* === Bottom-right stack: weather + radar + race + autopilot + heading compass ===
    Heading compass is the always-on anchor (last in DOM = corner-most
    visually). Race appears above when in race mode + polar present.
    Autopilot above heading when ShowAutopilotHud is enabled. Radar
-   sits at the top of the stack when ShowRadarHud is on AND the
-   server actually has radars. Flex column auto-stacks them with
-   --hud-gap, so adding/removing cards just collapses the gap - no
-   sibling pixel offsets to keep in sync. *@
+   sits above those when ShowRadarHud is on AND the server actually
+   has radars; the weather card tops the stack when ShowWeatherHud is
+   on AND the server has a weather provider. Flex column auto-stacks
+   them with --hud-gap, so adding/removing cards just collapses the
+   gap - no sibling pixel offsets to keep in sync. *@
 <div class="hud-stack hud-stack-br">
+
+@if (ShowWeatherHud)
+{
+    <OnaPlotter.Components.Map.Hud.HudWeatherCard ExpandAll="ExpandAllHud" />
+}
 
 @if (ShowRadarHud)
 {
@@ -892,6 +898,11 @@
     /// because the setting was on by default.</summary>
     [Parameter] public bool ShowRadarHud { get; set; } = false;
 
+    /// <summary>When true, the weather forecast card tops the
+    /// bottom-right stack (it still hides itself without a weather
+    /// provider on the server).</summary>
+    [Parameter] public bool ShowWeatherHud { get; set; }
+
     /// <summary>Radar devices the SignalK server knows about. Empty
     /// list (default) is "no radar plugin"; the radar HUD card uses
     /// it as its visibility gate.</summary>
@@ -1154,32 +1165,6 @@
     {
         double deg = rad * RadToDeg;
         return deg.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    // Beaufort scale lookup for wind speed in m/s. Returns "F<n> <label>"
-    // so a sailor can correlate measured speed with qualitative forecast
-    // language. Returns null below the first scale break (Calm, <0.3 m/s)
-    // so the row hides rather than shows "F0 Calm" on every sheltered
-    // marina.
-    private static string? BeaufortLabel(double? speedMs)
-    {
-        if (speedMs is not double s || double.IsNaN(s)) return null;
-        return s switch
-        {
-            < 0.3  => null,             // Calm - hide the row
-            < 1.5  => "F1 Light air",
-            < 3.3  => "F2 Light breeze",
-            < 5.5  => "F3 Gentle",
-            < 7.9  => "F4 Moderate",
-            < 10.7 => "F5 Fresh",
-            < 13.8 => "F6 Strong",
-            < 17.1 => "F7 Near gale",
-            < 20.7 => "F8 Gale",
-            < 24.4 => "F9 Strong gale",
-            < 28.4 => "F10 Storm",
-            < 32.6 => "F11 Violent storm",
-            _      => "F12 Hurricane",
-        };
     }
 
     // --- Race HUD gating ---------------------------------------------

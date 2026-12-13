@@ -67,6 +67,7 @@ public static class SettingKeys
     public const string ShowKeyboardHints = "showKeyboardHints.v1";
     public const string ShowAutopilotHud = "showAutopilotHud.v1";
     public const string ShowRadarHud = "showRadarHud.v1";
+    public const string ShowWeatherHud = "showWeatherHud.v1";
     public const string ShowDefaultHud = "showDefaultHud.v1";
     public const string OwnCogVectorMinutes = "ownCogVectorMinutes.v1";
     public const string AisCogVectorMinutes = "aisCogVectorMinutes.v1";

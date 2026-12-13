@@ -13,6 +13,8 @@
 @inject AisStore AisStore
 @inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
+@inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
+@inject TimeProvider Time
 @implements IDisposable
 
 <PageTitle>Paths</PageTitle>
@@ -110,6 +112,43 @@
 
     private const string TidesPlugins = "<code>signalk-tides</code> or <code>signalk-tides-api</code>";
     private const string CollisionAlertsPlugin = "<code>@signalk/collision-alerts</code>";
+    private const string WeatherPlugins =
+        "<code>@signalk/open-meteo-provider</code> (no key; no warnings), "
+        + "<code>signalk-openweather-provider</code> (API key; warnings) or "
+        + "<code>signalk-grib-weather-provider</code> (offline GRIB)";
+
+    /// <summary>The <c>_providers</c> row: the default provider's name,
+    /// or why there is none; null (a dash) before the first probe.</summary>
+    internal static string? WeatherProvidersValue(OnaPlotter.Services.Weather.WeatherForecastStore store) =>
+        store.LastFailure == WeatherFailure.Auth
+            ? "needs login"
+            : store.Availability switch
+            {
+                WeatherAvailability.Available => store.ProviderName,
+                WeatherAvailability.NoProvider => "none installed",
+                WeatherAvailability.NoWeatherApi => "no Weather API (server 2.10+ needed)",
+                _ => null,
+            };
+
+    /// <summary>The point-forecast row: how far the held forecast
+    /// reaches and when it was fetched, e.g. "36 h, fetched 14:20".</summary>
+    internal static string? WeatherForecastValue(OnaPlotter.Services.Weather.WeatherForecastStore store,
+        DateTime nowUtc, TimeZoneInfo zone)
+    {
+        if (store.OwnForecast is not { Points.Count: > 0 } f) return null;
+        int hours = (int)Math.Round((f.Points[^1].TimeUtc - f.Points[0].TimeUtc).TotalHours) + 1;
+        return $"{hours} h, fetched {WeatherFormat.Clock(f.FetchedUtc, nowUtc, zone)}";
+    }
+
+    /// <summary>The warnings row: "2 active", "none", or that the
+    /// provider has no warnings; null before the first answer.</summary>
+    internal static string? WeatherWarningsValue(OnaPlotter.Services.Weather.WeatherForecastStore store) =>
+        store.WarningsSupported switch
+        {
+            false => $"not provided by {store.ProviderName ?? "this provider"}",
+            true => store.Warnings.Count == 0 ? "none" : $"{store.Warnings.Count} active",
+            null => null,
+        };
 
     /// <summary><c>navigation.collisionAlerts.paused</c>: 1 -> "1 (paused)",
     /// 0 -> "0 (running)", unseen -> null.</summary>
@@ -168,6 +207,7 @@
         ResourceStore.OnRegionChanged += HandleResourceChanged;
         ResourceStore.OnRegionRemoved += HandleResourceChanged;
         ResourceStore.OnReloaded += HandleResourceReloaded;
+        Weather.Changed += HandleWeatherChanged;
 
         groups =
         [
@@ -458,6 +498,21 @@
                     "<code>signalk-server</code> core (provider registry)",
                     IsLive: _ => true),
             ]),
+            new PathGroup("Weather (SignalK Weather API, provider plugin REQUIRED)",
+            [
+                new(SignalKUrls.WeatherProvidersPath,
+                    "Finds the weather provider; nothing else is requested without one",
+                    WeatherPlugins + " on signalk-server 2.10+",
+                    GetValue: _ => WeatherProvidersValue(Weather)),
+                new(SignalKUrls.WeatherPointForecastPath,
+                    "Weather HUD card, Dashboard forecast, route waypoint forecast, Forecast here",
+                    WeatherPlugins,
+                    GetValue: _ => WeatherForecastValue(Weather, Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone)),
+                new(SignalKUrls.WeatherWarningsPath,
+                    "WEATHER alarm",
+                    "<code>signalk-openweather-provider</code>",
+                    GetValue: _ => WeatherWarningsValue(Weather)),
+            ]),
             new PathGroup("Radar API (REST + tile streams)",
             [
                 new("/signalk/v2/api/vessels/self/radars",
@@ -526,6 +581,7 @@
 
     private async void HandleResourceChanged(string _) => await SafeStateHasChanged();
     private async void HandleResourceReloaded() => await SafeStateHasChanged();
+    private async void HandleWeatherChanged() => await SafeStateHasChanged();
 
     private async Task SafeStateHasChanged()
     {
@@ -563,5 +619,6 @@
         ResourceStore.OnRegionChanged -= HandleResourceChanged;
         ResourceStore.OnRegionRemoved -= HandleResourceChanged;
         ResourceStore.OnReloaded -= HandleResourceReloaded;
+        Weather.Changed -= HandleWeatherChanged;
     }
 }

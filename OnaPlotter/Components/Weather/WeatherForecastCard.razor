@@ -1,0 +1,73 @@
+@* Point-forecast table: time, wind (arrow points downwind) + knots, gust,
+   pressure, and waves / rain when the provider sends them. Pure: it
+   renders the WeatherForecastView it is handed and decides nothing, so
+   the HUD card, the Dashboard and the "Forecast here" sheet show the
+   same rows. Colours come from tokens only (gust bands use the severity
+   tokens), so the night palettes apply. *@
+
+<div class="wx-card @(Compact ? "wx-card-compact" : "")" data-state="@View.State">
+    @if (!Compact)
+    {
+        <div class="wx-card-title">@View.Title</div>
+    }
+    @if (View.Message is { } message)
+    {
+        <div class="wx-message" role="status">@message</div>
+    }
+    @if (View.Rows.Count > 0)
+    {
+        <div class="wx-table wx-cols-@Columns" role="table" aria-label="@View.Title">
+            <div class="wx-head" role="row">
+                <span role="columnheader">Time</span>
+                <span role="columnheader">Wind kn</span>
+                <span role="columnheader">Gust</span>
+                <span role="columnheader">hPa</span>
+                @if (View.ShowWaves)
+                {
+                    <span role="columnheader">Waves</span>
+                }
+                @if (View.ShowPrecip)
+                {
+                    <span role="columnheader">Rain</span>
+                }
+            </div>
+            @foreach (var row in View.Rows)
+            {
+                <div class="wx-row" role="row">
+                    <span class="wx-time" role="cell">@row.Time</span>
+                    <span class="wx-wind" role="cell">
+                        @if (row.WindFromDeg is int from)
+                        {
+                            <span class="wx-arrow" aria-hidden="true" style="transform: rotate(@(from)deg)">&darr;</span>
+                        }
+                        @row.WindKn
+                    </span>
+                    <span class="wx-gust @row.GustClass" role="cell">@row.Gust</span>
+                    <span class="wx-pres" role="cell">@row.Pressure</span>
+                    @if (View.ShowWaves)
+                    {
+                        <span class="wx-waves" role="cell">@row.Waves</span>
+                    }
+                    @if (View.ShowPrecip)
+                    {
+                        <span class="wx-precip" role="cell">@row.Precip</span>
+                    }
+                </div>
+            }
+        </div>
+    }
+    @if (!Compact && View.Footer is { } footer)
+    {
+        <div class="wx-footer">@footer</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public WeatherForecastView View { get; set; } = null!;
+
+    /// <summary>HUD density: no title or footer (the host card carries
+    /// them), tighter type.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private int Columns => 4 + (View.ShowWaves ? 1 : 0) + (View.ShowPrecip ? 1 : 0);
+}

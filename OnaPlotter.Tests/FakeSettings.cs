@@ -90,6 +90,7 @@ internal sealed class FakeSettings : IAppSettings
     public bool ShowKeyboardHints { get; set; } = false;
     public bool ShowAutopilotHud { get; set; } = false;
     public bool ShowRadarHud { get; set; } = false;
+    public bool ShowWeatherHud { get; set; } = true;
     public bool ShowDefaultHud { get; set; } = true;
     public double OwnCogVectorMinutes { get; set; } = 10.0;
     public double AisCogVectorMinutes { get; set; } = 10.0;
@@ -226,6 +227,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetShowKeyboardHintsAsync(bool v) { ShowKeyboardHints = v; return Task.CompletedTask; }
     public Task SetShowAutopilotHudAsync(bool v) { ShowAutopilotHud = v; return Task.CompletedTask; }
     public Task SetShowRadarHudAsync(bool v) { ShowRadarHud = v; return Task.CompletedTask; }
+    public Task SetShowWeatherHudAsync(bool v) { ShowWeatherHud = v; return Task.CompletedTask; }
     public Task SetShowDefaultHudAsync(bool v) { ShowDefaultHud = v; return Task.CompletedTask; }
     public Task SetOwnCogVectorMinutesAsync(double v) { OwnCogVectorMinutes = v; return Task.CompletedTask; }
     public Task SetAisCogVectorMinutesAsync(double v) { AisCogVectorMinutes = v; return Task.CompletedTask; }

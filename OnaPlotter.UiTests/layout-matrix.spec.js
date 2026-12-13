@@ -15,7 +15,7 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test layout-matrix.spec.js
 
 import { test, expect } from '@playwright/test';
-import { collectErrors, waitForMapReady } from './helpers.js';
+import { collectErrors, mockWeather, stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const VIEWPORTS = [
     { name: 'phone-375',           width: 375,  height: 667,  touch: true },
@@ -73,8 +73,13 @@ for (const vp of VIEWPORTS) {
 
         test(`chart overlays fit (${vp.width}x${vp.height})`, async ({ page }) => {
             const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+            // A weather provider and a position, so the bottom-right
+            // weather card is on the chart with a real forecast summary.
+            await mockWeather(page);
+            await stubSelfDelta(page, [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }]);
             await page.goto('map');
             await waitForMapReady(page);
+            await expect(page.locator('.hud-wx-summary')).toContainText('kn', { timeout: 25_000 });
             await assertBlazorErrorNotVisible();
 
             const map = (await boxes(page, ['.map-container']))[0];
@@ -98,7 +103,7 @@ for (const vp of VIEWPORTS) {
 
             if (vp.touch) {
                 const small = await page.evaluate(() => {
-                    const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button';
+                    const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card';
                     return [...document.querySelectorAll(sel)]
                         .filter(el => el.offsetParent !== null)
                         .map(el => ({ t: (el.textContent || el.getAttribute('aria-label') || '').trim(), r: el.getBoundingClientRect() }))
