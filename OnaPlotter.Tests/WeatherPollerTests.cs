@@ -180,6 +180,64 @@ public class WeatherPollerTests
         await Assert.That(rig.Store.LastFailure).IsNull();
     }
 
+    [Test]
+    public async Task FailedReprobeWhileAvailable_RetriedWithBackoff_NotOnlyOnTheNextConnect()
+    {
+        var rig = Create();
+        await rig.Tick();
+        rig.Api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(503);
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Store.LastFailure).IsEqualTo(WeatherFailure.Transient);
+        await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.Available);
+
+        // Retried after the 1 min backoff, without another connect.
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders("OpenMeteo");
+        rig.Advance(WeatherPoller.BackoffMin - WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(2);
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(3);
+        await Assert.That(rig.Store.LastFailure).IsNull();
+
+        // Once it answered, an Available server is not probed on a timer.
+        for (int i = 0; i < TicksIn(TimeSpan.FromMinutes(20)); i++)
+        {
+            rig.Advance(WeatherPoller.CheckInterval);
+            await rig.Tick();
+        }
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task OtherDefaultProviderAfterReconnect_ForecastAndWarningsRefetchedAtOnce()
+    {
+        var rig = Create();
+        await rig.Tick();
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(1);
+
+        // Same provider after a reconnect: the held data stays.
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(1);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
+
+        // The helm switched the default to OpenWeather: nothing of
+        // OpenMeteo's is kept, not even its cache entry.
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders("OpenWeather");
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+
+        await Assert.That(rig.Store.ProviderName).IsEqualTo("OpenWeather");
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Store.OwnForecast!.FetchedUtc).IsEqualTo(rig.Time.GetUtcNow().UtcDateTime);
+    }
+
     // --- Own-position forecast ------------------------------------------
 
     [Test]

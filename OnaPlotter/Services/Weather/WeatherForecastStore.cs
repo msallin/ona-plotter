@@ -50,15 +50,19 @@ public sealed class WeatherForecastStore
     public event Action? Changed;
 
     /// <summary>Sets the probe outcome and clears the last failure.
-    /// Anything but <see cref="WeatherAvailability.Available"/> drops the
-    /// forecast and the warnings: they came from a provider that is no
-    /// longer there.</summary>
+    /// Anything but <see cref="WeatherAvailability.Available"/>, or another
+    /// default provider (a different name), drops the forecast and the
+    /// warnings: they came from a provider that is no longer the one
+    /// answering. The same provider again keeps them.</summary>
     public bool ApplyAvailability(WeatherAvailability availability, string? providerName)
     {
         bool changed = false;
-        if (availability != WeatherAvailability.Available)
+        bool replaced = availability == WeatherAvailability.Available
+                        && Availability == WeatherAvailability.Available
+                        && ProviderName != providerName;
+        if (availability != WeatherAvailability.Available || replaced)
         {
-            providerName = null;
+            if (availability != WeatherAvailability.Available) providerName = null;
             changed = OwnForecast is not null || Warnings.Count > 0 || WarningsSupported is not null;
             OwnForecast = null;
             Warnings = [];

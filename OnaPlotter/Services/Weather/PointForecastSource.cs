@@ -23,6 +23,10 @@ public sealed class PointForecastSource
         _time = time;
     }
 
+    /// <summary>Forgets every cached forecast (the default provider
+    /// changed: its forecasts are not the old one's).</summary>
+    public void ClearCache() => _cache.Clear();
+
     /// <summary>
     /// Forecast for the position with at least <paramref name="count"/>
     /// hourly records, no older than <paramref name="maxAge"/>. The

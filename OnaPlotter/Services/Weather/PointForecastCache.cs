@@ -63,6 +63,16 @@ public sealed class PointForecastCache
         return false;
     }
 
+    /// <summary>Drops every cell.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _byCell.Clear();
+            _lru.Clear();
+        }
+    }
+
     /// <summary>Stores the points fetched for the position with
     /// <paramref name="count"/> requested records, replacing the cell's
     /// previous entry.</summary>

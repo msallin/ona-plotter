@@ -130,4 +130,22 @@ public class WeatherForecastStoreTests
         await Assert.That(store.WarningsFetchedUtc).IsNull();
         await Assert.That(store.WarningsSupported).IsNull();
     }
+
+    [Test]
+    public async Task AnotherDefaultProvider_DropsForecastAndWarnings_TheSameOneKeepsThem()
+    {
+        var (store, _) = Create();
+        store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
+        store.ApplyForecast(Forecast());
+        store.ApplyWarnings([new WeatherWarning(null, null, "Gale", null, null, "k")], TestClock.FixedUtcNow);
+
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo")).IsFalse();
+        await Assert.That(store.OwnForecast).IsNotNull();
+
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenWeather")).IsTrue();
+        await Assert.That(store.OwnForecast).IsNull();
+        await Assert.That(store.Warnings.Count).IsEqualTo(0);
+        await Assert.That(store.WarningsFetchedUtc).IsNull();
+        await Assert.That(store.ProviderName).IsEqualTo("OpenWeather");
+    }
 }
