@@ -702,7 +702,10 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
         // whether the press landed on an active-route waypoint. Rotation
         // does not change scale. A non-finite value would serialise as
         // null and fail the C# double, so it goes as 0 (= scale unknown).
-        const rawMpp = map.distance(latlng, map.containerPointToLatLng(cp.add([1, 0])));
+        // Both ends come from the (rounded) container point cp, so the
+        // pair is exactly one pixel apart.
+        const rawMpp = map.distance(
+            map.containerPointToLatLng(cp), map.containerPointToLatLng(cp.add([1, 0])));
         const mpp = Number.isFinite(rawMpp) ? rawMpp : 0;
         // .catch: dotNetRef can be disposed between the null-check above
         // and the dispatch landing on the C# side. Same pattern across

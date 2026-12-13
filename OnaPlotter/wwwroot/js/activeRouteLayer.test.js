@@ -379,4 +379,27 @@ describe('waypoint hit targets', () => {
 
         assert.deepEqual(ref.calls, [['JumpToRouteWaypoint', 'r1', 2]]);
     });
+
+    it('a route that comes back past an earlier waypoint gets discs that do not overlap', async () => {
+        // Projected (0,0), (120,0), (0,12), (120,12) with WP 2 next: WP 1
+        // and WP 3 are 12 px apart but not consecutive. 18 px discs would
+        // stack and hand a tap on WP 1 to WP 3; half the gap keeps them apart.
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        const loop = [[0, 0], [0, 0.12], [0.012, 0], [0.012, 0.12]];
+        mod.setActiveRoute(loop, 1, 'r1', '', 1.0);
+
+        const radii = hitDiscs(markers).map(d => d.options.radius);
+        assert.equal(radii.length, 3);
+        for (const r of radii) assert.ok(Math.abs(r - 6) < 1e-9, String(r));
+    });
+
+    it('consecutive neighbours keep the line rule while far waypoints leave the full 18 px', async () => {
+        // WP 1 - WP 2 are 30 px apart (-> 10), WP 3 is 300 px further on.
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        const coords = [[0, 0], [0, 0.03], [0, 0.33]];
+        mod.setActiveRoute(coords, 2, 'r1', '', 1.0);
+
+        assert.deepEqual(hitDiscs(markers).map(d => d.options.radius), [10, 10]);
+    });
 });
+

@@ -57,10 +57,13 @@ public sealed class ActiveRouteController
     private double? _lastNextWpLon;
     private int? _lastActiveRoutePointIndex;
     private double[][]? _activeRouteCoords;
-    // Href the fetched geometry belongs to. Data.ActiveRouteHref moves on
-    // the delta, the geometry only once SyncAsync has refetched, so a
+    // Href and next-waypoint index of the overlay last drawn from
+    // _activeRouteCoords; null while nothing is drawn (geometry cleared,
+    // being refetched, or no leg known yet). Data.ActiveRouteHref moves on
+    // the delta, the drawing only once SyncAsync has caught up, so a
     // reader pairing the two must check they still match.
-    private string? _activeRouteCoordsHref;
+    private string? _drawnRouteHref;
+    private int _drawnNextIndex;
     private double? _activeRouteDistanceTotal;
     private string? _activeRouteRegularSuppressed;
     private DateTime? _courseStopPendingUtc;
@@ -93,10 +96,10 @@ public sealed class ActiveRouteController
     /// The active-route waypoint a long-press / right-click at
     /// (<paramref name="lat"/>, <paramref name="lon"/>) landed on, for the
     /// chart menu's "Make WP N next" row, with the id of the route it
-    /// belongs to. Null when no route geometry is drawn for
+    /// belongs to. Null when no route overlay is drawn for
     /// <paramref name="data"/>'s active route (none active, a Navigate-Here
-    /// course, fetch not landed, or the course switched and the geometry is
-    /// still the previous route's), while a Stop Navigation is pending
+    /// course, fetch not landed, no leg known yet, or the course switched
+    /// and the drawing is still the previous route's), while a Stop Navigation is pending
     /// (re-routing a course the server is clearing could revive it), when
     /// nothing is in reach, or when the hit is the waypoint already drawn
     /// as next.
@@ -109,14 +112,10 @@ public sealed class ActiveRouteController
     {
         if (CourseStopPending) return null;
         var href = data.ActiveRouteHref;
-        if (string.IsNullOrEmpty(href) || href != _activeRouteCoordsHref) return null;
+        if (string.IsNullOrEmpty(href) || href != _drawnRouteHref) return null;
         if (_activeRouteCoords is not { Length: > 0 } coords) return null;
-        int? current = RouteProgress.ResolveLegIndex(
-            data.ActiveRoutePointIndex, coords, data.CourseNextPointLatitude, data.CourseNextPointLongitude);
-        // Same clamp as the renderer (activeRouteLayer.setActiveRoute), so
-        // the waypoint drawn as the pulse is the one excluded.
-        if (current is int c) current = Math.Clamp(c, 0, coords.Length - 1);
-        return ActiveRouteWaypointHit.Resolve(coords, current, lat, lon, metersPerPixel) is int index
+        // Excludes the waypoint drawn as the pulse: what the helm sees.
+        return ActiveRouteWaypointHit.Resolve(coords, _drawnNextIndex, lat, lon, metersPerPixel) is int index
             ? new PressedWaypoint(index, SignalKUrls.ExtractRouteId(href))
             : null;
     }
@@ -288,7 +287,7 @@ public sealed class ActiveRouteController
                 await _routeJs.ClearActiveRouteAsync();
                 await _routeJs.ClearCourseLineAsync();
                 _activeRouteCoords = null;
-                _activeRouteCoordsHref = null;
+                _drawnRouteHref = null;
                 _pushedLabels = null;
                 OnActiveOverlayCleared?.Invoke();
             }
@@ -354,8 +353,8 @@ public sealed class ActiveRouteController
                 // and clear correctly.
                 try
                 {
+                    _drawnRouteHref = null;
                     _activeRouteCoords = await _routeApi.GetCoordinatesAsync(currentHref);
-                    _activeRouteCoordsHref = currentHref;
                     _activeRouteDistanceTotal = _activeRouteCoords is not null
                         ? RouteProgress.TotalDistanceMeters(_activeRouteCoords)
                         : null;
@@ -410,6 +409,9 @@ public sealed class ActiveRouteController
                     ?? string.Empty;
                 double totalNm = (_activeRouteDistanceTotal ?? 0) / Format.MetersPerNm;
                 await _routeJs.SetActiveRouteAsync(_activeRouteCoords, idx, routeId, routeName, totalNm);
+                // The renderer clamps the next index into the route.
+                _drawnRouteHref = currentHref;
+                _drawnNextIndex = Math.Clamp(idx, 0, _activeRouteCoords.Length - 1);
                 await PushWaypointLabelsAsync();
             }
         }

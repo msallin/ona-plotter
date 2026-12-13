@@ -93,26 +93,39 @@ export function init(map, deps) {
     map.on('zoomend', resizeHitDiscs);
 }
 
-// Radius of waypoint i's hit disc at the current zoom: a third of the
-// pixel gap to its nearest neighbouring waypoint, capped at
-// WP_HIT_RADIUS_PX and never smaller than the dot itself. On a dense
-// route (or zoomed out) the discs would otherwise tile the whole line,
-// and every tap meant for the route popup would hit a skip instead; a
-// third leaves at least a third of every leg to the hit line.
-// (gap 120 px -> 18, gap 30 px -> 10, gap 6 px on a 5 px dot -> 5)
-function hitRadiusFor(coords, i, dotRadius) {
-    const p = mapRef.latLngToLayerPoint(coords[i]);
-    let gap = Infinity;
-    for (const j of [i - 1, i + 1]) {
-        if (j < 0 || j >= coords.length) continue;
-        gap = Math.min(gap, p.distanceTo(mapRef.latLngToLayerPoint(coords[j])));
+// Radius of waypoint i's hit disc at the current zoom, given every
+// waypoint's layer point (pts). Never larger than WP_HIT_RADIUS_PX nor
+// smaller than the dot itself, and in between:
+//   - a third of the gap to a consecutive waypoint: on a dense route (or
+//     zoomed out) bigger discs would tile the line, and every tap meant
+//     for the route popup would hit a skip; a third leaves at least a
+//     third of every leg to the hit line;
+//   - half the gap to any other waypoint, so a route that comes back
+//     past an earlier waypoint doesn't stack two discs and hand a tap on
+//     one waypoint to the other.
+// (consecutive gap 120 px -> 18, 30 px -> 10; a non-consecutive WP 12 px
+//  away -> 6; gap 6 px on a 5 px dot -> 5)
+// O(n^2) over the route, fine for route sizes.
+function hitRadiusFor(pts, i, dotRadius) {
+    let limit = WP_HIT_RADIUS_PX;
+    for (let j = 0; j < pts.length; j++) {
+        if (j === i) continue;
+        const d = pts[i].distanceTo(pts[j]);
+        limit = Math.min(limit, Math.abs(j - i) === 1 ? d / 3 : d / 2);
     }
-    return Math.max(dotRadius, Math.min(WP_HIT_RADIUS_PX, gap / 3));
+    return Math.max(dotRadius, limit);
+}
+
+// Layer points of the route at the current zoom, projected once per draw
+// or zoom.
+function projectRoute(coords) {
+    return coords.map(c => mapRef.latLngToLayerPoint(c));
 }
 
 function resizeHitDiscs() {
     if (!mapRef || !drawnCoords) return;
-    for (const h of hitDiscs) h.disc.setRadius(hitRadiusFor(drawnCoords, h.i, h.dotRadius));
+    const pts = projectRoute(drawnCoords);
+    for (const h of hitDiscs) h.disc.setRadius(hitRadiusFor(pts, h.i, h.dotRadius));
 }
 
 // applyFrame consults this to decide whether to redraw the course
@@ -174,6 +187,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     nextWpIdx = idx;
     wpMarkers = new Array(coords.length).fill(null);
     drawnCoords = coords;
+    const routePts = projectRoute(coords);
     activeRouteLayer = L.layerGroup().addTo(mapRef);
     // Hide the course-line layer's own pulsing destination marker
     // for the duration of this route - our nextWpMarker (drawn
@@ -282,7 +296,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
         // is usually on top and the tap offers the skip rather than the
         // waypoint popup.
         const hit = L.circleMarker(coords[i], {
-            radius: hitRadiusFor(coords, i, dotRadius),
+            radius: hitRadiusFor(routePts, i, dotRadius),
             stroke: false,
             opacity: 0,
             fillOpacity: 0,
