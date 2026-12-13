@@ -8,8 +8,9 @@ public static class StartupServiceCollectionExtensions
     /// Registers the app's startup as hosted services. Requires
     /// <c>UpdateChecker</c>, <c>AuthSession</c>, <c>SignalkClient</c>,
     /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>TimeProvider</c>,
-    /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>
-    /// and <c>WeatherForecastStore</c> to be registered as singletons.
+    /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>,
+    /// <c>WeatherForecastStore</c> and <c>RouteForecastService</c> to be
+    /// registered as singletons.
     /// <para>
     /// Hosted services start sequentially in registration order, before
     /// first render; <c>StartAsync</c> must not block on network or

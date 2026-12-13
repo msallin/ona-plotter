@@ -788,6 +788,18 @@
         }
     }
 
+    private string? _nextWpForecast;
+
+    /// <summary>The route forecast's line for the next waypoint, shown on
+    /// the route card in Big HUD; null hides it. Set by the Map page, on
+    /// the renderer's context, when the route forecast changes.</summary>
+    public void SetNextWpForecast(string? line)
+    {
+        if (line == _nextWpForecast) return;
+        _nextWpForecast = line;
+        StateHasChanged();
+    }
+
     /// <summary>Snapshot of what the HUD last drew; see
     /// <see cref="HudSnapshot"/>.</summary>
     private HudSnapshot? _drawnSnapshot;
@@ -1323,7 +1335,8 @@
             RouteDistanceRemaining: Data.ActiveRouteDistanceRemaining,
             RouteTimeToGo: Data.ActiveRouteTimeToGo,
             Stopping: CourseStopping,
-            RouteDistanceTotal: ActiveRouteDistanceTotal);
+            RouteDistanceTotal: ActiveRouteDistanceTotal,
+            NextWpForecast: BigType ? _nextWpForecast : null);
 
     private OnaPlotter.Components.Map.Hud.HudAnchorCard.AnchorHudSnapshot BuildAnchorSnapshot() =>
         new(

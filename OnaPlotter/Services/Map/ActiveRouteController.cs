@@ -17,6 +17,9 @@ namespace OnaPlotter.Services.Map;
 /// <item><description>The "regular polyline suppression" id used to
 /// avoid double-stroking the active route's saved polyline beneath the
 /// active overlay.</description></item>
+/// <item><description>The forecast labels on the active route's
+/// waypoints (<see cref="SetWaypointForecastAsync"/>), pushed only when
+/// they change and only for the route they were planned on.</description></item>
 /// <item><description>The Stop-Navigation watchdog: warns when
 /// <c>CourseApi.ClearAsync</c> returned success but the SK delta hasn't
 /// cleared the route within the timeout, so the helm doesn't sit
@@ -57,6 +60,16 @@ public sealed class ActiveRouteController
     private double? _activeRouteDistanceTotal;
     private string? _activeRouteRegularSuppressed;
     private DateTime? _courseStopPendingUtc;
+    private string? _forecastHref;
+    private IReadOnlyList<RouteLegForecast> _forecastLegs = [];
+    // What the JS layer holds; null after the route was cleared there.
+    private RouteWaypointLabel?[]? _pushedLabels;
+
+    /// <summary>A forecast leg labels the drawn waypoint only while that
+    /// waypoint is still where the forecast was planned (~1 cm), so an
+    /// edit that moved or renumbered waypoints never shows a forecast on
+    /// the wrong one.</summary>
+    private const double SamePlaceDegrees = 1e-7;
 
     /// <summary>Visible state for the page: id of the route whose REGULAR
     /// polyline (from <c>addRoute</c>) is currently hidden because it's
@@ -126,6 +139,44 @@ public sealed class ActiveRouteController
     /// appear before the next delta tick.
     /// </summary>
     public void InvalidateActiveRouteHref() => _lastActiveRouteHref = null;
+
+    /// <summary>
+    /// Sets the per-waypoint forecast for the route at
+    /// <paramref name="href"/> (empty <paramref name="legs"/> to remove
+    /// it, e.g. when the helm switched the labels off). Labels reach the
+    /// chart once that route's geometry is drawn, and only when they
+    /// differ from what it shows.
+    /// </summary>
+    public Task SetWaypointForecastAsync(string? href, IReadOnlyList<RouteLegForecast> legs)
+    {
+        _forecastHref = href;
+        _forecastLegs = legs;
+        return PushWaypointLabelsAsync();
+    }
+
+    private async Task PushWaypointLabelsAsync()
+    {
+        if (_activeRouteCoords is not { Length: > 0 } coords) return;
+        var labels = new RouteWaypointLabel?[coords.Length];
+        if (_forecastHref is not null && _forecastHref == _lastActiveRouteHref)
+        {
+            foreach (var leg in _forecastLegs)
+            {
+                if (leg.Index < 0 || leg.Index >= labels.Length) continue;
+                var c = coords[leg.Index];
+                if (Math.Abs(c[0] - leg.Latitude) > SamePlaceDegrees
+                    || Math.Abs(c[1] - leg.Longitude) > SamePlaceDegrees) continue;
+                labels[leg.Index] = new RouteWaypointLabel(leg.Label, leg.ShortLabel);
+            }
+        }
+        // A freshly cleared layer holds no labels: nothing to push for none.
+        bool same = _pushedLabels is null
+            ? labels.All(l => l is null)
+            : _pushedLabels.SequenceEqual(labels);
+        _pushedLabels = labels;
+        if (same) return;
+        await _routeJs.SetActiveRouteWaypointLabelsAsync(labels);
+    }
 
     /// <summary>
     /// Per-tick sync: detects href / next-WP / pointIndex diffs against
@@ -201,6 +252,7 @@ public sealed class ActiveRouteController
                 await _routeJs.ClearActiveRouteAsync();
                 await _routeJs.ClearCourseLineAsync();
                 _activeRouteCoords = null;
+                _pushedLabels = null;
                 OnActiveOverlayCleared?.Invoke();
             }
 
@@ -320,6 +372,7 @@ public sealed class ActiveRouteController
                     ?? string.Empty;
                 double totalNm = (_activeRouteDistanceTotal ?? 0) / Format.MetersPerNm;
                 await _routeJs.SetActiveRouteAsync(_activeRouteCoords, idx, routeId, routeName, totalNm);
+                await PushWaypointLabelsAsync();
             }
         }
 

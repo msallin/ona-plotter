@@ -1,0 +1,62 @@
+@using OnaPlotter.Models
+
+@* Forecast at the upcoming waypoints of the active route, for the time
+   the boat gets to each at its current speed: waypoint, ETA, wind (arrow
+   points downwind), gust, waves. Pure: renders the legs it is handed. *@
+
+@if (Legs.Count == 0)
+{
+    <div class="wx-message" role="status">Waiting for the route forecast&hellip;</div>
+}
+else
+{
+    <div class="wx-card route-wx-table">
+        <div class="wx-table wx-cols-5" role="table" aria-label="Route forecast">
+            <div class="wx-head" role="row">
+                <span role="columnheader">Waypoint</span>
+                <span role="columnheader">ETA</span>
+                <span role="columnheader">Wind kn</span>
+                <span role="columnheader">Gust</span>
+                <span role="columnheader">Waves</span>
+            </div>
+            @foreach (var leg in Legs)
+            {
+                var p = leg.Point;
+                <div class="wx-row" role="row">
+                    <span class="wx-time" role="cell">WP @(leg.Index + 1)</span>
+                    <span class="route-wx-eta" role="cell">@Eta(leg)</span>
+                    @if (p is null)
+                    {
+                        <span class="wx-wind" role="cell">@(leg.BeyondForecast ? "beyond forecast" : "--")</span>
+                        <span class="wx-gust" role="cell"></span>
+                        <span class="wx-waves" role="cell"></span>
+                    }
+                    else
+                    {
+                        <span class="wx-wind" role="cell">
+                            @if (p.WindDirectionRad is double d && double.IsFinite(d))
+                            {
+                                <span class="wx-arrow" aria-hidden="true" style="transform: rotate(@(Format.Degrees(d))deg)">&darr;</span>
+                            }
+                            @WeatherFormat.Knots(p.WindSpeedMs)
+                        </span>
+                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs)" role="cell">@WeatherFormat.Gust(p.GustMs)</span>
+                        <span class="wx-waves" role="cell">@WeatherFormat.Waves(p)</span>
+                    }
+                </div>
+            }
+        </div>
+        <div class="wx-footer">ETA at current SOG</div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<RouteLegForecast> Legs { get; set; } = [];
+
+    /// <summary>"Now" for the ETA clock; the helm's zone comes with it.</summary>
+    [Parameter, EditorRequired] public DateTime NowUtc { get; set; }
+    [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+
+    private string Eta(RouteLegForecast leg) =>
+        leg.EtaUtc is DateTime eta ? WeatherFormat.Clock(eta, NowUtc, Zone) : "ETA --";
+}

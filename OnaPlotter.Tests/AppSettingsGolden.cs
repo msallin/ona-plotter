@@ -178,6 +178,8 @@ SetRememberPasswordAsync(True) => rememberPassword.v1=true;
 SetRememberPasswordAsync(False) => rememberPassword.v1=false;
 SetRememberSessionAsync(True) => rememberSession.v1=true;
 SetRememberSessionAsync(False) => rememberSession.v1=false;
+SetRouteForecastLabelsAsync(True) => routeForecastLabels.v1=true;
+SetRouteForecastLabelsAsync(False) => routeForecastLabels.v1=false;
 SetSailingModeAsync(x) => sailingMode.v1=cruise;
 SetSailingModeAsync(headingMagnetic) => sailingMode.v1=cruise;
 SetSailingModeAsync() => sailingMode.v1=cruise;

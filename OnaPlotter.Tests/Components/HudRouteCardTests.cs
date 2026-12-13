@@ -174,4 +174,20 @@ public class HudRouteCardTests
         await Assert.That(cut.FindAll(".route-stop-btn").Count).IsEqualTo(0);
         await Assert.That(cut.Markup).DoesNotContain("Stop Navigation");
     }
+
+    [Test]
+    public async Task NextWpForecast_ShownInBigHudOnly()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var snap = Snap() with { NextWpForecast = "Next WP 14:20 \u00b7 14 kn 230° g20 \u00b7 1.2 m" };
+
+        var big = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, snap).Add(x => x.BigHud, true));
+        var small = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, snap));
+        var none = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, Snap()).Add(x => x.BigHud, true));
+
+        await Assert.That(big.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20 \u00b7 14 kn 230° g20 \u00b7 1.2 m");
+        await Assert.That(small.FindAll(".route-wx-row").Count).IsEqualTo(0);
+        await Assert.That(none.FindAll(".route-wx-row").Count).IsEqualTo(0);
+    }
 }

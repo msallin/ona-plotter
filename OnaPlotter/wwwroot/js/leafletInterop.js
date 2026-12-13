@@ -132,7 +132,7 @@ let signalKBaseUrl = '';
 export { updateAisTargets, focusVessel, setDistanceRings, setHarborMode, setAisLabelsVisible } from './aisLayer.js';
 export { setMeasureMode, clearMeasure, measureFromVesselTo, measureFromPoint } from './measureLayer.js';
 export { setAnchor, clearAnchor, setAnchorRaising, updateAnchorRadius, setAnchorIncomplete, setAnchorMoveMode, setAnchorPosition, getAnchorMovedLatLng } from './anchorLayer.js';
-export { setActiveRoute, clearActiveRoute, setActiveOverlayHidden } from './activeRouteLayer.js';
+export { setActiveRoute, clearActiveRoute, setActiveOverlayHidden, setActiveRouteWaypointLabels } from './activeRouteLayer.js';
 export { setCourseLine, clearCourseLine } from './courseLineLayer.js';
 export { startRouteEdit, stopRouteEdit, getEditRouteCoords, reverseEditRoute, removeRouteEditWaypoint, loadRouteForEdit } from './routeEditLayer.js';
 export { startPolygonEdit, stopPolygonEdit, getPolygonEditCoords, undoLastPolygonVertex, removePolygonEditVertex, loadPolygonForEdit } from './polygonEditLayer.js';

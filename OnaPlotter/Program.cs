@@ -186,6 +186,23 @@ builder.Services.AddSingleton<IWeatherApi, WeatherApi>();
 builder.Services.AddSingleton<PointForecastCache>();
 builder.Services.AddSingleton<PointForecastSource>();
 builder.Services.AddSingleton<WeatherForecastStore>();
+// ETAs use the 30 s SOG mean. INavigationAverages is resolved on the
+// first re-plan, after SafetyBootstrap has built it, not with the poller.
+builder.Services.AddSingleton(sp =>
+{
+    var service = new RouteForecastService(
+        sp.GetRequiredService<IRouteApi>(),
+        sp.GetRequiredService<PointForecastSource>(),
+        sp.GetRequiredService<ISignalkClient>(),
+        () => sp.GetRequiredService<INavigationAverages>().SogMean30Sec
+              ?? sp.GetRequiredService<NavigationData>().SpeedOverGround,
+        sp.GetRequiredService<TimeProvider>(),
+        sp.GetRequiredService<ILogger<RouteForecastService>>());
+    // An in-place edit of the active route (here or on another plotter)
+    // refetches its waypoints.
+    sp.GetRequiredService<ResourceStore>().OnRouteChanged += service.RouteChanged;
+    return service;
+});
 
 // Wall-clock provider. Every service reads "now" through this (staleness,
 // alarm snooze, AIS pruning, toast expiry, resource createdAt, ...) so
