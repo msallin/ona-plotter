@@ -7,9 +7,9 @@ public static class StartupServiceCollectionExtensions
     /// <summary>
     /// Registers the app's startup as hosted services. Requires
     /// <c>UpdateChecker</c>, <c>AuthSession</c>, <c>SignalkClient</c>,
-    /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>TimeProvider</c> and
-    /// <c>ResourceStore</c> to be
-    /// registered as singletons.
+    /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>TimeProvider</c>,
+    /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>
+    /// and <c>WeatherForecastStore</c> to be registered as singletons.
     /// <para>
     /// Hosted services start sequentially in registration order, before
     /// first render; <c>StartAsync</c> must not block on network or
@@ -37,6 +37,10 @@ public static class StartupServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<StaleDataMonitor>());
         services.AddSingleton<Auth.LoginStatusPoller>();
         services.AddHostedService(sp => sp.GetRequiredService<Auth.LoginStatusPoller>());
+        // Polls the server's weather provider; the HUD card, Dashboard and
+        // WEATHER alarm read the store whichever page is mounted.
+        services.AddSingleton<Weather.WeatherPoller>();
+        services.AddHostedService(sp => sp.GetRequiredService<Weather.WeatherPoller>());
         return services;
     }
 }

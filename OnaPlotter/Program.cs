@@ -15,6 +15,7 @@ using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Services.Startup;
 using OnaPlotter.Services.State;
+using OnaPlotter.Services.Weather;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -178,6 +179,11 @@ builder.Services.AddSingleton<IBuddyListApi, BuddyListApi>();
 // Optional: SignalK Weather API; needs a provider plugin (open-meteo,
 // openweather, GRIB) on the server.
 builder.Services.AddSingleton<IWeatherApi, WeatherApi>();
+// Weather state and the shared ~5 km forecast cache; WeatherPoller
+// (started in AddOnaStartup) fills the store.
+builder.Services.AddSingleton<PointForecastCache>();
+builder.Services.AddSingleton<PointForecastSource>();
+builder.Services.AddSingleton<WeatherForecastStore>();
 
 // Wall-clock provider. Every service reads "now" through this (staleness,
 // alarm snooze, AIS pruning, toast expiry, resource createdAt, ...) so
