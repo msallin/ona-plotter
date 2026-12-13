@@ -3,13 +3,13 @@
 // current range.
 //
 // Dependency note: this module uses the global `L` (Leaflet)
-// symbol (L.imageOverlay, L.latLngBounds). Leaflet is loaded as a
+// symbol (L.Layer, L.latLngBounds, L.circle, ...). Leaflet is loaded as a
 // script tag in the host HTML, not as an ES module import, which
 // is why there's no `import L from 'leaflet'` here.
 //
 // Design:
 //   * One canvas per radar, sized maxSpokeLen/2 square, attached
-//     directly to Leaflet's overlay pane via a custom L.Layer (see
+//     directly to the radar pane (RADAR_PANE) via a custom L.Layer (see
 //     CanvasGeoLayer at the bottom of this file). The canvas IS the
 //     displayed pixels; no toDataURL / blob / imageOverlay dance,
 //     which would cost 10-50 ms per reposition on the main thread.
@@ -52,14 +52,27 @@
 //     of the accumulated dirty rect is deferred to the next animation
 //     frame. Decouples upload traffic from the WS message rate
 //     (~50 Hz on a typical radar) and caps it at the display refresh.
-//   * North-up: if the spoke has a `bearing` field we paint there;
-//     else we rotate `angle` by the own-boat heading.
+//   * North-up needs a true heading. Per spoke: the wire `bearing`
+//     when the helm trusts it (useWireBearing); else `angle` plus own
+//     true heading; else the wire `bearing` (the server knows a true
+//     heading we lack); else the spoke is not painted, the picture is
+//     cleared and the overlay reports `noHeading`. A magnetic heading,
+//     COG or 0 would rotate every echo off its charted object.
 //   * Pixel bytes are looked up in a Uint8ClampedArray of length 256
 //     (one RGBA quad per byte value), built once from the legend.
 //     Every normal return paints its legend colour; the helm's clutter
 //     filter hides the bytes below the legend's mediumReturn.
-//   * Redraw is throttled; we rebuild the ImageOverlay bounds only
-//     when range or boat position / heading changes meaningfully.
+//   * Canvas and rings move only when the anchor position or the
+//     range changes, coalesced into one animation frame. Heading is
+//     read at paint time, so a heading-only change touches no DOM.
+//   * A picture never outlives its data: a socket close, a page
+//     pause, or 5 s without a spoke on an open socket clears the
+//     canvas. Each overlay reports its stream state (connecting, live,
+//     stale, closed, noHeading) to C# through cfg.host.
+//   * The canvas sits in its own pane above the chart overlays and
+//     below the vector overlay pane, so routes, the course line and
+//     the range rings draw over the sweep, and night mode filters it
+//     like the chart tiles.
 //   * The canvas and rings centre on the antenna position the spokes
 //     carry (lat/lon) while they carry a plausible one, else on
 //     own-boat position.
@@ -136,21 +149,45 @@ const ANTENNA_MOVE_METRES = 0.5;
 // so a larger gap means a stale or simulated radar position.
 const ANTENNA_MAX_OFFSET_METRES = 100;
 
+// No spoke for this long on an open socket clears the picture and
+// reports `stale`. A radar turns at 12-48 RPM, so 5 s is at least one
+// full revolution missed.
+const STALE_MS = 5000;
+
+// A socket silent for this long is treated as dead and reopened (with
+// the usual backoff, which no message resets). Long enough that a
+// warming radar, which sends no spokes for a minute or two, costs only
+// a reconnect every half minute or more.
+const DEAD_SOCKET_MS = 30_000;
+
+// How often the shared watchdog looks for stale overlays.
+const WATCHDOG_INTERVAL_MS = 1000;
+
+// Leaflet pane holding the radar canvases. z 350 sits above the chart
+// overlays (chartOverlayPane, 260) and the weather radar (weatherPane,
+// 250), below overlayPane (400) where routes, the course line and the
+// range rings draw.
+export const RADAR_PANE = 'radarPane';
+const RADAR_PANE_Z_INDEX = '350';
+
 // Per-radar runtime state. Keyed by radar id.
 const activeRadars = new Map();
 
 // Shared boat state (lat, lon, headingRad). Updated by setBoatState;
 // each active radar reads it at paint / reposition time.
 //
-// CRITICAL: `headingRad` here must be TRUE-NORTH (not magnetic). The
-// canvas is anchored to a true-north chart, and `_spokeIndex` adds
-// this value to the spoke's bow-relative `angle` to produce the
-// canvas index. Feeding a magnetic heading rotates every spoke by
-// the local magnetic variation. The C# side passes `HeadingTrueResolved`
-// (see NavigationData) rather than the helm's display-preference
-// `Heading`, so the radar stays aligned regardless of whether the
-// helm reads HUD values in true or magnetic.
-let boatState = { lat: null, lon: null, headingRad: 0 };
+// CRITICAL: `headingRad` here must be TRUE-NORTH (not magnetic), or
+// null when no true heading is known. The canvas is anchored to a
+// true-north chart, and `_spokeIndex` adds this value to the spoke's
+// bow-relative `angle` to produce the canvas index. Feeding a magnetic
+// heading rotates every spoke by the local magnetic variation. The C#
+// side passes `HeadingTrueResolved` (see NavigationData: true, or
+// magnetic + variation, else null).
+let boatState = { lat: null, lon: null, headingRad: null };
+
+// Interval handle of the stale watchdog; runs only while an overlay
+// exists.
+let watchdogTimer = null;
 
 // Range-ring overlay config. Helm-toggleable: when enabled, every
 // active radar overlay paints `count` concentric circles centred on
@@ -184,6 +221,12 @@ let radarPaused = false;
 // `clutterFilter` overrides it for that overlay.
 let clutterFilterEnabled = false;
 
+// Range-ring stroke, from the --map-radar-ring token (leafletInterop
+// reads it at map init and after every theme / night-mode change).
+// The SVG renderer also takes it from the .radar-ring CSS class; the
+// canvas renderer slow helms use only knows the `color` option.
+let ringColor = '#94a3b8';
+
 /**
  * Update the global range-rings configuration. Refreshes every
  * active radar overlay so the helm sees the new rings (or their
@@ -196,7 +239,19 @@ export function setRangeRingsConfig(enabled, count) {
     // anyway.
     const n = Number(count);
     ringsCount = Number.isFinite(n) ? Math.max(1, Math.min(8, Math.round(n))) : 4;
-    for (const rec of activeRadars.values()) {
+    refreshAllRangeRings();
+}
+
+/** New range-ring colour (CSS colour string); rebuilds the rings of
+ *  every overlay when it changed. */
+export function setRadarRingColor(color) {
+    if (typeof color !== 'string' || color === '' || color === ringColor) return;
+    ringColor = color;
+    refreshAllRangeRings();
+}
+
+function refreshAllRangeRings() {
+    for (const [id, rec] of [...activeRadars]) {
         // Defensive: skip records whose Leaflet map has been removed
         // (e.g. tearDownAllRadarOverlays didn't run before initMap on a
         // navigate-away-and-back). Adding a vector layer to a dead map
@@ -212,9 +267,14 @@ export function setRangeRingsConfig(enabled, count) {
             // helm's chart. Log + drop the dead record so subsequent
             // iterations skip it.
             console.warn('[radar] refreshRangeRings threw; dropping overlay', e);
+            // C# still counts the overlay as open; `closed` at least
+            // tells the helm nothing is painted.
+            rec._setState('closed');
             try { rec.destroy(); } catch (_) { /* already gone */ }
+            activeRadars.delete(id);
         }
     }
+    syncWatchdog();
 }
 
 /**
@@ -240,50 +300,59 @@ export function setRangeRingsConfig(enabled, count) {
  *                                      pure-radar visibility can push
  *                                      to 1.0 via the layers UI.
  * @param {boolean} [cfg.useWireBearing] Default false. When true, the
- *                                      overlay trusts the wire spoke's
- *                                      optional `bearing` field as
- *                                      true-north. When false (default)
- *                                      bearing is ignored and the spoke
- *                                      index is always `angle + heading`
- *                                      composed at paint time. Default
- *                                      is off because at least one live
- *                                      provider (Mayara) fills bearing
- *                                      with the radar's internal HS-
- *                                      corrected value rather than
- *                                      true-north, which paints spokes
- *                                      bow-up regardless of heading
- *                                      whenever the radar has no HS
- *                                      sensor wired in (the common
- *                                      case on a recreational install).
- *                                      Recent Mayara main does emit
- *                                      `bearing = heading_true + angle`
- *                                      correctly when SK true heading
- *                                      is wired in, so the opt-in path
- *                                      is safe on that provider too.
+ *                                      wire `bearing` wins over own
+ *                                      heading. Mayara sends
+ *                                      `bearing = heading + angle` from
+ *                                      the radar's own heading input or
+ *                                      SK's true heading, and omits it
+ *                                      without either; the radar's input
+ *                                      may be magnetic, so by default
+ *                                      own true heading wins and the
+ *                                      bearing is only the fallback.
  * @param {boolean} [cfg.hasSparseSpokes] The radar sends fewer spokes
  *                                      than spokesPerRevolution; short
  *                                      gaps are filled.
  * @param {boolean} [cfg.clutterFilter] Hide normal returns below the
  *                                      legend's mediumReturn. Defaults
  *                                      to the setRadarClutterFilter value.
+ * @param {{invokeMethodAsync: Function}} [cfg.host] DotNetObjectReference
+ *                                      receiving OnSpokeStreamState
+ *                                      (radarId, state) on every change.
  * @returns {boolean} true: the overlay exists (created now or already
  *                    active); C# records it as running only then.
  */
 export function enableRadarOverlay(deps, cfg) {
-    if (activeRadars.has(cfg.radarId)) return true;
+    const existing = activeRadars.get(cfg.radarId);
+    if (existing) {
+        // C# forgets the stream state of a start it saw fail; tell it
+        // again where this overlay stands.
+        existing._reportState();
+        return true;
+    }
     const rec = new RadarOverlay(deps.map, cfg);
     activeRadars.set(cfg.radarId, rec);
     rec.paused = radarPaused;
-    rec.connect();
+    try {
+        rec.connect();
+    } catch (err) {
+        // C# sees the start fail; leave no socket or record behind it.
+        activeRadars.delete(cfg.radarId);
+        try { rec.destroy(); } catch (_) { /* already gone */ }
+        throw err;
+    } finally {
+        syncWatchdog();
+    }
     return true;
 }
 
-/** Tear down a radar overlay by id. No-op if not active. */
+/** Tear down a radar overlay by id. No-op if not active. Reports no
+ *  state: C# stopped it and already forgot its stream state. */
 export function disableRadarOverlay(radarId) {
     const rec = activeRadars.get(radarId);
     if (!rec) return;
     rec.destroy();
     activeRadars.delete(radarId);
+    syncWatchdog();
 }
 
 /**
@@ -306,6 +375,37 @@ export function tearDownAllRadarOverlays() {
         try { rec.destroy(); } catch (_) { /* already gone */ }
     }
     activeRadars.clear();
+    syncWatchdog();
+}
+
+/**
+ * Creates the radar canvas pane on `map` if it is missing. The chart
+ * page calls it at map creation so night mode, applied before any
+ * overlay exists, finds the pane to filter.
+ */
+export function ensureRadarPane(map) {
+    const existing = map.getPane(RADAR_PANE);
+    if (existing) return existing;
+    const pane = map.createPane(RADAR_PANE);
+    pane.style.zIndex = RADAR_PANE_Z_INDEX;
+    pane.style.pointerEvents = 'none';
+    return pane;
+}
+
+// One interval for all overlays: started with the first, stopped with
+// the last, so an idle chart runs no timer.
+function syncWatchdog() {
+    if (activeRadars.size > 0 && watchdogTimer === null) {
+        watchdogTimer = setInterval(checkAllStale, WATCHDOG_INTERVAL_MS);
+    } else if (activeRadars.size === 0 && watchdogTimer !== null) {
+        clearInterval(watchdogTimer);
+        watchdogTimer = null;
+    }
+}
+
+function checkAllStale() {
+    const now = performance.now();
+    for (const rec of activeRadars.values()) rec.checkStale(now);
 }
 
 /**
@@ -351,15 +451,16 @@ export function setRadarRange(radarId, range) {
     rec.setRange(range);
 }
 
-/** Update own-boat position and heading. All active overlays
- *  reposition. Called from the existing boat-position delta handler
- *  in leafletInterop. */
+/** Update own-boat position and true heading (radians; null or
+ *  absent = no true heading, see boatState). Called from
+ *  leafletInterop.updatePosition on every frame. Only a position change
+ *  moves the overlays; heading is read per spoke at paint time. */
 export function setBoatState(lat, lon, headingRad) {
-    const h = headingRad ?? 0;
-    // Fixes repeat at the frame rate while nothing moved; each change
-    // schedules a canvas reposition per overlay.
-    if (boatState.lat === lat && boatState.lon === lon && boatState.headingRad === h) return;
-    boatState = { lat, lon, headingRad: h };
+    const moved = boatState.lat !== lat || boatState.lon !== lon;
+    boatState.lat = lat;
+    boatState.lon = lon;
+    boatState.headingRad = Number.isFinite(headingRad) ? headingRad : null;
+    if (!moved) return;
     for (const rec of activeRadars.values()) rec.onBoatStateChanged();
 }
 
@@ -367,7 +468,8 @@ export function setBoatState(lat, lon, headingRad) {
  * Closes (true) or reopens (false) every overlay's spoke socket. The
  * page calls it on visibilitychange: a backgrounded tab would otherwise
  * keep receiving and decoding several MB/min of spokes nobody sees.
- * The canvas keeps its last picture until fresh spokes overwrite it.
+ * A paused overlay is cleared, so the page comes back to a blank
+ * canvas rather than a picture from before it was hidden.
  */
 export function setRadarPaused(paused) {
     radarPaused = !!paused;
@@ -433,12 +535,9 @@ class RadarOverlay {
         this.wireLen = 0;
         this.hasSparseSpokes = !!cfg.hasSparseSpokes;
         this.opacity = cfg.opacity ?? 0.75;
-        // Off by default: wire `bearing` is provider-defined and at
-        // least one production provider (Mayara) populates it with the
-        // radar's HS-corrected value instead of true-north. Default
-        // path composes index from angle + boat-heading, which gives
-        // the correct paint as long as boatState.headingRad is true-
-        // north (see boatState comment above).
+        // Off by default: the wire `bearing` may come from the radar's
+        // own heading input, which can be magnetic; own true heading
+        // wins and the bearing is the fallback (see computeSpokeIndex).
         this.useWireBearing = !!cfg.useWireBearing;
         // Helm-side bearing trim, in spoke units. The radar's own
         // installation bearing alignment is applied by the radar
@@ -531,12 +630,30 @@ class RadarOverlay {
         this.destroyed = false;
         this.paused = false;
         this._retryTimer = null;
+        // Reconnect delay for the next attempt; null = start of the
+        // ladder. Reset by the first spoke frame, not by `open`.
+        this._reconnectMs = null;
+
+        // Stream state reported to C# (see _setState); null until the
+        // first report.
+        this.host = cfg.host ?? null;
+        this.state = null;
+        // performance.now() of the last frame with a usable spoke, and
+        // of the current socket's open; null = none yet. Monotonic, so
+        // a wall-clock step (GPS / NTP time set) never fakes or hides
+        // a stall.
+        this.lastSpokeAt = null;
+        this._openedAt = null;
 
         // rAF throttle for the CSS-position update path. We only
         // actually touch DOM when the boat moves or the range
         // changes; spoke paints directly mutate the canvas pixels
         // and don't need a reposition.
         this._refreshPending = false;
+        // Where the rings were last centred, so a reposition that did
+        // not move the anchor leaves them alone.
+        this._ringsLat = null;
+        this._ringsLon = null;
 
         // rAF coalescer for putImageData uploads. Spoke painting
         // mutates this.imageData32 synchronously per WS frame, but
@@ -615,6 +732,8 @@ class RadarOverlay {
 
     connect() {
         this._openWebsocket();
+        // Created while the page is hidden: no socket until resume.
+        if (this.paused) this._setState('closed');
         // Range rings appear immediately if the boat fix is already
         // known (helm pre-zoomed in before enabling the overlay) -
         // otherwise the next boat-state push triggers a refresh via
@@ -626,9 +745,12 @@ class RadarOverlay {
         this.paused = true;
         if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
         if (this.ws) {
-            try { this.ws.close(); } catch { /* ignore */ }
+            const ws = this.ws;
             this.ws = null;
+            try { ws.close(); } catch { /* ignore */ }
         }
+        this._resetPicture();
+        this._setState('closed');
     }
 
     resume() {
@@ -645,30 +767,48 @@ class RadarOverlay {
             ws = new WebSocket(this.spokeDataUrl);
         } catch (err) {
             console.warn('[radar] failed to open spoke WS', this.radarId, err);
+            this._setState('closed');
             this._retryLater();
             return;
         }
         ws.binaryType = 'arraybuffer';
         this.ws = ws;
-        // Reset the backoff once we successfully open. A flaky link
-        // that drops repeatedly should re-stretch the wait, but the
-        // first reconnect after a long-stable session shouldn't have
-        // to climb back up the ladder.
-        ws.addEventListener('open', () => { this._reconnectMs = null; });
+        this.lastSpokeAt = null;
+        this._openedAt = null;
+        this._setState('connecting');
+        // The backoff resets on the first spoke frame, not on `open`:
+        // a server that accepts the upgrade and then drops the socket
+        // (radar gone, plugin restarting) must keep stretching the wait.
+        ws.addEventListener('open', () => {
+            if (this.ws === ws) this._openedAt = performance.now();
+        });
         ws.addEventListener('message', (ev) => {
-            if (this.ws === ws) this._onFrame(ev.data);
+            if (this.ws !== ws) return;
+            this._reconnectMs = null;
+            this._onFrame(ev.data);
         });
         ws.addEventListener('close', () => {
             // A socket replaced by pause / resume closes late; only the
-            // current one schedules a reconnect.
+            // current one clears the picture and schedules a reconnect.
             if (this.destroyed || this.paused || this.ws !== ws) return;
-            this.ws = null;
-            this._retryLater();
+            this._onSocketLost();
         });
         ws.addEventListener('error', () => {
             // onerror always precedes onclose; nothing to do here but
             // avoid an unhandled-promise noise in the console.
         });
+    }
+
+    /** The current socket is gone (closed, or abandoned as dead):
+     *  clear, report `closed`, reconnect with backoff. */
+    _onSocketLost() {
+        const ws = this.ws;
+        this.ws = null;
+        // Abandoned socket: its late close event finds this.ws changed.
+        if (ws) { try { ws.close(); } catch { /* ignore */ } }
+        this._resetPicture();
+        this._setState('closed');
+        this._retryLater();
     }
 
     _retryLater() {
@@ -678,7 +818,7 @@ class RadarOverlay {
         // will never succeed); doubling each attempt up to a minute
         // matches what a thoughtful operator would tolerate while
         // still recovering quickly when the link comes back. Reset
-        // happens on successful open.
+        // happens on the first spoke frame.
         if (this._reconnectMs == null) this._reconnectMs = 3000;
         const delay = this._reconnectMs;
         this._reconnectMs = Math.min(delay * 2, 60000);
@@ -693,8 +833,12 @@ class RadarOverlay {
         // Mid-zoom: pull the frame off the socket via the WS dispatch
         // (which already happened to deliver `buffer`) but skip every
         // downstream cost. See _zoomActive comment in the constructor
-        // for why this matters on slow ARM helms.
-        if (this._zoomActive) return;
+        // for why this matters on slow ARM helms. The stream is still
+        // alive, so a long pinch never reads as a stall.
+        if (this._zoomActive) {
+            if (this.lastSpokeAt !== null) this.lastSpokeAt = performance.now();
+            return;
+        }
         let msg;
         try {
             msg = decodeRadarMessage(new Uint8Array(buffer));
@@ -712,38 +856,100 @@ class RadarOverlay {
         // single upload. Range and length are checked per spoke: a
         // batch can straddle a range change.
         const dirty = this._paintDirty;
+        let accepted = false;
         let painted = false;
         let antennaLat = NaN;
         let antennaLon = NaN;
         for (const spoke of spokes) {
             if (spoke.data.length === 0 || !this._acceptSpoke(spoke)) continue;
-            painted = true;
+            accepted = true;
             if (spoke.range > 0
                 && (spoke.range !== this.wireRange || spoke.data.length !== this.wireLen)) {
                 this._applyWireGeometry(spoke.range, spoke.data.length);
             }
-            this._paintSpoke(spoke, dirty);
+            if (!this._paintSpoke(spoke, dirty)) continue;
+            painted = true;
             if (spoke.lat !== undefined && spoke.lon !== undefined) {
                 antennaLat = spoke.lat;
                 antennaLon = spoke.lon;
             }
         }
-        if (painted) this._updateAntenna(antennaLat, antennaLon);
+        if (!accepted) return;
+        this.lastSpokeAt = performance.now();
+        if (painted) {
+            this._updateAntenna(antennaLat, antennaLon);
+            this._setState('live');
+        } else if (this.state !== 'noHeading') {
+            // Spokes arrive but none can be placed north-up. Whatever
+            // was painted under the last heading turns with the boat
+            // from here on, so it goes.
+            this._resetPicture();
+            this._setState('noHeading');
+        }
 
         // Schedule the GPU upload for the next animation frame.
         // Skip if no pixels actually changed (open water + new
         // spoke matched what was already there). No
         // _scheduleReposition() here: the canvas element is
-        // directly parented in the overlay pane, so pixel updates
+        // directly parented in the radar pane, so pixel updates
         // show up without any DOM movement. Reposition is driven
         // solely by boat-state / range changes.
         if (dirty.maxX >= dirty.minX && dirty.maxY >= dirty.minY) {
             this._schedulePaint();
         }
         // On first-ever frame, make sure the canvas is actually in
-        // the overlay pane. If no boat fix yet, the layer stays
+        // the radar pane. If no boat fix yet, the layer stays
         // detached and the canvas is invisible - correct.
         if (!this.layer) this._scheduleReposition();
+    }
+
+    /**
+     * Stale watchdog step, called once a second by the module timer
+     * (and directly by tests). An open socket that delivered no usable
+     * spoke for STALE_MS - since its last spoke, or since it opened -
+     * clears the picture and reports `stale`. Closed and paused
+     * overlays are already blank.
+     *
+     * @param {number} now  performance.now() timestamp
+     */
+    checkStale(now) {
+        if (this.destroyed || !this.ws) return;
+        const since = this.lastSpokeAt ?? this._openedAt;
+        if (since === null) return;
+        const silent = now - since;
+        if (this.state === 'stale') {
+            // A half-open socket (wifi roam, a relay that died without a
+            // FIN) never fires `close`; give it up and reconnect.
+            if (silent > DEAD_SOCKET_MS) this._onSocketLost();
+            return;
+        }
+        if (silent <= STALE_MS) return;
+        this._resetPicture();
+        this._setState('stale');
+    }
+
+    /**
+     * Records a stream state and reports a change to C#
+     * (JsRadarOverlayHost.OnSpokeStreamState). A destroyed overlay
+     * reports nothing: C# stopped it. The host may already be disposed
+     * (page navigating away); that failure is of no interest here.
+     *
+     * @param {'connecting'|'live'|'stale'|'closed'|'noHeading'} state
+     */
+    _setState(state) {
+        if (this.destroyed || this.state === state) return;
+        this.state = state;
+        this._reportState();
+    }
+
+    /** Sends the current state to the host, if there is one of each. */
+    _reportState() {
+        const host = this.host;
+        if (this.destroyed || !host || this.state === null) return;
+        try {
+            const pending = host.invokeMethodAsync('OnSpokeStreamState', this.radarId, this.state);
+            if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+        } catch { /* host disposed */ }
     }
 
     /**
@@ -754,7 +960,10 @@ class RadarOverlay {
      */
     _acceptSpoke(spoke) {
         const n = this.spokes;
-        const usesBearing = this.useWireBearing && spoke.bearing != null;
+        // Same source choice as computeSpokeIndex: the bearing is
+        // painted when trusted, or when there is no own heading.
+        const usesBearing = spoke.bearing != null
+            && (this.useWireBearing || boatState.headingRad === null);
         const bad = !(spoke.angle >= 0 && spoke.angle < n)
             || (usesBearing && !(spoke.bearing >= 0 && spoke.bearing < n));
         if (!bad) return true;
@@ -793,6 +1002,7 @@ class RadarOverlay {
         this._clearCanvas();
         this.stamp.fill(0);
         this.sweep = 1;
+        this.lastWireAngle = -1;
         this.lastDisplayIndex = -1;
     }
 
@@ -809,8 +1019,6 @@ class RadarOverlay {
         if (!next && !a) return;
         this.antenna = next;
         this._scheduleReposition();
-        if (this._rangeRings) this._updateRangeRingsCentre();
-        else this.refreshRangeRings();
     }
 
     /** Where the canvas and rings centre: the antenna position from the
@@ -864,6 +1072,8 @@ class RadarOverlay {
      *
      * @param {Spoke} spoke
      * @param {{minX:number,minY:number,maxX:number,maxY:number}} dirty
+     * @returns {boolean} false when the spoke has no north-up position
+     *                    (no true heading and no wire bearing).
      */
     _paintSpoke(spoke, dirty) {
         const n = this.spokes;
@@ -880,6 +1090,11 @@ class RadarOverlay {
         const seq = this.sweep * n + spoke.angle;
 
         const index = this._spokeIndex(spoke);
+        if (index < 0) {
+            // No anchor to fill from once painting resumes.
+            this.lastDisplayIndex = -1;
+            return false;
+        }
 
         const last = this.lastDisplayIndex;
         let first = index;
@@ -896,6 +1111,7 @@ class RadarOverlay {
         // moved the geometry to it (or carries no range), so the last
         // cell always reaches the canvas rim.
         this._paintWedge(first, count, spoke.data, seq, dirty);
+        return true;
     }
 
     /**
@@ -996,9 +1212,9 @@ class RadarOverlay {
     }
 
     /** Map a spoke's wire angle/bearing onto our canvas's north-up
-     *  spoke index. Pure decision delegated to computeSpokeIndex
-     *  so the policy can be unit-tested without a canvas/Leaflet
-     *  stub; see computeSpokeIndex below for the rules. */
+     *  spoke index, -1 when it has none. Pure decision delegated to
+     *  computeSpokeIndex so the policy can be unit-tested without a
+     *  canvas/Leaflet stub; see computeSpokeIndex below for the rules. */
     _spokeIndex(spoke) {
         return computeSpokeIndex(
             spoke, boatState.headingRad, this.spokes,
@@ -1023,13 +1239,9 @@ class RadarOverlay {
         this.refreshRangeRings();
     }
 
+    /** Own boat moved: canvas and rings follow on the next frame. */
     onBoatStateChanged() {
         this._scheduleReposition();
-        // Boat moved -> rings follow. Cheap setLatLng on existing
-        // circles when the group already exists; a full refresh on
-        // the first fix (group is null until then).
-        if (this._rangeRings) this._updateRangeRingsCentre();
-        else this.refreshRangeRings();
     }
 
     /**
@@ -1072,9 +1284,12 @@ class RadarOverlay {
             // Outer (active) ring: solid + heavier + higher opacity so
             // the helm reads it as the actual boundary of detection.
             // Inner rings: dashed + faint, "scale marks".
+            // Stroke from --map-radar-ring (redefined for night
+            // mode): the CSS class for SVG, `color` for canvas.
             const c = L.circle([lat, lon], {
                 radius: ringRange,
-                color: '#94a3b8',
+                className: 'radar-ring',
+                color: ringColor,
                 weight: isActive ? 2 : 1,
                 opacity: isActive ? 0.9 : 0.4,
                 dashArray: isActive ? null : '4,5',
@@ -1113,13 +1328,23 @@ class RadarOverlay {
         this._rangeRings = group;
         this._rangeRingCircles = circles;
         this._rangeRingLabels = labels;
+        this._ringsLat = lat;
+        this._ringsLon = lon;
     }
 
+    /** Move the rings to the anchor: setLatLng on the existing circles
+     *  and labels, a full build on the first fix (no group yet). */
     _updateRangeRingsCentre() {
-        if (!this._rangeRingCircles) return;
+        if (!this._rangeRingCircles) {
+            this.refreshRangeRings();
+            return;
+        }
         const anchor = this._anchor();
         if (!anchor) return;
         const { lat, lon } = anchor;
+        if (lat === this._ringsLat && lon === this._ringsLon) return;
+        this._ringsLat = lat;
+        this._ringsLon = lon;
         for (const c of this._rangeRingCircles) c.setLatLng([lat, lon]);
         // Label markers track the ring radius, so recompute their
         // lat/lon as the boat moves. Same labels reused - the text
@@ -1140,6 +1365,9 @@ class RadarOverlay {
         });
     }
 
+    /** Places canvas and rings at the current anchor and range. Runs
+     *  in an animation frame (see _scheduleReposition), so a burst of
+     *  fixes and antenna updates costs one DOM pass. */
     _reposition() {
         if (this.destroyed) return;
         const anchor = this._anchor();
@@ -1148,6 +1376,7 @@ class RadarOverlay {
 
         this._ensureLayer(lat, lon);
         this.layer.updateAnchor(lat, lon, this.range);
+        this._updateRangeRingsCentre();
     }
 
     _ensureLayer(lat, lon) {
@@ -1184,7 +1413,7 @@ class RadarOverlay {
             this._onZoomStart = null;
             this._onZoomEnd = null;
         }
-        // Drop the pixel buffers (1.5 MB at maxSpokeLen 1024) now
+        // Drop the pixel buffers (2 MB at maxSpokeLen 1024) now
         // rather than whenever the record itself is collected.
         this.imageData = null;
         this.imageData32 = null;
@@ -1266,22 +1495,20 @@ function headingToSpokeOffset(headingRad, spokesPerRevolution) {
 }
 
 /**
- * Decide which spoke index on the north-up canvas to paint into.
+ * Decide which spoke index on the north-up canvas to paint into, in
+ * this order:
  *
- * Default (useWireBearing=false): compose `angle + alignment + heading`
- * from the spoke's bow-relative angle, an optional client-side
- * alignment offset, and the boat's TRUE-NORTH heading. The wire's
- * optional `bearing` field is ignored because at least one production
- * provider (Mayara) can fill it with the radar's internal HS-
- * corrected value rather than true-north - paints every spoke bow-up
- * when the radar has no heading sensor wired in.
+ *   1. useWireBearing and the spoke carries `bearing` -> the bearing.
+ *   2. Own true heading known -> `angle + heading`.
+ *   3. The spoke carries `bearing` -> the bearing: the server had a
+ *      heading we lack.
+ *   4. Otherwise -1: the spoke cannot be placed north-up.
  *
- * Opt-in (useWireBearing=true): trust the wire's `bearing` as
- * true-north when present. For helms whose provider verifiably
- * emits true-north bearings; saves one add per spoke at the cost
- * of correctness on non-conforming providers. Recent Mayara main does
- * emit `bearing = heading_true + angle` correctly when SK true heading
- * is wired in, so the opt-in path is safe on that provider too.
+ * Mayara fills `bearing = heading + angle` from the radar's own heading
+ * input or SK's navigation.headingTrue, and omits it without either.
+ * The radar's input can be magnetic, so own true heading wins unless
+ * the helm opts into the wire bearing. Never fall back to a magnetic
+ * heading, COG or 0: each paints echoes beside their charted objects.
  *
  * The radar's own bearingAlignment (antenna-vs-bow installation
  * offset) is applied by the radar firmware to its azimuth output;
@@ -1290,24 +1517,33 @@ function headingToSpokeOffset(headingRad, spokesPerRevolution) {
  * client-side would double-correct. The `alignmentSpokes` parameter
  * is reserved for the helm's residual fine-tune trim from Settings.
  *
- * Both paths funnel through wrapSpoke for the defensive modulo.
+ * Every path funnels through wrapSpoke for the defensive modulo.
  *
  * @param {{angle: number, bearing?: number}} spoke
- * @param {number} headingRad   Boat heading (radians, 0..2pi from true north).
+ * @param {number|null} headingRad  Own true heading (radians from true
+ *   north), null when unknown.
  * @param {number} spokesPerRevolution
  * @param {boolean} useWireBearing
  * @param {number}  [alignmentSpokes=0]  Helm-tunable trim in spoke units
  *   (Settings → Bearing trim). 0 = no extra rotation.
+ * @returns {number} canvas spoke index, or -1 when there is none.
  */
 function computeSpokeIndex(spoke, headingRad, spokesPerRevolution, useWireBearing,
                            alignmentSpokes = 0) {
-    if (useWireBearing && spoke.bearing != null) {
+    const hasBearing = spoke.bearing != null;
+    if (useWireBearing && hasBearing) {
         return wrapSpoke(spoke.bearing + alignmentSpokes, spokesPerRevolution);
     }
-    return wrapSpoke(
-        spoke.angle + alignmentSpokes
-            + headingToSpokeOffset(headingRad, spokesPerRevolution),
-        spokesPerRevolution);
+    if (headingRad != null) {
+        return wrapSpoke(
+            spoke.angle + alignmentSpokes
+                + headingToSpokeOffset(headingRad, spokesPerRevolution),
+            spokesPerRevolution);
+    }
+    if (hasBearing) {
+        return wrapSpoke(spoke.bearing + alignmentSpokes, spokesPerRevolution);
+    }
+    return -1;
 }
 
 /**
@@ -1351,6 +1587,7 @@ function pixelPriority(pixelType, index) {
 // Exposed for tests; not part of the public interop API.
 export const _internal = {
     DEFAULT_LEGEND_PIXELS,
+    DEAD_SOCKET_MS,
     parseHexRgba,
     parseLegendColor,
     shouldSuppressLowReturn,
@@ -1358,13 +1595,14 @@ export const _internal = {
     wrapSpoke,
     headingToSpokeOffset,
     computeSpokeIndex,
+    STALE_MS,
     /** The live overlay record for a radar id (paint-state assertions). */
     overlayFor: (radarId) => activeRadars.get(radarId),
 };
 
 // ---------------------------------------------------------------------
 // CanvasGeoLayer: minimal Leaflet L.Layer subclass that parents a
-// provided <canvas> directly into the overlay pane. The canvas is
+// provided <canvas> directly into the radar pane. The canvas is
 // positioned + CSS-scaled to occupy a geographic square of
 // `rangeMeters * 2` centred on an anchor lat/lon. Pixel writes into
 // the canvas show up immediately; we only touch the DOM when the
@@ -1375,6 +1613,9 @@ export const _internal = {
 // on the main thread - unacceptable at radar frame rates. This
 // layer avoids that entirely.
 // ---------------------------------------------------------------------
+
+// Map events after which the canvas is re-placed from scratch.
+const RESET_EVENTS = 'zoom zoomend viewreset';
 
 const CanvasGeoLayer = L.Layer.extend({
     initialize(canvasEl, lat, lon, rangeMeters) {
@@ -1394,25 +1635,30 @@ const CanvasGeoLayer = L.Layer.extend({
 
     onAdd(map) {
         this._map = map;
-        map.getPanes().overlayPane.appendChild(this._canvas);
-        // viewreset fires on zoom end; zoomanim is the in-progress
-        // zoom signal that lets us keep the overlay in sync with
-        // the tile layer's scale animation. Without zoomanim the
-        // radar overlay would visibly "pop" to the new size only
-        // when the zoom animation ends.
-        map.on('zoomend viewreset', this._reset, this);
+        this._radarPane = ensureRadarPane(map);
+        this._radarPane.appendChild(this._canvas);
+        // Lets Leaflet's zoom-animation transition carry the canvas
+        // along with the tiles instead of snapping it to the end scale.
+        if (map._zoomAnimated) this._canvas.classList.add('leaflet-zoom-animated');
+        this._cssWidth = null;
+        this._cssHeight = null;
+        // `zoom` fires on every step of a pinch (touch zoom moves the
+        // map without zoomanim), zoomend / viewreset once at the end;
+        // zoomanim is the animated-zoom signal that keeps the overlay
+        // in step with the tiles' scale animation instead of popping
+        // to the new size when it ends.
+        map.on(RESET_EVENTS, this._reset, this);
         map.on('zoomanim', this._animateZoom, this);
         this._reset();
         return this;
     },
 
     onRemove(map) {
-        if (this._canvas.parentNode === map.getPanes().overlayPane) {
-            map.getPanes().overlayPane.removeChild(this._canvas);
-        }
-        map.off('zoomend viewreset', this._reset, this);
+        if (this._canvas.parentNode === this._radarPane) this._radarPane.removeChild(this._canvas);
+        map.off(RESET_EVENTS, this._reset, this);
         map.off('zoomanim', this._animateZoom, this);
         this._map = null;
+        this._radarPane = null;
         return this;
     },
 
@@ -1433,8 +1679,17 @@ const CanvasGeoLayer = L.Layer.extend({
         const bottomRight = this._map.latLngToLayerPoint(bounds.getSouthEast());
         const size = bottomRight.subtract(topLeft);
         L.DomUtil.setPosition(this._canvas, topLeft);
-        this._canvas.style.width  = `${size.x}px`;
-        this._canvas.style.height = `${size.y}px`;
+        // The size changes with range and zoom, and by a rounding
+        // pixel as the anchor moves; skipping the unchanged writes
+        // spares most fixes a style recalc.
+        if (size.x !== this._cssWidth) {
+            this._cssWidth = size.x;
+            this._canvas.style.width = `${size.x}px`;
+        }
+        if (size.y !== this._cssHeight) {
+            this._cssHeight = size.y;
+            this._canvas.style.height = `${size.y}px`;
+        }
     },
 
     // Leaflet's zoom-in-progress signal. Set a transform that

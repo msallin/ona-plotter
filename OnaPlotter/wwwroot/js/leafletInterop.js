@@ -5,7 +5,8 @@ import { DEG, NM_PER_METER, destPoint, vectorEnd, chartBoundsBoxes } from './geo
 import { pickRangeScale } from './rangeScale.js';
 import { TrackRuns, splitTrackRuns } from './trackRuns.js';
 import { MarkerLayer } from './markerLayer.js';
-import { enableRadarOverlay, setBoatState as setRadarBoatState,
+import { enableRadarOverlay, ensureRadarPane, RADAR_PANE, setRadarRingColor,
+         setBoatState as setRadarBoatState,
          setRadarUseWireBearing as setRadarUseWireBearingMod,
          setRadarPaused, tearDownAllRadarOverlays } from './radarLayer.js';
 import * as weatherLayerMod from './weatherLayer.js';
@@ -321,6 +322,7 @@ const MapColors = {
     danger: '#c4453e',
     buddy: '#e9c46a',
     radar: '#b08d5a',
+    radarRing: '#94a3b8',     // --map-radar-ring
     current: '#a78bfa',
     bearing: '#06b6d4',
     courseLeg: '#e2e8f0',
@@ -348,6 +350,7 @@ function readMapColors() {
     MapColors.danger     = pick('--map-danger',     MapColors.danger);
     MapColors.buddy      = pick('--map-buddy',      MapColors.buddy);
     MapColors.radar      = pick('--map-radar',      MapColors.radar);
+    MapColors.radarRing  = pick('--map-radar-ring', MapColors.radarRing);
     MapColors.current    = pick('--map-current',    MapColors.current);
     MapColors.bearing    = pick('--map-bearing',    MapColors.bearing);
     MapColors.courseLeg  = pick('--map-course-leg', MapColors.courseLeg);
@@ -511,6 +514,8 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // re-exported below so the C#-side InvokeVoidAsync calls work
     // unchanged.
     weatherLayerMod.init(map);
+    ensureRadarPane(map);
+    setRadarRingColor(MapColors.radarRing);
     anchorLayerMod.init(map, { colors: MapColors });
     laylineLayerMod.init(map, { colors: MapColors });
     atonLayerMod.init(map);
@@ -915,6 +920,7 @@ export function zoomOut(step) {
 export function refreshPalette() {
     if (!map) return;
     readMapColors();
+    setRadarRingColor(MapColors.radarRing);
     // Force the course-line bearing dash to rebuild on the next
     // applyFrame tick by tearing it down here - the diff cache in
     // courseLineLayer.setCourseLine compares lat/lon only, not
@@ -1013,16 +1019,14 @@ export function updatePosition(lat, lon, headingRad, cogRad, sogMs, headingTrueR
 
     // Push own-boat state into any active radar overlay so its
     // canvas can be repositioned over the new lat/lon and painted
-    // heading-corrected. The radar requires a TRUE-NORTH heading
-    // (chart is true-north Mercator, spoke index is composed against
-    // a north-up canvas); prefer the explicit true-north channel
-    // from C# (NavigationData.HeadingTrueResolved) over the helm-
-    // display-preferenced `headingRad` which can be magnetic.
-    // Fallbacks: explicit true -> display heading -> COG -> 0. The
-    // last two are best-effort for installs that don't publish a
-    // true-heading path; they may be off by magnetic variation /
-    // leeway but at least the spokes rotate with the boat.
-    setRadarBoatState(lat, lon, headingTrueRad ?? headingRad ?? cogRad ?? 0);
+    // heading-corrected. The radar takes only a TRUE-NORTH heading
+    // (C# NavigationData.HeadingTrueResolved: true, or magnetic +
+    // variation): the display `headingRad` may be magnetic, smoothed
+    // or COG, and any of those paints echoes beside their charted
+    // objects. With null the overlay paints only spokes that carry a
+    // wire bearing; a frame with none of those clears it and reports
+    // noHeading.
+    setRadarBoatState(lat, lon, headingTrueRad ?? null);
 
     // Stash the latest snapshot on the marker so popupopen can render
     // fresh numbers without a closed-over stale copy.
@@ -1235,10 +1239,11 @@ const CHART_OVERLAY_PANE = 'chartOverlayPane';
 export function setNightMode(enabled, speedPaletteForMode) {
     if (!map) return;
     if (Array.isArray(speedPaletteForMode)) setSpeedPalette(speedPaletteForMode);
-    // The weather overlay and the overlay charts have their own panes
-    // above the base charts; they get the same red-shift so a bright
-    // precipitation or seamark layer doesn't break the night palette.
-    for (const name of ['tilePane', 'weatherPane', CHART_OVERLAY_PANE]) {
+    // The weather overlay, the overlay charts and the radar sweep have
+    // their own panes above the base charts; they get the same
+    // red-shift so a bright precipitation, seamark or radar layer
+    // doesn't break the night palette.
+    for (const name of ['tilePane', 'weatherPane', CHART_OVERLAY_PANE, RADAR_PANE]) {
         const pane = map.getPane(name);
         if (!pane) continue;
         pane.style.filter = enabled

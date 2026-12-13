@@ -1,11 +1,12 @@
 // Tests for the radar overlay's spoke painting: per-spoke range
 // scaling, cell reduction, sweep stamps, sub-rays, sparse fill, range
-// changes, centre, angle validation, palette and antenna anchor.
+// changes, centre, angle validation, palette, antenna anchor, the
+// heading policy and the stream states reported to C#.
 // Spokes go through the real protobuf decoder over a fake socket and
 // land in a real ImageData-shaped buffer.
 // Run with: node --test OnaPlotter/wwwroot/js/radarLayer.paint.test.js
 
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 // --- Leaflet / DOM / socket stubs ---------------------------------------
@@ -70,12 +71,12 @@ const sockets = [];
 class FakeSocket {
     constructor(url) { this.url = url; this.listeners = {}; sockets.push(this); }
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
-    close() {}
+    close() { this.closed = true; }
 }
 globalThis.WebSocket = FakeSocket;
 
 const radar = await import('./radarLayer.js');
-const { overlayFor, pixelPriority } = radar._internal;
+const { overlayFor, pixelPriority, STALE_MS, DEAD_SOCKET_MS } = radar._internal;
 const map = { on() {}, off() {}, getPanes: () => ({ overlayPane: {} }) };
 
 // --- Spoke encoding (RadarMessage.spokes = field 2) ---------------------
@@ -102,9 +103,27 @@ function encodeSpoke(s) {
     out.push(...b);
     return out;
 }
-function send(...spokes) {
+function sendOn(socket, ...spokes) {
     const bytes = new Uint8Array(spokes.flatMap(encodeSpoke));
-    for (const fn of sockets.at(-1).listeners.message) fn({ data: bytes.buffer });
+    for (const fn of socket.listeners.message) fn({ data: bytes.buffer });
+}
+function send(...spokes) { sendOn(sockets.at(-1), ...spokes); }
+/** Fire a socket event the browser would raise (open / close). */
+function fire(socket, type) {
+    for (const fn of socket.listeners[type] ?? []) fn({});
+}
+
+/** DotNetObjectReference stand-in recording OnSpokeStreamState calls. */
+function fakeHost() {
+    const states = [];
+    return {
+        states,
+        invokeMethodAsync(method, radarId, state) {
+            // No assert here: the overlay swallows host exceptions.
+            states.push(method === 'OnSpokeStreamState' ? `${radarId}:${state}` : `wrong method ${method}`);
+            return Promise.resolve();
+        },
+    };
 }
 const fullEcho = (len) => new Array(len).fill(4);
 const cells = (len, entries = {}) => {
@@ -140,6 +159,7 @@ function start(extra = {}) {
     });
     const ctx = contexts.at(-1);
     const rec = overlayFor(radarId);
+    const screenLit = () => ctx.screen.some((v, i) => i % 4 === 3 && v !== 0);
     const word = (x, y) => (ctx.img.data[(y * ctx.img.width + x) * 4]
         | (ctx.img.data[(y * ctx.img.width + x) * 4 + 1] << 8)
         | (ctx.img.data[(y * ctx.img.width + x) * 4 + 2] << 16)
@@ -150,7 +170,7 @@ function start(extra = {}) {
         for (let i = 3; i < ctx.img.data.length; i += 4) if (ctx.img.data[i]) n++;
         return n;
     };
-    return { radarId, rec, ctx, word, lit, litCount };
+    return { radarId, rec, ctx, word, lit, litCount, screenLit, socket: sockets.at(-1) };
 }
 
 beforeEach(() => {
@@ -163,6 +183,8 @@ beforeEach(() => {
     leaflet.anchors.length = 0;
     leaflet.groups.length = 0;
 });
+
+after(() => radar.tearDownAllRadarOverlays());
 
 // Geometry used by most cases: 64 spokes, maxSpokeLength 16 -> an 8 px
 // canvas, radius 4 px, centre (4, 4). 64 spokes >= the 25 px
@@ -553,4 +575,350 @@ test('pixelPriority matches the RadarSpokeMath.PixelPriority table', () => {
         ['dopplerRain', 60, 1], [undefined, 9, 11], ['static', 9, 11],
     ];
     for (const [type, index, expected] of rows) assert.equal(pixelPriority(type, index), expected, `${type} ${index}`);
+});
+
+// --- Heading policy ------------------------------------------------------
+
+test('without a true heading or a wire bearing nothing is painted and noHeading is reported once', () => {
+    // A boat publishing only magnetic heading without variation: C#
+    // sends null rather than a heading that is off by the variation.
+    radar.setBoatState(10, 20, null);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.litCount(), 0);
+    assert.deepEqual(host.states, [`${o.radarId}:connecting`, `${o.radarId}:noHeading`]);
+    assert.equal(o.rec.wireRange, 1000, 'the geometry still follows the wire');
+});
+
+test('an undefined heading counts as no heading', () => {
+    radar.setBoatState(10, 20, undefined);
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.litCount(), 0);
+    assert.equal(o.rec.state, 'noHeading');
+});
+
+test('without own heading the wire bearing places the spoke', () => {
+    // The server knows a true heading the plotter lacks.
+    radar.setBoatState(10, 20, null);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 0, bearing: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true, 'east, from the bearing');
+    assert.equal(host.states.at(-1), `${o.radarId}:live`);
+});
+
+test('own true heading wins over the wire bearing by default', () => {
+    radar.setBoatState(10, 20, Math.PI / 2);
+    const o = start();
+    send({ angle: 0, bearing: 0, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true, 'bow at 090: angle 0 paints east');
+    assert.equal(o.lit(4, 0), false, 'not north from the bearing');
+});
+
+test('the wire bearing wins over own heading when the helm opts in', () => {
+    radar.setBoatState(10, 20, Math.PI / 2);
+    const o = start({ useWireBearing: true });
+    send({ angle: 0, bearing: 32, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(4, 7), true, 'south, from the bearing');
+    assert.equal(o.lit(7, 4), false);
+});
+
+test('losing the heading clears the picture; it repaints when the heading returns', () => {
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true);
+    assert.equal(o.screenLit(), true);
+
+    radar.setBoatState(10, 20, null);
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.litCount(), 0, 'old picture cleared');
+    assert.equal(o.screenLit(), false, 'and off the screen');
+
+    radar.setBoatState(10, 20, 0);
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'noHeading', 'live']);
+});
+
+test('without own heading an out-of-range wire bearing is dropped', (t) => {
+    t.mock.method(console, 'warn', () => {});
+    radar.setBoatState(10, 20, null);
+    const o = start();
+    send({ angle: 16, bearing: 64, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.litCount(), 0);
+    assert.equal(o.rec.droppedSpokes, 1);
+    assert.notEqual(o.rec.state, 'noHeading', 'a refused spoke says nothing about heading');
+});
+
+test('a spoke skipped for lack of heading drops the sparse-fill anchor', () => {
+    radar.setBoatState(10, 20, 0);
+    const o = start({ spokesPerRevolution: 1024, maxSpokeLength: 512, hasSparseSpokes: true });
+    send({ angle: 0, range: 1000, data: fullEcho(512) });
+    radar.setBoatState(10, 20, null);
+    send({ angle: 4, range: 1000, data: fullEcho(512) });
+    assert.equal(o.rec.lastDisplayIndex, -1);
+    radar.setBoatState(10, 20, 0);
+    send({ angle: 8, range: 1000, data: fullEcho(512) });
+    assert.equal(litAtRim(o, 8), true);
+    assert.equal(litAtRim(o, 4), false, 'no fill back across the skipped spoke');
+});
+
+test('a heading-only change moves nothing; a position change does', () => {
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const anchors = leaflet.anchors.length;
+    const ring = leaflet.groups.at(-1).layers.find(l => l.kind === 'circle');
+    const reposition = { count: 0 };
+    const original = o.rec._scheduleReposition.bind(o.rec);
+    o.rec._scheduleReposition = () => { reposition.count++; original(); };
+
+    radar.setBoatState(10, 20, 1.2);
+    radar.setBoatState(10, 20, null);
+    assert.equal(reposition.count, 0);
+    assert.equal(leaflet.anchors.length, anchors);
+
+    radar.setBoatState(10.001, 20, null);
+    assert.equal(reposition.count, 1);
+    assert.equal(leaflet.anchors.at(-1).lat, 10.001);
+    assert.deepEqual(ring.latlng, [10.001, 20], 'rings follow in the same frame');
+});
+
+test('rings carry the radar-ring class and the configured colour', () => {
+    radar.setBoatState(10, 20, 0);
+    radar.setRadarRingColor('rgba(255, 120, 120, 0.55)');
+    try {
+        start();
+        const circles = leaflet.groups.at(-1).layers.filter(l => l.kind === 'circle');
+        assert.ok(circles.length === 4 && circles.every(c => c.opts.className === 'radar-ring'));
+        assert.ok(circles.every(c => c.opts.color === 'rgba(255, 120, 120, 0.55)'));
+
+        // A new colour (night mode flip) rebuilds the rings.
+        const groups = leaflet.groups.length;
+        radar.setRadarRingColor('#94a3b8');
+        assert.equal(leaflet.groups.length, groups + 1);
+        assert.equal(leaflet.groups.at(-1).layers.find(l => l.kind === 'circle').opts.color, '#94a3b8');
+        radar.setRadarRingColor('#94a3b8');
+        assert.equal(leaflet.groups.length, groups + 1, 'same colour: no rebuild');
+        radar.setRadarRingColor('');
+        assert.equal(leaflet.groups.length, groups + 1, 'empty token ignored');
+    } finally {
+        radar.setRadarRingColor('#94a3b8');
+    }
+});
+
+// --- Stream state and staleness -----------------------------------------
+
+test('no spoke for 5 s clears the picture and reports stale; the next spoke reports live', () => {
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const t0 = o.rec.lastSpokeAt;
+    assert.equal(typeof t0, 'number');
+
+    o.rec.checkStale(t0 + STALE_MS);
+    assert.equal(o.lit(7, 4), true, 'within 5 s nothing happens');
+    assert.equal(o.rec.state, 'live');
+
+    o.rec.checkStale(t0 + 6000);
+    assert.equal(o.litCount(), 0);
+    assert.equal(o.screenLit(), false);
+    assert.equal(o.rec.state, 'stale');
+    o.rec.checkStale(t0 + 7000);
+
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'stale', 'live']);
+});
+
+test('an open socket that never delivers a spoke goes stale', () => {
+    const host = fakeHost();
+    const o = start({ host });
+    o.rec.checkStale(performance.now() + 60_000);
+    assert.equal(o.rec.state, 'connecting', 'not open yet: the connect itself is pending');
+    fire(o.socket, 'open');
+    o.rec.checkStale(o.rec._openedAt + 6000);
+    assert.equal(o.rec.state, 'stale');
+});
+
+test('a noHeading overlay whose spokes stop goes stale', () => {
+    radar.setBoatState(10, 20, null);
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.rec.state, 'noHeading');
+    o.rec.checkStale(o.rec.lastSpokeAt + 6000);
+    assert.equal(o.rec.state, 'stale');
+});
+
+test('frames dropped mid-zoom keep a live stream from going stale', (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.rec.lastSpokeAt, 1000);
+    clock = 5000;
+    o.rec._zoomActive = true;
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    o.rec._zoomActive = false;
+    assert.equal(o.rec.lastSpokeAt, 5000);
+    o.rec.checkStale(1000 + STALE_MS + 1);
+    assert.equal(o.rec.state, 'live', 'would be stale counting from the last painted frame');
+});
+
+test('a stale socket that stays silent is abandoned and reopened', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const t0 = o.rec.lastSpokeAt;
+    o.rec.checkStale(t0 + 6000);
+    assert.equal(o.rec.state, 'stale');
+    o.rec.checkStale(t0 + DEAD_SOCKET_MS);
+    assert.equal(o.rec.ws, o.socket, 'kept up to the limit');
+
+    // A half-open socket never fires `close`.
+    const opened = sockets.length;
+    o.rec.checkStale(t0 + DEAD_SOCKET_MS + 1);
+    assert.equal(o.rec.ws, null);
+    assert.equal(o.rec.state, 'closed');
+    t.mock.timers.tick(3000);
+    assert.equal(sockets.length, opened + 1, 'reconnected after the backoff');
+    assert.equal(o.rec.state, 'connecting');
+    // The abandoned socket's late events change nothing.
+    fire(o.socket, 'close');
+    sendOn(o.socket, { angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.rec.state, 'connecting');
+    assert.equal(o.litCount(), 0);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'stale', 'closed', 'connecting']);
+});
+
+test('a repeated start for a running overlay reports its state again', () => {
+    // C# forgets the state of a start it saw fail (an interop timeout),
+    // then starts again; JS still holds the overlay.
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const again = radar.enableRadarOverlay({ map }, {
+        radarId: o.radarId, spokeDataUrl: 'ws://radar', spokesPerRevolution: 64,
+        maxSpokeLength: 16, range: 1000, legend, host,
+    });
+    assert.equal(again, true);
+    assert.equal(overlayFor(o.radarId), o.rec);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'live']);
+});
+
+test('a start that throws leaves no overlay or socket behind', (t) => {
+    t.mock.method(L, 'layerGroup', () => { throw new Error('dead map'); });
+    radar.setBoatState(10, 20, 0);
+    const before = radar.getActiveRadarCount();
+    assert.throws(() => start(), /dead map/);
+    assert.equal(radar.getActiveRadarCount(), before);
+    assert.equal(sockets.at(-1).closed, true);
+});
+
+test('a frame with only refused spokes neither paints nor counts as data', (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const o = start();
+    send({ angle: 99, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.rec.lastSpokeAt, null);
+    assert.equal(o.rec.state, 'connecting');
+});
+
+test('a socket close clears the picture and reports closed', () => {
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    fire(o.socket, 'close');
+    assert.equal(o.litCount(), 0);
+    assert.equal(o.screenLit(), false);
+    assert.equal(o.rec.state, 'closed');
+    assert.equal(o.rec.ws, null);
+    o.rec.checkStale(performance.now() + 60_000);
+    assert.equal(o.rec.state, 'closed', 'no socket: the watchdog leaves it alone');
+});
+
+test('pause clears and reports closed; resume reports connecting, then live on the first spoke', () => {
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    radar.setRadarPaused(true);
+    try {
+        assert.equal(o.litCount(), 0);
+        assert.equal(o.screenLit(), false);
+        assert.equal(o.rec.state, 'closed');
+    } finally {
+        radar.setRadarPaused(false);
+    }
+    assert.equal(o.rec.state, 'connecting');
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]),
+        ['connecting', 'live', 'closed', 'connecting', 'live']);
+});
+
+test('an overlay started while the page is hidden reports closed', () => {
+    radar.setRadarPaused(true);
+    try {
+        const host = fakeHost();
+        const o = start({ host });
+        assert.deepEqual(host.states, [`${o.radarId}:closed`]);
+    } finally {
+        radar.setRadarPaused(false);
+    }
+});
+
+test('stop reports nothing; a stop and start for the same id begins afresh', () => {
+    // The C# manager restarts every overlay with a fresh spoke URL when
+    // the session token changes: stopRadarOverlay, then
+    // startRadarOverlay for the same id, back to back.
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const first = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    radar.disableRadarOverlay(first.radarId);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live']);
+
+    radar.enableRadarOverlay({ map }, {
+        radarId: first.radarId, spokeDataUrl: 'ws://radar?token=new', spokesPerRevolution: 64,
+        maxSpokeLength: 16, range: 1000, legend, host,
+    });
+    const second = overlayFor(first.radarId);
+    assert.notEqual(second, first.rec);
+    assert.equal(sockets.at(-1).url, 'ws://radar?token=new');
+
+    // The old socket closing late, or a frame still in flight on it,
+    // touches neither overlay.
+    sendOn(first.socket, { angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    fire(first.socket, 'close');
+    assert.equal(second.state, 'connecting');
+
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(second.state, 'live');
+    assert.equal(contexts.at(-1).img.data[(4 * 8 + 7) * 4 + 3] !== 0, true, 'new canvas painted');
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'connecting', 'live']);
+});
+
+test('a host that throws or rejects never breaks painting', () => {
+    radar.setBoatState(10, 20, 0);
+    const throwing = { invokeMethodAsync() { throw new Error('disposed'); } };
+    const a = start({ host: throwing });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(a.lit(7, 4), true);
+    assert.equal(a.rec.state, 'live');
+
+    const rejecting = { invokeMethodAsync: () => Promise.reject(new Error('gone')) };
+    const b = start({ host: rejecting });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(b.lit(7, 4), true);
 });
