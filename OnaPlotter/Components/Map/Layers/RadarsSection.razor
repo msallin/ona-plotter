@@ -160,8 +160,10 @@
         : r.Id;
 
     // Whitelisted CSS-class suffix for the status chip. Only the four
-    // power states the spec defines map to a per-state colour; anything
-    // else (server bug, mid-upgrade, unknown vendor extension) renders
+    // power states the spec defines (transmit / standby / off /
+    // warming) and the provider-reported "preparing" map to a
+    // per-state colour; anything else (server bug, unknown vendor
+    // extension) renders
     // with the neutral "unknown" style instead of letting the raw
     // string become a class-token-injection vector.
     private static string StatusClassSuffix(string status) =>
@@ -170,6 +172,7 @@
             "transmit" => "transmit",
             "standby" => "standby",
             "off" => "off",
+            "warming" => "warming",
             "preparing" => "preparing",
             _ => "unknown",
         };

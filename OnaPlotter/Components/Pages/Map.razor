@@ -1100,14 +1100,14 @@
             if (!r.Success) { Toasts.Error($"Radar power change failed: {r.Error ?? "server rejected"}"); return; }
         }
         catch (Exception ex) { Toasts.LogException(ex, "Radar power change"); return; }
-        // Targeted refresh: only re-fetch the radar list (1 GET),
-        // not the broad resource refresh (which fired 5+ unrelated
-        // GETs for waypoints / routes / notes / regions / charts).
+        // Targeted refresh: only re-fetch the radar list and each
+        // radar's /state, not the broad resource refresh (which fired
+        // 5+ unrelated GETs for waypoints / routes / notes / regions /
+        // charts).
         await RefreshRadarsAsync();
         // Schedule a follow-up: typical recreational radars transition
         // standby <-> transmit through an intermediate "off" /
-        // "preparing" status that the SignalK radar plugin reports for
-        // ~1s. The first refresh catches that transient; the follow-up
+        // "warming" status that the radar provider reports for ~1s. The first refresh catches that transient; the follow-up
         // catches the settled state without making the helm click a
         // second time.
         ScheduleRadarRefreshAfter(TimeSpan.FromMilliseconds(1500));

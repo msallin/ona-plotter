@@ -4,7 +4,7 @@ using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Models;
 
-// DTOs for the Signal K Radar API v3.1
+// DTOs for the Signal K Radar API 3.4.0
 // (https://github.com/SignalK/signalk-server/blob/master/docs/develop/rest-api/radar_api.md)
 //
 // Split across one file because they form a tightly-coupled graph:
@@ -20,9 +20,12 @@ namespace OnaPlotter.Models;
 
 /// <summary>
 /// Top-level radar device info returned by <c>GET /radars</c>. Every
-/// device we know how to talk to has one of these. The spoke and
-/// control stream URLs are server-provided (may live on a separate
-/// host+port when the radar provider runs standalone, e.g. Mayara).
+/// device we know how to talk to has one of these. A Radar API 3.4.0
+/// entry only names the device (name, brand, model, address);
+/// <see cref="Status"/> and <see cref="Range"/> are then filled from
+/// <c>GET /radars/{id}/state</c> by <c>RadarApi.GetAllAsync</c>. The
+/// spoke WebSocket is reached by convention
+/// (<c>SignalKUrls.RadarSpokeWs</c>).
 /// </summary>
 public sealed class RadarInfo
 {
@@ -44,21 +47,15 @@ public sealed class RadarInfo
     [JsonPropertyName("radarIpAddress")]
     public string? RadarIpAddress { get; set; }
 
-    /// <summary>WebSocket URL for binary spoke data. Absolute; may be
-    /// on a different host / port than the SK server.</summary>
+    /// <summary>WebSocket URL for binary spoke data. Not part of Radar
+    /// API 3.4.0; honoured only when a provider supplies one on the SK
+    /// origin (see <c>SignalKUrls.IsSpokeUrlOnSameOrigin</c>).</summary>
     [JsonPropertyName("spokeDataUrl")]
     public string? SpokeDataUrl { get; set; }
 
-    /// <summary>WebSocket URL for JSON control updates. Usually the SK
-    /// stream <c>/signalk/v1/stream</c>, but spec allows redirection.</summary>
-    [JsonPropertyName("streamUrl")]
-    public string? StreamUrl { get; set; }
-
-    // Some servers (including the openplotter.local box we prototyped
-    // against) embed a snapshot of runtime state directly in the list
-    // response instead of requiring a follow-up /capabilities +
-    // /controls call. These fields are optional; a conforming client
-    // should fall back to the dedicated endpoints when absent.
+    // Some providers embed a snapshot of runtime state directly in the
+    // list response. A Radar API 3.4.0 list leaves these out: status
+    // and range then come from /state, geometry from /capabilities.
 
     [JsonPropertyName("status")]
     public string? Status { get; set; }

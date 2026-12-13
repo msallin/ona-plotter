@@ -93,13 +93,18 @@ public static class SignalKUrls
     public const string AutopilotStatePath = "/signalk/v2/api/vessels/self/steering/autopilot/state";
     public const string AutopilotAdjustHeadingPath = "/signalk/v2/api/vessels/self/steering/autopilot/actions/adjustHeading";
 
-    /// <summary>Root of the v3.1 Radar API. Discovery + per-device
-    /// capabilities / controls / targets live as children. Spoke data
-    /// is on a separate WebSocket per radar, advertised in each
-    /// radar's <c>spokeDataUrl</c> response field.</summary>
+    /// <summary>Root of the Radar API (3.4.0). Discovery + per-device
+    /// state / capabilities / controls live as children. Spoke data is
+    /// on a separate WebSocket per radar, reached by convention at
+    /// <see cref="RadarSpokeWs"/>.</summary>
     public const string RadarsPath = "/signalk/v2/api/vessels/self/radars";
 
     public static string Radar(string id) => $"{RadarsPath}/{Uri.EscapeDataString(id)}";
+
+    /// <summary>Live status (off / standby / transmit / warming) plus
+    /// the current value of every control. The radar list itself only
+    /// names each device.</summary>
+    public static string RadarState(string id) => $"{Radar(id)}/state";
     public static string RadarCapabilities(string id) => $"{Radar(id)}/capabilities";
     public static string RadarControls(string id) => $"{Radar(id)}/controls";
     public static string RadarControl(string id, string controlId) =>
@@ -192,16 +197,20 @@ public static class SignalKUrls
 
     /// <summary>
     /// Builds the per-radar binary spoke WebSocket URL from a base
-    /// http(s) URL. Path matches the SK server's built-in radar stream
-    /// proxy (the Mayara SK plugin re-emits spokes through this endpoint).
+    /// http(s) URL. Radar API 3.4.0 puts no stream URL on a radar
+    /// entry: the spoke socket is always
+    /// <c>/signalk/v2/api/vessels/self/radars/{id}/spokes</c> on the
+    /// host serving the radar list, and signalk-server upgrades only
+    /// that path (the Mayara SK plugin feeds spokes through it).
     /// Mirrors <see cref="StreamWs"/>: ws over http, wss over https.
+    /// <para>Example: <c>("https://boat.local:443", "nav0231A")</c> ->
+    /// <c>wss://boat.local/signalk/v2/api/vessels/self/radars/nav0231A/spokes</c>.</para>
     /// </summary>
     public static Uri RadarSpokeWs(string baseUrl, string radarId)
     {
         var b = new Uri(baseUrl);
         string ws = b.Scheme == "https" ? "wss" : "ws";
-        return new Uri(
-            $"{ws}://{b.Host}:{b.Port}/signalk/v2/api/vessels/self/radars/{Uri.EscapeDataString(radarId)}/stream");
+        return new Uri($"{ws}://{b.Host}:{b.Port}{Radar(radarId)}/spokes");
     }
 
     /// <summary>

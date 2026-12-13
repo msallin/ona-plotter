@@ -28,11 +28,18 @@ public static class RadarOverlayAutoToggle
 {
     public static RadarOverlayAction Decide(string? status, bool overlayOn, bool userDisabled)
     {
+        // No status means the live state couldn't be read (a /state
+        // fetch that failed on flaky wifi, or a provider without
+        // one). Leave the overlay as it is: tearing down a radar
+        // picture the helm is using on a missed read is worse than
+        // keeping an idle canvas until the next known status.
+        if (status is null) return RadarOverlayAction.NoOp;
         bool isTransmitting = string.Equals(status, "transmit", System.StringComparison.OrdinalIgnoreCase);
         if (isTransmitting && !overlayOn && !userDisabled) return RadarOverlayAction.Enable;
-        // Standby / off / unknown: tear down the canvas; reconnect
-        // attempts on a no-data WebSocket are wasted work, and an
-        // empty overlay on the chart is a UX trap (looks like a bug).
+        // Standby / off / warming / any other reported status: tear
+        // down the canvas; reconnect attempts on a no-data WebSocket
+        // are wasted work, and an empty overlay on the chart is a UX
+        // trap (looks like a bug).
         if (!isTransmitting && overlayOn) return RadarOverlayAction.Disable;
         return RadarOverlayAction.NoOp;
     }

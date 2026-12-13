@@ -3,9 +3,9 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Api;
 
 /// <summary>
-/// Client for the Signal K Radar API v3.1 REST surface. Everything
-/// that's not spoke data goes through here: device discovery,
-/// capabilities / legend, and control read + write. The binary spoke
+/// Client for the Signal K Radar API 3.4.0 REST surface. Everything
+/// that's not spoke data goes through here: device discovery, live
+/// state, capabilities / legend, and control read + write. The binary spoke
 /// stream is opened JS-side (we hand it the URL constructed via
 /// <see cref="SignalKUrls.RadarSpokeWs"/>). ARPA target polling is
 /// not exposed yet - the consumer (overlay markers) doesn't exist;
@@ -15,9 +15,12 @@ namespace OnaPlotter.Services.Api;
 /// </summary>
 public interface IRadarApi
 {
-    /// <summary>Lists every radar the server knows about. Returns an
-    /// empty list (rather than null) when the API is unavailable;
-    /// UI can then show "no radars detected" without special-casing.</summary>
+    /// <summary>Lists every radar the server knows about, with live
+    /// status and range filled from each radar's <c>/state</c> when the
+    /// list entry doesn't carry them (null when that fetch fails).
+    /// Returns an empty list (rather than null) when the API is
+    /// unavailable; UI can then show "no radars detected" without
+    /// special-casing.</summary>
     Task<IReadOnlyList<RadarInfo>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>Static per-device capabilities + legend + control
