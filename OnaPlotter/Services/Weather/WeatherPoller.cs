@@ -18,6 +18,12 @@ namespace OnaPlotter.Services.Weather;
 /// <item><b>Own-position forecast</b> when none is held, the held one is
 /// <see cref="ForecastRefresh"/> old, or the boat moved
 /// <see cref="MoveRefetchMeters"/> from where it was fetched.</item>
+/// <item><b>Warnings</b> at the boat's position, while the WEATHER alarm
+/// is switched on, every <see cref="WarningsRefresh"/> or after the same
+/// move. A provider without warnings (open-meteo, see
+/// <see cref="IsWarningsNotImplemented"/>) is asked again after
+/// <see cref="WarningsNotImplementedRetry"/>; any other failure backs off
+/// like the forecast and keeps the warnings held.</item>
 /// </list>
 /// A failed fetch keeps the held forecast and retries with a backoff from
 /// <see cref="BackoffMin"/> doubling to <see cref="BackoffMax"/>. A
@@ -34,6 +40,11 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     internal static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(10);
     internal static readonly TimeSpan ProbeRetryUnavailable = TimeSpan.FromMinutes(10);
     internal static readonly TimeSpan ForecastRefresh = TimeSpan.FromMinutes(30);
+    internal static readonly TimeSpan WarningsRefresh = TimeSpan.FromMinutes(15);
+    /// <summary>Retry after a provider said it has no warnings: a swap to
+    /// another provider shows within half an hour, and open-meteo, which
+    /// always says so, costs two quick local requests an hour.</summary>
+    internal static readonly TimeSpan WarningsNotImplementedRetry = TimeSpan.FromMinutes(30);
     internal static readonly TimeSpan BackoffMin = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan BackoffMax = TimeSpan.FromMinutes(30);
     internal const double MoveRefetchMeters = 10_000;
@@ -45,6 +56,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private readonly PointForecastSource _forecasts;
     private readonly WeatherForecastStore _store;
     private readonly ISignalkClient _client;
+    private readonly IAppSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<WeatherPoller> _logger;
 
@@ -59,6 +71,9 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private TimeSpan _probeBackoff = BackoffMin;
     private DateTime _forecastDueUtc = DateTime.MinValue;
     private TimeSpan _forecastBackoff = BackoffMin;
+    private DateTime _warningsDueUtc = DateTime.MinValue;
+    private TimeSpan _warningsBackoff = BackoffMin;
+    private (double Lat, double Lon)? _warningsFetchedAt;
     private bool _authBlocked;
 
     public WeatherPoller(
@@ -66,6 +81,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         PointForecastSource forecasts,
         WeatherForecastStore store,
         ISignalkClient client,
+        IAppSettings settings,
         TimeProvider time,
         ILogger<WeatherPoller> logger)
     {
@@ -73,6 +89,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         _forecasts = forecasts;
         _store = store;
         _client = client;
+        _settings = settings;
         _time = time;
         _logger = logger;
         _client.OnConnectionChanged += HandleConnectionChanged;
@@ -163,6 +180,10 @@ public sealed class WeatherPoller : IHostedService, IDisposable
 
         if (_client.Data.Latitude is not double lat || _client.Data.Longitude is not double lon) return;
         await RefreshForecastAsync(lat, lon, now, ct);
+        if (ct.IsCancellationRequested || _store.Availability != WeatherAvailability.Available || _authBlocked) return;
+        // Switched off in Settings: the rule shows nothing, so fetch nothing.
+        if (AlarmRuleId.Weather.IsDisabledIn(_settings.DisabledAlarmRules)) return;
+        await RefreshWarningsAsync(lat, lon, now, ct);
     }
 
     private async Task ProbeAsync(DateTime now, CancellationToken ct)
@@ -232,6 +253,51 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         _forecastBackoff = NextBackoff(_forecastBackoff);
     }
 
+    private async Task RefreshWarningsAsync(double lat, double lon, DateTime now, CancellationToken ct)
+    {
+        if (now < _warningsDueUtc) return;
+        bool due = _store.WarningsFetchedUtc is not DateTime fetched
+                   || now - fetched >= WarningsRefresh
+                   || _warningsFetchedAt is not { } at
+                   || GeoMath.HaversineMeters(at.Lat, at.Lon, lat, lon) >= MoveRefetchMeters;
+        if (!due) return;
+
+        var result = await _api.GetWarningsAsync(lat, lon, ct);
+        if (ct.IsCancellationRequested) return;
+        if (result.Success)
+        {
+            _warningsBackoff = BackoffMin;
+            _warningsFetchedAt = (lat, lon);
+            _store.ApplyWarnings(result.Value ?? [], now);
+            return;
+        }
+        _logger.LogDebug("Weather warnings fetch failed: {Status} {Error}", result.StatusCode, result.Error);
+        var failure = WeatherApi.ClassifyFailure(result.StatusCode, result.Error);
+        if (HandleProviderGone(failure, now)) return;
+        if (failure == WeatherFailure.ProviderError && IsWarningsNotImplemented(result.Error))
+        {
+            _store.ApplyWarningsUnsupported();
+            _warningsDueUtc = now + WarningsNotImplementedRetry;
+            return;
+        }
+        // Transient, or a provider that failed upstream ("Error fetching
+        // weather warnings from provider!" from openweather offline): the
+        // held warnings stay and are asked for again soon.
+        _warningsDueUtc = now + _warningsBackoff;
+        _warningsBackoff = NextBackoff(_warningsBackoff);
+    }
+
+    /// <summary>
+    /// True for the 400 a provider answers because it has no warnings at
+    /// all, as opposed to failing to fetch them. Only the known shape
+    /// counts, so an unknown message never parks a warnings source:
+    /// <code>
+    /// "open-meteo" (@signalk/open-meteo-provider: getWarnings throws its name) -> true
+    /// "Error fetching weather warnings from provider!" (openweather offline)  -> false
+    /// </code>
+    /// </summary>
+    internal static bool IsWarningsNotImplemented(string? error) => error == "open-meteo";
+
     /// <summary>Handles the failures every data endpoint shares: the
     /// provider or the Weather API went away (back to probing), or the
     /// server wants a login (stop until the next connect). False for a
@@ -262,6 +328,8 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     {
         _forecastDueUtc = DateTime.MinValue;
         _forecastBackoff = BackoffMin;
+        _warningsDueUtc = DateTime.MinValue;
+        _warningsBackoff = BackoffMin;
     }
 
     private static TimeSpan NextBackoff(TimeSpan current) =>

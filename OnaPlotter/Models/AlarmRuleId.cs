@@ -50,6 +50,10 @@ public enum AlarmRuleId
     /// plotter's CPA rule and, like other server notifications, is not
     /// switchable here.</summary>
     OtherServerCpa,
+    /// <summary>Weather warning from the server's Weather API provider
+    /// (signalk-openweather-provider's alerts), evaluated on this plotter
+    /// by <c>WeatherWarningAlarmRule</c>, so the helm can switch it off.</summary>
+    Weather,
 }
 
 /// <summary>Persistence mapping for <see cref="AlarmRuleId"/>.</summary>
@@ -76,6 +80,7 @@ public static class AlarmRuleIds
         AlarmRuleId.CollisionAlerts => "CPA SERVER",
         AlarmRuleId.ServerNotification => null,
         AlarmRuleId.OtherServerCpa => null,
+        AlarmRuleId.Weather => "WEATHER",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unmapped AlarmRuleId"),
     };
 

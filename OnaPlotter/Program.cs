@@ -126,6 +126,8 @@ builder.Services.AddSingleton<IAlarmRule, CollisionAlertsAlarmRule>();
 builder.Services.AddSingleton<DeadmanTracker>();
 builder.Services.AddSingleton<IAlarmRule, DeadmanAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, PositionLostAlarmRule>();
+// Warnings from the server's weather provider (WeatherPoller fills the store).
+builder.Services.AddSingleton<IAlarmRule, WeatherWarningAlarmRule>();
 builder.Services.AddSingleton<IAlarmManager, AlarmManager>();
 // Cross-plotter publish: the tracker lets ServerNotificationsAlarmRule skip our
 // own publications; AlarmPublisher POSTs raises / clears to the SK server.
