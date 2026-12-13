@@ -1,0 +1,121 @@
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Components.Map.Hud;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Weather;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>
+/// Pins the HUD weather card: hidden without a provider, a one-row
+/// summary when collapsed, the forecast rows on a tap or with
+/// expand-all, and a re-render when the store changes.
+/// </summary>
+public class HudWeatherCardTests
+{
+    private static readonly DateTime Now = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
+
+    private static WeatherPointForecast Forecast(double windMs = 7.2) =>
+        new(47, 8, Now, Enumerable.Range(0, 24)
+            .Select(h => new WeatherPoint(Now.AddHours(h), WindSpeedMs: windMs, PressurePa: 101300))
+            .ToList());
+
+    private static (IRenderedComponent<HudWeatherCard> Cut, WeatherForecastStore Store) Render(
+        BunitContext ctx, WeatherAvailability availability = WeatherAvailability.Available, bool expandAll = false)
+    {
+        var store = new WeatherForecastStore();
+        store.ApplyAvailability(availability, "OpenMeteo");
+        var time = new FakeTimeProvider(Now);
+        time.SetLocalTimeZone(TimeZoneInfo.Utc);
+        ctx.Services.AddSingleton(store);
+        ctx.Services.AddSingleton<TimeProvider>(time);
+        var cut = ctx.Render<HudWeatherCard>(p => p.Add(x => x.ExpandAll, expandAll));
+        return (cut, store);
+    }
+
+    [Test]
+    [Arguments(WeatherAvailability.Unknown)]
+    [Arguments(WeatherAvailability.NoProvider)]
+    [Arguments(WeatherAvailability.NoWeatherApi)]
+    public async Task WithoutProvider_RendersNothing(WeatherAvailability availability)
+    {
+        using var ctx = new BunitContext();
+        var (cut, _) = Render(ctx, availability);
+
+        await Assert.That(cut.FindAll(".hud-wx-card").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Collapsed_ShowsTheSummaryOnly()
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx);
+        store.ApplyForecast(Forecast());
+        cut.Render();
+
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo("14 kn · 1013→");
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
+        await Assert.That(cut.Find(".hud-wx-card").GetAttribute("aria-expanded")).IsEqualTo("false");
+    }
+
+    [Test]
+    public async Task BeforeTheFirstForecast_SaysLoading()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _) = Render(ctx);
+
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo("loading…");
+    }
+
+    [Test]
+    public async Task Tap_ExpandsToFiveRows_SecondTapCollapses()
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx);
+        store.ApplyForecast(Forecast());
+        cut.Render();
+
+        cut.Find(".hud-wx-card").Click();
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(HudWeatherCard.Rows);
+        await Assert.That(cut.Find(".hud-wx-card").ClassList.Contains("hud-panel-expanded")).IsTrue();
+
+        cut.Find(".hud-wx-card").Click();
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ExpandAll_IsOpen_AndTapsDoNotCollapse()
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx, expandAll: true);
+        store.ApplyForecast(Forecast());
+        cut.Render();
+
+        cut.Find(".hud-wx-card").Click();
+
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(HudWeatherCard.Rows);
+    }
+
+    [Test]
+    public async Task StoreChange_ReRenders()
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx);
+        store.ApplyForecast(Forecast());
+
+        cut.WaitForAssertion(() =>
+        {
+            if (cut.Find(".hud-wx-summary").TextContent != "14 kn · 1013→")
+                throw new InvalidOperationException("not re-rendered");
+        }, TimeSpan.FromSeconds(10));
+
+        store.ApplyForecast(Forecast(windMs: 15));
+        cut.WaitForAssertion(() =>
+        {
+            if (!cut.Find(".hud-wx-summary").TextContent.StartsWith("29 kn", StringComparison.Ordinal))
+                throw new InvalidOperationException("not re-rendered");
+        }, TimeSpan.FromSeconds(10));
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).StartsWith("29 kn");
+    }
+}

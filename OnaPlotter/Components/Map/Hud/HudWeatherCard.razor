@@ -1,0 +1,92 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Components.Weather
+@using OnaPlotter.Services.Weather
+@inject WeatherForecastStore Store
+@inject TimeProvider Time
+@implements IDisposable
+
+@* Bottom-right weather card: the provider's forecast for the boat's
+   position. Collapsed it is one 44 px title row ("Wx" and the current
+   wind and pressure trend); a tap opens the next 12 hours, 3-hourly
+   (three rows on a compact map, see app.css). Expand-all-HUDs opens it
+   like the corner cards. Renders nothing until the server has a weather
+   provider, so a boat without the plugin never sees an empty card.
+   Re-renders on its own when the store changes, independent of the
+   per-delta HUD refresh. *@
+@if (Store.Availability != WeatherAvailability.Available) return;
+
+@{
+    var view = BuildView();
+    bool expanded = ExpandAll || _expanded;
+}
+<div class="hud-panel hud-card hud-wx-card @(expanded ? "hud-panel-expanded" : "")"
+     role="button" tabindex="0"
+     aria-expanded="@(expanded ? "true" : "false")"
+     aria-label="Weather forecast - tap for the next hours"
+     @onclick="Toggle" @onclick:stopPropagation
+     @onkeydown="OnKeyDown">
+    <div class="hud-card-title hud-wx-title">
+        <span class="hud-card-name">Wx</span>
+        <span class="hud-wx-summary">@(view.Summary ?? StateLabel(view.State))</span>
+    </div>
+    @if (expanded)
+    {
+        <div class="hud-extra hud-wx-rows">
+            <WeatherForecastCard View="view" Compact="true" />
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Hours covered when expanded and their spacing: five rows.</summary>
+    internal const int Rows = 5;
+    internal static readonly TimeSpan Step = TimeSpan.FromHours(3);
+
+    /// <summary>Expand-all-HUDs: always open, taps don't collapse.</summary>
+    [Parameter] public bool ExpandAll { get; set; }
+
+    private bool _expanded;
+
+    protected override void OnInitialized() => Store.Changed += HandleChanged;
+
+    private WeatherForecastView BuildView() => WeatherForecastView.Build(
+        "Weather forecast", Store.Availability, Store.ProviderName, Store.OwnForecast,
+        Store.LastFailure, Store.LastFailureMessage,
+        Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Rows, Step);
+
+    private static string StateLabel(WeatherCardState state) => state switch
+    {
+        WeatherCardState.Loading => "loading…",
+        WeatherCardState.NeedsLogin => "log in to SignalK",
+        WeatherCardState.Empty => "no forecast",
+        _ => "unavailable",
+    };
+
+    private void Toggle()
+    {
+        if (ExpandAll) return;
+        _expanded = !_expanded;
+    }
+
+    private void OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "Enter":
+            case " ":
+                Toggle();
+                break;
+            case "Escape":
+                _expanded = false;
+                break;
+        }
+    }
+
+    private async void HandleChanged()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose() => Store.Changed -= HandleChanged;
+}

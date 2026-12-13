@@ -1,5 +1,5 @@
-@* HUD visibility toggles. Mirrors the four Settings page checkboxes
-   (Autopilot card, Radar card, big-type, expand-all-HUD) so the helm
+@* HUD visibility toggles. Mirrors the Settings page checkboxes
+   (Autopilot, Radar and Weather cards, big-type, expand-all-HUD) so the helm
    can declutter the chart without leaving the Map page. The settings
    are the same property bag the Settings page binds to - both
    surfaces stay in sync via OnSettingsChanged. *@
@@ -38,6 +38,14 @@
         </div>
     </label>
     <label class="chart-item">
+        <input type="checkbox" checked="@ShowWeatherHud"
+               @onchange="(e) => OnToggleWeatherHud.InvokeAsync((bool)(e.Value ?? false))" />
+        <div class="chart-item-body">
+            <div class="chart-name">Weather card</div>
+            <div class="chart-desc">Bottom-right forecast from the server's weather provider plugin.</div>
+        </div>
+    </label>
+    <label class="chart-item">
         <input type="checkbox" checked="@BigType"
                @onchange="(e) => OnToggleBigType.InvokeAsync((bool)(e.Value ?? false))" />
         <div class="chart-item-body">
@@ -60,11 +68,13 @@
     [Parameter] public bool ShowDefaultHud { get; set; } = true;
     [Parameter] public bool ShowAutopilotHud { get; set; }
     [Parameter] public bool ShowRadarHud { get; set; }
+    [Parameter] public bool ShowWeatherHud { get; set; } = true;
     [Parameter] public bool BigType { get; set; }
     [Parameter] public bool ExpandAllHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleDefaultHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAutopilotHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleRadarHud { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleWeatherHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleBigType { get; set; }
     [Parameter] public EventCallback<bool> OnToggleExpandAllHud { get; set; }
 

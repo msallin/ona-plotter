@@ -167,6 +167,7 @@ public class ChartLayerControllerTests
         public bool ExpandAllHud => false;
         public bool ShowAutopilotHud => false;
         public bool ShowRadarHud => false;
+        public bool ShowWeatherHud => true;
         public bool ShowDefaultHud => true;
         public double OwnCogVectorMinutes => 10.0;
         public double AisCogVectorMinutes => 10.0;
@@ -203,6 +204,7 @@ public class ChartLayerControllerTests
         public Task SetExpandAllHudAsync(bool v) => Task.CompletedTask;
         public Task SetShowAutopilotHudAsync(bool v) => Task.CompletedTask;
         public Task SetShowRadarHudAsync(bool v) => Task.CompletedTask;
+        public Task SetShowWeatherHudAsync(bool v) => Task.CompletedTask;
         public Task SetShowDefaultHudAsync(bool v) => Task.CompletedTask;
         public Task SetOwnCogVectorMinutesAsync(double v) => Task.CompletedTask;
         public Task SetAisCogVectorMinutesAsync(double v) => Task.CompletedTask;

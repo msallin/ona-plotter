@@ -10,6 +10,7 @@
 @inject OnaPlotter.Services.Settings.IMapDisplaySettings DisplaySettings
 @inject IJSRuntime JS
 @inject TimeProvider Time
+@inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -348,6 +349,22 @@
     </details>
 }
 
+@* === Weather (conditional: only while the server has a weather provider) ===
+   The coming day, 3-hourly, for the boat's position. *@
+@if (Weather.Availability == WeatherAvailability.Available)
+{
+    <details class="dashboard-section" open="@IsOpen("weather")">
+        <summary class="dashboard-section-summary"
+                 @onclick:preventDefault @onclick='() => Toggle("weather")'>
+            <span class="page-section-header">Weather</span>
+            <span class="dashboard-section-chevron">@(IsOpen("weather") ? "▾" : "▸")</span>
+        </summary>
+        <div class="mb-4 mt-2 dash-weather">
+            <OnaPlotter.Components.Weather.WeatherForecastCard View="WeatherView()" />
+        </div>
+    </details>
+}
+
 @* === Active Route (conditional) === *@
 @if (Data.HasActiveCourse)
 {
@@ -532,9 +549,16 @@
         => Format.Interval(futureUtc, Time.GetUtcNow().UtcDateTime, "in ");
 
 
+    private OnaPlotter.Components.Weather.WeatherForecastView WeatherView() =>
+        OnaPlotter.Components.Weather.WeatherForecastView.Build(
+            "Forecast at the boat", Weather.Availability, Weather.ProviderName, Weather.OwnForecast,
+            Weather.LastFailure, Weather.LastFailureMessage,
+            Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, maxRows: 8, step: TimeSpan.FromHours(3));
+
     protected override async Task OnInitializedAsync()
     {
         SignalkClient.OnDataChanged += HandleDataChanged;
+        Weather.Changed += HandleWeatherChanged;
         await Polar.InitializeAsync();
     }
 
@@ -596,8 +620,17 @@
         catch (ObjectDisposedException) { }
     }
 
+    /// <summary>The forecast changes at most every few minutes and is
+    /// not part of the delta snapshot, so it renders on its own event.</summary>
+    private async void HandleWeatherChanged()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
+
     public void Dispose()
     {
         SignalkClient.OnDataChanged -= HandleDataChanged;
+        Weather.Changed -= HandleWeatherChanged;
     }
 }

@@ -125,11 +125,13 @@
     <HudsSection ShowDefaultHud="ShowDefaultHud"
                  ShowAutopilotHud="ShowAutopilotHud"
                  ShowRadarHud="ShowRadarHud"
+                 ShowWeatherHud="ShowWeatherHud"
                  BigType="BigType"
                  ExpandAllHud="ExpandAllHud"
                  OnToggleDefaultHud="OnToggleShowDefaultHud"
                  OnToggleAutopilotHud="OnToggleShowAutopilotHud"
                  OnToggleRadarHud="OnToggleShowRadarHud"
+                 OnToggleWeatherHud="OnToggleShowWeatherHud"
                  OnToggleBigType="OnToggleBigType"
                  OnToggleExpandAllHud="OnToggleExpandAllHud" />
 
@@ -224,6 +226,7 @@
     [Parameter] public bool ShowDefaultHud { get; set; } = true;
     [Parameter] public bool ShowAutopilotHud { get; set; }
     [Parameter] public bool ShowRadarHud { get; set; }
+    [Parameter] public bool ShowWeatherHud { get; set; } = true;
     [Parameter] public bool BigType { get; set; }
     [Parameter] public bool ExpandAllHud { get; set; }
     /// <summary>True when the SignalK websocket is not connected. The
@@ -302,6 +305,7 @@
     [Parameter] public EventCallback<bool> OnToggleShowDefaultHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleShowAutopilotHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleShowRadarHud { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleShowWeatherHud { get; set; }
     [Parameter] public EventCallback<bool> OnToggleBigType { get; set; }
     [Parameter] public EventCallback<bool> OnToggleExpandAllHud { get; set; }
 
