@@ -64,6 +64,9 @@ them.
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection |
 | [signalk-tides](https://github.com/openwatersio/signalk-tides) | Tide card with station distance, anchor-tide grounding alarm over a 24 h look-ahead |
 | [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) | Alternative tide source where a national service gives measured levels / surge (no station distance) |
+| [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) | Weather card, Dashboard and route waypoint forecast, Forecast here (no API key; no weather warnings) |
+| [signalk-openweather-provider](https://github.com/panaaj/signalk-openweather-provider) | Same forecast (API key) plus WEATHER alarms from weather warnings |
+| [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) | Same forecast offline from GRIB files (no waves or warnings) |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | History and Stats pages, server-side track, Wind Rose history |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar targets alongside AIS |
