@@ -175,6 +175,9 @@ builder.Services.AddSingleton<IRadarOverlayHost>(
 builder.Services.AddSingleton<RadarOverlayManager>();
 // Optional: detects sbender9/signalk-buddylist-plugin at runtime.
 builder.Services.AddSingleton<IBuddyListApi, BuddyListApi>();
+// Optional: SignalK Weather API; needs a provider plugin (open-meteo,
+// openweather, GRIB) on the server.
+builder.Services.AddSingleton<IWeatherApi, WeatherApi>();
 
 // Wall-clock provider. Every service reads "now" through this (staleness,
 // alarm snooze, AIS pruning, toast expiry, resource createdAt, ...) so
