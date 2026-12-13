@@ -120,15 +120,15 @@ public static class RadarSpokeMath
     /// returns by their byte value. The renderer additionally ranks any
     /// transparent entry 0.
     /// </summary>
-    public static byte PixelPriority(string? pixelType, int index)
+    public static int PixelPriority(string? pixelType, int index)
     {
         if (index == 0) return 0;
         return pixelType switch
         {
-            "targetBorder" => 255,
-            "dopplerApproaching" or "dopplerReceding" => 200,
+            "targetBorder" => 300,
+            "dopplerApproaching" or "dopplerReceding" => 280,
             "history" or "dopplerRain" => 1,
-            _ => (byte)Math.Min(2 + index, 199),
+            _ => 2 + index,
         };
     }
 

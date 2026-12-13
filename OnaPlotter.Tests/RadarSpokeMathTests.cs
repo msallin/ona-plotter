@@ -158,18 +158,19 @@ public class RadarSpokeMathTests
     [Arguments("targetBorder", 0, 0)]        // byte 0 is no echo whatever the legend says
     [Arguments("normal", 1, 3)]
     [Arguments("normal", 15, 17)]
-    [Arguments("normal", 197, 199)]          // cap below doppler
-    [Arguments("normal", 255, 199)]
-    [Arguments("dopplerApproaching", 17, 200)]
-    [Arguments("dopplerReceding", 18, 200)]
-    [Arguments("targetBorder", 16, 255)]
+    [Arguments("normal", 197, 199)]          // Furuno: 252 normal levels, each above the last
+    [Arguments("normal", 251, 253)]
+    [Arguments("normal", 255, 257)]          // still below doppler
+    [Arguments("dopplerApproaching", 17, 280)]
+    [Arguments("dopplerReceding", 18, 280)]
+    [Arguments("targetBorder", 16, 300)]
     [Arguments("history", 30, 1)]
     [Arguments("dopplerRain", 60, 1)]
     [Arguments(null, 9, 11)]                 // unknown type ranks as normal
     [Arguments("static", 9, 11)]
     public async Task PixelPriority_RanksLegendEntries(string? type, int index, int expected)
     {
-        await Assert.That((int)RadarSpokeMath.PixelPriority(type, index)).IsEqualTo(expected);
+        await Assert.That(RadarSpokeMath.PixelPriority(type, index)).IsEqualTo(expected);
     }
 
     [Test]

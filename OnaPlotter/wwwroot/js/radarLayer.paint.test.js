@@ -11,11 +11,14 @@ import assert from 'node:assert/strict';
 
 // --- Leaflet / DOM / socket stubs ---------------------------------------
 
-const leaflet = { anchors: [], groups: [] };
+const leaflet = { anchors: [], groups: [], layers: [] };
 class FakeGeoLayer {
-    constructor(canvas, lat, lon, range) { leaflet.anchors.push({ lat, lon, range }); }
+    constructor(canvas, lat, lon, range) {
+        leaflet.anchors.push({ lat, lon, range });
+        leaflet.layers.push(this);
+    }
     addTo() { return this; }
-    remove() {}
+    remove() { this.removed = true; }
     updateAnchor(lat, lon, range) { leaflet.anchors.push({ lat, lon, range }); }
 }
 const addable = (o) => Object.assign(o, {
@@ -54,10 +57,13 @@ globalThis.document = {
                         ctx.screen.fill(0, (yy * ctx.img.width + x) * 4, (yy * ctx.img.width + x + w) * 4);
                     }
                 },
-                putImageData(img, _dx, _dy, x, y, w, h) {
+                // The dirty rect (x, y, w, h) of `img` lands offset by
+                // (dx, dy) on the canvas, as in the browser.
+                putImageData(img, dx, dy, x, y, w, h) {
                     for (let yy = y; yy < y + h; yy++) {
                         const from = (yy * img.width + x) * 4;
-                        ctx.screen.set(img.data.subarray(from, from + w * 4), from);
+                        const to = ((yy + dy) * ctx.img.width + x + dx) * 4;
+                        ctx.screen.set(img.data.subarray(from, from + w * 4), to);
                     }
                 },
             };
@@ -183,6 +189,7 @@ beforeEach(() => {
     radar.setRadarUseWireBearing(false);
     leaflet.anchors.length = 0;
     leaflet.groups.length = 0;
+    leaflet.layers.length = 0;
 });
 
 after(() => radar.tearDownAllRadarOverlays());
@@ -361,16 +368,34 @@ test('the spoke sequence starts over before the stamp overflows', () => {
     assert.equal(o.litCount(), 0);
 });
 
-test('a length-only change clears the picture but keeps rings and anchor', () => {
+test('same-range spokes of different lengths share one picture', () => {
+    // A provider alternating 16- and 8-cell spokes at 1000 m: each spoke
+    // maps its own cells onto the same canvas radius, so neither erases
+    // the other and the rings stay.
     radar.setBoatState(10, 20, 0);
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     const groups = leaflet.groups.length;
     send({ angle: 48, range: 1000, data: cells(8, { 7: 4 }) });
-    assert.equal(o.rec.wireLen, 8);
-    assert.equal(o.lit(7, 4), false, 'cleared');
+    send({ angle: 32, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.lit(7, 4), true, 'long spoke kept');
     assert.equal(o.lit(0, 4), true, 'short spoke painted at the edge');
+    assert.equal(o.lit(4, 7), true, 'long spoke after it painted');
+    assert.equal(o.litCount(), 3);
     assert.equal(leaflet.groups.length, groups);
+});
+
+test('a range change mid-frame discards what the frame painted before it', () => {
+    // No own heading: a bearing spoke at 1000 m paints, then a 2000 m
+    // spoke without a bearing clears the picture and can't be placed.
+    // The blank picture reports noHeading, not live.
+    radar.setBoatState(10, 20, null);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 0, bearing: 16, range: 1000, data: cells(16, { 15: 4 }) },
+        { angle: 20, range: 2000, data: cells(16, { 15: 4 }) });
+    assert.equal(o.litCount(), 0);
+    assert.equal(host.states.at(-1), `${o.radarId}:noHeading`);
 });
 
 test('a spoke without data is skipped', () => {
@@ -453,7 +478,7 @@ test('palette: the fallback palette treats bytes 1-4 as weak', () => {
     const o = start({ legend: undefined, clutterFilter: true });
     assert.equal(o.rec.byteToRgba32[4], 0);
     assert.notEqual(o.rec.byteToRgba32[5], 0);
-    assert.equal(o.rec.bytePriority[16], 255, 'fallback target border');
+    assert.equal(o.rec.bytePriority[16], pixelPriority('targetBorder', 16), 'fallback target border');
 });
 
 test('palette: a zero-alpha entry is fully transparent', () => {
@@ -564,6 +589,28 @@ test('without a boat fix the antenna position alone places the canvas', () => {
     assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10, lon: 20 });
 });
 
+test('without a boat fix, an antenna position that drops out takes canvas and rings off the chart', () => {
+    // Only the spokes' antenna position places the picture. When it
+    // stops coming nothing says where the picture belongs, so it must
+    // not stay pinned where the antenna last was; it comes back with
+    // the next position.
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }), lat: 10, lon: 20 });
+    const layer = leaflet.layers.at(-1);
+    const rings = leaflet.groups.at(-1);
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(layer.removed, true, 'canvas off the chart');
+    assert.equal(rings.removed, true, 'rings off the chart');
+    assert.equal(o.rec.layer, null);
+    assert.equal(o.litCount(), 0, 'the unplaced picture is gone');
+
+    send({ angle: 18, range: 1000, data: cells(16, { 15: 4 }), lat: 10.0001, lon: 20 });
+    assert.notEqual(leaflet.layers.at(-1), layer, 'a fresh canvas layer');
+    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10.0001, lon: 20 });
+    assert.notEqual(leaflet.groups.at(-1), rings, 'rings rebuilt');
+    assert.equal(o.litCount(), 1);
+});
+
 test('a (0, 0) or out-of-range antenna position is ignored', () => {
     radar.setBoatState(10, 20, 0);
     const o = start();
@@ -616,12 +663,23 @@ test('the screen shows exactly the painted buffer after every frame', () => {
     }
 });
 
+test('of two strong returns sharing a pixel the stronger wins, at any legend size', () => {
+    // A legend with 255 normal levels (Furuno reports 252): bytes 197
+    // and 255 fall on one pixel and the stronger paints.
+    const pixels = [{ type: 'normal', color: '#00000000' }];
+    for (let i = 1; i < 256; i++) pixels.push({ type: 'normal', color: i === 255 ? '#ff0000ff' : '#00ff00ff' });
+    const o = start({ maxSpokeLength: 32, legend: { pixels } });
+    send({ angle: 16, range: 1000, data: cells(32, { 4: 197, 5: 255 }) });
+    assert.equal(o.word(9, 8), RED);
+});
+
 test('pixelPriority matches the RadarSpokeMath.PixelPriority table', () => {
     // Same rows as PixelPriority_RanksLegendEntries in C#.
     const rows = [
         ['normal', 0, 0], ['targetBorder', 0, 0], ['normal', 1, 3], ['normal', 15, 17],
-        ['normal', 197, 199], ['normal', 255, 199], ['dopplerApproaching', 17, 200],
-        ['dopplerReceding', 18, 200], ['targetBorder', 16, 255], ['history', 30, 1],
+        ['normal', 197, 199], ['normal', 251, 253], ['normal', 255, 257],
+        ['dopplerApproaching', 17, 280], ['dopplerReceding', 18, 280], ['targetBorder', 16, 300],
+        ['history', 30, 1],
         ['dopplerRain', 60, 1], [undefined, 9, 11], ['static', 9, 11],
     ];
     for (const [type, index, expected] of rows) assert.equal(pixelPriority(type, index), expected, `${type} ${index}`);

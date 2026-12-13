@@ -35,7 +35,10 @@ namespace OnaPlotter.Services.Radar;
 /// and every change of it reaches the subscription. The poll loop
 /// started by <see cref="Start"/> reads <c>/state</c> only for listed
 /// radars the stream does not cover (a plugin without the relay, a
-/// dropped connection until its replay arrives).</para>
+/// dropped connection until its replay arrives) or whose status or
+/// range nothing has supplied yet. With every radar followed it only
+/// retries overlay starts and range pushes an earlier pass left
+/// undone.</para>
 /// <para><b>Ordering.</b> Every pass that changes overlays or the list
 /// (list applied, stream change, poll result, user toggle, token change)
 /// runs under one gate, so an untick can't interleave with an enable
@@ -51,7 +54,9 @@ namespace OnaPlotter.Services.Radar;
 /// </summary>
 public sealed class RadarOverlayManager
 {
-    /// <summary>REST poll period for radars the stream doesn't cover.</summary>
+    /// <summary>REST poll period for radars the stream doesn't cover
+    /// (or whose status or range is unknown); also the retry pace of
+    /// overlay starts that failed.</summary>
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>How long a status or range counts as current with nothing
@@ -328,8 +333,10 @@ public sealed class RadarOverlayManager
     // panel renders the radars in a stable order (servers return the dict
     // / array in no fixed order, and reordering the rows under the helm's
     // finger as they tap is bad UX). A duplicate id keeps its first entry.
-    // A published radar the list lacks stays until a read at least
-    // PruneAfter after the first miss still lacks it.
+    // A published radar the list lacks stays until a read started at
+    // least PruneAfter after the read that first missed it still lacks
+    // it: the grace is measured between reads, so a pass held up by a
+    // capability fetch doesn't shorten it.
     private List<RadarInfo> MergeList(RadarList list, DateTime fetchStart, DateTime now)
     {
         var held = new Dictionary<string, RadarInfo>(StringComparer.Ordinal);
@@ -352,10 +359,10 @@ public sealed class RadarOverlayManager
             if (listed.Contains(id)) continue;
             if (!_missingSince.TryGetValue(id, out var since))
             {
-                _missingSince[id] = now;
+                _missingSince[id] = fetchStart;
                 next.Add(previous);
             }
-            else if (now - since < PruneAfter) next.Add(previous);
+            else if (fetchStart - since < PruneAfter) next.Add(previous);
             else _missingSince.Remove(id);
         }
         next.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
@@ -413,6 +420,11 @@ public sealed class RadarOverlayManager
 
     private async Task ApplyVersionAsync(RadarList list, CancellationToken ct)
     {
+        // An empty list (a provider restart, a 404) carries no verdict.
+        // Radars of an unsupported server stay published through the
+        // prune grace, and stay blocked until a list confirms a
+        // supported version.
+        if (list.Radars.Count == 0 && _unsupportedServer && _radars.Count > 0) return;
         _serverVersion = list.Version;
         // No radars, no verdict: a server without any radar must not
         // toast about the radar overlay.
@@ -685,10 +697,51 @@ public sealed class RadarOverlayManager
             if (_radarsSeen && listOld) await RefreshAsync(ct);
             return;
         }
-        var uncovered = _radars.Select(r => r.Id).Where(id => !_store.Covers(id)).ToArray();
-        if (uncovered.Length == 0) return;   // the stream follows every listed radar
-        if (listOld) await RefreshAsync(ct);
-        else await PollStatesAsync(uncovered, ct);
+        // A covered radar is polled too while its status or range is
+        // unknown: a replay that named only one field (or a value
+        // outside the power enum) covers it without telling the
+        // auto-toggle whether it transmits, and a steady radar may not
+        // publish again for hours.
+        var toPoll = _radars
+            .Where(r => !_store.Covers(r.Id) || r.Status is null || r.Range is null)
+            .Select(r => r.Id)
+            .ToArray();
+        if (toPoll.Length > 0)
+        {
+            if (listOld) await RefreshAsync(ct);
+            else await PollStatesAsync(toPoll, ct);
+            return;
+        }
+        // The stream follows every listed radar and has nothing new to
+        // say, so no stream pass runs: retry here what a previous pass
+        // left undone.
+        if (HasPendingOverlayWork()) await RetryOverlaysAsync(ct);
+    }
+
+    // An overlay the auto-toggle wants open that isn't (its capability
+    // fetch failed, or the JS layer wasn't ready), or a range the JS
+    // layer didn't take. The second range of a dual-range radar also
+    // counts while the first shows; retrying it costs no I/O.
+    private bool HasPendingOverlayWork() =>
+        _radars.Any(r =>
+            (!_unsupportedServer
+             && RadarOverlayAutoToggle.Decide(r.Status, _enabled.Contains(r.Id), _userDisabled.Contains(r.Id))
+                == RadarOverlayAction.Enable)
+            || (_enabled.Contains(r.Id) && r.Range is int range
+                && !(_lastRange.TryGetValue(r.Id, out var pushed) && pushed == range)));
+
+    private async Task RetryOverlaysAsync(CancellationToken ct)
+    {
+        var before = TakeView();
+        await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await ApplyAutoToggleAsync(ct);
+            await PushRangeUpdatesAsync(ct);
+        }
+        finally { _gate.Release(); }
+        RaiseChangedSince(before);
     }
 
     private bool StreamNamesUnlistedRadar() =>
