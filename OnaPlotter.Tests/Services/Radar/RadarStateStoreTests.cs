@@ -5,11 +5,14 @@ namespace OnaPlotter.Tests.Services.Radar;
 
 /// <summary>
 /// The stream-derived radar state: entries replaced (never mutated) on
-/// every write, change events only for a changed status or range, and
-/// the liveness window that pauses the REST poll fallback.
+/// every write, a timestamp per field (the update's own, so a replay
+/// keeps its age), change events only for news, and the per-radar
+/// coverage that pauses the REST poll fallback.
 /// </summary>
 public class RadarStateStoreTests
 {
+    private static readonly DateTime T0 = TestClock.FixedUtcNow;
+
     private static (RadarStateStore store, FakeTimeProvider time) NewStore()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
@@ -35,7 +38,7 @@ public class RadarStateStoreTests
     }
 
     [Test]
-    public async Task PowerAndRange_MergeIntoOneEntry_StampedWithTheLastWrite()
+    public async Task PowerAndRange_MergeIntoOneEntry_EachWithItsOwnTime()
     {
         var (store, time) = NewStore();
 
@@ -44,30 +47,66 @@ public class RadarStateStoreTests
         store.ApplyPower("r1", 3);
 
         await Assert.That(store.Entries["r1"]).IsEqualTo(
-            new RadarLiveEntry("warming", 1852, TestClock.FixedUtcNow.AddSeconds(1)));
+            new RadarLiveEntry("warming", T0.AddSeconds(1), 1852, T0));
     }
 
     [Test]
-    public async Task OnChanged_FiresOnlyForAChangedValue()
+    public async Task ObservedTime_IsTheFieldsTime()
     {
-        // mayara repeats values; a repeat must not run the manager's
-        // auto-toggle pass again.
+        // The update's timestamp (mapped onto the client clock by the
+        // caller) stamps the field, not the arrival time.
+        var (store, time) = NewStore();
+        time.Advance(TimeSpan.FromMinutes(10));
+
+        store.ApplyPower("r1", 2, observedUtc: T0);
+        store.ApplyRange("r1", 3704, observedUtc: T0.AddMinutes(1));
+
+        await Assert.That(store.Entries["r1"]).IsEqualTo(
+            new RadarLiveEntry("transmit", T0, 3704, T0.AddMinutes(1)));
+    }
+
+    [Test]
+    public async Task OlderValue_IsIgnored()
+    {
+        // Out of order: a value stamped before the one held changes
+        // nothing.
+        var (store, _) = NewStore();
+        store.ApplyPower("r1", 1, observedUtc: T0.AddSeconds(5));
+        store.ApplyRange("r1", 1852, observedUtc: T0.AddSeconds(5));
+        int changes = 0;
+        store.OnChanged += () => changes++;
+
+        store.ApplyPower("r1", 2, observedUtc: T0);
+        store.ApplyRange("r1", 926, observedUtc: T0);
+
+        await Assert.That(store.Entries["r1"].Status).IsEqualTo("standby");
+        await Assert.That(store.Entries["r1"].Range).IsEqualTo(1852);
+        await Assert.That(changes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task OnChanged_ForNewsOnly()
+    {
+        // A replay of the held value (same value, same stamp) is no news;
+        // a changed value is, and so is the same value with a newer
+        // stamp (it may now outrank a REST read).
         var (store, _) = NewStore();
         int changes = 0;
         store.OnChanged += () => changes++;
 
-        store.ApplyPower("r1", 2);
-        store.ApplyPower("r1", 2);
-        store.ApplyRange("r1", 1852);
-        store.ApplyRange("r1", 1852);
-        store.ApplyPower("r1", 1);
-        store.ApplyPower("r2", 1);
+        store.ApplyPower("r1", 2, T0);
+        store.ApplyPower("r1", 2, T0);            // replay
+        store.ApplyRange("r1", 1852, T0);
+        store.ApplyRange("r1", 1852, T0);         // replay
+        store.ApplyPower("r1", 1, T0);            // changed, same instant
+        store.ApplyPower("r1", 1, T0.AddSeconds(1));   // newer stamp
+        store.ApplyPower("r2", 1, T0);
 
-        await Assert.That(changes).IsEqualTo(4);
+        await Assert.That(changes).IsEqualTo(5);
     }
 
     [Test]
-    public async Task Power_OutsideEnum_TouchesLivenessOnly()
+    public async Task Power_OutsideEnum_CoversButStoresNothing()
     {
         var (store, _) = NewStore();
         int changes = 0;
@@ -76,7 +115,7 @@ public class RadarStateStoreTests
         store.ApplyPower("r1", 9);
 
         await Assert.That(store.Entries).IsEmpty();
-        await Assert.That(store.LastUpdateUtc).IsEqualTo(TestClock.FixedUtcNow);
+        await Assert.That(store.Covers("r1")).IsTrue();
         await Assert.That(changes).IsEqualTo(0);
     }
 
@@ -89,23 +128,34 @@ public class RadarStateStoreTests
     }
 
     [Test]
-    public async Task IsLive_WithinWindowOfTheLastValue()
+    public async Task Coverage_PerRadar_UntilTheConnectionDrops()
     {
-        var (store, time) = NewStore();
-        var window = TimeSpan.FromSeconds(30);
+        // Any value names the radar on this connection, a replay of an
+        // old one included; a drop forgets it until the next replay.
+        var (store, _) = NewStore();
+        await Assert.That(store.Covers("r1")).IsFalse();
 
-        await Assert.That(store.IsLive(window)).IsFalse();   // nothing yet
+        store.ApplyRange("r1", 1852, observedUtc: T0.AddHours(-3));
+        await Assert.That(store.Covers("r1")).IsTrue();
+        await Assert.That(store.Covers("r2")).IsFalse();
 
-        store.ApplyRange("r1", 1852);
-        await Assert.That(store.IsLive(window)).IsTrue();
+        store.ResetCoverage();
+        await Assert.That(store.Covers("r1")).IsFalse();
+        await Assert.That(store.Entries["r1"].Range).IsEqualTo(1852);   // values stay
 
-        time.Advance(window);
-        await Assert.That(store.IsLive(window)).IsTrue();    // boundary is inclusive
+        store.ApplyRange("r1", 1852, observedUtc: T0.AddHours(-3));      // the replay
+        await Assert.That(store.Covers("r1")).IsTrue();
+    }
 
-        time.Advance(TimeSpan.FromMilliseconds(1));
-        await Assert.That(store.IsLive(window)).IsFalse();
-
-        store.ApplyRange("r1", 1852);                         // a repeat still proves liveness
-        await Assert.That(store.IsLive(window)).IsTrue();
+    [Test]
+    public async Task ChangeSubscriberCount_CountsHandlers()
+    {
+        var (store, _) = NewStore();
+        Action handler = () => { };
+        await Assert.That(store.ChangeSubscriberCount).IsEqualTo(0);
+        store.OnChanged += handler;
+        await Assert.That(store.ChangeSubscriberCount).IsEqualTo(1);
+        store.OnChanged -= handler;
+        await Assert.That(store.ChangeSubscriberCount).IsEqualTo(0);
     }
 }

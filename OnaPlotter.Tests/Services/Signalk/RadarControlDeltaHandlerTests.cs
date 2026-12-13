@@ -86,12 +86,12 @@ public class RadarControlDeltaHandlerTests
     public async Task Power_OutsideEnum_IsConsumed_ButSetsNoStatus()
     {
         // A power value outside 0..4 is still a radar value on the
-        // stream (it proves the relay is alive) but no confident status.
+        // stream (the stream covers the radar) but no confident status.
         var (h, store) = NewHandler();
 
         await Assert.That(h.Apply("radars.a.controls.power", 7.0)).IsTrue();
         await Assert.That(store.Entries.ContainsKey("a")).IsFalse();
-        await Assert.That(store.LastUpdateUtc).IsNotNull();
+        await Assert.That(store.Covers("a")).IsTrue();
     }
 
     [Test]
@@ -106,7 +106,7 @@ public class RadarControlDeltaHandlerTests
         await Assert.That(h.Apply("radars.a.controls.power", Element("""{"auto":true}"""))).IsFalse();
         await Assert.That(h.Apply("radars.a.controls.power", Element("[2]"))).IsFalse();
         await Assert.That(h.Apply("radars.a.controls.power", 1e12)).IsFalse();
-        await Assert.That(store.LastUpdateUtc).IsNull();
+        await Assert.That(store.Covers("a")).IsFalse();
     }
 
     // --- range ------------------------------------------------------------
@@ -148,7 +148,21 @@ public class RadarControlDeltaHandlerTests
         h.Apply("radars.192.168.1.42.controls.range", 1852.0);
 
         await Assert.That(store.Entries["192.168.1.42"]).IsEqualTo(
-            new RadarLiveEntry("transmit", 1852, TestClock.FixedUtcNow));
+            new RadarLiveEntry("transmit", TestClock.FixedUtcNow, 1852, TestClock.FixedUtcNow));
+    }
+
+    [Test]
+    public async Task ObservedTime_StampsTheValue()
+    {
+        // The update's timestamp, not the arrival time: a value the
+        // server replays on resubscribe keeps its age.
+        var (h, store) = NewHandler();
+        var observed = TestClock.FixedUtcNow.AddMinutes(-20);
+
+        h.Apply("radars.a.controls.power", 2.0, observed);
+        h.Apply("radars.a.controls.range", 1852.0, observed);
+
+        await Assert.That(store.Entries["a"]).IsEqualTo(new RadarLiveEntry("transmit", observed, 1852, observed));
     }
 
     // --- not ours ------------------------------------------------------------
@@ -162,6 +176,6 @@ public class RadarControlDeltaHandlerTests
         var (h, store) = NewHandler();
 
         await Assert.That(h.Apply(path, 2.0)).IsFalse();
-        await Assert.That(store.LastUpdateUtc).IsNull();
+        await Assert.That(store.Covers("a")).IsFalse();
     }
 }

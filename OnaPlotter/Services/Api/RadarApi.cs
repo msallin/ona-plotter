@@ -19,10 +19,17 @@ public sealed class RadarApi : IRadarApi
     /// default timeout.</summary>
     public static readonly TimeSpan StateCallTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>Cap on one <c>/capabilities</c> call, for the same reason:
+    /// the overlay waits for them, and HttpClient's default timeout would
+    /// keep a transmitting radar's picture off the chart for that long on
+    /// a flaky link.</summary>
+    public static readonly TimeSpan CapabilitiesCallTimeout = TimeSpan.FromSeconds(3);
+
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
     private readonly ILogger<RadarApi> _logger;
     private readonly TimeSpan _stateCallTimeout;
+    private readonly TimeSpan _capabilitiesCallTimeout;
 
     // One reusable options bag. The legend-color converter is
     // registered on the DTOs via attribute; no options-level setup
@@ -37,17 +44,19 @@ public sealed class RadarApi : IRadarApi
     };
 
     public RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger)
-        : this(http, baseUrl, logger, StateCallTimeout)
+        : this(http, baseUrl, logger, StateCallTimeout, CapabilitiesCallTimeout)
     {
     }
 
-    // Tests shorten the /state cap instead of waiting out 3 s.
-    internal RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger, TimeSpan stateCallTimeout)
+    // Tests shorten the per-call caps instead of waiting out 3 s.
+    internal RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger,
+                      TimeSpan stateCallTimeout, TimeSpan? capabilitiesCallTimeout = null)
     {
         _http = http;
         _baseUrl = baseUrl;
         _logger = logger;
         _stateCallTimeout = stateCallTimeout;
+        _capabilitiesCallTimeout = capabilitiesCallTimeout ?? CapabilitiesCallTimeout;
     }
 
     public async Task<RadarList?> GetAllAsync(CancellationToken ct = default)
@@ -187,9 +196,19 @@ public sealed class RadarApi : IRadarApi
     public async Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(radarId)) return null;
-        var result = await ResourceHttp.GetJsonAsync<RadarCapabilities>(
-            _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger, ct, s_json);
-        return result.Success ? result.Value : null;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(_capabilitiesCallTimeout);
+        try
+        {
+            var result = await ResourceHttp.GetJsonAsync<RadarCapabilities>(
+                _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger, cts.Token, s_json);
+            return result.Success ? result.Value : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("GET radar {RadarId} capabilities took longer than {Timeout}", radarId, _capabilitiesCallTimeout);
+            return null;
+        }
     }
 
     /// <summary>Writes one control. On rejection <see cref="ResourceHttp"/>

@@ -30,9 +30,11 @@ public interface IRadarOverlayHost
     /// UI flow (the user already moved on).</summary>
     Task StopOverlayAsync(string radarId, CancellationToken ct = default);
 
-    /// <summary>Push a new range value to an active overlay. Errors
-    /// are swallowed - the next poll re-attempts.</summary>
-    Task UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
+    /// <summary>Push a new range value to an active overlay. True when
+    /// the JS layer took it; false when it could not be delivered (no
+    /// module, JS gone), so the manager pushes it again on its next
+    /// pass. Never throws for a JS failure.</summary>
+    Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
 
     /// <summary>Raised when an overlay's spoke stream changes state:
     /// (radarId, state) with state one of <see cref="SpokeStreamState"/>'s

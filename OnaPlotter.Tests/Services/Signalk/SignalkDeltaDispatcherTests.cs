@@ -22,7 +22,8 @@ public class SignalkDeltaDispatcherTests
         AisStore Ais,
         AtonStore Atons,
         ServerNotificationStore Notifications,
-        TrackBuffer Track);
+        TrackBuffer Track,
+        OnaPlotter.Services.Radar.RadarStateStore Radar);
 
     private static Rig NewRig()
     {
@@ -32,9 +33,9 @@ public class SignalkDeltaDispatcherTests
         var atons = new AtonStore();
         var notifs = new ServerNotificationStore();
         var track = new TrackBuffer();
-        var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs,
-            new OnaPlotter.Services.Radar.RadarStateStore(clock), clock, NullLogger.Instance);
-        return new Rig(d, data, ais, atons, notifs, track);
+        var radar = new OnaPlotter.Services.Radar.RadarStateStore(clock);
+        var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs, radar, clock, NullLogger.Instance);
+        return new Rig(d, data, ais, atons, notifs, track, radar);
     }
 
     private static bool Dispatch(Rig r, string json) => r.Dispatcher.Dispatch(Encoding.UTF8.GetBytes(json));
@@ -236,5 +237,21 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Ais.Version).IsGreaterThan(version);
         await Assert.That(r.Data.CollisionAlertsStatus).IsNull();
         await Assert.That(r.Data.CollisionAlertsSeen).IsFalse();
+    }
+
+    [Test]
+    public async Task ResetOnDisconnect_ForgetsWhichRadarsTheStreamCovers()
+    {
+        // While offline radar changes pass unseen: the manager polls REST
+        // until the resubscribe replay covers each radar again. The
+        // values themselves stay.
+        var r = NewRig();
+        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"radars.nav1.controls.power","value":2}]}]}""");
+        await Assert.That(r.Radar.Covers("nav1")).IsTrue();
+
+        r.Dispatcher.ResetOnDisconnect();
+
+        await Assert.That(r.Radar.Covers("nav1")).IsFalse();
+        await Assert.That(r.Radar.Entries["nav1"].Status).IsEqualTo("transmit");
     }
 }

@@ -135,7 +135,7 @@ internal sealed class SelfDeltaHandler
         {
             // Radar state is not navigation state: neither branch
             // reports a change.
-            if (!_radarControls.Apply(path, value)) _radar.ApplyRadar(path, value);
+            if (!_radarControls.Apply(path, value, _observedUtc)) _radar.ApplyRadar(path, value);
             return false;
         }
 

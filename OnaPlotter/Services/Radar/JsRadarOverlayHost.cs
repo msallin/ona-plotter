@@ -67,13 +67,18 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost, IDisposable
         catch (JSException) { /* teardown should not block */ }
     }
 
-    public async Task UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
+    public async Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
     {
-        if (_module is null) return;
-        try { await _module.InvokeVoidAsync("updateRadarRange", ct, radarId, range); }
-        catch (JSDisconnectedException) { }
-        catch (ObjectDisposedException) { }
-        catch (JSException) { /* JS gone; next push retries */ }
+        if (_module is null) return false;
+        try
+        {
+            await _module.InvokeVoidAsync("updateRadarRange", ct, radarId, range);
+            return true;
+        }
+        catch (JSDisconnectedException) { return false; }
+        catch (ObjectDisposedException) { return false; }
+        // JS gone or threw: the manager pushes again on its next pass.
+        catch (JSException) { return false; }
     }
 
     /// <summary>Called by <c>radarLayer.js</c> when an overlay's spoke

@@ -114,11 +114,20 @@ public class JsRadarOverlayHostTests
         js.ThrowDisposedNext = true;
         await host.StopOverlayAsync("nav1");
         js.ThrowJsExceptionNext = true;
-        await host.UpdateRangeAsync("nav1", 3704);
-        await host.UpdateRangeAsync("nav1", 5556);
+        // A range the JS layer didn't take reports false so the manager
+        // pushes it again; a delivered one reports true.
+        await Assert.That(await host.UpdateRangeAsync("nav1", 3704)).IsFalse();
+        await Assert.That(await host.UpdateRangeAsync("nav1", 5556)).IsTrue();
 
         await Assert.That(js.Calls.Select(c => c.id)).IsEquivalentTo(["stopRadarOverlay", "updateRadarRange", "updateRadarRange"]);
         await Assert.That(js.Calls[2].args).IsEquivalentTo(new object?[] { "nav1", 5556 });
+    }
+
+    [Test]
+    public async Task Range_Without_A_Module_Is_Not_Delivered()
+    {
+        using var host = new JsRadarOverlayHost();
+        await Assert.That(await host.UpdateRangeAsync("nav1", 3704)).IsFalse();
     }
 
     [Test]

@@ -3,26 +3,41 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Radar;
 
 /// <summary>One radar's live state as the Signal K stream last reported
-/// it. <see cref="UpdatedUtc"/> is the client-clock instant of the last
-/// power or range value for this radar.</summary>
-public sealed record RadarLiveEntry(string? Status, int? Range, DateTime UpdatedUtc);
+/// it. Each field carries its own client-clock instant
+/// (<see cref="StatusUtc"/>, <see cref="RangeUtc"/>): the update's Signal K
+/// timestamp mapped onto the client clock, or the arrival time when the
+/// update carried none. Null together with its value.</summary>
+public sealed record RadarLiveEntry(string? Status, DateTime? StatusUtc, int? Range, DateTime? RangeUtc);
 
 /// <summary>
 /// The radar status and range learnt from the <c>radars.*.controls.power</c>
 /// and <c>radars.*.controls.range</c> stream values (the mayara plugin
 /// relays them onto the host server's v1 stream). The only place
 /// stream-derived radar state lives; <see cref="RadarOverlayManager"/>
-/// merges it into the radar list it publishes and uses
-/// <see cref="IsLive"/> to decide whether REST polling is needed.
+/// merges it into the radar list it publishes.
+/// <para><b>Timestamps.</b> mayara publishes a control only when its
+/// value changes and leaves the update's timestamp empty, so
+/// signalk-server stamps it on receipt and caches that stamp. On every
+/// (re)subscribe the server replays its cached values with those
+/// original stamps, so a replayed value keeps its age instead of looking
+/// fresh. A value older than the field's current stamp is ignored.</para>
+/// <para><b>Coverage.</b> A radar is covered (<see cref="Covers"/>) once a
+/// control value for it arrived on the current stream connection: the
+/// server holds relayed state for it, and every later change reaches the
+/// subscription, so an old value of a covered radar is still current.
+/// <see cref="ResetCoverage"/> forgets this when the connection drops; the
+/// server's replay on resubscribe restores it.</para>
 /// <para>Written by the delta dispatcher, read by the manager; both run
 /// on the Blazor WASM synchronization context, so no locking.
 /// <see cref="Entries"/> is replaced on every mutation so a reader
-/// holding the previous dictionary never sees it change.</para>
+/// holding the previous dictionary (or a previous entry) never sees it
+/// change.</para>
 /// </summary>
 public sealed class RadarStateStore
 {
     private readonly TimeProvider _time;
     private Dictionary<string, RadarLiveEntry> _entries = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _covered = new(StringComparer.Ordinal);
 
     public RadarStateStore(TimeProvider time)
     {
@@ -33,52 +48,57 @@ public sealed class RadarStateStore
     /// radar that disappears keeps a few bytes here until reload.</summary>
     public IReadOnlyDictionary<string, RadarLiveEntry> Entries => _entries;
 
-    /// <summary>Client-clock instant of the last radar power or range
-    /// value from the stream, for any radar; null before the first.</summary>
-    public DateTime? LastUpdateUtc { get; private set; }
-
-    /// <summary>Raised when a radar's status or range changes (not on a
-    /// repeat of the same value).</summary>
+    /// <summary>Raised when a radar's status or range changes, or the same
+    /// value arrives with a newer timestamp (it may now outrank a REST
+    /// read). Not raised for a replay of a value already held.</summary>
     public event Action? OnChanged;
 
-    /// <summary>Records a raw <c>power</c> value. A value outside the
-    /// power enum still proves the stream is alive but changes no
+    /// <summary>Test hook: how many handlers listen to
+    /// <see cref="OnChanged"/>.</summary>
+    internal int ChangeSubscriberCount => OnChanged?.GetInvocationList().Length ?? 0;
+
+    /// <summary>True when a power or range value for
+    /// <paramref name="radarId"/> arrived since the last
+    /// <see cref="ResetCoverage"/>.</summary>
+    public bool Covers(string radarId) => _covered.Contains(radarId);
+
+    /// <summary>The stream connection dropped: no radar is covered until
+    /// the next connection replays its values.</summary>
+    public void ResetCoverage() => _covered.Clear();
+
+    /// <summary>Records a raw <c>power</c> value observed at
+    /// <paramref name="observedUtc"/> (client clock; null = now). A value
+    /// outside the power enum still covers the radar but changes no
     /// status.</summary>
-    public void ApplyPower(string radarId, int power)
+    public void ApplyPower(string radarId, int power, DateTime? observedUtc = null)
     {
-        var now = Touch();
+        _covered.Add(radarId);
         if (RadarStatus.FromPower(power) is not string status) return;
+        var at = observedUtc ?? UtcNow();
         _entries.TryGetValue(radarId, out var prev);
-        Store(radarId, new RadarLiveEntry(status, prev?.Range, now), changed: prev?.Status != status);
+        if (prev?.StatusUtc is DateTime held && (at < held || (at == held && prev.Status == status))) return;
+        Store(radarId, new RadarLiveEntry(status, at, prev?.Range, prev?.RangeUtc));
     }
 
-    /// <summary>Records the <c>range</c> control's value in metres.</summary>
-    public void ApplyRange(string radarId, int metres)
+    /// <summary>Records the <c>range</c> control's value in metres,
+    /// observed at <paramref name="observedUtc"/> (client clock; null =
+    /// now).</summary>
+    public void ApplyRange(string radarId, int metres, DateTime? observedUtc = null)
     {
-        var now = Touch();
+        _covered.Add(radarId);
+        var at = observedUtc ?? UtcNow();
         _entries.TryGetValue(radarId, out var prev);
-        Store(radarId, new RadarLiveEntry(prev?.Status, metres, now), changed: prev?.Range != metres);
+        if (prev?.RangeUtc is DateTime held && (at < held || (at == held && prev.Range == metres))) return;
+        Store(radarId, new RadarLiveEntry(prev?.Status, prev?.StatusUtc, metres, at));
     }
 
-    /// <summary>True when any radar value arrived within
-    /// <paramref name="window"/> of now.</summary>
-    public bool IsLive(TimeSpan window) =>
-        LastUpdateUtc is DateTime last && UtcNow() - last <= window;
-
-    private DateTime Touch()
-    {
-        var now = UtcNow();
-        LastUpdateUtc = now;
-        return now;
-    }
-
-    private void Store(string radarId, RadarLiveEntry entry, bool changed)
+    private void Store(string radarId, RadarLiveEntry entry)
     {
         _entries = new Dictionary<string, RadarLiveEntry>(_entries, StringComparer.Ordinal)
         {
             [radarId] = entry,
         };
-        if (changed) OnChanged?.Invoke();
+        OnChanged?.Invoke();
     }
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;

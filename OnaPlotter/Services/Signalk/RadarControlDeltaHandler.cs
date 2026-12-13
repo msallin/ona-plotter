@@ -26,25 +26,27 @@ internal sealed class RadarControlDeltaHandler
         _store = store;
     }
 
-    /// <summary>Applies one value. True when the path is a radar
+    /// <summary>Applies one value observed at
+    /// <paramref name="observedUtc"/> (the update's timestamp on the
+    /// client clock; null = arrival time). True when the path is a radar
     /// <c>power</c> or <c>range</c> control with a readable value;
     /// false for anything else (targets, other controls, junk), which
     /// the caller then routes elsewhere.</summary>
-    public bool Apply(string path, DeltaValue value)
+    public bool Apply(string path, DeltaValue value, DateTime? observedUtc = null)
     {
         if (!TryParsePath(path, out var radarId, out var controlId)) return false;
         if (controlId.SequenceEqual("power"))
         {
             if (TryReadNumber(value) is not double power || power != Math.Floor(power)
                 || power < int.MinValue || power > int.MaxValue) return false;
-            _store.ApplyPower(radarId.ToString(), (int)power);
+            _store.ApplyPower(radarId.ToString(), (int)power, observedUtc);
             return true;
         }
         if (controlId.SequenceEqual("range"))
         {
             if (TryReadNumber(value) is not double metres || RadarWire.RangeMetres(metres) is not int range)
                 return false;
-            _store.ApplyRange(radarId.ToString(), range);
+            _store.ApplyRange(radarId.ToString(), range, observedUtc);
             return true;
         }
         return false;
