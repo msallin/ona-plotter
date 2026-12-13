@@ -6420,6 +6420,19 @@ html.night-mode-global body {
 @media (pointer: coarse) {
     .hud-wx-card { min-height: 44px; }
 }
+/* "Forecast here" sheet: wide enough for the forecast table, the
+   whole map width (less the margins) on a phone. */
+.wx-here-card {
+    max-width: min(560px, calc(100% - 32px));
+}
+.wx-here-card .wx-card {
+    overflow-x: auto;
+}
+.wx-here-actions {
+    margin-top: 12px;
+    display: flex;
+    justify-content: flex-end;
+}
 /* Route forecast: the next-WP line on the Big HUD route card, and the
    forecast appended to the waypoint tooltips on the chart, which a
    compact map leaves out (activeRouteLayer.js wraps it in
@@ -6434,6 +6447,8 @@ html.night-mode-global body {
 @container map (max-width: 719px) or (max-height: 440px) {
     .hud-wx-rows .wx-row:nth-child(n+5) { display: none; }
     .route-wx-label { display: none; }
+    .wx-here-card { padding: 16px; }
+    .wx-here-card .wx-table { column-gap: 8px; font-size: 0.85rem; }
 }
 
 /* Anchor-bearing needle on the anchor HUD card: tiny SVG compass

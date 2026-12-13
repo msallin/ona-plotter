@@ -1,0 +1,63 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Weather
+@inject PointForecastSource Forecasts
+@inject WeatherForecastStore Store
+@inject TimeProvider Time
+@implements IDisposable
+
+@* "Forecast here" from the chart's context menu: the provider's forecast
+   for the tapped position, the coming day 3-hourly. Same dismissal
+   contract as the Legend: a tap on the backdrop or Close dismisses.
+   Goes through the shared forecast cache, so a position near the boat
+   or a route waypoint costs no request. *@
+<div class="shortcuts-overlay" @onclick="OnDismiss">
+    <div class="shortcuts-card wx-here-card" role="dialog" aria-label="Forecast here" @onclick:stopPropagation>
+        <h5>Forecast here</h5>
+        <WeatherForecastCard View="_view" />
+        <div class="wx-here-actions">
+            <button class="map-btn" @onclick="OnDismiss">Close</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    internal const int Rows = 8;
+    internal static readonly TimeSpan Step = TimeSpan.FromHours(3);
+
+    [Parameter, EditorRequired] public double Latitude { get; set; }
+    [Parameter, EditorRequired] public double Longitude { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }
+
+    private readonly CancellationTokenSource _cts = new();
+    private WeatherForecastView _view = null!;
+
+    protected override void OnInitialized() => _view = Build(null, null, null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var result = await Forecasts.GetAsync(Latitude, Longitude, WeatherPoller.ForecastCount,
+                WeatherPoller.ForecastRefresh, _cts.Token);
+            _view = result.Success
+                ? Build(result.Value, null, null)
+                : Build(null, OnaPlotter.Services.Api.WeatherApi.ClassifyFailure(result.StatusCode, result.Error), result.Error);
+        }
+        catch (OperationCanceledException)
+        {
+            // Dismissed while the request was out.
+        }
+    }
+
+    private WeatherForecastView Build(WeatherPointForecast? forecast, WeatherFailure? failure, string? message) =>
+        WeatherForecastView.Build(
+            OnaPlotter.Utilities.Format.LatLonDms(Latitude, Longitude),
+            WeatherAvailability.Available, Store.ProviderName, forecast, failure, message,
+            Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Rows, Step);
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}
