@@ -98,4 +98,36 @@ public class WeatherForecastStoreTests
         await Assert.That(store.ApplyAvailability(WeatherAvailability.Unknown, null)).IsTrue();
         await Assert.That(store.LastFailure).IsNull();
     }
+
+    [Test]
+    public async Task ApplyWarnings_SetsSupported_AndEveryNewFetchTimeIsAChange()
+    {
+        var (store, raised) = Create();
+        IReadOnlyList<WeatherWarning> list = [new WeatherWarning(null, null, "Gale", null, null, "k")];
+
+        await Assert.That(store.ApplyWarnings(list, TestClock.FixedUtcNow)).IsTrue();
+        await Assert.That(store.ApplyWarnings(list, TestClock.FixedUtcNow)).IsFalse();
+        await Assert.That(store.ApplyWarnings(list, TestClock.FixedUtcNow.AddMinutes(15))).IsTrue();
+
+        await Assert.That(store.WarningsSupported).IsTrue();
+        await Assert.That(raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ApplyWarningsUnsupported_KeepsHeldWarnings_LosingTheProviderDropsThem()
+    {
+        var (store, _) = Create();
+        store.ApplyAvailability(WeatherAvailability.Available, "OpenWeather");
+        store.ApplyWarnings([new WeatherWarning(null, null, "Gale", null, null, "k")], TestClock.FixedUtcNow);
+
+        await Assert.That(store.ApplyWarningsUnsupported()).IsTrue();
+        await Assert.That(store.ApplyWarningsUnsupported()).IsFalse();
+        await Assert.That(store.WarningsSupported).IsFalse();
+        await Assert.That(store.Warnings.Count).IsEqualTo(1);
+
+        store.ApplyAvailability(WeatherAvailability.NoProvider, null);
+        await Assert.That(store.Warnings.Count).IsEqualTo(0);
+        await Assert.That(store.WarningsFetchedUtc).IsNull();
+        await Assert.That(store.WarningsSupported).IsNull();
+    }
 }

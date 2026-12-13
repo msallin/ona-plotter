@@ -26,6 +26,7 @@ public class AlarmRuleIdTests
     [Arguments(AlarmRuleId.Sart, "SART")]
     [Arguments(AlarmRuleId.PositionLost, "POSITION LOST")]
     [Arguments(AlarmRuleId.CollisionAlerts, "CPA SERVER")]
+    [Arguments(AlarmRuleId.Weather, "WEATHER")]
     public async Task PersistedKey_MatchesStoredSettingsValue(AlarmRuleId id, string stored)
     {
         await Assert.That(id.PersistedKey()).IsEqualTo(stored);

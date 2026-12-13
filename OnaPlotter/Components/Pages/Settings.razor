@@ -854,6 +854,18 @@
         </div>
     </div>
 
+    @* WEATHER (just enable; the provider decides what is a warning) *@
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
+                <small class="text-muted d-block mt-1">
+                    Shows the weather warnings the server's weather provider reports for the boat's position (signalk-openweather-provider; open-meteo reports none). Off stops the warnings requests.
+                </small>
+            </div>
+        </div>
+    </div>
+
     @* SART (just enable; no helm-tunable threshold) *@
     <div class="col-sm-6">
         <div class="card">
