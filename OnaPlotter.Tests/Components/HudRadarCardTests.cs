@@ -276,6 +276,16 @@ public class HudRadarCardTests
     }
 
     [Test]
+    public async Task StatusChip_Warming_GetsItsOwnClass()
+    {
+        // Radar API 3.4.0 reports "warming" while a magnetron heats up;
+        // the chip shows it in the warn colour, not the neutral one.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("r1", status: "warming")]);
+        await Assert.That(cut.Find(".radar-status-chip").GetAttribute("class")!).Contains("radar-status-warming");
+    }
+
+    [Test]
     public async Task TransmittingRadar_GetsApEngagedTint()
     {
         // Active-transmit visual cue: the panel borrows the autopilot's

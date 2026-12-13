@@ -1,0 +1,411 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Wire contract for <see cref="RadarApi.GetAllAsync"/> against Radar
+/// API 3.4.0: the radar list only names each device, so live status
+/// and range come from <c>GET /radars/{id}/state</c>. Pins which URLs
+/// are requested, how the state body lands on <see cref="RadarInfo"/>,
+/// and that a failed state fetch never costs the helm the radar list.
+/// </summary>
+public class RadarApiTests
+{
+    private const string RadarsUrl = ApiTestHelpers.TestBase + "/signalk/v2/api/vessels/self/radars";
+
+    // GET /radars as signalk-server 2.x with mayara-server-signalk-plugin
+    // 1.11 serves it for a dual-range HALO: one entry per range, no
+    // live fields.
+    private const string LeanDualRangeList = """
+        {
+          "version": "3.4.0",
+          "radars": {
+            "nav0231A": { "name": "HALO A", "brand": "Navico", "model": "HALO", "radarIpAddress": "236.6.7.8" },
+            "nav0231B": { "name": "HALO B", "brand": "Navico", "model": "HALO", "radarIpAddress": "236.6.7.8" }
+          }
+        }
+        """;
+
+    private static string StateBody(string id, string status, string rangeJson) => $$"""
+        {
+          "id": "{{id}}",
+          "timestamp": "2025-01-01T12:00:00Z",
+          "status": "{{status}}",
+          "controls": {
+            "power": { "value": 2 },
+            "range": { "value": {{rangeJson}} },
+            "gain": { "value": 50, "auto": true }
+          }
+        }
+        """;
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+
+    private static string StateUrl(string id) => $"{RadarsUrl}/{id}/state";
+
+    /// <summary>Answers by URL; anything not in the map is a 404. The
+    /// log records every requested URL.</summary>
+    private static (RadarApi api, List<string> log) NewApi(Dictionary<string, Func<HttpResponseMessage>> routes)
+    {
+        var log = new List<string>();
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            lock (log) log.Add(url);
+            return routes.TryGetValue(url, out var respond) ? respond() : new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        return (new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance), log);
+    }
+
+    // --- state enrichment ----------------------------------------------
+
+    [Test]
+    public async Task LeanList_FillsStatusAndRange_FromEachRadarsState()
+    {
+        // Dual-range HALO transmitting at 1 nm on A and 3 nm on B: each
+        // entry gets its own /state, so the HUD shows both ranges and
+        // the overlay auto-opens on "transmit".
+        var (api, log) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => Json(StateBody("nav0231A", "transmit", "1852")),
+            [StateUrl("nav0231B")] = () => Json(StateBody("nav0231B", "standby", "5556")),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Count).IsEqualTo(2);
+        var a = radars.Single(r => r.Id == "nav0231A");
+        var b = radars.Single(r => r.Id == "nav0231B");
+        await Assert.That(a.Status).IsEqualTo("transmit");
+        await Assert.That(a.Range).IsEqualTo(1852);
+        await Assert.That(b.Status).IsEqualTo("standby");
+        await Assert.That(b.Range).IsEqualTo(5556);
+        await Assert.That(log).Contains(StateUrl("nav0231A"));
+        await Assert.That(log).Contains(StateUrl("nav0231B"));
+        await Assert.That(log.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task LeanList_StringRange_IsParsed()
+    {
+        // Mayara writes and echoes the range control as a numeric string.
+        var (api, _) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => Json(StateBody("nav0231A", "transmit", "\"1852\"")),
+            [StateUrl("nav0231B")] = () => Json(StateBody("nav0231B", "transmit", "\"22224\"")),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Single(r => r.Id == "nav0231A").Range).IsEqualTo(1852);
+        await Assert.That(radars.Single(r => r.Id == "nav0231B").Range).IsEqualTo(22224);
+    }
+
+    [Test]
+    public async Task StateNotFound_LeavesFieldsNull_AndKeepsTheRadar()
+    {
+        // 404: the provider has no power reading for B yet. A keeps its
+        // state; B stays listed with unknown status / range.
+        var (api, _) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => Json(StateBody("nav0231A", "transmit", "1852")),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Count).IsEqualTo(2);
+        var b = radars.Single(r => r.Id == "nav0231B");
+        await Assert.That(b.Status).IsNull();
+        await Assert.That(b.Range).IsNull();
+        await Assert.That(radars.Single(r => r.Id == "nav0231A").Status).IsEqualTo("transmit");
+    }
+
+    [Test]
+    public async Task StateNotImplemented_LeavesFieldsNull()
+    {
+        // 501: the provider doesn't implement getState at all.
+        var (api, _) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => Json("""{"message":"not implemented"}""", HttpStatusCode.NotImplemented),
+            [StateUrl("nav0231B")] = () => Json("""{"message":"not implemented"}""", HttpStatusCode.NotImplemented),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Count).IsEqualTo(2);
+        await Assert.That(radars.All(r => r.Status is null && r.Range is null)).IsTrue();
+    }
+
+    [Test]
+    public async Task StateTransportFailureOrMalformedBody_LeavesFieldsNull()
+    {
+        // Wifi drops between the list and the state call (A), or the
+        // provider answers garbage (B): the list still comes back.
+        var (api, _) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => throw new HttpRequestException("connection reset"),
+            [StateUrl("nav0231B")] = () => Json("{ not json"),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Count).IsEqualTo(2);
+        await Assert.That(radars.All(r => r.Status is null && r.Range is null)).IsTrue();
+    }
+
+    [Test]
+    public async Task ListWithEmbeddedStatus_MakesNoStateCall()
+    {
+        // Older providers embed status + range in the list entry; the
+        // extra round-trip would only repeat what's already there.
+        const string embedded = """
+            [
+              { "id": "nav0231A", "name": "HALO A", "status": "transmit", "range": 1852 },
+              { "id": "nav0231B", "name": "HALO B", "status": "standby", "range": 22224 }
+            ]
+            """;
+        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json(embedded) });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
+        await Assert.That(radars[0].Status).IsEqualTo("transmit");
+        await Assert.That(radars[0].Range).IsEqualTo(1852);
+    }
+
+    [Test]
+    public async Task EntryWithoutId_MakesNoStateCall()
+    {
+        // An array entry missing its id has no /state URL to build.
+        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json("""[ { "name": "anonymous" } ]""") });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Count).IsEqualTo(1);
+        await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
+    }
+
+    [Test]
+    public async Task ListUnavailable_ReturnsEmpty_WithoutStateCalls()
+    {
+        // No radar provider installed: 404 on the list itself.
+        var (api, log) = NewApi(new());
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Count).IsEqualTo(0);
+        await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
+    }
+
+    [Test]
+    public async Task StateFetches_RunConcurrently()
+    {
+        // Neither state response is released until both requests are
+        // in flight; sequential fetching would wait on A forever and
+        // the bounded wait below would fail the test.
+        var bothInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int inFlight = 0;
+        var handler = new AsyncHandler(async req =>
+        {
+            string url = req.RequestUri!.ToString();
+            if (url == RadarsUrl) return Json(LeanDualRangeList);
+            if (Interlocked.Increment(ref inFlight) == 2) bothInFlight.TrySetResult();
+            await bothInFlight.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            string id = url.Contains("nav0231A") ? "nav0231A" : "nav0231B";
+            return Json(StateBody(id, "transmit", "1852"));
+        });
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.All(r => r.Status == "transmit")).IsTrue();
+    }
+
+    private sealed class AsyncHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => respond(request);
+    }
+
+    [Test]
+    public async Task StateTimeout_LeavesFieldsNull()
+    {
+        // HttpClient's own timeout (no caller cancel) on one radar's
+        // state: that radar stays listed, unknown.
+        var (api, _) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => throw new TaskCanceledException("timeout"),
+            [StateUrl("nav0231B")] = () => Json(StateBody("nav0231B", "transmit", "1852")),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(radars.Single(r => r.Id == "nav0231A").Status).IsNull();
+        await Assert.That(radars.Single(r => r.Id == "nav0231B").Status).IsEqualTo("transmit");
+    }
+
+    [Test]
+    public async Task CallerCancel_Propagates()
+    {
+        // A deliberate cancel (page teardown) surfaces as a cancel, not
+        // as a radar list with unknown states.
+        using var cts = new CancellationTokenSource();
+        var (api, _) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(LeanDualRangeList),
+            [StateUrl("nav0231A")] = () => { cts.Cancel(); throw new TaskCanceledException("cancelled"); },
+            [StateUrl("nav0231B")] = () => Json(StateBody("nav0231B", "transmit", "1852")),
+        });
+
+        await Assert.That(async () => await api.GetAllAsync(cts.Token)).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task StateUrl_EscapesRadarId()
+    {
+        // The id comes from the server's dict key; a slash-bearing one
+        // must stay inside its /radars/{id} segment.
+        const string list = """{ "version": "3.4.0", "radars": { "a/b": { "name": "odd" } } }""";
+        var (api, log) = NewApi(new()
+        {
+            [RadarsUrl] = () => Json(list),
+            [RadarsUrl + "/a%2Fb/state"] = () => Json(StateBody("a/b", "standby", "926")),
+        });
+
+        var radars = await api.GetAllAsync();
+
+        await Assert.That(log).Contains(RadarsUrl + "/a%2Fb/state");
+        await Assert.That(radars[0].Status).IsEqualTo("standby");
+        await Assert.That(radars[0].Range).IsEqualTo(926);
+    }
+
+    // --- ParseState ---------------------------------------------------
+
+    private static RadarApi.RadarLiveState ParseState(string json) =>
+        RadarApi.ParseState(JsonDocument.Parse(json).RootElement);
+
+    [Test]
+    public async Task ParseState_OddlyTypedOtherControls_DoNotMatter()
+    {
+        // Only status and range are read; a provider-specific control
+        // with unexpected field types can't cost the radar its status.
+        var state = ParseState("""
+            {
+              "id": "nav0231A",
+              "timestamp": 1700000000,
+              "status": "transmit",
+              "controls": {
+                "gain": { "value": "high", "auto": "yes", "timestamp": 17 },
+                "noiseRejection": 3,
+                "range": { "value": 3704, "allowed": "sometimes" }
+              },
+              "disabledControls": ["gain"]
+            }
+            """);
+        await Assert.That(state.Status).IsEqualTo("transmit");
+        await Assert.That(state.Range).IsEqualTo(3704);
+    }
+
+    [Test]
+    [Arguments("null")]
+    [Arguments("[]")]
+    [Arguments("\"transmit\"")]
+    [Arguments("{}")]
+    [Arguments("""{ "status": 2, "controls": [] }""")]
+    [Arguments("""{ "status": null, "controls": { "range": 1852 } }""")]
+    [Arguments("""{ "controls": { "range": { "auto": true } } }""")]
+    public async Task ParseState_MissingOrMistypedFields_ReadAsNull(string json)
+    {
+        var state = ParseState(json);
+        await Assert.That(state.Status).IsNull();
+        await Assert.That(state.Range).IsNull();
+    }
+
+    [Test]
+    public async Task ParseState_RadarOff_HasStatusButNoRange()
+    {
+        // Radar off: Mayara reports power but no range control.
+        var state = ParseState("""{ "status": "off", "controls": { "power": { "value": 0 } } }""");
+        await Assert.That(state.Status).IsEqualTo("off");
+        await Assert.That(state.Range).IsNull();
+    }
+
+    // --- ApplyState --------------------------------------------------
+
+    [Test]
+    public async Task ApplyState_NullState_ChangesNothing()
+    {
+        var radar = new RadarInfo { Id = "r", Range = 926 };
+        RadarApi.ApplyState(radar, null);
+        await Assert.That(radar.Status).IsNull();
+        await Assert.That(radar.Range).IsEqualTo(926);
+    }
+
+    [Test]
+    public async Task ApplyState_CopiesStatusAndRange()
+    {
+        var radar = new RadarInfo { Id = "r" };
+        RadarApi.ApplyState(radar, new RadarApi.RadarLiveState("warming", 1852));
+        await Assert.That(radar.Status).IsEqualTo("warming");
+        await Assert.That(radar.Range).IsEqualTo(1852);
+    }
+
+    [Test]
+    public async Task ApplyState_StateWithoutRange_KeepsEmbeddedRange()
+    {
+        // A list entry that embeds a range but no status: a state
+        // without a range control mustn't wipe the range we have.
+        var radar = new RadarInfo { Id = "r", Range = 926 };
+        RadarApi.ApplyState(radar, new RadarApi.RadarLiveState("standby", null));
+        await Assert.That(radar.Status).IsEqualTo("standby");
+        await Assert.That(radar.Range).IsEqualTo(926);
+    }
+
+    // --- ParseRangeMetres ---------------------------------------------
+
+    private static JsonElement Value(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    [Test]
+    [Arguments("1852", 1852)]
+    [Arguments("\"1852\"", 1852)]
+    [Arguments("1851.6", 1852)]
+    [Arguments("\"1851.4\"", 1851)]
+    [Arguments("1", 1)]
+    [Arguments("0.6", 1)]
+    [Arguments("2147483647", int.MaxValue)]
+    [Arguments("\"  926 \"", 926)]
+    public async Task ParseRangeMetres_PositiveMetres(string json, int expected)
+    {
+        await Assert.That(RadarApi.ParseRangeMetres(Value(json))).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("0")]
+    [Arguments("0.4")]
+    [Arguments("-1")]
+    [Arguments("-2147483648")]
+    [Arguments("2147483648")]
+    [Arguments("1e400")]
+    [Arguments("\"far\"")]
+    [Arguments("\"\"")]
+    [Arguments("\"NaN\"")]
+    [Arguments("\"Infinity\"")]
+    [Arguments("null")]
+    [Arguments("true")]
+    [Arguments("{ \"m\": 1852 }")]
+    public async Task ParseRangeMetres_NotAPositiveMetreCount_IsNull(string json)
+    {
+        await Assert.That(RadarApi.ParseRangeMetres(Value(json))).IsNull();
+    }
+}

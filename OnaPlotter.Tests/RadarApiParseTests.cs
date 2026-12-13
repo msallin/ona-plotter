@@ -91,9 +91,8 @@ public class RadarApiParseTests
     [Test]
     public async Task ParseRadarList_WrappedShape_UnwrapsVersionEnvelope()
     {
-        // Spec TypeScript section: { version, radars: {...} }. The
-        // v3.1 reference impl doesn't ship this yet but the spec
-        // reserves the right to, so we parse it defensively.
+        // Spec envelope: { version, radars: {...} }, the shape
+        // signalk-server serves for Radar API 3.4.0.
         const string json = """
             {
               "version": "3.1.0",

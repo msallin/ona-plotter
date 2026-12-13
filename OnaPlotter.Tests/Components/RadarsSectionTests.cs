@@ -253,10 +253,12 @@ public class RadarsSectionTests
         var transmitting = new RadarInfo { Id = "r1", Status = "transmit", Range = 1000 };
         var attacker = new RadarInfo { Id = "r2", Status = "transmit hidden", Range = 1000 };
         var unknown = new RadarInfo { Id = "r3", Status = "weatherMode", Range = 1000 };
+        var warming = new RadarInfo { Id = "r4", Status = "warming", Range = 1000 };
 
-        var cut = RenderExpanded(ctx, [transmitting, attacker, unknown]);
+        var cut = RenderExpanded(ctx, [transmitting, attacker, unknown, warming]);
         var chips = cut.FindAll(".radar-status-chip");
-        await Assert.That(chips.Count).IsEqualTo(3);
+        await Assert.That(chips.Count).IsEqualTo(4);
+        await Assert.That(chips[3].GetAttribute("class")!).Contains("radar-status-warming");
         await Assert.That(chips[0].GetAttribute("class")!).Contains("radar-status-transmit");
         await Assert.That(chips[1].GetAttribute("class")!).Contains("radar-status-unknown");
         await Assert.That(chips[1].GetAttribute("class")!).DoesNotContain("hidden");

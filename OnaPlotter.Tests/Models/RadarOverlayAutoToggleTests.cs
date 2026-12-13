@@ -14,7 +14,8 @@ namespace OnaPlotter.Tests.Models;
 ///   - Transmit + overlay-on                        -> NoOp   (already painting)
 ///   - Standby  + overlay-on                        -> Disable (tear down empty canvas)
 ///   - Standby  + overlay-off                       -> NoOp   (nothing to do)
-///   - Unknown / null status treated as not-transmitting.
+///   - Null status (live state unreadable)            -> NoOp   (never toggles)
+///   - Any other non-transmit status treated as not-transmitting.
 /// </summary>
 public class RadarOverlayAutoToggleTests
 {
@@ -81,16 +82,29 @@ public class RadarOverlayAutoToggleTests
     }
 
     [Test]
-    public async Task Null_Or_Unknown_Status_Treated_As_Not_Transmitting()
+    public async Task Null_Status_Never_Toggles()
     {
-        // Missing status (older provider, mid-upgrade) shouldn't
-        // start an overlay. If one was somehow on, tear it down.
+        // A /state read that failed on flaky wifi (or a provider
+        // without state) mustn't start an overlay, nor tear down the
+        // radar picture the helm is looking at.
         await Assert.That(RadarOverlayAutoToggle.Decide(null, false, false))
             .IsEqualTo(RadarOverlayAction.NoOp);
         await Assert.That(RadarOverlayAutoToggle.Decide(null, true, false))
-            .IsEqualTo(RadarOverlayAction.Disable);
+            .IsEqualTo(RadarOverlayAction.NoOp);
+        await Assert.That(RadarOverlayAutoToggle.Decide(null, true, true))
+            .IsEqualTo(RadarOverlayAction.NoOp);
+    }
+
+    [Test]
+    public async Task Unknown_Status_Treated_As_Not_Transmitting()
+    {
+        // A reported status other than transmit (warming up, an
+        // unrecognised provider string) doesn't start an overlay and
+        // tears down one that's on.
         await Assert.That(RadarOverlayAutoToggle.Decide("preparing", false, false))
             .IsEqualTo(RadarOverlayAction.NoOp);
+        await Assert.That(RadarOverlayAutoToggle.Decide("warming", true, false))
+            .IsEqualTo(RadarOverlayAction.Disable);
         await Assert.That(RadarOverlayAutoToggle.Decide("off", true, false))
             .IsEqualTo(RadarOverlayAction.Disable);
     }

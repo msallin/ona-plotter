@@ -154,8 +154,9 @@ public sealed class RadarOverlayManager
         // Capabilities are eagerly prefetched on every list refresh;
         // this just reads what's there. A null cached value means the
         // fetch failed earlier; in that case we fall back to whatever
-        // the device-list response gave us for geometry and a null
-        // legend (the JS layer ships a generic fallback palette).
+        // geometry the device-list entry embeds (none on Radar API
+        // 3.4.0, so the clamp defaults apply) and a null legend (the
+        // JS layer ships a generic fallback palette).
         if (!_capabilities.TryGetValue(radar.Id, out var caps))
         {
             caps = await _radarApi.GetCapabilitiesAsync(radar.Id, ct);
@@ -194,12 +195,12 @@ public sealed class RadarOverlayManager
         // IMapDisplaySettings) is still wired through the JS layer
         // for residual visual fine-tune; that's a separate code path.
 
-        // Spoke WebSocket URL. Prefer the server-supplied value (spec
-        // intent), but only if it points back at our SK origin - a
+        // Spoke WebSocket URL. Radar API 3.4.0 entries carry none, so
+        // the conventional SK-proxied /radars/{id}/spokes URL is the
+        // normal case. A provider that supplies spokeDataUrl is
+        // honoured only if it points back at our SK origin - a
         // compromised plugin could otherwise hand us an attacker URL
         // and the browser would dutifully open it (exfil / SSRF).
-        // On mismatch or absence, build the canonical SK-proxied URL
-        // ourselves.
         string url = !string.IsNullOrEmpty(radar.SpokeDataUrl)
                      && SignalKUrls.IsSpokeUrlOnSameOrigin(radar.SpokeDataUrl!, _baseUrl.BaseUrl)
             ? radar.SpokeDataUrl!
@@ -279,9 +280,10 @@ public sealed class RadarOverlayManager
 
     /// <summary>Turn the overlay on for any radar that just started
     /// transmitting (unless the user has stickily disabled it), and
-    /// tear down the overlay for any radar that's no longer
-    /// transmitting (the empty canvas is just noise and the WebSocket
-    /// would reconnect-loop forever). The decision rule lives in
+    /// tear down the overlay for any radar that reports a status other
+    /// than transmit (the empty canvas is just noise and the WebSocket
+    /// would reconnect-loop forever). A radar whose status couldn't be
+    /// read keeps its overlay as it is. The decision rule lives in
     /// <see cref="RadarOverlayAutoToggle"/> so the policy stays
     /// independently unit-testable.</summary>
     private async Task ApplyAutoToggleAsync(CancellationToken ct)

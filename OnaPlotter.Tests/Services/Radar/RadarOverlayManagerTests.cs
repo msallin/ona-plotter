@@ -335,7 +335,37 @@ public class RadarOverlayManagerTests
         await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsFalse();
     }
 
+    [Test]
+    public async Task Unreadable_Status_Keeps_A_Running_Overlay()
+    {
+        // The helm opens the Layers panel on flaky wifi: the list
+        // arrives but the radar's /state read fails, so its status is
+        // null. The radar picture must stay up rather than vanish
+        // until the next refresh.
+        var (mgr, host, _) = NewManager();
+        await mgr.OnRadarListUpdatedAsync([Radar("r1", "transmit")]);
+        await mgr.OnRadarListUpdatedAsync([new RadarInfo { Id = "r1", Name = "R-r1" }]);
+
+        await Assert.That(host.Started.Count).IsEqualTo(1);
+        await Assert.That(host.Stopped.Count).IsEqualTo(0);
+        await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsTrue();
+    }
+
     // --- spoke URL guard --------------------------------------------
+
+    [Test]
+    public async Task Radar_Without_SpokeDataUrl_Opens_Conventional_Spokes_Socket()
+    {
+        // Radar API 3.4.0 list entries carry no URL; the overlay must
+        // open the conventional /radars/{id}/spokes socket on our own
+        // origin, the only path signalk-server streams spokes on.
+        var (mgr, host, _) = NewManager();
+        await mgr.OnRadarListUpdatedAsync([Radar("nav0231A", "transmit")]);
+
+        await Assert.That(host.Started.Count).IsEqualTo(1);
+        await Assert.That(host.Started[0].SpokeDataUrl)
+            .IsEqualTo("wss://test.local/signalk/v2/api/vessels/self/radars/nav0231A/spokes");
+    }
 
     [Test]
     public async Task Cross_Origin_SpokeDataUrl_Falls_Back_To_Same_Origin_Builder()
@@ -358,7 +388,7 @@ public class RadarOverlayManagerTests
     {
         var (mgr, host, _) = NewManager();
         var ok = Radar("r1", "transmit",
-            spokeUrl: "wss://test.local:443/signalk/v2/api/vessels/self/radars/r1/stream");
+            spokeUrl: "wss://test.local:443/signalk/v2/api/vessels/self/radars/r1/spokes");
         await mgr.OnRadarListUpdatedAsync([ok]);
 
         await Assert.That(host.Started.Count).IsEqualTo(1);

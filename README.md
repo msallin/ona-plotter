@@ -134,7 +134,7 @@ absent.
 | [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) 0.4.0+ | Same forecast offline from downloaded GRIB files: wind, pressure, rain; no waves or warnings |
 | [signalk-buddylist](https://github.com/sbender9/signalk-buddylist-plugin) | Buddies section in Layers + star prefix on AIS labels |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) (or another History API provider) | History and Stats pages, server-side track on the map, Wind Rose history |
-| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar ARPA targets alongside AIS |
+| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+), radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flag in AIS popups |
 
 The weather providers serve the SignalK Weather API (signalk-server 2.10

@@ -109,12 +109,13 @@ public class SignalKUrlsTests
     [Test]
     public async Task RadarSpokeWs_Http_ToWs_PreservesPort()
     {
-        // The /spokes -> /stream path bug is the whole reason this
-        // helper exists; pin the exact path so a typo doesn't slip
-        // through silently.
+        // Radar API 3.4.0 reaches the spoke WebSocket by convention
+        // only (the radar list carries no URL), and signalk-server
+        // upgrades exactly /radars/{id}/spokes: any other path opens a
+        // socket that never sends a spoke. Pin the exact path.
         var uri = SignalKUrls.RadarSpokeWs("http://openplotter.local:3000", "nav0231A");
         await Assert.That(uri.ToString())
-            .IsEqualTo("ws://openplotter.local:3000/signalk/v2/api/vessels/self/radars/nav0231A/stream");
+            .IsEqualTo("ws://openplotter.local:3000/signalk/v2/api/vessels/self/radars/nav0231A/spokes");
     }
 
     [Test]
@@ -124,7 +125,7 @@ public class SignalKUrlsTests
         var uri = SignalKUrls.RadarSpokeWs("https://openplotter.local:443", "r");
         await Assert.That(uri.Scheme).IsEqualTo("wss");
         await Assert.That(uri.Host).IsEqualTo("openplotter.local");
-        await Assert.That(uri.AbsolutePath).IsEqualTo("/signalk/v2/api/vessels/self/radars/r/stream");
+        await Assert.That(uri.AbsolutePath).IsEqualTo("/signalk/v2/api/vessels/self/radars/r/spokes");
     }
 
     [Test]
@@ -134,7 +135,18 @@ public class SignalKUrlsTests
         // but the spec doesn't forbid weirder shapes. A slash-bearing
         // id must escape, otherwise it'd path-traverse out of /radars/.
         var uri = SignalKUrls.RadarSpokeWs("http://h:80", "a/b");
-        await Assert.That(uri.AbsolutePath).IsEqualTo("/signalk/v2/api/vessels/self/radars/a%2Fb/stream");
+        await Assert.That(uri.AbsolutePath).IsEqualTo("/signalk/v2/api/vessels/self/radars/a%2Fb/spokes");
+    }
+
+    [Test]
+    public async Task RadarState_BuildsStatePath_EscapingId()
+    {
+        // Live status + control values (Radar API 3.4.0). A slash-
+        // bearing id must stay inside its /radars/{id} segment.
+        await Assert.That(SignalKUrls.RadarState("nav0231A"))
+            .IsEqualTo("/signalk/v2/api/vessels/self/radars/nav0231A/state");
+        await Assert.That(SignalKUrls.RadarState("a/b"))
+            .IsEqualTo("/signalk/v2/api/vessels/self/radars/a%2Fb/state");
     }
 
     [Test]
@@ -145,10 +157,10 @@ public class SignalKUrlsTests
         // between a hostile plugin and SSRF / exfil. Pin the
         // expected matrix.
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "ws://h.local:3000/signalk/v2/api/vessels/self/radars/r/stream",
+            "ws://h.local:3000/signalk/v2/api/vessels/self/radars/r/spokes",
             "http://h.local:3000")).IsTrue();
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "wss://h.local:443/signalk/v2/api/vessels/self/radars/r/stream",
+            "wss://h.local:443/signalk/v2/api/vessels/self/radars/r/spokes",
             "https://h.local:443")).IsTrue();
     }
 
@@ -157,11 +169,11 @@ public class SignalKUrlsTests
     {
         // Different host - exfiltration vector.
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "wss://attacker.example.com/signalk/v2/api/vessels/self/radars/r/stream",
+            "wss://attacker.example.com/signalk/v2/api/vessels/self/radars/r/spokes",
             "https://h.local:443")).IsFalse();
         // Different port - LAN pivot vector.
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "ws://h.local:8080/signalk/v2/api/vessels/self/radars/r/stream",
+            "ws://h.local:8080/signalk/v2/api/vessels/self/radars/r/spokes",
             "http://h.local:3000")).IsFalse();
     }
 
@@ -172,7 +184,7 @@ public class SignalKUrlsTests
         // dispatching cookies on a non-WebSocket request. ws / wss
         // only.
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "http://h.local:3000/signalk/v2/api/vessels/self/radars/r/stream",
+            "http://h.local:3000/signalk/v2/api/vessels/self/radars/r/spokes",
             "http://h.local:3000")).IsFalse();
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
             "javascript:alert(1)",
@@ -188,7 +200,7 @@ public class SignalKUrlsTests
         // ws against an https origin should be rejected - the
         // helm's TLS posture must transit to wss.
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "ws://h.local:443/signalk/v2/api/vessels/self/radars/r/stream",
+            "ws://h.local:443/signalk/v2/api/vessels/self/radars/r/spokes",
             "https://h.local:443")).IsFalse();
     }
 
