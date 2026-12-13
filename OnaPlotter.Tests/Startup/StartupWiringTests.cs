@@ -83,6 +83,12 @@ public class StartupWiringTests
         services.AddSingleton(sp => Uninit<AlarmEvaluationDriver>(e, "driver"));
         services.AddSingleton(sp => Uninit<AutoAdvanceService>(e, "autoadvance"));
         services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(TimeProvider.System); });
+        // The weather poller's first probe never answers, so it requests nothing more.
+        var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
+        services.AddSingleton<OnaPlotter.Services.Api.IWeatherApi>(weatherApi);
+        services.AddSingleton(sp => new OnaPlotter.Services.Weather.PointForecastSource(
+            weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TimeProvider.System), TimeProvider.System));
+        services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
         return services.BuildServiceProvider();
     }
 
