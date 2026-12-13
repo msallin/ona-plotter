@@ -1118,4 +1118,27 @@ public class MapHudTests
         cut.Render(p => p.Add(x => x.ShowWeatherHud, false));
         await Assert.That(cut.FindAll(".hud-wx-card").Count).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task NextWpForecast_ReachesTheRouteCard_InBigHud()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton<IToastService, ToastService>();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
+        var data = new NavigationData();
+        data.ApplyCourseNextPointPosition(54.6, 11.3);
+        var cut = ctx.Render<MapHud>(p => p
+            .Add(x => x.Data, data)
+            .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.BigType, true));
+
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("Next WP 14:20 \u00b7 14 kn"));
+
+        cut.WaitForAssertion(() =>
+        {
+            if (cut.FindAll(".route-wx-row").Count != 1) throw new InvalidOperationException("row missing");
+        }, TimeSpan.FromSeconds(10));
+        await Assert.That(cut.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20 \u00b7 14 kn");
+    }
 }

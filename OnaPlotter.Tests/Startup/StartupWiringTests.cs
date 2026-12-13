@@ -86,8 +86,13 @@ public class StartupWiringTests
         // The weather poller's first probe never answers, so it requests nothing more.
         var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
         services.AddSingleton<OnaPlotter.Services.Api.IWeatherApi>(weatherApi);
-        services.AddSingleton(sp => new OnaPlotter.Services.Weather.PointForecastSource(
-            weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TimeProvider.System), TimeProvider.System));
+        var forecasts = new OnaPlotter.Services.Weather.PointForecastSource(
+            weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TimeProvider.System), TimeProvider.System);
+        services.AddSingleton(forecasts);
+        services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
+            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), forecasts, new FakeSignalkClient(), () => null,
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
         return services.BuildServiceProvider();
     }

@@ -170,11 +170,13 @@
                  WeatherOpacityPercent="WeatherOverlayOpacityPercent"
                  AtonsVisible="AtonsVisible"
                  AisLabelsVisible="AisLabelsVisible"
+                 RouteForecastLabels="RouteForecastLabels"
                  OnToggleWeather="OnToggleWeatherOverlay"
                  OnWeatherOpacityPreview="OnWeatherOpacityPreview"
                  OnWeatherOpacityCommit="OnWeatherOpacityCommit"
                  OnToggleAtons="OnToggleAtonsVisible"
-                 OnToggleAisLabels="OnToggleAisLabelsVisible" />
+                 OnToggleAisLabels="OnToggleAisLabelsVisible"
+                 OnToggleRouteForecastLabels="OnToggleRouteForecastLabels" />
 
     @* Import / Export GPX lives on the Settings page (Backup section).
        The map's Layers panel is for "what shows on the chart"; data
@@ -223,6 +225,7 @@
     [Parameter] public bool RegionsVisible { get; set; } = true;
     [Parameter] public bool AtonsVisible { get; set; } = true;
     [Parameter] public bool AisLabelsVisible { get; set; } = true;
+    [Parameter] public bool RouteForecastLabels { get; set; } = true;
     [Parameter] public bool ShowDefaultHud { get; set; } = true;
     [Parameter] public bool ShowAutopilotHud { get; set; }
     [Parameter] public bool ShowRadarHud { get; set; }
@@ -276,6 +279,7 @@
     [Parameter] public EventCallback<int> OnWeatherOpacityCommit { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAtonsVisible { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAisLabelsVisible { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleRouteForecastLabels { get; set; }
 
     // Marine-services category flags + callbacks. Threaded through to
     // MarineServicesSection. Each callback tells Map.razor.cs to flip

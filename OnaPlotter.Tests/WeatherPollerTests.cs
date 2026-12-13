@@ -40,7 +40,9 @@ public class WeatherPollerTests
         if (withPosition) client.Data.ApplyPosition(Lat, Lon);
         var settings = new FakeSettings();
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var poller = new WeatherPoller(api, source, store, client, settings, time, NullLogger<WeatherPoller>.Instance);
+        var route = new RouteForecastService(new Services.Resources.FakeRouteApi(), source, client, () => null,
+            time, NullLogger<RouteForecastService>.Instance);
+        var poller = new WeatherPoller(api, source, store, route, client, settings, time, NullLogger<WeatherPoller>.Instance);
         return new Rig(poller, api, store, client, settings, time);
     }
 
@@ -529,6 +531,87 @@ public class WeatherPollerTests
         await Assert.That(rig.Store.WarningsFetchedUtc).IsEqualTo(TestClock.FixedUtcNow);
         // A warnings failure is not a forecast failure.
         await Assert.That(rig.Store.LastFailure).IsNull();
+    }
+
+    // --- Route forecast -------------------------------------------------
+
+    [Test]
+    public async Task ActiveRoute_TheRouteForecastGetsItsTurn()
+    {
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var api = new FakeWeatherApi();
+        var store = new WeatherForecastStore();
+        var client = new FakeSignalkClient();
+        client.Data.ApplyPosition(Lat, Lon);
+        client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
+        var routes = new RouteForecastServiceTests.CoordsRouteApi();
+        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
+        var source = new PointForecastSource(api, new PointForecastCache(time), time);
+        var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
+        var poller = new WeatherPoller(api, source, store, route, client, new FakeSettings(), time, NullLogger<WeatherPoller>.Instance);
+
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(route.Legs.Count).IsEqualTo(2);
+
+        // The provider goes away: the route forecast goes with it.
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "No providers registered!");
+        time.Advance(WeatherPoller.ForecastRefresh);
+        await poller.TickAsync(CancellationToken.None);
+        time.Advance(WeatherPoller.CheckInterval);
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(route.Legs.Count).IsEqualTo(0);
+    }
+
+    private static (WeatherPoller Poller, FakeWeatherApi Api, RouteForecastServiceTests.CoordsRouteApi Routes, FakeTimeProvider Time)
+        RouteRig()
+    {
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var api = new FakeWeatherApi();
+        var client = new FakeSignalkClient();
+        client.Data.ApplyPosition(Lat, Lon);
+        client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
+        var routes = new RouteForecastServiceTests.CoordsRouteApi();
+        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
+        var source = new PointForecastSource(api, new PointForecastCache(time), time);
+        var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
+        var poller = new WeatherPoller(api, source, new WeatherForecastStore(), route, client, new FakeSettings(), time,
+            NullLogger<WeatherPoller>.Instance);
+        return (poller, api, routes, time);
+    }
+
+    [Test]
+    public async Task OwnForecastBackingOff_NoRouteRequests()
+    {
+        var (poller, api, routes, time) = RouteRig();
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(null, "connection refused");
+
+        for (int i = 0; i < TicksIn(TimeSpan.FromMinutes(10)); i++)
+        {
+            await poller.TickAsync(CancellationToken.None);
+            time.Advance(WeatherPoller.CheckInterval);
+        }
+
+        // Only the own-position attempts (backoff 1, 2, 4 min): no waypoint ones.
+        await Assert.That(api.ForecastCalls.All(c => c.Lat == Lat)).IsTrue();
+        await Assert.That(routes.Fetches).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Auth401_NoRouteRequests()
+    {
+        var (poller, api, routes, time) = RouteRig();
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(401);
+
+        for (int i = 0; i < 30; i++)
+        {
+            await poller.TickAsync(CancellationToken.None);
+            time.Advance(WeatherPoller.CheckInterval);
+        }
+
+        await Assert.That(api.ForecastCalls.Count).IsEqualTo(1);
+        await Assert.That(routes.Fetches).IsEqualTo(0);
     }
 
     // --- Loop -----------------------------------------------------------

@@ -4,6 +4,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -54,6 +55,13 @@ public class ActiveRouteControllerTests
         public Task ClearActiveRouteAsync()
         {
             ActiveRouteClears++;
+            return Task.CompletedTask;
+        }
+
+        public List<RouteWaypointLabel?[]> Labels { get; } = [];
+        public Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels)
+        {
+            Labels.Add(labels);
             return Task.CompletedTask;
         }
 
@@ -457,5 +465,101 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(data, new HashSet<string>(), []);
 
         await Assert.That(api.FetchCount).IsEqualTo(1);
+    }
+
+    // --- Waypoint forecast labels ---------------------------------------
+
+    private static readonly double[][] R1 = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
+
+    private static RouteLegForecast Leg(int index, string label, double[][]? coords = null) =>
+        new(index, (coords ?? R1)[index][0], (coords ?? R1)[index][1], null, null, false, false, label, "short " + label);
+
+    private static string?[] Fulls(RouteWaypointLabel?[] labels) => labels.Select(l => l?.Full).ToArray();
+
+    [Test]
+    public async Task ForecastLabels_PushedOnceTheGeometryIsDrawn_IndexedLikeTheCoords()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        // The forecast can land before the route is drawn.
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:20"), Leg(2, "15:40")]);
+        await Assert.That(js.Labels.Count).IsEqualTo(0);
+
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+
+        await Assert.That(Fulls(js.Labels.Single())).IsEquivalentTo(new string?[] { null, "14:20", "15:40" });
+        await Assert.That(js.Labels.Single()[1]!.Short).IsEqualTo("short 14:20");
+    }
+
+    [Test]
+    public async Task ForecastLabels_UnchangedAreNotPushedAgain()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:20")]);
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:20")]);
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:30")]);
+
+        await Assert.That(js.Labels.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ForecastLabels_ForAnotherRoute_AreNotShown()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+
+        await sync.SetWaypointForecastAsync("/resources/routes/old", [Leg(1, "14:20")]);
+
+        // Nothing drawn, nothing to clear.
+        await Assert.That(js.Labels.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ForecastLabels_AfterAnInPlaceEdit_OnlyWaypointsStillInPlaceKeepTheirs()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "WP2 fc"), Leg(2, "WP3 fc")]);
+
+        // The helm drags WP 2: its forecast no longer applies, WP 3's does.
+        double[][] dragged = [[54.5, 11.2], [54.62, 11.33], [54.7, 11.4]];
+        api.CoordsByHref["/resources/routes/r1"] = dragged;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.62, 11.33, pointIndex: 1),
+            new HashSet<string>(), [], force: true);
+        await Assert.That(Fulls(js.Labels[^1])).IsEquivalentTo(new string?[] { null, null, "WP3 fc" });
+
+        // Then inserts one after WP 1: every index moved, no stale label is pushed
+        // (the redraw cleared the layer's labels).
+        int pushes = js.Labels.Count;
+        double[][] inserted = [[54.5, 11.2], [54.55, 11.25], [54.62, 11.33], [54.7, 11.4]];
+        api.CoordsByHref["/resources/routes/r1"] = inserted;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.55, 11.25, pointIndex: 1),
+            new HashSet<string>(), [], force: true);
+        await Assert.That(js.Labels.Count).IsEqualTo(pushes);
+    }
+
+    [Test]
+    public async Task ForecastLabels_SwitchedOff_ClearsThem_AndARouteChangeStartsClean()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        api.CoordsByHref["/resources/routes/r2"] = [[55.5, 11.2], [55.6, 11.3]];
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:20")]);
+
+        await sync.SetWaypointForecastAsync(null, []);
+        await Assert.That(Fulls(js.Labels[^1])).IsEquivalentTo(new string?[] { null, null, null });
+
+        // r2 replaces r1: the JS layer dropped r1's labels with it, and the
+        // stale r1 forecast is not re-applied to r2.
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:20")]);
+        int pushes = js.Labels.Count;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r2", 55.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+        await Assert.That(js.Labels.Count).IsEqualTo(pushes);
     }
 }

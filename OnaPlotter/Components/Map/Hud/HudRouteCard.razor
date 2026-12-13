@@ -175,6 +175,12 @@
                     }
                 </div>
             }
+            @if (BigHud && Snapshot.NextWpForecast is { } forecast)
+            {
+                @* Forecast for the next waypoint at its ETA, from the
+                   server's weather provider (Big HUD only). *@
+                <div class="route-wx-row" title="Forecast at the next waypoint for its ETA at the current SOG">@forecast</div>
+            }
         </div>
 }
 
@@ -234,5 +240,8 @@
         // C# via RouteProgress.TotalDistanceMeters from the same
         // coordinate array the active polyline is drawn from. Null
         // when the route hasn't been fetched (boot race).
-        double? RouteDistanceTotal = null);
+        double? RouteDistanceTotal = null,
+        // Route forecast line for the next waypoint ("Next WP 14:20 ·
+        // 14 kn 230° g20 · 1.2 m"); null hides the row.
+        string? NextWpForecast = null);
 }
