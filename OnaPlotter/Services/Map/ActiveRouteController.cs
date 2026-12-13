@@ -57,6 +57,10 @@ public sealed class ActiveRouteController
     private double? _lastNextWpLon;
     private int? _lastActiveRoutePointIndex;
     private double[][]? _activeRouteCoords;
+    // Href the fetched geometry belongs to. Data.ActiveRouteHref moves on
+    // the delta, the geometry only once SyncAsync has refetched, so a
+    // reader pairing the two must check they still match.
+    private string? _activeRouteCoordsHref;
     private double? _activeRouteDistanceTotal;
     private string? _activeRouteRegularSuppressed;
     private DateTime? _courseStopPendingUtc;
@@ -84,6 +88,32 @@ public sealed class ActiveRouteController
     /// course payload's remaining-only value. Null when no active route
     /// or before the fetch completes.</summary>
     public double? ActiveRouteDistanceTotal => _activeRouteDistanceTotal;
+
+    /// <summary>
+    /// Index of the active-route waypoint a long-press / right-click at
+    /// (<paramref name="lat"/>, <paramref name="lon"/>) landed on, for the
+    /// chart menu's "Make WP N next" row. Null when no route geometry is
+    /// drawn for <paramref name="data"/>'s active route (none active, a
+    /// Navigate-Here course, fetch not landed, or the course switched and
+    /// the geometry is still the previous route's), when nothing is in
+    /// reach, or when the hit is the waypoint already drawn as next.
+    /// </summary>
+    /// <param name="data">Current course state.</param>
+    /// <param name="lat">Latitude of the press.</param>
+    /// <param name="lon">Longitude of the press.</param>
+    /// <param name="metersPerPixel">Map scale at the press point.</param>
+    public int? ResolvePressedWaypoint(NavigationData data, double lat, double lon, double metersPerPixel)
+    {
+        var href = data.ActiveRouteHref;
+        if (string.IsNullOrEmpty(href) || href != _activeRouteCoordsHref) return null;
+        if (_activeRouteCoords is not { Length: > 0 } coords) return null;
+        int? current = RouteProgress.ResolveLegIndex(
+            data.ActiveRoutePointIndex, coords, data.CourseNextPointLatitude, data.CourseNextPointLongitude);
+        // Same clamp as the renderer (activeRouteLayer.setActiveRoute), so
+        // the waypoint drawn as the pulse is the one excluded.
+        if (current is int c) current = Math.Clamp(c, 0, coords.Length - 1);
+        return ActiveRouteWaypointHit.Resolve(coords, current, lat, lon, metersPerPixel);
+    }
 
     /// <summary>True while a Stop Navigation request is in flight (helm
     /// tapped Stop, REST returned success, SK delta hasn't yet cleared
@@ -252,6 +282,7 @@ public sealed class ActiveRouteController
                 await _routeJs.ClearActiveRouteAsync();
                 await _routeJs.ClearCourseLineAsync();
                 _activeRouteCoords = null;
+                _activeRouteCoordsHref = null;
                 _pushedLabels = null;
                 OnActiveOverlayCleared?.Invoke();
             }
@@ -318,6 +349,7 @@ public sealed class ActiveRouteController
                 try
                 {
                     _activeRouteCoords = await _routeApi.GetCoordinatesAsync(currentHref);
+                    _activeRouteCoordsHref = currentHref;
                     _activeRouteDistanceTotal = _activeRouteCoords is not null
                         ? RouteProgress.TotalDistanceMeters(_activeRouteCoords)
                         : null;

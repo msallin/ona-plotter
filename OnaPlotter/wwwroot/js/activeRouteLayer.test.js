@@ -1,4 +1,5 @@
-// Tests for the forecast labels on the active route's waypoint tooltips.
+// Tests for the active route layer: the forecast labels on its waypoint
+// tooltips and the invisible waypoint tap targets.
 // Run with: node --test OnaPlotter/wwwroot/js/activeRouteLayer.test.js
 //
 // C# pushes one { full, short } label per waypoint (null for none)
@@ -6,41 +7,69 @@
 // drawn tooltips at once (the short form on the always-visible next
 // waypoint, the full one on its hover title), keep them across redraws
 // of the same route, escape them, and drop them with the route.
+//
+// Each waypoint but the next has a visible, non-interactive dot and an
+// invisible hit disc on top that carries the tooltip and the tap.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Fresh Leaflet stub + module per test (module-scope state lives in the
-// layer). Markers record their tooltip content.
-async function freshLayer() {
+// layer). Markers (circle markers and the pulse marker) record their
+// options, tooltip content, handlers and setStyle calls; polylines record
+// their options and setStyle calls. The layer group remembers what was
+// added to it so eachLayer walks the drawn route. deps overrides the
+// init dependencies (getDotNetRef, getEditModeFlags, editModeAddPoint).
+async function freshLayer(deps = {}) {
     const markers = [];
-    function fakeMarker() {
+    const polylines = [];
+    let groupChildren = [];
+    const group = {
+        addTo: () => group,
+        eachLayer(fn) { groupChildren.forEach(fn); },
+    };
+    function addable(layer) {
+        layer.addTo = (target) => { if (target === group) groupChildren.push(layer); return layer; };
+        return layer;
+    }
+    function fakeMarker(latlng, opts = {}) {
         const attrs = {};
-        const m = {
+        const m = addable({
             tooltip: null,
             attrs,
+            options: opts,
+            handlers: {},
+            styles: [],
             getElement: () => ({
                 setAttribute(k, v) { attrs[k] = v; },
                 removeAttribute(k) { delete attrs[k]; },
             }),
+            getLatLng: () => ({ lat: latlng[0], lng: latlng[1] }),
             bindTooltip(content) { m.tooltip = content; return m; },
             setTooltipContent(content) { m.tooltip = content; return m; },
-            on() { return m; },
-            addTo() { return m; },
-            setStyle() {},
-        };
+            on(type, fn) { m.handlers[type] = fn; return m; },
+            setStyle(style) { m.styles.push(style); Object.assign(opts, style); },
+        });
         markers.push(m);
         return m;
     }
-    const fakePolyline = { addTo: () => fakePolyline, bindPopup: () => fakePolyline, on: () => fakePolyline, setStyle() {} };
-    const group = { addTo: () => group, eachLayer() {} };
+    function fakePolyline(latlngs, opts = {}) {
+        const p = addable({
+            options: opts,
+            styles: [],
+            bindPopup: () => p,
+            on: () => p,
+            setStyle(style) { p.styles.push(style); Object.assign(opts, style); },
+        });
+        polylines.push(p);
+        return p;
+    }
     globalThis.L = {
         divIcon: () => ({}),
-        layerGroup: () => group,
-        polyline: () => fakePolyline,
-        circleMarker: () => fakeMarker(),
-        marker: () => fakeMarker(),
-        circle: () => fakePolyline,
+        layerGroup: () => { groupChildren = []; return group; },
+        polyline: fakePolyline,
+        circleMarker: fakeMarker,
+        marker: fakeMarker,
         DomEvent: { stopPropagation() {} },
     };
     const mod = await import(`./activeRouteLayer.js?t=${Date.now()}_${Math.random()}`);
@@ -49,15 +78,34 @@ async function freshLayer() {
         getDotNetRef: () => null,
         getEditModeFlags: () => ({}),
         editModeAddPoint() {},
+        ...deps,
     });
-    return { mod, markers };
+    return { mod, markers, polylines };
 }
 
 const COORDS = [[54.0, 11.0], [54.1, 11.1], [54.2, 11.2]];
 
-// Markers are created in waypoint order with the next waypoint last.
+// Tooltip owners (hit discs, then the pulse marker) in creation order:
+// waypoint order with the next waypoint last. The visible dots carry none.
+function withTooltip(markers) {
+    return markers.filter(m => m.tooltip != null);
+}
 function tooltips(markers) {
-    return markers.map(m => m.tooltip);
+    return withTooltip(markers).map(m => m.tooltip);
+}
+
+// The hit discs of the drawn route, in waypoint order.
+function hitDiscs(markers) {
+    return markers.filter(m => m.options.className === 'route-wp-hit');
+}
+
+// A dotNetRef stub recording every invokeMethodAsync call.
+function recordingDotNetRef() {
+    const calls = [];
+    return {
+        calls,
+        invokeMethodAsync(...args) { calls.push(args); return Promise.resolve(); },
+    };
 }
 
 describe('setActiveRouteWaypointLabels', () => {
@@ -84,7 +132,7 @@ describe('setActiveRouteWaypointLabels', () => {
             'WP 2<span class="route-wx-label"> · 14 kn g20</span>',
         ]);
         // The next waypoint's full forecast is its pulse marker's hover title.
-        assert.equal(markers[2].attrs.title, '14:20 · 14 kn g20 · 1.2 m');
+        assert.equal(markers[markers.length - 1].attrs.title, '14:20 · 14 kn g20 · 1.2 m');
     });
 
     it('the next waypoint follows a leg advance', async () => {
@@ -94,7 +142,7 @@ describe('setActiveRouteWaypointLabels', () => {
         mod.setActiveRoute(COORDS, 2, '', '', 1.0);
 
         // The redraw: dots for WP 1 and 2 (full), the pulse marker on WP 3 (short).
-        assert.deepEqual(tooltips(markers.slice(-3)), [
+        assert.deepEqual(tooltips(markers).slice(-3), [
             '1', '2<span class="route-wx-label"> · f2</span>', 'WP 3<span class="route-wx-label"> · s3</span>',
         ]);
         assert.equal(markers[markers.length - 1].attrs.title, 'f3');
@@ -114,7 +162,7 @@ describe('setActiveRouteWaypointLabels', () => {
         const { mod, markers } = await freshLayer();
         mod.setActiveRouteWaypointLabels([null, null, { full: 'later full', short: 'later' }]);
         mod.setActiveRoute(COORDS, 1, '', '', 1.0);
-        assert.equal(markers[1].tooltip, '3<span class="route-wx-label"> · later full</span>');
+        assert.equal(withTooltip(markers)[1].tooltip, '3<span class="route-wx-label"> · later full</span>');
         mod.setActiveRoute(COORDS, 2, '', '', 1.0);
 
         // The redraw (leg advance) made three new markers; WP 3 is now next.
@@ -139,7 +187,7 @@ describe('setActiveRouteWaypointLabels', () => {
         mod.clearActiveRoute();
         mod.setActiveRoute(COORDS, 0, '', '', 1.0);
 
-        assert.deepEqual(tooltips(markers.slice(-3)), ['2', '3', 'WP 1']);
+        assert.deepEqual(tooltips(markers).slice(-3), ['2', '3', 'WP 1']);
     });
 
     it('a non-array clears the labels', async () => {
@@ -150,5 +198,117 @@ describe('setActiveRouteWaypointLabels', () => {
         mod.setActiveRouteWaypointLabels(null);
 
         assert.deepEqual(tooltips(markers), ['2', '3', 'WP 1']);
+    });
+});
+
+describe('waypoint hit targets', () => {
+    it('puts an invisible 18 px disc over every waypoint but the next; the dots are not interactive', async () => {
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+
+        const discs = hitDiscs(markers);
+        assert.equal(discs.length, 2);
+        assert.deepEqual(discs.map(d => d.getLatLng()), [
+            { lat: 54.0, lng: 11.0 }, { lat: 54.2, lng: 11.2 },
+        ]);
+        for (const d of discs) {
+            assert.equal(d.options.radius, 18);
+            assert.equal(d.options.opacity, 0);
+            assert.equal(d.options.fillOpacity, 0);
+            assert.equal(d.options.interactive, true);
+        }
+        const dots = markers.filter(m => m.options.radius === 3 || m.options.radius === 5);
+        assert.equal(dots.length, 2);
+        for (const d of dots) assert.equal(d.options.interactive, false);
+    });
+
+    it('a tap on a disc asks .NET to make that waypoint next', async () => {
+        const ref = recordingDotNetRef();
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => ref });
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+
+        hitDiscs(markers)[1].handlers.click({ originalEvent: {} });
+
+        assert.deepEqual(ref.calls, [['JumpToRouteWaypoint', 'r1', 2]]);
+    });
+
+    it('without a route id (Navigate Here course) the discs take no tap', async () => {
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 1, '', '', 1.0);
+
+        const discs = hitDiscs(markers);
+        assert.equal(discs.length, 2);
+        for (const d of discs) assert.equal(d.handlers.click, undefined);
+    });
+
+    for (const [flag, mode] of [['routeEdit', 'route'], ['polygonEdit', 'polygon'], ['measure', 'measure']]) {
+        it(`in ${flag} mode a tap adds a ${mode} point snapped to the waypoint and never re-routes`, async () => {
+            const ref = recordingDotNetRef();
+            const added = [];
+            const { mod, markers } = await freshLayer({
+                getDotNetRef: () => ref,
+                getEditModeFlags: () => ({ [flag]: true }),
+                editModeAddPoint: (...args) => added.push(args),
+            });
+            mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+
+            hitDiscs(markers)[1].handlers.click({ originalEvent: {} });
+
+            assert.deepEqual(added, [[mode, 54.2, 11.2]]);
+            assert.deepEqual(ref.calls, []);
+        });
+    }
+
+    it('the stopping dim and its restore leave the invisible targets alone', async () => {
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        // Next WP 3: a dotted passed leg, the solid planned leg, the hit line.
+        mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0);
+
+        mod.setActiveRouteStoppingPolyline(true);
+        mod.setActiveRouteStoppingPolyline(false);
+
+        const hitLine = polylines.filter(p => p.options.className === 'route-hit-line');
+        assert.equal(hitLine.length, 1);
+        assert.deepEqual(hitLine[0].styles, []);
+        const discs = hitDiscs(markers);
+        assert.equal(discs.length, 2);
+        for (const d of discs) assert.deepEqual(d.styles, []);
+    });
+
+    it('the restore puts back each layer\'s own style, dim passed waypoints included', async () => {
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        // Next WP 3: WP 1 and WP 2 are passed (dots at 0.35), the passed
+        // leg is dotted at 0.5, the planned leg solid at 0.8.
+        mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0);
+        const visible = [
+            ...polylines.filter(p => p.options.className !== 'route-hit-line'),
+            ...markers.filter(m => m.options.radius === 3),
+        ];
+        assert.equal(visible.length, 4);
+        const before = visible.map(l => [l.options.opacity, l.options.fillOpacity]);
+
+        // A repeated dim must not overwrite the remembered original.
+        mod.setActiveRouteStoppingPolyline(true);
+        mod.setActiveRouteStoppingPolyline(true);
+        for (const l of visible) assert.equal(l.options.opacity, 0.3);
+        mod.setActiveRouteStoppingPolyline(false);
+
+        assert.deepEqual(visible.map(l => [l.options.opacity, l.options.fillOpacity]), before);
+    });
+
+    it('a restore without a dim changes nothing', async () => {
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0);
+
+        mod.setActiveRouteStoppingPolyline(false);
+
+        for (const l of [...markers, ...polylines]) assert.deepEqual(l.styles, []);
+    });
+
+    it('the hit discs have no stroke, so they reach exactly their radius', async () => {
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+
+        for (const d of hitDiscs(markers)) assert.equal(d.options.stroke, false);
     });
 });

@@ -9182,6 +9182,7 @@ div.collision-quiet-chip { cursor: default; }
 }
 .ctx-menu-item:hover { background: var(--sk-surface-hover); }
 .ctx-menu-danger { color: var(--sk-red); }
+.ctx-menu-primary { font-weight: 600; }
 
 /* ===== Waypoint Dialog ===== */
 

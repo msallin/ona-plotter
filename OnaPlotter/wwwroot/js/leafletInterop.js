@@ -698,12 +698,18 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
         // vertical direction from the map height and caps the menu.
         const x = Math.min(pt.x, sz.x - 175);
         const y = Math.min(Math.max(pt.y, 0), sz.y);
+        // Metres per layout pixel at the press point, so C# can judge
+        // whether the press landed on an active-route waypoint. Rotation
+        // does not change scale. A non-finite value would serialise as
+        // null and fail the C# double, so it goes as 0 (= scale unknown).
+        const rawMpp = map.distance(latlng, map.containerPointToLatLng(cp.add([1, 0])));
+        const mpp = Number.isFinite(rawMpp) ? rawMpp : 0;
         // .catch: dotNetRef can be disposed between the null-check above
         // and the dispatch landing on the C# side. Same pattern across
         // every invokeMethodAsync callsite - silent-swallow is correct
         // because the target page is already unmounting.
         dotNetRef.invokeMethodAsync('OnMapContextMenu',
-            latlng.lat, latlng.lng, Math.max(x, 5), y, sz.y).catch(() => {});
+            latlng.lat, latlng.lng, Math.max(x, 5), y, sz.y, mpp).catch(() => {});
     }
 
     map.on('contextmenu', (e) => {

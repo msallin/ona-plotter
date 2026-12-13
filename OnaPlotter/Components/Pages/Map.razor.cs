@@ -662,21 +662,30 @@ public partial class Map
 
     /// <summary>
     /// Jumps the active route to a specific 0-based leg index. Wired to a
-    /// click on a non-active waypoint dot in the route polyline (the
-    /// pulsing next-WP marker is skipped since it's already the target).
-    /// "Tap a WP to make it the next leg" gesture for re-routing on the
-    /// fly without entering edit mode.
+    /// tap on a non-active waypoint of the route polyline (the pulsing
+    /// next-WP marker is skipped since it's already the target): the
+    /// "tap a WP to make it the next leg" gesture for re-routing on the
+    /// fly without entering edit mode. Asks before re-routing.
+    /// </summary>
+    [JSInvokable]
+    public Task JumpToRouteWaypoint(string routeId, int pointIndex)
+        => SetNextWaypointAsync(routeId, pointIndex, confirm: true);
+
+    /// <summary>
+    /// Makes waypoint <paramref name="pointIndex"/> of the active route the
+    /// next one. Shared by the waypoint tap (<see cref="JumpToRouteWaypoint"/>)
+    /// and the chart menu's "Make WP N next" row.
     /// </summary>
     /// <remarks>
-    /// Defence-in-depth: the JS side passes the route id it drew with,
-    /// but the user could tap a stale dot a moment after a course change.
-    /// Verify the id still matches the current active course before
-    /// PUTting, otherwise we'd risk silently re-activating an old route.
-    /// Confirmation is on - accidental taps mid-passage shouldn't
-    /// re-route the boat.
+    /// Defence-in-depth: the caller passes the route id it saw, but the
+    /// helm could act on a stale dot or menu a moment after a course
+    /// change. The id must still match the current active course before
+    /// PUTting, otherwise an old route would silently be re-activated.
+    /// <paramref name="confirm"/> guards the single tap, which can land by
+    /// accident mid-passage; the menu path is already a deliberate
+    /// two-step choice, so it commits at once and offers Undo instead.
     /// </remarks>
-    [JSInvokable]
-    public async Task JumpToRouteWaypoint(string routeId, int pointIndex)
+    private async Task SetNextWaypointAsync(string routeId, int pointIndex, bool confirm)
     {
         if (string.IsNullOrEmpty(routeId)) return;
         var activeHref = Data.ActiveRouteHref;
@@ -684,13 +693,23 @@ public partial class Map
         if (!string.Equals(SignalKUrls.ExtractRouteId(activeHref), routeId, StringComparison.Ordinal))
             return;
         if (pointIndex < 0) return;
-        if (Data.ActiveRoutePointIndex == pointIndex) return; // already there
+        int? previousIndex = Data.ActiveRoutePointIndex;
+        if (previousIndex == pointIndex)
+        {
+            // Only reachable when the leg moved after the menu opened
+            // (the tap and the menu never offer the current next WP).
+            if (!confirm) Toasts.Info($"WP {pointIndex + 1} is already next");
+            return;
+        }
 
         int wpNumber = pointIndex + 1;
-        string routeLabel = Data.ActiveRouteName is { Length: > 0 } n ? $"'{n}'" : "the active route";
-        bool ok = await Confirmations.ConfirmAsync(
-            $"Skip to waypoint {wpNumber} of {routeLabel}?");
-        if (!ok) return;
+        if (confirm)
+        {
+            string routeLabel = Data.ActiveRouteName is { Length: > 0 } n ? $"'{n}'" : "the active route";
+            bool ok = await Confirmations.ConfirmAsync(
+                $"Skip to waypoint {wpNumber} of {routeLabel}?");
+            if (!ok) return;
+        }
 
         try
         {
@@ -700,9 +719,49 @@ public partial class Map
                 Toasts.Error($"Skip to WP {wpNumber} failed: {r.Error ?? "server rejected"}");
                 return;
             }
-            Toasts.Success($"Skipped to WP {wpNumber}");
         }
-        catch (Exception ex) { Toasts.LogException(ex, $"Skip to WP {wpNumber}"); }
+        catch (Exception ex)
+        {
+            Toasts.LogException(ex, $"Skip to WP {wpNumber}");
+            return;
+        }
+
+        // Undo needs the leg to go back to; without a server pointIndex
+        // there is nothing exact to restore, so a plain toast it is.
+        if (confirm || previousIndex is not int undoIndex)
+        {
+            Toasts.Success($"Skipped to WP {wpNumber}");
+            return;
+        }
+        Toasts.ShowAction(
+            $"Skipped to WP {wpNumber}",
+            "Undo",
+            async () =>
+            {
+                // Undo only what this skip did: if the course switched or
+                // the leg moved since (another plotter, auto-advance), the
+                // old index would re-route whatever is active now. The old
+                // index itself still counts: the skip's delta may not have
+                // landed yet.
+                var hrefNow = Data.ActiveRouteHref;
+                if (string.IsNullOrEmpty(hrefNow)
+                    || !string.Equals(SignalKUrls.ExtractRouteId(hrefNow), routeId, StringComparison.Ordinal)
+                    || Data.ActiveRoutePointIndex is not int indexNow
+                    || (indexNow != pointIndex && indexNow != undoIndex))
+                {
+                    Toasts.Info("Undo skipped: the course has changed");
+                    return;
+                }
+                try
+                {
+                    var r = await CourseApi.SetPointIndexAsync(undoIndex);
+                    if (r.Success) Toasts.Success($"Back to WP {undoIndex + 1}");
+                    else Toasts.Error($"Undo failed: {r.Error ?? "server rejected"}");
+                }
+                catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
+            },
+            ToastLevel.Success,
+            durationSec: 6);
     }
 
     [JSInvokable]

@@ -300,6 +300,13 @@
     @if (contextMenuVisible)
     {
         <div class="map-context-menu" style="@ContextMenuPlacement.Style(contextMenuX, contextMenuY, contextMenuMapHeight)">
+            @if (contextMenuWp is int wp)
+            {
+                @* A press on a waypoint of the active route: re-route onto it.
+                   Chosen from a menu, so no extra confirm (the single-tap skip
+                   keeps its confirm); the toast offers Undo instead. *@
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="MakeWaypointNext">Make WP @(wp + 1) next</button>
+            }
             <button class="ctx-menu-item" @onclick="CreateWaypointHere">Create Waypoint</button>
             <button class="ctx-menu-item" @onclick="CreateNoteHere">Add Note</button>
             <button class="ctx-menu-item" @onclick="CreateRegionHere">Add Region</button>
@@ -837,6 +844,11 @@
     private bool contextMenuVisible;
     private double contextMenuLat, contextMenuLon;
     private double contextMenuX, contextMenuY, contextMenuMapHeight;
+    // Waypoint of the active route under the press, offered as "Make WP N
+    // next", and the route it belongs to; null = none. Recomputed on every
+    // open and only read while the menu is visible.
+    private int? contextMenuWp;
+    private string? contextMenuWpRouteId;
     private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
     // code-behind; they all share the context-menu -> dialog -> POST ->
@@ -3186,15 +3198,36 @@
     // --- Context Menu & Waypoints ---
 
     [JSInvokable]
-    public async Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight)
+    public async Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight,
+        double metersPerPixel)
     {
         contextMenuLat = lat;
         contextMenuLon = lon;
         contextMenuX = px;
         contextMenuY = py;
         contextMenuMapHeight = mapHeight;
+        contextMenuWp = ResolveContextMenuWaypoint(lat, lon, metersPerPixel);
         contextMenuVisible = true;
         await InvokeAsync(StateHasChanged);
+    }
+
+    // The active-route waypoint a press at (lat, lon) landed on, if any,
+    // and the route it belongs to (contextMenuWpRouteId). metersPerPixel is
+    // the map scale at the press, measured by the JS mux.
+    private int? ResolveContextMenuWaypoint(double lat, double lon, double metersPerPixel)
+    {
+        contextMenuWpRouteId = null;
+        int? hit = _activeRouteSync?.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
+        // A hit implies a non-empty href: the controller matched it.
+        if (hit is not null) contextMenuWpRouteId = SignalKUrls.ExtractRouteId(Data.ActiveRouteHref!);
+        return hit;
+    }
+
+    private async Task MakeWaypointNext()
+    {
+        contextMenuVisible = false;
+        if (contextMenuWp is not int idx || contextMenuWpRouteId is not { Length: > 0 } routeId) return;
+        await SetNextWaypointAsync(routeId, idx, confirm: false);
     }
 
     /// <summary>Called from the AIS popup's Buddy link. Adds or removes the
