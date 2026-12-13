@@ -16,6 +16,9 @@
 #   * @meri-imperiumi/signalk-autostate - sets navigation.state from the
 #     boat's movement; Collision Alerts reads it for its moored / at
 #     anchor settings. See docs/signalk-collision-alerts.md.
+#   * @signalk/open-meteo-provider - Weather API provider (no API key,
+#     needs internet): the weather HUD card, Dashboard and route
+#     forecast, Forecast here. Reports no weather warnings.
 #
 # Plugins land in the sk-data named volume so they persist across
 # docker-compose restarts. Re-running this script is idempotent
@@ -36,14 +39,15 @@
 # Verify after running: log into http://localhost:3000/admin/ as
 # admin / admin (dev creds in security.json). Webapps page should
 # show OnaPlotter; Plugin Config page should show anchoralarm,
-# Tides, Collision Alerts and Automatic Vessel State enabled.
+# Tides, Collision Alerts, Automatic Vessel State and Open-Meteo enabled.
 set -euo pipefail
 
 CONTAINER=${CONTAINER:-ona-sk-dev}
 PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides"
-         "@signalk/collision-alerts" "@meri-imperiumi/signalk-autostate")
+         "@signalk/collision-alerts" "@meri-imperiumi/signalk-autostate"
+         "@signalk/open-meteo-provider")
 # Plugin ids (plugin-config-data/<id>.json) of the packages above.
-PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate")
+PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo")
 
 echo "==> Fixing node_modules ownership in $CONTAINER..."
 docker exec --user 0 "$CONTAINER" \
@@ -94,6 +98,7 @@ echo "  - signalk-anchoralarm-plugin v2.0.0+ (PUT navigation.anchor.position wor
 echo "  - signalk-tides (nearest station to the vessel; pick another via http://localhost:3000/admin/)"
 echo "  - @signalk/collision-alerts (Along the coast limits; CPA alarms for the fake AIS targets)"
 echo "  - @meri-imperiumi/signalk-autostate (navigation.state from own movement)"
+echo "  - @signalk/open-meteo-provider (Weather API forecasts; needs internet)"
 echo
 echo "Open OnaPlotter:        http://localhost:3000/signalk-onaplotter/"
 echo "Open SK admin UI:       http://localhost:3000/admin/  (admin / admin)"

@@ -344,13 +344,13 @@ Point OnaPlotter at it: edit `OnaPlotter/wwwroot/appsettings.json` ->
 `dotnet run --project OnaPlotter`. App on
 `http://localhost:5282/`.
 
-### Plugins (anchor, tides, collision alerts)
+### Plugins (anchor, tides, collision alerts, weather)
 
 The fake-data SK doesn't ship plugins. To exercise the anchor /
-tide-alarm / server CPA flows you need them installed:
+tide-alarm / server CPA / weather flows you need them installed:
 
 ```bash
-scripts/dev-sk-plugins.sh      # anchoralarm, tides, collision-alerts, signalk-autostate
+scripts/dev-sk-plugins.sh      # anchoralarm, tides, collision-alerts, signalk-autostate, open-meteo
 ```
 
 `signalk-tides` (openwatersio) is the tide plugin to test against: it
@@ -359,6 +359,11 @@ resource that `SignalkTideForecastSeeder` fetches for the ANCHOR TIDE
 look-ahead. `signalk-tides-api` (joabakk) serves the same resource but
 no distance; everything tide-related must still work, minus those
 extras, with only the six classic `environment.tide.*` paths.
+
+`@signalk/open-meteo-provider` serves the Weather API without a key but
+needs internet on the server and has no warnings; the WEATHER alarm
+needs `signalk-openweather-provider` (API key). The Playwright specs
+stub the Weather API instead (`mockWeather` in `helpers.js`).
 
 Idempotent. Lands the plugins in the named volume so they survive a
 `down`/`up`.
@@ -513,6 +518,27 @@ plugin). Relative URL resolves against the page origin, which is the SK
 server when deployed as a webapp. Pointing at a remote server via
 `SignalK:ServerUrl` 404s the flag and hides via `onerror`. Don't make
 anything safety-critical depend on it.
+
+**Weather API is provider-plugin data.** `GET
+/signalk/v2/api/weather/_providers` answers 200 `{}` when no provider
+plugin is installed and 404 only on a server without the Weather API;
+`WeatherPoller` requests nothing else until a provider is there. The
+router turns every provider exception into a 400 with the exception's
+message: "No providers registered!" means the plugin went away, and
+every provider throws for an upstream outage, so a provider 400 is
+retried with backoff, never treated as permanent. The one exception is
+open-meteo's `open-meteo` on warnings (it has none,
+`WeatherPoller.IsWarningsNotImplemented`). A warning stays up through a
+lost link until its window ends, marked "as of" the last fetch.
+signalk-openweather-provider builds a warning's `endTime` from its start
+(`endTime == startTime`); `WeatherWarningAlarmRule` treats an end at or
+before the start as start + 24 h. Warnings carry no id: `WeatherApi.WarningKey` hashes their
+content. Only the default provider is asked; never key anything on the
+provider's plugin id. Every forecast goes through `PointForecastSource`
+(0.05 deg cell cache), so the own-position, route and "Forecast here"
+lookups share entries. The route forecast refetches the active route's
+waypoints when its resource changes, and a waypoint label is only shown
+on a waypoint still where it was planned.
 
 **Chart overlays vs base charts.** `SignalkChart.IsOverlay` (built-in
 `openseamap`, an id containing `seamark`, or a `/seamark/` tile path)

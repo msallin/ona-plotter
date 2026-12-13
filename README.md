@@ -58,6 +58,15 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   station's distance when the plugin reports it
   (`environment.tide.stationDistance`, signalk-tides); a station more
   than 30 km away is marked as a less reliable prediction.
+- **Weather forecast** from the server's Weather API provider plugin
+  (see Plugins below): a bottom-right HUD card with the current wind,
+  gust and pressure trend that opens to the next 12 h, a Weather
+  section on the Dashboard, and **Forecast here** in the chart's
+  context menu for any position.
+- **Route forecast**: wind, gust and waves at each upcoming waypoint of
+  the active route for the time you get there at the current SOG, on
+  the waypoint labels, in a Dashboard table and (Big HUD) on the route
+  card.
 - **Charts**: any tile source SignalK exposes (raster PNG, S-57
   raster, OpenSeaMap), plus OSM base, OpenSeaMap seamarks overlay,
   RainViewer rain radar. Chart overzoom keeps detail past native max
@@ -99,7 +108,8 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   severity, so plugin alerts don't get lost.
 - **Log** button opens the last 20 alarms with dismissal reason.
 - Configurable thresholds in Settings; rules: SHALLOW, CPA, WIND SHIFT,
-  SART, ANCHOR-TIDE, ANCHOR-DRAG, DEADMAN, WAYPOINT-APPROACH.
+  SART, ANCHOR-TIDE, ANCHOR-DRAG, DEADMAN, WAYPOINT-APPROACH, WEATHER
+  (warnings from the weather provider for the boat's position).
 
 ### Connection health
 
@@ -119,10 +129,16 @@ absent.
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection, incomplete-anchor alarm |
 | [signalk-tides](https://github.com/openwatersio/signalk-tides) (recommended) | Tide card in HUD + Dashboard with station distance, anchor-tide grounding alarm over a 24 h look-ahead (offline harmonic predictions, no internet needed; needs a tide station within 100 km of the boat, otherwise it publishes no tide) |
 | [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) (alternative, or any `environment.tide.*` publisher) | Same tide card and alarm, without station distance; use it where a national service gives measured levels / surge. The 24 h look-ahead needs its `tides` resource enabled |
+| [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) (recommended) | Weather card in the HUD, Dashboard forecast, route waypoint forecast, Forecast here. No API key; needs internet on the server; no weather warnings |
+| [signalk-openweather-provider](https://github.com/panaaj/signalk-openweather-provider) | Same forecast (API key needed) plus WEATHER alarms from the national services' warnings |
+| [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) 0.4.0+ | Same forecast offline from downloaded GRIB files: wind, pressure, rain; no waves or warnings |
 | [signalk-buddylist](https://github.com/sbender9/signalk-buddylist-plugin) | Buddies section in Layers + star prefix on AIS labels |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) (or another History API provider) | History and Stats pages, server-side track on the map, Wind Rose history |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flag in AIS popups |
+
+The weather providers serve the SignalK Weather API (signalk-server 2.10
+or later); OnaPlotter asks the server's default provider only.
 
 ## Install on a SignalK server
 
