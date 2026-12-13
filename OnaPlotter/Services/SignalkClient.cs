@@ -335,9 +335,13 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// stream by the mayara plugin as
     /// <c>radars.&lt;id&gt;.controls.&lt;control&gt;</c> (bare numbers:
     /// power 0..4, range in metres). <c>instant</c> so a Transmit pressed
-    /// on another display reaches the HUD and the overlay auto-toggle
-    /// within the period; only these two controls, because the plotter
-    /// reads nothing else live and mayara publishes many more. Routed by
+    /// on another display reaches the HUD and the overlay auto-toggle as
+    /// soon as it happens; only these two controls, because the plotter
+    /// reads nothing else live and mayara publishes many more. mayara
+    /// publishes a control only when it changes and no policy adds a
+    /// heartbeat, so a steady radar is silent here; the server's replay
+    /// of cached values on subscribe is what tells the manager the stream
+    /// follows a radar (<c>RadarStateStore.Covers</c>). Routed by
     /// <c>RadarControlDeltaHandler</c> into <c>RadarStateStore</c>.</summary>
     private static readonly string[] RadarControlsTierPaths =
     [
@@ -345,7 +349,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         "radars.*.controls.range",
     ];
 
-    /// <summary>Minimum spacing of radar control deltas.</summary>
+    /// <summary>Period sent with the radar tier's rows. signalk-server
+    /// applies a period only to <c>fixed</c> rows; an <c>instant</c> row
+    /// gets every change.</summary>
     public const int RadarControlsSubscriptionPeriodMs = 1000;
 
     /// <summary>atons.* @ 60 s. AIS Type 21 broadcasts AtoN positions

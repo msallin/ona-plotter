@@ -45,6 +45,7 @@ internal sealed class SignalkDeltaDispatcher
     private readonly AtonDeltaHandler _atons;
     private readonly ServerNotificationDeltaHandler _notifications;
     private readonly OwnTrackRecorder _track;
+    private readonly RadarStateStore _radarState;
     private readonly ILogger _logger;
     private string _selfContext = "";
 
@@ -54,6 +55,7 @@ internal sealed class SignalkDeltaDispatcher
     {
         _ais = ais;
         _data = data;
+        _radarState = radarState;
         _logger = logger;
         _aisHandler = new AisDeltaHandler(ais);
         _atons = new AtonDeltaHandler(atons);
@@ -181,7 +183,7 @@ internal sealed class SignalkDeltaDispatcher
     /// <summary>Clears state the server re-publishes on reconnect
     /// (notifications, AtoNs, the Collision Alerts plugin's per-target
     /// closest approach, status heartbeat and proof of presence, the tide
-    /// station distance) so
+    /// station distance, the radars the stream covers) so
     /// nothing stale shows,
     /// or stands in for the local CPA rule, while offline.</summary>
     public void ResetOnDisconnect()
@@ -191,6 +193,9 @@ internal sealed class SignalkDeltaDispatcher
         _ais.ClearServerCollisionData();
         _data.ApplyCollisionAlertsStatus(null);
         _data.ForgetCollisionAlertsSeen();
+        // While offline radar changes pass unseen: the manager polls REST
+        // until the resubscribe replay covers each radar again.
+        _radarState.ResetCoverage();
         // The next server may not publish a distance at all (another
         // tide plugin, or a station picked by hand); signalk-tides
         // republishes it within a minute. The forecast stays: it is

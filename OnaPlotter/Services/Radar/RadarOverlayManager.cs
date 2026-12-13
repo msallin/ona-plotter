@@ -17,14 +17,32 @@ namespace OnaPlotter.Services.Radar;
 /// (<see cref="RadarStateStore"/>, fed by <c>radars.*.controls.power|range</c>)
 /// is primary: a Transmit pressed on another display reaches the
 /// auto-toggle within the subscription period. <c>GET /radars</c> (with
-/// each radar's <c>/state</c>) seeds the list, and the poll loop started
-/// by <see cref="Start"/> falls back to REST while the stream has carried
-/// no radar value for <see cref="StreamLiveWindow"/>.</para>
-/// <para><b>Ordering.</b> Every pass that changes state (list applied,
-/// stream change, poll result, user toggle) runs under one gate, so an
-/// untick can't interleave with an enable that is awaiting the JS layer.
-/// REST reads happen outside the gate and carry a sequence number taken
-/// before the read; a result older than one already applied is dropped.</para>
+/// each radar's <c>/state</c>) seeds the list. Status and range each
+/// carry the instant they were known (a REST value: when its read
+/// started; a stream value: its Signal K timestamp), and the newest
+/// wins. A value nothing confirmed for <see cref="StreamLiveWindow"/>
+/// stops counting unless the stream covers that radar.</para>
+/// <para><b>Polling only as fallback.</b> mayara publishes a control
+/// only when its value changes (<c>Control::set</c> broadcasts only a
+/// changed value; its stream sends <c>instant</c> and <c>ideal</c>
+/// subscriptions on change and repeats only <c>fixed</c> ones), and the
+/// plugin relays it with an <c>instant</c> subscription, so a steady
+/// radar is silent on the stream and silence proves nothing. Neither
+/// signalk-server policy adds a heartbeat (<c>fixed</c> only buffers
+/// changes). What does prove the stream follows a radar is the server's
+/// replay of its cached values on every subscribe: a radar the replay
+/// (or any later value) named on the current connection is covered,
+/// and every change of it reaches the subscription. The poll loop
+/// started by <see cref="Start"/> reads <c>/state</c> only for listed
+/// radars the stream does not cover (a plugin without the relay, a
+/// dropped connection until its replay arrives).</para>
+/// <para><b>Ordering.</b> Every pass that changes overlays or the list
+/// (list applied, stream change, poll result, user toggle, token change)
+/// runs under one gate, so an untick can't interleave with an enable
+/// that is awaiting the JS layer. HTTP never runs under the gate: list,
+/// <c>/state</c> and capability reads happen before a pass takes it.
+/// List reads carry a sequence number; an older list never replaces a
+/// newer one.</para>
 /// <para><b>Lifecycle.</b> Singleton: session-only preferences (sticky
 /// off, range cache) are cleared on reload by design; nothing here
 /// belongs in IAppSettings. The collections behind the public views are
@@ -33,16 +51,19 @@ namespace OnaPlotter.Services.Radar;
 /// </summary>
 public sealed class RadarOverlayManager
 {
-    /// <summary>REST poll period while the stream is quiet.</summary>
+    /// <summary>REST poll period for radars the stream doesn't cover.</summary>
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
 
-    /// <summary>A radar value from the stream within this window means
-    /// the stream is carrying radar state and REST polling pauses.</summary>
+    /// <summary>How long a status or range counts as current with nothing
+    /// confirming it, for a radar the stream doesn't cover: an older
+    /// stream value no longer fills what a REST read left unknown, and an
+    /// older held value no longer stands in for a failed read.</summary>
     public static readonly TimeSpan StreamLiveWindow = TimeSpan.FromSeconds(30);
 
     /// <summary>While polling, the whole list is re-read when it is older
     /// than this (a radar may have appeared); otherwise only each radar's
-    /// <c>/state</c>.</summary>
+    /// <c>/state</c>. Also the pace of list re-reads while a list that
+    /// named radars earlier in the session is empty.</summary>
     public static readonly TimeSpan ListMaxAge = TimeSpan.FromSeconds(60);
 
     /// <summary>Minimum spacing of capability fetches for one radar whose
@@ -52,6 +73,11 @@ public sealed class RadarOverlayManager
     /// <summary>Delay before re-reading the list after the stream named a
     /// radar the list doesn't have; coalesces a burst of its values.</summary>
     public static readonly TimeSpan DiscoveryDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>A radar missing from a list is dropped only when a list
+    /// read at least this long after the first miss still lacks it: a
+    /// provider restart answers with an empty list for a few seconds.</summary>
+    public static readonly TimeSpan PruneAfter = TimeSpan.FromSeconds(10);
 
     // The overlay's canvas opacity. 0.50 keeps the chart underneath
     // readable (depth contours, soundings, labels) while strong radar
@@ -68,18 +94,32 @@ public sealed class RadarOverlayManager
     private readonly ITokenStore? _tokens;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private int _seq;
-    private int _lastAppliedSeq;
+    private int _listSeq;
+    private int _appliedListSeq;
     private DateTime? _listFailedAt;
     private DateTime? _lastListUtc;
+    private DateTime? _lastListFetchStart;
+    private bool _radarsSeen;
 
     private List<RadarInfo> _radars = [];
+    // When each published radar's status and range were known.
+    private readonly Dictionary<string, FieldTimes> _fieldTimes = new(StringComparer.Ordinal);
+    // The store entry each radar last merged, so a stream pass merges
+    // only the entries that changed since.
+    private readonly Dictionary<string, RadarLiveEntry> _mergedEntries = new(StringComparer.Ordinal);
+    // First list read that lacked a still-published radar.
+    private readonly Dictionary<string, DateTime> _missingSince = new(StringComparer.Ordinal);
     private Dictionary<string, RadarCapabilities?> _capabilities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _capsFailedAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<RadarCapabilities?>> _capsFetches = new(StringComparer.Ordinal);
     private HashSet<string> _enabled = new(StringComparer.Ordinal);
     private HashSet<string> _userDisabled = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _lastRange = new(StringComparer.Ordinal);
     private Dictionary<string, string> _streamStates = new(StringComparer.Ordinal);
+    // Radars whose failed overlay start already toasted in the current
+    // failure episode.
+    private readonly HashSet<string> _failureToasted = new(StringComparer.Ordinal);
+    private string? _startingId;
 
     private string? _serverVersion;
     private bool _unsupportedServer;
@@ -87,14 +127,16 @@ public sealed class RadarOverlayManager
 
     private CancellationTokenSource? _loopCts;
     private bool _discoveryPending;
+    private bool _livePassPending;
 
     public IReadOnlyList<RadarInfo> Radars => _radars;
     public IReadOnlyDictionary<string, RadarCapabilities?> Capabilities => _capabilities;
     public IReadOnlySet<string> EnabledRadarIds => _enabled;
 
     /// <summary>Last spoke-stream state the JS layer reported per radar
-    /// (<see cref="SpokeStreamState"/>). Empty for overlays that haven't
-    /// reported; cleared when an overlay stops.</summary>
+    /// (<see cref="SpokeStreamState"/>), only for overlays that are open
+    /// or opening. Empty for overlays that haven't reported; cleared when
+    /// an overlay stops.</summary>
     public IReadOnlyDictionary<string, string> SpokeStreamStates => _streamStates;
 
     /// <summary>Radar API version from the last radar list; null when
@@ -136,16 +178,20 @@ public sealed class RadarOverlayManager
 
     /// <summary>Starts following live radar state for the page's
     /// lifetime: the REST poll fallback loop, the stream store's change
-    /// event and the host's spoke-stream reports. Stops when
-    /// <paramref name="pageCt"/> is cancelled. Calling it again replaces
-    /// the previous run.</summary>
+    /// event, the host's spoke-stream reports and session-token changes.
+    /// Stops when <paramref name="pageCt"/> is cancelled. Calling it again
+    /// replaces the previous run; a call with an already-cancelled token
+    /// (a page that went away before its setup finished) changes
+    /// nothing.</summary>
     public void Start(CancellationToken pageCt)
     {
+        if (pageCt.IsCancellationRequested) return;
         StopFollowing();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(pageCt);
         _loopCts = cts;
         _store.OnChanged += HandleStoreChanged;
         _host.SpokeStreamStateChanged += HandleSpokeStreamState;
+        if (_tokens is not null) _tokens.OnTokenChanged += HandleTokenChanged;
         // Page teardown: stop listening. The source is not disposed from
         // inside its own cancellation callback; it holds nothing once
         // cancelled.
@@ -163,7 +209,7 @@ public sealed class RadarOverlayManager
     /// and overlays as they are.</summary>
     public async Task RefreshAsync(CancellationToken ct = default)
     {
-        int seq = ++_seq;
+        int seq = ++_listSeq;
         var fetchStart = UtcNow();
         var list = await _radarApi.GetAllAsync(ct);
         await ApplyListAsync(list, seq, fetchStart, ct);
@@ -174,7 +220,7 @@ public sealed class RadarOverlayManager
     /// into one pass so every path that learns the list behaves the
     /// same.</summary>
     public Task OnRadarListUpdatedAsync(RadarList? list, CancellationToken ct = default) =>
-        ApplyListAsync(list, ++_seq, UtcNow(), ct);
+        ApplyListAsync(list, ++_listSeq, UtcNow(), ct);
 
     /// <summary>User-clicked the layer checkbox. Updates the sticky
     /// preference so the next auto-toggle pass respects the deliberate
@@ -188,10 +234,11 @@ public sealed class RadarOverlayManager
         // enable that is awaiting the JS layer sees the untick as soon
         // as it resumes.
         SetUserDisabled(radar.Id, !enabled);
+        if (enabled) await PrefetchCapabilitiesAsync([radar.Id], joinRunning: true, ct);
         await _gate.WaitAsync(ct);
         try
         {
-            if (enabled) await EnableAsync(radar, ct);
+            if (enabled) await EnableAsync(radar, userInitiated: true, ct);
             else await DisableAsync(radar.Id, ct);
         }
         finally { _gate.Release(); }
@@ -225,35 +272,29 @@ public sealed class RadarOverlayManager
 
     private async Task ApplyListAsync(RadarList? list, int seq, DateTime fetchStart, CancellationToken ct)
     {
+        if (list is not null) await PrefetchCapabilitiesAsync(list.Radars.Select(r => r.Id), joinRunning: false, ct);
         await _gate.WaitAsync(ct);
         try
         {
-            if (seq < _lastAppliedSeq) return;   // a newer read already landed
-            _lastAppliedSeq = seq;
             var now = UtcNow();
             if (list is null)
             {
-                // Flaky read: keep every radar and overlay; the poll
-                // loop retries the list.
-                _listFailedAt = now;
+                // Flaky read: keep every radar and overlay; the poll loop
+                // retries the list. A failure doesn't count as applied,
+                // so a slower good read started before it still lands.
+                if (seq > _appliedListSeq) _listFailedAt = now;
                 return;
             }
+            if (seq < _appliedListSeq) return;   // a newer read already landed
+            _appliedListSeq = seq;
             _listFailedAt = null;
             _lastListUtc = now;
+            _lastListFetchStart = fetchStart;
 
             await ApplyVersionAsync(list, ct);
-
-            var radars = list.Radars
-                .OrderBy(r => r.Id ?? "", StringComparer.Ordinal)
-                .Select(r => MergeStreamState(r, fetchStart))
-                .ToList();
-            // Sorted by id so the layers panel renders the radars in a
-            // stable order: servers return the dict / array in no fixed
-            // order, and reordering the rows under the helm's finger as
-            // they tap is bad UX.
-            _radars = radars;
+            _radars = MergeList(list, fetchStart, now);
+            if (_radars.Count > 0) _radarsSeen = true;
             await PruneMissingAsync(ct);
-            await EnsureCapabilitiesAsync(ct);
             await ApplyAutoToggleAsync(ct);
             await PushRangeUpdatesAsync(ct);
         }
@@ -261,17 +302,89 @@ public sealed class RadarOverlayManager
         RaiseChanged();
     }
 
-    // A stream value newer than the REST read's start is fresher than
-    // what REST returned; an older one only fills a field REST left
-    // unknown.
-    private RadarInfo MergeStreamState(RadarInfo radar, DateTime fetchStart)
+    // The list read's radars with their status and range merged against
+    // what is held and what the stream says, sorted by id so the layers
+    // panel renders the radars in a stable order (servers return the dict
+    // / array in no fixed order, and reordering the rows under the helm's
+    // finger as they tap is bad UX). A duplicate id keeps its first entry.
+    // A published radar the list lacks stays until a read at least
+    // PruneAfter after the first miss still lacks it.
+    private List<RadarInfo> MergeList(RadarList list, DateTime fetchStart, DateTime now)
     {
-        if (string.IsNullOrEmpty(radar.Id) || !_store.Entries.TryGetValue(radar.Id, out var live))
-            return radar;
-        bool streamNewer = live.UpdatedUtc >= fetchStart;
-        string? status = live.Status is not null && (streamNewer || radar.Status is null) ? live.Status : radar.Status;
-        int? range = live.Range is not null && (streamNewer || radar.Range is null) ? live.Range : radar.Range;
-        return status == radar.Status && range == radar.Range ? radar : radar.WithLive(status, range);
+        var held = new Dictionary<string, RadarInfo>(StringComparer.Ordinal);
+        foreach (var r in _radars) held.TryAdd(r.Id, r);
+
+        var next = new List<RadarInfo>(list.Radars.Count);
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in list.Radars)
+        {
+            if (string.IsNullOrEmpty(r.Id) || !listed.Add(r.Id)) continue;
+            _missingSince.Remove(r.Id);
+            held.TryGetValue(r.Id, out var previous);
+            next.Add(MergeLive(r, previous, new RestRead(r.Status, r.Range, fetchStart), now));
+        }
+        foreach (var (id, previous) in held)
+        {
+            if (listed.Contains(id)) continue;
+            if (!_missingSince.TryGetValue(id, out var since))
+            {
+                _missingSince[id] = now;
+                next.Add(previous);
+            }
+            else if (now - since < PruneAfter) next.Add(previous);
+            else _missingSince.Remove(id);
+        }
+        next.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+        return next;
+    }
+
+    /// <summary>The entry to publish for <paramref name="radar"/>: its
+    /// status and range are, field by field, the newest of the value held
+    /// so far, the REST read's (when this pass read REST) and the stream's.
+    /// A REST read that left a field unknown keeps the held value only
+    /// while it is trusted; a stream value takes part only while trusted.
+    /// Trusted: the stream covers the radar, or the value is younger than
+    /// <see cref="StreamLiveWindow"/>.</summary>
+    private RadarInfo MergeLive(RadarInfo radar, RadarInfo? held, RestRead? rest, DateTime now)
+    {
+        string id = radar.Id;
+        _fieldTimes.TryGetValue(id, out var times);
+        bool covered = _store.Covers(id);
+        if (_store.Entries.TryGetValue(id, out var live)) _mergedEntries[id] = live;
+
+        var status = Newest<string>(
+            held?.Status is string hs && times.StatusAt is DateTime hsAt ? new Timed<string>(hs, hsAt) : null,
+            rest is { Status: string rs } ? new Timed<string>(rs, rest.At) : null,
+            restRead: rest is not null,
+            live is { Status: string ls, StatusUtc: DateTime lsAt } ? new Timed<string>(ls, lsAt) : null,
+            covered, now);
+        var range = Newest<int>(
+            held?.Range is int hr && times.RangeAt is DateTime hrAt ? new Timed<int>(hr, hrAt) : null,
+            rest is { Range: int rr } ? new Timed<int>(rr, rest.At) : null,
+            restRead: rest is not null,
+            live is { Range: int lr, RangeUtc: DateTime lrAt } ? new Timed<int>(lr, lrAt) : null,
+            covered, now);
+
+        _fieldTimes[id] = new FieldTimes(status?.At, range?.At);
+        string? newStatus = status?.Value;
+        int? newRange = range?.Value;
+        return newStatus == radar.Status && newRange == radar.Range ? radar : radar.WithLive(newStatus, newRange);
+    }
+
+    // A stream value stamped at the very instant a REST read started (or
+    // a held value was known) counts as the newer: it reports a change,
+    // REST reports a state.
+    private static Timed<T>? Newest<T>(Timed<T>? held, Timed<T>? rest, bool restRead, Timed<T>? stream,
+                                bool covered, DateTime now)
+    {
+        bool Trusted(Timed<T> v) => covered || now - v.At <= StreamLiveWindow;
+        Timed<T>? best = rest;
+        if (held is { } h && (!restRead || rest is not null || Trusted(h))
+            && (best is not { } b || h.At > b.At))
+            best = h;
+        if (stream is { } s && Trusted(s) && (best is not { } c || s.At >= c.At))
+            best = s;
+        return best;
     }
 
     private async Task ApplyVersionAsync(RadarList list, CancellationToken ct)
@@ -292,11 +405,11 @@ public sealed class RadarOverlayManager
         foreach (var id in _enabled.ToArray()) await DisableAsync(id, ct);
     }
 
-    // A radar the list no longer names is gone: stop its overlay and
-    // forget everything cached for it except the helm's sticky-off.
+    // A radar no longer published is gone: stop its overlay and forget
+    // everything cached for it except the helm's sticky-off.
     private async Task PruneMissingAsync(CancellationToken ct)
     {
-        var known = _radars.Select(r => r.Id).Where(id => !string.IsNullOrEmpty(id)).ToHashSet(StringComparer.Ordinal);
+        var known = _radars.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var id in _enabled.Where(id => !known.Contains(id)).ToArray())
             await DisableAsync(id, ct);
         var goneCaps = _capabilities.Keys.Where(id => !known.Contains(id)).ToArray();
@@ -306,66 +419,87 @@ public sealed class RadarOverlayManager
             foreach (var id in goneCaps) next.Remove(id);
             _capabilities = next;
         }
-        foreach (var id in _capsFailedAt.Keys.Where(id => !known.Contains(id)).ToArray()) _capsFailedAt.Remove(id);
-        foreach (var id in _lastRange.Keys.Where(id => !known.Contains(id)).ToArray()) _lastRange.Remove(id);
+        RemoveUnknown(_capsFailedAt, known);
+        RemoveUnknown(_lastRange, known);
+        RemoveUnknown(_fieldTimes, known);
+        RemoveUnknown(_mergedEntries, known);
+        _failureToasted.RemoveWhere(id => !known.Contains(id));
     }
 
-    private void HandleStoreChanged() => _ = OnLiveStateChangedAsync();
+    private static void RemoveUnknown<T>(Dictionary<string, T> map, HashSet<string> known)
+    {
+        foreach (var id in map.Keys.Where(id => !known.Contains(id)).ToArray()) map.Remove(id);
+    }
+
+    // A burst of stream values runs one pass: the pass reads the store
+    // after it takes the gate, so values arriving while it waits are in
+    // it.
+    private void HandleStoreChanged()
+    {
+        if (_livePassPending) return;
+        _livePassPending = true;
+        _ = OnLiveStateChangedAsync();
+    }
 
     private async Task OnLiveStateChangedAsync()
     {
         var ct = _loopCts?.Token ?? CancellationToken.None;
-        bool unknownRadar;
+        bool discover = false;
         try
         {
+            await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
             await _gate.WaitAsync(ct);
             try
             {
-                var entries = _store.Entries;
-                unknownRadar = entries.Keys.Any(id => !_radars.Any(r => r.Id == id));
-                ApplyLiveFields(id => entries.TryGetValue(id, out var e) ? (e.Status, e.Range) : null);
+                _livePassPending = false;
+                var now = UtcNow();
+                List<RadarInfo>? next = null;
+                foreach (var (id, entry) in _store.Entries)
+                {
+                    if (_mergedEntries.TryGetValue(id, out var merged) && ReferenceEquals(merged, entry)) continue;
+                    int index = _radars.FindIndex(r => r.Id == id);
+                    if (index < 0)
+                    {
+                        // The stream names a radar the list lacks, with a
+                        // value newer than the last list read: one that
+                        // powered up after it.
+                        discover |= IsNewerThanLastList(entry);
+                        continue;
+                    }
+                    var current = (next ?? _radars)[index];
+                    var updated = MergeLive(current, current, rest: null, now);
+                    if (ReferenceEquals(updated, current)) continue;
+                    next ??= new List<RadarInfo>(_radars);
+                    next[index] = updated;
+                }
+                if (next is not null) _radars = next;
                 await ApplyAutoToggleAsync(ct);
                 await PushRangeUpdatesAsync(ct);
             }
             finally { _gate.Release(); }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _livePassPending = false;
+            return;
+        }
         catch (Exception ex)
         {
+            _livePassPending = false;
             _logger.LogWarning("Radar live-state update failed: {Message}", ex.Message);
             return;
         }
         RaiseChanged();
-        // The stream names a radar the list doesn't: one that powered
-        // up after the list was read. Only once a list has been applied;
-        // before that the page's first read picks it up.
-        if (unknownRadar && _lastAppliedSeq > 0) ScheduleDiscovery();
+        // Only once a list has been applied; before that the page's first
+        // read picks the radar up.
+        if (discover && _appliedListSeq > 0) ScheduleDiscovery();
     }
 
-    /// <summary>Replaces the status / range of every radar the lookup
-    /// knows (a null field keeps the current value). Publishes a new
-    /// list only when something changed.</summary>
-    private void ApplyLiveFields(Func<string, (string? Status, int? Range)?> lookup)
-    {
-        bool changed = false;
-        var next = new List<RadarInfo>(_radars.Count);
-        foreach (var r in _radars)
-        {
-            if (!string.IsNullOrEmpty(r.Id) && lookup(r.Id) is { } live)
-            {
-                string? status = live.Status ?? r.Status;
-                int? range = live.Range ?? r.Range;
-                if (status != r.Status || range != r.Range)
-                {
-                    next.Add(r.WithLive(status, range));
-                    changed = true;
-                    continue;
-                }
-            }
-            next.Add(r);
-        }
-        if (changed) _radars = next;
-    }
+    // A store entry with a value at or after the start of the last list
+    // read: the list could not have known about it.
+    private bool IsNewerThanLastList(RadarLiveEntry entry) =>
+        _lastListFetchStart is DateTime listStart
+        && ((entry.StatusUtc is DateTime s && s >= listStart) || (entry.RangeUtc is DateTime r && r >= listStart));
 
     private void ScheduleDiscovery()
     {
@@ -393,11 +527,48 @@ public sealed class RadarOverlayManager
     private void HandleSpokeStreamState(string radarId, string state)
     {
         if (string.IsNullOrEmpty(radarId) || string.IsNullOrEmpty(state)) return;
+        // Only an overlay that is open or opening reports: a "closed" from
+        // an overlay torn down after DisableAsync forgot it must not
+        // linger as a state of an overlay that is off.
+        if (!_enabled.Contains(radarId) && radarId != _startingId) return;
         if (_streamStates.TryGetValue(radarId, out var prev) && prev == state) return;
         _streamStates = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal)
         {
             [radarId] = state,
         };
+        RaiseChanged();
+    }
+
+    // The spoke URLs carry the session token from when each overlay
+    // started; after a sign-in, sign-out or token rotation the JS socket
+    // would keep reconnecting with the old one. Reopen every overlay so
+    // it picks up the current token.
+    private void HandleTokenChanged() => _ = RestartOverlaysAsync();
+
+    private async Task RestartOverlaysAsync()
+    {
+        var ct = _loopCts?.Token ?? CancellationToken.None;
+        try
+        {
+            await _gate.WaitAsync(ct);
+            try
+            {
+                var ids = _enabled.ToArray();
+                foreach (var id in ids) await DisableAsync(id, ct);
+                foreach (var id in ids)
+                {
+                    if (_radars.FirstOrDefault(r => r.Id == id) is { } radar)
+                        await EnableAsync(radar, userInitiated: false, ct);
+                }
+            }
+            finally { _gate.Release(); }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Radar overlay restart after a token change failed: {Message}", ex.Message);
+            return;
+        }
         RaiseChanged();
     }
 
@@ -425,47 +596,56 @@ public sealed class RadarOverlayManager
     private async Task PollOnceAsync(CancellationToken ct)
     {
         var now = UtcNow();
-        bool listOld = _listFailedAt is not null || _lastListUtc is not DateTime listed || now - listed > ListMaxAge;
-        // The stream knows a radar the list lacks without a value change
-        // to announce it (a provider restart dropped it from the list
-        // while the stream kept its last values): re-read the list now
-        // and then, live stream or not.
-        if (listOld && _lastAppliedSeq > 0 && _store.Entries.Keys.Any(id => !_radars.Any(r => r.Id == id)))
+        bool listOld = _lastListUtc is not DateTime listed || now - listed > ListMaxAge;
+        // Re-read the list: the last read failed, a radar is missing from
+        // it (a second read confirms before it is dropped), or the stream
+        // names a radar with a value newer than the last read. Live stream
+        // or not.
+        if (_listFailedAt is not null || _missingSince.Count > 0 || StreamNamesUnlistedRadar())
         {
             await RefreshAsync(ct);
             return;
         }
-        // Nothing to follow: no radar listed and no failed read to retry.
-        if (_radars.Count == 0 && _listFailedAt is null) return;
-        if (_store.IsLive(StreamLiveWindow)) return;
-        if (listOld)
+        if (_radars.Count == 0)
         {
-            await RefreshAsync(ct);
+            // Radars were listed earlier this session: a provider restart
+            // may hold the list empty for a while. Keep looking, slowly.
+            if (_radarsSeen && listOld) await RefreshAsync(ct);
             return;
         }
-        await PollStatesAsync(ct);
+        var uncovered = _radars.Select(r => r.Id).Where(id => !_store.Covers(id)).ToArray();
+        if (uncovered.Length == 0) return;   // the stream follows every listed radar
+        if (listOld) await RefreshAsync(ct);
+        else await PollStatesAsync(uncovered, ct);
     }
 
-    private async Task PollStatesAsync(CancellationToken ct)
+    private bool StreamNamesUnlistedRadar() =>
+        _appliedListSeq > 0
+        && _store.Entries.Any(kv => !_radars.Any(r => r.Id == kv.Key) && IsNewerThanLastList(kv.Value));
+
+    private async Task PollStatesAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
-        int seq = ++_seq;
         var fetchStart = UtcNow();
-        var ids = _radars.Select(r => r.Id).Where(id => !string.IsNullOrEmpty(id)).ToArray();
         var states = await Task.WhenAll(ids.Select(async id => (Id: id, State: await _radarApi.GetStateAsync(id, ct))));
+        await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
 
         await _gate.WaitAsync(ct);
         try
         {
-            if (seq < _lastAppliedSeq) return;
-            _lastAppliedSeq = seq;
-            var byId = states.Where(s => s.State is not null)
-                             .ToDictionary(s => s.Id, s => s.State!, StringComparer.Ordinal);
-            ApplyLiveFields(id => byId.TryGetValue(id, out var s) ? (s.Status, s.Range) : null);
-            // The stream may have spoken while the reads were in flight.
-            var entries = _store.Entries;
-            ApplyLiveFields(id => entries.TryGetValue(id, out var e) && e.UpdatedUtc >= fetchStart
-                ? (e.Status, e.Range)
-                : null);
+            var now = UtcNow();
+            var byId = new Dictionary<string, RadarLiveState?>(StringComparer.Ordinal);
+            foreach (var (id, state) in states) byId[id] = state;
+            List<RadarInfo>? next = null;
+            for (int i = 0; i < _radars.Count; i++)
+            {
+                var current = _radars[i];
+                if (!byId.TryGetValue(current.Id, out var state)) continue;
+                var updated = MergeLive(current, current, new RestRead(state?.Status, state?.Range, fetchStart), now);
+                if (ReferenceEquals(updated, current)) continue;
+                next ??= new List<RadarInfo>(_radars);
+                next[i] = updated;
+            }
+            if (next is not null) _radars = next;
             await ApplyAutoToggleAsync(ct);
             await PushRangeUpdatesAsync(ct);
         }
@@ -476,23 +656,29 @@ public sealed class RadarOverlayManager
     // --- overlay control (gate held by the caller) ----------------------
 
     /// <summary>Open the overlay canvas + spoke WS for one radar.
-    /// Idempotent. Never starts without real capabilities: the canvas
-    /// and the spoke geometry come from them.</summary>
-    private async Task EnableAsync(RadarInfo radar, CancellationToken ct)
+    /// Idempotent. Never starts without real capabilities (the canvas
+    /// and the spoke geometry come from them) and never fetches them:
+    /// the caller prefetched them before taking the gate. True when the
+    /// overlay is open afterwards.</summary>
+    private async Task<bool> EnableAsync(RadarInfo radar, bool userInitiated, CancellationToken ct)
     {
         string id = radar.Id;
-        if (string.IsNullOrEmpty(id)) return;
-        if (_unsupportedServer || _enabled.Contains(id) || _userDisabled.Contains(id)) return;
+        if (string.IsNullOrEmpty(id)) return false;
+        if (_enabled.Contains(id)) return true;
+        if (_unsupportedServer || _userDisabled.Contains(id)) return false;
         // The caller's entry may be a component's stale copy; the live
         // fields of the published one are current.
         var current = _radars.FirstOrDefault(r => r.Id == id) ?? radar;
         string name = current.Name ?? id;
 
-        var caps = await UsableCapabilitiesAsync(id, ct);
-        if (caps is null)
+        if (!_capabilities.TryGetValue(id, out var cached)
+            || cached is not { SpokesPerRevolution: > 0, MaxSpokeLength: > 0 } caps)
         {
-            OnError?.Invoke($"Radar {name}: waiting for capabilities");
-            return;
+            // Another pass is fetching them and enables the radar once
+            // they arrive: not a failure yet.
+            if (!_capsFetches.ContainsKey(id))
+                ReportStartFailure(id, $"Radar {name}: waiting for capabilities", userInitiated);
+            return false;
         }
 
         // Clamp server-supplied geometry: the JS layer allocates canvas
@@ -522,24 +708,43 @@ public sealed class RadarOverlayManager
             HasSparseSpokes: caps.HasSparseSpokes);
 
         bool started;
+        _startingId = id;
         try { started = await _host.StartOverlayAsync(cfg, ct); }
         catch (RadarOverlayException ex)
         {
-            OnError?.Invoke($"Radar {name}: overlay failed ({ex.Message})");
-            return;
+            ForgetStreamState(id);
+            ReportStartFailure(id, $"Radar {name}: overlay failed ({ex.Message})", userInitiated);
+            return false;
         }
+        finally { _startingId = null; }
         // Map not ready / module not wired: not running; the next pass
         // retries.
-        if (!started) return;
+        if (!started)
+        {
+            ForgetStreamState(id);
+            return false;
+        }
         // The helm unticked while the start was in flight.
         if (_userDisabled.Contains(id))
         {
             await _host.StopOverlayAsync(id, ct);
-            return;
+            ForgetStreamState(id);
+            return false;
         }
         _enabled = new HashSet<string>(_enabled, StringComparer.Ordinal) { id };
         // The JS layer already has this range from the start config.
         _lastRange[id] = range;
+        _failureToasted.Remove(id);
+        return true;
+    }
+
+    // Auto passes repeat every few seconds while a start keeps failing;
+    // the helm hears about it once per failure episode (until a start
+    // succeeds or the radar stops transmitting). A tick from the helm
+    // always answers.
+    private void ReportStartFailure(string radarId, string message, bool userInitiated)
+    {
+        if (_failureToasted.Add(radarId) || userInitiated) OnError?.Invoke(message);
     }
 
     /// <summary>The spoke WebSocket URL with the session token. Radar API
@@ -572,44 +777,69 @@ public sealed class RadarOverlayManager
         next.Remove(radarId);
         _enabled = next;
         _lastRange.Remove(radarId);
-        if (_streamStates.ContainsKey(radarId))
-        {
-            var states = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal);
-            states.Remove(radarId);
-            _streamStates = states;
-        }
+        ForgetStreamState(radarId);
     }
 
-    /// <summary>Capabilities with a usable geometry for
-    /// <paramref name="radarId"/>, fetching them now when the cache has
-    /// none and the retry spacing allows; null when there are none
-    /// yet.</summary>
-    private async Task<RadarCapabilities?> UsableCapabilitiesAsync(string radarId, CancellationToken ct)
+    private void ForgetStreamState(string radarId)
     {
-        if (_capabilities.TryGetValue(radarId, out var cached) && HasGeometry(cached)) return cached;
-        if (!MayFetchCapabilities(radarId)) return null;
-        var fetched = await FetchCapabilitiesAsync(radarId, ct);
-        RecordCapabilities([(radarId, fetched)]);
-        return HasGeometry(fetched) ? fetched : null;
+        if (!_streamStates.ContainsKey(radarId)) return;
+        var states = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal);
+        states.Remove(radarId);
+        _streamStates = states;
     }
 
-    /// <summary>Fetch capabilities for every listed radar without usable
-    /// ones: none cached, or a provisional body (the provider answered
-    /// before it knew the radar). A failure is not cached; it is retried
-    /// on a later pass, at most every
-    /// <see cref="CapabilitiesRetrySpacing"/>.</summary>
-    private async Task EnsureCapabilitiesAsync(CancellationToken ct)
+    /// <summary>Fetches capabilities, concurrently and without the gate,
+    /// for every id in <paramref name="radarIds"/> without usable ones:
+    /// none cached, or a provisional body (the provider answered before
+    /// it knew the radar). A failure is not cached; it is retried on a
+    /// later pass, at most every <see cref="CapabilitiesRetrySpacing"/>.
+    /// A fetch another pass already started is never repeated: a helm's
+    /// tick (<paramref name="joinRunning"/>) waits for it, an automatic
+    /// pass leaves the radar to the pass that started it, so one hanging
+    /// fetch can't hold up a standby teardown elsewhere. Results are
+    /// recorded as they come back: a synchronous step, and adding
+    /// capabilities never invalidates what a gated pass is doing.</summary>
+    private async Task PrefetchCapabilitiesAsync(IEnumerable<string> radarIds, bool joinRunning, CancellationToken ct)
     {
-        var fetched = new List<(string Id, RadarCapabilities? Caps)>();
-        foreach (var r in _radars)
+        var now = UtcNow();
+        var owned = new List<(string Id, Task<RadarCapabilities?> Fetch)>();
+        var awaited = new List<(string Id, Task<RadarCapabilities?> Fetch)>();
+        foreach (var id in radarIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal))
         {
-            if (string.IsNullOrEmpty(r.Id)) continue;
-            if (_capabilities.TryGetValue(r.Id, out var caps) && caps is not null && !IsProvisional(caps)) continue;
-            if (!MayFetchCapabilities(r.Id)) continue;
-            fetched.Add((r.Id, await FetchCapabilitiesAsync(r.Id, ct)));
+            if (_capsFetches.TryGetValue(id, out var running))
+            {
+                if (joinRunning) awaited.Add((id, running));
+                continue;
+            }
+            if (!NeedsCapabilities(id) || !MayFetchCapabilities(id, now)) continue;
+            var fetch = FetchCapabilitiesAsync(id, ct);
+            _capsFetches[id] = fetch;
+            owned.Add((id, fetch));
+            awaited.Add((id, fetch));
         }
-        RecordCapabilities(fetched);
+        if (awaited.Count == 0) return;
+        try { await Task.WhenAll(awaited.Select(f => f.Fetch)); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // A joined fetch was cancelled with the pass that started it;
+            // what did come back is still recorded.
+        }
+        finally
+        {
+            foreach (var (id, fetch) in owned)
+            {
+                if (_capsFetches.TryGetValue(id, out var current) && ReferenceEquals(current, fetch))
+                    _capsFetches.Remove(id);
+            }
+        }
+        RecordCapabilities(awaited
+            .Where(f => f.Fetch.IsCompletedSuccessfully)
+            .Select(f => (f.Id, f.Fetch.Result))
+            .ToList());
     }
+
+    private bool NeedsCapabilities(string radarId) =>
+        !(_capabilities.TryGetValue(radarId, out var caps) && caps is not null && !IsProvisional(caps));
 
     private async Task<RadarCapabilities?> FetchCapabilitiesAsync(string radarId, CancellationToken ct)
     {
@@ -622,8 +852,8 @@ public sealed class RadarOverlayManager
         }
     }
 
-    private bool MayFetchCapabilities(string radarId) =>
-        !_capsFailedAt.TryGetValue(radarId, out var failedAt) || UtcNow() - failedAt >= CapabilitiesRetrySpacing;
+    private bool MayFetchCapabilities(string radarId, DateTime now) =>
+        !_capsFailedAt.TryGetValue(radarId, out var failedAt) || now - failedAt >= CapabilitiesRetrySpacing;
 
     // Stores non-null results (one dictionary copy for the batch, so the
     // range dropdown re-renders once) and stamps failed or provisional
@@ -649,30 +879,30 @@ public sealed class RadarOverlayManager
     /// <c>supportedRanges</c> nor the range control's
     /// <c>validValues</c>).</summary>
     internal static bool IsProvisional(RadarCapabilities caps) =>
-        !HasGeometry(caps)
+        caps is not { SpokesPerRevolution: > 0, MaxSpokeLength: > 0 }
         || caps.MaxRange <= 0
         || (caps.SupportedRanges.Length == 0
             && !(caps.Controls is not null
                  && caps.Controls.TryGetValue("range", out var range)
                  && range.ValidValues is { Length: > 0 }));
 
-    private static bool HasGeometry(RadarCapabilities? caps) =>
-        caps is { SpokesPerRevolution: > 0, MaxSpokeLength: > 0 };
-
     /// <summary>Turn the overlay on for any radar that started
     /// transmitting (unless the user has stickily disabled it), and tear
     /// it down for any radar in standby / off. The per-radar rule lives
     /// in <see cref="RadarOverlayAutoToggle"/>. On top of it, one overlay
     /// per physical radar (<see cref="RadarGroup"/>): of a dual-range
-    /// radar's entries only the lowest id is auto-enabled, and none while
-    /// the group already shows one. A manual tick still opens the
-    /// second.</summary>
+    /// radar's entries only the lowest id whose overlay opens is
+    /// auto-enabled, and none while the group already shows one or the
+    /// helm turned a transmitting member off. A manual tick still opens
+    /// the second.</summary>
     private async Task ApplyAutoToggleAsync(CancellationToken ct)
     {
         var enables = new List<RadarInfo>();
         foreach (var r in _radars)
         {
-            if (string.IsNullOrEmpty(r.Id)) continue;
+            // A radar that stopped asking for an overlay ends its failure
+            // episode: a failed start after the next transmit toasts again.
+            if (r.Status is not null && !IsTransmitting(r.Status)) _failureToasted.Remove(r.Id);
             var action = RadarOverlayAutoToggle.Decide(
                 status: r.Status,
                 overlayOn: _enabled.Contains(r.Id),
@@ -685,28 +915,40 @@ public sealed class RadarOverlayManager
         }
         if (enables.Count == 0) return;
         var groupsShown = _enabled.Select(RadarGroup.KeyOf).ToHashSet(StringComparer.Ordinal);
+        // The helm turned a transmitting range off: that is the helm's
+        // choice for this antenna's picture, so its other range doesn't
+        // open in its place.
+        foreach (var r in _radars)
+        {
+            if (_userDisabled.Contains(r.Id) && IsTransmitting(r.Status)) groupsShown.Add(RadarGroup.KeyOf(r.Id));
+        }
         // _radars is sorted by id, so the first candidate of a group is
-        // its lowest id.
+        // its lowest id. Only an overlay that opened claims the group: a
+        // range whose start failed leaves it to the next one.
         foreach (var r in enables)
         {
-            if (!groupsShown.Add(RadarGroup.KeyOf(r.Id))) continue;
-            await EnableAsync(r, ct);
+            string group = RadarGroup.KeyOf(r.Id);
+            if (groupsShown.Contains(group)) continue;
+            if (await EnableAsync(r, userInitiated: false, ct)) groupsShown.Add(group);
         }
     }
+
+    private static bool IsTransmitting(string? status) =>
+        string.Equals(status, RadarStatus.Transmit, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Forward range changes for any active overlay. Skips
     /// radars whose range is unchanged since the last push - the JS
     /// layer recomputes its bounds + reposition on every range update
-    /// and we don't want to thrash that on every poll.</summary>
+    /// and we don't want to thrash that on every poll. A push the JS
+    /// layer didn't take is repeated on the next pass.</summary>
     private async Task PushRangeUpdatesAsync(CancellationToken ct)
     {
         foreach (var r in _radars)
         {
-            if (string.IsNullOrEmpty(r.Id) || r.Range is not int range) continue;
+            if (r.Range is not int range) continue;
             if (!_enabled.Contains(r.Id)) continue;
             if (_lastRange.TryGetValue(r.Id, out var prev) && prev == range) continue;
-            _lastRange[r.Id] = range;
-            await _host.UpdateRangeAsync(r.Id, range, ct);
+            if (await _host.UpdateRangeAsync(r.Id, range, ct)) _lastRange[r.Id] = range;
         }
     }
 
@@ -725,6 +967,7 @@ public sealed class RadarOverlayManager
     {
         _store.OnChanged -= HandleStoreChanged;
         _host.SpokeStreamStateChanged -= HandleSpokeStreamState;
+        if (_tokens is not null) _tokens.OnTokenChanged -= HandleTokenChanged;
     }
 
     // Replacing a run: the old loop's source is cancelled (its callback
@@ -742,4 +985,14 @@ public sealed class RadarOverlayManager
     private void RaiseChanged() => OnChanged?.Invoke();
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>When a published radar's status and range were known.</summary>
+    private readonly record struct FieldTimes(DateTime? StatusAt, DateTime? RangeAt);
+
+    /// <summary>A field value and the instant it was known.</summary>
+    private readonly record struct Timed<T>(T Value, DateTime At);
+
+    /// <summary>What one REST read said about a radar (either field null
+    /// when unknown) and when the read started.</summary>
+    private sealed record RestRead(string? Status, int? Range, DateTime At);
 }

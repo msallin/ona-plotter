@@ -384,13 +384,27 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task Radar_Control_StampedWithTheUpdatesTimestamp()
+    {
+        // signalk-server replays its cached values on resubscribe with
+        // the timestamp it stamped on receipt: the store keeps that age
+        // (mapped onto the client clock) instead of the arrival time.
+        var r = NewRig();
+        r.Time.Advance(TimeSpan.FromMinutes(10));
+        r.Self("radars.nav0231A.controls.power", "2");
+
+        await Assert.That(r.Radar.Entries["nav0231A"].StatusUtc).IsEqualTo(TestClock.FixedUtcNow);
+        await Assert.That(r.Radar.Covers("nav0231A")).IsTrue();
+    }
+
+    [Test]
     public async Task Radar_OtherControl_LandsNowhere()
     {
         var r = NewRig();
         r.Self("radars.nav0231A.controls.gain", "50");
 
         await Assert.That(r.Radar.Entries).IsEmpty();
-        await Assert.That(r.Radar.LastUpdateUtc).IsNull();
+        await Assert.That(r.Radar.Covers("nav0231A")).IsFalse();
         await Assert.That(r.Ais.GetVessels()).IsEmpty();
     }
 

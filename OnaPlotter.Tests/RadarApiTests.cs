@@ -410,6 +410,46 @@ public class RadarApiTests
         await Assert.That(RadarApi.StateCallTimeout).IsEqualTo(TimeSpan.FromSeconds(3));
     }
 
+    // --- GetCapabilitiesAsync call cap ----------------------------------
+
+    [Test]
+    public async Task GetCapabilities_SlowerThanTheCallCap_IsNull()
+    {
+        // A provider that never answers /capabilities must not keep a
+        // transmitting radar's overlay waiting for HttpClient's long
+        // default timeout. Same bounded handler as the /state cap test.
+        var handler = new AsyncHandler(async (req, ct) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).WaitAsync(TimeSpan.FromSeconds(10));
+            return Json("{}");
+        });
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(),
+            NullLogger<RadarApi>.Instance, stateCallTimeout: RadarApi.StateCallTimeout,
+            capabilitiesCallTimeout: TimeSpan.FromMilliseconds(50));
+
+        await Assert.That(await api.GetCapabilitiesAsync("nav0231A")).IsNull();
+    }
+
+    [Test]
+    public async Task GetCapabilities_CallerCancel_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        var handler = new AsyncHandler((req, ct) =>
+        {
+            cts.Cancel();
+            throw new TaskCanceledException("cancelled");
+        });
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+
+        await Assert.That(async () => await api.GetCapabilitiesAsync("nav0231A", cts.Token)).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task CapabilitiesCallTimeout_IsThreeSeconds()
+    {
+        await Assert.That(RadarApi.CapabilitiesCallTimeout).IsEqualTo(TimeSpan.FromSeconds(3));
+    }
+
     // --- ParseState ---------------------------------------------------
 
     private static RadarLiveState ParseState(string json) =>

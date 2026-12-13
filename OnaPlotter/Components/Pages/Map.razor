@@ -1449,23 +1449,30 @@
             Logger.LogHandledError("[map] visibility-edges hook failed", ex);
         }
 
-        // Hand the loaded module to the radar overlay host so the
-        // manager can drive it. Wired here (not in DI) because the
-        // module reference only exists after the import resolves.
-        // Toast surface plugged in once - the manager calls back
-        // through here on overlay-start failures.
-        RadarOverlayHost.SetModule(module);
-        // Manager and host are singletons; on nav-away the prior
-        // module is disposed but _enabled / _lastRange still claim
-        // overlays are running. Tell the manager to forget the JS-
-        // side memory so the bootstrap radar poll below re-issues
-        // startRadarOverlay against the fresh module.
-        RadarOverlay.OnHostModuleReplaced();
-        RadarOverlay.OnError = msg => Toasts.Error(msg);
-        RadarOverlay.OnChanged += HandleRadarChanged;
-        // Live radar state (stream + REST fallback poll) for as long as
-        // the page is mounted; DisposeAsync cancels it.
-        RadarOverlay.Start(_radarCts.Token);
+        // The manager and the host are singletons shared with the next
+        // Map instance: a page disposed while the import was in flight
+        // must not hand them its module, clear the new page's overlays
+        // or take over their live-state run.
+        if (!_radarCts.IsCancellationRequested)
+        {
+            // Hand the loaded module to the radar overlay host so the
+            // manager can drive it. Wired here (not in DI) because the
+            // module reference only exists after the import resolves.
+            // Toast surface plugged in once - the manager calls back
+            // through here on overlay-start failures.
+            RadarOverlayHost.SetModule(module);
+            // On nav-away the prior module is disposed but _enabled /
+            // _lastRange still claim overlays are running. Tell the
+            // manager to forget the JS-side memory so the bootstrap
+            // radar poll below re-issues startRadarOverlay against the
+            // fresh module.
+            RadarOverlay.OnHostModuleReplaced();
+            RadarOverlay.OnError = msg => Toasts.Error(msg);
+            RadarOverlay.OnChanged += HandleRadarChanged;
+            // Live radar state (stream + REST fallback poll) for as long
+            // as the page is mounted; DisposeAsync cancels it.
+            RadarOverlay.Start(_radarCts.Token);
+        }
 
         // Per-tick / per-event sync controllers. Each owns a slice of
         // the "diff state + interop pipeline" so the page stays a thin
