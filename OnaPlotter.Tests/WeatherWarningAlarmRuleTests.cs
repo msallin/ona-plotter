@@ -153,6 +153,30 @@ public class WeatherWarningAlarmRuleTests
     }
 
     [Test]
+    public async Task Message_LongTypeAndSource_KeepTheEndAndAsOfTimes()
+    {
+        var w = Warning(type: new string('T', 170), source: new string('S', 100), details: new string('d', 300));
+
+        string message = WeatherWarningAlarmRule.Message(w, "03.01 18:00", "02.01 12:15");
+
+        await Assert.That(message.Length).IsLessThanOrEqualTo(WeatherWarningAlarmRule.MaxMessageLength);
+        await Assert.That(message).StartsWith(new string('T', WeatherWarningAlarmRule.MaxTypeLength - 1) + "\u2026: d");
+        await Assert.That(message).EndsWith(
+            $"(until 03.01 18:00, {new string('S', WeatherWarningAlarmRule.MaxSourceLength - 1)}\u2026, as of 02.01 12:15)");
+    }
+
+    [Test]
+    public async Task Message_LongTypeWithoutDetails_StillWithinTheLimit()
+    {
+        var w = Warning(type: new string('T', 170), details: null);
+
+        string message = WeatherWarningAlarmRule.Message(w, "18:00", "12:15");
+
+        await Assert.That(message.Length).IsLessThanOrEqualTo(WeatherWarningAlarmRule.MaxMessageLength);
+        await Assert.That(message).EndsWith("(until 18:00, MetService, as of 12:15)");
+    }
+
+    [Test]
     public async Task Message_NoTypeNoSource()
     {
         var w = Warning(type: null, source: null, details: "Heavy rain");
