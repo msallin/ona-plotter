@@ -14,7 +14,9 @@ namespace OnaPlotter.Services.Weather;
 /// connect and every <see cref="ProbeRetryUnavailable"/> while the
 /// server has no provider (<c>{}</c>) or no Weather API (404). Nothing
 /// else is requested until a provider is there, so a server without one
-/// sees one GET per 10 minutes.</item>
+/// sees one GET per 10 minutes. A probe that fails (transport, 5xx) is
+/// retried with backoff, also while a provider is held; one that finds
+/// another default provider drops everything the old one forecast.</item>
 /// <item><b>Own-position forecast</b> when none is held, the held one is
 /// <see cref="ForecastRefresh"/> old, or the boat moved
 /// <see cref="MoveRefetchMeters"/> from where it was fetched.</item>
@@ -74,6 +76,10 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private bool _probeRequested = true;
     private DateTime _probeDueUtc = DateTime.MinValue;
     private TimeSpan _probeBackoff = BackoffMin;
+    // A probe failed (transport, 5xx) and is retried at _probeDueUtc with
+    // backoff, whatever the availability: a failed re-probe while a
+    // provider is Available must not wait for the next connect.
+    private bool _probeRetryPending;
     private DateTime _forecastDueUtc = DateTime.MinValue;
     private TimeSpan _forecastBackoff = BackoffMin;
     private DateTime _warningsDueUtc = DateTime.MinValue;
@@ -177,7 +183,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         if (_authBlocked) return;
 
         bool available = _store.Availability == WeatherAvailability.Available;
-        if (_probeRequested || (!available && now >= _probeDueUtc))
+        if (_probeRequested || ((_probeRetryPending || !available) && now >= _probeDueUtc))
         {
             _probeRequested = false;
             await ProbeAsync(now, ct);
@@ -213,6 +219,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         {
             var providers = result.Value ?? [];
             _probeBackoff = BackoffMin;
+            _probeRetryPending = false;
             if (providers.Count == 0)
             {
                 _store.ApplyAvailability(WeatherAvailability.NoProvider, null);
@@ -220,9 +227,19 @@ public sealed class WeatherPoller : IHostedService, IDisposable
                 return;
             }
             var provider = providers.FirstOrDefault(p => p.IsDefault) ?? providers[0];
-            // A provider that (re)appeared starts with a clean slate, not
-            // the backoff the previous one ran up.
-            if (_store.Availability != WeatherAvailability.Available) ResetFetchSchedules();
+            bool appeared = _store.Availability != WeatherAvailability.Available;
+            // Another default provider (told apart by its display name; the
+            // plugin id is never keyed on): what the old one forecast is
+            // not this one's forecast.
+            bool replaced = !appeared && _store.ProviderName != provider.Name;
+            if (replaced)
+            {
+                _forecasts.ClearCache();
+                _route.Clear();
+            }
+            // A provider that (re)appeared or replaced another starts with a
+            // clean slate, not the backoff the previous one ran up.
+            if (appeared || replaced) ResetFetchSchedules();
             _store.ApplyAvailability(WeatherAvailability.Available, provider.Name);
             return;
         }
@@ -232,14 +249,17 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         switch (failure)
         {
             case WeatherFailure.ServerTooOld:
+                _probeRetryPending = false;
                 _store.ApplyAvailability(WeatherAvailability.NoWeatherApi, null);
                 _probeDueUtc = now + ProbeRetryUnavailable;
                 break;
             case WeatherFailure.Auth:
+                _probeRetryPending = false;
                 _authBlocked = true;
                 _store.ApplyFailure(failure, result.Error);
                 break;
             default:
+                _probeRetryPending = true;
                 _store.ApplyFailure(failure, result.Error);
                 _probeDueUtc = now + _probeBackoff;
                 _probeBackoff = NextBackoff(_probeBackoff);
