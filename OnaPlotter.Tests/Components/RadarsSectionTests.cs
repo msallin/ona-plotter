@@ -28,13 +28,15 @@ public class RadarsSectionTests
     private static IRenderedComponent<RadarsSection> RenderExpanded(
         Bunit.BunitContext ctx,
         RadarInfo[] radars,
-        IReadOnlyDictionary<string, RadarCapabilities?>? caps = null)
+        IReadOnlyDictionary<string, RadarCapabilities?>? caps = null,
+        IReadOnlySet<string>? enabled = null,
+        IReadOnlyDictionary<string, string>? streamStates = null)
     {
-        IReadOnlySet<string> enabled = new HashSet<string>();
         var cut = ctx.Render<RadarsSection>(p => p
             .Add(x => x.Radars, radars)
-            .Add(x => x.Enabled, enabled)
-            .Add(x => x.Capabilities, caps ?? new Dictionary<string, RadarCapabilities?>()));
+            .Add(x => x.Enabled, enabled ?? new HashSet<string>())
+            .Add(x => x.Capabilities, caps ?? new Dictionary<string, RadarCapabilities?>())
+            .Add(x => x.StreamStates, streamStates ?? new Dictionary<string, string>()));
         cut.Find(".section-toggle").Click();
         return cut;
     }
@@ -263,5 +265,67 @@ public class RadarsSectionTests
         await Assert.That(chips[1].GetAttribute("class")!).Contains("radar-status-unknown");
         await Assert.That(chips[1].GetAttribute("class")!).DoesNotContain("hidden");
         await Assert.That(chips[2].GetAttribute("class")!).Contains("radar-status-unknown");
+    }
+
+    // --- spoke-stream chip ----------------------------------------------
+
+    [Test]
+    [Arguments("stale", "radar-status-nodata", "NO DATA")]
+    [Arguments("closed", "radar-status-nodata", "NO DATA")]
+    [Arguments("noHeading", "radar-status-nohdg", "NO HDG")]
+    public async Task Ticked_Overlay_Without_A_Picture_Shows_Why(string state, string cssClass, string label)
+    {
+        // Ticked radar transmitting, overlay open, but nothing painted:
+        // the row says why next to the TRANSMIT chip.
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Radar("r1")],
+            enabled: new HashSet<string> { "r1" },
+            streamStates: new Dictionary<string, string> { ["r1"] = state });
+
+        var chip = cut.Find("." + cssClass);
+        await Assert.That(chip.TextContent.Trim()).IsEqualTo(label);
+        await Assert.That(chip.ClassList.Contains("radar-status-chip")).IsTrue();
+        await Assert.That(chip.GetAttribute("title")).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("live")]
+    [Arguments("connecting")]
+    [Arguments("something-new")]
+    public async Task Painting_Or_Opening_Overlay_Shows_No_Stream_Chip(string state)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Radar("r1")],
+            enabled: new HashSet<string> { "r1" },
+            streamStates: new Dictionary<string, string> { ["r1"] = state });
+
+        await Assert.That(cut.FindAll(".radar-status-nodata, .radar-status-nohdg").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Radar_Without_A_Stream_State_Shows_No_Stream_Chip()
+    {
+        // The manager holds states only for open or opening overlays; a
+        // radar without one (overlay off) gets no chip.
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Radar("r1"), Radar("r2")],
+            streamStates: new Dictionary<string, string> { ["r2"] = "stale" });
+
+        await Assert.That(cut.FindAll(".radar-status-nodata").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Hint_Describes_Auto_Open_And_The_Chips()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Radar("r1")]);
+
+        string hint = string.Join(' ', cut.Find(".chart-section-hint").TextContent
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        await Assert.That(hint).Contains("opens by itself when the radar transmits");
+        await Assert.That(hint).Contains("clears when spokes stop");
+        await Assert.That(hint).Contains("NO HDG");
+        await Assert.That(hint).DoesNotContain("empty overlay");
     }
 }

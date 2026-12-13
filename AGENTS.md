@@ -563,6 +563,31 @@ Overzoom is per chart:
 chart's `AllowUpscale`) and `overzoomLayer.js` (`withOverzoom`) applies
 them; the built-in OSM / OpenSeaMap opt out.
 
+**Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides,
+`radarLayer.js` paints. Status and range come from the v1 stream
+(`radars.*.controls.power|range` -> `RadarControlDeltaHandler` ->
+`RadarStateStore`); mayara publishes a control only on change, so a radar
+counts as followed once any value for it arrived on the current
+connection, and `/state` is polled (every 10 s) only for radars the
+stream doesn't follow. Each field carries the instant it was known; the
+newest wins. No overlay without a list `version` >= 3.4.0 (toast plus the
+Paths page title) or real capabilities. It opens by itself on transmit,
+stays up through warming, and opens one overlay per physical radar
+(`RadarGroup.KeyOf`: the lowest id of a dual-range pair; the helm can tick
+the other). Geometry: the `range` each spoke carries is authoritative for
+the canvas and the rings; the control range is HUD / Layers text (and the
+canvas size before the first spoke). Heading: north-up needs a true
+heading (`NavigationData.HeadingTrueResolved`: true, else magnetic +
+variation, never COG or 0); per spoke the opt-in wire bearing, else angle
++ heading, else the wire bearing, else the spoke is not painted. JS
+reports `OnSpokeStreamState` (`connecting`, `live`, `stale`, `closed`,
+`noHeading`, `dropped`); 5 s without spokes, a socket close or a page
+pause clears the canvas. The NO DATA / NO HDG chips come from
+`RadarStreamChip` only, so the HUD card and Layers agree. Weak returns
+show unless the helm sets "Hide weak radar returns"
+(`radarClutterFilter.v1`). Heading inputs carry no freshness yet: a dead
+compass leaves the last heading in use.
+
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).
 SetMaxRadius = `PUT navigation.anchor.maxRadius {value: N}`. Raise =

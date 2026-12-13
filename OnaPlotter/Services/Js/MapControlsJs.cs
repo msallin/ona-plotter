@@ -49,6 +49,9 @@ public sealed class MapControlsJs : IMapControlsJs
     public Task SetRadarUseWireBearingAsync(bool value)
         => _js.InvokeVoidAsync("setRadarUseWireBearing", value);
 
+    public Task SetRadarClutterFilterAsync(bool enabled)
+        => _js.InvokeVoidAsync("setRadarClutterFilter", enabled);
+
     public Task SetRadarBearingCorrectionAsync(double degrees)
         => _js.InvokeVoidAsync("setRadarBearingCorrection", degrees);
 

@@ -257,22 +257,26 @@ public interface IMapDisplaySettings
     /// <c>radarBearingCorrection.v1</c>.</summary>
     double RadarBearingCorrectionDeg { get; }
 
-    /// <summary>When true, the radar overlay trusts the wire spoke's
-    /// optional <c>bearing</c> field as true-north-referenced and paints
-    /// it directly. When false (default), the wire bearing is ignored
-    /// and the spoke index is always composed from <c>angle</c> plus the
-    /// boat's true-north heading.
-    /// <para>Default false because the Signal K Radar API v3.1 spec
-    /// says <c>bearing</c> is true-north-referenced but at least one
-    /// production provider (Mayara) fills it with the radar's internal
-    /// HS-corrected value, which is typically ~0 when no heading sensor
-    /// is wired into the radar. Trusting that wire field then paints
-    /// every spoke bow-up regardless of actual heading, which looks
-    /// correct only when the boat happens to point near north. Helms
-    /// whose provider verifiably emits true-north bearings can flip
-    /// this on for a tiny CPU saving (one less add + one less LUT
-    /// lookup per spoke), but most should leave it off.</para></summary>
+    /// <summary>When true, the radar overlay prefers the wire spoke's
+    /// optional <c>bearing</c> field over own heading and paints it
+    /// directly. When false (default), a spoke is placed at
+    /// <c>angle</c> plus the boat's true heading, and the wire bearing
+    /// is used only while the plotter has no true heading.
+    /// <para>Default false because mayara fills <c>bearing</c> as
+    /// heading plus angle from the radar's own heading input when one is
+    /// wired (which may be magnetic), else from the server's
+    /// <c>navigation.headingTrue</c>, and omits it without either.
+    /// Preferring it is right only when the radar's heading input is
+    /// true.</para></summary>
     bool RadarUseWireBearing { get; }
+
+    /// <summary>Helm setting "Hide weak radar returns": the overlay
+    /// leaves normal returns below the radar legend's medium-return
+    /// level transparent (sea clutter). Default false: every return the
+    /// radar reports is painted, because the weak ones are often the
+    /// small craft and buoys at range. Persisted as
+    /// <c>radarClutterFilter.v1</c>.</summary>
+    bool RadarClutterFilter { get; }
 
     Task SetMapOrientationAsync(string value);
     Task SetShipOrientationSourceAsync(string value);
@@ -309,6 +313,7 @@ public interface IMapDisplaySettings
     Task SetRadarRangeRingsEnabledAsync(bool value);
     Task SetRadarRangeRingsCountAsync(int value);
     Task SetRadarUseWireBearingAsync(bool value);
+    Task SetRadarClutterFilterAsync(bool value);
     Task SetRadarBearingCorrectionDegAsync(double value);
     Task SetTideVisibleAsync(bool value);
 }

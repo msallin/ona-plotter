@@ -68,7 +68,8 @@
 //   * A picture never outlives its data: a socket close, a page
 //     pause, or 5 s without a spoke on an open socket clears the
 //     canvas. Each overlay reports its stream state (connecting, live,
-//     stale, closed, noHeading) to C# through cfg.host.
+//     stale, closed, noHeading; dropped when a failing map takes it
+//     down) to C# through cfg.host.
 //   * The canvas sits in its own pane above the chart overlays and
 //     below the vector overlay pane, so routes, the course line and
 //     the range rings draw over the sweep, and night mode filters it
@@ -267,9 +268,9 @@ function refreshAllRangeRings() {
             // helm's chart. Log + drop the dead record so subsequent
             // iterations skip it.
             console.warn('[radar] refreshRangeRings threw; dropping overlay', e);
-            // C# still counts the overlay as open; `closed` at least
-            // tells the helm nothing is painted.
-            rec._setState('closed');
+            // `dropped` tells C# the overlay is gone: it forgets it and
+            // reopens it while the radar transmits.
+            rec._setState('dropped');
             try { rec.destroy(); } catch (_) { /* already gone */ }
             activeRadars.delete(id);
         }
@@ -934,7 +935,7 @@ class RadarOverlay {
      * reports nothing: C# stopped it. The host may already be disposed
      * (page navigating away); that failure is of no interest here.
      *
-     * @param {'connecting'|'live'|'stale'|'closed'|'noHeading'} state
+     * @param {'connecting'|'live'|'stale'|'closed'|'noHeading'|'dropped'} state
      */
     _setState(state) {
         if (this.destroyed || this.state === state) return;

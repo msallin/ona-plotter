@@ -93,6 +93,12 @@ internal sealed class AisDeltaHandler
             }
             if (value.TryGetElement(out var targetEl) && targetEl.ValueKind == JsonValueKind.Object)
             {
+                // The radar gave the target up: gone, like a null.
+                if (IsLost(targetEl))
+                {
+                    _ais.RemoveContext(ctx);
+                    return;
+                }
                 // Translate into the field-keyed shape AisVessel.Apply
                 // understands. Position first so the vessel has
                 // coordinates on the first delta; motion fields follow
@@ -117,8 +123,27 @@ internal sealed class AisDeltaHandler
         }
 
         // Per-field shape: value is the field's primitive; pass through.
+        // A "status" of "lost" ends the target, like the whole-object
+        // shape's.
+        if (target.Field.SequenceEqual("status")
+            && value.TryGetString(out var status) && status == LostStatus)
+        {
+            _ais.RemoveContext(ctx);
+            return;
+        }
         _ais.Apply(ctx, FieldName(target.Field), value);
     }
+
+    // ARPA target status: "acquiring" / "tracking" / "lost". A lost target
+    // is no longer tracked; the mayara plugin deletes it the same way.
+    // Input:  {"status":"lost","position":{...}}  -> true
+    private static bool IsLost(JsonElement target) =>
+        target.TryGetProperty("status", out var status) && IsLostStatus(status);
+
+    private static bool IsLostStatus(JsonElement status) =>
+        status.ValueKind == JsonValueKind.String && status.ValueEquals(LostStatus);
+
+    private const string LostStatus = "lost";
 
     // The fields AisVessel.Apply knows come back as literals, so the
     // common per-field shape allocates nothing for the field name.

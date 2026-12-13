@@ -531,4 +531,81 @@ public class RadarApiTests
         await Assert.That(radar.Status).IsEqualTo("standby");
         await Assert.That(radar.Range).IsEqualTo(926);
     }
+
+    // --- control write errors --------------------------------------------
+
+    private static RadarApi ApiAnswering(HttpStatusCode status, string body) =>
+        new(ApiTestHelpers.MockClient(_ => Json(body, status)), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+
+    [Test]
+    public async Task SetControl_MayaraRejection_ShowsTheRadarsOwnMessage()
+    {
+        // Range PUT above the radar's maximum: mayara answers 400, the
+        // plugin passes "HTTP 400: <mayara body>" on as its error, and
+        // signalk-server wraps that in its own envelope.
+        const string serverBody = """
+            {"state":"FAILED","statusCode":400,"message":"HTTP 400: {\"state\":\"FAILED\",\"statusCode\":400,\"message\":\"Control range value 12000 is not a legal value\"}"}
+            """;
+        var api = ApiAnswering(HttpStatusCode.BadRequest, serverBody);
+
+        var r = await api.SetControlAsync("nav0231A", "range", ControlValue.ForRange(12000));
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("Control range value 12000 is not a legal value");
+        await Assert.That(r.StatusCode).IsEqualTo(400);
+    }
+
+    [Test]
+    public async Task SetControl_Forbidden_AsksForWriteAccess()
+    {
+        // A read-only (or not logged-in) user: signalk-server refuses
+        // every control write with 403.
+        var api = ApiAnswering(HttpStatusCode.Forbidden, """{"state":"FAILED","statusCode":403,"message":"Unauthorised"}""");
+
+        var r = await api.SetControlAsync("nav0231A", "power", ControlValue.ForRange(1852));
+
+        await Assert.That(r.Error).IsEqualTo(RadarApi.WriteAccessError);
+        await Assert.That(r.StatusCode).IsEqualTo(403);
+    }
+
+    [Test]
+    public async Task SetControl_Success_IsOk()
+    {
+        var api = ApiAnswering(HttpStatusCode.OK, """{"state":"COMPLETED","statusCode":200}""");
+
+        var r = await api.SetControlAsync("nav0231A", "range", ControlValue.ForRange(1852));
+
+        await Assert.That(r.Success).IsTrue();
+        await Assert.That(r.Error).IsNull();
+    }
+
+    [Test]
+    [Arguments(null, null)]
+    [Arguments("", "")]
+    [Arguments("Failed to set control", "Failed to set control")]
+    [Arguments("HTTP 400", "HTTP 400")]
+    [Arguments("HTTP 400: ", "HTTP 400: ")]
+    [Arguments("HTTP 500: Internal Server Error", "HTTP 500: Internal Server Error")]
+    [Arguments("HTTP abc: {\"message\":\"x\"}", "HTTP abc: {\"message\":\"x\"}")]
+    [Arguments("HTTP : {\"message\":\"x\"}", "HTTP : {\"message\":\"x\"}")]
+    [Arguments("HTTP 400: {not json", "HTTP 400: {not json")]
+    [Arguments("HTTP 400: {\"error\":\"x\"}", "HTTP 400: {\"error\":\"x\"}")]
+    [Arguments("HTTP 400: {\"message\":42}", "HTTP 400: {\"message\":42}")]
+    [Arguments("HTTP 400: {\"message\":\"  \"}", "HTTP 400: {\"message\":\"  \"}")]
+    [Arguments("HTTP 400: [\"message\"]", "HTTP 400: [\"message\"]")]
+    [Arguments("HTTP 400: {\"message\":\"Control gain value 101 is out of range\"}", "Control gain value 101 is out of range")]
+    [Arguments("HTTP 404: {\"message\":\"Radar nav9 not found\"}\n", "Radar nav9 not found")]
+    public async Task WriteErrorText_UnwrapsOnlyAProviderEnvelope(string? error, string? expected)
+    {
+        await Assert.That(RadarApi.WriteErrorText(error, 400)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task WriteErrorText_403_WinsOverAnyText()
+    {
+        await Assert.That(RadarApi.WriteErrorText("HTTP 403: {\"message\":\"x\"}", 403)).IsEqualTo(RadarApi.WriteAccessError);
+        await Assert.That(RadarApi.WriteErrorText(null, 403)).IsEqualTo(RadarApi.WriteAccessError);
+        await Assert.That(RadarApi.WriteErrorText("Unauthorized", 401)).IsEqualTo(RadarApi.WriteAccessError);
+        await Assert.That(RadarApi.WriteErrorText("request timed out", null)).IsEqualTo("request timed out");
+    }
 }

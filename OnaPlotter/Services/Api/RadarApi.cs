@@ -211,13 +211,54 @@ public sealed class RadarApi : IRadarApi
         }
     }
 
-    /// <summary>Writes one control. On rejection <see cref="ResourceHttp"/>
-    /// surfaces the server's error text as <see cref="ApiResult.Error"/>.</summary>
-    public Task<ApiResult> SetControlAsync(string radarId, string controlId, ControlValue value, CancellationToken ct = default)
+    /// <summary>Text the helm sees when the server refuses a control write
+    /// for lack of write access (HTTP 401 / 403: not logged in, or a
+    /// read-only account).</summary>
+    public const string WriteAccessError = "Radar controls need a login with write access on the server";
+
+    /// <summary>Writes one control. On rejection <see cref="ApiResult.Error"/>
+    /// carries the radar's own reason (<see cref="WriteErrorText"/>).</summary>
+    public async Task<ApiResult> SetControlAsync(string radarId, string controlId, ControlValue value, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(radarId) || string.IsNullOrEmpty(controlId))
-            return Task.FromResult(ApiResult.Fail("missing radar or control id"));
+            return ApiResult.Fail("missing radar or control id");
         var url = _baseUrl.Combine(SignalKUrls.RadarControl(radarId, controlId));
-        return ResourceHttp.PutAsync(_http, url, value, ct, s_json);
+        var result = await ResourceHttp.PutAsync(_http, url, value, ct, s_json);
+        return result.Success ? result : ApiResult.Fail(WriteErrorText(result.Error, result.StatusCode), result.StatusCode);
+    }
+
+    /// <summary>A refused control write's error in words for a toast.
+    /// 401 / 403: <see cref="WriteAccessError"/>. The mayara plugin passes the
+    /// radar server's HTTP failure on as text, which signalk-server puts
+    /// in its envelope's message; the radar's own message inside is the
+    /// useful part.
+    /// <code>
+    /// Input:  HTTP 400: {"state":"FAILED","statusCode":400,"message":"Control range value 12000 is not a legal value"}
+    /// Output: Control range value 12000 is not a legal value
+    /// </code>
+    /// Any other text is returned as it is.</summary>
+    internal static string? WriteErrorText(string? error, int? statusCode)
+    {
+        if (statusCode is 401 or 403) return WriteAccessError;
+        const string prefix = "HTTP ";
+        if (error is null || !error.StartsWith(prefix, StringComparison.Ordinal)) return error;
+        int colon = error.IndexOf(": ", StringComparison.Ordinal);
+        if (colon <= prefix.Length
+            || !int.TryParse(error.AsSpan(prefix.Length, colon - prefix.Length),
+                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+            return error;
+        var body = error.AsSpan(colon + 2).Trim();
+        if (body.Length == 0 || body[0] != '{') return error;
+        try
+        {
+            using var doc = JsonDocument.Parse(body.ToString());
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("message", out var message)
+                   && message.ValueKind == JsonValueKind.String
+                   && !string.IsNullOrWhiteSpace(message.GetString())
+                ? message.GetString()
+                : error;
+        }
+        catch (JsonException) { return error; }
     }
 }

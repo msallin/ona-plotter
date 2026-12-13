@@ -400,6 +400,7 @@
     <OnaPlotter.Components.Map.Hud.HudRadarCard
         Radars="Radars"
         Capabilities="RadarCapabilities"
+        StreamStates="RadarStreamStates"
         OnSetPower="OnSetRadarPower"
         OnSetRange="OnSetRadarRange" />
 }
@@ -939,6 +940,11 @@
     /// metadata). Drives the range stepper's option list.</summary>
     [Parameter] public IReadOnlyDictionary<string, OnaPlotter.Models.RadarCapabilities?> RadarCapabilities { get; set; } =
         new Dictionary<string, OnaPlotter.Models.RadarCapabilities?>();
+
+    /// <summary>Spoke-stream state per open radar overlay; the radar
+    /// card's NO DATA / NO HDG chip.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> RadarStreamStates { get; set; } =
+        new Dictionary<string, string>();
 
     /// <summary>Forwarded from the radar HUD's Stby / Transmit buttons
     /// up to Map.razor, which calls

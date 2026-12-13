@@ -27,6 +27,20 @@ public class MapControlsJsTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SetRadarClutterFilterAsync_PassesBool(bool enabled)
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+
+        await sut.SetRadarClutterFilterAsync(enabled);
+
+        await Assert.That(fake.Calls[0].id).IsEqualTo("setRadarClutterFilter");
+        await Assert.That((bool)fake.Calls[0].args[0]!).IsEqualTo(enabled);
+    }
+
+    [Test]
     public async Task SetMapOrientationAsync_PassesMode()
     {
         var fake = new RecordingJsRef();

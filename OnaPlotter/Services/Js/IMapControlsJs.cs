@@ -68,6 +68,12 @@ public interface IMapControlsJs
     /// for what the flag does.</summary>
     Task SetRadarUseWireBearingAsync(bool value);
 
+    /// <summary>Push the helm's "Hide weak radar returns" setting to
+    /// every active radar overlay; their palettes change at once and
+    /// already painted weak echoes clear as the sweep passes. See
+    /// <see cref="IMapDisplaySettings.RadarClutterFilter"/>.</summary>
+    Task SetRadarClutterFilterAsync(bool enabled);
+
     /// <summary>Push the helm's bearing-correction trim (degrees) to
     /// every active radar overlay so the picture re-rotates on the
     /// next sweep. Lets the helm tune visually against the chart with

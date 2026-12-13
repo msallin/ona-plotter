@@ -1,10 +1,11 @@
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Radar
 
 @* Radar device list. One row per detected radar, with a toggle that
    enables / disables the spoke overlay for that unit. Status chip
    shows the radar's current operational state (standby / transmit)
-   and range so the user can tell why the overlay is empty when it
-   is. Collapsed by default. Row hidden entirely if the server has
+   and range; a second chip (NO DATA / NO HDG) says why a ticked
+   overlay paints nothing. Collapsed by default. Row hidden entirely if the server has
    no radar provider plugin (Radars.Count == 0). *@
 
 @if (Radars.Count == 0) return;
@@ -16,9 +17,10 @@
 @if (expanded)
 {
     <div class="chart-section-hint">
-        Tick to overlay the spoke sweep on the chart. The radar must
-        be transmitting to produce data; a standby radar shows an empty
-        overlay.
+        Tick to overlay the sweep on the chart. The overlay opens by
+        itself when the radar transmits and clears when spokes stop.
+        NO DATA: no spokes arriving. NO HDG: the overlay needs a true
+        heading.
     </div>
     @foreach (var r in Radars)
     {
@@ -40,6 +42,10 @@
                         <span class="radar-status-chip radar-status-@StatusClassSuffix(s)" title="@s">
                             @s.ToUpperInvariant()
                         </span>
+                    }
+                    @if (RadarStreamChip.For(r.Id, StreamStates) is { } chip)
+                    {
+                        <span class="radar-status-chip radar-status-@chip.CssSuffix" title="@chip.Title">@chip.Label</span>
                     }
                 </div>
                 @if (!string.IsNullOrEmpty(r.Brand) || !string.IsNullOrEmpty(r.Model))
@@ -92,6 +98,12 @@
     [Parameter, EditorRequired] public IReadOnlySet<string> Enabled { get; set; } = new HashSet<string>();
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> Capabilities { get; set; } =
         new Dictionary<string, RadarCapabilities?>();
+    /// <summary>Spoke-stream state per radar with an open or opening
+    /// overlay (<see cref="RadarOverlayManager.SpokeStreamStates"/>, which
+    /// holds nothing for an overlay that is off); drives the NO DATA /
+    /// NO HDG chip.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> StreamStates { get; set; } =
+        new Dictionary<string, string>();
     [Parameter] public EventCallback<(RadarInfo radar, bool enabled)> OnToggle { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, RadarPower power)> OnSetPower { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, int rangeMeters)> OnSetRange { get; set; }

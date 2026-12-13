@@ -1,10 +1,10 @@
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Radar
 
 @* Radar control HUD card. Glanceable status + range stepper + power
-   toggle for the helm; mirrors the autopilot card's hold-to-engage
-   safety pattern (Transmit needs a 600 ms press to avoid radiating
-   on an accidental tap). When more than one radar is detected a
-   small picker swaps the controlled device.
+   toggle for the helm (plain taps: the radar runs its own warm-up).
+   When more than one radar is detected a small picker swaps the
+   controlled device.
 
    Hidden when no radars are present (no SignalK radar plugin) so a
    user who flipped the setting on without a real backend doesn't see
@@ -19,7 +19,8 @@
    one radar is in standby / warming / transmit. The Layers ->
    HUDs section toggle ("Radar card") still gates the card; this
    is the secondary "but only when there's something to control"
-   gate. *@
+   gate. A second chip (NO DATA / NO HDG, RadarStreamChip) says why
+   an open overlay paints nothing. *@
 @if (Radars.Count == 0 || !Radars.Any(IsRadarActive)) return;
 
 @{
@@ -38,6 +39,10 @@
             <span class="radar-status-chip radar-status-@StatusClassSuffix(s)" title="@s">
                 @s.ToUpperInvariant()
             </span>
+        }
+        @if (RadarStreamChip.For(radar.Id, StreamStates) is { } chip)
+        {
+            <span class="radar-status-chip radar-status-@chip.CssSuffix" title="@chip.Title">@chip.Label</span>
         }
     </div>
 
@@ -115,6 +120,12 @@
 
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> Capabilities { get; set; } =
         new Dictionary<string, RadarCapabilities?>();
+
+    /// <summary>Spoke-stream state per radar with an open overlay
+    /// (<see cref="RadarOverlayManager.SpokeStreamStates"/>); drives the
+    /// NO DATA / NO HDG chip.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> StreamStates { get; set; } =
+        new Dictionary<string, string>();
 
     /// <summary>Fires when the helm taps Standby or Transmit. Map.razor
     /// handles by calling <c>RadarApi.SetControlAsync(radarId, "power", ...)</c>.

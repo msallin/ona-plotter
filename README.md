@@ -67,6 +67,21 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   the active route for the time you get there at the current SOG, on
   the waypoint labels, in a Dashboard table and (Big HUD) on the route
   card.
+- **Radar overlay** from [Mayara](https://github.com/MarineYachtRadar/mayara-server)
+  (needs signalk-server with Radar API 3.4.0+). The sweep is painted
+  north-up below routes and the course line, dimmed with the chart in
+  night mode, each spoke at the range it carries, with range rings
+  that follow it. Status and range arrive
+  live on the SignalK stream (`radars.*.controls.*`); the overlay
+  opens by itself when the radar transmits (one range of a dual-range
+  radar; tick the other in Layers) and clears 5 s after spokes stop.
+  It needs a true heading (`navigation.headingTrue`, or
+  `headingMagnetic` + `magneticVariation`). The radar card and the
+  Layers radar row show **NO DATA** (no usable spokes arriving) or
+  **NO HDG** (no true heading, also toasted) when an open overlay
+  can't paint. Weak returns show by default;
+  Settings can hide those below the radar's medium level (sea
+  clutter).
 - **Charts**: any tile source SignalK exposes (raster PNG, S-57
   raster, OpenSeaMap), plus OSM base, OpenSeaMap seamarks overlay,
   RainViewer rain radar. Chart overzoom keeps detail past native max
@@ -134,7 +149,7 @@ absent.
 | [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) 0.4.0+ | Same forecast offline from downloaded GRIB files: wind, pressure, rain; no waves or warnings |
 | [signalk-buddylist](https://github.com/sbender9/signalk-buddylist-plugin) | Buddies section in Layers + star prefix on AIS labels |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) (or another History API provider) | History and Stats pages, server-side track on the map, Wind Rose history |
-| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+), radar ARPA targets alongside AIS |
+| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls and live status (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flag in AIS popups |
 
 The weather providers serve the SignalK Weather API (signalk-server 2.10
