@@ -36,9 +36,13 @@ public sealed class RouteForecastService
     private readonly TimeProvider _time;
     private readonly ILogger<RouteForecastService> _logger;
 
-    // Set by RouteChanged on any thread, consumed by the next tick.
-    private volatile bool _invalidated;
+    // Bumped by RouteChanged (any thread) under _publishGate. A tick
+    // publishes only if it is unchanged since the tick started, so a plan
+    // computed from the pre-edit route never lands after the edit.
+    private int _generation;
     private readonly Lock _publishGate = new();
+    // The generation the loop last reset its route state for.
+    private int _seenGeneration;
 
     // Touched by the poller's loop only.
     private string? _coordsHref;
@@ -88,8 +92,15 @@ public sealed class RouteForecastService
     {
         if (_client.Data.ActiveRouteHref is not { } href
             || SignalKUrls.ExtractRouteId(href) != routeId) return;
-        _invalidated = true;
-        Publish(null, []);
+        bool changed;
+        lock (_publishGate)
+        {
+            _generation++;
+            changed = Href is not null || Legs.Count > 0;
+            Href = null;
+            Legs = [];
+        }
+        if (changed) Changed?.Invoke();
     }
 
     /// <summary>Drops the forecast (the provider went away).</summary>
@@ -105,9 +116,11 @@ public sealed class RouteForecastService
     internal async Task TickAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        if (_invalidated)
+        int generation;
+        lock (_publishGate) generation = _generation;
+        if (generation != _seenGeneration)
         {
-            _invalidated = false;
+            _seenGeneration = generation;
             _coordsHref = null;
             _plannedHref = null;
             _coordsRetryUtc = DateTime.MinValue;
@@ -163,7 +176,7 @@ public sealed class RouteForecastService
             fetched[wp.Index] = result.Value.Points;
         }
         Publish(href, RouteForecast.Combine(plan,
-            wp => fetched.GetValueOrDefault(wp.Index), now, _time.LocalTimeZone));
+            wp => fetched.GetValueOrDefault(wp.Index), now, _time.LocalTimeZone), generation);
     }
 
     /// <summary>Hourly records to ask for: enough to reach two hours past
@@ -177,10 +190,13 @@ public sealed class RouteForecastService
         return Math.Clamp(hours, MinCount, MaxCount);
     }
 
-    private void Publish(string? href, IReadOnlyList<RouteLegForecast> legs)
+    /// <summary>Replaces the legs; with <paramref name="generation"/>, only
+    /// if the route has not changed since the tick that planned them.</summary>
+    private void Publish(string? href, IReadOnlyList<RouteLegForecast> legs, int? generation = null)
     {
         lock (_publishGate)
         {
+            if (generation is int g && g != _generation) return;
             if (href == Href && legs.SequenceEqual(Legs)) return;
             Href = href;
             Legs = legs;
