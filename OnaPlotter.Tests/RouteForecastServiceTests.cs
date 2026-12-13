@@ -232,6 +232,32 @@ public class RouteForecastServiceTests
     }
 
     [Test]
+    public async Task EditDuringAnInFlightTick_ThePreEditPlanIsNotPublished()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        var forecast = rig.Weather.Forecast;
+        // The resource delta for an edit lands while the tick is fetching
+        // the waypoint forecasts of the old geometry.
+        rig.Weather.Forecast = (lat, lon, count) =>
+        {
+            rig.Service.RouteChanged("r1");
+            return forecast(lat, lon, count);
+        };
+
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
+        await Assert.That(rig.Service.Href).IsNull();
+
+        // The next tick plans from the edited route.
+        rig.Weather.Forecast = forecast;
+        await rig.Tick();
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task OtherRouteEdited_IsIgnored()
     {
         var rig = Create();
