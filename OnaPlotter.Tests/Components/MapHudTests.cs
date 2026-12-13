@@ -1127,18 +1127,52 @@ public class MapHudTests
         ctx.Services.AddSingleton(TimeProvider.System);
         ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
         var data = new NavigationData();
+        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        data.Apply("navigation.course.activeRoute.pointIndex", 1);
         data.ApplyCourseNextPointPosition(54.6, 11.3);
         var cut = ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
             .Add(x => x.BigType, true));
 
-        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("Next WP 14:20 \u00b7 14 kn"));
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", 1, "Next WP 14:20 \u00b7 14 kn"));
 
         cut.WaitForAssertion(() =>
         {
             if (cut.FindAll(".route-wx-row").Count != 1) throw new InvalidOperationException("row missing");
         }, TimeSpan.FromSeconds(10));
         await Assert.That(cut.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20 \u00b7 14 kn");
+    }
+
+    [Test]
+    public async Task NextWpForecast_HiddenOnceTheLegAdvances_WithoutANewForecast()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton<IToastService, ToastService>();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
+        var data = new NavigationData();
+        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        data.Apply("navigation.course.activeRoute.pointIndex", 1);
+        data.ApplyCourseNextPointPosition(54.6, 11.3);
+        var cut = ctx.Render<MapHud>(p => p
+            .Add(x => x.Data, data)
+            .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.BigType, true));
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", 1, "Next WP 14:20"));
+        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(1);
+
+        // Leg advance; the replacement forecast fetch failed, so nothing new
+        // was pushed.
+        data.Apply("navigation.course.activeRoute.pointIndex", 2);
+        data.ApplyCourseNextPointPosition(54.7, 11.4);
+        cut.Render();
+        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(0);
+
+        // Another route activated at the same index.
+        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r2");
+        data.Apply("navigation.course.activeRoute.pointIndex", 1);
+        cut.Render();
+        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(0);
     }
 }

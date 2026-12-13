@@ -788,17 +788,32 @@
         }
     }
 
-    private string? _nextWpForecast;
+    private (string Href, int Index, string Line)? _nextWpForecast;
 
     /// <summary>The route forecast's line for the next waypoint, shown on
-    /// the route card in Big HUD; null hides it. Set by the Map page, on
+    /// the route card in Big HUD, with the route and waypoint index it was
+    /// planned for; a null href or line hides it. Set by the Map page, on
     /// the renderer's context, when the route forecast changes.</summary>
-    public void SetNextWpForecast(string? line)
+    public void SetNextWpForecast(string? routeHref, int waypointIndex, string? line)
     {
-        if (line == _nextWpForecast) return;
-        _nextWpForecast = line;
+        (string, int, string)? value = routeHref is not null && line is not null
+            ? (routeHref, waypointIndex, line)
+            : null;
+        if (value == _nextWpForecast) return;
+        _nextWpForecast = value;
         StateHasChanged();
     }
+
+    /// <summary>The next-WP line while it still belongs to the leg being
+    /// sailed: after a leg advance (or another route) the old waypoint's
+    /// forecast is hidden until the route forecast catches up, even when
+    /// its refetch fails.</summary>
+    private string? NextWpForecastForActiveLeg() =>
+        _nextWpForecast is { } f
+        && f.Href == Data.ActiveRouteHref
+        && (Data.ActiveRoutePointIndex is null || Data.ActiveRoutePointIndex == f.Index)
+            ? f.Line
+            : null;
 
     /// <summary>Snapshot of what the HUD last drew; see
     /// <see cref="HudSnapshot"/>.</summary>
@@ -1336,7 +1351,7 @@
             RouteTimeToGo: Data.ActiveRouteTimeToGo,
             Stopping: CourseStopping,
             RouteDistanceTotal: ActiveRouteDistanceTotal,
-            NextWpForecast: BigType ? _nextWpForecast : null);
+            NextWpForecast: BigType ? NextWpForecastForActiveLeg() : null);
 
     private OnaPlotter.Components.Map.Hud.HudAnchorCard.AnchorHudSnapshot BuildAnchorSnapshot() =>
         new(

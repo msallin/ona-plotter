@@ -1353,8 +1353,8 @@
 
     /// <summary>Hands the route forecast to the chart's waypoint labels
     /// (while the helm has them on) and to the HUD route card's next-WP
-    /// row, which shows only while the forecast's first leg is the leg
-    /// being sailed.</summary>
+    /// row, with the route and waypoint it belongs to so the card shows
+    /// it only while that is the leg being sailed.</summary>
     private async Task PushRouteForecastAsync()
     {
         if (!mapInitialized || _activeRouteSync is null) return;
@@ -1363,10 +1363,7 @@
             labels ? RouteForecasts.Href : null,
             labels ? RouteForecasts.Legs : []);
         var next = RouteForecasts.Legs.FirstOrDefault();
-        bool current = next is not null
-            && RouteForecasts.Href == Data.ActiveRouteHref
-            && (Data.ActiveRoutePointIndex is null || Data.ActiveRoutePointIndex == next.Index);
-        _hud?.SetNextWpForecast(current ? RouteForecast.NextWaypointLine(next) : null);
+        _hud?.SetNextWpForecast(RouteForecasts.Href, next?.Index ?? -1, RouteForecast.NextWaypointLine(next));
     }
 
     private async Task ToggleRouteForecastLabels(bool enabled)
@@ -2239,6 +2236,7 @@
         moreMenuOpen = false;
         chartPanelOpen = false;
         contextMenuVisible = false;
+        forecastHere = null;
     }
 
     Task IMapShortcutHandler.ZoomInAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: true) ?? Task.CompletedTask;
