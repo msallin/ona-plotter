@@ -52,6 +52,7 @@
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
 @inject ILogger<Map> Logger
 @inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
+@inject OnaPlotter.Services.Weather.WeatherForecastStore WeatherStore
 
 <PageTitle>Map</PageTitle>
 
@@ -145,6 +146,12 @@
     @if (legendOpen)
     {
         <LegendOverlay OnDismiss="() => legendOpen = false" />
+    }
+
+    @if (forecastHere is { } here)
+    {
+        <OnaPlotter.Components.Weather.WeatherHereSheet Latitude="here.Lat" Longitude="here.Lon"
+                                                        OnDismiss="() => forecastHere = null" />
     }
 
     @* COLREGS quick-reference modal. Opened from the AIS popup's
@@ -305,6 +312,12 @@
             <button class="ctx-menu-item" @onclick="NavigateHere">Navigate Here</button>
             <button class="ctx-menu-item" @onclick="MeasureFromHere">Measure from here</button>
             <button class="ctx-menu-item" @onclick="MeasureToHere">Measure to here</button>
+            @if (WeatherStore.Availability == WeatherAvailability.Available)
+            {
+                @* Only with a weather provider on the server: without one
+                   there is nothing to ask. *@
+                <button class="ctx-menu-item" @onclick="ForecastHere">Forecast here</button>
+            }
             @if (Data.HasActiveCourse)
             {
                 <button class="ctx-menu-item ctx-menu-danger" @onclick="StopNavigation">Stop Navigation</button>
@@ -3282,6 +3295,15 @@
             Toasts.Success($"Navigating to {lat:F4}, {lon:F4}");
         }
         catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
+    }
+
+    /// <summary>Position of the open "Forecast here" sheet; null when closed.</summary>
+    private (double Lat, double Lon)? forecastHere;
+
+    private void ForecastHere()
+    {
+        contextMenuVisible = false;
+        forecastHere = (contextMenuLat, contextMenuLon);
     }
 
     private async Task StartRouteFromContextMenu()
