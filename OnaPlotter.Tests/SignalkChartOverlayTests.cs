@@ -38,6 +38,79 @@ public class SignalkChartOverlayTests
     }
 
     [Test]
+    [Arguments("overlay", true)]
+    [Arguments("OVERLAY", true)]
+    [Arguments("Overlay", true)]
+    [Arguments("tilelayer", false)]
+    [Arguments("baselayer", false)]
+    [Arguments("overlays", false)]
+    [Arguments("", false)]
+    [Arguments(null, false)]
+    public async Task ChartType_OverlayMarksAnOtherwisePlainChartAsOverlay(string? type, bool expected)
+    {
+        // Use case: a transparent USACE depth-survey tile set whose MBTiles
+        // metadata says type=overlay, served under a plain id and tile path
+        // that no seamark heuristic would match.
+        var chart = new SignalkChart
+        {
+            Identifier = "usace-cwbl-2026",
+            Type = type,
+            Url = "/signalk/chart-tiles/usace-cwbl-2026/{z}/{x}/{y}",
+        };
+
+        await Assert.That(chart.IsOverlay).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("usace-surveys-overlay", true)]
+    [Arguments("signalk-charts:depth_overlay", true)]
+    [Arguments("Overlay", true)]
+    [Arguments("overlay", true)]
+    [Arguments("OVERLAY.v2", true)]
+    [Arguments("overlay-usace", true)]
+    [Arguments("survey--overlay", true)]
+    [Arguments("overlayer", false)]
+    [Arguments("overlays", false)]
+    [Arguments("noaa-with-overlays", false)]
+    [Arguments("usace-surveysoverlay", false)]
+    [Arguments("usace surveys overlay", false)]
+    [Arguments("noaa-enc", false)]
+    [Arguments("-", false)]
+    [Arguments("", false)]
+    public async Task IdOverlayToken_MarksMbtilesChartAsOverlay(string id, bool expected)
+    {
+        // Use case: charts-plugin lists every .mbtiles file as type
+        // "tilelayer" with the file name as id, so
+        // usace-surveys-overlay.mbtiles is recognised by its id alone.
+        var chart = new SignalkChart
+        {
+            Identifier = id,
+            Type = "tilelayer",
+            Url = "/signalk/chart-tiles/survey/{z}/{x}/{y}",
+        };
+
+        await Assert.That(chart.IsOverlay).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("tilelayer")]
+    [Arguments("baselayer")]
+    [Arguments(null)]
+    public async Task NonOverlayType_KeepsSeamarkHeuristics(string? type)
+    {
+        // A seamark chart served with the default charts-plugin type (or a
+        // mislabelled baselayer) is still drawn above the radar.
+        var chart = new SignalkChart
+        {
+            Identifier = "signalk-charts:seamarks",
+            Type = type,
+            Url = "/signalk/chart-tiles/seamarks/{z}/{x}/{y}",
+        };
+
+        await Assert.That(chart.IsOverlay).IsTrue();
+    }
+
+    [Test]
     public async Task V1TilemapUrl_TakesPrecedenceForClassification()
     {
         var chart = new SignalkChart
