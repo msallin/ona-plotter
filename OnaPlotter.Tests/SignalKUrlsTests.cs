@@ -199,4 +199,31 @@ public class SignalKUrlsTests
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin("", "http://h.local:3000")).IsFalse();
         await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin("not a url", "http://h.local:3000")).IsFalse();
     }
+
+    [Test]
+    public async Task WeatherPaths_ArePinned()
+    {
+        await Assert.That(SignalKUrls.WeatherPointForecast(47.123456, -8.5, 36))
+            .IsEqualTo("/signalk/v2/api/weather/forecasts/point?lat=47.12346&lon=-8.50000&count=36");
+        await Assert.That(SignalKUrls.WeatherWarnings(-33.9, 151.25))
+            .IsEqualTo("/signalk/v2/api/weather/warnings?lat=-33.90000&lon=151.25000");
+    }
+
+    [Test]
+    public async Task WeatherPaths_UseInvariantDecimalSeparator()
+    {
+        // A comma-decimal locale must not reach the query string: the
+        // server parses "47,1" as NaN and answers "Invalid position data!".
+        var saved = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            await Assert.That(SignalKUrls.WeatherWarnings(47.1, 8.2))
+                .IsEqualTo("/signalk/v2/api/weather/warnings?lat=47.10000&lon=8.20000");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = saved;
+        }
+    }
 }

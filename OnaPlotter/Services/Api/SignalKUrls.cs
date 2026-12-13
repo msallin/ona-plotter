@@ -147,6 +147,32 @@ public static class SignalKUrls
 
     public static string Buddy(string urn) => $"{BuddiesPath}/{Uri.EscapeDataString(urn)}";
 
+    /// <summary>SignalK Weather API (server 2.10+) provider registry:
+    /// <c>{"&lt;pluginId&gt;": {"name": "OpenMeteo", "isDefault": true}}</c>,
+    /// <c>{}</c> when no provider plugin is installed, 404 on a server
+    /// without the Weather API.</summary>
+    public const string WeatherProvidersPath = "/signalk/v2/api/weather/_providers";
+    public const string WeatherPointForecastPath = "/signalk/v2/api/weather/forecasts/point";
+    public const string WeatherWarningsPath = "/signalk/v2/api/weather/warnings";
+
+    /// <summary>Hourly forecast records from the default provider at
+    /// the position; <paramref name="count"/> is the provider's
+    /// <c>maxCount</c> (hours for open-meteo).
+    /// <c>(47.123456, -8.5, 36)</c> ->
+    /// <c>.../forecasts/point?lat=47.12346&amp;lon=-8.50000&amp;count=36</c>.</summary>
+    public static string WeatherPointForecast(double lat, double lon, int count) =>
+        $"{WeatherPointForecastPath}?{WeatherLatLon(lat, lon)}&count={count.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    /// <summary>Warnings from the default provider at the position.</summary>
+    public static string WeatherWarnings(double lat, double lon) =>
+        $"{WeatherWarningsPath}?{WeatherLatLon(lat, lon)}";
+
+    // Five decimals (~1 m) in the invariant culture: a de-CH locale must
+    // not turn the separator into a comma the server reads as NaN.
+    private static string WeatherLatLon(double lat, double lon) =>
+        $"lat={lat.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}"
+        + $"&lon={lon.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}";
+
     public static string Route(string id) => $"{RoutesPath}/{Uri.EscapeDataString(id)}";
     public static string Waypoint(string id) => $"{WaypointsPath}/{Uri.EscapeDataString(id)}";
     public static string Note(string id) => $"{NotesPath}/{Uri.EscapeDataString(id)}";
