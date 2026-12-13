@@ -12,7 +12,8 @@
    like the corner cards. Renders nothing until the server has a weather
    provider, so a boat without the plugin never sees an empty card.
    Re-renders on its own when the store changes, independent of the
-   per-delta HUD refresh. *@
+   per-delta HUD refresh, and once a minute so rows that have passed drop
+   off even while the store is quiet (an outage). *@
 @if (Store.Availability != WeatherAvailability.Available) return;
 
 @{
@@ -42,12 +43,21 @@
     internal const int Rows = 5;
     internal static readonly TimeSpan Step = TimeSpan.FromHours(3);
 
+    /// <summary>How often the rows are re-picked against the clock. No
+    /// request: the store's forecast is only rendered again.</summary>
+    internal static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
+
     /// <summary>Expand-all-HUDs: always open, taps don't collapse.</summary>
     [Parameter] public bool ExpandAll { get; set; }
 
     private bool _expanded;
+    private ITimer? _refresh;
 
-    protected override void OnInitialized() => Store.Changed += HandleChanged;
+    protected override void OnInitialized()
+    {
+        Store.Changed += HandleChanged;
+        _refresh = Time.CreateTimer(_ => HandleChanged(), null, RefreshInterval, RefreshInterval);
+    }
 
     private WeatherForecastView BuildView() => WeatherForecastView.Build(
         "Weather forecast", Store.Availability, Store.ProviderName, Store.OwnForecast,
@@ -88,5 +98,9 @@
         catch (ObjectDisposedException) { }
     }
 
-    public void Dispose() => Store.Changed -= HandleChanged;
+    public void Dispose()
+    {
+        Store.Changed -= HandleChanged;
+        _refresh?.Dispose();
+    }
 }
