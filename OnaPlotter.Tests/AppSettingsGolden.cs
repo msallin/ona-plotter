@@ -206,6 +206,8 @@ SetShowKeyboardHintsAsync(True) => showKeyboardHints.v1=true;
 SetShowKeyboardHintsAsync(False) => showKeyboardHints.v1=false;
 SetShowRadarHudAsync(True) => showRadarHud.v1=true;
 SetShowRadarHudAsync(False) => showRadarHud.v1=false;
+SetShowWeatherHudAsync(True) => showWeatherHud.v1=true;
+SetShowWeatherHudAsync(False) => showWeatherHud.v1=false;
 SetSidebarCollapsedAsync(True) => sidebarCollapsed.v1=true;
 SetSidebarCollapsedAsync(False) => sidebarCollapsed.v1=false;
 SetSnoozeDurationMinutesAsync(3) => snoozeDurationMinutes.v1=3;

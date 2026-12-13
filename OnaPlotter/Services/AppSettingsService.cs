@@ -146,6 +146,7 @@ public sealed class AppSettingsService : IAppSettings
         _showKeyboardHints,
         _showAutopilotHud,
         _showRadarHud,
+        _showWeatherHud,
         _showDefaultHud,
         _ownCogVectorMinutes,
         _aisCogVectorMinutes,
@@ -458,6 +459,10 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<bool> _showAutopilotHud = Setting.Bool(SettingKeys.ShowAutopilotHud, false);
     public bool ShowRadarHud => _showRadarHud.Value;
     private readonly Setting<bool> _showRadarHud = Setting.Bool(SettingKeys.ShowRadarHud, false);
+    // Defaults true: the card hides itself until the server has a weather
+    // provider, so it only appears where it has something to show.
+    public bool ShowWeatherHud => _showWeatherHud.Value;
+    private readonly Setting<bool> _showWeatherHud = Setting.Bool(SettingKeys.ShowWeatherHud, true);
     // Defaults true so existing installs see the same four corner
     // panels they always did; toggle is for helms running external
     // instruments or wanting a clean screenshot.
@@ -1151,6 +1156,7 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetShowAutopilotHudAsync(bool value) => SetAsync(_showAutopilotHud, value);
 
     public Task SetShowRadarHudAsync(bool value) => SetAsync(_showRadarHud, value);
+    public Task SetShowWeatherHudAsync(bool value) => SetAsync(_showWeatherHud, value);
 
     public Task SetShowDefaultHudAsync(bool value) => SetAsync(_showDefaultHud, value);
 

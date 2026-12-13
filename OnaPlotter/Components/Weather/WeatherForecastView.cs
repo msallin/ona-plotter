@@ -1,0 +1,168 @@
+using OnaPlotter.Models;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Components.Weather;
+
+/// <summary>What a weather forecast card shows instead of, or with, rows.</summary>
+public enum WeatherCardState
+{
+    /// <summary>The server has no provider plugin or no Weather API.</summary>
+    NoProvider,
+    /// <summary>A provider is there; the first forecast hasn't landed.</summary>
+    Loading,
+    /// <summary>The server wants a login before it serves weather.</summary>
+    NeedsLogin,
+    /// <summary>Fetching failed and no forecast is held.</summary>
+    Unavailable,
+    /// <summary>A forecast is held but has nothing from now on.</summary>
+    Empty,
+    Ok,
+}
+
+/// <summary>One forecast row, already formatted.</summary>
+/// <param name="WindFromDeg">Direction the wind blows from, whole
+/// degrees, for the arrow; null when unknown.</param>
+/// <param name="GustClass">"", "wx-strong" or "wx-gale".</param>
+public sealed record WeatherForecastRow(
+    string Time,
+    string WindKn,
+    int? WindFromDeg,
+    string Gust,
+    string GustClass,
+    string Pressure,
+    string Waves,
+    string Precip);
+
+/// <summary>
+/// Everything <see cref="WeatherForecastCard"/> renders, decided here so
+/// the card stays a pure template and the decisions are unit-tested.
+/// </summary>
+/// <param name="Summary">One line for a collapsed card: the first row's
+/// wind and the pressure with its tendency, e.g. "14 kn 230° g20 · 1013↘".
+/// Null without rows.</param>
+/// <param name="Message">State text for a card without rows, or the
+/// "offline" note above held rows; null when there is nothing to say.</param>
+/// <param name="Footer">Provider and fetch time, e.g. "OpenMeteo · 14:20".</param>
+public sealed record WeatherForecastView(
+    string Title,
+    WeatherCardState State,
+    IReadOnlyList<WeatherForecastRow> Rows,
+    bool ShowWaves,
+    bool ShowPrecip,
+    string? Summary,
+    string? Message,
+    string? Footer)
+{
+    // Value equality over the rows too, so an unchanged view skips a render.
+    public bool Equals(WeatherForecastView? other) =>
+        other is not null
+        && Title == other.Title && State == other.State
+        && ShowWaves == other.ShowWaves && ShowPrecip == other.ShowPrecip
+        && Summary == other.Summary && Message == other.Message && Footer == other.Footer
+        && Rows.SequenceEqual(other.Rows);
+
+    public override int GetHashCode() => HashCode.Combine(Title, State, Summary, Message, Footer, Rows.Count);
+
+    /// <summary>Records older than this before now still count as "now":
+    /// the hourly record that started at 13:00 is the 13:20 forecast.</summary>
+    internal static readonly TimeSpan CurrentSlack = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Builds the view for a forecast (or the lack of one).
+    /// <paramref name="step"/> spaces the rows ("3-hourly"),
+    /// <paramref name="maxRows"/> caps them.
+    /// </summary>
+    public static WeatherForecastView Build(
+        string title,
+        WeatherAvailability availability,
+        string? providerName,
+        WeatherPointForecast? forecast,
+        WeatherFailure? failure,
+        string? failureMessage,
+        DateTime nowUtc,
+        TimeZoneInfo zone,
+        int maxRows,
+        TimeSpan step)
+    {
+        WeatherForecastView Bare(WeatherCardState state, string message) =>
+            new(title, state, [], false, false, null, message, null);
+
+        switch (availability)
+        {
+            case WeatherAvailability.NoProvider:
+                return Bare(WeatherCardState.NoProvider, "No weather provider plugin on the SignalK server.");
+            case WeatherAvailability.NoWeatherApi:
+                return Bare(WeatherCardState.NoProvider, "The SignalK server has no Weather API (needs 2.10 or later).");
+        }
+        if (failure == WeatherFailure.Auth)
+            return Bare(WeatherCardState.NeedsLogin, "Log in to SignalK to read the forecast.");
+        if (forecast is null)
+        {
+            return failure is null
+                ? Bare(WeatherCardState.Loading, "Loading forecast…")
+                : Bare(WeatherCardState.Unavailable, "Forecast unavailable" + (failureMessage is { Length: > 0 } m ? $": {m}" : "."));
+        }
+
+        var picked = PickRows(forecast.Points, nowUtc, step, maxRows);
+        string footer = string.Join(" · ",
+            new[] { providerName, WeatherFormat.Clock(forecast.FetchedUtc, nowUtc, zone) }.Where(s => !string.IsNullOrEmpty(s)));
+        if (picked.Count == 0)
+            return new(title, WeatherCardState.Empty, [], false, false, null, "No forecast for the coming hours.", footer);
+
+        var rows = picked.Select(p => Row(p, nowUtc, zone)).ToList();
+        string? message = failure is null ? null : $"Offline, forecast from {WeatherFormat.Clock(forecast.FetchedUtc, nowUtc, zone)}";
+        return new(
+            title,
+            WeatherCardState.Ok,
+            rows,
+            ShowWaves: rows.Any(r => r.Waves.Length > 0),
+            ShowPrecip: picked.Any(p => p.PrecipitationM is not null),
+            Summary: SummaryLine(picked[0], forecast.Points),
+            Message: message,
+            Footer: footer);
+    }
+
+    /// <summary>
+    /// The records to show: the current one (started up to
+    /// <see cref="CurrentSlack"/> ago), then the first record at least
+    /// <paramref name="step"/> after the previous pick, up to
+    /// <paramref name="maxRows"/>.
+    /// <code>
+    /// hourly 12:00..23:00, now 12:20, step 3 h, max 3 -> 12:00, 15:00, 18:00
+    /// </code>
+    /// </summary>
+    internal static IReadOnlyList<WeatherPoint> PickRows(
+        IReadOnlyList<WeatherPoint> points, DateTime nowUtc, TimeSpan step, int maxRows)
+    {
+        var picked = new List<WeatherPoint>(maxRows);
+        DateTime earliest = nowUtc - CurrentSlack;
+        foreach (var p in points)
+        {
+            if (picked.Count >= maxRows) break;
+            if (p.TimeUtc < earliest) continue;
+            if (picked.Count > 0 && p.TimeUtc - picked[^1].TimeUtc < step) continue;
+            picked.Add(p);
+        }
+        return picked;
+    }
+
+    private static WeatherForecastRow Row(WeatherPoint p, DateTime nowUtc, TimeZoneInfo zone) => new(
+        Time: WeatherFormat.Clock(p.TimeUtc, nowUtc, zone),
+        WindKn: WeatherFormat.Knots(p.WindSpeedMs),
+        WindFromDeg: p.WindDirectionRad is double d && double.IsFinite(d)
+            ? ((int)Math.Round(d * Format.RadToDeg) % 360 + 360) % 360
+            : null,
+        Gust: WeatherFormat.Gust(p.GustMs),
+        GustClass: WeatherFormat.GustClass(p.GustMs),
+        Pressure: WeatherFormat.Pressure(p.PressurePa),
+        Waves: WeatherFormat.Waves(p),
+        Precip: WeatherFormat.Precip(p.PrecipitationM));
+
+    // "14 kn 230° g20 · 1013↘"; the pressure part is dropped without pressure.
+    private static string SummaryLine(WeatherPoint first, IReadOnlyList<WeatherPoint> all)
+    {
+        string wind = WeatherFormat.WindSummary(first);
+        if (first.PressurePa is null) return wind;
+        return $"{wind} · {WeatherFormat.Pressure(first.PressurePa)}{WeatherFormat.TendencyGlyph(WeatherFormat.Tendency(all, first.TimeUtc))}";
+    }
+}

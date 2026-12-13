@@ -6348,6 +6348,83 @@ html.night-mode-global body {
    then lands here once, not N times at the callsites). */
 .hud-card-progress-alarm { color: var(--sev-danger); }
 
+/* === Weather forecast ===
+   .wx-card is the forecast table (WeatherForecastCard) on the HUD card,
+   the Dashboard and the "Forecast here" sheet; it inherits the host's
+   ink so the night palettes apply. One grid for header and rows
+   (rows are display: contents) keeps the columns aligned; the card
+   picks .wx-cols-N from the columns it shows. */
+.wx-card {
+    font-variant-numeric: tabular-nums;
+}
+.wx-card-title {
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.wx-message {
+    font-size: 0.8rem;
+    color: var(--sk-text-muted);
+    margin-bottom: 4px;
+}
+.wx-table {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    column-gap: 12px;
+    row-gap: 2px;
+    justify-content: start;
+    align-items: baseline;
+}
+.wx-table.wx-cols-5 { grid-template-columns: repeat(5, auto); }
+.wx-table.wx-cols-6 { grid-template-columns: repeat(6, auto); }
+.wx-head,
+.wx-row {
+    display: contents;
+}
+.wx-head > span,
+.wx-row > span {
+    white-space: nowrap;
+}
+.wx-head > span {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--sk-text-muted);
+}
+.wx-arrow {
+    display: inline-block;
+    line-height: 1;
+}
+.wx-strong { color: var(--sev-warn); font-weight: 600; }
+.wx-gale   { color: var(--sev-danger); font-weight: 700; }
+.wx-footer {
+    margin-top: 6px;
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+}
+.wx-card-compact .wx-table {
+    column-gap: 8px;
+    font-size: 0.85rem;
+}
+.dash-weather {
+    overflow-x: auto;
+}
+/* HUD card: the collapsed card is a single title row, a full touch
+   target on touch screens; expanded it drops the rows below. */
+.hud-wx-title {
+    align-items: center;
+}
+.hud-wx-summary {
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+@media (pointer: coarse) {
+    .hud-wx-card { min-height: 44px; }
+}
+/* Compact map: three forecast rows (the header is the first child). */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .hud-wx-rows .wx-row:nth-child(n+5) { display: none; }
+}
+
 /* Anchor-bearing needle on the anchor HUD card: tiny SVG compass
    showing where the anchor is from the boat. Sits inline with the
    "Anchor Watch" title so the card height is unchanged when the

@@ -1096,4 +1096,26 @@ public class MapHudTests
 
         await Assert.That(ap.States).IsEmpty();
     }
+
+    [Test]
+    public async Task WeatherCard_TopsTheBottomRightStack_WhenSwitchedOnAndAProviderIsThere()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var store = new OnaPlotter.Services.Weather.WeatherForecastStore();
+        store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
+        ctx.Services.AddSingleton(store);
+        ctx.Services.AddSingleton<IToastService, ToastService>();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
+        var cut = ctx.Render<MapHud>(p => p
+            .Add(x => x.Data, new NavigationData())
+            .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.ShowWeatherHud, true));
+
+        var first = cut.Find(".hud-stack-br > .hud-card");
+        await Assert.That(first.ClassList.Contains("hud-wx-card")).IsTrue();
+
+        cut.Render(p => p.Add(x => x.ShowWeatherHud, false));
+        await Assert.That(cut.FindAll(".hud-wx-card").Count).IsEqualTo(0);
+    }
 }
