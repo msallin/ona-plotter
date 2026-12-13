@@ -1326,7 +1326,8 @@
 //               the waypoint list starts collapsed (--map-tier token,
 //               window.mapLayoutTier) and the edit bar is opaque;
 //               hudLayout.js publishes --safety-strip-h.
-// v139 -> v140: weather forecast card (HUD, Dashboard) and WEATHER alarm.
+// v139 -> v140: weather forecast (HUD card, Dashboard, route waypoints,
+//               Forecast here) and the WEATHER alarm.
 const CACHE_NAME = 'ona-plotter-v140';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which

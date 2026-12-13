@@ -1,6 +1,7 @@
 // Weather: the SignalK Weather API surfaces (HUD card, Dashboard
-// section, WEATHER alarm) against a stubbed Weather API and a stubbed
-// stream that gives the boat a position. No SignalK server needed.
+// section, WEATHER alarm, "Forecast here") against a stubbed Weather API
+// and a stubbed stream that gives the boat a position. No SignalK server
+// needed.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test weather.spec.js
 
@@ -10,6 +11,15 @@ import { collectErrors, mockWeather, mockWeatherAbsent, stubSelfDelta, waitForMa
 const POSITION = [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }];
 // The poller ticks every 10 s; the first forecast follows the first fix.
 const FORECAST_WAIT = { timeout: 25_000 };
+
+/** Right-click the chart off-centre (the boat sits in the middle). */
+async function openContextMenu(page) {
+    const map = page.locator('#mapDiv.leaflet-container');
+    await expect(map).toBeVisible({ timeout: 30_000 });
+    const box = await map.boundingBox();
+    await map.click({ button: 'right', position: { x: box.width * 0.3, y: box.height * 0.35 } });
+    await expect(page.locator('.map-context-menu')).toBeVisible();
+}
 
 function warning(type, hoursFromNow = 6) {
     return {
@@ -32,6 +42,8 @@ test('no provider plugin: no card, no Dashboard section, nothing but the probe',
     await page.waitForTimeout(12_000);
 
     await expect(page.locator('.hud-wx-card')).toHaveCount(0);
+    await openContextMenu(page);
+    await expect(page.locator('.ctx-menu-item', { hasText: 'Forecast here' })).toHaveCount(0);
     expect(unexpected, 'weather requests besides _providers').toEqual([]);
 
     await page.goto('');
@@ -61,6 +73,29 @@ test('provider: the HUD card shows the forecast and expands on a tap', async ({ 
 
     await card.click();
     await expect(card.locator('.wx-row')).toHaveCount(0);
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('provider: Forecast here opens the forecast for the tapped position', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await mockWeather(page);
+    await stubSelfDelta(page, POSITION);
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await expect(page.locator('.hud-wx-summary')).toContainText('kn', FORECAST_WAIT);
+
+    await openContextMenu(page);
+    await page.locator('.ctx-menu-item', { hasText: 'Forecast here' }).click();
+
+    const sheet = page.locator('.wx-here-card');
+    await expect(sheet.locator('.wx-row')).toHaveCount(8);
+    await expect(sheet.locator('.wx-card-title')).toContainText('°N');
+    await expect(page.locator('.map-context-menu')).toHaveCount(0);
+
+    await sheet.locator('button', { hasText: 'Close' }).click();
+    await expect(sheet).toHaveCount(0);
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
