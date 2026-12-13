@@ -237,6 +237,21 @@ public class RadarApiTests
     }
 
     [Test]
+    [Arguments("null")]
+    [Arguments("\"radars\"")]
+    [Arguments("42")]
+    public async Task ListBodyThatIsNoListOrMap_ReturnsNull(string body)
+    {
+        // A proxy or a provider mid-restart answering 200 with a bare
+        // JSON null is a failed read: an empty list would let two such
+        // answers prune every radar and close their overlays.
+        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json(body) });
+
+        await Assert.That(await api.GetAllAsync()).IsNull();
+        await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
+    }
+
+    [Test]
     public async Task List_CarriesTheServersRadarApiVersion()
     {
         var (api, _) = NewApi(new()

@@ -983,6 +983,33 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task Prune_Grace_Counts_Between_List_Reads_Not_Slow_Passes()
+    {
+        // Two reads 9 s apart both lack radar a; the second pass then
+        // waits 2 s on radar b's capability fetch before it applies. The
+        // reads were less than PruneAfter apart, so a stays.
+        var r = NewRig();
+        r.Api.CapsByRadar["b"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("a"), Radar("b", "standby")));
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("b", "standby")));
+
+        r.Time.Advance(TimeSpan.FromSeconds(9));
+        r.Api.CapsByRadar.Remove("b");
+        var capsAnswer = new TaskCompletionSource();
+        r.Api.CapsGate = capsAnswer.Task;
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("b", "standby")));
+        var pass = r.Mgr.RefreshAsync();
+        r.Time.Advance(TimeSpan.FromSeconds(2));
+        capsAnswer.SetResult();
+        await pass;
+
+        await Assert.That(r.Api.CapabilityFetches).IsEqualTo(3);   // a, b failed, b held
+        await Assert.That(r.Host.Stopped).IsEmpty();
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("a")).IsTrue();
+        await Assert.That(r.Mgr.Radars.Select(x => x.Id)).IsEquivalentTo(["a", "b"]);
+    }
+
+    [Test]
     public async Task Overlapping_Refreshes_Follow_The_Newer_Read()
     {
         // Two list reads in flight; the older answers last. Its stale
@@ -1302,6 +1329,31 @@ public class RadarOverlayManagerTests
 
         await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
         await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Empty_List_Keeps_An_Old_Servers_Retained_Radar_Blocked()
+    {
+        // A 3.3 server's radar transmits; the next read is a 404 (an
+        // empty list without a version). The radar stays published
+        // through the prune grace and stays blocked: nothing confirmed a
+        // supported server.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(new RadarList("3.3.0", [Radar("nav1")]));
+        await r.Mgr.OnRadarListUpdatedAsync(new RadarList(null, []));
+
+        await Assert.That(r.Mgr.Radars.Count).IsEqualTo(1);
+        await Assert.That(r.Host.Started).IsEmpty();
+        await Assert.That(r.Mgr.IsServerUnsupported).IsTrue();
+
+        // Once the radar is pruned, a still-empty list warns about nothing.
+        r.Time.Advance(RadarOverlayManager.PruneAfter);
+        await r.Mgr.OnRadarListUpdatedAsync(new RadarList(null, []));
+        await r.Mgr.OnRadarListUpdatedAsync(new RadarList(null, []));
+
+        await Assert.That(r.Mgr.Radars).IsEmpty();
+        await Assert.That(r.Mgr.IsServerUnsupported).IsFalse();
+        await Assert.That(r.Host.Started).IsEmpty();
     }
 
     // --- spoke socket auth ------------------------------------------------
@@ -1838,6 +1890,156 @@ public class RadarOverlayManagerTests
         await PollTick(r, 2);
 
         await Assert.That(r.Api.StateCalls).IsEqualTo(1);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Covered_Radar_Without_A_Status_Is_Polled_Until_Rest_Supplies_It()
+    {
+        // The page's first /state read failed and the stream's replay
+        // named only the range: the radar is covered, but nothing says
+        // it transmits, and a steady radar may not publish its power
+        // again. /state is read until it answers.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: null)));
+        r.Store.ApplyRange("nav1", 1852);
+        r.Api.States["nav1"] = null;
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        await PollTick(r, 1);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(1);
+        await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(1852);
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+
+        r.Api.States["nav1"] = new RadarLiveState("transmit", 1852);
+        await PollTick(r, 2);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(2);
+        await Assert.That(r.Mgr.Radars[0].Status).IsEqualTo("transmit");
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+
+        // Status and range known: the stream follows it, polling stops.
+        await PollTick(r, 3);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(2);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Covered_Radar_With_Both_Fields_From_The_Replay_Is_Not_Polled()
+    {
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: null)));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Store.ApplyPower("nav1", 2);
+        r.Store.ApplyRange("nav1", 1852);
+        await WaitUntil(() => r.Mgr.Radars[0].Status == "transmit" && r.Mgr.Radars[0].Range == 1852);
+
+        for (int timer = 1; timer <= 3; timer++) await PollTick(r, timer);
+
+        await Assert.That(r.Api.StateCalls).IsEqualTo(0);
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Replay_That_Restores_Coverage_Restores_Expired_Fields()
+    {
+        // The stream drops and /state keeps failing for longer than
+        // StreamLiveWindow, so status and range read as unknown. The
+        // reconnect's replay repeats the values the store holds: no
+        // change event, but the radar is covered again, and the next
+        // poll publishes the stream's values even though /state still
+        // fails.
+        var r = NewRig();
+        r.Store.ApplyPower("nav1", 2);
+        r.Store.ApplyRange("nav1", 1852);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: null)));
+        r.Api.States["nav1"] = null;
+        r.Store.ResetCoverage();
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        for (int timer = 1; timer <= 4; timer++) await PollTick(r, timer);
+        await Assert.That(r.Mgr.Radars[0].Status).IsNull();
+        await Assert.That(r.Mgr.Radars[0].Range).IsNull();
+
+        var held = r.Store.Entries["nav1"];
+        r.Store.ApplyPower("nav1", 2, held.StatusUtc);
+        r.Store.ApplyRange("nav1", 1852, held.RangeUtc);
+        await PollTick(r, 5);
+
+        await Assert.That(r.Mgr.Radars[0].Status).IsEqualTo("transmit");
+        await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(1852);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Failed_Capabilities_Of_A_Covered_Radar_Are_Retried_By_The_Poll()
+    {
+        // The stream follows the radar, which transmits steadily and
+        // publishes nothing more; its first capability fetch failed. The
+        // poll loop retries the start on its own, without a /state read.
+        var r = NewRig();
+        r.Store.ApplyPower("nav1", 2);
+        r.Api.CapsByRadar["nav1"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        r.Api.CapsByRadar.Remove("nav1");
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        await PollTick(r, 1);
+        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+
+        // Nothing left to retry: later ticks start nothing and read nothing.
+        await PollTick(r, 2);
+        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
+        await Assert.That(r.Api.CapabilityFetches).IsEqualTo(2);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(0);
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Js_Not_Ready_For_A_Covered_Radar_Is_Retried_By_The_Poll()
+    {
+        var r = NewRig();
+        r.Store.ApplyPower("nav1", 2);
+        r.Host.StartResult = false;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        r.Host.StartResult = true;
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        await PollTick(r, 1);
+
+        await Assert.That(r.Host.Started.Count).IsEqualTo(2);
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task Range_Not_Taken_For_A_Covered_Radar_Is_Pushed_Again_By_The_Poll()
+    {
+        var r = NewRig();
+        r.Store.ApplyPower("nav1", 2);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: 1852)));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Host.RangeResult = false;
+        r.Store.ApplyRange("nav1", 3704);
+        await WaitUntil(() => r.Host.Ranges.Count == 1);
+        r.Host.RangeResult = true;
+
+        await PollTick(r, 1);
+
+        await Assert.That(r.Host.Ranges.Count).IsEqualTo(2);
+        await Assert.That(r.Host.Ranges[1]).IsEqualTo(("nav1", 3704));
+        await PollTick(r, 2);
+        await Assert.That(r.Host.Ranges.Count).IsEqualTo(2);
         page.Cancel();
     }
 

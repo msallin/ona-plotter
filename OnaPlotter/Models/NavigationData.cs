@@ -193,7 +193,11 @@ public sealed class NavigationData
             if (HeadingMagnetic is not double m || MagneticVariation is not double v) return null;
             const double TwoPi = 2 * Math.PI;
             double r = (m + v) % TwoPi;
-            return r < 0 ? r + TwoPi : r;
+            if (r >= 0) return r;
+            // A remainder a hair below zero rounds up to exactly 2π when
+            // shifted; that is north.
+            r += TwoPi;
+            return r < TwoPi ? r : 0;
         }
     }
 

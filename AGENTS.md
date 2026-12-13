@@ -569,8 +569,9 @@ them; the built-in OSM / OpenSeaMap opt out.
 `RadarStateStore`); mayara publishes a control only on change, so a radar
 counts as followed once any value for it arrived on the current
 connection, and `/state` is polled (every 10 s) only for radars the
-stream doesn't follow. Each field carries the instant it was known; the
-newest wins. No overlay without a list `version` >= 3.4.0 (toast plus the
+stream doesn't follow or whose status or range is still unknown; the
+same tick retries a failed overlay start. Each field carries the instant
+it was known; the newest wins. No overlay without a list `version` >= 3.4.0 (toast plus the
 Paths page title) or real capabilities. It opens by itself on transmit,
 stays up through warming, and opens one overlay per physical radar
 (`RadarGroup.KeyOf`: the lowest id of a dual-range pair; the helm can tick

@@ -24,8 +24,9 @@
 //     r * spoke.range / spoke.data.length. A radar whose spokes are
 //     shorter than maxSpokeLen, or whose range changes mid-batch,
 //     paints every echo at its true distance. A change of wire range
-//     or spoke length clears the picture; a range change also moves
-//     the rings.
+//     clears the picture and moves the rings; a change of spoke length
+//     alone doesn't (the scale is per spoke, so same-range spokes of
+//     different lengths share one picture).
 //   * Each painted ray takes one cos/sin pair and walks the canvas
 //     radius pixel by pixel. Several range cells fall on one pixel
 //     along a ray; the cell with the highest legend priority wins
@@ -543,10 +544,9 @@ class RadarOverlay {
         // Geographic radius (metres) of the canvas: the wire range once
         // a spoke carried one, else the control range from C#.
         this.range = cfg.range || 1000;
-        // Range (metres, of the last cell) and data length of the last
-        // spoke that carried a range; 0 until the first one arrives.
+        // Range (metres, of the last cell) of the last spoke that
+        // carried one; 0 until the first one arrives.
         this.wireRange = 0;
-        this.wireLen = 0;
         this.hasSparseSpokes = !!cfg.hasSparseSpokes;
         this.opacity = cfg.opacity ?? 0.75;
         // Off by default: the wire `bearing` may come from the radar's
@@ -635,7 +635,9 @@ class RadarOverlay {
         this.byteToRgba = new Uint8ClampedArray(256 * 4);
         this.byteToRgba32 = new Uint32Array(this.byteToRgba.buffer);
         // Byte -> priority for the cell reduction; 0 = paints nothing.
-        this.bytePriority = new Uint8Array(256);
+        // 16 bits: a radar can have 250+ normal levels, each above the
+        // last.
+        this.bytePriority = new Uint16Array(256);
         this.legend = cfg.legend;
         this.clutterFilter = cfg.clutterFilter ?? clutterFilterEnabled;
         this._setLegend(this.legend, this.clutterFilter);
@@ -891,8 +893,8 @@ class RadarOverlay {
         // same loop as paint-new, so each pixel is touched once per
         // ray. The dirty-rect accumulator is the per-overlay persistent
         // one so multiple WS frames inside one rAF coalesce into a
-        // single upload. Range and length are checked per spoke: a
-        // batch can straddle a range change.
+        // single upload. The range is checked per spoke: a batch can
+        // straddle a range change.
         const dirty = this._paintDirty;
         let accepted = false;
         let painted = false;
@@ -901,9 +903,13 @@ class RadarOverlay {
         for (const spoke of spokes) {
             if (spoke.data.length === 0 || !this._acceptSpoke(spoke)) continue;
             accepted = true;
-            if (spoke.range > 0
-                && (spoke.range !== this.wireRange || spoke.data.length !== this.wireLen)) {
-                this._applyWireGeometry(spoke.range, spoke.data.length);
+            if (spoke.range > 0 && spoke.range !== this.wireRange) {
+                this._applyWireGeometry(spoke.range);
+                // What this frame painted so far is gone; only spokes
+                // at the new range count for its state and antenna.
+                painted = false;
+                antennaLat = NaN;
+                antennaLon = NaN;
             }
             if (!this._paintSpoke(spoke, dirty)) continue;
             painted = true;
@@ -1013,14 +1019,13 @@ class RadarOverlay {
     }
 
     /**
-     * A spoke reported a new wire range or data length: the picture is
-     * at the old scale, so it goes, and the canvas and rings follow the
-     * wire range from now on.
+     * A spoke reported a new wire range: the picture is at the old
+     * scale, so it goes, and the canvas and rings follow the wire range
+     * from now on.
      */
-    _applyWireGeometry(range, len) {
+    _applyWireGeometry(range) {
         const rangeChanged = range !== this.range;
         this.wireRange = range;
-        this.wireLen = len;
         this.range = range;
         this._resetPicture();
         if (rangeChanged) {
@@ -1419,13 +1424,40 @@ class RadarOverlay {
     _reposition() {
         if (this.destroyed) return;
         const anchor = this._anchor();
-        if (!anchor) return;
+        if (!anchor) {
+            this._detach();
+            return;
+        }
         const { lat, lon } = anchor;
 
         this._ensureLayer(lat, lon);
         this.layer.updateAnchor(lat, lon, this.range);
         this._placed = anchor;
         this._updateRangeRingsCentre();
+    }
+
+    /**
+     * The last position source went away (the antenna position dropped
+     * out of the spokes with no own-boat fix): nothing says where the
+     * picture belongs any more, so canvas and rings leave the chart, and
+     * the picture placed at the old position goes with them. The next
+     * anchor brings both back.
+     */
+    _detach() {
+        if (this.layer) {
+            this.layer.remove();
+            this.layer = null;
+        }
+        if (this._rangeRings) {
+            this._rangeRings.remove();
+            this._rangeRings = null;
+            this._rangeRingCircles = null;
+            this._rangeRingLabels = null;
+        }
+        if (this._placed) {
+            this._placed = null;
+            this._resetPicture();
+        }
     }
 
     _ensureLayer(lat, lon) {
@@ -1624,12 +1656,12 @@ function shouldSuppressLowReturn(pixelType, index, mediumReturn, filterEnabled) 
 function pixelPriority(pixelType, index) {
     if (index === 0) return 0;
     switch (pixelType) {
-        case 'targetBorder': return 255;
+        case 'targetBorder': return 300;
         case 'dopplerApproaching':
-        case 'dopplerReceding': return 200;
+        case 'dopplerReceding': return 280;
         case 'history':
         case 'dopplerRain': return 1;
-        default: return Math.min(2 + index, 199);
+        default: return 2 + index;
     }
 }
 

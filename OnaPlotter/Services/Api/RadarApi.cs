@@ -189,6 +189,11 @@ public sealed class RadarApi : IRadarApi
                     list.Add(info);
                 }
                 break;
+            default:
+                // A body of `null` (or any scalar) says nothing about the
+                // radars: a malformed read, not an empty list that would
+                // prune them.
+                throw new JsonException($"radar list body is {root.ValueKind}");
         }
         return new RadarList(version, list);
     }

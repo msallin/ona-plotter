@@ -67,6 +67,7 @@ public class NavigationDataTests
     [Arguments(6.2, 0.2, 0.2 + 6.2 - 2 * Math.PI)]   // past north: wraps into 0..2π
     [Arguments(0.05, -0.1, 2 * Math.PI - 0.05)]      // westerly variation below north
     [Arguments(3.0, 0.0, 3.0)]                       // zero variation
+    [Arguments(0.0, -1e-17, 0.0)]                    // shifted remainder rounds to 2π: north
     public async Task HeadingTrueResolved_CorrectedHeading_WrapsInto0To2Pi(
         double magnetic, double variation, double expected)
     {

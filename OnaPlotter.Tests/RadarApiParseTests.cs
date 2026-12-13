@@ -196,10 +196,20 @@ public class RadarApiParseTests
     {
         await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("[]").RootElement).Radars.Count).IsEqualTo(0);
         await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("{}").RootElement).Radars.Count).IsEqualTo(0);
-        // Wrong shape entirely - string, number, etc. - just returns
-        // empty rather than throwing so the UI shows "no radars"
-        // instead of a crash toast.
-        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("\"nope\"").RootElement).Radars.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("null")]
+    [Arguments("\"nope\"")]
+    [Arguments("42")]
+    public async Task ParseRadarList_ScalarBody_IsMalformed(string json)
+    {
+        // Wrong shape entirely says nothing about the radars. A malformed
+        // body (ResourceHttp turns the JsonException into a failed read,
+        // no toast) keeps the radars the manager has; an empty list
+        // would prune them.
+        await Assert.That(() => RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement))
+            .Throws<JsonException>();
     }
 
     [Test]
