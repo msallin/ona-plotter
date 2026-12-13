@@ -169,8 +169,11 @@ builder.Services.AddSingleton<IPathApi, PathApi>();
 builder.Services.AddSingleton<IAuthApi, AuthApi>();
 builder.Services.AddSingleton<AuthSession>();
 builder.Services.AddSingleton<ITrackApi, TrackApi>();
-// Signal K Radar API v3.1. Optional; empty list when no provider plugin.
+// Signal K Radar API 3.4.0. Optional; empty list when no provider plugin.
 builder.Services.AddSingleton<IRadarApi, RadarApi>();
+// Radar status / range from the stream (radars.*.controls.*), written by
+// SignalkClient's dispatcher and read by RadarOverlayManager.
+builder.Services.AddSingleton<RadarStateStore>();
 // The host's module ref is wired by the page once the JS module loads.
 builder.Services.AddSingleton<JsRadarOverlayHost>();
 builder.Services.AddSingleton<IRadarOverlayHost>(

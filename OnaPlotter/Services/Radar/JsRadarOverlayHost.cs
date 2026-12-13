@@ -1,5 +1,4 @@
 using Microsoft.JSInterop;
-using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Radar;
 
@@ -7,13 +6,19 @@ namespace OnaPlotter.Services.Radar;
 /// Production <see cref="IRadarOverlayHost"/> implementation. Wraps
 /// the loaded radar JS module (<c>radarLayer.js</c> via the page's
 /// imported leaflet interop module). The page calls
-/// <see cref="SetModule"/> exactly once after the module promise
-/// resolves; until then every call no-ops, which matches the natural
-/// lifecycle (no module loaded yet -> nothing to drive).
+/// <see cref="SetModule"/> after the module promise resolves; until
+/// then every call no-ops (start reports false), which matches the
+/// natural lifecycle (no module loaded yet -> nothing to drive).
+/// <para>Hands the JS layer a <see cref="DotNetObjectReference{T}"/> to
+/// itself with every start so the overlay can report its spoke-stream
+/// state back through <see cref="OnSpokeStreamState"/>.</para>
 /// </summary>
-public sealed class JsRadarOverlayHost : IRadarOverlayHost
+public sealed class JsRadarOverlayHost : IRadarOverlayHost, IDisposable
 {
     private IJSObjectReference? _module;
+    private DotNetObjectReference<JsRadarOverlayHost>? _selfRef;
+
+    public event Action<string, string>? SpokeStreamStateChanged;
 
     /// <summary>Page-side wiring step: hand over the loaded module
     /// reference once it's available. Subsequent calls overwrite,
@@ -21,17 +26,15 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost
     /// nav.</summary>
     public void SetModule(IJSObjectReference module) => _module = module;
 
-    public async Task StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
+    public async Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
     {
-        if (_module is null) return;
+        if (_module is null) return false;
         try
         {
-            // The JS module expects a camelCase object literal; the
-            // record is serialised via System.Text.Json which honours
-            // [JsonPropertyName] on its members. Pass an anonymous
-            // shape so we don't have to maintain naming attributes
-            // on the record fields.
-            await _module.InvokeVoidAsync("startRadarOverlay", ct, new
+            // The JS module expects a camelCase object literal. Pass an
+            // anonymous shape so the record needs no naming attributes.
+            // JS ignores keys it doesn't read yet.
+            return await _module.InvokeAsync<bool>("startRadarOverlay", ct, new
             {
                 radarId = cfg.RadarId,
                 spokeDataUrl = cfg.SpokeDataUrl,
@@ -41,12 +44,14 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost
                 legend = cfg.Legend,
                 opacity = cfg.Opacity,
                 useWireBearing = cfg.UseWireBearing,
+                hasSparseSpokes = cfg.HasSparseSpokes,
+                host = _selfRef ??= DotNetObjectReference.Create(this),
             });
         }
-        catch (JSDisconnectedException)
-        {
-            // Page navigating away mid-call. Treat as silent success.
-        }
+        // Page navigating away mid-call, or a module the page already
+        // disposed: nothing was opened.
+        catch (JSDisconnectedException) { return false; }
+        catch (ObjectDisposedException) { return false; }
         catch (JSException ex)
         {
             throw new RadarOverlayException(ex.Message, ex);
@@ -58,6 +63,7 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost
         if (_module is null) return;
         try { await _module.InvokeVoidAsync("stopRadarOverlay", ct, radarId); }
         catch (JSDisconnectedException) { }
+        catch (ObjectDisposedException) { }
         catch (JSException) { /* teardown should not block */ }
     }
 
@@ -66,6 +72,19 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost
         if (_module is null) return;
         try { await _module.InvokeVoidAsync("updateRadarRange", ct, radarId, range); }
         catch (JSDisconnectedException) { }
+        catch (ObjectDisposedException) { }
         catch (JSException) { /* JS gone; next push retries */ }
+    }
+
+    /// <summary>Called by <c>radarLayer.js</c> when an overlay's spoke
+    /// stream changes state (see <see cref="SpokeStreamState"/>).</summary>
+    [JSInvokable]
+    public void OnSpokeStreamState(string radarId, string state) =>
+        SpokeStreamStateChanged?.Invoke(radarId, state);
+
+    public void Dispose()
+    {
+        _selfRef?.Dispose();
+        _selfRef = null;
     }
 }

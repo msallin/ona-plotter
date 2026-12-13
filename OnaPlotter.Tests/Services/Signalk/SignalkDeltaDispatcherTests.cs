@@ -32,7 +32,8 @@ public class SignalkDeltaDispatcherTests
         var atons = new AtonStore();
         var notifs = new ServerNotificationStore();
         var track = new TrackBuffer();
-        var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs, clock, NullLogger.Instance);
+        var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs,
+            new OnaPlotter.Services.Radar.RadarStateStore(clock), clock, NullLogger.Instance);
         return new Rig(d, data, ais, atons, notifs, track);
     }
 

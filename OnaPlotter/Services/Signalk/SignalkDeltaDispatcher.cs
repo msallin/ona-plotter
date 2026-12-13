@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
@@ -14,8 +15,8 @@ namespace OnaPlotter.Services.Signalk;
 /// <item><c>resources.&lt;type&gt;.&lt;id&gt;</c> paths, any context:
 ///   <see cref="OnResourceDelta"/>.</item>
 /// <item>Self context (empty, <c>vessels.self</c> or the resolved URN):
-///   <see cref="SelfDeltaHandler"/>, which forwards radar targets and
-///   server notifications.</item>
+///   <see cref="SelfDeltaHandler"/>, which forwards radar controls,
+///   radar targets and server notifications.</item>
 /// <item><c>atons.*</c>: <see cref="AtonDeltaHandler"/>.</item>
 /// <item>Any other context: <see cref="AisDeltaHandler"/>.</item>
 /// </list>
@@ -48,7 +49,8 @@ internal sealed class SignalkDeltaDispatcher
     private string _selfContext = "";
 
     public SignalkDeltaDispatcher(NavigationData data, TrackBuffer track, AisStore ais,
-        AtonStore atons, ServerNotificationStore serverNotifications, TimeProvider time, ILogger logger)
+        AtonStore atons, ServerNotificationStore serverNotifications, RadarStateStore radarState,
+        TimeProvider time, ILogger logger)
     {
         _ais = ais;
         _data = data;
@@ -56,7 +58,8 @@ internal sealed class SignalkDeltaDispatcher
         _aisHandler = new AisDeltaHandler(ais);
         _atons = new AtonDeltaHandler(atons);
         _notifications = new ServerNotificationDeltaHandler(serverNotifications);
-        _self = new SelfDeltaHandler(data, _aisHandler, _notifications, logger);
+        _self = new SelfDeltaHandler(data, _aisHandler, new RadarControlDeltaHandler(radarState),
+            _notifications, logger);
         _track = new OwnTrackRecorder(data, track, time);
     }
 

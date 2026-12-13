@@ -11,7 +11,8 @@ namespace OnaPlotter.Services.Signalk;
 /// shape needs interpretation (positions, course parents, anchor
 /// clears, course-provider notification flags) have an entry in
 /// <see cref="ExactPaths"/>. Two subtrees are forwarded to other
-/// handlers: <c>radars.*</c> (ARPA targets into the AIS store) and
+/// handlers: <c>radars.*</c> (power / range controls into the radar
+/// state store, ARPA targets into the AIS store) and
 /// <c>notifications.*</c> (server alarms).
 /// <para>Lookup order per value:</para>
 /// <list type="number">
@@ -68,14 +69,17 @@ internal sealed class SelfDeltaHandler
 
     private readonly NavigationData _data;
     private readonly AisDeltaHandler _radar;
+    private readonly RadarControlDeltaHandler _radarControls;
     private readonly ServerNotificationDeltaHandler _notifications;
     private readonly ILogger _logger;
 
     public SelfDeltaHandler(NavigationData data, AisDeltaHandler radar,
+        RadarControlDeltaHandler radarControls,
         ServerNotificationDeltaHandler notifications, ILogger logger)
     {
         _data = data;
         _radar = radar;
+        _radarControls = radarControls;
         _notifications = notifications;
         _logger = logger;
     }
@@ -129,7 +133,9 @@ internal sealed class SelfDeltaHandler
 
         if (path.StartsWith("radars.", StringComparison.Ordinal))
         {
-            _radar.ApplyRadar(path, value);
+            // Radar state is not navigation state: neither branch
+            // reports a change.
+            if (!_radarControls.Apply(path, value)) _radar.ApplyRadar(path, value);
             return false;
         }
 

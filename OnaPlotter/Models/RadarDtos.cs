@@ -19,13 +19,26 @@ namespace OnaPlotter.Models;
 // format for the helm's chosen units.
 
 /// <summary>
+/// The <c>GET /radars</c> answer: the Radar API version the server
+/// reports (null for list shapes without the versioned envelope) and
+/// the radars it lists.
+/// </summary>
+public sealed record RadarList(string? Version, IReadOnlyList<RadarInfo> Radars);
+
+/// <summary>The two fields of a <c>GET /radars/{id}/state</c> body the
+/// client reads: the Radar API status and the range control's value in
+/// metres. Either is null when missing or mistyped.</summary>
+public sealed record RadarLiveState(string? Status, int? Range);
+
+/// <summary>
 /// Top-level radar device info returned by <c>GET /radars</c>. Every
 /// device we know how to talk to has one of these. A Radar API 3.4.0
 /// entry only names the device (name, brand, model, address);
 /// <see cref="Status"/> and <see cref="Range"/> are then filled from
-/// <c>GET /radars/{id}/state</c> by <c>RadarApi.GetAllAsync</c>. The
-/// spoke WebSocket is reached by convention
-/// (<c>SignalKUrls.RadarSpokeWs</c>).
+/// <c>GET /radars/{id}/state</c> by <c>RadarApi.GetAllAsync</c> and kept
+/// current from the <c>radars.*.controls.*</c> stream values by
+/// <c>RadarOverlayManager</c>. The spoke WebSocket is reached by
+/// convention (<c>SignalKUrls.RadarSpokeWs</c>).
 /// </summary>
 public sealed class RadarInfo
 {
@@ -82,6 +95,17 @@ public sealed class RadarInfo
     /// the client doesn't need a second round-trip.</summary>
     [JsonPropertyName("controls")]
     public Dictionary<string, ControlValue>? Controls { get; set; }
+
+    /// <summary>A copy with the live fields replaced. The manager
+    /// publishes a fresh entry instead of mutating one a component may
+    /// still be rendering.</summary>
+    public RadarInfo WithLive(string? status, int? range)
+    {
+        var copy = (RadarInfo)MemberwiseClone();
+        copy.Status = status;
+        copy.Range = range;
+        return copy;
+    }
 }
 
 /// <summary>
@@ -480,27 +504,16 @@ public sealed class ControlValue
     }
 
     /// <summary>
-    /// Builds the PUT body for the <c>range</c> control as a string-valued
-    /// <see cref="ControlValue"/>. SK's radar plugin rejects a JSON-number
-    /// value for range with HTTP 400 even when the metres value is in the
-    /// radar's own <c>validValues</c>. The OpenAPI spec
-    /// (<c>/skServer/openapi/radar</c>) declares the value field as
-    /// "numeric or string" with no type set, so both look legal on paper,
-    /// but the live SK + Mayara stack only accepts string for range; we
-    /// emit <c>{"value":"1852"}</c> not <c>{"value":1852}</c>. The
-    /// <see cref="System.Globalization.CultureInfo.InvariantCulture"/>
-    /// argument is defensive only - <c>int.ToString()</c> is implicitly
-    /// culture-invariant for the default ("G") format - but it locks
-    /// the contract against a future refactor that adopts a culture-
-    /// sensitive format string.
+    /// Builds the PUT body for the <c>range</c> control:
+    /// <c>{"value":1852}</c>. The value is a JSON number; signalk-server
+    /// unwraps <c>{value}</c> and mayara snaps a numeric range to the
+    /// radar's nearest supported range.
     /// </summary>
     public static ControlValue ForRange(int meters) => new()
     {
-        // Source-gen string converter: avoids the reflection-resolved
+        // Source-generated int converter: avoids the reflection-resolved
         // JsonSerializer.SerializeToElement<T>(value) overload that
         // would otherwise emit a trim warning under TrimMode=full.
-        Value = JsonSerializer.SerializeToElement(
-            meters.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            OnaJsonContext.Default.String),
+        Value = JsonSerializer.SerializeToElement(meters, OnaJsonContext.Default.Int32),
     };
 }

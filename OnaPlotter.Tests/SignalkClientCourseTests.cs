@@ -35,6 +35,7 @@ public class SignalkClientCourseTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new OnaPlotter.Services.AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
             time: TimeProvider.System);
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return c;
@@ -155,6 +156,7 @@ public class SignalkClientCourseTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new OnaPlotter.Services.AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
             time: TimeProvider.System);
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return c;

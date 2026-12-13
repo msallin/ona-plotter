@@ -906,6 +906,9 @@
     // policy) lives in RadarOverlayManager so the page stays a
     // wiring layer. Page accesses RadarOverlay.Radars / .Capabilities
     // for the layers panel binding.
+    // _radarCts bounds the manager's live-state following (Start) and
+    // the page's radar refreshes to this page instance.
+    private readonly CancellationTokenSource _radarCts = new();
     // Chart enable / quick-bar / draw-order state lives in
     // ChartLayerController (_charts); markup binds against
     // _charts.EnabledCharts / .QuickBarCharts.
@@ -1011,11 +1014,9 @@
             // and reconnect-reconcile, so opening the panel doesn't
             // need a REST refresh on those.
             //
-            // Radar state DOES still need a poke on panel-open: the
-            // Mayara SK plugin doesn't publish radar fields over the
-            // delta stream (probed against openplotter - 195 unique
-            // paths, zero radar-related), so range / status changes
-            // made from another plotter's UI only land via REST.
+            // Radar status and range follow the stream; the radar list
+            // itself (a radar added or removed) is re-read here as a
+            // cheap resync while the helm is looking at it.
             _ = RefreshRadarsAsync();
         }
     }
@@ -1101,25 +1102,22 @@
         }
         catch (Exception ex) { Toasts.LogException(ex, "Radar power change"); return; }
         // Targeted refresh: only re-fetch the radar list and each
-        // radar's /state, not the broad resource refresh (which fired
-        // 5+ unrelated GETs for waypoints / routes / notes / regions /
-        // charts).
+        // radar's /state, so the HUD reflects the write even where the
+        // stream doesn't carry radar state.
         await RefreshRadarsAsync();
         // Schedule a follow-up: typical recreational radars transition
-        // standby <-> transmit through an intermediate "off" /
-        // "warming" status that the radar provider reports for ~1s. The first refresh catches that transient; the follow-up
-        // catches the settled state without making the helm click a
-        // second time.
+        // standby <-> transmit through an intermediate "warming" status
+        // for ~1 s. The first refresh catches that transient; the
+        // follow-up catches the settled state without making the helm
+        // click a second time.
         ScheduleRadarRefreshAfter(TimeSpan.FromMilliseconds(1500));
     }
 
     public async Task SetRadarRangeAsync(string radarId, int rangeMeters)
     {
         if (string.IsNullOrEmpty(radarId) || rangeMeters <= 0) return;
-        // Body shape (string-valued, not numeric) lives on the DTO so
-        // the wire-shape contract is testable without spinning up a
-        // Razor host. See ControlValue.ForRange for the SK quirk that
-        // motivates the string form.
+        // Body shape lives on the DTO so the wire-shape contract is
+        // testable without spinning up a Razor host.
         var body = ControlValue.ForRange(rangeMeters);
         try
         {
@@ -1133,24 +1131,23 @@
         await RefreshRadarsAsync();
     }
 
-    // Re-fetch ONLY the radar list and feed it through the manager.
-    // Used by both Transmit / range writes (where the helm wants the
-    // settled state right after a write) and by the Layers-panel-open
-    // path. The Mayara SK plugin doesn't publish radar paths over the
-    // SK WebSocket delta stream (probed against openplotter - 195
-    // unique paths, zero radar-related), so REST polling is the only
-    // way to learn about state changes; the rest of the resources tab
-    // (waypoints / routes / notes / regions) is delta-driven and
-    // doesn't need a parallel REST refresh on this hot path.
+    // Re-fetch ONLY the radar list (with each radar's /state) and feed
+    // it through the manager. Used after Transmit / range writes (where
+    // the helm wants the settled state right after a write), on
+    // Layers-panel open and once at bootstrap. Live status otherwise
+    // follows the stream, with the manager's own REST poll as fallback;
+    // the manager's OnChanged re-renders the page.
     private async Task RefreshRadarsAsync()
     {
-        try
-        {
-            var radars = await RadarApi.GetAllAsync();
-            await RadarOverlay.OnRadarListUpdatedAsync(radars);
-            StateHasChanged();
-        }
-        catch (Exception) { /* next regular poll retries */ }
+        try { await RadarOverlay.RefreshAsync(_radarCts.Token); }
+        catch (OperationCanceledException) { /* page gone */ }
+        catch (Exception ex) { Logger.LogHandledError("[map] radar refresh failed", ex); }
+    }
+
+    private async void HandleRadarChanged()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
     }
 
     private void ScheduleRadarRefreshAfter(TimeSpan delay)
@@ -1465,6 +1462,10 @@
         // startRadarOverlay against the fresh module.
         RadarOverlay.OnHostModuleReplaced();
         RadarOverlay.OnError = msg => Toasts.Error(msg);
+        RadarOverlay.OnChanged += HandleRadarChanged;
+        // Live radar state (stream + REST fallback poll) for as long as
+        // the page is mounted; DisposeAsync cancels it.
+        RadarOverlay.Start(_radarCts.Token);
 
         // Per-tick / per-event sync controllers. Each owns a slice of
         // the "diff state + interop pipeline" so the page stays a thin
@@ -1693,22 +1694,23 @@
 
         await Task.Yield();
 
-        // Charts / radars / buddies are NOT in ResourceStore - they
-        // come from their own SignalK endpoints, so we still fetch
-        // them here. Parallel WhenAll keeps the wall-clock to the
-        // longest single round-trip. SafeLoad swallows per-call
-        // failures so one bad endpoint can't take the rest down.
+        // Charts / buddies are NOT in ResourceStore - they come from
+        // their own SignalK endpoints, so we still fetch them here.
+        // Parallel WhenAll keeps the wall-clock to the longest single
+        // round-trip. SafeLoad swallows per-call failures so one bad
+        // endpoint can't take the rest down.
         var chartsTask  = SafeLoad(() => ChartApi.GetAllAsync(),  "charts");
-        var radarsTask  = SafeLoad(() => RadarApi.GetAllAsync(),  "radars");
         var buddiesTask = BuddyListApi.GetAllAsync();
-        await Task.WhenAll(chartsTask, radarsTask, buddiesTask);
+        await Task.WhenAll(chartsTask, buddiesTask);
 
         availableCharts = chartsTask.Result ?? [];
         ReSortAvailableCharts();
-        // Radar device discovery. Empty list when no radar-provider
-        // plugin is installed, which is the common case; the Layers
-        // panel hides the section entirely in that state.
-        await RadarOverlay.OnRadarListUpdatedAsync(radarsTask.Result ?? []);
+        // Radar device discovery runs beside the rest of the bootstrap:
+        // the list waits on every radar's /state (capped at 3 s), which
+        // must not hold up the chart. Empty when no radar provider is
+        // installed, the common case; the Layers panel hides the
+        // section entirely then.
+        _ = RefreshRadarsAsync();
 
         // Optional: buddy-list plugin. Silently no-ops if not installed.
         // The returned list seeds AisStore so vessels tracked later get
@@ -4593,6 +4595,10 @@
         ResourceStore.OnRegionRemoved -= _regionRemovals.Enqueue;
         Atons.OnAtonsUpdated -= HandleAtonsUpdated;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
+        RadarOverlay.OnChanged -= HandleRadarChanged;
+        // Cancelled, not disposed: a scheduled radar refresh may still
+        // read the token after teardown.
+        _radarCts.Cancel();
         RemoveEditNavGuard();
         // Mark JS wrappers as disposed so any in-flight Sync* calls that
         // are parked between awaits become silent no-ops instead of

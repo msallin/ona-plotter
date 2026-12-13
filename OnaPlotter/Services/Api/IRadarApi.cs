@@ -5,7 +5,7 @@ namespace OnaPlotter.Services.Api;
 /// <summary>
 /// Client for the Signal K Radar API 3.4.0 REST surface. Everything
 /// that's not spoke data goes through here: device discovery, live
-/// state, capabilities / legend, and control read + write. The binary spoke
+/// state, capabilities / legend, and control writes. The binary spoke
 /// stream is opened JS-side (we hand it the URL constructed via
 /// <see cref="SignalKUrls.RadarSpokeWs"/>). ARPA target polling is
 /// not exposed yet - the consumer (overlay markers) doesn't exist;
@@ -17,29 +17,29 @@ public interface IRadarApi
 {
     /// <summary>Lists every radar the server knows about, with live
     /// status and range filled from each radar's <c>/state</c> when the
-    /// list entry doesn't carry them (null when that fetch fails).
-    /// Returns an empty list (rather than null) when the API is
-    /// unavailable; UI can then show "no radars detected" without
-    /// special-casing.</summary>
-    Task<IReadOnlyList<RadarInfo>> GetAllAsync(CancellationToken ct = default);
+    /// list entry doesn't carry them (null when that fetch fails), plus
+    /// the Radar API version the server reports. Null when the list
+    /// could not be read (transport failure, HTTP error, malformed
+    /// body), so a caller can tell "the read failed" from "no radars":
+    /// a 404 (no Radar API on the server) is an empty list.</summary>
+    Task<RadarList?> GetAllAsync(CancellationToken ct = default);
+
+    /// <summary>One radar's live status and range from
+    /// <c>GET /radars/{id}/state</c>. Null when the fetch fails or takes
+    /// longer than <see cref="RadarApi.StateCallTimeout"/>.</summary>
+    Task<RadarLiveState?> GetStateAsync(string radarId, CancellationToken ct = default);
 
     /// <summary>Static per-device capabilities + legend + control
-    /// definitions. Fetch once per session per radar; the spec
-    /// guarantees this is stable during operation. Null when the
-    /// radar id isn't known.</summary>
+    /// definitions. The spec guarantees this is stable during
+    /// operation. Null when the radar id isn't known or the fetch
+    /// failed.</summary>
     Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default);
-
-    /// <summary>Current value of every control on the radar, keyed
-    /// by control id. Use alongside the capabilities control map to
-    /// render an adaptive UI.</summary>
-    Task<Dictionary<string, ControlValue>?> GetControlsAsync(string radarId, CancellationToken ct = default);
 
     /// <summary>Writes a single control. Body shape varies by
     /// <c>dataType</c>; callers construct the right <see cref="ControlValue"/>
     /// fields (value only for numbers, value+endValue for sectors, etc.).
-    /// Returns an <see cref="ApiResult"/> whose <c>Error</c> is the
-    /// server's <c>error</c> field when present (e.g. "Control range
-    /// value 12000 is not a legal value" - worth surfacing verbatim
-    /// so the helm knows which value the server rejected).</summary>
+    /// Returns an <see cref="ApiResult"/> whose <c>Error</c> carries the
+    /// server's error text so the helm knows which value the server
+    /// rejected.</summary>
     Task<ApiResult> SetControlAsync(string radarId, string controlId, ControlValue value, CancellationToken ct = default);
 }

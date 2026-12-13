@@ -45,7 +45,8 @@ public class MapFrameBuilderTests
         // magnetic but the radar must keep using true. FramePos carries
         // a separate HeadingTrueRad channel for the geometry path; this
         // pins that it follows NavigationData.HeadingTrueResolved (true,
-        // with magnetic as fallback) and ignores the display preference.
+        // or magnetic corrected by variation) and ignores the display
+        // preference.
         var b = new MapFrameBuilder();
         var nav = NavAt(47.4, 8.5, headingRad: 3.53);  // headingTrue 202°
         nav.Apply("navigation.headingMagnetic", 3.67);  // 210°

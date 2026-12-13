@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
@@ -30,6 +31,7 @@ public class SignalkSelfDeltaRoutingTests
         public required AisStore Ais { get; init; }
         public required TrackBuffer Track { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
+        public required RadarStateStore Radar { get; init; }
         public required FakeTimeProvider Time { get; init; }
         public int DataChanged;
         public NavigationData Data => Client.Data;
@@ -52,6 +54,7 @@ public class SignalkSelfDeltaRoutingTests
         var ais = new AisStore(time);
         var track = new TrackBuffer(time);
         var notifs = new ServerNotificationStore();
+        var radar = new RadarStateStore(time);
         var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
@@ -62,8 +65,9 @@ public class SignalkSelfDeltaRoutingTests
             settings: new FakeSettings(),
             serverNotifs: notifs,
             atons: new AtonStore(),
+            radarState: radar,
             time: time);
-        var rig = new Rig { Client = client, Ais = ais, Track = track, Notifications = notifs, Time = time };
+        var rig = new Rig { Client = client, Ais = ais, Track = track, Notifications = notifs, Radar = radar, Time = time };
         client.OnDataChanged += () => rig.DataChanged++;
         return rig;
     }
@@ -361,6 +365,44 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(v.Latitude).IsEqualTo(1.0);
         await Assert.That(v.SpeedOverGround).IsEqualTo(3.0);
         await Assert.That(r.DataChanged).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Radar_PowerAndRange_LandInRadarStateStore_WithoutDataChanged()
+    {
+        // The mayara plugin relays mayara's control values onto the
+        // host stream as bare numbers: power 2 = transmit, range metres.
+        var r = NewRig();
+        r.Self("radars.nav0231A.controls.power", "2");
+        r.Self("radars.nav0231A.controls.range", "1852");
+
+        var entry = r.Radar.Entries["nav0231A"];
+        await Assert.That(entry.Status).IsEqualTo("transmit");
+        await Assert.That(entry.Range).IsEqualTo(1852);
+        await Assert.That(r.Ais.GetVessels()).IsEmpty();
+        await Assert.That(r.DataChanged).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Radar_OtherControl_LandsNowhere()
+    {
+        var r = NewRig();
+        r.Self("radars.nav0231A.controls.gain", "50");
+
+        await Assert.That(r.Radar.Entries).IsEmpty();
+        await Assert.That(r.Radar.LastUpdateUtc).IsNull();
+        await Assert.That(r.Ais.GetVessels()).IsEmpty();
+    }
+
+    [Test]
+    public async Task Radar_TargetStillLandsInAisStore_BesideControls()
+    {
+        var r = NewRig();
+        r.Self("radars.r1.controls.power", "2");
+        r.Self("radars.r1.targets.7", """{"position":{"latitude":1,"longitude":2}}""");
+
+        await Assert.That(r.Ais.GetVessels().Single().Context).IsEqualTo("radar.r1.7");
+        await Assert.That(r.Radar.Entries["r1"].Status).IsEqualTo("transmit");
     }
 
     // --- generic fallbacks ---------------------------------------------

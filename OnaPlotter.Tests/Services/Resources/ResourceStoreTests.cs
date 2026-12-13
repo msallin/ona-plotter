@@ -52,6 +52,7 @@ public class ResourceStoreTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
             time: TimeProvider.System);
     }
 

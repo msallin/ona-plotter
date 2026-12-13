@@ -6,6 +6,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Auth;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Signalk;
 
@@ -330,6 +331,23 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         "notifications.*",
     ];
 
+    /// <summary>vessels.self radar power and range, relayed onto the
+    /// stream by the mayara plugin as
+    /// <c>radars.&lt;id&gt;.controls.&lt;control&gt;</c> (bare numbers:
+    /// power 0..4, range in metres). <c>instant</c> so a Transmit pressed
+    /// on another display reaches the HUD and the overlay auto-toggle
+    /// within the period; only these two controls, because the plotter
+    /// reads nothing else live and mayara publishes many more. Routed by
+    /// <c>RadarControlDeltaHandler</c> into <c>RadarStateStore</c>.</summary>
+    private static readonly string[] RadarControlsTierPaths =
+    [
+        "radars.*.controls.power",
+        "radars.*.controls.range",
+    ];
+
+    /// <summary>Minimum spacing of radar control deltas.</summary>
+    public const int RadarControlsSubscriptionPeriodMs = 1000;
+
     /// <summary>atons.* @ 60 s. AIS Type 21 broadcasts AtoN positions
     /// every ~3 min and the data is mostly static (a buoy doesn't
     /// move much) - 1 Hz would burn bandwidth + WASM main-thread
@@ -401,6 +419,12 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             Name: "ServerNotifications",
             Context: "vessels.self",
             Paths: ServerNotificationsTierPaths),
+        new SubscriptionTier(
+            Name: "RadarControls",
+            Context: "vessels.self",
+            Paths: RadarControlsTierPaths,
+            PeriodMs: RadarControlsSubscriptionPeriodMs,
+            Policy: "instant"),
         new SubscriptionTier(
             Name: "Atons",
             Context: "atons.*",
@@ -519,6 +543,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         NavigationData data, TrackBuffer track, AisStore ais, HttpClient http, IAppSettings settings,
         ServerNotificationStore serverNotifs,
         AtonStore atons,
+        RadarStateStore radarState,
         TimeProvider time,
         ITokenStore? tokens = null)
     {
@@ -527,7 +552,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         _data = data;
         _baseUrl = baseUrl;
         _time = time;
-        _dispatcher = new SignalkDeltaDispatcher(data, track, ais, atons, serverNotifs, time, logger);
+        _dispatcher = new SignalkDeltaDispatcher(data, track, ais, atons, serverNotifs, radarState, time, logger);
         _seeding = new SignalkConnectSeeding(http, baseUrl, data, ais,
             setSelfContext: _dispatcher.SetSelfContext,
             onDataChanged: RaiseDataChanged,

@@ -139,6 +139,43 @@ public class SignalKUrlsTests
     }
 
     [Test]
+    public async Task RadarSpokeWs_WithToken_AppendsEscapedTokenQuery()
+    {
+        // signalk-server authenticates the spoke socket's upgrade from
+        // ?token=; a browser WebSocket can carry no header. JWTs are
+        // URL-safe, but the escape keeps any other token intact.
+        var uri = SignalKUrls.RadarSpokeWs("https://boat.local:443", "nav0231A", "ab+c/d=");
+        await Assert.That(uri.AbsoluteUri)
+            .IsEqualTo("wss://boat.local/signalk/v2/api/vessels/self/radars/nav0231A/spokes?token=ab%2Bc%2Fd%3D");
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task RadarSpokeWs_WithoutToken_HasNoQuery(string? token)
+    {
+        var uri = SignalKUrls.RadarSpokeWs("http://openplotter.local:3000", "nav0231A", token);
+        await Assert.That(uri.Query).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task AppendToken_ProviderUrlWithQuery_AddsTokenAsAnotherParameter()
+    {
+        // A provider-supplied same-origin spokeDataUrl may already carry
+        // a query; the token joins it rather than replacing it.
+        var uri = SignalKUrls.AppendToken(new Uri("wss://boat.local/radar/spokes?id=nav1"), "eyJ.x.y");
+        await Assert.That(uri.AbsoluteUri).IsEqualTo("wss://boat.local/radar/spokes?id=nav1&token=eyJ.x.y");
+    }
+
+    [Test]
+    public async Task AppendToken_NoToken_ReturnsSameUri()
+    {
+        var original = new Uri("wss://boat.local:443/radar/spokes");
+        await Assert.That(ReferenceEquals(SignalKUrls.AppendToken(original, null), original)).IsTrue();
+        await Assert.That(ReferenceEquals(SignalKUrls.AppendToken(original, ""), original)).IsTrue();
+    }
+
+    [Test]
     public async Task RadarState_BuildsStatePath_EscapingId()
     {
         // Live status + control values (Radar API 3.4.0). A slash-

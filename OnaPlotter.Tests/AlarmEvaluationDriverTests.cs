@@ -85,6 +85,7 @@ public class AlarmEvaluationDriverTests
             settings: settings,
             serverNotifs: notifications,
             atons: new AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time),
             time: time);
         var driver = new AlarmEvaluationDriver(manager, signalk, ais, notifications, time,
             NullLogger<AlarmEvaluationDriver>.Instance);

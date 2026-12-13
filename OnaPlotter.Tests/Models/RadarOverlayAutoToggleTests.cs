@@ -15,7 +15,8 @@ namespace OnaPlotter.Tests.Models;
 ///   - Standby  + overlay-on                        -> Disable (tear down empty canvas)
 ///   - Standby  + overlay-off                       -> NoOp   (nothing to do)
 ///   - Null status (live state unreadable)            -> NoOp   (never toggles)
-///   - Any other non-transmit status treated as not-transmitting.
+///   - Warming / preparing                          -> NoOp   (open overlay waits for spokes)
+///   - Any other non-transmit status treated as standby.
 /// </summary>
 public class RadarOverlayAutoToggleTests
 {
@@ -98,15 +99,32 @@ public class RadarOverlayAutoToggleTests
     [Test]
     public async Task Unknown_Status_Treated_As_Not_Transmitting()
     {
-        // A reported status other than transmit (warming up, an
+        // A reported status other than transmit or warming (off, an
         // unrecognised provider string) doesn't start an overlay and
         // tears down one that's on.
-        await Assert.That(RadarOverlayAutoToggle.Decide("preparing", false, false))
-            .IsEqualTo(RadarOverlayAction.NoOp);
-        await Assert.That(RadarOverlayAutoToggle.Decide("warming", true, false))
-            .IsEqualTo(RadarOverlayAction.Disable);
         await Assert.That(RadarOverlayAutoToggle.Decide("off", true, false))
             .IsEqualTo(RadarOverlayAction.Disable);
+        await Assert.That(RadarOverlayAutoToggle.Decide("fault", true, false))
+            .IsEqualTo(RadarOverlayAction.Disable);
+        await Assert.That(RadarOverlayAutoToggle.Decide("fault", false, false))
+            .IsEqualTo(RadarOverlayAction.NoOp);
+    }
+
+    [Test]
+    [Arguments("warming")]
+    [Arguments("WARMING")]
+    [Arguments("preparing")]
+    public async Task Warming_Keeps_An_Open_Overlay(string status)
+    {
+        // The helm hit Transmit on another MFD: the radar passes through
+        // warm-up. An overlay that is open stays open (the canvas fills
+        // once spokes arrive), and none is opened before transmit.
+        await Assert.That(RadarOverlayAutoToggle.Decide(status, true, false))
+            .IsEqualTo(RadarOverlayAction.NoOp);
+        await Assert.That(RadarOverlayAutoToggle.Decide(status, true, true))
+            .IsEqualTo(RadarOverlayAction.NoOp);
+        await Assert.That(RadarOverlayAutoToggle.Decide(status, false, false))
+            .IsEqualTo(RadarOverlayAction.NoOp);
     }
 
     [Test]
