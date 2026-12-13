@@ -27,12 +27,10 @@ public static class RadarSpokeMath
     public static readonly Rgba Transparent = new(0, 0, 0, 0);
 
     /// <summary>
-    /// Defensive positive modulo into <c>[0, n)</c>. C#'s <c>%</c>
-    /// already wraps signed-int dividends sign-preservingly, so a
-    /// non-conforming provider sending negative spoke indices would
-    /// produce a negative result and an out-of-bounds LUT read
-    /// downstream. Mirrors <c>wrapSpoke</c> in radarLayer.js. Cheap
-    /// to guard, expensive to diagnose.
+    /// Positive modulo into <c>[0, n)</c>. C#'s <c>%</c> preserves the
+    /// dividend's sign, so <c>angle + heading offset + trim</c> (the
+    /// trim can be negative) would otherwise yield a negative spoke
+    /// index. Mirrors <c>wrapSpoke</c> in radarLayer.js.
     /// </summary>
     public static int WrapSpoke(int i, int n)
     {
@@ -89,33 +87,49 @@ public static class RadarSpokeMath
     }
 
     /// <summary>
-    /// Decide whether a legend entry should be rendered transparent.
-    /// Mirrors <c>shouldSuppressLowReturn</c> in radarLayer.js. The
-    /// rule combines two checks for normal pixels: (1) byte indices
-    /// 1..mediumReturn-1 are flagged as sea clutter by the legend
-    /// itself, regardless of colour; (2) any normal pixel where blue
-    /// dominates the other channels is treated as low-return because
-    /// the typical blue-cyan-blue-green palette ramp visually reads
-    /// as noise even when the metadata stops flagging it. Doppler /
-    /// history / target-border markers are exempt (gated on type=normal).
+    /// Decide whether the helm's clutter filter hides a legend entry.
+    /// Mirrors <c>shouldSuppressLowReturn</c> in radarLayer.js. With the
+    /// filter on, normal returns <c>1..mediumReturn-1</c> (the legend's
+    /// own weak band, mostly sea clutter) paint transparent; with it off
+    /// every return shows, because weak returns are often exactly the
+    /// small craft and buoys at range. Doppler / history / target-border
+    /// entries always show.
     /// </summary>
-    /// <param name="pixelType">Legend pixel type: "normal" / "doppler"
-    /// / "history" / "targetBorder" / null. Only "normal" is suppressed.</param>
-    /// <param name="pixelColor">Hex colour string for the legend
-    /// entry (or null if not present).</param>
-    /// <param name="index">Byte-table index of this entry.</param>
-    /// <param name="legendMediumReturn">Legend's threshold below which
-    /// a normal pixel is classified as sea clutter, or null when the
-    /// legend doesn't publish the field.</param>
+    /// <param name="pixelType">Legend pixel type: "normal" /
+    /// "dopplerApproaching" / "dopplerReceding" / "history" /
+    /// "targetBorder" / null. Only "normal" is ever hidden.</param>
+    /// <param name="index">Byte value of the entry.</param>
+    /// <param name="mediumReturn">Legend's first non-weak byte, or null
+    /// when the legend has none. Below 2 the weak band is empty.</param>
+    /// <param name="filterEnabled">Helm's "Hide weak radar returns".</param>
     public static bool ShouldSuppressLowReturn(
-        string? pixelType, string? pixelColor, int index, int? legendMediumReturn)
+        string? pixelType, int index, int? mediumReturn, bool filterEnabled)
     {
-        if (pixelType != "normal") return false;
-        if (legendMediumReturn is int medium
-            && index >= 1
-            && index < medium) return true;
-        var rgba = ParseHexRgba(pixelColor);
-        return rgba.B > rgba.R && rgba.B > rgba.G;
+        if (!filterEnabled || pixelType != "normal") return false;
+        if (mediumReturn is not int medium || medium < 2) return false;
+        return index >= 1 && index < medium;
+    }
+
+    /// <summary>
+    /// Rank of a legend entry when several range cells share one canvas
+    /// pixel along a spoke; the highest wins. Mirrors
+    /// <c>pixelPriority</c> in radarLayer.js. Target borders and doppler
+    /// always beat plain returns, a stronger normal return beats a
+    /// weaker one, and history trails and doppler rain lose to any live
+    /// return. Byte 0 ("no echo") ranks 0; unknown types rank as normal
+    /// returns by their byte value. The renderer additionally ranks any
+    /// transparent entry 0.
+    /// </summary>
+    public static byte PixelPriority(string? pixelType, int index)
+    {
+        if (index == 0) return 0;
+        return pixelType switch
+        {
+            "targetBorder" => 255,
+            "dopplerApproaching" or "dopplerReceding" => 200,
+            "history" or "dopplerRain" => 1,
+            _ => (byte)Math.Min(2 + index, 199),
+        };
     }
 
     private static bool TryParseHexByte(ReadOnlySpan<char> s, out byte b)

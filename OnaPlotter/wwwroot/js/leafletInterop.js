@@ -145,7 +145,8 @@ export { setAtons, setAtonsVisible } from './atonLayer.js';
 export { setMarinePois, setMarinePoisVisible } from './marinePoiLayer.js';
 export { addRoute, removeRoute, updateRoute } from './routeLayer.js';
 export { disableRadarOverlay as stopRadarOverlay, setRadarRange as updateRadarRange,
-         setRangeRingsConfig as setRadarRangeRings, setRadarBearingCorrection } from './radarLayer.js';
+         setRangeRingsConfig as setRadarRangeRings, setRadarBearingCorrection,
+         setRadarClutterFilter } from './radarLayer.js';
 
 export function setSignalKBaseUrl(url) {
     signalKBaseUrl = (url || '').replace(/\/+$/, '');
@@ -1187,7 +1188,8 @@ export function addColoredTrackPoint(lat, lon, bucket, prevLat, prevLon) {
 /**
  * @param {object} cfg  { radarId, spokeDataUrl, spokesPerRevolution,
  *                        maxSpokeLength, range, legend?, opacity?,
- *                        useWireBearing?, hasSparseSpokes?, host? }
+ *                        useWireBearing?, hasSparseSpokes?, clutterFilter?,
+ *                        host? }
  * @returns {boolean} false while the map isn't ready (C# retries),
  *                    else whether the overlay exists.
  */

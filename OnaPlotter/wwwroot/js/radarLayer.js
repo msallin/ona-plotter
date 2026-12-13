@@ -13,17 +13,40 @@
 //     CanvasGeoLayer at the bottom of this file). The canvas IS the
 //     displayed pixels; no toDataURL / blob / imageOverlay dance,
 //     which would cost 10-50 ms per reposition on the main thread.
-//     Each pixel covers four range cells (pixelsPerCell = 0.25): the
-//     overlay is CSS-scaled down to roughly screen pixels anyway,
-//     so finer polar resolution is invisible and the smaller buffer
-//     (1 MB at typical maxSpokeLen=1024 vs 16 MB for 1:1) lets
-//     multi-radar setups stay inside compositor memory and quarters
-//     the per-frame putImageData CPU->GPU upload traffic - meaningful
-//     on Pi-class helms where the same memory bus carries the
-//     compositor's texture sampling for tile redraw.
-//   * Spoke painting uses a precomputed polar -> pixel LUT (once per
-//     radar) indexed by (spokeIndex, rangeCell). Avoids per-pixel
-//     trig on every spoke.
+//     The overlay is CSS-scaled down to roughly screen pixels anyway,
+//     so a canvas radius of a quarter of maxSpokeLen loses no visible
+//     detail, keeps memory at the ImageData plus a 4-byte spoke stamp
+//     per pixel (2 MB at maxSpokeLen 1024) and keeps the per-frame
+//     putImageData upload small on Pi-class helms.
+//   * Geometry is per spoke: the canvas radius stands for `range`
+//     metres (the wire range once a spoke carried one, else the
+//     control range C# pushed), and each spoke's cell r sits at
+//     r * spoke.range / spoke.data.length. A radar whose spokes are
+//     shorter than maxSpokeLen, or whose range changes mid-batch,
+//     paints every echo at its true distance. A change of wire range
+//     or spoke length clears the picture; a range change also moves
+//     the rings.
+//   * Each painted ray takes one cos/sin pair and walks the canvas
+//     radius pixel by pixel. Several range cells fall on one pixel
+//     along a ray; the cell with the highest legend priority wins
+//     (target border > doppler > strongest normal > history / rain),
+//     so a one-cell echo survives the reduction. Between spokes the
+//     later echo wins.
+//   * Spoke stamp: every pixel remembers the sequence number of the
+//     spoke that last painted an echo there (revolution * spokes +
+//     bow-relative angle, monotonic across the bow seam). A "no echo"
+//     byte clears a pixel only when that echo is more than half a
+//     revolution old, so the dozens of neighbouring spokes sharing a
+//     pixel near the centre never erase each other, while the same
+//     bearing one revolution later does.
+//   * Each spoke paints its whole angular width as a wedge of rays at
+//     most half a pixel apart at the rim, so coarse radars (or a canvas
+//     whose circumference exceeds the spoke count) leave no comb. The
+//     cell reduction runs once per radius for all rays of a wedge.
+//   * Sparse radars (hasSparseSpokes) widen the wedge back over the
+//     short gap to the previous received spoke, capped at 1/32 of a
+//     revolution so a dropped frame never smears one spoke across the
+//     picture.
 //   * putImageData uploads are rAF-coalesced: the spoke painter
 //     mutates the ImageData buffer immediately, but the GPU upload
 //     of the accumulated dirty rect is deferred to the next animation
@@ -33,9 +56,13 @@
 //     else we rotate `angle` by the own-boat heading.
 //   * Pixel bytes are looked up in a Uint8ClampedArray of length 256
 //     (one RGBA quad per byte value), built once from the legend.
-//     Unknown bytes paint transparent.
+//     Every normal return paints its legend colour; the helm's clutter
+//     filter hides the bytes below the legend's mediumReturn.
 //   * Redraw is throttled; we rebuild the ImageOverlay bounds only
 //     when range or boat position / heading changes meaningfully.
+//   * The canvas and rings centre on the antenna position the spokes
+//     carry (lat/lon) while they carry a plausible one, else on
+//     own-boat position.
 //
 // Scope for MVP:
 //   * No Web Worker. If perf requires, switching to a worker with
@@ -74,6 +101,40 @@ const DEFAULT_LEGEND_PIXELS = (() => {
     }
     return p;
 })();
+
+// Legend pixel type of each fallback palette entry, so the cell
+// reduction ranks fallback bytes the same way as a server legend.
+function defaultPixelType(index) {
+    if (index === 16) return 'targetBorder';
+    if (index === 17) return 'dopplerApproaching';
+    if (index === 18) return 'dopplerReceding';
+    if (index >= 19) return 'history';
+    return 'normal';
+}
+
+// First non-weak byte of the fallback palette (1-4 are the weak blue
+// ramp); the clutter filter hides bytes below it.
+const DEFAULT_MEDIUM_RETURN = 5;
+
+// Largest gap between two received spokes, as a fraction of a
+// revolution, that the sparse-radar fill bridges. A larger jump is a
+// dropped frame or a heading step, not a sweep gap; filling it would
+// repaint a wide wedge with one spoke's data.
+const MAX_SPARSE_FILL_FRACTION = 1 / 32;
+
+// Largest gap (canvas pixels) between neighbouring rays at a wedge's
+// rim. Rays one pixel apart still miss ~1 % of the pixels inside the
+// disk (a unit lattice can straddle a pixel); half a pixel leaves none.
+const SUBRAY_SPACING_PX = 0.5;
+
+// Antenna position change (metres) that moves the canvas. Spokes carry
+// the position at radar rate; sub-metre jitter is invisible.
+const ANTENNA_MOVE_METRES = 0.5;
+
+// Largest distance (metres) between the spokes' antenna position and
+// own boat that is believed. Both come from the same navigation feed,
+// so a larger gap means a stale or simulated radar position.
+const ANTENNA_MAX_OFFSET_METRES = 100;
 
 // Per-radar runtime state. Keyed by radar id.
 const activeRadars = new Map();
@@ -116,6 +177,12 @@ let helmBearingCorrectionDeg = 0;
 // Page hidden: sockets stay closed, including for overlays enabled
 // while hidden, until setRadarPaused(false).
 let radarPaused = false;
+
+// Helm's "Hide weak radar returns" setting. Off by default: weak
+// returns are often exactly the small craft and buoys at range.
+// setRadarClutterFilter applies it to every overlay; a start config's
+// `clutterFilter` overrides it for that overlay.
+let clutterFilterEnabled = false;
 
 /**
  * Update the global range-rings configuration. Refreshes every
@@ -193,6 +260,12 @@ export function setRangeRingsConfig(enabled, count) {
  *                                      correctly when SK true heading
  *                                      is wired in, so the opt-in path
  *                                      is safe on that provider too.
+ * @param {boolean} [cfg.hasSparseSpokes] The radar sends fewer spokes
+ *                                      than spokesPerRevolution; short
+ *                                      gaps are filled.
+ * @param {boolean} [cfg.clutterFilter] Hide normal returns below the
+ *                                      legend's mediumReturn. Defaults
+ *                                      to the setRadarClutterFilter value.
  * @returns {boolean} true: the overlay exists (created now or already
  *                    active); C# records it as running only then.
  */
@@ -261,8 +334,17 @@ export function setRadarBearingCorrection(deg) {
     for (const rec of activeRadars.values()) rec._updateTotalAlignment();
 }
 
-/** Update the range value (metres) for a radar. Triggers a canvas
- *  reposition on the next animation frame. */
+/**
+ * Helm flipped "Hide weak radar returns". Rebuilds every overlay's
+ * palette; already painted weak echoes clear as the sweep passes.
+ */
+export function setRadarClutterFilter(enabled) {
+    clutterFilterEnabled = !!enabled;
+    for (const rec of activeRadars.values()) rec.setClutterFilter(clutterFilterEnabled);
+}
+
+/** Update the control range (metres) C# knows for a radar. It sizes
+ *  the canvas only until the first spoke reports a wire range. */
 export function setRadarRange(radarId, range) {
     const rec = activeRadars.get(radarId);
     if (!rec) return;
@@ -342,7 +424,14 @@ class RadarOverlay {
         this.spokeDataUrl = cfg.spokeDataUrl;
         this.spokes = cfg.spokesPerRevolution;
         this.maxSpokeLen = cfg.maxSpokeLength;
+        // Geographic radius (metres) of the canvas: the wire range once
+        // a spoke carried one, else the control range from C#.
         this.range = cfg.range || 1000;
+        // Range (metres, of the last cell) and data length of the last
+        // spoke that carried a range; 0 until the first one arrives.
+        this.wireRange = 0;
+        this.wireLen = 0;
+        this.hasSparseSpokes = !!cfg.hasSparseSpokes;
         this.opacity = cfg.opacity ?? 0.75;
         // Off by default: wire `bearing` is provider-defined and at
         // least one production provider (Mayara) populates it with the
@@ -364,23 +453,18 @@ class RadarOverlay {
         this.totalAlignmentSpokes = 0;
         this._updateTotalAlignment();
 
-        // Canvas side = maxSpokeLen / 2, four range cells per pixel.
-        // For a typical maxSpokeLen=1024 that's a 512x512 buffer = 1 MB
-        // of ImageData. A 1:1 cell-to-pixel layout would cost 16x the
-        // memory (16 MB) and buys no visible detail: the overlay is
-        // CSS-scaled down to ~600 px on screen at typical helm zoom,
-        // so 512 px of source already runs at or above 1:1 display
-        // pixels in most viewport configurations. The 4-cells-per-pixel
-        // packing also quarters the per-frame putImageData CPU->GPU
-        // upload size vs. a 2-cells layout, where that upload is the
-        // dominant compositor cost on Pi-class helms; the spoke
-        // painter overwrites cells that hash to the same pixel
-        // (last-write-wins is correct here - adjacent range cells
-        // along a single spoke are physically adjacent samples), so
-        // the inner loop does the same work either way. Math.max
-        // guards against an unusual provider reporting maxSpokeLen
-        // below 2 (would zero out the canvas dim).
-        this.canvasSize = Math.max(1, this.maxSpokeLen >> 1);
+        // Canvas side = maxSpokeLen / 2: a full-length spoke puts four
+        // range cells on each pixel. The overlay is CSS-scaled to
+        // ~600 px on screen at typical helm zoom, so finer polar
+        // resolution is invisible while memory and the per-frame
+        // putImageData upload would grow fourfold. The size is rounded
+        // down to an even number so the centre is a pixel corner;
+        // Math.max guards a provider reporting a tiny maxSpokeLen.
+        this.canvasSize = Math.max(2, (this.maxSpokeLen >> 2) << 1);
+        // The polar origin is the exact canvas centre: pixel p along a
+        // ray samples distance p + 0.5, so the east and west halves are
+        // mirror images and the outermost pixel ring is painted.
+        this.canvasRadius = this.canvasSize / 2;
         this.canvas = document.createElement('canvas');
         this.canvas.width = this.canvasSize;
         this.canvas.height = this.canvasSize;
@@ -396,38 +480,47 @@ class RadarOverlay {
         // at 0 alpha until a spoke paints over it.
         this.imageData = this.ctx.createImageData(this.canvasSize, this.canvasSize);
 
-        // Uint32 view over the same RGBA buffer. The paint loop writes
-        // one 32-bit word per pixel instead of four bytes (~1.5x faster
-        // on the filled-pixel branch; the open-water "already
-        // transparent" early-out is unchanged). The byteOffset+length
-        // form is defensive in case the runtime ever puts the data
-        // somewhere other than offset 0 of its underlying buffer.
-        // Endianness: every supported browser is little-endian, so the
-        // R-byte sits in the low byte of each uint32 and the palette's
-        // identical layout means lut32[b] is a valid pixel value as-is.
+        // Uint32 view over the same RGBA buffer: the paint loop writes
+        // one 32-bit word per pixel. The byteOffset+length form is
+        // defensive in case the runtime puts the data somewhere other
+        // than offset 0 of its buffer. Every supported browser is
+        // little-endian, so the palette's identical layout makes
+        // byteToRgba32[b] a valid pixel value as-is.
         this.imageData32 = new Uint32Array(
             this.imageData.data.buffer,
             this.imageData.data.byteOffset,
             this.imageData.data.byteLength / 4);
 
-        // Precompute polar -> pixel LUT: for each spoke angle + range
-        // cell, store the integer (x, y) to paint. Two Int16Arrays;
-        // 2 bytes * spokes * maxSpokeLen each.
-        //   typical 2048 x 1024: 2048 * 1024 * 2 = 4 MB per array,
-        //   8 MB total.
-        this.xLut = new Int16Array(this.spokes * this.maxSpokeLen);
-        this.yLut = new Int16Array(this.spokes * this.maxSpokeLen);
-        this._computeLuts();
+        // Sequence number of the spoke that last painted an echo on each
+        // pixel (see the spoke-stamp note in the module header);
+        // 0 = never. `sweep` counts revolutions from 1.
+        this.stamp = new Uint32Array(this.canvasSize * this.canvasSize);
+        this.sweep = 1;
+        // Bow-relative wire angle of the previous spoke; its wrap steps
+        // the revolution counter, independent of heading.
+        this.lastWireAngle = -1;
+        // North-up index of the previous painted spoke, for the
+        // sparse-radar fill. -1 = no anchor (start, after a clear).
+        this.lastDisplayIndex = -1;
+        // Spokes refused for an angle outside 0..spokes-1.
+        this.droppedSpokes = 0;
+        this._warnedBadAngle = false;
+        // Antenna position from the spokes' lat/lon; null = use own boat.
+        this.antenna = null;
+        // Per-wedge ray directions, grown on demand.
+        this._rayCos = new Float64Array(4);
+        this._raySin = new Float64Array(4);
 
-        // Byte -> RGBA LUT. Backing Uint8ClampedArray for setLegend's
-        // byte-level writes; Uint32 view over the same buffer for the
-        // paint loop's one-word-per-pixel store. Both views share
-        // memory so updates via `byteToRgba` are immediately visible
-        // through `byteToRgba32` (no second rebuild needed in
-        // _setLegend).
+        // Byte -> RGBA palette. Backing Uint8ClampedArray for
+        // _setLegend's byte-level writes; Uint32 view over the same
+        // buffer for the paint loop's one-word-per-pixel store.
         this.byteToRgba = new Uint8ClampedArray(256 * 4);
         this.byteToRgba32 = new Uint32Array(this.byteToRgba.buffer);
-        this._setLegend(cfg.legend);
+        // Byte -> priority for the cell reduction; 0 = paints nothing.
+        this.bytePriority = new Uint8Array(256);
+        this.legend = cfg.legend;
+        this.clutterFilter = cfg.clutterFilter ?? clutterFilterEnabled;
+        this._setLegend(this.legend, this.clutterFilter);
 
         // Leaflet layer; added in _ensureLayer() once we have a
         // boat position, so the canvas doesn't briefly appear over
@@ -435,7 +528,6 @@ class RadarOverlay {
         this.layer = null;
 
         this.ws = null;
-        this.lastRange = 0;
         this.destroyed = false;
         this.paused = false;
         this._retryTimer = null;
@@ -476,85 +568,49 @@ class RadarOverlay {
         map.on('zoomend', this._onZoomEnd);
     }
 
-    _computeLuts() {
-        // Polar origin at the geometric centre of the canvas. Using
-        // (canvasSize - 1) / 2 places the centre on the boundary
-        // between two pixel rows; combined with Math.round below it
-        // guarantees every (x, y) lookup stays inside [0, canvasSize-1]
-        // even at the cardinal extremes (r = maxSpokeLen - 1).
-        const cx = (this.canvasSize - 1) / 2;
-        const cy = (this.canvasSize - 1) / 2;
-        // canvas diameter spans 2*maxSpokeLen radial cells, so each
-        // cell maps to canvasSize / (2*maxSpokeLen) pixels. For the
-        // 1:4 layout we chose (canvasSize = maxSpokeLen / 2) that's
-        // 0.25 - four range cells per pixel.
-        const pixelsPerCell = this.canvasSize / (2 * this.maxSpokeLen);
-        // Angle 0 = directly North (up on canvas). Spoke `angle` is
-        // measured clockwise from bow; bearing is clockwise from
-        // true north. We store north-up so bearing maps directly;
-        // angle-only gets rotated by heading at paint time.
-        const radPerSpoke = (2 * Math.PI) / this.spokes;
-        for (let a = 0; a < this.spokes; a++) {
-            const theta = a * radPerSpoke - Math.PI / 2;  // 0 spokes = up
-            const cos = Math.cos(theta);
-            const sin = Math.sin(theta);
-            const base = a * this.maxSpokeLen;
-            for (let r = 0; r < this.maxSpokeLen; r++) {
-                this.xLut[base + r] = Math.round(cx + r * pixelsPerCell * cos);
-                this.yLut[base + r] = Math.round(cy + r * pixelsPerCell * sin);
+    /**
+     * Build the byte -> RGBA palette and the byte -> priority table:
+     * the fallback palette first, then the server legend over it
+     * (legend.pixels[N] describes byte value N). Every normal return
+     * paints its legend colour unless the clutter filter hides it.
+     * A palette entry with zero alpha becomes the all-zero word, so
+     * the painter treats it as "no echo" and it never wins a cell
+     * reduction.
+     */
+    _setLegend(legend, clutterFilter) {
+        const pixels = legend && Array.isArray(legend.pixels) ? legend.pixels : null;
+        const mediumReturn = pixels ? legend.mediumReturn : DEFAULT_MEDIUM_RETURN;
+        if (pixels && pixels.length > 256) {
+            // A pixel byte can only be 0-255; a longer legend is a spec
+            // violation. Warn so it gets noticed, then truncate.
+            console.warn('[radar] legend has', pixels.length, 'pixels; truncating to 256');
+        }
+        for (let i = 0; i < 256; i++) {
+            const fromLegend = pixels !== null && i < pixels.length;
+            const p = fromLegend ? pixels[i] : null;
+            // Bytes past a server legend keep the fallback colour but
+            // rank as plain returns: the fallback's semantic slots
+            // (border, doppler) mean nothing for that radar.
+            const type = fromLegend ? p?.type : (pixels ? 'normal' : defaultPixelType(i));
+            let rgba = fromLegend ? parseLegendColor(p?.color) : parseHexRgba(DEFAULT_LEGEND_PIXELS[i]);
+            if (rgba[3] === 0 || shouldSuppressLowReturn(type, i, mediumReturn, clutterFilter)) {
+                // TRANSPARENT is declared further down; this method runs
+                // at overlay creation, well after module init.
+                // eslint-disable-next-line no-use-before-define
+                rgba = TRANSPARENT;
             }
+            this.byteToRgba[i * 4 + 0] = rgba[0];
+            this.byteToRgba[i * 4 + 1] = rgba[1];
+            this.byteToRgba[i * 4 + 2] = rgba[2];
+            this.byteToRgba[i * 4 + 3] = rgba[3];
+            this.bytePriority[i] = rgba[3] === 0 ? 0 : pixelPriority(type, i);
         }
     }
 
-    /** Build byteToRgba from a legend.pixels array of {type, color}.
-     *  Unknown indices paint transparent. */
-    _setLegend(legend) {
-        // Start with fallback palette, then overlay the provider's
-        // server-supplied legend if present.
-        const fillFromPalette = (palette) => {
-            for (let i = 0; i < 256; i++) {
-                const hex = palette[i];
-                // TRANSPARENT declared further down; referenced here
-                // from a method that runs at legend-set time, well
-                // after module init. ESLint's static pass can't see
-                // through the closure.
-                // eslint-disable-next-line no-use-before-define
-                const rgba = hex ? parseHexRgba(hex) : TRANSPARENT;
-                this.byteToRgba[i * 4 + 0] = rgba[0];
-                this.byteToRgba[i * 4 + 1] = rgba[1];
-                this.byteToRgba[i * 4 + 2] = rgba[2];
-                this.byteToRgba[i * 4 + 3] = rgba[3];
-            }
-        };
-        fillFromPalette(DEFAULT_LEGEND_PIXELS);
-        if (legend && Array.isArray(legend.pixels)) {
-            if (legend.pixels.length > 256) {
-                // Our byte->RGBA table is sized for the 256 possible
-                // byte values. A legend with more entries is a spec
-                // violation (a pixel byte can only ever be 0-255);
-                // warn so the user notices, then carry on with
-                // truncation.
-                console.warn('[radar] legend has', legend.pixels.length,
-                             'pixels; truncating to 256');
-            }
-            // Spec's pixels[] is aligned to byte value - index N
-            // corresponds to byte value N.
-            for (let i = 0; i < legend.pixels.length && i < 256; i++) {
-                const p = legend.pixels[i];
-                if (shouldSuppressLowReturn(p, i, legend)) {
-                    this.byteToRgba[i * 4 + 0] = 0;
-                    this.byteToRgba[i * 4 + 1] = 0;
-                    this.byteToRgba[i * 4 + 2] = 0;
-                    this.byteToRgba[i * 4 + 3] = 0;
-                    continue;
-                }
-                const rgba = parseLegendColor(p && p.color);
-                this.byteToRgba[i * 4 + 0] = rgba[0];
-                this.byteToRgba[i * 4 + 1] = rgba[1];
-                this.byteToRgba[i * 4 + 2] = rgba[2];
-                this.byteToRgba[i * 4 + 3] = rgba[3];
-            }
-        }
+    /** Apply the helm's clutter-filter setting to this overlay. */
+    setClutterFilter(enabled) {
+        this.clutterFilter = !!enabled;
+        this._setLegend(this.legend, this.clutterFilter);
     }
 
     connect() {
@@ -649,27 +705,30 @@ class RadarOverlay {
         const spokes = msg.spokes;
         if (spokes.length === 0) return;
 
-        // If the radar's reported range changed, clear the canvas
-        // so we don't keep stale pixels at the old scale. Also
-        // drives the overlay bounds recalc.
-        const firstRange = spokes[0].range;
-        if (firstRange && firstRange !== this.lastRange) {
-            this._clearCanvas();
-            this.lastRange = firstRange;
-            this.range = firstRange;
-            this._scheduleReposition();
-        }
-
-        // Paint the new wedge. The painter folds clear-stale into
-        // the same loop as paint-new (writes alpha=0 where the new
-        // spoke says "no echo"), so each cell is touched at most
-        // once per batch instead of twice. Dirty-rect accumulator
-        // is the per-overlay persistent one so multiple WS frames
-        // landing inside one rAF coalesce into a single upload.
+        // Paint the new wedge. The painter folds clear-stale into the
+        // same loop as paint-new, so each pixel is touched once per
+        // ray. The dirty-rect accumulator is the per-overlay persistent
+        // one so multiple WS frames inside one rAF coalesce into a
+        // single upload. Range and length are checked per spoke: a
+        // batch can straddle a range change.
         const dirty = this._paintDirty;
+        let painted = false;
+        let antennaLat = NaN;
+        let antennaLon = NaN;
         for (const spoke of spokes) {
+            if (spoke.data.length === 0 || !this._acceptSpoke(spoke)) continue;
+            painted = true;
+            if (spoke.range > 0
+                && (spoke.range !== this.wireRange || spoke.data.length !== this.wireLen)) {
+                this._applyWireGeometry(spoke.range, spoke.data.length);
+            }
             this._paintSpoke(spoke, dirty);
+            if (spoke.lat !== undefined && spoke.lon !== undefined) {
+                antennaLat = spoke.lat;
+                antennaLon = spoke.lon;
+            }
         }
+        if (painted) this._updateAntenna(antennaLat, antennaLon);
 
         // Schedule the GPU upload for the next animation frame.
         // Skip if no pixels actually changed (open water + new
@@ -687,13 +746,85 @@ class RadarOverlay {
         if (!this.layer) this._scheduleReposition();
     }
 
+    /**
+     * Refuse a spoke whose angle (or, when it is the one painted, its
+     * bearing) lies outside 0..spokes-1: wrapping it would paint at a
+     * wrong bearing, e.g. a radar whose real spoke count differs from
+     * its capabilities. Warns once per overlay.
+     */
+    _acceptSpoke(spoke) {
+        const n = this.spokes;
+        const usesBearing = this.useWireBearing && spoke.bearing != null;
+        const bad = !(spoke.angle >= 0 && spoke.angle < n)
+            || (usesBearing && !(spoke.bearing >= 0 && spoke.bearing < n));
+        if (!bad) return true;
+        this.droppedSpokes++;
+        if (!this._warnedBadAngle) {
+            this._warnedBadAngle = true;
+            console.warn('[radar] dropping spokes outside 0..' + (n - 1), this.radarId,
+                usesBearing ? spoke.bearing : spoke.angle);
+        }
+        return false;
+    }
+
+    /**
+     * A spoke reported a new wire range or data length: the picture is
+     * at the old scale, so it goes, and the canvas and rings follow the
+     * wire range from now on.
+     */
+    _applyWireGeometry(range, len) {
+        const rangeChanged = range !== this.range;
+        this.wireRange = range;
+        this.wireLen = len;
+        this.range = range;
+        this._resetPicture();
+        if (rangeChanged) {
+            this._scheduleReposition();
+            this.refreshRangeRings();
+        }
+    }
+
+    /**
+     * Blank the picture and every piece of per-revolution paint state:
+     * pixels, sweep stamps, and the sparse-fill anchor. Used whenever
+     * the painted pixels stop describing the current geometry.
+     */
+    _resetPicture() {
+        this._clearCanvas();
+        this.stamp.fill(0);
+        this.sweep = 1;
+        this.lastDisplayIndex = -1;
+    }
+
+    /**
+     * Antenna position from a frame's last painted spoke (NaN = it
+     * carried none). A frame without a plausible position drops the
+     * antenna anchor, so the picture falls back to own boat rather
+     * than staying pinned where the radar's navigation feed last was.
+     */
+    _updateAntenna(lat, lon) {
+        const next = plausibleAntenna(lat, lon) ? { lat, lon } : null;
+        const a = this.antenna;
+        if (next && a && metresBetween(a, next) <= ANTENNA_MOVE_METRES) return;
+        if (!next && !a) return;
+        this.antenna = next;
+        this._scheduleReposition();
+        if (this._rangeRings) this._updateRangeRingsCentre();
+        else this.refreshRangeRings();
+    }
+
+    /** Where the canvas and rings centre: the antenna position from the
+     *  spokes when known, else own boat; null without either. */
+    _anchor() {
+        const { lat, lon } = boatState;
+        const boat = lat == null || lon == null ? null : { lat, lon };
+        const a = this.antenna;
+        if (a && (!boat || metresBetween(a, boat) <= ANTENNA_MAX_OFFSET_METRES)) return a;
+        return boat;
+    }
+
     _clearCanvas() {
-        // Reuse the existing ImageData buffer rather than reallocating
-        // every range change. Uint32 fill is one word per iteration
-        // vs Uint8's byte-per-iteration; both compile to a memset on
-        // hot V8 but the typed-array fill path stays cleaner when the
-        // JIT warms up, and it pairs with the Uint32 paint loop's
-        // view of the same buffer.
+        // Reuse the existing ImageData buffer rather than reallocating.
         this.imageData32.fill(0);
         this.ctx.clearRect(0, 0, this.canvasSize, this.canvasSize);
         // A clear wipes the visible canvas immediately via clearRect,
@@ -727,58 +858,131 @@ class RadarOverlay {
     }
 
     /**
-     * Paints one spoke into the ImageData and grows the dirty-rect
-     * accumulator. Folds "clear stale, then paint" into a single
-     * pass: when the new spoke's byte is transparent we
-     * zero the prior alpha (so a moving target leaves no trail), but
-     * skip the write entirely if the cell was already transparent -
-     * dominant case in open water, saves both the write and a dirty-
-     * rect entry.
-     *
-     * Hot loop: one Uint32 store per filled pixel via the byteToRgba32
-     * + imageData32 views. Equivalent to four Uint8ClampedArray writes
-     * but ~1.5x faster on V8 / SpiderMonkey for the filled-pixel
-     * branch. The "transparent stays transparent" branch costs the
-     * same either way: zero-equality on a single uint32 is the same
-     * work as an alpha-byte check.
+     * Paints one spoke: steps the revolution counter on an angle wrap,
+     * then paints the spoke's wedge - widened back to the previous
+     * spoke when a sparse radar left a short gap.
      *
      * @param {Spoke} spoke
      * @param {{minX:number,minY:number,maxX:number,maxY:number}} dirty
      */
     _paintSpoke(spoke, dirty) {
-        const spokeIdx = this._spokeIndex(spoke);
-        const base = spokeIdx * this.maxSpokeLen;
-        const data32 = this.imageData32;
-        const w = this.canvasSize;
-        const lut32 = this.byteToRgba32;
-        const xLut = this.xLut;
-        const yLut = this.yLut;
-        const len = Math.min(spoke.data.length, this.maxSpokeLen);
-        const bytes = spoke.data;
-        for (let r = 0; r < len; r++) {
-            const b = bytes[r];
-            // Single packed lookup: 0xAABBGGRR on little-endian. A
-            // fully-transparent palette entry (legend's "no echo" or
-            // suppressed low-return) has all four bytes zero, so
-            // lut32[b] === 0 means "new alpha is 0".
-            const rgba = lut32[b];
-            const x = xLut[base + r];
-            const y = yLut[base + r];
-            const idx = y * w + x;
-            if (rgba === 0) {
-                // No echo. Skip the write (and the dirty-rect grow)
-                // when the cell was already transparent - dominant
-                // case in open water.
-                if (data32[idx] === 0) continue;
-                data32[idx] = 0;
-            } else {
-                data32[idx] = rgba;
+        const n = this.spokes;
+        if (this.lastWireAngle >= 0 && spoke.angle < this.lastWireAngle - n / 2) {
+            this.sweep++;
+            if ((this.sweep + 1) * n > 0xFFFFFFFF) {
+                // The sequence number would overflow the Uint32 stamp;
+                // start over with every stamp "never".
+                this.sweep = 1;
+                this.stamp.fill(0);
             }
-            if (x < dirty.minX) dirty.minX = x;
-            if (x > dirty.maxX) dirty.maxX = x;
-            if (y < dirty.minY) dirty.minY = y;
-            if (y > dirty.maxY) dirty.maxY = y;
         }
+        this.lastWireAngle = spoke.angle;
+        const seq = this.sweep * n + spoke.angle;
+
+        const index = this._spokeIndex(spoke);
+
+        const last = this.lastDisplayIndex;
+        let first = index;
+        let count = 1;
+        if (this.hasSparseSpokes && last >= 0) {
+            const gap = (index - last + n) % n;
+            if (gap > 1 && gap < n * MAX_SPARSE_FILL_FRACTION) {
+                first = last + 1;
+                count = gap;
+            }
+        }
+        this.lastDisplayIndex = index;
+        // Every spoke whose range differs from `this.range` has already
+        // moved the geometry to it (or carries no range), so the last
+        // cell always reaches the canvas rim.
+        this._paintWedge(first, count, spoke.data, seq, dirty);
+    }
+
+    /**
+     * Paints `bytes` over the wedge of north-up spokes first ..
+     * first + count - 1, out to `radiusPx`. Rays are spread evenly
+     * across the wedge, SUBRAY_SPACING_PX apart at its rim, so the
+     * wedge has no holes however coarse the radar or wide the
+     * sparse-fill gap. Pixel p along a ray covers cells
+     * [p * cellsPerPx, (p+1) * cellsPerPx) (at least one); the cell
+     * with the highest priority wins, reduced once per radius for all
+     * rays.
+     *
+     * Write rule per pixel: an echo writes its colour and the spoke's
+     * sequence number; "no echo" clears only a pixel whose echo is more
+     * than half a revolution old, so neighbouring spokes never erase
+     * each other near the centre. Pixels that end up unchanged stay
+     * out of the dirty rect (open water costs no upload).
+     *
+     * @param {number} first      north-up index of the first spoke
+     * @param {number} count      spokes in the wedge (>= 1)
+     * @param {Uint8Array} bytes  spoke data; the last cell sits at the rim
+     * @param {number} seq        the spoke's sequence number
+     * @param {{minX:number,minY:number,maxX:number,maxY:number}} dirty
+     */
+    _paintWedge(first, count, bytes, seq, dirty) {
+        const radiusPx = this.canvasRadius;
+        const steps = Math.floor(radiusPx);
+        const radPerSpoke = 2 * Math.PI / this.spokes;
+        const rays = Math.max(1, Math.ceil(count * radPerSpoke * radiusPx / SUBRAY_SPACING_PX));
+        if (this._rayCos.length < rays) {
+            this._rayCos = new Float64Array(rays);
+            this._raySin = new Float64Array(rays);
+        }
+        const cos = this._rayCos;
+        const sin = this._raySin;
+        for (let r = 0; r < rays; r++) {
+            // Angle 0 = up (north on the north-up canvas), clockwise;
+            // spoke i spans i - 0.5 .. i + 0.5.
+            const theta = (first - 0.5 + (r + 0.5) * count / rays) * radPerSpoke - Math.PI / 2;
+            cos[r] = Math.cos(theta);
+            sin[r] = Math.sin(theta);
+        }
+
+        const len = bytes.length;
+        const cellsPerPx = len / radiusPx;
+        const centre = this.canvasRadius;
+        const w = this.canvasSize;
+        const data32 = this.imageData32;
+        const stamp = this.stamp;
+        const halfRevolution = this.spokes >> 1;
+        const lut32 = this.byteToRgba32;
+        const prio = this.bytePriority;
+        let minX = dirty.minX, maxX = dirty.maxX, minY = dirty.minY, maxY = dirty.maxY;
+        for (let p = 0; p < steps; p++) {
+            const c0 = (p * cellsPerPx) | 0;
+            let c1 = ((p + 1) * cellsPerPx) | 0;
+            if (c1 <= c0) c1 = c0 + 1;
+            if (c1 > len) c1 = len;
+            let b = bytes[c0];
+            let best = prio[b];
+            for (let c = c0 + 1; c < c1; c++) {
+                const v = bytes[c];
+                if (prio[v] > best) { best = prio[v]; b = v; }
+            }
+            const rgba = lut32[b];
+            const d = p + 0.5;
+            for (let r = 0; r < rays; r++) {
+                // Both coordinates stay >= 0 (|d * cos| < centre), so
+                // `| 0` is floor here.
+                const x = (centre + d * cos[r]) | 0;
+                const y = (centre + d * sin[r]) | 0;
+                const idx = y * w + x;
+                if (rgba !== 0) {
+                    stamp[idx] = seq;
+                    if (data32[idx] === rgba) continue;
+                    data32[idx] = rgba;
+                } else {
+                    if (data32[idx] === 0 || seq - stamp[idx] <= halfRevolution) continue;
+                    data32[idx] = 0;
+                }
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+        dirty.minX = minX; dirty.maxX = maxX; dirty.minY = minY; dirty.maxY = maxY;
     }
 
     /** Recompute the combined alignment offset. Called on construction
@@ -801,26 +1005,21 @@ class RadarOverlay {
             this.useWireBearing, this.totalAlignmentSpokes);
     }
 
+    /**
+     * Control range from C#. Sizes the canvas only until the first
+     * spoke reports a wire range; from then on the wire range is
+     * authoritative (the picture is drawn at it), so a control value
+     * that disagrees, or arrives late, never rescales the picture.
+     */
     setRange(range) {
-        if (!range || range === this.range) return;
-        // Clear before the bounds recalc that follows. The painted
-        // pixels are at the OLD scale: spoke cell N maps to a fixed
-        // canvas pixel via the range-independent LUT, but the canvas
-        // is about to be repositioned to cover a new geographic
-        // square. Without the clear, an echo painted at "1 nm" pixel
-        // position is shown at the new range's "1 nm" geographic
-        // position, which is a different physical place. The wire-
-        // driven branch in _onFrame already does this clear when the
-        // radar's per-spoke range field changes; mirror that here so
-        // the helm-driven path doesn't depend on the radar reporting
-        // a range value (Mayara's protobuf zero-defaults the field
-        // when the radar omits it). Empty-and-honest beats stale-
-        // and-misplaced for a navigation overlay.
-        this._clearCanvas();
+        if (!range || this.wireRange > 0 || range === this.range) return;
+        // The painted pixels are at the old scale; the canvas is about
+        // to cover a new geographic square. Empty-and-honest beats
+        // stale-and-misplaced for a navigation overlay.
+        this._resetPicture();
         this.range = range;
         this._scheduleReposition();
-        // Range scrolls the rings: the radii are fractions of
-        // this.range, so a new range needs new circles.
+        // The ring radii are fractions of this.range.
         this.refreshRangeRings();
     }
 
@@ -841,14 +1040,15 @@ class RadarOverlay {
      * correct across zoom levels without us re-doing the haversine
      * math.
      *
-     * Visual hierarchy: the outer ring matches the configured radar
-     * range (i.e. the boundary of detection) and is drawn solid +
-     * heavier so the helm reads it as "this is what the radar
-     * actually sees right now". Inner rings stay dashed + faint as
-     * scale marks. Each ring carries a small label at the top
+     * Visual hierarchy: the outer ring is `this.range` - the wire
+     * range once spokes carry one, which is the picture's edge - and
+     * is drawn solid + heavier so the helm reads it as "this is what
+     * the radar actually sees right now". Inner rings stay dashed +
+     * faint as scale marks. Each ring carries a small label at the top
      * (true-north bearing from boat) showing its distance in nm.
+     * Centred where the canvas is (see _anchor).
      *
-     * No-op when range / boat-fix is missing OR the helm has the
+     * No-op when range / position is missing OR the helm has the
      * feature disabled.
      */
     refreshRangeRings() {
@@ -859,8 +1059,9 @@ class RadarOverlay {
             this._rangeRingLabels = null;
         }
         if (!ringsEnabled) return;
-        const { lat, lon } = boatState;
-        if (lat == null || lon == null || !this.range) return;
+        const anchor = this._anchor();
+        if (!anchor || !this.range) return;
+        const { lat, lon } = anchor;
 
         const group = L.layerGroup();
         const circles = [];
@@ -916,8 +1117,9 @@ class RadarOverlay {
 
     _updateRangeRingsCentre() {
         if (!this._rangeRingCircles) return;
-        const { lat, lon } = boatState;
-        if (lat == null || lon == null) return;
+        const anchor = this._anchor();
+        if (!anchor) return;
+        const { lat, lon } = anchor;
         for (const c of this._rangeRingCircles) c.setLatLng([lat, lon]);
         // Label markers track the ring radius, so recompute their
         // lat/lon as the boat moves. Same labels reused - the text
@@ -940,8 +1142,9 @@ class RadarOverlay {
 
     _reposition() {
         if (this.destroyed) return;
-        const { lat, lon } = boatState;
-        if (lat == null || lon == null) return;
+        const anchor = this._anchor();
+        if (!anchor) return;
+        const { lat, lon } = anchor;
 
         this._ensureLayer(lat, lon);
         this.layer.updateAnchor(lat, lon, this.range);
@@ -951,7 +1154,7 @@ class RadarOverlay {
         if (this.layer) return;
         this.canvas.style.opacity = String(this.opacity);
         this.canvas.classList.add('radar-overlay');
-        // CanvasGeoLayer declared further down (line ~595). Method
+        // CanvasGeoLayer is declared at the bottom of the file. Method
         // runs at first-spoke time, safely after module init.
         // eslint-disable-next-line no-use-before-define
         this.layer = new CanvasGeoLayer(this.canvas, lat, lon, this.range);
@@ -981,11 +1184,11 @@ class RadarOverlay {
             this._onZoomStart = null;
             this._onZoomEnd = null;
         }
-        // Release the LUT memory aggressively - these can be
-        // 4-8 MB per radar.
-        this.xLut = null;
-        this.yLut = null;
+        // Drop the pixel buffers (1.5 MB at maxSpokeLen 1024) now
+        // rather than whenever the record itself is collected.
         this.imageData = null;
+        this.imageData32 = null;
+        this.stamp = null;
         this.canvas = null;
     }
 }
@@ -1031,13 +1234,27 @@ function parseLegendColor(c) {
     return TRANSPARENT;
 }
 
-/** Defensive positive-modulo into [0, n). JS `%` preserves the sign
- *  of the dividend; a signed-number corruption from a non-conforming
- *  provider would otherwise produce a negative index and an out-of-
- *  bounds LUT read (silently wrong pixels). Cheap to guard, expensive
- *  to diagnose. */
+/** Positive modulo into [0, n). JS `%` preserves the sign of the
+ *  dividend, so `angle + heading offset + trim` (the trim can be
+ *  negative) would otherwise yield a negative spoke index. */
 function wrapSpoke(i, n) {
     return ((i % n) + n) % n;
+}
+
+/** A spoke position worth anchoring on: finite, on the globe, and not
+ *  the (0, 0) a provider without a fix fills in. */
+function plausibleAntenna(lat, lon) {
+    return Number.isFinite(lat) && Number.isFinite(lon)
+        && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+        && !(lat === 0 && lon === 0);
+}
+
+/** Flat-earth distance in metres between two nearby lat/lon points;
+ *  exact enough below a few kilometres. */
+function metresBetween(a, b) {
+    const dNorth = (b.lat - a.lat) * 111_320;
+    const dEast = (b.lon - a.lon) * 111_320 * Math.cos(b.lat * Math.PI / 180);
+    return Math.sqrt(dNorth * dNorth + dEast * dEast);
 }
 
 /** Convert the boat's heading (radians, 0..2pi from true north) into
@@ -1093,30 +1310,42 @@ function computeSpokeIndex(spoke, headingRad, spokesPerRevolution, useWireBearin
         spokesPerRevolution);
 }
 
-/** Decide whether a legend entry should be rendered transparent.
- *  Drives the "drop sea-clutter" UX: typical recreational radar
- *  palettes paint low-intensity normal echoes (sea clutter, noise)
- *  as a blue ramp AND the medium-strength normals also lean blue /
- *  cyan / blue-green. The user's complaint is visual ("anything that
- *  looks blue draws too much attention regardless of intensity"), so
- *  we combine two checks for normal pixels:
- *    1. Metadata: byte indices 1..mediumReturn-1 are sea clutter
- *       per the legend's own classification (covers ramps where the
- *       provider doesn't pick blue but still flags noise).
- *    2. Colour: anything where blue is the dominant channel
- *       (B > R AND B > G) - catches the cyan / pure-blue / blue-green
- *       ramp that on common palettes extends past the metadata cutoff
- *       (bytes 5-7 are still blue-dominant by RGB even though they're
- *       above mediumReturn).
- *  Doppler / history / target-border markers stay visible regardless
- *  of colour because the check is gated on type === 'normal'.
- *  Exported via `_internal` for test coverage. */
-function shouldSuppressLowReturn(pixel, index, legend) {
-    if (!pixel || pixel.type !== 'normal') return false;
-    if (typeof legend?.mediumReturn === 'number'
-        && index >= 1 && index < legend.mediumReturn) return true;
-    const rgba = parseLegendColor(pixel.color);
-    return rgba[2] > rgba[0] && rgba[2] > rgba[1];
+/**
+ * Decide whether the helm's clutter filter hides a legend entry: with
+ * the filter on, normal returns 1..mediumReturn-1 (the legend's own
+ * "weak" band, mostly sea clutter) paint transparent. With the filter
+ * off every return shows. Doppler / history / target-border entries
+ * always show. Mirrors RadarSpokeMath.ShouldSuppressLowReturn in C#.
+ *
+ * @param {string|undefined} pixelType  legend pixel type
+ * @param {number} index                byte value of the entry
+ * @param {number|undefined} mediumReturn legend's first non-weak byte
+ * @param {boolean} filterEnabled       helm's "Hide weak radar returns"
+ */
+function shouldSuppressLowReturn(pixelType, index, mediumReturn, filterEnabled) {
+    if (!filterEnabled || pixelType !== 'normal') return false;
+    if (typeof mediumReturn !== 'number' || mediumReturn < 2) return false;
+    return index >= 1 && index < mediumReturn;
+}
+
+/**
+ * Rank of a legend entry when several range cells share one pixel;
+ * the highest wins. Target borders and doppler always beat plain
+ * returns, a stronger normal return beats a weaker one, and history
+ * trails and doppler rain lose to any live return. Byte 0 ("no echo") ranks 0, as does
+ * any transparent entry (the caller zeroes those). Unknown types rank
+ * as normal returns by their byte value.
+ */
+function pixelPriority(pixelType, index) {
+    if (index === 0) return 0;
+    switch (pixelType) {
+        case 'targetBorder': return 255;
+        case 'dopplerApproaching':
+        case 'dopplerReceding': return 200;
+        case 'history':
+        case 'dopplerRain': return 1;
+        default: return Math.min(2 + index, 199);
+    }
 }
 
 // Exposed for tests; not part of the public interop API.
@@ -1125,9 +1354,12 @@ export const _internal = {
     parseHexRgba,
     parseLegendColor,
     shouldSuppressLowReturn,
+    pixelPriority,
     wrapSpoke,
     headingToSpokeOffset,
     computeSpokeIndex,
+    /** The live overlay record for a radar id (paint-state assertions). */
+    overlayFor: (radarId) => activeRadars.get(radarId),
 };
 
 // ---------------------------------------------------------------------
