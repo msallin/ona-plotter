@@ -51,6 +51,7 @@
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
 @inject ILogger<Map> Logger
+@inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
 
 <PageTitle>Map</PageTitle>
 
@@ -545,6 +546,7 @@
                      WeatherOverlayOpacityPercent="@((int)Math.Round(Settings.WeatherOverlayOpacity * 100))"
                      AtonsVisible="Settings.AtonsVisible"
                      AisLabelsVisible="Settings.AisLabelsVisible"
+                     RouteForecastLabels="Settings.RouteForecastLabels"
                      ShowDefaultHud="Settings.ShowDefaultHud"
                      ShowAutopilotHud="Settings.ShowAutopilotHud"
                      ShowRadarHud="Settings.ShowRadarHud"
@@ -575,6 +577,7 @@
                      OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
                      OnToggleAtonsVisible="ToggleAtonsVisible"
                      OnToggleAisLabelsVisible="ToggleAisLabelsVisible"
+                     OnToggleRouteForecastLabels="ToggleRouteForecastLabels"
                      MarinePoiFuelEnabled="Settings.MarinePoiFuelEnabled"
                      MarinePoiMarinaEnabled="Settings.MarinePoiMarinaEnabled"
                      MarinePoiHarbourEnabled="Settings.MarinePoiHarbourEnabled"
@@ -1329,6 +1332,36 @@
         catch (ObjectDisposedException) { }
     }
 
+    private async void HandleRouteForecastChanged()
+    {
+        try { await InvokeAsync(PushRouteForecastAsync); }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>Hands the route forecast to the chart's waypoint labels
+    /// (while the helm has them on) and to the HUD route card's next-WP
+    /// row, which shows only while the forecast's first leg is the leg
+    /// being sailed.</summary>
+    private async Task PushRouteForecastAsync()
+    {
+        if (!mapInitialized || _activeRouteSync is null) return;
+        bool labels = Settings.RouteForecastLabels;
+        await _activeRouteSync.SetWaypointForecastAsync(
+            labels ? RouteForecasts.Href : null,
+            labels ? RouteForecasts.Legs : []);
+        var next = RouteForecasts.Legs.FirstOrDefault();
+        bool current = next is not null
+            && RouteForecasts.Href == Data.ActiveRouteHref
+            && (Data.ActiveRoutePointIndex is null || Data.ActiveRoutePointIndex == next.Index);
+        _hud?.SetNextWpForecast(current ? RouteForecast.NextWaypointLine(next) : null);
+    }
+
+    private async Task ToggleRouteForecastLabels(bool enabled)
+    {
+        await Settings.SetRouteForecastLabelsAsync(enabled);
+        await PushRouteForecastAsync();
+    }
+
     // Anchor state: server-driven only (signalk-anchoralarm-plugin
     // v2.0.0+ is required; there is no JS-only manual fallback).
     private bool AnchorButtonActive => Data.AnchorActive;
@@ -1813,6 +1846,8 @@
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
         CollisionPause.Changed += HandleConnectionChanged;
+        RouteForecasts.Changed += HandleRouteForecastChanged;
+        await PushRouteForecastAsync();
 
         // ResourceStore subscriptions (per-id delta + REST reconcile)
         // moved up to fire BEFORE we read the snapshot from the
@@ -4527,6 +4562,7 @@
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         CollisionPause.Changed -= HandleConnectionChanged;
+        RouteForecasts.Changed -= HandleRouteForecastChanged;
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
         ResourceStore.OnWaypointChanged -= _waypointChanges.Enqueue;

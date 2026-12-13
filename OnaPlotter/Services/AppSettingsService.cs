@@ -147,6 +147,7 @@ public sealed class AppSettingsService : IAppSettings
         _showAutopilotHud,
         _showRadarHud,
         _showWeatherHud,
+        _routeForecastLabels,
         _showDefaultHud,
         _ownCogVectorMinutes,
         _aisCogVectorMinutes,
@@ -463,6 +464,8 @@ public sealed class AppSettingsService : IAppSettings
     // provider, so it only appears where it has something to show.
     public bool ShowWeatherHud => _showWeatherHud.Value;
     private readonly Setting<bool> _showWeatherHud = Setting.Bool(SettingKeys.ShowWeatherHud, true);
+    public bool RouteForecastLabels => _routeForecastLabels.Value;
+    private readonly Setting<bool> _routeForecastLabels = Setting.Bool(SettingKeys.RouteForecastLabels, true);
     // Defaults true so existing installs see the same four corner
     // panels they always did; toggle is for helms running external
     // instruments or wanting a clean screenshot.
@@ -1157,6 +1160,7 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetShowRadarHudAsync(bool value) => SetAsync(_showRadarHud, value);
     public Task SetShowWeatherHudAsync(bool value) => SetAsync(_showWeatherHud, value);
+    public Task SetRouteForecastLabelsAsync(bool value) => SetAsync(_routeForecastLabels, value);
 
     public Task SetShowDefaultHudAsync(bool value) => SetAsync(_showDefaultHud, value);
 

@@ -1,0 +1,271 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Pins when the route forecast fetches and re-plans: the route once per
+/// activation, a re-plan every minute without new requests inside the
+/// cache window, at once on a leg advance, cleared without a route, and
+/// a failed fetch keeping the previous result.
+/// </summary>
+public class RouteForecastServiceTests
+{
+    private const string Href = "/resources/routes/r1";
+    private static readonly double[][] Coords = [[54.0, 11.0], [54.1, 11.0], [54.2, 11.0], [54.3, 11.0]];
+
+    internal sealed class CoordsRouteApi : IRouteApi
+    {
+        public Dictionary<string, double[][]?> ByHref { get; } = [];
+        public int Fetches { get; private set; }
+        public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(new List<SignalkRoute>());
+        public Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
+        {
+            Fetches++;
+            return Task.FromResult(ByHref.GetValueOrDefault(href));
+        }
+        public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<string>.Ok(""));
+        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
+        public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult.Ok);
+    }
+
+    private sealed record Rig(RouteForecastService Service, CoordsRouteApi Routes, FakeWeatherApi Weather,
+        FakeSignalkClient Client, FakeTimeProvider Time)
+    {
+        public int Raised { get; set; }
+        public Task Tick() => Service.TickAsync(CancellationToken.None);
+    }
+
+    private static Rig Create(double? speedMs = 3.0)
+    {
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        time.SetLocalTimeZone(TimeZoneInfo.Utc);
+        var routes = new CoordsRouteApi();
+        routes.ByHref[Href] = Coords;
+        var weather = new FakeWeatherApi
+        {
+            Forecast = (_, _, _) => ApiResult<IReadOnlyList<WeatherPoint>>.Ok(Enumerable.Range(0, 48)
+                .Select(h => new WeatherPoint(TestClock.FixedUtcNow.AddHours(h), WindSpeedMs: 7.2)).ToList()),
+        };
+        var client = new FakeSignalkClient();
+        client.Data.ApplyPosition(53.95, 11.0);
+        var source = new PointForecastSource(weather, new PointForecastCache(time), time);
+        var service = new RouteForecastService(routes, source, client, () => speedMs, time,
+            NullLogger<RouteForecastService>.Instance);
+        var rig = new Rig(service, routes, weather, client, time);
+        service.Changed += () => rig.Raised++;
+        return rig;
+    }
+
+    private static void Activate(FakeSignalkClient client, int pointIndex, string href = Href)
+    {
+        client.Data.ApplyString("navigation.course.activeRoute.href", href);
+        client.Data.Apply("navigation.course.activeRoute.pointIndex", pointIndex);
+        client.Data.ApplyCourseNextPointPosition(Coords[pointIndex][0], Coords[pointIndex][1]);
+    }
+
+    [Test]
+    public async Task NoActiveRoute_NoRequests_NoLegs()
+    {
+        var rig = Create();
+        await rig.Tick();
+
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(0);
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(0);
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Activation_FetchesTheRouteOnce_AndForecastsEachUpcomingWaypoint()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Service.Href).IsEqualTo(Href);
+        await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 1, 2, 3 });
+        // Waypoints 0.1 deg apart fall in different cache cells.
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(3);
+        await Assert.That(rig.Weather.ForecastCalls.All(c => c.Count == RouteForecastService.MinCount)).IsTrue();
+        await Assert.That(rig.Service.Legs.All(l => l.Point is not null && l.EtaUtc is not null)).IsTrue();
+        await Assert.That(rig.Raised).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Replan_EveryMinute_WithoutNewRequestsInsideTheCacheWindow()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        rig.Time.Advance(RouteForecastService.ReplanInterval - TimeSpan.FromSeconds(1));
+        await rig.Tick();
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Tick();
+
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(3);
+
+        // Past the cache window the re-plan fetches again.
+        rig.Time.Advance(RouteForecastService.ForecastMaxAge);
+        await rig.Tick();
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task LegAdvance_ReplansAtOnce()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        Activate(rig.Client, 2);
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 2, 3 });
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task RouteDeactivated_ClearsTheLegs()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        rig.Client.Data.ClearActiveRoute();
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
+        await Assert.That(rig.Service.Href).IsNull();
+        await Assert.That(rig.Raised).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task OtherRoute_FetchesItsCoordinates()
+    {
+        var rig = Create();
+        rig.Routes.ByHref["/resources/routes/r2"] = Coords;
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        Activate(rig.Client, 1, "/resources/routes/r2");
+        await rig.Tick();
+
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Service.Href).IsEqualTo("/resources/routes/r2");
+    }
+
+    [Test]
+    public async Task RouteFetchFails_RetriedAfterAMinute()
+    {
+        var rig = Create();
+        rig.Routes.ByHref[Href] = null;
+        Activate(rig.Client, 1);
+
+        await rig.Tick();
+        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        await rig.Tick();
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+
+        rig.Routes.ByHref[Href] = Coords;
+        rig.Time.Advance(RouteForecastService.CoordinatesRetry);
+        await rig.Tick();
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ForecastFetchFails_KeepsThePreviousLegs()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        var before = rig.Service.Legs;
+
+        rig.Weather.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(503);
+        rig.Time.Advance(RouteForecastService.ForecastMaxAge);
+        await rig.Tick();
+        await Assert.That(rig.Service.Legs).IsSameReferenceAs(before);
+        // The round stopped at the first failure...
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(4);
+
+        // ...and the next try waits for the next re-plan.
+        for (int i = 0; i < 5; i++)
+        {
+            rig.Time.Advance(TimeSpan.FromSeconds(10));
+            await rig.Tick();
+        }
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(4);
+        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        await rig.Tick();
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task InPlaceEdit_DropsTheForecastAtOnce_NextTickRefetchesAndReplans()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        int raised = rig.Raised;
+
+        // The helm drags WP 3 east on another plotter; the resource delta lands.
+        double[][] edited = [[54.0, 11.0], [54.1, 11.0], [54.2, 11.3], [54.3, 11.0]];
+        rig.Routes.ByHref[Href] = edited;
+        rig.Service.RouteChanged("r1");
+
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
+        await Assert.That(rig.Raised).IsEqualTo(raised + 1);
+
+        await rig.Tick();
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Service.Legs.Single(l => l.Index == 2).Longitude).IsEqualTo(11.3);
+    }
+
+    [Test]
+    public async Task OtherRouteEdited_IsIgnored()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        rig.Service.RouteChanged("r2");
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Stopped_LegsCarryTheForecastForNow_WithoutEtas()
+    {
+        var rig = Create(speedMs: 0.0);
+        Activate(rig.Client, 1);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs.All(l => l.EtaUnknown && l.Point is not null)).IsTrue();
+        await Assert.That(rig.Service.Legs[0].Label).StartsWith("ETA --");
+    }
+
+    [Test]
+    public async Task CountFor_CoversTheLastEtaPlusTwoHours_Within36To72()
+    {
+        var now = TestClock.FixedUtcNow;
+        RouteWaypointEta At(double hours) => new(0, 0, 0, now.AddHours(hours));
+
+        await Assert.That(RouteForecastService.CountFor([At(3)], now)).IsEqualTo(36);
+        await Assert.That(RouteForecastService.CountFor([At(40.2)], now)).IsEqualTo(43);
+        await Assert.That(RouteForecastService.CountFor([At(100)], now)).IsEqualTo(72);
+        await Assert.That(RouteForecastService.CountFor([new RouteWaypointEta(0, 0, 0, null)], now)).IsEqualTo(36);
+    }
+}

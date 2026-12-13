@@ -31,6 +31,15 @@ let editModeAddPoint = null;
 let activeRouteLayer = null;
 let nextWpMarker = null;
 let activeOverlayHidden = false;
+// Per-waypoint forecast text from C# (setActiveRouteWaypointLabels),
+// indexed like the route coords: { full, short } or null. Kept across
+// redraws of the same route, dropped with it (clearActiveRoute).
+let wpLabels = [];
+// Tooltip owner per waypoint index (a dot, or for the next waypoint the
+// pulse marker, which replaces its dot) so a label update rewrites
+// tooltips without redrawing the route.
+let wpMarkers = [];
+let nextWpIdx = -1;
 // Cached call args so refreshActiveRoute() can re-issue the original
 // setActiveRoute with the latest palette after a theme / night-mode
 // toggle. The polyline colour is set at L.polyline construction
@@ -98,7 +107,7 @@ export function isOverlayHidden() { return activeOverlayHidden; }
 // (RouteProgress.TotalDistanceMeters) and shown in the popup meta row.
 export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     lastSetArgs = { coords, wpIdx, routeId, routeName, totalNm };
-    clearActiveRoute();
+    removeActiveRouteLayer();
     // Suppress redraw while the helm is editing the active route -
     // any in-flight SyncActiveRouteAsync that races the edit (e.g.
     // a stale data tick that fired between EditRoute clearing the
@@ -122,6 +131,8 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     // Defensive bounds-check; C# already clamps but a stray NaN/-1
     // from a future caller must not crash the renderer.
     const idx = Math.max(0, Math.min(coords.length - 1, wpIdx | 0));
+    nextWpIdx = idx;
+    wpMarkers = new Array(coords.length).fill(null);
     activeRouteLayer = L.layerGroup().addTo(mapRef);
     // Hide the course-line layer's own pulsing destination marker
     // for the duration of this route - our nextWpMarker (drawn
@@ -217,7 +228,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
             weight: isPassed ? 1 : 1.5,
             opacity: isPassed ? 0.35 : 1
         });
-        dot.bindTooltip(`${i + 1}`, {
+        dot.bindTooltip(waypointTooltip(i), {
             permanent: false,
             direction: 'right',
             offset: [8, 0],
@@ -225,6 +236,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
         });
         if (tappable) attachJumpHandler(dot, routeId, i);
         dot.addTo(activeRouteLayer);
+        wpMarkers[i] = dot;
     }
 
     // Pulsing marker at the next waypoint.
@@ -232,12 +244,51 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
         icon: activeWpIcon,
         zIndexOffset: 900
     }).addTo(activeRouteLayer);
-    nextWpMarker.bindTooltip(`WP ${idx + 1}`, {
+    nextWpMarker.bindTooltip(waypointTooltip(idx), {
         permanent: true,
         direction: 'right',
         offset: [14, 0],
         className: 'route-wp-tooltip'
     });
+    wpMarkers[idx] = nextWpMarker;
+    applyNextWpTitle();
+}
+
+// Tooltip HTML for waypoint i: its number ("WP n" on the next one) and,
+// when C# sent one, the forecast for its ETA. The next waypoint's label
+// is always on screen, so it carries the short (wind-only) text; the
+// other dots show the full text on hover / tap. The forecast sits in its
+// own span so app.css can hide it on a compact map.
+// (2, { full: "14:20 · 14 kn g20", short: "14 kn g20" })
+//   -> '3<span class="route-wx-label"> · 14:20 · 14 kn g20</span>'
+export function waypointTooltip(i) {
+    const isNext = i === nextWpIdx;
+    const base = isNext ? `WP ${i + 1}` : `${i + 1}`;
+    const label = wpLabels[i];
+    const text = label ? (isNext ? label.short : label.full) : null;
+    return text ? `${base}<span class="route-wx-label"> \u00b7 ${esc(text)}</span>` : base;
+}
+
+// The full forecast of the next waypoint goes on its pulse marker's hover
+// title, since its visible label carries only the short form.
+function applyNextWpTitle() {
+    const el = nextWpMarker?.getElement?.();
+    if (!el) return;
+    const full = wpLabels[nextWpIdx]?.full;
+    if (full) el.setAttribute('title', full);
+    else el.removeAttribute('title');
+}
+
+// Per-waypoint forecast labels, indexed like the route coords: { full,
+// short } or null. Rewrites the tooltips of the drawn route in place
+// (the next waypoint's included) and is kept for its later redraws.
+export function setActiveRouteWaypointLabels(labels) {
+    wpLabels = Array.isArray(labels) ? labels : [];
+    for (let i = 0; i < wpMarkers.length; i++) {
+        const marker = wpMarkers[i];
+        if (marker) marker.setTooltipContent(waypointTooltip(i));
+    }
+    applyNextWpTitle();
 }
 
 // Wires a click on a route-polyline waypoint dot to the C# handler
@@ -254,10 +305,19 @@ function attachJumpHandler(layer, routeId, pointIndex) {
     });
 }
 
+// The route went away (deactivated, switched, refetched): its forecast
+// labels go with it.
 export function clearActiveRoute() {
+    removeActiveRouteLayer();
+    wpLabels = [];
+}
+
+function removeActiveRouteLayer() {
     if (activeRouteLayer && mapRef) { mapRef.removeLayer(activeRouteLayer); }
     activeRouteLayer = null;
     nextWpMarker = null;
+    wpMarkers = [];
+    nextWpIdx = -1;
     // Hand the destination pulse back to courseLineLayer so a
     // Navigate-Here destination (without an active route) still
     // gets a visible marker.
@@ -298,7 +358,7 @@ export function setActiveOverlayHidden(hidden) {
     activeOverlayHidden = !!hidden;
     if (hidden) {
         courseLineLayerMod.clearCourseLine();
-        clearActiveRoute();
+        removeActiveRouteLayer();
     }
 }
 
@@ -324,6 +384,9 @@ export function setActiveRouteStoppingPolyline(stopping) {
 export function dispose() {
     activeRouteLayer = null;
     nextWpMarker = null;
+    wpMarkers = [];
+    wpLabels = [];
+    nextWpIdx = -1;
     activeOverlayHidden = false;
     lastSetArgs = null;
     mapRef = null;

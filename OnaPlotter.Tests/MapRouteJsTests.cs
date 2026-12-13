@@ -151,4 +151,18 @@ public class MapRouteJsTests
 
         await Assert.ThrowsAsync<JSException>(() => sut.RemoveRouteAsync("r"));
     }
+
+    [Test]
+    public async Task SetActiveRouteWaypointLabelsAsync_PassesTheArrayAsOneArgument()
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapRouteJs(fake);
+        OnaPlotter.Utilities.RouteWaypointLabel?[] labels = [null, new("14:20 \u00b7 14 kn g20", "14 kn g20")];
+
+        await sut.SetActiveRouteWaypointLabelsAsync(labels);
+
+        await Assert.That(fake.Calls[0].id).IsEqualTo("setActiveRouteWaypointLabels");
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(1);
+        await Assert.That(fake.Calls[0].args[0]).IsSameReferenceAs(labels);
+    }
 }

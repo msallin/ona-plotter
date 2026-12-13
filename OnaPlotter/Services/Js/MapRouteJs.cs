@@ -35,6 +35,9 @@ public sealed class MapRouteJs : IMapRouteJs
     public Task ClearActiveRouteAsync()
         => _js.InvokeVoidAsync("clearActiveRoute");
 
+    public Task SetActiveRouteWaypointLabelsAsync(OnaPlotter.Utilities.RouteWaypointLabel?[] labels)
+        => _js.InvokeVoidAsync("setActiveRouteWaypointLabels", (object)labels);
+
     public Task SetActiveOverlayHiddenAsync(bool hidden)
         => _js.InvokeVoidAsync("setActiveOverlayHidden", hidden);
 

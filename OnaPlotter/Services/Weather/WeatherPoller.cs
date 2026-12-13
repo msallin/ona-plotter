@@ -24,6 +24,10 @@ namespace OnaPlotter.Services.Weather;
 /// <see cref="IsWarningsNotImplemented"/>) is asked again after
 /// <see cref="WarningsNotImplementedRetry"/>; any other failure backs off
 /// like the forecast and keeps the warnings held.</item>
+/// <item><b>Route forecast</b>: <see cref="RouteForecastService"/> gets
+/// its turn while a route is active and the own-position forecast is
+/// healthy, so an outage, a login wall or a missing provider never sends
+/// a waypoint request the own-position one already showed would fail.</item>
 /// </list>
 /// A failed fetch keeps the held forecast and retries with a backoff from
 /// <see cref="BackoffMin"/> doubling to <see cref="BackoffMax"/>. A
@@ -55,6 +59,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private readonly IWeatherApi _api;
     private readonly PointForecastSource _forecasts;
     private readonly WeatherForecastStore _store;
+    private readonly RouteForecastService _route;
     private readonly ISignalkClient _client;
     private readonly IAppSettings _settings;
     private readonly TimeProvider _time;
@@ -80,6 +85,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         IWeatherApi api,
         PointForecastSource forecasts,
         WeatherForecastStore store,
+        RouteForecastService route,
         ISignalkClient client,
         IAppSettings settings,
         TimeProvider time,
@@ -88,6 +94,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         _api = api;
         _forecasts = forecasts;
         _store = store;
+        _route = route;
         _client = client;
         _settings = settings;
         _time = time;
@@ -176,15 +183,27 @@ public sealed class WeatherPoller : IHostedService, IDisposable
             await ProbeAsync(now, ct);
             if (ct.IsCancellationRequested) return;
         }
-        if (_store.Availability != WeatherAvailability.Available || _authBlocked) return;
+        if (!CanFetch())
+        {
+            _route.Clear();
+            return;
+        }
 
         if (_client.Data.Latitude is not double lat || _client.Data.Longitude is not double lon) return;
         await RefreshForecastAsync(lat, lon, now, ct);
-        if (ct.IsCancellationRequested || _store.Availability != WeatherAvailability.Available || _authBlocked) return;
+        if (ct.IsCancellationRequested || !CanFetch()) return;
         // Switched off in Settings: the rule shows nothing, so fetch nothing.
-        if (AlarmRuleId.Weather.IsDisabledIn(_settings.DisabledAlarmRules)) return;
-        await RefreshWarningsAsync(lat, lon, now, ct);
+        if (!AlarmRuleId.Weather.IsDisabledIn(_settings.DisabledAlarmRules))
+        {
+            await RefreshWarningsAsync(lat, lon, now, ct);
+            if (ct.IsCancellationRequested || !CanFetch()) return;
+        }
+        // The waypoint forecasts hit the same provider: while the
+        // own-position fetch is failing (backing off) they would too.
+        if (_store.LastFailure is null) await _route.TickAsync(ct);
     }
+
+    private bool CanFetch() => _store.Availability == WeatherAvailability.Available && !_authBlocked;
 
     private async Task ProbeAsync(DateTime now, CancellationToken ct)
     {

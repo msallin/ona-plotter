@@ -6420,9 +6420,20 @@ html.night-mode-global body {
 @media (pointer: coarse) {
     .hud-wx-card { min-height: 44px; }
 }
+/* Route forecast: the next-WP line on the Big HUD route card, and the
+   forecast appended to the waypoint tooltips on the chart, which a
+   compact map leaves out (activeRouteLayer.js wraps it in
+   .route-wx-label). */
+.route-wx-row {
+    margin-top: 4px;
+    font-size: 0.85rem;
+    color: var(--hud-ink-dim);
+    white-space: nowrap;
+}
 /* Compact map: three forecast rows (the header is the first child). */
 @container map (max-width: 719px) or (max-height: 440px) {
     .hud-wx-rows .wx-row:nth-child(n+5) { display: none; }
+    .route-wx-label { display: none; }
 }
 
 /* Anchor-bearing needle on the anchor HUD card: tiny SVG compass

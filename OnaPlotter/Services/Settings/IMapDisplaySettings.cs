@@ -156,6 +156,10 @@ public interface IMapDisplaySettings
     /// map (only while the server has a weather provider).</summary>
     bool ShowWeatherHud { get; }
 
+    /// <summary>When true, the active route's waypoint labels carry the
+    /// forecast for each waypoint's ETA (not on a compact map).</summary>
+    bool RouteForecastLabels { get; }
+
     /// <summary>When true, the four corner HUD cards (top-left
     /// SOG/COG/Pos, top-right Wind, bottom-left Depth, bottom-right
     /// Heading) are rendered on the map. Defaults to true so the
@@ -293,6 +297,7 @@ public interface IMapDisplaySettings
     Task SetShowAutopilotHudAsync(bool value);
     Task SetShowRadarHudAsync(bool value);
     Task SetShowWeatherHudAsync(bool value);
+    Task SetRouteForecastLabelsAsync(bool value);
     Task SetShowDefaultHudAsync(bool value);
     Task SetOwnCogVectorMinutesAsync(double value);
     Task SetAisCogVectorMinutesAsync(double value);

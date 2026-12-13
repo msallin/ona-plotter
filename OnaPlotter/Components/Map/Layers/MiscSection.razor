@@ -1,6 +1,6 @@
 @* Combined "Misc" section for the small toggles that don't merit
-   their own section - currently Weather radar + AIS Aids to
-   Navigation. Two consecutive single-checkbox sections waste
+   their own section - currently Weather radar, AIS Aids to
+   Navigation, AIS labels and the route waypoint forecast. Two consecutive single-checkbox sections waste
    vertical space ("two headers, two checkboxes, same shape"), so
    one header holds both toggles.
 
@@ -78,12 +78,23 @@
             <div class="chart-desc">Vessel names next to each AIS marker. Off declutters dense areas.</div>
         </div>
     </label>
+    @* Forecast at each upcoming waypoint of the active route, from the
+       server's weather provider plugin; not shown on a compact map. *@
+    <label class="chart-item">
+        <input type="checkbox" checked="@RouteForecastLabels"
+               @onchange="(e) => OnToggleRouteForecastLabels.InvokeAsync((bool)(e.Value ?? false))" />
+        <div class="chart-item-body">
+            <div class="chart-name">Forecast on route waypoints</div>
+            <div class="chart-desc">Wind, gust and waves at each waypoint's ETA. Needs a weather provider plugin.</div>
+        </div>
+    </label>
 }
 
 @code {
     [Parameter] public bool WeatherVisible { get; set; }
     [Parameter] public bool AtonsVisible { get; set; }
     [Parameter] public bool AisLabelsVisible { get; set; } = true;
+    [Parameter] public bool RouteForecastLabels { get; set; } = true;
     /// <summary>0-100 integer matching the slider input value. The
     /// underlying setting / leaflet API uses 0.0-1.0; conversion
     /// happens in OnOpacityInput so the slider stays in pleasant
@@ -92,6 +103,7 @@
     [Parameter] public EventCallback<bool> OnToggleWeather { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAtons { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAisLabels { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleRouteForecastLabels { get; set; }
     /// <summary>Fires per slider tick during a drag. Drives the
     /// live preview only - helm wants instant feedback on the
     /// chart, not 20 localStorage writes per drag.</summary>

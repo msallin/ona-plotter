@@ -11,6 +11,7 @@
 @inject IJSRuntime JS
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
+@inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -436,6 +437,24 @@
     </details>
 }
 
+@* === Route forecast (conditional: active route + weather provider) === *@
+@if (Weather.Availability == WeatherAvailability.Available && !string.IsNullOrEmpty(Data.ActiveRouteHref))
+{
+    <details class="dashboard-section" open="@IsOpen("routeForecast")">
+        <summary class="dashboard-section-summary"
+                 @onclick:preventDefault @onclick='() => Toggle("routeForecast")'>
+            <span class="page-section-header">Route forecast</span>
+            <span class="dashboard-section-chevron">@(IsOpen("routeForecast") ? "▾" : "▸")</span>
+        </summary>
+        <div class="mb-4 mt-2 dash-weather">
+            <OnaPlotter.Components.Weather.RouteForecastTable
+                Legs="@(RouteForecasts.Href == Data.ActiveRouteHref ? RouteForecasts.Legs : [])"
+                NowUtc="@Time.GetUtcNow().UtcDateTime"
+                Zone="@Time.LocalTimeZone" />
+        </div>
+    </details>
+}
+
 @if (Data.LastReceivedUtc is DateTime lastRx)
 {
     <p class="text-muted" style="font-size: 0.7rem; opacity: 0.5;">Last update: @lastRx.ToLocalTime().ToString("HH:mm:ss")</p>
@@ -559,6 +578,7 @@
     {
         SignalkClient.OnDataChanged += HandleDataChanged;
         Weather.Changed += HandleWeatherChanged;
+        RouteForecasts.Changed += HandleWeatherChanged;
         await Polar.InitializeAsync();
     }
 
@@ -620,8 +640,8 @@
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>The forecast changes at most every few minutes and is
-    /// not part of the delta snapshot, so it renders on its own event.</summary>
+    /// <summary>The forecasts change at most every minute or so and are
+    /// not part of the delta snapshot, so they render on their own events.</summary>
     private async void HandleWeatherChanged()
     {
         try { await InvokeAsync(StateHasChanged); }
@@ -632,5 +652,6 @@
     {
         SignalkClient.OnDataChanged -= HandleDataChanged;
         Weather.Changed -= HandleWeatherChanged;
+        RouteForecasts.Changed -= HandleWeatherChanged;
     }
 }

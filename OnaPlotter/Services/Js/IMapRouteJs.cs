@@ -40,8 +40,16 @@ public interface IMapRouteJs
     Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm);
 
     /// <summary>Clear the active course overlay (used on
-    /// deactivation, edit-end, page dispose).</summary>
+    /// deactivation, edit-end, page dispose). Drops the waypoint
+    /// forecast labels too.</summary>
     Task ClearActiveRouteAsync();
+
+    /// <summary>Forecast text per waypoint of the active route, indexed
+    /// like its coordinates (null for none), appended to the waypoint
+    /// tooltips: the full text on hover, the short one on the next
+    /// waypoint's always-visible label. Kept across redraws of the same
+    /// route.</summary>
+    Task SetActiveRouteWaypointLabelsAsync(OnaPlotter.Utilities.RouteWaypointLabel?[] labels);
 
     /// <summary>Hide / show the active-route overlay without dropping
     /// state. Used during in-place route edit so the edit polyline
