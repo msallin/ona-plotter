@@ -588,6 +588,67 @@ public class RadarOverlayManagerTests
         await Assert.That(refAfter.ContainsKey("r1")).IsTrue();
     }
 
+    [Test]
+    public async Task List_Read_That_Brings_Nothing_New_Raises_No_OnChanged()
+    {
+        // OnChanged re-renders the whole chart page; the Layers panel
+        // re-reads the list on every open.
+        var (mgr, _, _) = NewManager();
+        int changes = 0;
+        mgr.OnChanged += () => changes++;
+        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "standby")));
+        await Assert.That(changes).IsEqualTo(1);
+        var entry = mgr.Radars[0];
+
+        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "standby")));
+        await Assert.That(changes).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(mgr.Radars[0], entry)).IsTrue();
+
+        var renamed = Radar("r1", "standby");
+        renamed.Name = "Mast radar";
+        await mgr.OnRadarListUpdatedAsync(List(renamed));
+        await Assert.That(changes).IsEqualTo(2);
+        await Assert.That(mgr.Radars[0].Name).IsEqualTo("Mast radar");
+    }
+
+    [Test]
+    public async Task List_Read_That_Changes_Only_The_Version_Raises_OnChanged()
+    {
+        // The Paths page title follows ServerVersion.
+        var (mgr, _, _) = NewManager();
+        await mgr.OnRadarListUpdatedAsync(new RadarList("3.4.0", [Radar("r1", "standby")]));
+        int changes = 0;
+        mgr.OnChanged += () => changes++;
+
+        await mgr.OnRadarListUpdatedAsync(new RadarList("3.4.1", [Radar("r1", "standby")]));
+
+        await Assert.That(changes).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Unchanged_State_Poll_Raises_No_OnChanged()
+    {
+        // Pre-relay plugin: /state is polled every 10 s; a poll that reads
+        // what is already shown must not re-render the chart page.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby", range: 1852)));
+        r.Api.States["nav1"] = new RadarLiveState("standby", 1852);
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
+
+        await PollTick(r, 1);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(1);
+        await Assert.That(changes).IsEqualTo(0);
+
+        r.Api.States["nav1"] = new RadarLiveState("standby", 3704);
+        await PollTick(r, 2);
+        await Assert.That(changes).IsEqualTo(1);
+        await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(3704);
+        page.Cancel();
+    }
+
     // --- nav-away / nav-back: host module replaced ------------------
 
     [Test]
@@ -1176,14 +1237,34 @@ public class RadarOverlayManagerTests
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(new RadarList(version, [Radar("nav1")]));
         await r.Mgr.OnRadarListUpdatedAsync(new RadarList(version, [Radar("nav1")]));
-        await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: true);
 
         await Assert.That(r.Host.Started).IsEmpty();
         await Assert.That(r.Mgr.Radars.Count).IsEqualTo(1);
         await Assert.That(r.Mgr.IsServerUnsupported).IsTrue();
-        await Assert.That(r.Errors.Count).IsEqualTo(1);
+        await Assert.That(r.Errors.Count).IsEqualTo(1);   // once per session, not per read
         await Assert.That(r.Errors[0]).Contains("Radar API 3.4.0+");
         await Assert.That(r.Errors[0]).Contains(version ?? "no version");
+    }
+
+    [Test]
+    public async Task Tick_On_An_Old_Server_Says_Why_Nothing_Opens()
+    {
+        // The bootstrap toast is long gone when the helm ticks the radar
+        // in Layers; the box springs back, so the reason shows again.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(new RadarList("3.3.0", [Radar("nav1", "standby")]));
+        r.Errors.Clear();
+
+        await r.Mgr.OnUserToggleAsync(Radar("nav1", "standby"), enabled: true);
+
+        await Assert.That(r.Host.Started).IsEmpty();
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        await Assert.That(r.Errors).IsEquivalentTo(
+            ["Radar overlay needs signalk-server Radar API 3.4.0+ (server reports 3.3.0)"]);
+
+        // An automatic pass stays quiet.
+        await r.Mgr.OnRadarListUpdatedAsync(new RadarList("3.3.0", [Radar("nav1", "transmit")]));
+        await Assert.That(r.Errors.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -1385,7 +1466,7 @@ public class RadarOverlayManagerTests
         page.Cancel();
     }
 
-    // --- review hardening: toasts, gate, ordering ----------------------
+    // --- toasts, gate, ordering ---------------------------------------
 
     [Test]
     public async Task Failed_Start_Toasts_Once_Per_Failure_Episode()
@@ -1571,11 +1652,11 @@ public class RadarOverlayManagerTests
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
-        int changes = 0;
-        r.Mgr.OnChanged += () => changes++;
 
         r.Store.ApplyPower("nav1", 2, replayedAt);
-        await WaitUntil(() => changes > 0);
+        // A current value after it: once it shows, the replay was merged.
+        r.Store.ApplyRange("nav1", 3704);
+        await WaitUntil(() => r.Mgr.Radars[0].Range == 3704);
 
         await Assert.That(r.Mgr.Radars[0].Status).IsEqualTo("standby");
         await Assert.That(r.Host.Started).IsEmpty();
@@ -1644,7 +1725,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
     }
 
-    // --- review hardening: list membership ------------------------------
+    // --- list membership ----------------------------------------------
 
     [Test]
     public async Task Empty_List_During_A_Provider_Restart_Keeps_The_Overlay_Then_Recovers()
@@ -1719,7 +1800,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Host.Started.Count).IsEqualTo(1);
     }
 
-    // --- review hardening: polling ----------------------------------------
+    // --- polling ------------------------------------------------------
 
     [Test]
     public async Task Covered_Radar_Is_Not_Polled_Even_When_Silent()
@@ -1807,7 +1888,7 @@ public class RadarOverlayManagerTests
         page.Cancel();
     }
 
-    // --- review hardening: JS layer, token, range ---------------------------
+    // --- JS layer, token, range ----------------------------------------
 
     [Test]
     public async Task Spoke_Stream_States_Only_For_Open_Or_Opening_Overlays()

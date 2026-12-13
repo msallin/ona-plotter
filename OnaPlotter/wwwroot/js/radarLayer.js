@@ -141,9 +141,17 @@ const MAX_SPARSE_FILL_FRACTION = 1 / 32;
 // disk (a unit lattice can straddle a pixel); half a pixel leaves none.
 const SUBRAY_SPACING_PX = 0.5;
 
-// Antenna position change (metres) that moves the canvas. Spokes carry
-// the position at radar rate; sub-metre jitter is invisible.
-const ANTENNA_MOVE_METRES = 0.5;
+// Spokes carry the antenna position at radar rate (up to ~50 frames a
+// second). Moving the canvas and the rings for each would redraw the
+// vector renderer at that rate under way, so an antenna move alone
+// repositions only once it amounts to a screen pixel at the current
+// zoom, and at most every ANTENNA_REPOSITION_MIN_MS. A boat fix
+// repositions as before and picks up the latest antenna position.
+const ANTENNA_REPOSITION_MIN_MS = 250;
+
+// Metres per CSS pixel at zoom 0 on the equator for Leaflet's
+// 256-pixel Web Mercator tiles (equatorial circumference / 256).
+const METRES_PER_PIXEL_ZOOM0 = 40_075_016.686 / 256;
 
 // Largest distance (metres) between the spokes' antenna position and
 // own boat that is believed. Both come from the same navigation feed,
@@ -155,10 +163,13 @@ const ANTENNA_MAX_OFFSET_METRES = 100;
 // full revolution missed.
 const STALE_MS = 5000;
 
-// A socket silent for this long is treated as dead and reopened (with
-// the usual backoff, which no message resets). Long enough that a
-// warming radar, which sends no spokes for a minute or two, costs only
-// a reconnect every half minute or more.
+// A socket the server accepted that then stays silent for this long is
+// replaced by a fresh one at once: a half-open link (wifi roam, a relay
+// that died without a FIN) never fires `close`. A warming radar sends no
+// spokes either, yet its open socket is what tells mayara someone
+// watches the antenna (AutoStandby holds a watched radar up), so the
+// replacement opens without a backoff gap and the receiver stays
+// attached, bar the handshake, until transmit begins.
 const DEAD_SOCKET_MS = 30_000;
 
 // How often the shared watchdog looks for stale overlays.
@@ -607,6 +618,11 @@ class RadarOverlay {
         this._warnedBadAngle = false;
         // Antenna position from the spokes' lat/lon; null = use own boat.
         this.antenna = null;
+        // Anchor the last reposition placed canvas and rings at, and
+        // performance.now() of the last antenna-driven reposition; see
+        // ANTENNA_REPOSITION_MIN_MS.
+        this._placed = null;
+        this._antennaMovedAt = -Infinity;
         // Per-wedge ray directions, grown on demand.
         this._rayCos = new Float64Array(4);
         this._raySin = new Float64Array(4);
@@ -800,16 +816,32 @@ class RadarOverlay {
         });
     }
 
-    /** The current socket is gone (closed, or abandoned as dead):
-     *  clear, report `closed`, reconnect with backoff. */
+    /** The current socket closed: clear, report `closed`, reconnect
+     *  with backoff. */
     _onSocketLost() {
-        const ws = this.ws;
-        this.ws = null;
-        // Abandoned socket: its late close event finds this.ws changed.
-        if (ws) { try { ws.close(); } catch { /* ignore */ } }
+        this._dropSocket();
         this._resetPicture();
         this._setState('closed');
         this._retryLater();
+    }
+
+    /** The server accepted the current socket, which then stayed silent
+     *  for DEAD_SOCKET_MS (see there): open a fresh one at once, from
+     *  the start of the backoff ladder in case it fails. The picture
+     *  was cleared when the socket went stale; the state goes from
+     *  `stale` to `connecting`. */
+    _replaceSilentSocket() {
+        this._dropSocket();
+        this._reconnectMs = null;
+        this._openWebsocket();
+    }
+
+    /** Forget and close the current socket. Its late events find
+     *  this.ws changed and do nothing. */
+    _dropSocket() {
+        const ws = this.ws;
+        this.ws = null;
+        if (ws) { try { ws.close(); } catch { /* ignore */ } }
     }
 
     _retryLater() {
@@ -819,7 +851,8 @@ class RadarOverlay {
         // will never succeed); doubling each attempt up to a minute
         // matches what a thoughtful operator would tolerate while
         // still recovering quickly when the link comes back. Reset
-        // happens on the first spoke frame.
+        // happens on the first spoke frame, and when a silent socket
+        // the server accepted is replaced.
         if (this._reconnectMs == null) this._reconnectMs = 3000;
         const delay = this._reconnectMs;
         this._reconnectMs = Math.min(delay * 2, 60000);
@@ -919,9 +952,7 @@ class RadarOverlay {
         if (since === null) return;
         const silent = now - since;
         if (this.state === 'stale') {
-            // A half-open socket (wifi roam, a relay that died without a
-            // FIN) never fires `close`; give it up and reconnect.
-            if (silent > DEAD_SOCKET_MS) this._onSocketLost();
+            if (silent > DEAD_SOCKET_MS) this._replaceSilentSocket();
             return;
         }
         if (silent <= STALE_MS) return;
@@ -1012,14 +1043,26 @@ class RadarOverlay {
      * carried none). A frame without a plausible position drops the
      * antenna anchor, so the picture falls back to own boat rather
      * than staying pinned where the radar's navigation feed last was.
+     * The position is always recorded; a move alone repositions only
+     * as ANTENNA_REPOSITION_MIN_MS describes.
      */
     _updateAntenna(lat, lon) {
         const next = plausibleAntenna(lat, lon) ? { lat, lon } : null;
-        const a = this.antenna;
-        if (next && a && metresBetween(a, next) <= ANTENNA_MOVE_METRES) return;
-        if (!next && !a) return;
+        const had = this.antenna !== null;
+        if (!next && !had) return;
         this.antenna = next;
+        if (next && had && this._placed) {
+            const now = performance.now();
+            if (now - this._antennaMovedAt < ANTENNA_REPOSITION_MIN_MS) return;
+            if (metresBetween(this._placed, this._anchor()) < this._metresPerPixel(next.lat)) return;
+            this._antennaMovedAt = now;
+        }
         this._scheduleReposition();
+    }
+
+    /** Ground metres one screen pixel covers at the map's zoom. */
+    _metresPerPixel(lat) {
+        return METRES_PER_PIXEL_ZOOM0 * Math.cos(lat * Math.PI / 180) / 2 ** this.map.getZoom();
     }
 
     /** Where the canvas and rings centre: the antenna position from the
@@ -1377,6 +1420,7 @@ class RadarOverlay {
 
         this._ensureLayer(lat, lon);
         this.layer.updateAnchor(lat, lon, this.range);
+        this._placed = anchor;
         this._updateRangeRingsCentre();
     }
 
@@ -1589,6 +1633,7 @@ function pixelPriority(pixelType, index) {
 export const _internal = {
     DEFAULT_LEGEND_PIXELS,
     DEAD_SOCKET_MS,
+    ANTENNA_REPOSITION_MIN_MS,
     parseHexRgba,
     parseLegendColor,
     shouldSuppressLowReturn,

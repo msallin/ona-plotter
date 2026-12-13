@@ -292,6 +292,7 @@ public sealed class RadarOverlayManager
 
     private async Task ApplyListAsync(RadarList? list, int seq, DateTime fetchStart, CancellationToken ct)
     {
+        var before = TakeView();
         if (list is not null) await PrefetchCapabilitiesAsync(list.Radars.Select(r => r.Id), joinRunning: false, ct);
         await _gate.WaitAsync(ct);
         try
@@ -319,7 +320,7 @@ public sealed class RadarOverlayManager
             await PushRangeUpdatesAsync(ct);
         }
         finally { _gate.Release(); }
-        RaiseChanged();
+        RaiseChangedSince(before);
     }
 
     // The list read's radars with their status and range merged against
@@ -341,7 +342,10 @@ public sealed class RadarOverlayManager
             if (string.IsNullOrEmpty(r.Id) || !listed.Add(r.Id)) continue;
             _missingSince.Remove(r.Id);
             held.TryGetValue(r.Id, out var previous);
-            next.Add(MergeLive(r, previous, new RestRead(r.Status, r.Range, fetchStart), now));
+            var merged = MergeLive(r, previous, new RestRead(r.Status, r.Range, fetchStart), now);
+            // An unchanged radar keeps its published entry, so a list read
+            // that brought nothing new changes no view.
+            next.Add(previous is not null && SameEntry(merged, previous) ? previous : merged);
         }
         foreach (var (id, previous) in held)
         {
@@ -418,9 +422,7 @@ public sealed class RadarOverlayManager
         if (!_unsupportedToastShown)
         {
             _unsupportedToastShown = true;
-            OnError?.Invoke(
-                $"Radar overlay needs signalk-server Radar API {RadarApiVersion.Minimum}+ " +
-                $"(server reports {list.Version ?? "no version"})");
+            OnError?.Invoke(UnsupportedServerMessage());
         }
         foreach (var id in _enabled.ToArray()) await DisableAsync(id, ct);
     }
@@ -465,6 +467,7 @@ public sealed class RadarOverlayManager
     {
         var ct = _loopCts?.Token ?? CancellationToken.None;
         bool discover = false;
+        var before = TakeView();
         try
         {
             await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
@@ -509,7 +512,7 @@ public sealed class RadarOverlayManager
             _logger.LogWarning("Radar live-state update failed: {Message}", ex.Message);
             return;
         }
-        RaiseChanged();
+        RaiseChangedSince(before);
         // Only once a list has been applied; before that the page's first
         // read picks the radar up.
         if (discover && _appliedListSeq > 0) ScheduleDiscovery();
@@ -692,6 +695,7 @@ public sealed class RadarOverlayManager
 
     private async Task PollStatesAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
+        var before = TakeView();
         var fetchStart = UtcNow();
         var states = await Task.WhenAll(ids.Select(async id => (Id: id, State: await _radarApi.GetStateAsync(id, ct))));
         await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
@@ -717,7 +721,7 @@ public sealed class RadarOverlayManager
             await PushRangeUpdatesAsync(ct);
         }
         finally { _gate.Release(); }
-        RaiseChanged();
+        RaiseChangedSince(before);
     }
 
     // --- overlay control (gate held by the caller) ----------------------
@@ -732,7 +736,14 @@ public sealed class RadarOverlayManager
         string id = radar.Id;
         if (string.IsNullOrEmpty(id)) return false;
         if (_enabled.Contains(id)) return true;
-        if (_unsupportedServer || _userDisabled.Contains(id)) return false;
+        if (_unsupportedServer)
+        {
+            // The bootstrap toast is long gone when the helm ticks the
+            // radar; the box springing back needs its reason again.
+            if (userInitiated) OnError?.Invoke(UnsupportedServerMessage());
+            return false;
+        }
+        if (_userDisabled.Contains(id)) return false;
         // The caller's entry may be a component's stale copy; the live
         // fields of the published one are current.
         var current = _radars.FirstOrDefault(r => r.Id == id) ?? radar;
@@ -1052,7 +1063,48 @@ public sealed class RadarOverlayManager
 
     private void RaiseChanged() => OnChanged?.Invoke();
 
+    private string UnsupportedServerMessage() =>
+        $"Radar overlay needs signalk-server Radar API {RadarApiVersion.Minimum}+ " +
+        $"(server reports {_serverVersion ?? "no version"})";
+
+    // The public views are replaced, never mutated, so a pass that left
+    // every reference (and every radar entry) in place changed nothing
+    // the page renders: no re-render of the chart page for it.
+    private ViewSnapshot TakeView() =>
+        new(_radars, _enabled, _capabilities, _streamStates, _serverVersion, _unsupportedServer);
+
+    private void RaiseChangedSince(ViewSnapshot before)
+    {
+        bool changed = !_radars.SequenceEqual(before.Radars, ReferenceEqualityComparer.Instance)
+            || !ReferenceEquals(_enabled, before.Enabled)
+            || !ReferenceEquals(_capabilities, before.Capabilities)
+            || !ReferenceEquals(_streamStates, before.StreamStates)
+            || _serverVersion != before.ServerVersion
+            || _unsupportedServer != before.Unsupported;
+        if (changed) RaiseChanged();
+    }
+
+    // Every field a component renders from an entry. Controls is a
+    // fresh dictionary on every read, so an entry carrying one counts
+    // as changed.
+    private static bool SameEntry(RadarInfo a, RadarInfo b) =>
+        a.Id == b.Id && a.Name == b.Name && a.Brand == b.Brand && a.Model == b.Model
+        && a.RadarIpAddress == b.RadarIpAddress && a.SpokeDataUrl == b.SpokeDataUrl
+        && a.Status == b.Status && a.Range == b.Range
+        && a.SpokesPerRevolution == b.SpokesPerRevolution && a.MaxSpokeLength == b.MaxSpokeLength
+        && a.Controls is null && b.Controls is null;
+
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>The public views at the start of a pass; see
+    /// <see cref="RaiseChangedSince"/>.</summary>
+    private readonly record struct ViewSnapshot(
+        List<RadarInfo> Radars,
+        HashSet<string> Enabled,
+        Dictionary<string, RadarCapabilities?> Capabilities,
+        Dictionary<string, string> StreamStates,
+        string? ServerVersion,
+        bool Unsupported);
 
     /// <summary>When a published radar's status and range were known.</summary>
     private readonly record struct FieldTimes(DateTime? StatusAt, DateTime? RangeAt);
