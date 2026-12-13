@@ -1354,3 +1354,150 @@ test.describe('Anchor drag beside the autopilot card', () => {
         });
     }
 });
+
+// The Layers panel opens from the control bar's Layers button, not from
+// the map's right edge. With anchor watch on, a notebook or tablet has
+// room to open it above the anchor card, and above the bottom-right
+// cards (heading, autopilot) wherever the bar runs under them (the
+// tablets in portrait); without room above those (a 1024 px iPad, a
+// small window) it slides left clear of them, never over the
+// bottom-left depth card; a landscape phone has not,
+// so it pops over flush above the bar; a portrait phone gets a bottom
+// sheet over at most 60 % of the map. An alarm still draws over the
+// open panel and takes a tap.
+// iPads are touch (coarse pointer: the wider bar and larger cards that
+// bring the two together), phones touch with the mobile viewport.
+const LAYERS_VIEWPORTS = [
+    { name: 'notebook', width: 1440, height: 900, touch: false, phone: false },
+    { name: 'ipad-landscape', width: 1194, height: 834, touch: true, phone: false },
+    { name: 'ipad-portrait', width: 834, height: 1194, touch: true, phone: false },
+    { name: 'ipad-1024', width: 1024, height: 768, touch: true, phone: false },
+    // A small desktop window (756 x 652 map beside the collapsed
+    // sidebar): no room above the right corner, so the panel slides
+    // left, and the depth card bounds how far. Its sections are opened
+    // so it is as wide as it gets and has to narrow.
+    { name: 'window-820', width: 820, height: 700, touch: false, phone: false, expand: true },
+    { name: 'iphone-landscape', width: 852, height: 393, touch: true, phone: true },
+    { name: 'iphone-portrait', width: 393, height: 852, touch: true, phone: true },
+];
+
+/**
+ * Opens the Layers panel (with `expand`, every section in it too) and
+ * returns the boxes the checks need.
+ */
+async function openLayers(page, { expand = false } = {}) {
+    await layersButton(page).click();
+    await expect(page.locator('.chart-panel')).toBeVisible();
+    await expect(layersButton(page)).toHaveClass(/\bactive\b/);
+    if (expand) {
+        for (const toggle of await page.locator('.chart-panel .section-toggle').all()) {
+            await toggle.click();
+        }
+    }
+    return {
+        panel: await page.locator('.chart-panel').boundingBox(),
+        button: await layersButton(page).boundingBox(),
+        bar: await page.locator('.map-controls').boundingBox(),
+        map: await page.locator('.map-container').boundingBox(),
+    };
+}
+
+test.describe('Layers panel opens from its button', () => {
+    for (const vp of LAYERS_VIEWPORTS) {
+        test.describe(vp.name, () => {
+            test.use({
+                viewport: { width: vp.width, height: vp.height },
+                hasTouch: vp.touch,
+                isMobile: vp.phone,
+            });
+
+            test('with anchor watch on it opens from the button', async ({ page }) => {
+                const { assertBlazorErrorNotVisible } = collectErrors(page);
+                // The full autopilot card widens the bottom-right corner,
+                // so on a 1024 px iPad the bar reaches under it too.
+                if (!vp.phone) {
+                    await page.addInitScript(() => {
+                        localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                    });
+                }
+                await openMap(page, vp, buildDelta({ depth: 8, extra: ANCHOR_HOLDING }));
+                const anchorCard = page.locator('.hud-stack-bc > .anchor-panel');
+                await expect(anchorCard).toBeVisible();
+                const { panel, button, bar, map } = await openLayers(page, { expand: !!vp.expand });
+                const visibleBoxes = async (selector) => {
+                    const out = [];
+                    for (const el of await page.locator(selector).all()) {
+                        const box = await el.boundingBox();
+                        if (box && box.width >= 1) out.push(box);
+                    }
+                    return out;
+                };
+                const cornerBoxes = await visibleBoxes('.hud-stack-br > .hud-card');
+                const leftCornerBoxes = await visibleBoxes('.hud-stack-bl > .hud-card');
+
+                expect(overlaps(panel, bar), 'panel covers the control bar').toBe(false);
+                const panelBottom = panel.y + panel.height;
+                const panelRight = panel.x + panel.width;
+                // The layout follows the map's width (the sidebar takes
+                // some of the viewport), never the viewport's. A bar wider
+                // than the map (ipad-portrait) puts the button past the map
+                // edge; the panel then stays clamped inside the map.
+                const barInMap = bar.x >= map.x - 1 && bar.x + bar.width <= map.x + map.width + 1;
+                if (map.width >= 720 && barInMap) {
+                    // Over the button with its right edge on the button's,
+                    // or, with no room above the bottom-right cards, slid
+                    // left just clear of them.
+                    const onButton = Math.abs(panelRight - (button.x + button.width)) <= 2
+                        && panel.x < button.x + button.width;
+                    const slidClear = cornerBoxes.length > 0
+                        && cornerBoxes.every(box => panelRight <= box.x + 1);
+                    expect(onButton || slidClear, 'panel neither on the button nor slid clear of the corner').toBe(true);
+                } else {
+                    expect(panel.x < button.x + button.width && panelRight > button.x,
+                        'panel is not over the Layers button').toBe(true);
+                }
+                if (!vp.phone) {
+                    const card = await anchorCard.boundingBox();
+                    expect(panelBottom, 'panel opens above the anchor card').toBeLessThanOrEqual(card.y + 1);
+                    // Depth, heading, autopilot: the bottom corner
+                    // readouts stay in view beside or below the open panel.
+                    expect(cornerBoxes.length, 'bottom-right cards shown').toBeGreaterThan(0);
+                    for (const box of cornerBoxes) {
+                        expect(overlaps(panel, box), 'panel covers a bottom-right card').toBe(false);
+                    }
+                    expect(leftCornerBoxes.length, 'bottom-left cards shown').toBeGreaterThan(0);
+                    for (const box of leftCornerBoxes) {
+                        expect(overlaps(panel, box), 'panel covers a bottom-left card').toBe(false);
+                    }
+                } else if (vp.width > vp.height) {
+                    expect(bar.y - panelBottom, 'panel flush above the bar').toBeLessThanOrEqual(8);
+                    expect(bar.y - panelBottom).toBeGreaterThanOrEqual(0);
+                } else {
+                    expect(panel.height, 'sheet taller than 60 % of the map').toBeLessThanOrEqual(0.6 * map.height + 1);
+                    expect(bar.y - panelBottom, 'sheet flush above the bar').toBeLessThanOrEqual(8);
+                    // Full width: the same HUD edge inset on both sides.
+                    const leftInset = panel.x - map.x;
+                    const rightInset = map.x + map.width - (panel.x + panel.width);
+                    expect(Math.abs(leftInset - rightInset), 'sheet spans the map').toBeLessThanOrEqual(1);
+                    expect(leftInset, 'sheet spans the map').toBeLessThanOrEqual(16);
+                }
+                await assertBlazorErrorNotVisible();
+            });
+
+            test('an alarm draws over the open panel and takes a tap', async ({ page }) => {
+                const { assertBlazorErrorNotVisible } = collectErrors(page);
+                // Default delta: 2.0 m under the 3.0 m threshold, SHALLOW.
+                await openMap(page, vp, buildDelta());
+                const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
+                await expect(banner).toContainText('SHALLOW');
+                await openLayers(page);
+
+                await expectBannerTappable(page);
+                await banner.locator('.alarm-mute').click();
+                await expect(banner.locator('.alarm-muted')).toBeVisible();
+                await expect(page.locator('.chart-panel')).toBeVisible();
+                await assertBlazorErrorNotVisible();
+            });
+        });
+    }
+});
