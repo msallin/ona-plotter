@@ -96,6 +96,13 @@ test('provider: Forecast here opens the forecast for the tapped position', async
 
     await sheet.locator('button', { hasText: 'Close' }).click();
     await expect(sheet).toHaveCount(0);
+
+    // Escape closes it too, like every other overlay on the chart.
+    await openContextMenu(page);
+    await page.locator('.ctx-menu-item', { hasText: 'Forecast here' }).click();
+    await expect(sheet.locator('.wx-row')).toHaveCount(8);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });

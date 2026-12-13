@@ -579,6 +579,11 @@
         SignalkClient.OnDataChanged += HandleDataChanged;
         Weather.Changed += HandleWeatherChanged;
         RouteForecasts.Changed += HandleWeatherChanged;
+        // Forecast rows are picked against the clock: re-render once a
+        // minute so passed rows drop off while the store is quiet (an
+        // outage) and the socket is down (no delta re-renders either).
+        _weatherRefresh = Time.CreateTimer(_ => HandleWeatherClockTick(), null,
+            WeatherRefreshInterval, WeatherRefreshInterval);
         await Polar.InitializeAsync();
     }
 
@@ -640,6 +645,14 @@
         catch (ObjectDisposedException) { }
     }
 
+    private static readonly TimeSpan WeatherRefreshInterval = TimeSpan.FromMinutes(1);
+    private ITimer? _weatherRefresh;
+
+    private void HandleWeatherClockTick()
+    {
+        if (Weather.Availability == WeatherAvailability.Available) HandleWeatherChanged();
+    }
+
     /// <summary>The forecasts change at most every minute or so and are
     /// not part of the delta snapshot, so they render on their own events.</summary>
     private async void HandleWeatherChanged()
@@ -653,5 +666,6 @@
         SignalkClient.OnDataChanged -= HandleDataChanged;
         Weather.Changed -= HandleWeatherChanged;
         RouteForecasts.Changed -= HandleWeatherChanged;
+        _weatherRefresh?.Dispose();
     }
 }

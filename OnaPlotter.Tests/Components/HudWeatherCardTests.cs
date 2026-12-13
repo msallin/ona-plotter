@@ -22,11 +22,12 @@ public class HudWeatherCardTests
             .ToList());
 
     private static (IRenderedComponent<HudWeatherCard> Cut, WeatherForecastStore Store) Render(
-        BunitContext ctx, WeatherAvailability availability = WeatherAvailability.Available, bool expandAll = false)
+        BunitContext ctx, WeatherAvailability availability = WeatherAvailability.Available, bool expandAll = false,
+        FakeTimeProvider? clock = null)
     {
         var store = new WeatherForecastStore();
         store.ApplyAvailability(availability, "OpenMeteo");
-        var time = new FakeTimeProvider(Now);
+        var time = clock ?? new FakeTimeProvider(Now);
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
         ctx.Services.AddSingleton(store);
         ctx.Services.AddSingleton<TimeProvider>(time);
@@ -117,5 +118,48 @@ public class HudWeatherCardTests
                 throw new InvalidOperationException("not re-rendered");
         }, TimeSpan.FromSeconds(10));
         await Assert.That(cut.Find(".hud-wx-summary").TextContent).StartsWith("29 kn");
+    }
+
+    [Test]
+    public async Task PassedRowsDropOff_WithoutAStoreChange()
+    {
+        using var ctx = new BunitContext();
+        var clock = new FakeTimeProvider(Now);
+        var (cut, store) = Render(ctx, expandAll: true, clock: clock);
+        store.ApplyForecast(Forecast());
+        cut.WaitForAssertion(() =>
+        {
+            if (cut.Find(".wx-row .wx-time").TextContent != "12:00") throw new InvalidOperationException("not rendered");
+        }, TimeSpan.FromSeconds(10));
+        int version = store.Version;
+
+        // An outage: no fetch, no store change, just time passing.
+        clock.Advance(TimeSpan.FromMinutes(31));
+
+        cut.WaitForAssertion(() =>
+        {
+            if (cut.Find(".wx-row .wx-time").TextContent != "13:00") throw new InvalidOperationException("row still shown");
+        }, TimeSpan.FromSeconds(10));
+        await Assert.That(store.Version).IsEqualTo(version);
+    }
+
+    [Test]
+    public async Task Dispose_StopsTheClockRefresh()
+    {
+        using var ctx = new BunitContext();
+        var clock = new FakeTimeProvider(Now);
+        var (cut, store) = Render(ctx, clock: clock);
+        store.ApplyForecast(Forecast());
+        cut.WaitForAssertion(() =>
+        {
+            if (!cut.Find(".hud-wx-summary").TextContent.Contains("kn", StringComparison.Ordinal))
+                throw new InvalidOperationException("not rendered");
+        }, TimeSpan.FromSeconds(10));
+        cut.Instance.Dispose();
+        int renders = cut.RenderCount;
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        await Assert.That(cut.RenderCount).IsEqualTo(renders);
     }
 }
