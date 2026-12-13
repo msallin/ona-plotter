@@ -69,6 +69,7 @@ public class StartupRegistrationTests
         services.AddSingleton(new OnaPlotter.Services.Weather.PointForecastSource(
             api, new OnaPlotter.Services.Weather.PointForecastCache(time), time));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
+        services.AddSingleton<IAppSettings>(new FakeSettings());
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();
 

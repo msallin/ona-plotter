@@ -421,6 +421,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             return ("WIND", "environment.wind.", null);
         if (tail.StartsWith("environment.fire.", StringComparison.Ordinal))
             return ("FIRE", "environment.fire.", null);
+        if (tail.StartsWith("environment.weather.", StringComparison.Ordinal))
+            return ("WEATHER", "environment.weather.", null);
         if (tail.StartsWith("buddy.", StringComparison.Ordinal))
             return ("BUDDY", "buddy.", null);
 

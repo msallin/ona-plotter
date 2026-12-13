@@ -8,8 +8,8 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins when the weather poller talks to the server: nothing beyond the
 /// probe while no provider is installed, the re-probe cadence, the
-/// own-position refresh triggers (age, distance), backoff on failure,
-/// the auth stop and the connect edge. Ticks are driven directly against
+/// own-position and warnings refresh triggers (age, distance), backoff on
+/// failure, the auth stop, the WEATHER switch and the connect edge. Ticks are driven directly against
 /// a <see cref="FakeTimeProvider"/>; one test runs the real loop.
 /// </summary>
 public class WeatherPollerTests
@@ -22,6 +22,7 @@ public class WeatherPollerTests
         FakeWeatherApi Api,
         WeatherForecastStore Store,
         FakeSignalkClient Client,
+        FakeSettings Settings,
         FakeTimeProvider Time)
     {
         public Task Tick() => Poller.TickAsync(CancellationToken.None);
@@ -37,9 +38,10 @@ public class WeatherPollerTests
         var store = new WeatherForecastStore();
         var client = new FakeSignalkClient();
         if (withPosition) client.Data.ApplyPosition(Lat, Lon);
+        var settings = new FakeSettings();
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var poller = new WeatherPoller(api, source, store, client, time, NullLogger<WeatherPoller>.Instance);
-        return new Rig(poller, api, store, client, time);
+        var poller = new WeatherPoller(api, source, store, client, settings, time, NullLogger<WeatherPoller>.Instance);
+        return new Rig(poller, api, store, client, settings, time);
     }
 
     // --- Probe ----------------------------------------------------------
@@ -363,6 +365,170 @@ public class WeatherPollerTests
 
         await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.Unknown);
         await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(0);
+    }
+
+    // --- Warnings -------------------------------------------------------
+
+    private static WeatherWarning Gale(string key = "k1") =>
+        new(TestClock.FixedUtcNow, TestClock.FixedUtcNow.AddHours(6), "Gale", "SW 8", "MetService", key);
+
+    [Test]
+    public async Task Warnings_FetchedWithTheForecast_AndStored()
+    {
+        var rig = Create();
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Api.WarningCalls.Single()).IsEqualTo((Lat, Lon));
+        await Assert.That(rig.Store.Warnings.Single().Key).IsEqualTo("k1");
+        await Assert.That(rig.Store.WarningsFetchedUtc).IsEqualTo(TestClock.FixedUtcNow);
+        await Assert.That(rig.Store.WarningsSupported).IsTrue();
+    }
+
+    [Test]
+    public async Task Warnings_RefreshedEveryFifteenMinutes_AndAfterTenKilometres()
+    {
+        var rig = Create();
+        await rig.Tick();
+
+        rig.Advance(WeatherPoller.WarningsRefresh - WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+
+        rig.Client.Data.ApplyPosition(Lat + 0.1, Lon);
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(3);
+        await Assert.That(rig.Api.WarningCalls[2]).IsEqualTo((Lat + 0.1, Lon));
+    }
+
+    [Test]
+    public async Task Warnings_RuleSwitchedOff_NoWarningsRequest()
+    {
+        var rig = Create();
+        await rig.Settings.SetAlarmRuleDisabledAsync("WEATHER", disabled: true);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(1);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(0);
+
+        await rig.Settings.SetAlarmRuleDisabledAsync("WEATHER", disabled: false);
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_MarksUnsupported_RetriesAfterThirtyMinutes_WhileForecastsContinue()
+    {
+        var rig = Create();
+        rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
+
+        await rig.Tick();
+        await Assert.That(rig.Store.WarningsSupported).IsFalse();
+        // The forecast is unaffected.
+        await Assert.That(rig.Store.LastFailure).IsNull();
+
+        for (int i = 0; i < TicksIn(WeatherPoller.WarningsNotImplementedRetry) - 1; i++)
+        {
+            rig.Advance(WeatherPoller.CheckInterval);
+            await rig.Tick();
+        }
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(1);
+
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(400, "Error fetching weather warnings from provider!")]
+    [Arguments(400, "fetching / parsing weather data!")]
+    [Arguments(400, null)]
+    public async Task WarningsProviderFailingUpstream_IsTransient_ListAndSupportStay(int status, string? message)
+    {
+        // openweather out of internet range: a 400, but not "no warnings".
+        var rig = Create();
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+        await rig.Tick();
+
+        rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(status, message);
+        rig.Advance(WeatherPoller.WarningsRefresh);
+        await rig.Tick();
+        rig.Advance(WeatherPoller.BackoffMin);
+        await rig.Tick();
+
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(3);
+        await Assert.That(rig.Store.WarningsSupported).IsTrue();
+        await Assert.That(rig.Store.Warnings.Single().Key).IsEqualTo("k1");
+    }
+
+    [Test]
+    [Arguments("open-meteo", true)]
+    [Arguments("Error fetching weather warnings from provider!", false)]
+    [Arguments("Open-Meteo", false)]
+    [Arguments(null, false)]
+    public async Task IsWarningsNotImplemented_OnlyTheKnownShape(string? message, bool expected)
+    {
+        await Assert.That(WeatherPoller.IsWarningsNotImplemented(message)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ProviderSwapped_WarningsAskedAtOnce_NotAfterTheOldRetry()
+    {
+        var rig = Create();
+        rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
+        await rig.Tick();
+
+        // open-meteo is removed, openweather installed. The boat's next
+        // forecast (after a 11 km move) answers "no provider"...
+        rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "No providers registered!");
+        rig.Client.Data.ApplyPosition(Lat + 0.1, Lon);
+        rig.Advance(TimeSpan.FromMinutes(5));
+        await rig.Tick();
+        await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.NoProvider);
+
+        // ...and the re-probe 10 min later finds the new provider.
+        rig.Api.Forecast = (_, _, _) =>
+            OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherPoint>>.Ok([new WeatherPoint(TestClock.FixedUtcNow)]);
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+        rig.Advance(WeatherPoller.ProbeRetryUnavailable);
+        await rig.Tick();
+
+        // 15 min after the open-meteo 400, inside its 30 min retry.
+        await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.Available);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Store.Warnings.Single().Key).IsEqualTo("k1");
+    }
+
+    [Test]
+    public async Task WarningsTransientFailure_BacksOff_AndKeepsTheHeldList()
+    {
+        var rig = Create();
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+        await rig.Tick();
+
+        rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(504);
+        rig.Advance(WeatherPoller.WarningsRefresh);
+        await rig.Tick();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        rig.Advance(WeatherPoller.BackoffMin - WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(3);
+
+        await Assert.That(rig.Store.Warnings.Count).IsEqualTo(1);
+        await Assert.That(rig.Store.WarningsFetchedUtc).IsEqualTo(TestClock.FixedUtcNow);
+        // A warnings failure is not a forecast failure.
+        await Assert.That(rig.Store.LastFailure).IsNull();
     }
 
     // --- Loop -----------------------------------------------------------
