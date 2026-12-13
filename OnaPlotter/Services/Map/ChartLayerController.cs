@@ -118,9 +118,9 @@ public sealed class ChartLayerController
                 // their clickable ODbL / CC-BY-SA links intact.
                 string safeAttribution = OnaPlotter.Utilities.AttributionSanitizer.Sanitize(
                     chart.Attribution, chart.IsTrustedAttribution);
-                // Opacity comes from the chart descriptor so the built-
-                // in OSM (1.0) and OpenSeaMap (0.8) and SK chart-server
-                // entries (0.8 default) carry through cleanly.
+                // chart.Opacity is only the initial value: chartStack.js
+                // sets the final opacity in the same JS call (base-chart
+                // ramp, overlays always 1.0).
                 await _overlaysJs.AddChartLayerAsync(
                     chart.Identifier, tileUrl, safeMin, safeMax,
                     chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
