@@ -72,6 +72,7 @@ public class AutoAdvanceServiceTests
             settings: settings,
             serverNotifs: new ServerNotificationStore(),
             atons: new AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time),
             time: time);
         var course = new FakeCourseApi();
         var alarms = AlarmManagerFactory.Create([new ApproachRule()], time, settings);

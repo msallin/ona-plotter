@@ -203,14 +203,34 @@ public static class SignalKUrls
     /// host serving the radar list, and signalk-server upgrades only
     /// that path (the Mayara SK plugin feeds spokes through it).
     /// Mirrors <see cref="StreamWs"/>: ws over http, wss over https.
+    /// A session token rides along as <c>?token=</c> (see
+    /// <see cref="AppendToken"/>).
     /// <para>Example: <c>("https://boat.local:443", "nav0231A")</c> ->
     /// <c>wss://boat.local/signalk/v2/api/vessels/self/radars/nav0231A/spokes</c>.</para>
     /// </summary>
-    public static Uri RadarSpokeWs(string baseUrl, string radarId)
+    public static Uri RadarSpokeWs(string baseUrl, string radarId, string? token = null)
     {
         var b = new Uri(baseUrl);
         string ws = b.Scheme == "https" ? "wss" : "ws";
-        return new Uri($"{ws}://{b.Host}:{b.Port}{Radar(radarId)}/spokes");
+        return AppendToken(new Uri($"{ws}://{b.Host}:{b.Port}{Radar(radarId)}/spokes"), token);
+    }
+
+    /// <summary>
+    /// Adds the Signal K session token to a WebSocket URL as the
+    /// <c>token</c> query parameter, the only credential a browser
+    /// WebSocket upgrade can carry across origins (signalk-server reads
+    /// it on upgrade). Returns <paramref name="uri"/> unchanged when
+    /// there is no token. The result holds a credential: never log it.
+    /// <code>
+    ///   (wss://boat.local/x/spokes, "ey.J")    -> wss://boat.local/x/spokes?token=ey.J
+    ///   (wss://boat.local/x/spokes?a=1, "a b") -> wss://boat.local/x/spokes?a=1&amp;token=a%20b
+    /// </code>
+    /// </summary>
+    public static Uri AppendToken(Uri uri, string? token)
+    {
+        if (string.IsNullOrEmpty(token)) return uri;
+        string separator = string.IsNullOrEmpty(uri.Query) ? "?" : "&";
+        return new Uri(uri.AbsoluteUri + separator + "token=" + Uri.EscapeDataString(token));
     }
 
     /// <summary>

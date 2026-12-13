@@ -1186,11 +1186,14 @@ export function addColoredTrackPoint(lat, lon, bucket, prevLat, prevLon) {
 
 /**
  * @param {object} cfg  { radarId, spokeDataUrl, spokesPerRevolution,
- *                        maxSpokeLength, range, legend?, opacity? }
+ *                        maxSpokeLength, range, legend?, opacity?,
+ *                        useWireBearing?, hasSparseSpokes?, host? }
+ * @returns {boolean} false while the map isn't ready (C# retries),
+ *                    else whether the overlay exists.
  */
 export function startRadarOverlay(cfg) {
-    if (!map) return;
-    enableRadarOverlay({ map }, cfg);
+    if (!map) return false;
+    return enableRadarOverlay({ map }, cfg);
 }
 
 /** Helm flipped the "Trust wire bearing" radar opt-in. */

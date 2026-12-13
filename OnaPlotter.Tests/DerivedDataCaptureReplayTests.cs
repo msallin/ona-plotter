@@ -32,7 +32,8 @@ public class DerivedDataCaptureReplayTests
         var ais = new AisStore(time);
         var store = new ServerNotificationStore(time);
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance, data,
-            new TrackBuffer(time), ais, new HttpClient(), new FakeSettings(), store, new AtonStore(), time);
+            new TrackBuffer(time), ais, new HttpClient(), new FakeSettings(), store, new AtonStore(),
+            new OnaPlotter.Services.Radar.RadarStateStore(time), time);
         var connection = new FakeSignalkClient();
         connection.Connect();
         var source = new CollisionAlertSource(new FakeSettings(), data, ais, store, connection, time);

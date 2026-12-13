@@ -193,13 +193,16 @@ export function setRangeRingsConfig(enabled, count) {
  *                                      correctly when SK true heading
  *                                      is wired in, so the opt-in path
  *                                      is safe on that provider too.
+ * @returns {boolean} true: the overlay exists (created now or already
+ *                    active); C# records it as running only then.
  */
 export function enableRadarOverlay(deps, cfg) {
-    if (activeRadars.has(cfg.radarId)) return;
+    if (activeRadars.has(cfg.radarId)) return true;
     const rec = new RadarOverlay(deps.map, cfg);
     activeRadars.set(cfg.radarId, rec);
     rec.paused = radarPaused;
     rec.connect();
+    return true;
 }
 
 /** Tear down a radar overlay by id. No-op if not active. */

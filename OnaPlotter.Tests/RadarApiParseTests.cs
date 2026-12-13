@@ -38,7 +38,7 @@ public class RadarApiParseTests
             }
             """;
 
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
 
         await Assert.That(list.Count).IsEqualTo(2);
         await Assert.That(list[0].Id).IsEqualTo("nav1034A");
@@ -78,7 +78,7 @@ public class RadarApiParseTests
             ]
             """;
 
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
 
         await Assert.That(list.Count).IsEqualTo(2);
         await Assert.That(list[0].Id).IsEqualTo("nav0231A");
@@ -102,7 +102,7 @@ public class RadarApiParseTests
               }
             }
             """;
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
         await Assert.That(list.Count).IsEqualTo(2);
         await Assert.That(list[0].Id).IsEqualTo("nav1");
         await Assert.That(list[1].Id).IsEqualTo("nav2");
@@ -121,7 +121,7 @@ public class RadarApiParseTests
               ]
             }
             """;
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
         await Assert.That(list.Count).IsEqualTo(1);
         await Assert.That(list[0].Id).IsEqualTo("nav0231A");
     }
@@ -139,7 +139,7 @@ public class RadarApiParseTests
               "nav1": { "name": "R200 A", "brand": "AcmeRadar" }
             }
             """;
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
         // Note: "version" is not a "radars" property so the unwrap
         // branch doesn't fire; the outer object has one radar-shape
         // entry plus one string-valued entry which we skip.
@@ -170,14 +170,36 @@ public class RadarApiParseTests
     }
 
     [Test]
+    public async Task ParseRadarList_WrappedShape_CarriesVersion()
+    {
+        const string json = """{ "version": "3.4.0", "radars": { "nav1": { "name": "A" } } }""";
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        await Assert.That(list.Version).IsEqualTo("3.4.0");
+        await Assert.That(list.Radars.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("""{ "nav1": { "name": "A" } }""")]
+    [Arguments("""[ { "id": "nav1" } ]""")]
+    [Arguments("""{ "version": 3.4, "radars": { "nav1": { "name": "A" } } }""")]
+    public async Task ParseRadarList_NoStringVersion_ReadsAsNull(string json)
+    {
+        // Pre-envelope shapes (and a mistyped version) carry no version:
+        // the overlay treats such a server as older than Radar API 3.4.0.
+        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        await Assert.That(list.Version).IsNull();
+        await Assert.That(list.Radars.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ParseRadarList_EmptyInputs_ReturnEmptyList()
     {
-        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("[]").RootElement).Count).IsEqualTo(0);
-        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("{}").RootElement).Count).IsEqualTo(0);
+        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("[]").RootElement).Radars.Count).IsEqualTo(0);
+        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("{}").RootElement).Radars.Count).IsEqualTo(0);
         // Wrong shape entirely - string, number, etc. - just returns
         // empty rather than throwing so the UI shows "no radars"
         // instead of a crash toast.
-        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("\"nope\"").RootElement).Count).IsEqualTo(0);
+        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("\"nope\"").RootElement).Radars.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -425,24 +447,21 @@ public class RadarApiParseTests
         // accessors and WhenWritingNull on the serializer options.
         //
         // Driven through ControlValue.ForRange so the test exercises
-        // the actual production factory, not a stand-in. The value
-        // carries as a JSON string ("1852") not a number; see
-        // ForRange's doc comment for the SK quirk that requires this.
+        // the actual production factory, not a stand-in. The range is
+        // a JSON number: mayara snaps a numeric range to the radar's
+        // nearest supported range.
         var wire = JsonSerializer.Serialize(ControlValue.ForRange(1852), s_putOptions);
-        await Assert.That(wire).IsEqualTo("""{"value":"1852"}""");
+        await Assert.That(wire).IsEqualTo("""{"value":1852}""");
     }
 
     [Test]
     public async Task ControlValue_ForRange_WireShapeIsCultureInvariant()
     {
         // Lock the contract that the range PUT body does not depend on
-        // CurrentCulture. int.ToString() is implicitly culture-invariant
-        // for the default ("G") format - so this test passes without
-        // the InvariantCulture argument too - but the contract matters:
-        // a future refactor that adopts a culture-sensitive format
-        // string (e.g. ToString("N0")) would otherwise round-trip
-        // "74.080" or "74,080" to a non-en-US helm and the server would
-        // reject the value as out of range.
+        // CurrentCulture: a future refactor that formats the number as
+        // text with a culture-sensitive format would otherwise send
+        // "74.080" or "74,080" from a non-en-US helm and the server
+        // would reject the value.
         var prev = System.Globalization.CultureInfo.CurrentCulture;
         try
         {
@@ -452,7 +471,7 @@ public class RadarApiParseTests
             System.Globalization.CultureInfo.CurrentCulture =
                 new System.Globalization.CultureInfo("de-DE");
             var wire = JsonSerializer.Serialize(ControlValue.ForRange(74080), s_putOptions);
-            await Assert.That(wire).IsEqualTo("""{"value":"74080"}""");
+            await Assert.That(wire).IsEqualTo("""{"value":74080}""");
         }
         finally
         {

@@ -23,6 +23,7 @@ public class SignalkClientSelfContextTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new OnaPlotter.Services.AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
             time: TimeProvider.System);
 
     private sealed class FakeBaseUrl : ISignalKBaseUrl

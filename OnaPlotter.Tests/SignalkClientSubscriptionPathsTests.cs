@@ -271,6 +271,21 @@ public class SignalkClientSubscriptionPathsTests
     }
 
     [Test]
+    public async Task RadarControls_Tier_Subscribes_Power_And_Range_Instantly()
+    {
+        // Live radar status and range: a Transmit pressed on another
+        // display must reach the HUD and the overlay auto-toggle within
+        // a second, so the tier is instant. Only power and range: the
+        // plotter reads no other control live.
+        var tier = SignalkClient.Tiers.SingleOrDefault(t => t.Name == "RadarControls");
+        await Assert.That(tier).IsNotNull();
+        await Assert.That(tier!.Context).IsEqualTo("vessels.self");
+        await Assert.That(tier.Policy).IsEqualTo("instant");
+        await Assert.That(tier.PeriodMs).IsEqualTo(1000);
+        await Assert.That(tier.Paths).IsEquivalentTo(new[] { "radars.*.controls.power", "radars.*.controls.range" });
+    }
+
+    [Test]
     public async Task ServerNotifications_Tier_Subscribes_Wildcard()
     {
         // The "ServerNotifications" tier is what plumbs server-side

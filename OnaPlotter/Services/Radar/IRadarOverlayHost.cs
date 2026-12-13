@@ -17,11 +17,13 @@ namespace OnaPlotter.Services.Radar;
 public interface IRadarOverlayHost
 {
     /// <summary>Open the overlay canvas and spoke WebSocket for one
-    /// radar. Throws <see cref="RadarOverlayException"/> on JS interop
-    /// failure so the manager can surface the message to the helm.
-    /// No-op when the host hasn't been wired to a JS module yet
-    /// (early in page lifecycle).</summary>
-    Task StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default);
+    /// radar. True when the overlay was created or is already active;
+    /// false when nothing could be opened yet (no JS module wired, the
+    /// map not ready, the page going away), so the manager does not
+    /// count it as running and retries on its next pass. Throws
+    /// <see cref="RadarOverlayException"/> on a JS failure so the
+    /// manager can surface the message to the helm.</summary>
+    Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default);
 
     /// <summary>Tear down the overlay for one radar. Errors are
     /// swallowed - teardown is best-effort and should never block a
@@ -31,6 +33,34 @@ public interface IRadarOverlayHost
     /// <summary>Push a new range value to an active overlay. Errors
     /// are swallowed - the next poll re-attempts.</summary>
     Task UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
+
+    /// <summary>Raised when an overlay's spoke stream changes state:
+    /// (radarId, state) with state one of <see cref="SpokeStreamState"/>'s
+    /// values. Reported by the JS layer.</summary>
+    event Action<string, string>? SpokeStreamStateChanged;
+}
+
+/// <summary>
+/// The spoke-stream states the JS overlay reports through
+/// <see cref="IRadarOverlayHost.SpokeStreamStateChanged"/>. Strings on
+/// the wire (JS emits them); constants here so C# readers never spell
+/// them by hand.
+/// </summary>
+public static class SpokeStreamState
+{
+    /// <summary>Socket opening, no spoke yet.</summary>
+    public const string Connecting = "connecting";
+    /// <summary>Spokes arriving and painted.</summary>
+    public const string Live = "live";
+    /// <summary>Socket open but no spoke for the staleness window; the
+    /// canvas is cleared.</summary>
+    public const string Stale = "stale";
+    /// <summary>Socket closed (reconnecting) or the page paused; the
+    /// canvas is cleared.</summary>
+    public const string Closed = "closed";
+    /// <summary>Spokes arriving but none can be placed north-up: no
+    /// true heading and no wire bearing.</summary>
+    public const string NoHeading = "noHeading";
 }
 
 /// <summary>Configuration handed to the JS layer when starting an
@@ -45,11 +75,15 @@ public sealed record RadarOverlayStartConfig(
     RadarLegend? Legend,
     double Opacity,
     /// <summary>Helm opt-in: trust the wire spoke's <c>bearing</c> field
-    /// as true-north-referenced. Default false because at least one
-    /// production provider (Mayara) fills bearing with the radar's
-    /// internal HS-corrected value rather than true-north, which paints
-    /// every spoke bow-up when no HS sensor is wired in.</summary>
-    bool UseWireBearing = false);
+    /// as true-north-referenced. Default false: mayara fills bearing
+    /// from the radar's own heading input when one is wired, which may
+    /// be magnetic.</summary>
+    bool UseWireBearing = false,
+    /// <summary>The radar sends fewer spokes per revolution than
+    /// <see cref="SpokesPerRevolution"/> (capabilities
+    /// <c>hasSparseSpokes</c>, e.g. Furuno); the JS layer fills the gap
+    /// between consecutive spokes.</summary>
+    bool HasSparseSpokes = false);
 
 /// <summary>Surfaced to the manager when starting an overlay fails;
 /// the manager translates this to a user-visible toast.</summary>

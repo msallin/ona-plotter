@@ -41,24 +41,57 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task HeadingTrueResolved_FallsBackToMagneticWhenTrueAbsent()
+    public async Task HeadingTrueResolved_MagneticWithoutVariation_IsNull()
     {
-        // Boat publishes only magnetic. Geometry consumers (radar
-        // overlay) need *something*; magnetic-without-variation
-        // rotates by the local variation but that beats "stuck
-        // pointing north" until the helm fixes their SK config.
+        // Boat publishes only magnetic and no variation. Rotating the
+        // radar picture by an uncorrected magnetic heading would put
+        // echoes beside the charted objects (off by the local
+        // variation), so there is no true heading to offer.
         var nav = new NavigationData();
         nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(3.40));
-        await Assert.That(nav.HeadingTrueResolved).IsEqualTo(3.40);
+        await Assert.That(nav.HeadingTrueResolved).IsNull();
+    }
+
+    [Test]
+    public async Task HeadingTrueResolved_MagneticPlusVariation_IsCorrected()
+    {
+        // Fluxgate compass plus a GPS that publishes variation (2° E):
+        // true = magnetic + variation.
+        var nav = new NavigationData();
+        nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(1.0));
+        nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(0.035));
+        await Assert.That(nav.HeadingTrueResolved!.Value).IsEqualTo(1.035).Within(1e-12);
+    }
+
+    [Test]
+    [Arguments(6.2, 0.2, 0.2 + 6.2 - 2 * Math.PI)]   // past north: wraps into 0..2π
+    [Arguments(0.05, -0.1, 2 * Math.PI - 0.05)]      // westerly variation below north
+    [Arguments(3.0, 0.0, 3.0)]                       // zero variation
+    public async Task HeadingTrueResolved_CorrectedHeading_WrapsInto0To2Pi(
+        double magnetic, double variation, double expected)
+    {
+        var nav = new NavigationData();
+        nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(magnetic));
+        nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(variation));
+        var resolved = nav.HeadingTrueResolved!.Value;
+        await Assert.That(resolved).IsEqualTo(expected).Within(1e-12);
+        await Assert.That(resolved).IsGreaterThanOrEqualTo(0.0);
+        await Assert.That(resolved).IsLessThan(2 * Math.PI);
+    }
+
+    [Test]
+    public async Task HeadingTrueResolved_VariationAlone_IsNull()
+    {
+        var nav = new NavigationData();
+        nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(0.035));
+        await Assert.That(nav.HeadingTrueResolved).IsNull();
     }
 
     [Test]
     public async Task HeadingTrueResolved_NullWhenNeitherPublished()
     {
-        // No heading at all: null lets consumers fall through to their
-        // own fallbacks (COG, then 0). The marker / radar overlay
-        // shouldn't lock to a stale value just because the radar
-        // wants something to rotate by.
+        // No heading at all: null tells the radar overlay it has no
+        // true heading rather than locking it to a guess.
         var nav = new NavigationData();
         await Assert.That(nav.HeadingTrueResolved).IsNull();
     }

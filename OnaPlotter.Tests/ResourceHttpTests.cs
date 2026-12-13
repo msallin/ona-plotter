@@ -286,14 +286,16 @@ public class ResourceHttpTests
     }
 
     [Test]
-    public async Task RadarApi_Reads_TransportTimeoutOrMalformed_DegradeToEmpty()
+    public async Task RadarApi_Reads_TransportTimeoutOrMalformed_DegradeToNull()
     {
+        // A failed list read is null (not an empty list) so the radar
+        // manager keeps the radars and overlays it has.
         foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
         {
             var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
-            await Assert.That(await api.GetAllAsync()).IsEmpty();
+            await Assert.That(await api.GetAllAsync()).IsNull();
+            await Assert.That(await api.GetStateAsync("r1")).IsNull();
             await Assert.That(await api.GetCapabilitiesAsync("r1")).IsNull();
-            await Assert.That(await api.GetControlsAsync("r1")).IsNull();
         }
     }
 

@@ -34,13 +34,23 @@ public static class RadarOverlayAutoToggle
         // picture the helm is using on a missed read is worse than
         // keeping an idle canvas until the next known status.
         if (status is null) return RadarOverlayAction.NoOp;
-        bool isTransmitting = string.Equals(status, "transmit", System.StringComparison.OrdinalIgnoreCase);
-        if (isTransmitting && !overlayOn && !userDisabled) return RadarOverlayAction.Enable;
-        // Standby / off / warming / any other reported status: tear
-        // down the canvas; reconnect attempts on a no-data WebSocket
-        // are wasted work, and an empty overlay on the chart is a UX
-        // trap (looks like a bug).
-        if (!isTransmitting && overlayOn) return RadarOverlayAction.Disable;
-        return RadarOverlayAction.NoOp;
+        bool isTransmitting = string.Equals(status, RadarStatus.Transmit, System.StringComparison.OrdinalIgnoreCase);
+        if (isTransmitting) return overlayOn || userDisabled ? RadarOverlayAction.NoOp : RadarOverlayAction.Enable;
+        // Warming up towards transmit: an open overlay stays open. Its
+        // spoke socket keeps the provider's "someone is watching" hold
+        // alive and the canvas fills as soon as spokes arrive; closing
+        // it would only reopen it a few seconds later.
+        if (IsWarming(status)) return RadarOverlayAction.NoOp;
+        // Standby / off / any other reported status: tear down the
+        // canvas; reconnect attempts on a no-data WebSocket are wasted
+        // work, and an empty overlay on the chart is a UX trap (looks
+        // like a bug).
+        return overlayOn ? RadarOverlayAction.Disable : RadarOverlayAction.NoOp;
     }
+
+    // "warming" is the Radar API name; "preparing" is the provider-side
+    // name for the same magnetron warm-up some servers pass through.
+    private static bool IsWarming(string status) =>
+        string.Equals(status, RadarStatus.Warming, System.StringComparison.OrdinalIgnoreCase)
+        || string.Equals(status, "preparing", System.StringComparison.OrdinalIgnoreCase);
 }
