@@ -579,8 +579,9 @@ public class ActiveRouteControllerTests
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
 
-        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsEqualTo(2);
-        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)).IsEqualTo(0);
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp))
+            .IsEqualTo(new PressedWaypoint(2, "r1"));
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.Index).IsEqualTo(0);
         // The pulse (next WP) is never offered.
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp)).IsNull();
     }
@@ -631,6 +632,21 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(data, new HashSet<string>(), []);
 
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
-        await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp)).IsEqualTo(1);
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp)?.Index).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Pressed_Waypoint_Null_While_A_Stop_Is_Pending()
+    {
+        // Stop tapped, server not yet cleared: re-routing now could revive
+        // the course the helm just stopped.
+        var (sync, _, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
+        var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        sync.MarkCourseStopPending();
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
     }
 }

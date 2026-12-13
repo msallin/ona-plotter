@@ -49,6 +49,7 @@ async function freshLayer(deps = {}) {
             setTooltipContent(content) { m.tooltip = content; return m; },
             on(type, fn) { m.handlers[type] = fn; return m; },
             setStyle(style) { m.styles.push(style); Object.assign(opts, style); },
+            setRadius(r) { opts.radius = r; },
         });
         markers.push(m);
         return m;
@@ -73,14 +74,27 @@ async function freshLayer(deps = {}) {
         DomEvent: { stopPropagation() {} },
     };
     const mod = await import(`./activeRouteLayer.js?t=${Date.now()}_${Math.random()}`);
-    mod.init({ removeLayer() {} }, {
+    // Flat projection: map.pxPerDeg layer pixels per degree, so a test
+    // sets the waypoint spacing on screen (and "zooms" by changing it).
+    const map = {
+        pxPerDeg: 1000,
+        handlers: {},
+        removeLayer() {},
+        on(type, fn) { map.handlers[type] = fn; },
+        off(type, fn) { if (map.handlers[type] === fn) delete map.handlers[type]; },
+        latLngToLayerPoint(ll) {
+            const x = ll[1] * map.pxPerDeg, y = ll[0] * map.pxPerDeg;
+            return { x, y, distanceTo: (o) => Math.hypot(o.x - x, o.y - y) };
+        },
+    };
+    mod.init(map, {
         colors: { bearing: '#000' },
         getDotNetRef: () => null,
         getEditModeFlags: () => ({}),
         editModeAddPoint() {},
         ...deps,
     });
-    return { mod, markers, polylines };
+    return { mod, markers, polylines, map };
 }
 
 const COORDS = [[54.0, 11.0], [54.1, 11.1], [54.2, 11.2]];
@@ -310,5 +324,59 @@ describe('waypoint hit targets', () => {
         mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
 
         for (const d of hitDiscs(markers)) assert.equal(d.options.stroke, false);
+    });
+
+    it('on a dense route the discs shrink to a third of the gap, never below the dot', async () => {
+        // COORDS are ~0.14 deg apart; at 100 px/deg that is ~14 px on screen.
+        const { mod, markers, map } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        map.pxPerDeg = 100;
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+
+        // WP 1 is passed (3 px dot), WP 3 upcoming (5 px dot): 14 / 3 = 4.7.
+        assert.deepEqual(hitDiscs(markers).map(d => d.options.radius), [Math.hypot(10, 10) / 3, 5]);
+    });
+
+    it('a mid-range gap gives a third of it', async () => {
+        // ~0.14 deg at 200 px/deg = ~28 px gap -> ~9.4 px disc.
+        const { mod, markers, map } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        map.pxPerDeg = 200;
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+
+        for (const d of hitDiscs(markers)) assert.ok(Math.abs(d.options.radius - 9.43) < 0.01, d.options.radius);
+    });
+
+    it('a zoom resizes the drawn discs to the new spacing', async () => {
+        const { mod, markers, map } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+        assert.deepEqual(hitDiscs(markers).map(d => d.options.radius), [18, 18]);
+
+        map.pxPerDeg = 100;
+        map.handlers.zoomend();
+
+        assert.deepEqual(hitDiscs(markers).map(d => d.options.radius), [Math.hypot(10, 10) / 3, 5]);
+    });
+
+    it('a zoom with no route drawn does nothing, and dispose stops listening', async () => {
+        const { mod, map } = await freshLayer();
+        map.handlers.zoomend();
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+        mod.clearActiveRoute();
+        map.handlers.zoomend();
+
+        mod.dispose();
+
+        assert.equal(map.handlers.zoomend, undefined);
+    });
+
+    it('the second click of a double-tap is ignored', async () => {
+        const ref = recordingDotNetRef();
+        const { mod, markers } = await freshLayer({ getDotNetRef: () => ref });
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);
+        const click = hitDiscs(markers)[1].handlers.click;
+
+        click({ originalEvent: { detail: 1 } });
+        click({ originalEvent: { detail: 2 } });
+
+        assert.deepEqual(ref.calls, [['JumpToRouteWaypoint', 'r1', 2]]);
     });
 });

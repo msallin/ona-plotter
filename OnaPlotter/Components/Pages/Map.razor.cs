@@ -726,42 +726,47 @@ public partial class Map
             return;
         }
 
+        string done = NextWaypointToast(previousIndex, pointIndex);
         // Undo needs the leg to go back to; without a server pointIndex
         // there is nothing exact to restore, so a plain toast it is.
         if (confirm || previousIndex is not int undoIndex)
         {
-            Toasts.Success($"Skipped to WP {wpNumber}");
+            Toasts.Success(done);
             return;
         }
-        Toasts.ShowAction(
-            $"Skipped to WP {wpNumber}",
-            "Undo",
-            async () =>
-            {
-                // Undo only what this skip did: if the course switched or
-                // the leg moved since (another plotter, auto-advance), the
-                // old index would re-route whatever is active now. The old
-                // index itself still counts: the skip's delta may not have
-                // landed yet.
-                var hrefNow = Data.ActiveRouteHref;
-                if (string.IsNullOrEmpty(hrefNow)
-                    || !string.Equals(SignalKUrls.ExtractRouteId(hrefNow), routeId, StringComparison.Ordinal)
-                    || Data.ActiveRoutePointIndex is not int indexNow
-                    || (indexNow != pointIndex && indexNow != undoIndex))
-                {
-                    Toasts.Info("Undo skipped: the course has changed");
-                    return;
-                }
-                try
-                {
-                    var r = await CourseApi.SetPointIndexAsync(undoIndex);
-                    if (r.Success) Toasts.Success($"Back to WP {undoIndex + 1}");
-                    else Toasts.Error($"Undo failed: {r.Error ?? "server rejected"}");
-                }
-                catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
-            },
-            ToastLevel.Success,
-            durationSec: 6);
+        Toasts.ShowAction(done, "Undo", () => UndoNextWaypointAsync(routeId, pointIndex, undoIndex),
+            ToastLevel.Success);
+    }
+
+    // "Skipped to WP 4" forward, "Back to WP 2" onto a passed waypoint.
+    private static string NextWaypointToast(int? previousIndex, int pointIndex) =>
+        previousIndex is int p && pointIndex < p
+            ? $"Back to WP {pointIndex + 1}"
+            : $"Skipped to WP {pointIndex + 1}";
+
+    // Undo of a menu "Make WP N next": puts back undoIndex, but only what
+    // that change did. If the course switched or the leg moved since
+    // (another plotter, auto-advance), the old index would re-route
+    // whatever is active now. The old index itself still counts: the
+    // change's delta may not have landed yet.
+    private async Task UndoNextWaypointAsync(string routeId, int pointIndex, int undoIndex)
+    {
+        var hrefNow = Data.ActiveRouteHref;
+        if (string.IsNullOrEmpty(hrefNow)
+            || !string.Equals(SignalKUrls.ExtractRouteId(hrefNow), routeId, StringComparison.Ordinal)
+            || Data.ActiveRoutePointIndex is not int indexNow
+            || (indexNow != pointIndex && indexNow != undoIndex))
+        {
+            Toasts.Info("Undo skipped: the course has changed");
+            return;
+        }
+        try
+        {
+            var r = await CourseApi.SetPointIndexAsync(undoIndex);
+            if (r.Success) Toasts.Success(NextWaypointToast(pointIndex, undoIndex));
+            else Toasts.Error($"Undo failed: {r.Error ?? "server rejected"}");
+        }
+        catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
     }
 
     [JSInvokable]

@@ -6,8 +6,9 @@
 //     and the toast offers Undo;
 //   - tap it: a single tap can land by accident mid-passage, so it asks
 //     first.
-// Each waypoint but the next carries an invisible 18 px hit disc
-// (path.route-wp-hit) over its 3-5 px dot; the pulsing next waypoint is
+// Each waypoint but the next carries an invisible hit disc
+// (path.route-wp-hit, up to 18 px, smaller where waypoints crowd) over
+// its 3-5 px dot; the pulsing next waypoint is
 // never offered. In measure mode a tap on a disc drops a measure point
 // instead of re-routing.
 //
@@ -174,6 +175,27 @@ test.describe('Make a waypoint of the active route next', () => {
         // between waypoints keeps its Deactivate / Edit / Delete popup.
         const a = await centreOf(page.locator(HIT_DISCS).first());
         const b = await centreOf(page.locator(HIT_DISCS).last());
+        await page.mouse.click((a.x + b.x) / 2, (a.y + b.y) / 2);
+
+        await expect(page.locator('.route-popup .route-deactivate-btn')).toBeVisible();
+        await expect(page.locator('.confirm-dialog')).toHaveCount(0);
+    });
+
+    test('zoomed out on a dense route, the line between waypoints still opens the route popup', async ({ page }) => {
+        // ~15 px between waypoints: full-size discs would tile the line,
+        // so they shrink to the dot and leave the leg to the hit line.
+        await page.evaluate(async () => {
+            const mod = await import('/_content/OnaPlotter/js/leafletInterop.js')
+                .catch(() => import('/js/leafletInterop.js'));
+            mod.fitBounds(47.0, 7.0, 49.0, 8.7);
+        });
+        await expect.poll(async () => {
+            const box = await page.locator(HIT_DISCS).last().boundingBox();
+            return box ? box.width : 0;
+        }).toBeLessThan(16);
+        const a = await centreOf(page.locator(HIT_DISCS).first());
+        const b = await centreOf(page.locator(HIT_DISCS).last());
+        expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThan(36);
         await page.mouse.click((a.x + b.x) / 2, (a.y + b.y) / 2);
 
         await expect(page.locator('.route-popup .route-deactivate-btn')).toBeVisible();
