@@ -341,14 +341,18 @@ public class HudRadarCardTests
     public async Task Open_Overlay_Without_A_Picture_Shows_Why(string state, string cssClass, string label)
     {
         // Transmitting radar, overlay open, chart empty: the card says
-        // why beside the TRANSMIT chip, so the helm doesn't read an
-        // empty sweep as "nothing out there".
+        // why in place of the TRANSMIT chip, so the helm doesn't read an
+        // empty sweep as "nothing out there" and the narrow card keeps
+        // one pill beside its title. The tooltip still names the status.
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, string> { ["r1"] = state });
 
-        var chip = cut.Find(".hud-card-title ." + cssClass);
-        await Assert.That(chip.TextContent.Trim()).IsEqualTo(label);
-        await Assert.That(cut.FindAll(".hud-card-title .radar-status-chip").Count).IsEqualTo(2);
+        var chips = cut.FindAll(".hud-card-title .radar-status-chip");
+        await Assert.That(chips.Count).IsEqualTo(1);
+        await Assert.That(chips[0].ClassList.Contains(cssClass)).IsTrue();
+        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsFalse();
+        await Assert.That(chips[0].TextContent.Trim()).IsEqualTo(label);
+        await Assert.That(chips[0].GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
     }
 
     [Test]
@@ -359,7 +363,10 @@ public class HudRadarCardTests
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, string> { ["r1"] = state });
 
-        await Assert.That(cut.FindAll(".hud-card-title .radar-status-chip").Count).IsEqualTo(1);
+        var chips = cut.FindAll(".hud-card-title .radar-status-chip");
+        await Assert.That(chips.Count).IsEqualTo(1);
+        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsTrue();
+        await Assert.That(chips[0].TextContent.Trim()).IsEqualTo("TRANSMIT");
     }
 
     [Test]
@@ -372,8 +379,11 @@ public class HudRadarCardTests
             streamStates: new Dictionary<string, string> { ["r1"] = "noHeading", ["r2"] = "live" });
 
         await Assert.That(cut.FindAll(".radar-status-nohdg").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".radar-status-transmit").Count).IsEqualTo(1);
 
         cut.Find(".radar-hud-picker").Change("r1");
         await Assert.That(cut.FindAll(".radar-status-nohdg").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".radar-status-nohdg").GetAttribute("title")!).StartsWith("Status: standby.");
     }
 }

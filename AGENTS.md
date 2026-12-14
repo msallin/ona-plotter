@@ -588,7 +588,8 @@ or stuck in its handshake) is replaced at once, never backed off; a
 socket the server closes backs off. An attached spoke socket
 is what keeps mayara's AutoStandby from standing a warming radar down.
 The NO DATA / NO HDG chips come from
-`RadarStreamChip` only, so the HUD card and Layers agree. Weak returns
+`RadarStreamChip` only, so the HUD card and Layers agree; one
+replaces the status chip (one pill per radar). Weak returns
 show unless the helm sets "Hide weak radar returns"
 (`radarClutterFilter.v1`). Heading inputs carry no freshness yet: a dead
 compass leaves the last heading in use.

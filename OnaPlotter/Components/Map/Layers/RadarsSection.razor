@@ -3,9 +3,9 @@
 
 @* Radar device list. One row per detected radar, with a toggle that
    enables / disables the spoke overlay for that unit. Status chip
-   shows the radar's current operational state (standby / transmit)
-   and range; a second chip (NO DATA / NO HDG) says why a ticked
-   overlay paints nothing. Collapsed by default. Row hidden entirely if the server has
+   shows the radar's current operational state (standby / transmit);
+   while a ticked overlay paints nothing, NO DATA / NO HDG takes its
+   place to say why. Collapsed by default. Row hidden entirely if the server has
    no radar provider plugin (Radars.Count == 0). *@
 
 @if (Radars.Count == 0) return;
@@ -32,18 +32,9 @@
             <div class="chart-item-body">
                 <div class="chart-name">
                     @DisplayName(r)
-                    @if (r.Status is string s)
-                    {
-                        @* Class suffix is whitelisted to known spec values
-                           so a hostile server can't smuggle additional
-                           class tokens (e.g. "transmit hidden") that
-                           visually neutralise the chip. The free-form
-                           server string still shows in title + chip text. *@
-                        <span class="radar-status-chip radar-status-@StatusClassSuffix(s)" title="@s">
-                            @s.ToUpperInvariant()
-                        </span>
-                    }
-                    @if (RadarStreamChip.For(r.Id, StreamStates) is { } chip)
+                    @* One chip: NO DATA / NO HDG replaces the status chip
+                       while the overlay paints nothing (RadarStreamChip). *@
+                    @if (RadarStreamChip.ForRadar(r.Id, r.Status, StreamStates) is { } chip)
                     {
                         <span class="radar-status-chip radar-status-@chip.CssSuffix" title="@chip.Title">@chip.Label</span>
                     }
@@ -170,22 +161,4 @@
         !string.IsNullOrWhiteSpace(r.Name) ? r.Name!
         : !string.IsNullOrWhiteSpace(r.Model) ? r.Model!
         : r.Id;
-
-    // Whitelisted CSS-class suffix for the status chip. Only the four
-    // power states the spec defines (transmit / standby / off /
-    // warming) and the provider-reported "preparing" map to a
-    // per-state colour; anything else (server bug, unknown vendor
-    // extension) renders
-    // with the neutral "unknown" style instead of letting the raw
-    // string become a class-token-injection vector.
-    private static string StatusClassSuffix(string status) =>
-        status?.Trim().ToLowerInvariant() switch
-        {
-            "transmit" => "transmit",
-            "standby" => "standby",
-            "off" => "off",
-            "warming" => "warming",
-            "preparing" => "preparing",
-            _ => "unknown",
-        };
 }

@@ -276,16 +276,19 @@ public class RadarsSectionTests
     public async Task Ticked_Overlay_Without_A_Picture_Shows_Why(string state, string cssClass, string label)
     {
         // Ticked radar transmitting, overlay open, but nothing painted:
-        // the row says why next to the TRANSMIT chip.
+        // the row says why in place of the TRANSMIT chip, same rule as
+        // the HUD card. The tooltip still names the status.
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, [Radar("r1")],
             enabled: new HashSet<string> { "r1" },
             streamStates: new Dictionary<string, string> { ["r1"] = state });
 
-        var chip = cut.Find("." + cssClass);
-        await Assert.That(chip.TextContent.Trim()).IsEqualTo(label);
-        await Assert.That(chip.ClassList.Contains("radar-status-chip")).IsTrue();
-        await Assert.That(chip.GetAttribute("title")).IsNotNull();
+        var chips = cut.FindAll(".radar-status-chip");
+        await Assert.That(chips.Count).IsEqualTo(1);
+        await Assert.That(chips[0].ClassList.Contains(cssClass)).IsTrue();
+        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsFalse();
+        await Assert.That(chips[0].TextContent.Trim()).IsEqualTo(label);
+        await Assert.That(chips[0].GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
     }
 
     [Test]
@@ -301,6 +304,7 @@ public class RadarsSectionTests
 
         await Assert.That(cut.FindAll(".radar-status-nodata, .radar-status-nohdg").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".radar-status-chip").ClassList.Contains("radar-status-transmit")).IsTrue();
     }
 
     [Test]
@@ -312,7 +316,10 @@ public class RadarsSectionTests
         var cut = RenderExpanded(ctx, [Radar("r1"), Radar("r2")],
             streamStates: new Dictionary<string, string> { ["r2"] = "stale" });
 
-        await Assert.That(cut.FindAll(".radar-status-nodata").Count).IsEqualTo(1);
+        var chips = cut.FindAll(".radar-status-chip");
+        await Assert.That(chips.Count).IsEqualTo(2);
+        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsTrue();
+        await Assert.That(chips[1].ClassList.Contains("radar-status-nodata")).IsTrue();
     }
 
     [Test]

@@ -19,8 +19,8 @@
    one radar is in standby / warming / transmit. The Layers ->
    HUDs section toggle ("Radar card") still gates the card; this
    is the secondary "but only when there's something to control"
-   gate. A second chip (NO DATA / NO HDG, RadarStreamChip) says why
-   an open overlay paints nothing. *@
+   gate. While an open overlay paints nothing, NO DATA / NO HDG
+   (RadarStreamChip) replaces the status chip to say why. *@
 @if (Radars.Count == 0 || !Radars.Any(IsRadarActive)) return;
 
 @{
@@ -34,13 +34,7 @@
 <div class="hud-panel hud-card radar-hud-panel @(IsTransmitting(radar) ? "ap-engaged" : "")">
     <div class="hud-card-title">
         <span class="hud-card-name">Radar</span>
-        @if (radar.Status is string s)
-        {
-            <span class="radar-status-chip radar-status-@StatusClassSuffix(s)" title="@s">
-                @s.ToUpperInvariant()
-            </span>
-        }
-        @if (RadarStreamChip.For(radar.Id, StreamStates) is { } chip)
+        @if (RadarStreamChip.ForRadar(radar.Id, radar.Status, StreamStates) is { } chip)
         {
             <span class="radar-status-chip radar-status-@chip.CssSuffix" title="@chip.Title">@chip.Label</span>
         }
@@ -202,21 +196,6 @@
         !string.IsNullOrWhiteSpace(r.Name) ? r.Name!
         : !string.IsNullOrWhiteSpace(r.Model) ? r.Model!
         : r.Id;
-
-    // Whitelisted CSS class suffix for the status chip. Mirrors the
-    // logic in RadarsSection so both surfaces use the same palette
-    // and an unrecognised server string can't smuggle extra class
-    // tokens in via the chip.
-    private static string StatusClassSuffix(string status) =>
-        status?.Trim().ToLowerInvariant() switch
-        {
-            "transmit" => "transmit",
-            "standby" => "standby",
-            "off" => "off",
-            "warming" => "warming",
-            "preparing" => "preparing",
-            _ => "unknown",
-        };
 
     /// <summary>Range options for the stepper. Same pecking order as
     /// RadarsSection.GetRangeOptions: range control's validValues

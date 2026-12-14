@@ -1336,7 +1336,9 @@
 // v141 -> v142: Make WP N next in the chart menu on an active-route
 //               waypoint; waypoint tap targets widened (route-wp-hit);
 //               OnMapContextMenu takes metersPerPixel.
-const CACHE_NAME = 'ona-plotter-v142';
+// v142 -> v143: one radar chip (NO DATA / NO HDG replaces the status
+//               chip on HudRadarCard / RadarsSection).
+const CACHE_NAME = 'ona-plotter-v143';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
