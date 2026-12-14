@@ -5830,9 +5830,12 @@ html:fullscreen .chart-panel {
 
 /* Radar status pill next to the device name. Standby = grey (no
    sweep), transmit = green (live data), warming / preparing = amber
-   (about to come up). "off" is power=0; rare but distinct from standby. */
+   (about to come up). "off" is power=0; rare but distinct from standby.
+   One pill per radar (RadarStreamChip); nowrap keeps "NO DATA" on one
+   line in the narrow HUD card. */
 .radar-status-chip {
     display: inline-block;
+    white-space: nowrap;
     font-size: 0.6rem;
     font-weight: 600;
     padding: 1px 6px;
