@@ -35,7 +35,7 @@ public class RouteForecastTableTests
         // Wind from the south (pi rad): the arrow points north.
         await Assert.That(cut.Find(".wx-wind svg.wx-arrow polygon").GetAttribute("transform")).IsEqualTo("rotate(180)");
         await Assert.That(cells[3]).IsEqualTo("g35");
-        await Assert.That(cells[4]).IsEqualTo("1.2 m / 7 s");
+        await Assert.That(cells[4]).IsEqualTo("1.2 m 7 s");
         await Assert.That(cut.Find(".wx-gust").ClassList.Contains("wx-strong")).IsTrue();
         await Assert.That(cut.Find(".wx-footer").TextContent).IsEqualTo("ETA at current SOG");
     }

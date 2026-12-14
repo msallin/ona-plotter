@@ -41,7 +41,7 @@ public class WeatherForecastViewTests
         await Assert.That(first.Gust).IsEqualTo("g35");
         await Assert.That(first.GustClass).IsEqualTo("wx-strong");
         await Assert.That(first.Pressure).IsEqualTo("1013");
-        await Assert.That(first.Waves).IsEqualTo("1.2 m / 7 s");
+        await Assert.That(first.Waves).IsEqualTo("1.2 m 7 s");
         await Assert.That(view.Footer).IsEqualTo("OpenMeteo · 12:00");
         await Assert.That(view.Message).IsNull();
         // Falling 3 hPa over three hours.

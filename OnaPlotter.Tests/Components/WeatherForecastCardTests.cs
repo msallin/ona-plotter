@@ -51,11 +51,11 @@ public class WeatherForecastCardTests
     {
         using var ctx = new BunitContext();
         var cut = ctx.Render<WeatherForecastCard>(p => p.Add(x => x.View,
-            View(waves: true, precip: true, rows: [Row(waves: "1.2 m / 7 s", precip: "0.4 mm")])));
+            View(waves: true, precip: true, rows: [Row(waves: "1.2 m 7 s", precip: "0.4 mm")])));
 
         await Assert.That(cut.FindAll(".wx-head [role=columnheader]").Count).IsEqualTo(6);
         await Assert.That(cut.Find(".wx-table").ClassList.Contains("wx-cols-6")).IsTrue();
-        await Assert.That(cut.Find(".wx-waves").TextContent).IsEqualTo("1.2 m / 7 s");
+        await Assert.That(cut.Find(".wx-waves").TextContent).IsEqualTo("1.2 m 7 s");
         await Assert.That(cut.Find(".wx-precip").TextContent).IsEqualTo("0.4 mm");
     }
 

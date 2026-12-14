@@ -6536,11 +6536,15 @@ html:fullscreen .chart-panel {
     font-size: 0.85rem;
 }
 /* On the Dashboard and the "Forecast here" sheet only the table
-   scrolls sideways when a narrow phone can't fit it (the waves column);
-   the title and footer stay put and wrap. */
+   scrolls sideways if it ever outgrows the page (the compact spacing
+   fits it on a 360 px phone); the title and footer stay put and wrap. */
 .dash-weather .wx-table,
 .wx-here-card .wx-table {
     overflow-x: auto;
+}
+/* Compact device: the Dashboard table takes the HUD's column gap. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .dash-weather .wx-table { column-gap: 8px; }
 }
 /* HUD card: the collapsed card is a single title row, a full touch
    target on touch screens; expanded it drops the rows below. */
@@ -6578,9 +6582,10 @@ html:fullscreen .chart-panel {
 @container map (max-width: 719px) or (max-height: 440px) {
     .hud-wx-rows .wx-row:nth-child(n+5) { display: none; }
     .route-wx-label { display: none; }
-    /* The whole map width (less the margins), not the table's. */
-    .wx-here-card { width: calc(100% - 32px); padding: 16px; }
-    .wx-here-card .wx-table { column-gap: 8px; font-size: 0.85rem; }
+    /* The whole map width (less the margins), not the table's, with
+       padding trimmed so the table fits a 360 px phone unscrolled. */
+    .wx-here-card { width: calc(100% - 32px); padding: 16px 12px; }
+    .wx-here-card .wx-table { column-gap: 6px; font-size: 0.85rem; }
 }
 
 /* Anchor-bearing needle on the anchor HUD card: tiny SVG compass

@@ -75,9 +75,9 @@ public class WeatherFormatTests
     public async Task Waves_PrefersWindSea_FallsBackToSwell()
     {
         var t = TestClock.FixedUtcNow;
-        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.24, WavePeriodS: 7.1))).IsEqualTo("1.2 m / 7 s");
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.24, WavePeriodS: 7.1))).IsEqualTo("1.2 m 7 s");
         await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.2))).IsEqualTo("1.2 m");
-        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, SwellHeightM: 0.8, SwellPeriodS: 9.6))).IsEqualTo("0.8 m / 10 s");
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, SwellHeightM: 0.8, SwellPeriodS: 9.6))).IsEqualTo("0.8 m 10 s");
         await Assert.That(WeatherFormat.Waves(new WeatherPoint(t))).IsEqualTo("");
     }
 
