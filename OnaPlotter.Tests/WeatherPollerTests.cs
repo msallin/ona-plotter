@@ -23,13 +23,23 @@ public class WeatherPollerTests
         WeatherForecastStore Store,
         FakeSignalkClient Client,
         FakeSettings Settings,
-        FakeTimeProvider Time)
+        FakeTimeProvider Time,
+        SwitchableServer Server)
     {
         public Task Tick() => Poller.TickAsync(CancellationToken.None);
         public void Advance(TimeSpan by) => Time.Advance(by);
     }
 
     private static int TicksIn(TimeSpan span) => (int)(span / WeatherPoller.CheckInterval);
+
+    /// <summary>The server the app talks to; Settings can point it at another.</summary>
+    private sealed class SwitchableServer : OnaPlotter.Services.Api.ISignalKBaseUrl
+    {
+        public string BaseUrl { get; set; } = "http://boat.local:3000";
+        public event Action? OnBaseUrlChanged { add { } remove { } }
+        public Uri StreamUri(string subscribe = "none") => new(BaseUrl.Replace("http", "ws") + "/signalk/v1/stream");
+        public string Combine(string path) => BaseUrl + path;
+    }
 
     private static Rig Create(bool withPosition = true, FakeTimeProvider? time = null)
     {
@@ -42,8 +52,10 @@ public class WeatherPollerTests
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
         var route = new RouteForecastService(new Services.Resources.FakeRouteApi(), source, client, () => null,
             time, NullLogger<RouteForecastService>.Instance);
-        var poller = new WeatherPoller(api, source, store, route, client, settings, time, NullLogger<WeatherPoller>.Instance);
-        return new Rig(poller, api, store, client, settings, time);
+        var server = new SwitchableServer();
+        var poller = new WeatherPoller(api, source, store, route, client, server, settings, time,
+            NullLogger<WeatherPoller>.Instance);
+        return new Rig(poller, api, store, client, settings, time, server);
     }
 
     // --- Probe ----------------------------------------------------------
@@ -483,29 +495,168 @@ public class WeatherPollerTests
         await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
     }
 
-    [Test]
-    public async Task OpenMeteoWarnings400_MarksUnsupported_RetriesAfterThirtyMinutes_WhileForecastsContinue()
+    private static Rig CreateOpenMeteo()
     {
         var rig = Create();
         rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
+        return rig;
+    }
+
+    /// <summary>Ticks every <see cref="WeatherPoller.CheckInterval"/> for <paramref name="span"/>.</summary>
+    private static async Task RunFor(Rig rig, TimeSpan span)
+    {
+        for (int i = 0; i < TicksIn(span); i++)
+        {
+            rig.Advance(WeatherPoller.CheckInterval);
+            await rig.Tick();
+        }
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_MarksUnsupported_NeverAskedAgain_WhileForecastsContinue()
+    {
+        // A day at anchor with open-meteo: one warnings request, ever.
+        var rig = CreateOpenMeteo();
 
         await rig.Tick();
         await Assert.That(rig.Store.WarningsSupported).IsFalse();
         // The forecast is unaffected.
         await Assert.That(rig.Store.LastFailure).IsNull();
 
-        for (int i = 0; i < TicksIn(WeatherPoller.WarningsNotImplementedRetry) - 1; i++)
-        {
-            rig.Advance(WeatherPoller.CheckInterval);
-            await rig.Tick();
-        }
+        await RunFor(rig, TimeSpan.FromHours(6));
+
         await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
-        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(1);
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(13);
+        await Assert.That(rig.Store.WarningsSupported).IsFalse();
+        // Only the provider list, a quarter-hourly 200, watches for a switch.
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(1 + 24);
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_DefaultSwitchedWhileConnected_AskedWithinTheRefresh()
+    {
+        // The helm makes OpenWeather the default in the server admin; the
+        // server swaps providers on the fly and the socket stays up.
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders("OpenWeather");
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+        await RunFor(rig, WeatherPoller.WarningsRefresh - WeatherPoller.CheckInterval);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
 
         rig.Advance(WeatherPoller.CheckInterval);
         await rig.Tick();
+
+        await Assert.That(rig.Store.ProviderName).IsEqualTo("OpenWeather");
         await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Store.Warnings.Single().Key).IsEqualTo("k1");
+    }
+
+    [Test]
+    public async Task WarningsSupported_NoExtraProbes()
+    {
+        // A provider with warnings is probed on connect only, as before.
+        var rig = Create();
+        await rig.Tick();
+
+        await RunFor(rig, TimeSpan.FromHours(2));
+
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_MovingTheBoat_DoesNotAskAgain()
+    {
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+
+        rig.Client.Data.ApplyPosition(Lat + 0.5, Lon);
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+
         await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_ReconnectsToTheSameProvider_DoNotAskAgain()
+    {
+        // Flaky boat wifi: the socket drops and comes back every few
+        // minutes, each time the probe finds the same OpenMeteo.
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+
+        for (int i = 0; i < 5; i++)
+        {
+            rig.Client.Disconnect();
+            rig.Client.Connect();
+            await RunFor(rig, TimeSpan.FromMinutes(20));
+        }
+
+        // Every reconnect probed (plus the quarter-hourly look), each
+        // finding the same OpenMeteo.
+        await Assert.That(rig.Api.ProviderCalls).IsGreaterThanOrEqualTo(6);
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(1);
+        await Assert.That(rig.Store.WarningsSupported).IsFalse();
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_AnotherDefaultProvider_AskedAtOnce()
+    {
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+        await RunFor(rig, TimeSpan.FromMinutes(5));
+
+        // The helm made OpenWeather the default; the server restarted.
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders("OpenWeather");
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Store.WarningsSupported).IsTrue();
+        await Assert.That(rig.Store.Warnings.Single().Key).IsEqualTo("k1");
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_ProviderGoneAndBack_AskedAgain()
+    {
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+
+        // The plugin was disabled and re-enabled while the socket was down.
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders();
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+        await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.NoProvider);
+
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders("OpenMeteo");
+        rig.Advance(WeatherPoller.ProbeRetryUnavailable);
+        await rig.Tick();
+
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Store.WarningsSupported).IsFalse();
+    }
+
+    [Test]
+    public async Task OpenMeteoWarnings400_AnotherServerWithTheSameProviderName_AskedAgain()
+    {
+        // The helm points the app at the other boat's server, which runs
+        // an "OpenMeteo" too, but it might be another plugin by that name.
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+
+        rig.Server.BaseUrl = "http://other-boat.local:3000";
+        rig.Api.Warnings = (_, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>.Ok([]);
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
+        await Assert.That(rig.Store.WarningsSupported).IsTrue();
     }
 
     [Test]
@@ -541,7 +692,7 @@ public class WeatherPollerTests
     }
 
     [Test]
-    public async Task ProviderSwapped_WarningsAskedAtOnce_NotAfterTheOldRetry()
+    public async Task ProviderSwappedWhileUnsupported_WarningsAskedAsSoonAsTheNewOneIsFound()
     {
         var rig = Create();
         rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
@@ -562,7 +713,6 @@ public class WeatherPollerTests
         rig.Advance(WeatherPoller.ProbeRetryUnavailable);
         await rig.Tick();
 
-        // 15 min after the open-meteo 400, inside its 30 min retry.
         await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.Available);
         await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(2);
         await Assert.That(rig.Store.Warnings.Single().Key).IsEqualTo("k1");
@@ -607,7 +757,8 @@ public class WeatherPollerTests
         routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
         var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
-        var poller = new WeatherPoller(api, source, store, route, client, new FakeSettings(), time, NullLogger<WeatherPoller>.Instance);
+        var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
+            NullLogger<WeatherPoller>.Instance);
 
         await poller.TickAsync(CancellationToken.None);
         await Assert.That(route.Legs.Count).IsEqualTo(2);
@@ -634,7 +785,7 @@ public class WeatherPollerTests
         routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
         var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
-        var poller = new WeatherPoller(api, source, new WeatherForecastStore(), route, client, new FakeSettings(), time,
+        var poller = new WeatherPoller(api, source, new WeatherForecastStore(), route, client, new SwitchableServer(), new FakeSettings(), time,
             NullLogger<WeatherPoller>.Instance);
         return (poller, api, routes, time);
     }

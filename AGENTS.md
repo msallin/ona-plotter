@@ -528,7 +528,12 @@ message: "No providers registered!" means the plugin went away, and
 every provider throws for an upstream outage, so a provider 400 is
 retried with backoff, never treated as permanent. The one exception is
 open-meteo's `open-meteo` on warnings (it has none,
-`WeatherPoller.IsWarningsNotImplemented`). A warning stays up through a
+`WeatherPoller.IsWarningsNotImplemented`): warnings are not asked for
+again until another default provider answers (another name on a probe,
+or the provider gone and back) or the app talks to another server; a
+reconnect to the same provider asks nothing, `_providers` is re-read
+every 15 min meanwhile (the server switches its default on the fly),
+and the Paths page reads "not provided by" it. A warning stays up through a
 lost link until its window ends, marked "as of" the last fetch.
 signalk-openweather-provider builds a warning's `endTime` from its start
 (`endTime == startTime`); `WeatherWarningAlarmRule` treats an end at or
