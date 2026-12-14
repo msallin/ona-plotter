@@ -161,9 +161,37 @@ test.describe('on a 360 px phone', () => {
         const sheetBox = await sheet.boundingBox();
         expect(sheetBox.x >= mapBox.x && sheetBox.x + sheetBox.width <= mapBox.x + mapBox.width,
             'Forecast here sheet inside the map').toBe(true);
-        // The title wraps inside the sheet instead of running off it.
+        // The title wraps inside the sheet instead of running off it, and
+        // the whole table shows without a sideways scroll.
         const title = await sheet.locator('.wx-card-title').evaluate(el => el.scrollWidth <= el.clientWidth);
         expect(title, 'title fits the sheet').toBe(true);
+        const table = await sheet.locator('.wx-table').evaluate(el => [el.scrollWidth, el.clientWidth]);
+        expect(table[0], 'table width fits the sheet').toBeLessThanOrEqual(table[1]);
+        await assertBlazorErrorNotVisible();
+        if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+    });
+});
+
+test.describe('on a 375 px phone', () => {
+    test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
+
+    test('the Dashboard forecast table fits without a sideways scroll', async ({ page }) => {
+        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+        await mockWeather(page);
+        await stubSelfDelta(page, POSITION);
+
+        await page.goto('');
+        await waitForMapReady(page);
+        // Phones start with the Weather section folded.
+        const summary = page.locator('.dashboard-section-summary', { hasText: 'Weather' });
+        await expect(summary).toBeVisible(FORECAST_WAIT);
+        if (!(await page.locator('.dash-weather').isVisible())) await summary.click();
+        const table = page.locator('.dash-weather .wx-table').first();
+        await expect(table.locator('.wx-row')).toHaveCount(8, FORECAST_WAIT);
+
+        await expectArrowsBesideSpeeds(page.locator('.dash-weather'));
+        const [scroll, client] = await table.evaluate(el => [el.scrollWidth, el.clientWidth]);
+        expect(scroll, 'table width fits the page').toBeLessThanOrEqual(client);
         await assertBlazorErrorNotVisible();
         if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
     });

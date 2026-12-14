@@ -66,9 +66,11 @@ public static class WeatherFormat
 
     /// <summary>
     /// Significant wave height and period, falling back to the swell when
-    /// the provider gives no wind sea; "" when neither is known.
+    /// the provider gives no wind sea; "" when neither is known. The units
+    /// tell the two apart, so no separator: the forecast table then fits
+    /// a 360 px phone without scrolling.
     /// <code>
-    /// (1.24, 7.1) -> "1.2 m / 7 s"    (1.2, null) -> "1.2 m"    (null, _) -> ""
+    /// (1.24, 7.1) -> "1.2 m 7 s"    (1.2, null) -> "1.2 m"    (null, _) -> ""
     /// </code>
     /// </summary>
     public static string Waves(WeatherPoint p)
@@ -79,7 +81,7 @@ public static class WeatherFormat
         if (height is not double h || !double.IsFinite(h)) return "";
         string s = h.ToString("0.0", CultureInfo.InvariantCulture) + " m";
         return period is double t && double.IsFinite(t)
-            ? s + " / " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
+            ? s + " " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
             : s;
     }
 
