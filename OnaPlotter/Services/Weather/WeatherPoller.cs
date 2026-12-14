@@ -23,9 +23,13 @@ namespace OnaPlotter.Services.Weather;
 /// <item><b>Warnings</b> at the boat's position, while the WEATHER alarm
 /// is switched on, every <see cref="WarningsRefresh"/> or after the same
 /// move. A provider without warnings (open-meteo, see
-/// <see cref="IsWarningsNotImplemented"/>) is asked again after
-/// <see cref="WarningsNotImplementedRetry"/>; any other failure backs off
-/// like the forecast and keeps the warnings held.</item>
+/// <see cref="IsWarningsNotImplemented"/>) is not asked again until
+/// another default provider answers (a new name on a probe, or the
+/// provider gone and back) or the app talks to another server; a
+/// reconnect to the same one changes nothing. Meanwhile the probe runs
+/// every <see cref="WarningsRefresh"/>, because the server can switch
+/// its default provider without dropping the socket. Any other failure
+/// backs off like the forecast and keeps the warnings held.</item>
 /// <item><b>Route forecast</b>: <see cref="RouteForecastService"/> gets
 /// its turn while a route is active and the own-position forecast is
 /// healthy, so an outage, a login wall or a missing provider never sends
@@ -47,10 +51,6 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     internal static readonly TimeSpan ProbeRetryUnavailable = TimeSpan.FromMinutes(10);
     internal static readonly TimeSpan ForecastRefresh = TimeSpan.FromMinutes(30);
     internal static readonly TimeSpan WarningsRefresh = TimeSpan.FromMinutes(15);
-    /// <summary>Retry after a provider said it has no warnings: a swap to
-    /// another provider shows within half an hour, and open-meteo, which
-    /// always says so, costs two quick local requests an hour.</summary>
-    internal static readonly TimeSpan WarningsNotImplementedRetry = TimeSpan.FromMinutes(30);
     internal static readonly TimeSpan BackoffMin = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan BackoffMax = TimeSpan.FromMinutes(30);
     internal const double MoveRefetchMeters = 10_000;
@@ -63,6 +63,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private readonly WeatherForecastStore _store;
     private readonly RouteForecastService _route;
     private readonly ISignalkClient _client;
+    private readonly ISignalKBaseUrl _server;
     private readonly IAppSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<WeatherPoller> _logger;
@@ -85,6 +86,11 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private DateTime _warningsDueUtc = DateTime.MinValue;
     private TimeSpan _warningsBackoff = BackoffMin;
     private (double Lat, double Lon)? _warningsFetchedAt;
+    // The server whose default provider said it has no warnings, and
+    // when to look again whether that provider is still the default
+    // (see WarningsParked).
+    private string? _noWarningsServer;
+    private DateTime _noWarningsProbeDueUtc;
     private bool _authBlocked;
 
     public WeatherPoller(
@@ -93,6 +99,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         WeatherForecastStore store,
         RouteForecastService route,
         ISignalkClient client,
+        ISignalKBaseUrl server,
         IAppSettings settings,
         TimeProvider time,
         ILogger<WeatherPoller> logger)
@@ -102,6 +109,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         _store = store;
         _route = route;
         _client = client;
+        _server = server;
         _settings = settings;
         _time = time;
         _logger = logger;
@@ -183,9 +191,13 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         if (_authBlocked) return;
 
         bool available = _store.Availability == WeatherAvailability.Available;
-        if (_probeRequested || ((_probeRetryPending || !available) && now >= _probeDueUtc))
+        // A provider without warnings is the default only until the helm
+        // picks another one, which the server applies on the fly.
+        bool watchForAnotherProvider = available && WarningsParked() && now >= _noWarningsProbeDueUtc;
+        if (_probeRequested || ((_probeRetryPending || !available) && now >= _probeDueUtc) || watchForAnotherProvider)
         {
             _probeRequested = false;
+            _noWarningsProbeDueUtc = now + WarningsRefresh;
             await ProbeAsync(now, ct);
             if (ct.IsCancellationRequested) return;
         }
@@ -295,6 +307,9 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private async Task RefreshWarningsAsync(double lat, double lon, DateTime now, CancellationToken ct)
     {
         if (now < _warningsDueUtc) return;
+        // The provider has none: asking again only earns the same 400.
+        if (WarningsParked()) return;
+        string server = _server.BaseUrl;
         bool due = _store.WarningsFetchedUtc is not DateTime fetched
                    || now - fetched >= WarningsRefresh
                    || _warningsFetchedAt is not { } at
@@ -315,8 +330,9 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         if (HandleProviderGone(failure, now)) return;
         if (failure == WeatherFailure.ProviderError && IsWarningsNotImplemented(result.Error))
         {
+            _noWarningsServer = server;
+            _noWarningsProbeDueUtc = now + WarningsRefresh;
             _store.ApplyWarningsUnsupported();
-            _warningsDueUtc = now + WarningsNotImplementedRetry;
             return;
         }
         // Transient, or a provider that failed upstream ("Error fetching
@@ -325,6 +341,13 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         _warningsDueUtc = now + _warningsBackoff;
         _warningsBackoff = NextBackoff(_warningsBackoff);
     }
+
+    /// <summary>True while this server's default provider is the one that
+    /// said it has no warnings. The store forgets that verdict when the
+    /// provider changes or goes; another server needs asking afresh even
+    /// when its provider has the same name.</summary>
+    private bool WarningsParked() =>
+        _store.WarningsSupported == false && _noWarningsServer == _server.BaseUrl;
 
     /// <summary>
     /// True for the 400 a provider answers because it has no warnings at
