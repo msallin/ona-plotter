@@ -15,8 +15,9 @@ namespace OnaPlotter.Services.Weather;
 /// server has no provider (<c>{}</c>) or no Weather API (404). Nothing
 /// else is requested until a provider is there, so a server without one
 /// sees one GET per 10 minutes. A probe that fails (transport, 5xx) is
-/// retried with backoff, also while a provider is held; one that finds
-/// another default provider drops everything the old one forecast.</item>
+/// retried with backoff, also while a provider is held (then without
+/// marking the held forecast failed); one that finds another default
+/// provider drops everything the old one forecast.</item>
 /// <item><b>Own-position forecast</b> when none is held, the held one is
 /// <see cref="ForecastRefresh"/> old, or the boat moved
 /// <see cref="MoveRefetchMeters"/> from where it was fetched.</item>
@@ -272,7 +273,13 @@ public sealed class WeatherPoller : IHostedService, IDisposable
                 break;
             default:
                 _probeRetryPending = true;
-                _store.ApplyFailure(failure, result.Error);
+                // With a provider held, its forecast stays good: a failed
+                // check of the provider list (on a reconnect, or watching
+                // for another default) is retried here, and is no forecast
+                // failure that would hold back the route forecast. The data
+                // fetches report their own failures.
+                if (_store.Availability != WeatherAvailability.Available)
+                    _store.ApplyFailure(failure, result.Error);
                 _probeDueUtc = now + _probeBackoff;
                 _probeBackoff = NextBackoff(_probeBackoff);
                 break;
