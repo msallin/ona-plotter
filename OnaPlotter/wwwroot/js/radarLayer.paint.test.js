@@ -115,9 +115,28 @@ function sendOn(socket, ...spokes) {
     for (const fn of socket.listeners.message) fn({ data: bytes.buffer });
 }
 function send(...spokes) { sendOn(sockets.at(-1), ...spokes); }
+/** Deliver raw frame bytes on the newest socket. */
+function sendBytes(bytes) {
+    for (const fn of sockets.at(-1).listeners.message) fn({ data: bytes.buffer });
+}
 /** Fire a socket event the browser would raise (open / close). */
-function fire(socket, type) {
-    for (const fn of socket.listeners[type] ?? []) fn({});
+function fire(socket, type, ev = {}) {
+    for (const fn of socket.listeners[type] ?? []) fn(ev);
+}
+
+// Every socket close (info) and silent-socket replacement (warn) logs a
+// line; collect those for the diagnostics tests instead of printing
+// them. Any other console output passes through.
+const socketLogs = [];
+for (const level of ['info', 'warn']) {
+    const print = console[level];
+    console[level] = (...args) => {
+        if (/^\[radar\] (spoke socket closed|replacing silent spoke socket)$/.test(String(args[0]))) {
+            socketLogs.push({ level, args });
+            return;
+        }
+        print.apply(console, args);
+    };
 }
 
 /** DotNetObjectReference stand-in recording OnSpokeStreamState calls. */
@@ -190,6 +209,7 @@ beforeEach(() => {
     leaflet.anchors.length = 0;
     leaflet.groups.length = 0;
     leaflet.layers.length = 0;
+    socketLogs.length = 0;
 });
 
 after(() => radar.tearDownAllRadarOverlays());
@@ -436,6 +456,10 @@ test('spokes with an angle outside the revolution are dropped and counted', (t) 
     assert.equal(o.rec.droppedSpokes, 2);
     assert.equal(o.rec.wireRange, 0, 'a dropped spoke never changes the geometry');
     assert.equal(warn.mock.callCount(), 1, 'warned once');
+    // The warning names the spoke count the overlay expects and the
+    // largest angle seen so far, to tell a wrong spokesPerRevolution.
+    assert.deepEqual(warn.mock.calls[0].arguments,
+        ['[radar] dropping spokes outside 0..63', o.radarId, 64, 'spokesPerRevolution', 64, 'max angle seen', 64]);
 });
 
 test('with the wire bearing in use, an out-of-range bearing is dropped', (t) => {
@@ -1081,6 +1105,123 @@ test('a frame with only refused spokes neither paints nor counts as data', (t) =
     assert.equal(o.rec.lastSpokeAt, null);
     assert.equal(o.rec.state, 'connecting');
 });
+
+// --- Socket diagnostics -------------------------------------------------
+
+test('a server close logs code, reason, lifetime, frames and accepted spokes', (t) => {
+    t.mock.method(console, 'warn', () => {});
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    clock = 1500;
+    fire(o.socket, 'open');
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) },
+         { angle: 70, range: 1000, data: cells(16, { 15: 4 }) });
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    clock = 4000;
+    fire(o.socket, 'close', { code: 1011, reason: 'radar gone' });
+
+    assert.equal(socketLogs.length, 1);
+    assert.deepEqual(socketLogs[0], {
+        level: 'info',
+        args: ['[radar] spoke socket closed', o.radarId, 1011, 'radar gone',
+            'after', 2500, 'ms,', 2, 'frames,', 2, 'accepted'],
+    });
+});
+
+test('a close before the handshake completes counts its lifetime from the attempt', (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    const o = start();
+    clock = 1200;
+    fire(o.socket, 'close', { code: 1006, reason: '' });
+    assert.deepEqual(socketLogs[0].args,
+        ['[radar] spoke socket closed', o.radarId, 1006, '', 'after', 200, 'ms,', 0, 'frames,', 0, 'accepted']);
+});
+
+test('closes of a replaced or paused socket log nothing', () => {
+    const o = start();
+    radar.setRadarPaused(true);
+    try {
+        fire(o.socket, 'close', { code: 1000, reason: '' });
+        assert.equal(socketLogs.length, 0);
+    } finally {
+        radar.setRadarPaused(false);
+    }
+});
+
+/** Silences the overlay's once-per-socket warnings and replaces the
+ *  silent socket of `o`; returns the replace log's arguments. */
+function replaceSilent(o) {
+    o.rec.checkStale(performance.now() + STALE_MS + 1);
+    o.rec.checkStale(performance.now() + DEAD_SOCKET_MS + 1);
+    assert.notEqual(o.rec.ws, o.socket, 'replaced');
+    const warns = socketLogs.filter(l => l.level === 'warn');
+    assert.equal(warns.length, 1);
+    return warns[0].args;
+}
+
+test('replacing a silent socket logs frames, accepted and dropped spokes and the last refusal', (t) => {
+    t.mock.method(console, 'warn', () => {});
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    fire(o.socket, 'open');
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    send({ angle: 2047, range: 1000, data: cells(16, { 15: 4 }) },
+         { angle: 70, range: 1000, data: cells(16, { 15: 4 }) });
+    send({ angle: 18, range: 1000, data: [] });
+    send({ angle: 90, range: 1000, data: cells(16, { 15: 4 }) });
+    t.mock.restoreAll();
+    t.mock.method(performance, 'now', () => clock);
+
+    const args = replaceSilent(o);
+    assert.deepEqual(args, [
+        '[radar] replacing silent spoke socket', o.radarId, 'open;',
+        'silent', DEAD_SOCKET_MS + 1, 'ms,', 4, 'frames,', 1, 'accepted,', 4, 'dropped; last rejected:',
+        'angle out of range (90, spokesPerRevolution 64, max angle seen 2047)',
+    ]);
+});
+
+test('the replacement socket starts its own counts', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(console, 'warn', () => {});
+    const o = start();
+    send({ angle: 70, range: 1000, data: cells(16, { 15: 4 }) });
+    t.mock.restoreAll();
+    replaceSilent(o);
+    socketLogs.length = 0;
+
+    const replacement = sockets.at(-1);
+    fire(replacement, 'close', { code: 1006, reason: '' });
+    assert.deepEqual(socketLogs[0].args.slice(7), [0, 'frames,', 0, 'accepted']);
+    assert.equal(o.rec._describeLastReject(), 'none');
+});
+
+for (const [name, frame, reason, warnings] of [
+    ['a frame that does not decode', () => sendBytes(new Uint8Array([0x12, 0x05])), 'decode error', 1],
+    ['a frame without spokes', () => sendBytes(new Uint8Array(0)), 'frame without spokes', 0],
+    ['a spoke without data', () => send({ angle: 16, range: 1000, data: [] }), 'empty data', 0],
+    ['a spoke without a heading', () => {
+        radar.setBoatState(10, 20, null);
+        send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    }, 'no heading', 0],
+]) {
+    test(`the replace log names ${name} as the last refusal`, (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const warn = t.mock.method(console, 'warn', () => {});
+        const o = start();
+        frame();
+        frame();
+        // A bad frame warns once per socket, not per frame.
+        assert.equal(warn.mock.callCount(), warnings);
+        t.mock.restoreAll();
+        assert.equal(replaceSilent(o).at(-1), reason);
+    });
+}
 
 test('a socket close clears the picture and reports closed', () => {
     radar.setBoatState(10, 20, 0);

@@ -1337,7 +1337,8 @@
 //               waypoint; waypoint tap targets widened (route-wp-hit);
 //               OnMapContextMenu takes metersPerPixel.
 // v142 -> v143: one radar chip (NO DATA / NO HDG replaces the status
-//               chip on HudRadarCard / RadarsSection).
+//               chip on HudRadarCard / RadarsSection); radarLayer.js
+//               logs why spoke sockets close or are replaced.
 const CACHE_NAME = 'ona-plotter-v143';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which

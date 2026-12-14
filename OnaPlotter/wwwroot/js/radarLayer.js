@@ -71,6 +71,10 @@
 //     canvas. Each overlay reports its stream state (connecting, live,
 //     stale, closed, noHeading; dropped when a failing map takes it
 //     down) to C# through cfg.host.
+//   * Each socket counts frames, accepted and refused spokes and the
+//     last refusal reason (integers, reset per socket, no per-frame
+//     logging). Its close (info) and a silent-socket replacement (warn)
+//     log them, so console output tells why a socket churns.
 //   * The canvas sits in its own pane above the chart overlays and
 //     below the vector overlay pane, so routes, the course line and
 //     the range rings draw over the sweep, and night mode filters it
@@ -177,6 +181,17 @@ const DEAD_SOCKET_MS = 30_000;
 
 // How often the shared watchdog looks for stale overlays.
 const WATCHDOG_INTERVAL_MS = 1000;
+
+// Why the current socket's last refused spoke (or frame) painted
+// nothing; named in the close / replace logs so a churning socket says
+// whether spokes arrived and why they never reached the canvas.
+const REJECT = Object.freeze({
+    decode: 'decode error',
+    emptyFrame: 'frame without spokes',
+    emptyData: 'empty data',
+    angle: 'angle out of range',
+    noHeading: 'no heading',
+});
 
 // Leaflet pane holding the radar canvases. z 350 sits above the chart
 // overlays (chartOverlayPane, 260) and the weather radar (weatherPane,
@@ -618,6 +633,7 @@ class RadarOverlay {
         // Spokes refused for an angle outside 0..spokes-1.
         this.droppedSpokes = 0;
         this._warnedBadAngle = false;
+        this._resetSocketStats();
         // Antenna position from the spokes' lat/lon; null = use own boat.
         this.antenna = null;
         // Anchor the last reposition placed canvas and rings at, and
@@ -795,6 +811,7 @@ class RadarOverlay {
         }
         ws.binaryType = 'arraybuffer';
         this.ws = ws;
+        this._resetSocketStats();
         this.lastSpokeAt = null;
         this._openedAt = null;
         this._createdAt = performance.now();
@@ -808,12 +825,18 @@ class RadarOverlay {
         ws.addEventListener('message', (ev) => {
             if (this.ws !== ws) return;
             this._reconnectMs = null;
+            this._framesReceived++;
             this._onFrame(ev.data);
         });
-        ws.addEventListener('close', () => {
+        ws.addEventListener('close', (ev) => {
             // A socket replaced by pause / resume closes late; only the
             // current one clears the picture and schedules a reconnect.
             if (this.destroyed || this.paused || this.ws !== ws) return;
+            // Lifetime from the open, or from the attempt when the
+            // handshake never completed.
+            console.info('[radar] spoke socket closed', this.radarId, ev.code, ev.reason || '',
+                'after', Math.round(performance.now() - (this._openedAt ?? this._createdAt)), 'ms,',
+                this._framesReceived, 'frames,', this._spokesAccepted, 'accepted');
             this._onSocketLost();
         });
         ws.addEventListener('error', () => {
@@ -836,10 +859,40 @@ class RadarOverlay {
      *  from the start of the backoff ladder in case it fails. The
      *  picture was cleared when the socket went stale; the state goes
      *  from `stale` to `connecting`. */
-    _replaceSilentSocket() {
+    _replaceSilentSocket(silentMs) {
+        console.warn('[radar] replacing silent spoke socket', this.radarId,
+            this._openedAt === null ? 'handshake never completed;' : 'open;',
+            'silent', Math.round(silentMs), 'ms,', this._framesReceived, 'frames,',
+            this._spokesAccepted, 'accepted,', this._spokesRejected, 'dropped; last rejected:',
+            this._describeLastReject());
         this._dropSocket();
         this._reconnectMs = null;
         this._openWebsocket();
+    }
+
+    /** Zero the current socket's diagnostics (see the close and
+     *  replace logs). Integers and one constant string, so counting
+     *  costs the frame path nothing. */
+    _resetSocketStats() {
+        this._framesReceived = 0;
+        this._spokesAccepted = 0;
+        this._spokesRejected = 0;
+        this._maxAngleSeen = -1;
+        this._warnedBadFrame = false;
+        /** @type {string|null} one of REJECT */
+        this._lastReject = null;
+        this._lastRejectAngle = -1;
+    }
+
+    /** The last reason a spoke of the current socket was refused, for
+     *  the logs. Built only when logging.
+     *  Example: "angle out of range (2048, spokesPerRevolution 2048,
+     *  max angle seen 4095)". */
+    _describeLastReject() {
+        if (this._lastReject === null) return 'none';
+        if (this._lastReject !== REJECT.angle) return this._lastReject;
+        return `${REJECT.angle} (${this._lastRejectAngle}, spokesPerRevolution ${this.spokes}, `
+            + `max angle seen ${this._maxAngleSeen})`;
     }
 
     /** Forget and close the current socket. Its late events find
@@ -883,11 +936,19 @@ class RadarOverlay {
         try {
             msg = decodeRadarMessage(new Uint8Array(buffer));
         } catch (err) {
-            console.warn('[radar] bad spoke frame', err);
+            this._lastReject = REJECT.decode;
+            // Once per socket; the replace log counts the rest.
+            if (!this._warnedBadFrame) {
+                this._warnedBadFrame = true;
+                console.warn('[radar] bad spoke frame', this.radarId, err);
+            }
             return;
         }
         const spokes = msg.spokes;
-        if (spokes.length === 0) return;
+        if (spokes.length === 0) {
+            this._lastReject = REJECT.emptyFrame;
+            return;
+        }
 
         // Paint the new wedge. The painter folds clear-stale into the
         // same loop as paint-new, so each pixel is touched once per
@@ -901,7 +962,13 @@ class RadarOverlay {
         let antennaLat = NaN;
         let antennaLon = NaN;
         for (const spoke of spokes) {
-            if (spoke.data.length === 0 || !this._acceptSpoke(spoke)) continue;
+            if (spoke.data.length === 0) {
+                this._spokesRejected++;
+                this._lastReject = REJECT.emptyData;
+                continue;
+            }
+            if (!this._acceptSpoke(spoke)) continue;
+            this._spokesAccepted++;
             accepted = true;
             if (spoke.range > 0 && spoke.range !== this.wireRange) {
                 this._applyWireGeometry(spoke.range);
@@ -911,7 +978,10 @@ class RadarOverlay {
                 antennaLat = NaN;
                 antennaLon = NaN;
             }
-            if (!this._paintSpoke(spoke, dirty)) continue;
+            if (!this._paintSpoke(spoke, dirty)) {
+                this._lastReject = REJECT.noHeading;
+                continue;
+            }
             painted = true;
             if (spoke.lat !== undefined && spoke.lon !== undefined) {
                 antennaLat = spoke.lat;
@@ -962,7 +1032,7 @@ class RadarOverlay {
         const since = this.lastSpokeAt ?? this._openedAt ?? this._createdAt;
         const silent = now - since;
         if (this.state === 'stale') {
-            if (silent > DEAD_SOCKET_MS) this._replaceSilentSocket();
+            if (silent > DEAD_SOCKET_MS) this._replaceSilentSocket(silent);
             return;
         }
         if (silent <= STALE_MS) return;
@@ -1002,6 +1072,7 @@ class RadarOverlay {
      */
     _acceptSpoke(spoke) {
         const n = this.spokes;
+        if (spoke.angle > this._maxAngleSeen) this._maxAngleSeen = spoke.angle;
         // Same source choice as computeSpokeIndex: the bearing is
         // painted when trusted, or when there is no own heading.
         const usesBearing = spoke.bearing != null
@@ -1009,11 +1080,15 @@ class RadarOverlay {
         const bad = !(spoke.angle >= 0 && spoke.angle < n)
             || (usesBearing && !(spoke.bearing >= 0 && spoke.bearing < n));
         if (!bad) return true;
+        const value = usesBearing ? spoke.bearing : spoke.angle;
         this.droppedSpokes++;
+        this._spokesRejected++;
+        this._lastReject = REJECT.angle;
+        this._lastRejectAngle = value;
         if (!this._warnedBadAngle) {
             this._warnedBadAngle = true;
-            console.warn('[radar] dropping spokes outside 0..' + (n - 1), this.radarId,
-                usesBearing ? spoke.bearing : spoke.angle);
+            console.warn('[radar] dropping spokes outside 0..' + (n - 1), this.radarId, value,
+                'spokesPerRevolution', n, 'max angle seen', this._maxAngleSeen);
         }
         return false;
     }
