@@ -31,10 +31,17 @@ class FakeSocket {
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
     close() {
         this.closed = true;
-        for (const fn of this.listeners.close ?? []) fn();
+        // The browser's CloseEvent for a client close without a code.
+        for (const fn of this.listeners.close ?? []) fn({ code: 1005, reason: '' });
     }
 }
 globalThis.WebSocket = FakeSocket;
+// Every socket close logs a line (covered in the paint suite); keep it
+// out of this suite's output. Any other info passes through.
+const printInfo = console.info;
+console.info = (...args) => {
+    if (args[0] !== '[radar] spoke socket closed') printInfo.apply(console, args);
+};
 globalThis.document = {
     createElement: () => ({
         getContext: () => ({
