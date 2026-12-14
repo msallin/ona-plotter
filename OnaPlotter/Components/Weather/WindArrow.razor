@@ -1,0 +1,23 @@
+@* Wind direction arrow for the forecast tables: points downwind, where
+   the wind blows to. A square inline SVG, not a font glyph, so it
+   turns about its own centre inside a 1em box whatever the direction and
+   whatever the platform's fonts; it can't spill onto the speed beside
+   it. Drawn in currentColor, so it takes its cell's ink, night palettes
+   included. Nothing at all for an unknown direction. *@
+
+@if (FromDeg is int from)
+{
+    @* The polygon points down (north wind, blowing south) and the SVG
+       rotate() turns clockwise about the viewBox origin, the centre, so
+       the "from" bearing is the rotation as it stands. *@
+    <svg class="wx-arrow" viewBox="-12 -12 24 24" role="img" focusable="false">
+        <title>from @(from)°</title>
+        <polygon points="0,11 7,-9 0,-4 -7,-9" fill="currentColor" transform="rotate(@from)" />
+    </svg>
+}
+
+@code {
+    /// <summary>Direction the wind blows from, whole degrees true
+    /// (0..359); null draws nothing.</summary>
+    [Parameter] public int? FromDeg { get; set; }
+}

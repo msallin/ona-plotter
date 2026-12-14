@@ -149,9 +149,7 @@ public sealed record WeatherForecastView(
     private static WeatherForecastRow Row(WeatherPoint p, DateTime nowUtc, TimeZoneInfo zone) => new(
         Time: WeatherFormat.Clock(p.TimeUtc, nowUtc, zone),
         WindKn: WeatherFormat.Knots(p.WindSpeedMs),
-        WindFromDeg: p.WindDirectionRad is double d && double.IsFinite(d)
-            ? ((int)Math.Round(d * Format.RadToDeg) % 360 + 360) % 360
-            : null,
+        WindFromDeg: Format.WholeDegrees(p.WindDirectionRad),
         Gust: WeatherFormat.Gust(p.GustMs),
         GustClass: WeatherFormat.GustClass(p.GustMs),
         Pressure: WeatherFormat.Pressure(p.PressurePa),

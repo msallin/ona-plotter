@@ -1340,7 +1340,8 @@
 //               chip on HudRadarCard / RadarsSection); radarLayer.js
 //               logs why spoke sockets close or are replaced and
 //               rides through slow-link (1008) spoke stream drops.
-const CACHE_NAME = 'ona-plotter-v143';
+// v143 -> v144: forecast wind arrows are a fixed-size SVG (WindArrow).
+const CACHE_NAME = 'ona-plotter-v144';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

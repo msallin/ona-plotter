@@ -224,8 +224,16 @@ export function weatherForecast(hours = 36) {
         outside: { temperature: 287.15, pressure: 101300 - h * 60, cloudCover: 0.8 },
         water: { waveSignificantHeight: 1.2, wavePeriod: 7, waveDirection: 4.0 },
         // A gale-band gust at +3 h and +4 h: one of them is a 3-hourly
-        // row whichever record the card starts from.
-        wind: { speedTrue: 7.2, directionTrue: 4.01, gust: 10.3 + (h === 3 || h === 4 ? 8 : 0) },
+        // row whichever record the card starts from. The direction veers
+        // 45 deg an hour, so hourly and 3-hourly rows alike show every
+        // compass point (N, NE, ... NW) for the arrows, and from +2 h the
+        // speed cycles through 14, 17, 3 and 6 kn, so one- and two-digit
+        // speeds sit beside them.
+        wind: {
+            speedTrue: h < 2 ? 7.2 : [1.5, 3.1, 7.2, 9.0][h % 4],
+            directionTrue: ((h * 45) % 360) * Math.PI / 180,
+            gust: 10.3 + (h === 3 || h === 4 ? 8 : 0),
+        },
     }));
 }
 

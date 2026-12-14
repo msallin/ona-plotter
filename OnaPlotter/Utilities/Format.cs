@@ -31,13 +31,24 @@ public static class Format
     /// 359.4 deg -> "359"    -pi/2 -> "270"    5*pi/2 -> "90"
     /// </code>
     /// </summary>
-    public static string Degrees(double? rad)
+    public static string Degrees(double? rad) =>
+        WholeDegrees(rad) is int deg ? deg.ToString(CultureInfo.InvariantCulture) : "--";
+
+    /// <summary>
+    /// An angle in radians as whole degrees 0..359, rounded the way
+    /// <see cref="Degrees"/> prints it, so a drawn direction (the forecast
+    /// wind arrow) and its "230°" text agree. Null for null or a
+    /// non-finite value.
+    /// <code>
+    /// 4.01 rad -> 230    359.6 deg -> 0    -pi/2 -> 270    NaN -> null
+    /// </code>
+    /// </summary>
+    public static int? WholeDegrees(double? rad)
     {
-        if (rad is not double r || !double.IsFinite(r)) return "--";
+        if (rad is not double r || !double.IsFinite(r)) return null;
         // Integer arithmetic after rounding: no "-0" for a tiny negative.
         int deg = (int)(Math.Round(r * RadToDeg, MidpointRounding.AwayFromZero) % 360);
-        if (deg < 0) deg += 360;
-        return deg.ToString(CultureInfo.InvariantCulture);
+        return deg < 0 ? deg + 360 : deg;
     }
 
     /// <summary>Formats a distance in meters as nautical miles (2 decimals under 10nm, 1 above).</summary>

@@ -5,8 +5,9 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// Pins the forecast table markup: the columns follow the view, gust
-/// bands carry their class, the wind arrow turns with the direction and
-/// the compact (HUD) form drops title and footer.
+/// bands carry their class, the wind arrow (<see cref="WindArrow"/>) turns
+/// with the direction beside the speed and the compact (HUD) form drops
+/// title and footer.
 /// </summary>
 public class WeatherForecastCardTests
 {
@@ -28,10 +29,21 @@ public class WeatherForecastCardTests
         await Assert.That(cut.FindAll(".wx-head [role=columnheader]").Count).IsEqualTo(4);
         await Assert.That(cut.Find(".wx-table").ClassList.Contains("wx-cols-4")).IsTrue();
         await Assert.That(cut.Find(".wx-row .wx-time").TextContent).IsEqualTo("12:00");
-        await Assert.That(cut.Find(".wx-row .wx-wind").TextContent.Trim()).Contains("14");
-        await Assert.That(cut.Find(".wx-arrow").GetAttribute("style")).IsEqualTo("transform: rotate(230deg)");
+        await Assert.That(cut.Find(".wx-row .wx-wind .wx-kn").TextContent).IsEqualTo("14");
+        await Assert.That(cut.Find(".wx-row .wx-wind svg.wx-arrow polygon").GetAttribute("transform")).IsEqualTo("rotate(230)");
         await Assert.That(cut.Find(".wx-card-title").TextContent).IsEqualTo("Forecast at the boat");
         await Assert.That(cut.Find(".wx-footer").TextContent).IsEqualTo("OpenMeteo · 12:00");
+    }
+
+    [Test]
+    public async Task NoWindDirection_TheSpeedWithoutAnArrow()
+    {
+        using var ctx = new BunitContext();
+        var cut = ctx.Render<WeatherForecastCard>(p => p.Add(x => x.View,
+            View(rows: [Row() with { WindFromDeg = null }])));
+
+        await Assert.That(cut.FindAll(".wx-arrow").Count).IsEqualTo(0);
+        await Assert.That(cut.Find(".wx-row .wx-wind .wx-kn").TextContent).IsEqualTo("14");
     }
 
     [Test]

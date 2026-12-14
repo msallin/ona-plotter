@@ -31,7 +31,9 @@ public class RouteForecastTableTests
         var cells = cut.FindAll(".wx-row [role=cell]").Select(c => c.TextContent.Trim()).ToList();
         await Assert.That(cells[0]).IsEqualTo("WP 3");
         await Assert.That(cells[1]).IsEqualTo("14:18");
-        await Assert.That(cells[2]).Contains("14");
+        await Assert.That(cut.Find(".wx-wind .wx-kn").TextContent).IsEqualTo("14");
+        // Wind from the south (pi rad): the arrow points north.
+        await Assert.That(cut.Find(".wx-wind svg.wx-arrow polygon").GetAttribute("transform")).IsEqualTo("rotate(180)");
         await Assert.That(cells[3]).IsEqualTo("g35");
         await Assert.That(cells[4]).IsEqualTo("1.2 m / 7 s");
         await Assert.That(cut.Find(".wx-gust").ClassList.Contains("wx-strong")).IsTrue();
@@ -48,6 +50,9 @@ public class RouteForecastTableTests
 
         var rows = cut.FindAll(".wx-row");
         await Assert.That(rows[0].QuerySelector(".route-wx-eta")!.TextContent).IsEqualTo("ETA --");
+        // No direction in the record: the speed alone.
+        await Assert.That(rows[0].QuerySelector(".wx-arrow")).IsNull();
+        await Assert.That(rows[0].QuerySelector(".wx-kn")!.TextContent).IsEqualTo("10");
         await Assert.That(rows[1].QuerySelector(".wx-wind")!.TextContent).IsEqualTo("beyond forecast");
     }
 
