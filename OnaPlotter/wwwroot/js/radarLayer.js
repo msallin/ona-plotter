@@ -75,6 +75,9 @@
 //     last refusal reason (integers, reset per socket, no per-frame
 //     logging). Its close (info) and a silent-socket replacement (warn)
 //     log them, so console output tells why a socket churns.
+//   * A socket the server closes as too slow (1008) after delivering
+//     spokes keeps the picture and state and reopens after 500 ms;
+//     the stale watchdog still blanks it 5 s after the last spoke.
 //   * The canvas sits in its own pane above the chart overlays and
 //     below the vector overlay pane, so routes, the course line and
 //     the range rings draw over the sweep, and night mode filters it
@@ -181,6 +184,15 @@ const DEAD_SOCKET_MS = 30_000;
 
 // How often the shared watchdog looks for stale overlays.
 const WATCHDOG_INTERVAL_MS = 1000;
+
+// Close code signalk-server's binary stream manager sends when the
+// client falls behind (ws.bufferedAmount above 256 KB for more than 30
+// frames in a row: "Client cannot keep up with data rate"), e.g. on a
+// slow relay. Spokes were flowing, so the server is fine: the overlay
+// keeps its picture and state and reopens after THROUGHPUT_REOPEN_MS,
+// without the backoff, while each socket keeps delivering spokes.
+const CLOSE_TOO_SLOW = 1008;
+const THROUGHPUT_REOPEN_MS = 500;
 
 // Why the current socket's last refused spoke (or frame) painted
 // nothing; named in the close / replace logs so a churning socket says
@@ -633,6 +645,10 @@ class RadarOverlay {
         // Spokes refused for an angle outside 0..spokes-1.
         this.droppedSpokes = 0;
         this._warnedBadAngle = false;
+        // Sockets the server closed as too slow after delivering
+        // spokes (CLOSE_TOO_SLOW), reopened with the picture kept.
+        this.throughputReconnects = 0;
+        this._warnedSlowLink = false;
         this._resetSocketStats();
         // Antenna position from the spokes' lat/lon; null = use own boat.
         this.antenna = null;
@@ -798,13 +814,20 @@ class RadarOverlay {
         if (!this.ws) this._openWebsocket();
     }
 
-    _openWebsocket() {
+    /**
+     * @param {boolean} [keepPicture] reopening after a throughput drop:
+     *   state and last-spoke time carry over, so the stale watchdog
+     *   still blanks the picture STALE_MS after the last spoke.
+     */
+    _openWebsocket(keepPicture = false) {
         if (this.destroyed || this.paused || this.ws) return;
         let ws;
         try {
             ws = new WebSocket(this.spokeDataUrl);
         } catch (err) {
             console.warn('[radar] failed to open spoke WS', this.radarId, err);
+            // A reopen after a throughput drop still holds a picture.
+            this._resetPicture();
             this._setState('closed');
             this._retryLater();
             return;
@@ -812,10 +835,12 @@ class RadarOverlay {
         ws.binaryType = 'arraybuffer';
         this.ws = ws;
         this._resetSocketStats();
-        this.lastSpokeAt = null;
         this._openedAt = null;
         this._createdAt = performance.now();
-        this._setState('connecting');
+        if (!keepPicture) {
+            this.lastSpokeAt = null;
+            this._setState('connecting');
+        }
         // The backoff resets on the first message, not on `open`:
         // a server that accepts the upgrade and then drops the socket
         // (radar gone, plugin restarting) must keep stretching the wait.
@@ -832,12 +857,18 @@ class RadarOverlay {
             // A socket replaced by pause / resume closes late; only the
             // current one clears the picture and schedules a reconnect.
             if (this.destroyed || this.paused || this.ws !== ws) return;
+            // A too-slow close with nothing delivered may be a server
+            // that never streams; that one backs off like any close.
+            const tooSlow = ev.code === CLOSE_TOO_SLOW && this._spokesAccepted > 0;
+            if (tooSlow) this.throughputReconnects++;
             // Lifetime from the open, or from the attempt when the
             // handshake never completed.
             console.info('[radar] spoke socket closed', this.radarId, ev.code, ev.reason || '',
                 'after', Math.round(performance.now() - (this._openedAt ?? this._createdAt)), 'ms,',
-                this._framesReceived, 'frames,', this._spokesAccepted, 'accepted');
-            this._onSocketLost();
+                this._framesReceived, 'frames,', this._spokesAccepted, 'accepted,',
+                this.throughputReconnects, 'throughput reconnects');
+            if (tooSlow) this._onThroughputDrop();
+            else this._onSocketLost();
         });
         ws.addEventListener('error', () => {
             // onerror always precedes onclose; nothing to do here but
@@ -852,6 +883,22 @@ class RadarOverlay {
         this._resetPicture();
         this._setState('closed');
         this._retryLater();
+    }
+
+    /** The server dropped a socket that was delivering spokes because
+     *  the link can't carry the data rate (CLOSE_TOO_SLOW): keep the
+     *  picture and state, reopen after THROUGHPUT_REOPEN_MS. */
+    _onThroughputDrop() {
+        this._dropSocket();
+        if (!this._warnedSlowLink) {
+            this._warnedSlowLink = true;
+            console.warn('[radar] server dropped the spoke stream: link too slow for the radar data rate (code 1008)',
+                this.radarId);
+        }
+        this._retryTimer = setTimeout(() => {
+            this._retryTimer = null;
+            this._openWebsocket(true);
+        }, THROUGHPUT_REOPEN_MS);
     }
 
     /** The current socket stayed silent for DEAD_SOCKET_MS (see there),
@@ -1742,6 +1789,7 @@ function pixelPriority(pixelType, index) {
 
 // Exposed for tests; not part of the public interop API.
 export const _internal = {
+    THROUGHPUT_REOPEN_MS,
     DEFAULT_LEGEND_PIXELS,
     DEAD_SOCKET_MS,
     ANTENNA_REPOSITION_MIN_MS,

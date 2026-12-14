@@ -1338,7 +1338,8 @@
 //               OnMapContextMenu takes metersPerPixel.
 // v142 -> v143: one radar chip (NO DATA / NO HDG replaces the status
 //               chip on HudRadarCard / RadarsSection); radarLayer.js
-//               logs why spoke sockets close or are replaced.
+//               logs why spoke sockets close or are replaced and
+//               rides through slow-link (1008) spoke stream drops.
 const CACHE_NAME = 'ona-plotter-v143';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which

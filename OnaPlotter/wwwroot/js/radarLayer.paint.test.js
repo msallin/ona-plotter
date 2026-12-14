@@ -82,7 +82,9 @@ class FakeSocket {
 globalThis.WebSocket = FakeSocket;
 
 const radar = await import('./radarLayer.js');
-const { overlayFor, pixelPriority, STALE_MS, DEAD_SOCKET_MS, ANTENNA_REPOSITION_MIN_MS } = radar._internal;
+const {
+    overlayFor, pixelPriority, STALE_MS, DEAD_SOCKET_MS, ANTENNA_REPOSITION_MIN_MS, THROUGHPUT_REOPEN_MS,
+} = radar._internal;
 // Zoom 15: ~4.7 m per screen pixel at latitude 10.
 const map = { on() {}, off() {}, getPanes: () => ({ overlayPane: {} }), getZoom: () => 15 };
 
@@ -124,14 +126,15 @@ function fire(socket, type, ev = {}) {
     for (const fn of socket.listeners[type] ?? []) fn(ev);
 }
 
-// Every socket close (info) and silent-socket replacement (warn) logs a
-// line; collect those for the diagnostics tests instead of printing
-// them. Any other console output passes through.
+// Every socket close (info), silent-socket replacement and slow-link
+// drop (warn) logs a line; collect those for the diagnostics tests
+// instead of printing them. Any other console output passes through.
 const socketLogs = [];
+const SOCKET_LOG = /^\[radar\] (spoke socket closed|replacing silent spoke socket|server dropped the spoke stream)/;
 for (const level of ['info', 'warn']) {
     const print = console[level];
     console[level] = (...args) => {
-        if (/^\[radar\] (spoke socket closed|replacing silent spoke socket)$/.test(String(args[0]))) {
+        if (SOCKET_LOG.test(String(args[0]))) {
             socketLogs.push({ level, args });
             return;
         }
@@ -1126,7 +1129,7 @@ test('a server close logs code, reason, lifetime, frames and accepted spokes', (
     assert.deepEqual(socketLogs[0], {
         level: 'info',
         args: ['[radar] spoke socket closed', o.radarId, 1011, 'radar gone',
-            'after', 2500, 'ms,', 2, 'frames,', 2, 'accepted'],
+            'after', 2500, 'ms,', 2, 'frames,', 2, 'accepted,', 0, 'throughput reconnects'],
     });
 });
 
@@ -1137,7 +1140,8 @@ test('a close before the handshake completes counts its lifetime from the attemp
     clock = 1200;
     fire(o.socket, 'close', { code: 1006, reason: '' });
     assert.deepEqual(socketLogs[0].args,
-        ['[radar] spoke socket closed', o.radarId, 1006, '', 'after', 200, 'ms,', 0, 'frames,', 0, 'accepted']);
+        ['[radar] spoke socket closed', o.radarId, 1006, '', 'after', 200, 'ms,', 0, 'frames,', 0, 'accepted,',
+            0, 'throughput reconnects']);
 });
 
 test('closes of a replaced or paused socket log nothing', () => {
@@ -1197,7 +1201,7 @@ test('the replacement socket starts its own counts', (t) => {
 
     const replacement = sockets.at(-1);
     fire(replacement, 'close', { code: 1006, reason: '' });
-    assert.deepEqual(socketLogs[0].args.slice(7), [0, 'frames,', 0, 'accepted']);
+    assert.deepEqual(socketLogs[0].args.slice(7, 11), [0, 'frames,', 0, 'accepted,']);
     assert.equal(o.rec._describeLastReject(), 'none');
 });
 
@@ -1222,6 +1226,142 @@ for (const [name, frame, reason, warnings] of [
         assert.equal(replaceSilent(o).at(-1), reason);
     });
 }
+
+// --- Slow-link drops (close 1008) --------------------------------------
+
+/** The close signalk-server sends a client that can't keep up. */
+const tooSlow = { code: 1008, reason: 'Client cannot keep up with data rate' };
+
+test('a too-slow close after spokes keeps the picture and state and reopens after 500 ms', (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    fire(o.socket, 'open');
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    clock = 3000;
+    fire(o.socket, 'close', tooSlow);
+
+    assert.equal(o.lit(7, 4), true, 'picture kept');
+    assert.equal(o.screenLit(), true);
+    assert.equal(o.rec.state, 'live');
+    assert.equal(o.rec.throughputReconnects, 1);
+    const opened = sockets.length;
+    t.mock.timers.tick(THROUGHPUT_REOPEN_MS - 1);
+    assert.equal(sockets.length, opened, 'not before 500 ms');
+    t.mock.timers.tick(1);
+    assert.equal(sockets.length, opened + 1);
+    assert.equal(o.rec.ws, sockets.at(-1));
+    assert.equal(o.rec.state, 'live', 'the reopen does not report connecting');
+    assert.equal(o.lit(7, 4), true);
+
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live']);
+
+    // Logged: the close line carries the count; the explanation once.
+    assert.equal(socketLogs[0].args.at(-2), 1);
+    assert.equal(socketLogs.filter(l => l.level === 'warn').length, 1);
+    assert.deepEqual(socketLogs[1].args,
+        ['[radar] server dropped the spoke stream: link too slow for the radar data rate (code 1008)', o.radarId]);
+});
+
+test('each socket that keeps delivering reopens after 500 ms, without backoff growth', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    for (let i = 1; i <= 5; i++) {
+        send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+        const opened = sockets.length;
+        fire(sockets.at(-1), 'close', tooSlow);
+        t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
+        assert.equal(sockets.length, opened + 1, `reopen ${i} after 500 ms`);
+    }
+    assert.equal(o.rec.throughputReconnects, 5);
+    assert.equal(o.rec.state, 'live');
+    assert.equal(socketLogs.filter(l => l.level === 'warn').length, 1, 'explained once per overlay');
+});
+
+test('a too-slow close with no spoke delivered clears and backs off like any close', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    fire(o.socket, 'open');
+    sendBytes(new Uint8Array(0));
+    const opened = sockets.length;
+    fire(o.socket, 'close', tooSlow);
+
+    assert.equal(o.rec.state, 'closed');
+    assert.equal(o.rec.throughputReconnects, 0);
+    t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
+    assert.equal(sockets.length, opened, 'no quick reopen');
+    t.mock.timers.tick(3000 - THROUGHPUT_REOPEN_MS);
+    assert.equal(sockets.length, opened + 1, 'the normal 3 s backoff');
+    assert.equal(socketLogs.filter(l => l.level === 'warn').length, 0);
+});
+
+test('a reopened socket whose spoke never comes goes stale 5 s after the last spoke', (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const t0 = o.rec.lastSpokeAt;
+    clock += 1000;
+    fire(o.socket, 'close', tooSlow);
+    clock += THROUGHPUT_REOPEN_MS;
+    t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
+    fire(sockets.at(-1), 'open');
+
+    o.rec.checkStale(t0 + STALE_MS);
+    assert.equal(o.rec.state, 'live');
+    o.rec.checkStale(t0 + STALE_MS + 1);
+    assert.equal(o.rec.state, 'stale');
+    assert.equal(o.litCount(), 0, 'blanked');
+    assert.equal(o.screenLit(), false);
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'stale']);
+});
+
+test('a reopen after a too-slow close that cannot open clears and reports closed', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(console, 'warn', () => {});
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    fire(o.socket, 'close', tooSlow);
+    const Real = globalThis.WebSocket;
+    globalThis.WebSocket = class { constructor() { throw new Error('offline'); } };
+    try {
+        t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
+    } finally {
+        globalThis.WebSocket = Real;
+    }
+    assert.equal(o.rec.state, 'closed');
+    assert.equal(o.litCount(), 0);
+    assert.equal(o.screenLit(), false);
+});
+
+test('a pause during the 500 ms reopen wait opens nothing', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    fire(o.socket, 'close', tooSlow);
+    const opened = sockets.length;
+    radar.setRadarPaused(true);
+    try {
+        t.mock.timers.tick(60_000);
+        assert.equal(sockets.length, opened);
+        assert.equal(o.rec.state, 'closed');
+        assert.equal(o.litCount(), 0);
+    } finally {
+        radar.setRadarPaused(false);
+    }
+});
 
 test('a socket close clears the picture and reports closed', () => {
     radar.setBoatState(10, 20, 0);

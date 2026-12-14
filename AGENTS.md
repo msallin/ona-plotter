@@ -585,7 +585,11 @@ reports `OnSpokeStreamState` (`connecting`, `live`, `stale`, `closed`,
 `noHeading`, `dropped`); 5 s without spokes, a socket close or a page
 pause clears the canvas. A socket that stays silent for 30 s (accepted,
 or stuck in its handshake) is replaced at once, never backed off; a
-socket the server closes backs off. An attached spoke socket
+socket the server closes backs off, except a 1008 after spokes arrived
+(signalk-server's binary stream manager: "Client cannot keep up with
+data rate", a link too slow for the radar's data rate), which keeps the
+picture and state and reopens after 500 ms; the 5 s rule still blanks
+it. An attached spoke socket
 is what keeps mayara's AutoStandby from standing a warming radar down.
 The NO DATA / NO HDG chips come from
 `RadarStreamChip` only, so the HUD card and Layers agree; one
