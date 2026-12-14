@@ -36,11 +36,8 @@
                 <div class="wx-row" role="row">
                     <span class="wx-time" role="cell">@row.Time</span>
                     <span class="wx-wind" role="cell">
-                        @if (row.WindFromDeg is int from)
-                        {
-                            <span class="wx-arrow" aria-hidden="true" style="transform: rotate(@(from)deg)">&darr;</span>
-                        }
-                        @row.WindKn
+                        <WindArrow FromDeg="row.WindFromDeg" />
+                        <span class="wx-kn">@row.WindKn</span>
                     </span>
                     <span class="wx-gust @row.GustClass" role="cell">@row.Gust</span>
                     <span class="wx-pres" role="cell">@row.Pressure</span>

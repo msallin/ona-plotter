@@ -21,6 +21,32 @@ async function openContextMenu(page) {
     await expect(page.locator('.map-context-menu')).toBeVisible();
 }
 
+/**
+ * Every wind cell under `scope` draws its arrow (8 compass points in the
+ * stubbed forecast) clear of the speed: a square box inside the cell,
+ * at least 2 px left of the digits.
+ */
+async function expectArrowsBesideSpeeds(scope) {
+    const cells = await scope.locator('.wx-wind').evaluateAll(els => els
+        .filter(el => el.getBoundingClientRect().width > 0)
+        .map(el => {
+            const cell = el.getBoundingClientRect();
+            const arrow = el.querySelector('svg.wx-arrow')?.getBoundingClientRect();
+            const kn = el.querySelector('.wx-kn').getBoundingClientRect();
+            return {
+                kn: el.querySelector('.wx-kn').textContent,
+                square: !!arrow && Math.abs(arrow.width - arrow.height) < 0.5,
+                inside: !!arrow && arrow.left >= cell.left - 0.5 && arrow.right <= cell.right + 0.5,
+                gap: arrow ? kn.left - arrow.right : -1,
+            };
+        }));
+    expect(cells.length, 'wind cells').toBeGreaterThan(0);
+    for (const c of cells) {
+        expect(c.square && c.inside, `arrow beside ${c.kn} kn is a square in its cell`).toBe(true);
+        expect(c.gap, `gap between the arrow and ${c.kn} kn`).toBeGreaterThanOrEqual(2);
+    }
+}
+
 function warning(type, hoursFromNow = 6) {
     return {
         startTime: new Date(Date.now() - 3600_000).toISOString(),
@@ -70,6 +96,7 @@ test('provider: the HUD card shows the forecast and expands on a tap', async ({ 
     await expect(card.locator('.wx-row')).toHaveCount(5);
     // The 3 h record carries an 18.3 m/s (36 kn) gust: warn band.
     await expect(card.locator('.wx-gust.wx-strong')).toHaveCount(1);
+    await expectArrowsBesideSpeeds(card);
 
     await card.click();
     await expect(card.locator('.wx-row')).toHaveCount(0);
@@ -92,6 +119,12 @@ test('provider: Forecast here opens the forecast for the tapped position', async
     const sheet = page.locator('.wx-here-card');
     await expect(sheet.locator('.wx-row')).toHaveCount(8);
     await expect(sheet.locator('.wx-card-title')).toContainText('°N');
+    await expectArrowsBesideSpeeds(sheet);
+    // The sheet stays on the chart, whatever the table's width.
+    const mapBox = await page.locator('.map-container').boundingBox();
+    const sheetBox = await sheet.boundingBox();
+    expect(sheetBox.x >= mapBox.x && sheetBox.x + sheetBox.width <= mapBox.x + mapBox.width,
+        'Forecast here sheet inside the map').toBe(true);
     await expect(page.locator('.map-context-menu')).toHaveCount(0);
 
     await sheet.locator('button', { hasText: 'Close' }).click();
@@ -107,6 +140,35 @@ test('provider: Forecast here opens the forecast for the tapped position', async
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
+test.describe('on a 360 px phone', () => {
+    test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+    test('Forecast here fits the chart; only the table scrolls', async ({ page }) => {
+        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+        await mockWeather(page);
+        await stubSelfDelta(page, POSITION);
+
+        await page.goto('map');
+        await waitForMapReady(page);
+        await expect(page.locator('.hud-wx-summary')).toContainText('kn', FORECAST_WAIT);
+        await openContextMenu(page);
+        await page.locator('.ctx-menu-item', { hasText: 'Forecast here' }).click();
+
+        const sheet = page.locator('.wx-here-card');
+        await expect(sheet.locator('.wx-row')).toHaveCount(8);
+        await expectArrowsBesideSpeeds(sheet);
+        const mapBox = await page.locator('.map-container').boundingBox();
+        const sheetBox = await sheet.boundingBox();
+        expect(sheetBox.x >= mapBox.x && sheetBox.x + sheetBox.width <= mapBox.x + mapBox.width,
+            'Forecast here sheet inside the map').toBe(true);
+        // The title wraps inside the sheet instead of running off it.
+        const title = await sheet.locator('.wx-card-title').evaluate(el => el.scrollWidth <= el.clientWidth);
+        expect(title, 'title fits the sheet').toBe(true);
+        await assertBlazorErrorNotVisible();
+        if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+    });
+});
+
 test('provider: the Dashboard lists the coming day 3-hourly', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page);
@@ -117,6 +179,7 @@ test('provider: the Dashboard lists the coming day 3-hourly', async ({ page }) =
 
     await expect(page.locator('.dash-weather .wx-row')).toHaveCount(8, FORECAST_WAIT);
     await expect(page.locator('.dash-weather .wx-footer')).toContainText('OpenMeteo');
+    await expectArrowsBesideSpeeds(page.locator('.dash-weather'));
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });

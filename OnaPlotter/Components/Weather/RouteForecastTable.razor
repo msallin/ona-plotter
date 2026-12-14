@@ -34,11 +34,8 @@ else
                     else
                     {
                         <span class="wx-wind" role="cell">
-                            @if (p.WindDirectionRad is double d && double.IsFinite(d))
-                            {
-                                <span class="wx-arrow" aria-hidden="true" style="transform: rotate(@(Format.Degrees(d))deg)">&darr;</span>
-                            }
-                            @WeatherFormat.Knots(p.WindSpeedMs)
+                            <WindArrow FromDeg="Format.WholeDegrees(p.WindDirectionRad)" />
+                            <span class="wx-kn">@WeatherFormat.Knots(p.WindSpeedMs)</span>
                         </span>
                         <span class="wx-gust @WeatherFormat.GustClass(p.GustMs)" role="cell">@WeatherFormat.Gust(p.GustMs)</span>
                         <span class="wx-waves" role="cell">@WeatherFormat.Waves(p)</span>

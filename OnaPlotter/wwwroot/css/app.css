@@ -2134,7 +2134,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    their card. 4 px top + bottom margin matches the dial-to-value
    rhythm so both right-column cards have the same vertical cadence. */
 .hud-stack-tr .hud-card .wind-dial,
-.hud-stack-br .hud-card svg {
+.hud-stack-br .hud-card .compass-dial {
     display: block;
     margin: 4px auto;
 }
@@ -4984,7 +4984,7 @@ html.night-mode-global body {
          glyph, depth trend all hidden
        - TL position (lat/lon) hidden - intentionally minimal */
     .hud-stack-tr .wind-dial,
-    .hud-stack-br .hud-card svg {
+    .hud-stack-br .hud-card .compass-dial {
         display: none !important;
     }
     /* Compact-HUD typography: every corner card uses the same
@@ -6475,6 +6475,7 @@ html:fullscreen .chart-panel {
 .wx-card-title {
     font-weight: 600;
     margin-bottom: 4px;
+    overflow-wrap: anywhere;
 }
 .wx-message {
     font-size: 0.8rem;
@@ -6505,9 +6506,23 @@ html:fullscreen .chart-panel {
     letter-spacing: 0.05em;
     color: var(--sk-text-muted);
 }
+/* Wind cell: the arrow (WindArrow, a 1em square SVG) in its own slot
+   on the left, the speed pushed right, so arrows line up in a column,
+   speeds right-align and the two never touch. The speed alone carries
+   the row's baseline, which the grid aligns the cells on. */
+.wx-wind {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+}
 .wx-arrow {
-    display: inline-block;
-    line-height: 1;
+    flex: none;
+    width: 1em;
+    height: 1em;
+}
+.wx-kn {
+    margin-left: auto;
+    align-self: baseline;
 }
 .wx-strong { color: var(--sev-warn); font-weight: 600; }
 .wx-gale   { color: var(--sev-danger); font-weight: 700; }
@@ -6520,7 +6535,11 @@ html:fullscreen .chart-panel {
     column-gap: 8px;
     font-size: 0.85rem;
 }
-.dash-weather {
+/* On the Dashboard and the "Forecast here" sheet only the table
+   scrolls sideways when a narrow phone can't fit it (the waves column);
+   the title and footer stay put and wrap. */
+.dash-weather .wx-table,
+.wx-here-card .wx-table {
     overflow-x: auto;
 }
 /* HUD card: the collapsed card is a single title row, a full touch
@@ -6539,9 +6558,6 @@ html:fullscreen .chart-panel {
    whole map width (less the margins) on a phone. */
 .wx-here-card {
     max-width: min(560px, calc(100% - 32px));
-}
-.wx-here-card .wx-card {
-    overflow-x: auto;
 }
 .wx-here-actions {
     margin-top: 12px;
@@ -6562,7 +6578,8 @@ html:fullscreen .chart-panel {
 @container map (max-width: 719px) or (max-height: 440px) {
     .hud-wx-rows .wx-row:nth-child(n+5) { display: none; }
     .route-wx-label { display: none; }
-    .wx-here-card { padding: 16px; }
+    /* The whole map width (less the margins), not the table's. */
+    .wx-here-card { width: calc(100% - 32px); padding: 16px; }
     .wx-here-card .wx-table { column-gap: 8px; font-size: 0.85rem; }
 }
 

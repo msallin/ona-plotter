@@ -61,6 +61,26 @@ public class FormatTests
     }
 
     [Test]
+    [Arguments(0.0, 0)]
+    [Arguments(229.6, 230)]
+    [Arguments(359.6, 0)]
+    [Arguments(-90.0, 270)]
+    [Arguments(450.0, 90)]
+    public async Task WholeDegrees_RoundsAndWrapsLikeDegrees(double degrees, int expected)
+    {
+        await Assert.That(Format.WholeDegrees(degrees / Format.RadToDeg)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    public async Task WholeDegrees_MissingOrNonFinite_IsNull(double? rad)
+    {
+        await Assert.That(Format.WholeDegrees(rad)).IsNull();
+    }
+
+    [Test]
     public async Task Nm_Under10_TwoDecimals()
     {
         // 1852m = 1.00 nm
