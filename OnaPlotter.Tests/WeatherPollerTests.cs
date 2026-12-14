@@ -201,7 +201,9 @@ public class WeatherPollerTests
         rig.Client.Connect();
         rig.Advance(WeatherPoller.CheckInterval);
         await rig.Tick();
-        await Assert.That(rig.Store.LastFailure).IsEqualTo(WeatherFailure.Transient);
+        // The held provider and its forecast stay good: a failed check of
+        // the provider list is no forecast failure.
+        await Assert.That(rig.Store.LastFailure).IsNull();
         await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.Available);
 
         // Retried after the 1 min backoff, without another connect.
@@ -788,6 +790,58 @@ public class WeatherPollerTests
         var poller = new WeatherPoller(api, source, new WeatherForecastStore(), route, client, new SwitchableServer(), new FakeSettings(), time,
             NullLogger<WeatherPoller>.Instance);
         return (poller, api, routes, time);
+    }
+
+    [Test]
+    public async Task ProviderWatchProbeFails_RouteForecastCarriesOn_ProbeRetried()
+    {
+        // Open-meteo parks the warnings, so the provider list is re-read
+        // every 15 min. One of those reads hits a 503 while the boat's
+        // forecast is fresh; the helm then edits the active route.
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var api = new FakeWeatherApi
+        {
+            Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo"),
+        };
+        var store = new WeatherForecastStore();
+        var client = new FakeSignalkClient();
+        client.Data.ApplyPosition(Lat, Lon);
+        client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
+        var routes = new RouteForecastServiceTests.CoordsRouteApi();
+        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
+        var source = new PointForecastSource(api, new PointForecastCache(time), time);
+        var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
+        var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
+            NullLogger<WeatherPoller>.Instance);
+        async Task TickAfter(TimeSpan span)
+        {
+            time.Advance(span);
+            await poller.TickAsync(CancellationToken.None);
+        }
+
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(store.WarningsSupported).IsFalse();
+        await Assert.That(routes.Fetches).IsEqualTo(1);
+
+        api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(503);
+        await TickAfter(WeatherPoller.WarningsRefresh);
+        await Assert.That(api.ProviderCalls).IsEqualTo(2);
+        // The held forecast is still good: nothing reads as failed.
+        await Assert.That(store.LastFailure).IsNull();
+        await Assert.That(store.Availability).IsEqualTo(WeatherAvailability.Available);
+
+        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon + 0.1], [Lat + 0.2, Lon]];
+        route.RouteChanged("r1");
+        await TickAfter(WeatherPoller.CheckInterval);
+        await Assert.That(routes.Fetches).IsEqualTo(2);
+        await Assert.That(route.Legs.Count).IsEqualTo(2);
+
+        // The provider check is retried on its own backoff, not in 15 min.
+        api.Providers = () => FakeWeatherApi.OkProviders("OpenMeteo");
+        await TickAfter(WeatherPoller.BackoffMin - WeatherPoller.CheckInterval);
+        await Assert.That(api.ProviderCalls).IsEqualTo(3);
+        await Assert.That(store.LastFailure).IsNull();
     }
 
     [Test]
