@@ -141,6 +141,24 @@ public class ResourceExportRoundTripTests
         await Assert.That(back.PointMeta).IsNull();
     }
 
+    [Test]
+    public async Task NumericCustomName_RoundTripsInBothFormats()
+    {
+        // A stored name "003" is not generic, so it is the point's name
+        // (RoutePointNames.Resolve keeps it); a re-import must not turn
+        // it into WP1 on the next save.
+        RoutePointMeta?[] meta = [new("003", null), new("WP2", "b")];
+        var stored = Store("Numbered", Coords(2), meta);
+
+        var viaGpx = ResourceImporter.ParseGpx(ResourceExporter.RouteGpx(stored)!).Routes.Single();
+        var viaGeoJson = ResourceImporter.ParseGeoJson(ResourceExporter.RouteGeoJson(stored)!).Routes.Single();
+
+        await Assert.That(Text(viaGpx.PointMeta)).IsEqualTo("003/∅ | ∅/b");
+        await Assert.That(Text(viaGeoJson.PointMeta)).IsEqualTo("003/∅ | ∅/b");
+        await Assert.That(RoutePointNames.Resolve(viaGpx.PointMeta, 2)[0]).IsEqualTo("003");
+        await Assert.That(RoutePointNames.Resolve(viaGeoJson.PointMeta, 2)[0]).IsEqualTo("003");
+    }
+
     // ---------------- routes OnaPlotter saved export as before -------
 
     [Test]

@@ -913,7 +913,7 @@ public class ResourceImporterTests
     [Arguments("\"WP1\"")]                                          // a string
     [Arguments("null")]
     [Arguments("[5, {\"name\":7}, {\"description\":\"  \"}]")]  // malformed / blank entries only
-    [Arguments("[{\"name\":\"WP1\"},{\"name\":\"WP2\"},{\"name\":\"3\"}]")] // numbers only
+    [Arguments("[{\"name\":\"WP1\"},{\"name\":\"wp2\"},{\"name\":\"WP3\"}]")] // generic names only
     public async Task ParseGeoJson_UnusableCoordinatesMeta_IgnoredNotThrown(string coordinatesMeta)
     {
         var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(

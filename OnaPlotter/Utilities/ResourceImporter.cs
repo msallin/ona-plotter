@@ -211,7 +211,9 @@ public static class ResourceImporter
     /// descriptions (OnaPlotter's own GPX export, a GeoJSON route's
     /// <c>coordinatesMeta</c>). The description is taken verbatim: an
     /// own export carries it already decoded, so it is not decoded
-    /// again. A numbered name is dropped. A name that
+    /// again. A generic name (WP3) is dropped; other names, a bare number
+    /// like "003" included, are kept, since OnaPlotter stored them as
+    /// written. A name that
     /// would not survive as a waypoint id unchanged (too long, NMEA
     /// reserved or non-ASCII characters, see
     /// <see cref="RoutePointNames.IsSafe"/>) is read like a foreign GPX
@@ -226,7 +228,10 @@ public static class ResourceImporter
     /// </summary>
     private static RoutePointMeta? StoredPointMeta(string? name, string? desc)
     {
-        if (name is not null && IsPointNumber(name)) name = null;
+        // Only the generic WPn is dropped: a stored name such as "003" was
+        // kept by RoutePointNames.Resolve when it was saved, so it is the
+        // point's real name (unlike in a foreign GPX, see IsPointNumber).
+        if (RoutePointNames.IsGeneric(name)) name = null;
         if (name is not null && !RoutePointNames.IsSafe(name)) return RoutePointMetaFromGpx(name, desc);
         return name is null && desc is null ? null : new RoutePointMeta(name, desc);
     }
