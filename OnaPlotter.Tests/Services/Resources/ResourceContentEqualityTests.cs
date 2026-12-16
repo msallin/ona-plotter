@@ -43,6 +43,34 @@ public class ResourceContentEqualityTests
     }
 
     [Test]
+    public async Task RouteEquals_Different_CoordinatesMeta_Returns_False()
+    {
+        // Another client renames / re-describes points, same geometry:
+        // the update must reach the chart tooltips.
+        var a = WithMeta(MakeRoute("r1", "Alpha", "[[0,0],[1,1]]"), """[{"name":"WP1"},{"name":"WP2"}]""");
+        var b = WithMeta(MakeRoute("r1", "Alpha", "[[0,0],[1,1]]"), """[{"name":"WP1","description":"x"},{"name":"WP2"}]""");
+        await Assert.That(ResourceContentEquality.RouteEquals(a, b)).IsFalse();
+    }
+
+    [Test]
+    public async Task RouteEquals_CoordinatesMeta_AddedOrRemoved_Returns_False()
+    {
+        var plain = WithMeta(MakeRoute("r1", "Alpha", "[[0,0],[1,1]]"), null);
+        var withMeta = WithMeta(MakeRoute("r1", "Alpha", "[[0,0],[1,1]]"), """[{"name":"WP1"},{"name":"WP2"}]""");
+        await Assert.That(ResourceContentEquality.RouteEquals(plain, withMeta)).IsFalse();
+        await Assert.That(ResourceContentEquality.RouteEquals(withMeta, plain)).IsFalse();
+    }
+
+    [Test]
+    public async Task RouteEquals_Same_CoordinatesMeta_Returns_True()
+    {
+        const string meta = """[{"name":"WP1","description":"a"},{"name":"WP2"}]""";
+        var a = WithMeta(MakeRoute("r1", "Alpha", "[[0,0],[1,1]]"), meta);
+        var b = WithMeta(MakeRoute("r1", "Alpha", "[[0,0],[1,1]]"), meta);
+        await Assert.That(ResourceContentEquality.RouteEquals(a, b)).IsTrue();
+    }
+
+    [Test]
     public async Task RouteEquals_Different_Distance_Returns_False()
     {
         var a = MakeRoute("r1", "Alpha", "[[0,0]]", distance: 100.0);
@@ -186,6 +214,20 @@ public class ResourceContentEqualityTests
                 },
             },
         };
+    }
+
+    // Gives the route a properties block, with coordinatesMeta when
+    // metaJson is non-null.
+    private static SignalkRoute WithMeta(SignalkRoute route, string? metaJson)
+    {
+        JsonElement? meta = null;
+        if (metaJson is not null)
+        {
+            using var doc = JsonDocument.Parse(metaJson);
+            meta = doc.RootElement.Clone();
+        }
+        route.Feature!.Properties = new GeoJsonProperties { Name = route.Name, CoordinatesMeta = meta };
+        return route;
     }
 
     private static SignalkWaypoint MakeWaypoint(

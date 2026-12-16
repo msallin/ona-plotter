@@ -117,7 +117,17 @@ internal static class ResourceContentEquality
             && a.IsHazard == b.IsHazard
             && a.IsMob == b.IsMob
             && a.IsMobActive == b.IsMobActive
-            && a.MobAlarmId == b.MobAlarmId;
+            && a.MobAlarmId == b.MobAlarmId
+            && CoordinatesMetaEquals(a.CoordinatesMeta, b.CoordinatesMeta);
+    }
+
+    // Route point names / descriptions: another client may change only
+    // these (same geometry), and the tooltips must follow.
+    private static bool CoordinatesMetaEquals(JsonElement? a, JsonElement? b)
+    {
+        if (a is null && b is null) return true;
+        if (a is null || b is null) return false;
+        return JsonElementContentEquals(a.Value, b.Value);
     }
 
     private static bool PositionEquals(NotePosition? a, NotePosition? b)
