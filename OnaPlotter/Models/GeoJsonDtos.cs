@@ -61,7 +61,22 @@ internal sealed record GeoJsonTitleDescProperties(
 internal sealed record GeoJsonRouteProperties(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("description")] string Description,
-    [property: JsonPropertyName("distance")] double? Distance);
+    [property: JsonPropertyName("distance")] double? Distance)
+{
+    /// <summary>Per-point names / descriptions, parallel to the
+    /// coordinates. Elided when the route has no point meta, so such a
+    /// route exports exactly the name / description / distance bag.</summary>
+    [JsonPropertyName("coordinatesMeta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GeoJsonRoutePointMeta[]? CoordinatesMeta { get; init; }
+}
+
+/// <summary>One <c>coordinatesMeta</c> entry in a route export, in the
+/// Signal K resource shape: <c>{ "name": "WP1", "description": "..." }</c>,
+/// description elided when absent.</summary>
+internal sealed record GeoJsonRoutePointMeta(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description);
 
 internal sealed record GeoJsonTripProperties(
     [property: JsonPropertyName("name")] string Name,

@@ -872,4 +872,90 @@ public class ResourceImporterTests
         await Assert.That(() => ResourceImporter.Parse("not a file"))
             .Throws<FormatException>();
     }
+
+    // ---------------- GeoJSON coordinatesMeta -------------------------
+
+    private static string LineStringWithMeta(string coordinates, string coordinatesMeta) => $$$"""
+        {"type":"Feature","properties":{"name":"R","coordinatesMeta":{{{coordinatesMeta}}}},
+         "geometry":{"type":"LineString","coordinates":{{{coordinates}}}}}
+        """;
+
+    [Test]
+    public async Task ParseGeoJson_CoordinatesMeta_ReadIntoPointMeta()
+    {
+        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
+            "[[8.1,47.1],[8.2,47.2],[8.3,47.3]]",
+            """[{"name":"Buoy A","description":"red can"},{"name":"WP2"},{"name":"wp3","description":"Reef"}]""")).Routes.Single();
+
+        await Assert.That(r.PointMeta!.Length).IsEqualTo(3);
+        await Assert.That(r.PointMeta[0]).IsEqualTo(new RoutePointMeta("Buoy A", "red can"));
+        // Numbered names are left to the chart's numbering.
+        await Assert.That(r.PointMeta[1]).IsNull();
+        await Assert.That(r.PointMeta[2]).IsEqualTo(new RoutePointMeta(null, "Reef"));
+    }
+
+    [Test]
+    public async Task ParseGeoJson_CoordinatesMeta_SkippedPositionKeepsAlignment()
+    {
+        // The middle position is unreadable; the third point keeps entry 3.
+        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
+            "[[8.1,47.1],[8.2],[8.3,47.3]]",
+            """[{"description":"a"},{"description":"b"},{"description":"c"}]""")).Routes.Single();
+
+        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
+        await Assert.That(string.Join(",", r.PointMeta!.Select(m => m?.Description))).IsEqualTo("a,c");
+    }
+
+    [Test]
+    [Arguments("""[{"description":"a"}]""")]                          // shorter than the coordinates
+    [Arguments("""[{"description":"a"},{},{},{}]""")]                 // longer
+    [Arguments("""{"description":"a"}""")]                            // not an array
+    [Arguments("\"WP1\"")]                                          // a string
+    [Arguments("null")]
+    [Arguments("[5, {\"name\":7}, {\"description\":\"  \"}]")]  // malformed / blank entries only
+    [Arguments("[{\"name\":\"WP1\"},{\"name\":\"WP2\"},{\"name\":\"3\"}]")] // numbers only
+    public async Task ParseGeoJson_UnusableCoordinatesMeta_IgnoredNotThrown(string coordinatesMeta)
+    {
+        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
+            "[[8.1,47.1],[8.2,47.2],[8.3,47.3]]", coordinatesMeta)).Routes.Single();
+
+        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(3);
+        await Assert.That(r.PointMeta).IsNull();
+    }
+
+    [Test]
+    public async Task ParseGeoJson_MalformedEntryAmongGoodOnes_ReadsAsNull()
+    {
+        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
+            "[[8.1,47.1],[8.2,47.2],[8.3,47.3]]",
+            """[5, {"name":7,"description":"b"}, {"href":"/resources/waypoints/x"}]""")).Routes.Single();
+
+        await Assert.That(r.PointMeta!.Length).IsEqualTo(3);
+        await Assert.That(r.PointMeta[0]).IsNull();
+        await Assert.That(r.PointMeta[1]).IsEqualTo(new RoutePointMeta(null, "b"));
+        await Assert.That(r.PointMeta[2]).IsNull();
+    }
+
+    [Test]
+    public async Task ParseGpx_OwnExport_CustomNameKeptAsName_DescVerbatim()
+    {
+        // creator="OnaPlotter": rtept name is the stored point name and
+        // desc the stored description; a PredictWind-shaped desc is not
+        // decoded, a numbered name is dropped.
+        const string gpx = """
+            <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="OnaPlotter">
+              <rte>
+                <rtept lat="47.1" lon="8.1"><name>Buoy A</name><desc>red can</desc></rtept>
+                <rtept lat="47.2" lon="8.2"><name>WP2</name><desc>20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009</desc></rtept>
+                <rtept lat="47.3" lon="8.3"><name>WP3</name></rtept>
+              </rte>
+            </gpx>
+            """;
+
+        var meta = ResourceImporter.ParseGpx(gpx).Routes.Single().PointMeta!;
+
+        await Assert.That(meta[0]).IsEqualTo(new RoutePointMeta("Buoy A", "red can"));
+        await Assert.That(meta[1]).IsEqualTo(new RoutePointMeta(null, "20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009"));
+        await Assert.That(meta[2]).IsNull();
+    }
 }

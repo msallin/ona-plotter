@@ -68,6 +68,89 @@ public class ResourceExporterTests
         await Assert.That(ResourceExporter.RouteGeoJson(route)).IsNull();
     }
 
+    [Test]
+    public async Task RouteGpx_EveryRteptNamedAsTheServerNamesIt()
+    {
+        // No coordinatesMeta: the server's fallback WP1..WPn.
+        var route = MakeRoute("Plain", null, [[8.5, 47.4], [8.6, 47.5]]);
+
+        var gpx = ResourceExporter.RouteGpx(route)!;
+
+        await Assert.That(gpx).Contains("<rtept lat=\"47.400000\" lon=\"8.500000\">\n      <name>WP1</name>\n    </rtept>");
+        await Assert.That(gpx).Contains("<name>WP2</name>");
+        await Assert.That(gpx).DoesNotContain("<desc>");
+    }
+
+    [Test]
+    public async Task RouteGpx_PointMeta_NameThenDesc_ByRawIndex()
+    {
+        // The middle position is unreadable: the third point must keep
+        // the third meta entry and its raw-index name WP3.
+        var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.6], [8.7, 47.6]],
+            """[{"name":"Buoy A","description":"red can"},{"name":"WP2","description":"lost"},{"name":"WP3","description":"Reef & <rocks>"}]""");
+
+        var gpx = ResourceExporter.RouteGpx(route)!;
+
+        await Assert.That(gpx).Contains("<name>Buoy A</name>\n      <desc>red can</desc>");
+        await Assert.That(gpx).Contains("<name>WP3</name>\n      <desc>Reef &amp; &lt;rocks&gt;</desc>");
+        await Assert.That(gpx).DoesNotContain("lost");
+        await Assert.That(gpx).DoesNotContain("WP2");
+    }
+
+    [Test]
+    public async Task RouteGpx_UnsafeStoredName_ExportedAsTheServerResolvesIt()
+    {
+        // A peer client stored a name with an NMEA-reserved comma and a
+        // repeat; the export shows the names RouteFeatureBody would write.
+        var route = MakeRoute("Peer", null, [[8.5, 47.4], [8.6, 47.5]],
+            """[{"name":"Buoy, A"},{"name":"buoy a"}]""");
+
+        var gpx = ResourceExporter.RouteGpx(route)!;
+
+        await Assert.That(gpx).Contains("<name>Buoy A</name>");
+        await Assert.That(gpx).Contains("<name>WP2</name>");
+    }
+
+    [Test]
+    public async Task RouteGeoJson_WithoutPointMeta_HasNoCoordinatesMeta()
+    {
+        var route = MakeRoute("Plain", "d", [[8.5, 47.4], [8.6, 47.5]]);
+
+        var json = ResourceExporter.RouteGeoJson(route)!;
+
+        await Assert.That(json).DoesNotContain("coordinatesMeta");
+        using var doc = JsonDocument.Parse(json);
+        var props = doc.RootElement.GetProperty("properties");
+        await Assert.That(props.EnumerateObject().Select(p => p.Name).ToArray())
+            .IsEquivalentTo(new[] { "name", "description", "distance" });
+    }
+
+    [Test]
+    public async Task RouteGeoJson_PointMeta_OneEntryPerExportedPoint()
+    {
+        var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.6], [8.7, 47.6]],
+            """[{"name":"Buoy A","description":"red can"},{"name":"WP2","description":"lost"},{"name":"WP3"}]""");
+
+        using var doc = JsonDocument.Parse(ResourceExporter.RouteGeoJson(route)!);
+        var meta = doc.RootElement.GetProperty("properties").GetProperty("coordinatesMeta");
+
+        await Assert.That(meta.GetArrayLength()).IsEqualTo(2);
+        await Assert.That(meta[0].GetRawText().Replace(" ", "").Replace("\n", "").Replace("\r", ""))
+            .IsEqualTo("""{"name":"BuoyA","description":"redcan"}""");
+        await Assert.That(meta[1].GetProperty("name").GetString()).IsEqualTo("WP3");
+        await Assert.That(meta[1].TryGetProperty("description", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task WaypointGpx_EmitsDescWhenPresent()
+    {
+        var w = new SignalkWaypoint { Name = "A", Description = "Sand & mud", Latitude = 47.2, Longitude = 8.7 };
+        var bare = new SignalkWaypoint { Name = "B", Latitude = 47.2, Longitude = 8.7 };
+
+        await Assert.That(ResourceExporter.WaypointGpx(w)!).Contains("<name>A</name>\n    <desc>Sand &amp; mud</desc>");
+        await Assert.That(ResourceExporter.WaypointGpx(bare)!).DoesNotContain("<desc>");
+    }
+
     // ---------------- Waypoint --------------------------------------
 
     [Test]
@@ -484,7 +567,8 @@ public class ResourceExporterTests
 
     // ---------------- helpers ---------------------------------------
 
-    private static SignalkRoute MakeRoute(string name, string? description, double[][] coordsLonLat)
+    private static SignalkRoute MakeRoute(string name, string? description, double[][] coordsLonLat,
+        string? coordinatesMetaJson = null)
     {
         // Build a JsonElement that looks like the SignalK route
         // payload: feature.geometry.coordinates is the lon/lat array.
@@ -501,6 +585,10 @@ public class ResourceExporterTests
                 {
                     Type = "LineString",
                     Coordinates = doc.RootElement.Clone(),
+                },
+                Properties = coordinatesMetaJson is null ? null : new GeoJsonProperties
+                {
+                    CoordinatesMeta = JsonDocument.Parse(coordinatesMetaJson).RootElement.Clone(),
                 },
             },
         };

@@ -48,7 +48,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
   resources so other SignalK apps see them too. GPX import/export
   (decimal-comma coordinates accepted; route point names, e.g.
   PredictWind forecasts, kept as waypoint descriptions and shown on the
-  chart).
+  chart; exports carry the point names and descriptions).
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
   replay, passage stats, live SignalK path inventory.
 - **Alarms** for depth, CPA, wind shift, anchor drag, deadman and
