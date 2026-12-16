@@ -13,7 +13,9 @@ namespace OnaPlotter.Models;
 // Two flavours of properties bags are needed:
 //
 // - Export features (Route / Waypoint / Note / Trip / Region): null
-//   fields stay in the output (no `DefaultIgnoreCondition`).
+//   fields stay in the output (no `DefaultIgnoreCondition`), except the
+//   optional route `coordinatesMeta` block and waypoint `description`,
+//   which are elided so routes / waypoints without them keep their shape.
 // - Share features (Map.razor.cs + Resources.razor share-blobs): nullable
 //   fields with `[JsonIgnore(Condition = WhenWritingNull)]` so a missing
 //   createdAt / name elides.
@@ -42,13 +44,22 @@ internal sealed record GeoJsonMultiPolygonGeometry(
 
 // ------------- Export-feature properties bags ------------------------
 //
-// No JsonIgnore on nullable fields: matches ResourceExporter's PrettyJson
-// behaviour where `distance: null` round-trips literally. A
-// docs-cosmetic fix that elides nulls would change the wire shape;
-// out of scope for this batch.
+// No JsonIgnore on the positional nullable fields: `distance: null`
+// round-trips literally. Eliding those would change the wire shape. The
+// optional add-ons (route coordinatesMeta, waypoint description) are
+// init properties with WhenWritingNull, so a resource without them
+// exports exactly the base bag.
 
-internal sealed record GeoJsonNameProperties(
-    [property: JsonPropertyName("name")] string Name);
+/// <summary>Waypoint export properties: <c>name</c>, plus
+/// <c>description</c> when the waypoint has one (elided otherwise, so a
+/// waypoint without description keeps the name-only bag).</summary>
+internal sealed record GeoJsonWaypointProperties(
+    [property: JsonPropertyName("name")] string Name)
+{
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+}
 
 internal sealed record GeoJsonNameDescProperties(
     [property: JsonPropertyName("name")] string Name,
@@ -105,7 +116,7 @@ internal sealed record GeoJsonRouteFeature(
 
 internal sealed record GeoJsonWaypointFeature(
     [property: JsonPropertyName("type")] string Type,
-    [property: JsonPropertyName("properties")] GeoJsonNameProperties Properties,
+    [property: JsonPropertyName("properties")] GeoJsonWaypointProperties Properties,
     [property: JsonPropertyName("geometry")] GeoJsonPointGeometry Geometry);
 
 internal sealed record GeoJsonNoteFeature(

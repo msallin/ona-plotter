@@ -13,8 +13,9 @@ namespace OnaPlotter.Services.Json;
 /// <para>
 /// Per-record <c>[JsonIgnore(Condition = WhenWritingNull)]</c> on
 /// share-blob nullable fields elides absent values from share blobs.
-/// Export-feature properties don't carry the attribute, so exports
-/// emit nulls literally.
+/// Export-feature properties emit nulls literally, except the optional
+/// route <c>coordinatesMeta</c> and waypoint <c>description</c>, which
+/// are elided so resources without them keep their shape.
 /// </para>
 /// <para>
 /// Adding a new export shape: drop a <c>[JsonSerializable(typeof(T))]</c>

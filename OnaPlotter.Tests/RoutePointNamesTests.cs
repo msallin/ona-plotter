@@ -162,4 +162,19 @@ public class RoutePointNamesTests
         await Assert.That(names.Any(n => n.IndexOfAny([',', '*']) >= 0)).IsFalse();
         await Assert.That(names.All(n => n.Length <= RoutePointNames.MaxLength && n.All(c => c is >= ' ' and <= '}'))).IsTrue();
     }
+
+    [Test]
+    [Arguments("Buoy A", true)]
+    [Arguments("WP3", true)]
+    [Arguments("Exactly 16 chars", true)]
+    [Arguments("Exactly 17 chars.", false)]
+    [Arguments("Buoy, A", false)]
+    [Arguments("Bøje", false)]
+    [Arguments(" Buoy", false)]
+    [Arguments("tab\there", false)]
+    [Arguments("", false)]
+    public async Task IsSafe_TrueOnlyWhenWrittenUnchanged(string name, bool expected)
+    {
+        await Assert.That(RoutePointNames.IsSafe(name)).IsEqualTo(expected);
+    }
 }

@@ -958,4 +958,69 @@ public class ResourceImporterTests
         await Assert.That(meta[1]).IsEqualTo(new RoutePointMeta(null, "20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009"));
         await Assert.That(meta[2]).IsNull();
     }
+
+    [Test]
+    [Arguments("[8.2,null]")]
+    [Arguments("[\"x\",47.2]")]
+    [Arguments("[8.2,true]")]
+    [Arguments("[8.2]")]
+    public async Task ParseGeoJson_UnreadablePosition_SkippedWithMetaAligned(string bad)
+    {
+        // The chart and the exporter skip such a position; the import
+        // must too, not throw into the page.
+        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
+            $"[[8.1,47.1],{bad},[8.3,47.3]]",
+            """[{"description":"a"},{"description":"b"},{"description":"c"}]""")).Routes.Single();
+
+        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
+        await Assert.That(string.Join(",", r.PointMeta!.Select(m => m?.Description))).IsEqualTo("a,c");
+    }
+
+    [Test]
+    [Arguments("[8.2,null]")]
+    [Arguments("[\"x\",47.2]")]
+    public async Task ParseGeoJson_PointWithNonNumericCoordinate_Skipped(string coordinates)
+    {
+        var json = $$$"""{"type":"Feature","properties":{"name":"W"},"geometry":{"type":"Point","coordinates":{{{coordinates}}}}}""";
+
+        var result = ResourceImporter.ParseGeoJson(json);
+
+        await Assert.That(result.TotalCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ParseGeoJson_CoordinatesMeta_UnsafeNameBecomesDescription()
+    {
+        // A raw Signal K dump of a route another client stored with
+        // PredictWind's names: the full text survives as description
+        // instead of being cut to a 16-character waypoint id.
+        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
+            "[[8.1,47.1],[8.2,47.2],[8.3,47.3]]",
+            """[{"name":"20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009"},{"name":"Buoy, A","description":"red can"},{"name":" Harbour ","description":" quay 3 "}]""")).Routes.Single();
+
+        await Assert.That(r.PointMeta![0]).IsEqualTo(new RoutePointMeta(null,
+            "2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa"));
+        await Assert.That(r.PointMeta[1]).IsEqualTo(new RoutePointMeta(null, "Buoy, A · red can"));
+        // Trimmed, then safe: kept as the name.
+        await Assert.That(r.PointMeta[2]).IsEqualTo(new RoutePointMeta("Harbour", "quay 3"));
+    }
+
+    [Test]
+    public async Task ParseGpx_OwnExport_UnsafeNameBecomesDescription()
+    {
+        const string gpx = """
+            <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="OnaPlotter">
+              <rte>
+                <rtept lat="47.1" lon="8.1"><name>20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009</name></rtept>
+                <rtept lat="47.2" lon="8.2"><name>A name far too long for NMEA</name><desc>note</desc></rtept>
+              </rte>
+            </gpx>
+            """;
+
+        var meta = ResourceImporter.ParseGpx(gpx).Routes.Single().PointMeta!;
+
+        await Assert.That(meta[0]).IsEqualTo(new RoutePointMeta(null,
+            "2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa"));
+        await Assert.That(meta[1]).IsEqualTo(new RoutePointMeta(null, "A name far too long for NMEA · note"));
+    }
 }

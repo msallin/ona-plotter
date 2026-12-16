@@ -69,15 +69,17 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task RouteGpx_EveryRteptNamedAsTheServerNamesIt()
+    public async Task RouteGpx_NumberedNamesLeftOut()
     {
-        // No coordinatesMeta: the server's fallback WP1..WPn.
-        var route = MakeRoute("Plain", null, [[8.5, 47.4], [8.6, 47.5]]);
+        // WP1..WPn say nothing a reader's own numbering doesn't: bare
+        // positions, as before point meta was exported.
+        var route = MakeRoute("Plain", null, [[8.5, 47.4], [8.6, 47.5]],
+            """[{"name":"WP1"},{"name":"WP2"}]""");
 
         var gpx = ResourceExporter.RouteGpx(route)!;
 
-        await Assert.That(gpx).Contains("<rtept lat=\"47.400000\" lon=\"8.500000\">\n      <name>WP1</name>\n    </rtept>");
-        await Assert.That(gpx).Contains("<name>WP2</name>");
+        await Assert.That(gpx).Contains("<rtept lat=\"47.400000\" lon=\"8.500000\" />");
+        await Assert.That(gpx).DoesNotContain("WP1");
         await Assert.That(gpx).DoesNotContain("<desc>");
     }
 
@@ -85,30 +87,100 @@ public class ResourceExporterTests
     public async Task RouteGpx_PointMeta_NameThenDesc_ByRawIndex()
     {
         // The middle position is unreadable: the third point must keep
-        // the third meta entry and its raw-index name WP3.
+        // the third meta entry (its numbered name WP3 is left out).
         var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.6], [8.7, 47.6]],
-            """[{"name":"Buoy A","description":"red can"},{"name":"WP2","description":"lost"},{"name":"WP3","description":"Reef & <rocks>"}]""");
+            """[{"name":"Buoy A","description":"red can"},{"name":"Lost","description":"lost"},{"name":"WP3","description":"Reef & <rocks>"}]""");
 
         var gpx = ResourceExporter.RouteGpx(route)!;
 
         await Assert.That(gpx).Contains("<name>Buoy A</name>\n      <desc>red can</desc>");
-        await Assert.That(gpx).Contains("<name>WP3</name>\n      <desc>Reef &amp; &lt;rocks&gt;</desc>");
+        await Assert.That(gpx).Contains("<rtept lat=\"47.600000\" lon=\"8.700000\">\n      <desc>Reef &amp; &lt;rocks&gt;</desc>");
         await Assert.That(gpx).DoesNotContain("lost");
-        await Assert.That(gpx).DoesNotContain("WP2");
+        await Assert.That(gpx).DoesNotContain("Lost");
+        await Assert.That(gpx).DoesNotContain("WP3");
     }
 
     [Test]
-    public async Task RouteGpx_UnsafeStoredName_ExportedAsTheServerResolvesIt()
+    public async Task RouteGpx_UnsafeStoredName_ExportedAsOnaPlotterWritesIt()
     {
         // A peer client stored a name with an NMEA-reserved comma and a
-        // repeat; the export shows the names RouteFeatureBody would write.
+        // repeat; the export shows the names RouteFeatureBody would write
+        // (the repeat falls back to WP2, which is left out).
         var route = MakeRoute("Peer", null, [[8.5, 47.4], [8.6, 47.5]],
             """[{"name":"Buoy, A"},{"name":"buoy a"}]""");
 
         var gpx = ResourceExporter.RouteGpx(route)!;
 
         await Assert.That(gpx).Contains("<name>Buoy A</name>");
-        await Assert.That(gpx).Contains("<name>WP2</name>");
+        await Assert.That(gpx).DoesNotContain("buoy a");
+        await Assert.That(gpx).DoesNotContain("WP2");
+    }
+
+    [Test]
+    [Arguments("[8.6,null]")]
+    [Arguments("[\"x\",47.5]")]
+    [Arguments("null")]
+    public async Task RouteExport_NonNumericPosition_SkippedNotThrown(string bad)
+    {
+        var route = MakeRoute("Gap", null, [[8.5, 47.4], [8.7, 47.6]]);
+        var coords = JsonDocument.Parse($"[[8.5,47.4],{bad},[8.7,47.6]]").RootElement.Clone();
+        route.Feature!.Geometry!.Coordinates = coords;
+        route.Feature.Properties = new GeoJsonProperties
+        {
+            CoordinatesMeta = JsonDocument.Parse("""[{"description":"a"},{"description":"b"},{"description":"c"}]""").RootElement.Clone(),
+        };
+
+        var gpx = ResourceExporter.RouteGpx(route)!;
+        using var doc = JsonDocument.Parse(ResourceExporter.RouteGeoJson(route)!);
+
+        await Assert.That(gpx).Contains("<desc>a</desc>");
+        await Assert.That(gpx).DoesNotContain("<desc>b</desc>");
+        await Assert.That(gpx).Contains("<desc>c</desc>");
+        await Assert.That(doc.RootElement.GetProperty("geometry").GetProperty("coordinates").GetArrayLength()).IsEqualTo(2);
+        await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("coordinatesMeta")[1]
+            .GetProperty("description").GetString()).IsEqualTo("c");
+    }
+
+    [Test]
+    public async Task RouteGpx_NoReadablePosition_ReturnsNull()
+    {
+        // Same exit as RouteGeoJson: the page shows "Nothing to export".
+        var route = MakeRoute("Broken", null, [[8.5], [8.6]]);
+
+        await Assert.That(ResourceExporter.RouteGpx(route)).IsNull();
+        await Assert.That(ResourceExporter.RouteGeoJson(route)).IsNull();
+    }
+
+    [Test]
+    public async Task RouteGpx_XmlInvalidCharacters_DroppedNotThrown()
+    {
+        // A peer client or a GeoJSON import stored a control character;
+        // the XML writer would throw on it.
+        var route = MakeRoute("Bad\u0001name", "d\u0008esc", [[8.5, 47.4], [8.6, 47.5]],
+            """[{"name":"Buoy A","description":"bad \u0001 char"},{"description":"\u0002"}]""");
+
+        var gpx = ResourceExporter.RouteGpx(route)!;
+
+        await Assert.That(gpx).Contains("<name>Badname</name>");
+        await Assert.That(gpx).Contains("<desc>desc</desc>");
+        await Assert.That(gpx).Contains("<desc>bad  char</desc>");
+        // A description of nothing but invalid characters writes no desc.
+        await Assert.That(gpx).Contains("<rtept lat=\"47.500000\" lon=\"8.600000\" />");
+    }
+
+    [Test]
+    [Arguments("plain", "plain")]
+    [Arguments("tab\tcr\rlf\n", "tab\tcr\rlf\n")]
+    [Arguments("a\u0000b\u001Fc", "abc")]
+    [Arguments("emoji \uD83D\uDE00 kept", "emoji \uD83D\uDE00 kept")]
+    [Arguments("lone \uD83D high", "lone  high")]
+    [Arguments("lone \uDE00 low", "lone  low")]
+    [Arguments("end \uD83D", "end ")]
+    [Arguments("\uFFFE\uFFFF", "")]
+    [Arguments("", "")]
+    public async Task XmlText_DropsOnlyXmlInvalidCharacters(string input, string expected)
+    {
+        await Assert.That(ResourceExporter.XmlText(input)).IsEqualTo(expected);
     }
 
     [Test]
@@ -139,6 +211,29 @@ public class ResourceExporterTests
             .IsEqualTo("""{"name":"BuoyA","description":"redcan"}""");
         await Assert.That(meta[1].GetProperty("name").GetString()).IsEqualTo("WP3");
         await Assert.That(meta[1].TryGetProperty("description", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task RouteGeoJson_NumberedNamesOnly_HasNoCoordinatesMeta()
+    {
+        var route = MakeRoute("Plain", "d", [[8.5, 47.4], [8.6, 47.5]],
+            """[{"name":"WP1"},{"href":"/resources/waypoints/x"}]""");
+
+        await Assert.That(ResourceExporter.RouteGeoJson(route)!).DoesNotContain("coordinatesMeta");
+    }
+
+    [Test]
+    public async Task WaypointGeoJson_DescriptionOnlyWhenPresent()
+    {
+        var w = new SignalkWaypoint { Name = "A", Description = "Sand", Latitude = 47.2, Longitude = 8.7 };
+        var bare = new SignalkWaypoint { Name = "B", Latitude = 47.2, Longitude = 8.7 };
+
+        using var doc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(w)!);
+        await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("description").GetString())
+            .IsEqualTo("Sand");
+        using var bareDoc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(bare)!);
+        await Assert.That(bareDoc.RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray())
+            .IsEquivalentTo(new[] { "name" });
     }
 
     [Test]

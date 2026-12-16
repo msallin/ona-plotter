@@ -740,6 +740,9 @@
             catch (FormatException fx) { Toasts.Error($"Import failed: {fx.Message}"); return; }
             catch (System.Xml.XmlException xx) { Toasts.Error($"Import failed: malformed GPX - {xx.Message}"); return; }
             catch (System.Text.Json.JsonException jx) { Toasts.Error($"Import failed: malformed GeoJSON - {jx.Message}"); return; }
+            // JsonElement accessors throw this on a value of the wrong
+            // kind; the importer reads leniently, this is the safety net.
+            catch (InvalidOperationException ix) { Toasts.Error($"Import failed: unexpected content - {ix.Message}"); return; }
 
             if (parsed.TotalCount == 0)
             {
@@ -899,9 +902,14 @@
     {
         var format = await AskFormat($"Export route '{NameOrId(r.Name, r.Id)}' as:");
         if (format is null) return;
-        var content = format == FormatGeoJson
-            ? ResourceExporter.RouteGeoJson(r)
-            : ResourceExporter.RouteGpx(r);
+        string? content;
+        try
+        {
+            content = format == FormatGeoJson
+                ? ResourceExporter.RouteGeoJson(r)
+                : ResourceExporter.RouteGpx(r);
+        }
+        catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
         await DownloadAsync(content, NameOrId(r.Name, r.Id), format);
     }
 
@@ -909,9 +917,14 @@
     {
         var format = await AskFormat($"Export waypoint '{NameOrId(w.Name, w.Id)}' as:");
         if (format is null) return;
-        var content = format == FormatGeoJson
-            ? ResourceExporter.WaypointGeoJson(w)
-            : ResourceExporter.WaypointGpx(w);
+        string? content;
+        try
+        {
+            content = format == FormatGeoJson
+                ? ResourceExporter.WaypointGeoJson(w)
+                : ResourceExporter.WaypointGpx(w);
+        }
+        catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
         await DownloadAsync(content, NameOrId(w.Name, w.Id), format);
     }
 
@@ -958,9 +971,14 @@
     {
         var format = await AskFormat($"Export note '{NameOrId(n.Title, n.Id)}' as:");
         if (format is null) return;
-        var content = format == FormatGeoJson
-            ? ResourceExporter.NoteGeoJson(n)
-            : ResourceExporter.NoteGpx(n);
+        string? content;
+        try
+        {
+            content = format == FormatGeoJson
+                ? ResourceExporter.NoteGeoJson(n)
+                : ResourceExporter.NoteGpx(n);
+        }
+        catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
         await DownloadAsync(content, NameOrId(n.Title, n.Id), format);
     }
 

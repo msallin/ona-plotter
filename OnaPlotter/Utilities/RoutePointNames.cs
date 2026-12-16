@@ -52,6 +52,17 @@ internal static class RoutePointNames
         return true;
     }
 
+    /// <summary>True when <paramref name="name"/> is written exactly as
+    /// given (no reserved, control or non-ASCII character, no surrounding
+    /// space, at most <see cref="MaxLength"/> characters). An importer
+    /// uses it to tell whether storing a name as the point name would
+    /// lose part of it.
+    /// <code>
+    /// "Buoy A" -> true;  "Buoy, A" -> false;  "20261215-1600-TWS13,9-TWD208" -> false
+    /// </code>
+    /// </summary>
+    public static bool IsSafe(string name) => name.Length > 0 && Sanitize(name) == name;
+
     public static string[] Resolve(IReadOnlyList<RoutePointMeta?>? meta, int count)
     {
         var names = new string[count];
