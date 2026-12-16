@@ -394,45 +394,52 @@ public sealed class ActiveRouteController
                 // No press resolves while the fetch is in flight: the drawn
                 // geometry may be about to change.
                 _drawnRouteHref = null;
-                RouteGeometry? geometry = null;
+                // The count covers the apply step too: until the new
+                // geometry has replaced the old one (the clear below is
+                // awaited), a concurrent tick must still treat the drawing
+                // as about to change.
                 _fetchesInFlight++;
                 try
                 {
-                    geometry = await _routeApi.GetGeometryAsync(currentHref);
-                }
-                catch (Exception ex)
-                    when (ex is TaskCanceledException or HttpRequestException or OperationCanceledException)
-                {
-                    // Console.WriteLine (not Console.Error) so a
-                    // transient WS / HTTP outage doesn't surface as
-                    // an unhandled error via the relay - the catch
-                    // here already preserves the previously-fetched
-                    // geometry.
-                    Console.WriteLine(
-                        $"[active-route] geometry fetch failed: {ex.GetType().Name}: {ex.Message}");
+                    RouteGeometry? geometry = null;
+                    try
+                    {
+                        geometry = await _routeApi.GetGeometryAsync(currentHref);
+                    }
+                    catch (Exception ex)
+                        when (ex is TaskCanceledException or HttpRequestException or OperationCanceledException)
+                    {
+                        // Console.WriteLine (not Console.Error) so a
+                        // transient WS / HTTP outage doesn't surface as
+                        // an unhandled error via the relay - the failure
+                        // branch below preserves the previously-fetched
+                        // geometry.
+                        Console.WriteLine(
+                            $"[active-route] geometry fetch failed: {ex.GetType().Name}: {ex.Message}");
+                    }
+                    if (geometry is not null)
+                    {
+                        if (refetchSameRoute) await ClearActiveOverlayAsync();
+                        _activeRouteCoords = geometry.Coords;
+                        _activeRoutePointLabels = RoutePointLabels.Build(geometry.PointMeta, geometry.Coords.Length);
+                        _activeRouteDistanceTotal = RouteProgress.TotalDistanceMeters(geometry.Coords);
+                        _refetchPending = false;
+                    }
+                    else
+                    {
+                        // Failed (transport error above, or the API's null on
+                        // a non-success status). A previously-fetched route
+                        // stays drawn through the outage, matching the helm's
+                        // mental model ("the route I activated is still
+                        // there"); a later tick retries.
+                        _refetchPending = true;
+                        _refetchAfterUtc = UtcNow() + RefetchRetryDelay;
+                        skipRedraw = retryOnly;
+                    }
                 }
                 finally
                 {
                     _fetchesInFlight--;
-                }
-                if (geometry is not null)
-                {
-                    if (refetchSameRoute) await ClearActiveOverlayAsync();
-                    _activeRouteCoords = geometry.Coords;
-                    _activeRoutePointLabels = RoutePointLabels.Build(geometry.PointMeta, geometry.Coords.Length);
-                    _activeRouteDistanceTotal = RouteProgress.TotalDistanceMeters(geometry.Coords);
-                    _refetchPending = false;
-                }
-                else
-                {
-                    // Failed (transport error above, or the API's null on
-                    // a non-success status). A previously-fetched route
-                    // stays drawn through the outage, matching the helm's
-                    // mental model ("the route I activated is still
-                    // there"); a later tick retries.
-                    _refetchPending = true;
-                    _refetchAfterUtc = UtcNow() + RefetchRetryDelay;
-                    skipRedraw = retryOnly;
                 }
             }
             else
