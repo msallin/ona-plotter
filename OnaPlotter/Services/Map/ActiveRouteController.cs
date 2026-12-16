@@ -73,6 +73,15 @@ public sealed class ActiveRouteController
     // geometry (if any) stays drawn, and a later tick fetches again once
     // _refetchAfterUtc has passed, even when nothing in the course moved.
     private bool _refetchPending;
+    // Geometry fetches being awaited. SyncAsync is not
+    // serialised: a tick arriving meanwhile (next point moved) may redraw
+    // the geometry still held, which the fetch is about to replace, so
+    // no press resolves against it and that redraw doesn't mark it
+    // current (_drawnRouteHref).
+    // A count, not a flag: a forced sync can start a second fetch
+    // while the first is still out.
+    private int _fetchesInFlight;
+    private bool FetchInFlight => _fetchesInFlight > 0;
     private DateTime _refetchAfterUtc;
     /// <summary>Wait before retrying a failed geometry fetch: ticks come
     /// several times a second, and a server answering 503 should not be
@@ -125,7 +134,7 @@ public sealed class ActiveRouteController
     /// <param name="metersPerPixel">Map scale at the press point.</param>
     public PressedWaypoint? ResolvePressedWaypoint(NavigationData data, double lat, double lon, double metersPerPixel)
     {
-        if (CourseStopPending || _refetchPending) return null;
+        if (CourseStopPending || _refetchPending || FetchInFlight) return null;
         var href = data.ActiveRouteHref;
         if (string.IsNullOrEmpty(href) || href != _drawnRouteHref) return null;
         if (_activeRouteCoords is not { Length: > 0 } coords) return null;
@@ -307,7 +316,12 @@ public sealed class ActiveRouteController
         // "passed legs" portion of the polyline to dim straight away
         // - not wait for the next-point coordinates to arrive.
         bool pointIndexChanged = currentPointIndex != _lastActiveRoutePointIndex;
-        bool refetchDue = _refetchPending && UtcNow() >= _refetchAfterUtc;
+        bool refetchDue = _refetchPending && !FetchInFlight && UtcNow() >= _refetchAfterUtc;
+        // Entered only to retry a failed fetch: if it fails again nothing
+        // changed, and redrawing the same geometry would make the route
+        // blink on every retry.
+        bool retryOnly = refetchDue && !force && !hrefChanged && !nextWpChanged && !pointIndexChanged;
+        bool skipRedraw = false;
         if (!force && !refetchDue && !hrefChanged && !nextWpChanged && !pointIndexChanged) return;
 
         if (hrefChanged || force || refetchDue)
@@ -381,6 +395,7 @@ public sealed class ActiveRouteController
                 // geometry may be about to change.
                 _drawnRouteHref = null;
                 RouteGeometry? geometry = null;
+                _fetchesInFlight++;
                 try
                 {
                     geometry = await _routeApi.GetGeometryAsync(currentHref);
@@ -395,6 +410,10 @@ public sealed class ActiveRouteController
                     // geometry.
                     Console.WriteLine(
                         $"[active-route] geometry fetch failed: {ex.GetType().Name}: {ex.Message}");
+                }
+                finally
+                {
+                    _fetchesInFlight--;
                 }
                 if (geometry is not null)
                 {
@@ -413,6 +432,7 @@ public sealed class ActiveRouteController
                     // there"); a later tick retries.
                     _refetchPending = true;
                     _refetchAfterUtc = UtcNow() + RefetchRetryDelay;
+                    skipRedraw = retryOnly;
                 }
             }
             else
@@ -430,7 +450,7 @@ public sealed class ActiveRouteController
         // here (server's pointIndex preferred, lat/lon fallback) so the
         // JS side stays a thin renderer; precedence is unit-tested in
         // RouteProgressTests.
-        if (_activeRouteCoords is not null && _activeRouteCoords.Length > 0)
+        if (!skipRedraw && _activeRouteCoords is not null && _activeRouteCoords.Length > 0)
         {
             int? legIdx = RouteProgress.ResolveLegIndex(
                 currentPointIndex, _activeRouteCoords, nextLat, nextLon);
@@ -450,8 +470,10 @@ public sealed class ActiveRouteController
                     ?? string.Empty;
                 double totalNm = (_activeRouteDistanceTotal ?? 0) / Format.MetersPerNm;
                 await _routeJs.SetActiveRouteAsync(_activeRouteCoords, idx, routeId, routeName, totalNm);
-                // The renderer clamps the next index into the route.
-                _drawnRouteHref = currentHref;
+                // The renderer clamps the next index into the route. While
+                // a fetch is in flight this geometry is about to be
+                // replaced: drawn, but not marked current.
+                if (!FetchInFlight) _drawnRouteHref = currentHref;
                 _drawnNextIndex = Math.Clamp(idx, 0, _activeRouteCoords.Length - 1);
                 await PushWaypointLabelsAsync();
             }
