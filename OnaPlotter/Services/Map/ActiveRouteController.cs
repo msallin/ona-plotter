@@ -69,6 +69,15 @@ public sealed class ActiveRouteController
     private string? _drawnRouteHref;
     private int _drawnNextIndex;
     private double? _activeRouteDistanceTotal;
+    // A geometry fetch for the active route failed. The last good
+    // geometry (if any) stays drawn, and a later tick fetches again once
+    // _refetchAfterUtc has passed, even when nothing in the course moved.
+    private bool _refetchPending;
+    private DateTime _refetchAfterUtc;
+    /// <summary>Wait before retrying a failed geometry fetch: ticks come
+    /// several times a second, and a server answering 503 should not be
+    /// asked that often.</summary>
+    private static readonly TimeSpan RefetchRetryDelay = TimeSpan.FromSeconds(5);
     private string? _activeRouteRegularSuppressed;
     private DateTime? _courseStopPendingUtc;
     private string? _forecastHref;
@@ -103,7 +112,9 @@ public sealed class ActiveRouteController
     /// belongs to. Null when no route overlay is drawn for
     /// <paramref name="data"/>'s active route (none active, a Navigate-Here
     /// course, fetch not landed, no leg known yet, or the course switched
-    /// and the drawing is still the previous route's), while a Stop Navigation is pending
+    /// and the drawing is still the previous route's), while the drawing is
+    /// known to be stale (a refetch of the same route failed and is due
+    /// again), while a Stop Navigation is pending
     /// (re-routing a course the server is clearing could revive it), when
     /// nothing is in reach, or when the hit is the waypoint already drawn
     /// as next.
@@ -114,7 +125,7 @@ public sealed class ActiveRouteController
     /// <param name="metersPerPixel">Map scale at the press point.</param>
     public PressedWaypoint? ResolvePressedWaypoint(NavigationData data, double lat, double lon, double metersPerPixel)
     {
-        if (CourseStopPending) return null;
+        if (CourseStopPending || _refetchPending) return null;
         var href = data.ActiveRouteHref;
         if (string.IsNullOrEmpty(href) || href != _drawnRouteHref) return null;
         if (_activeRouteCoords is not { Length: > 0 } coords) return null;
@@ -222,6 +233,19 @@ public sealed class ActiveRouteController
         await _routeJs.SetActiveRouteWaypointLabelsAsync(labels);
     }
 
+    /// <summary>Removes the drawn active route (polyline, next-waypoint
+    /// pulse, course line and its labels) and forgets its geometry.</summary>
+    private async Task ClearActiveOverlayAsync()
+    {
+        await _routeJs.ClearActiveRouteAsync();
+        await _routeJs.ClearCourseLineAsync();
+        _activeRouteCoords = null;
+        _activeRoutePointLabels = null;
+        _drawnRouteHref = null;
+        _pushedLabels = null;
+        OnActiveOverlayCleared?.Invoke();
+    }
+
     /// <summary>
     /// Per-tick sync: detects href / next-WP / pointIndex diffs against
     /// the last-pushed state, fetches geometry on activation, redraws
@@ -283,24 +307,20 @@ public sealed class ActiveRouteController
         // "passed legs" portion of the polyline to dim straight away
         // - not wait for the next-point coordinates to arrive.
         bool pointIndexChanged = currentPointIndex != _lastActiveRoutePointIndex;
-        if (!force && !hrefChanged && !nextWpChanged && !pointIndexChanged) return;
+        bool refetchDue = _refetchPending && UtcNow() >= _refetchAfterUtc;
+        if (!force && !refetchDue && !hrefChanged && !nextWpChanged && !pointIndexChanged) return;
 
-        if (hrefChanged || force)
+        if (hrefChanged || force || refetchDue)
         {
-            // Route changed, deactivated, or forced refresh: clear
-            // previous. For a forced refresh the href stayed the same
-            // but the geometry didn't, so we still need to wipe the old
-            // polyline.
-            if (_lastActiveRouteHref is not null || force)
-            {
-                await _routeJs.ClearActiveRouteAsync();
-                await _routeJs.ClearCourseLineAsync();
-                _activeRouteCoords = null;
-                _activeRoutePointLabels = null;
-                _drawnRouteHref = null;
-                _pushedLabels = null;
-                OnActiveOverlayCleared?.Invoke();
-            }
+            // Refetching the route already active (forced after an
+            // in-place edit or a meta-only change, or retrying a failed
+            // fetch): what is drawn stays until the replacement geometry
+            // has arrived, so a failed fetch doesn't leave the helm with
+            // no route on the chart. A route change or deactivation
+            // clears straight away: the old drawing is the wrong route.
+            bool refetchSameRoute = !hrefChanged && !string.IsNullOrEmpty(currentHref);
+            if (!refetchSameRoute && (_lastActiveRouteHref is not null || force))
+                await ClearActiveOverlayAsync();
 
             _lastActiveRouteHref = currentHref;
 
@@ -355,23 +375,15 @@ public sealed class ActiveRouteController
                 // an unhandled exception there terminates the WASM runtime
                 // (".NET runtime already exited with 1") and the helm has
                 // to reload. We log to console so the relay still surfaces
-                // the failure, leave _activeRouteCoords unchanged so the
-                // last-known geometry stays drawn, and let the next tick's
-                // diff (href hasn't changed -> early-exit at line 188)
-                // skip the refetch until something actually moves. A
-                // genuine deactivation (currentHref -> null) will retry
-                // and clear correctly.
+                // the failure; the failure handling below keeps the
+                // last-known geometry and schedules the retry.
+                // No press resolves while the fetch is in flight: the drawn
+                // geometry may be about to change.
+                _drawnRouteHref = null;
+                RouteGeometry? geometry = null;
                 try
                 {
-                    _drawnRouteHref = null;
-                    var geometry = await _routeApi.GetGeometryAsync(currentHref);
-                    _activeRouteCoords = geometry?.Coords;
-                    _activeRoutePointLabels = geometry is null
-                        ? null
-                        : RoutePointLabels.Build(geometry.PointMeta, geometry.Coords.Length);
-                    _activeRouteDistanceTotal = _activeRouteCoords is not null
-                        ? RouteProgress.TotalDistanceMeters(_activeRouteCoords)
-                        : null;
+                    geometry = await _routeApi.GetGeometryAsync(currentHref);
                 }
                 catch (Exception ex)
                     when (ex is TaskCanceledException or HttpRequestException or OperationCanceledException)
@@ -383,15 +395,30 @@ public sealed class ActiveRouteController
                     // geometry.
                     Console.WriteLine(
                         $"[active-route] geometry fetch failed: {ex.GetType().Name}: {ex.Message}");
-                    // Leave _activeRouteCoords as-is: a previously-fetched
-                    // route stays drawn through the transient outage,
-                    // matching the helm's mental model ("the route I
-                    // activated is still there").
+                }
+                if (geometry is not null)
+                {
+                    if (refetchSameRoute) await ClearActiveOverlayAsync();
+                    _activeRouteCoords = geometry.Coords;
+                    _activeRoutePointLabels = RoutePointLabels.Build(geometry.PointMeta, geometry.Coords.Length);
+                    _activeRouteDistanceTotal = RouteProgress.TotalDistanceMeters(geometry.Coords);
+                    _refetchPending = false;
+                }
+                else
+                {
+                    // Failed (transport error above, or the API's null on
+                    // a non-success status). A previously-fetched route
+                    // stays drawn through the outage, matching the helm's
+                    // mental model ("the route I activated is still
+                    // there"); a later tick retries.
+                    _refetchPending = true;
+                    _refetchAfterUtc = UtcNow() + RefetchRetryDelay;
                 }
             }
             else
             {
                 _activeRouteDistanceTotal = null;
+                _refetchPending = false;
             }
         }
 

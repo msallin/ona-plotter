@@ -293,6 +293,113 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
+    public async Task Force_Refresh_Fetch_Fails_Keeps_Overlay_And_Retries_Later()
+    {
+        // Another client changed only the point descriptions, so the page
+        // forces a refresh; the server answers 503 (API returns null).
+        // The route the helm is following must stay on the chart, and a
+        // later ordinary tick (nothing in the course moved) fetches again.
+        var (sync, js, api, _, _, time) = NewSync();
+        const string href = "/resources/routes/r1";
+        double[][] original = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
+        api.CoordsByHref[href] = original;
+        var data = ActiveRoute(href, 54.6, 11.3, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        int clears = js.ActiveRouteClears;
+
+        api.CoordsByHref[href] = null;
+        await sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+
+        await Assert.That(js.ActiveRouteClears).IsEqualTo(clears);
+        await Assert.That(js.ActiveRoutes[^1].coords).IsSameReferenceAs(original);
+        // Stale until refetched: no "make WP n next" on it.
+        await Assert.That(sync.ResolvePressedWaypoint(data, 54.7, 11.4, 50)).IsNull();
+
+        // Same tick state, before the retry delay: no fetch storm.
+        int fetches = api.FetchCount;
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        await Assert.That(api.FetchCount).IsEqualTo(fetches);
+
+        // Server back; after the delay an ordinary tick refetches and redraws.
+        double[][] updated = [[54.5, 11.2], [54.6, 11.3], [54.8, 11.5]];
+        api.CoordsByHref[href] = updated;
+        time.Advance(TimeSpan.FromSeconds(5));
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        await Assert.That(api.FetchCount).IsEqualTo(fetches + 1);
+        await Assert.That(js.ActiveRouteClears).IsEqualTo(clears + 1);
+        await Assert.That(js.ActiveRoutes[^1].coords).IsSameReferenceAs(updated);
+        await Assert.That(sync.ResolvePressedWaypoint(data, 54.8, 11.5, 50)?.Index).IsEqualTo(2);
+
+        // Settled: the next ordinary tick doesn't fetch again.
+        time.Advance(TimeSpan.FromSeconds(10));
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        await Assert.That(api.FetchCount).IsEqualTo(fetches + 1);
+    }
+
+    [Test]
+    public async Task Force_Refresh_Fetch_Throws_Keeps_Overlay()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        double[][] original = [[54.5, 11.2], [54.6, 11.3]];
+        api.CoordsByHref["/resources/routes/r1"] = original;
+        var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        int clears = js.ActiveRouteClears;
+        api.ThrowOnFetch = () => new HttpRequestException("down");
+
+        await sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+
+        await Assert.That(js.ActiveRouteClears).IsEqualTo(clears);
+        await Assert.That(js.ActiveRoutes[^1].coords).IsSameReferenceAs(original);
+    }
+
+    [Test]
+    public async Task Force_Refresh_Succeeds_Replaces_Overlay()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
+        api.MetaByHref["/resources/routes/r1"] = [null, new RoutePointMeta(null, "old")];
+        var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        int clears = js.ActiveRouteClears;
+
+        double[][] updated = [[54.5, 11.2], [54.6, 11.3]];
+        api.CoordsByHref["/resources/routes/r1"] = updated;
+        api.MetaByHref["/resources/routes/r1"] = [null, new RoutePointMeta(null, "new")];
+        await sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+
+        await Assert.That(js.ActiveRouteClears).IsEqualTo(clears + 1);
+        await Assert.That(js.ActiveRoutes[^1].coords).IsSameReferenceAs(updated);
+        await Assert.That(js.Labels[^1][1]!.Point).IsEqualTo("new");
+    }
+
+    [Test]
+    public async Task Route_Change_Fetch_Fails_Clears_Old_Route_And_Retries()
+    {
+        // A different route activated: the old drawing is the wrong
+        // route, so it goes at once even though the new fetch fails.
+        var (sync, js, api, _, _, time) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+        int clears = js.ActiveRouteClears;
+        int draws = js.ActiveRoutes.Count;
+
+        var r2 = ActiveRoute("/resources/routes/r2", 55.1, 12.1, pointIndex: 1);
+        await sync.SyncAsync(r2, new HashSet<string>(), []);
+
+        await Assert.That(js.ActiveRouteClears).IsEqualTo(clears + 1);
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(draws);
+
+        api.CoordsByHref["/resources/routes/r2"] = [[55.0, 12.0], [55.1, 12.1]];
+        time.Advance(TimeSpan.FromSeconds(5));
+        await sync.SyncAsync(r2, new HashSet<string>(), []);
+
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(draws + 1);
+        await Assert.That(js.ActiveRoutes[^1].id).IsEqualTo("r2");
+    }
+
+    [Test]
     public async Task Active_Route_Suppresses_Regular_Polyline_When_Enabled()
     {
         // The same id as a saved-route polyline + a brand-new active
@@ -747,7 +854,7 @@ public class ActiveRouteControllerTests
     public async Task Pressed_Waypoint_Null_During_A_Forced_Refetch_After_A_Failed_Fetch()
     {
         // Forced refresh (route edited in place) whose fetch fails: the old
-        // overlay was cleared, nothing new is drawn.
+        // overlay stays drawn but is stale, so no press resolves on it.
         var (sync, _, api, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
