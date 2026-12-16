@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
@@ -193,5 +194,76 @@ public class RouteApiTests
         var coords = feature.GetProperty("geometry").GetProperty("coordinates");
         await Assert.That(coords[0][0].GetDouble()).IsEqualTo(8.0);
         await Assert.That(coords[0][1].GetDouble()).IsEqualTo(47.0);
+    }
+
+    [Test]
+    public async Task SaveAsync_WithPointMetaAndDescription_EmitsThem()
+    {
+        string body = string.Empty;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.Created);
+        });
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        await api.SaveAsync("R", [[47.0, 8.0], [48.0, 9.0]],
+            [new RoutePointMeta(null, "16:00 TWS 13.9"), null], "ECMWF");
+
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        await Assert.That(root.GetProperty("description").GetString()).IsEqualTo("ECMWF");
+        var meta = root.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
+        await Assert.That(meta[0].GetProperty("name").GetString()).IsEqualTo("WP1");
+        await Assert.That(meta[0].GetProperty("description").GetString()).IsEqualTo("16:00 TWS 13.9");
+        await Assert.That(meta[1].TryGetProperty("description", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task UpdateAsync_WithPointMeta_PutsSameShape()
+    {
+        string body = string.Empty;
+        HttpMethod? method = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            method = req.Method;
+            body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        await api.UpdateAsync("id1", "R", [[47.0, 8.0], [48.0, 9.0]],
+            [new RoutePointMeta("Buoy", "red"), null], "desc");
+
+        await Assert.That(method).IsEqualTo(HttpMethod.Put);
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        var meta = doc.RootElement.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
+        await Assert.That(meta[0].GetProperty("name").GetString()).IsEqualTo("Buoy");
+        await Assert.That(meta[0].GetProperty("description").GetString()).IsEqualTo("red");
+        await Assert.That(meta[1].GetProperty("name").GetString()).IsEqualTo("WP2");
+        await Assert.That(doc.RootElement.GetProperty("description").GetString()).IsEqualTo("desc");
+    }
+
+    [Test]
+    public async Task GetAll_MalformedCoordinatesMeta_RouteStillListed()
+    {
+        // A peer client's odd coordinatesMeta must not drop the route list.
+        var body = """
+        {
+            "r1": { "name": "Odd", "feature": { "type": "Feature",
+                "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] },
+                "properties": { "coordinatesMeta": [ 5, { "name": 7 } ] } } },
+            "r2": { "name": "Fine", "feature": { "type": "Feature",
+                "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] },
+                "properties": { "coordinatesMeta": [ { "name": "WP1", "description": "d" }, { "name": "WP2" } ] } } }
+        }
+        """;
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var routes = await api.GetAllAsync();
+        await Assert.That(routes.Count).IsEqualTo(2);
+        var fine = routes.Single(r => r.Id == "r2");
+        await Assert.That(fine.Feature!.Properties!.PointMeta![0]).IsEqualTo(new RoutePointMeta("WP1", "d"));
     }
 }

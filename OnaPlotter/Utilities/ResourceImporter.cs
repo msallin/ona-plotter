@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
+using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
 
@@ -92,17 +93,21 @@ public static class ResourceImporter
         foreach (var rte in root.Descendants(gpx + "rte"))
         {
             var coords = new List<double[]>();
+            // Parallel to coords: a skipped point skips its meta too.
+            var pointMeta = new List<RoutePointMeta?>();
             foreach (var rtept in rte.Elements(gpx + "rtept"))
             {
-                if (TryReadLatLon(rtept, out var lat, out var lon))
-                    coords.Add([lat, lon]);
+                if (!TryReadLatLon(rtept, out var lat, out var lon)) continue;
+                coords.Add([lat, lon]);
+                pointMeta.Add(RoutePointMetaFromGpx(Text(rtept, "name"), Text(rtept, "desc")));
             }
             // < 2 points -> not a meaningful route. Skip silently;
             // GPX writers occasionally emit empty rte elements as
             // header/metadata stubs.
             if (coords.Count >= 2)
                 routes.Add(new ImportedRoute(
-                    Text(rte, "name") ?? "Imported route", Text(rte, "desc"), [.. coords]));
+                    Text(rte, "name") ?? "Imported route", Text(rte, "desc"), [.. coords],
+                    pointMeta.Exists(m => m is not null) ? [.. pointMeta] : null));
         }
 
         // Tracks: many planners (e.g. Waterway Guide) export a passage
@@ -135,8 +140,10 @@ public static class ResourceImporter
         foreach (var wpt in root.Descendants(gpx + "wpt"))
         {
             if (!TryReadLatLon(wpt, out var lat, out var lon)) continue;
-            waypoints.Add(new ImportedWaypoint(
-                Text(wpt, "name") ?? "Imported waypoint", Text(wpt, "desc"), lat, lon));
+            var name = Text(wpt, "name");
+            var description = Text(wpt, "desc")
+                ?? (PredictWindRoutePoint.TryDescribe(name, out var decoded) ? decoded : null);
+            waypoints.Add(new ImportedWaypoint(name ?? "Imported waypoint", description, lat, lon));
         }
 
         return new ImportResult(routes, waypoints, [], []) { IgnoredTracks = ignoredTracks };
@@ -156,6 +163,30 @@ public static class ResourceImporter
             var v = ((string?)parent.Element(gpx + child))?.Trim();
             return string.IsNullOrEmpty(v) ? null : v;
         }
+    }
+
+    /// <summary>
+    /// Builds the coordinatesMeta entry for one GPX route point. The GPX
+    /// <c>name</c> never becomes the point name: it is free text (e.g.
+    /// PredictWind's "20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009"),
+    /// while the point name is an NMEA waypoint id that must stay short
+    /// and comma-free (see <see cref="RoutePointNames"/>). The name goes
+    /// into the description instead, decoded when it is a PredictWind
+    /// forecast name, followed by the GPX <c>desc</c> when that adds
+    /// something. Null when the point has neither.
+    /// <code>
+    /// name "20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009"
+    ///   -> "2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa"
+    /// name "Buoy A", desc "red can" -> "Buoy A · red can"
+    /// desc "red can"                -> "red can"
+    /// </code>
+    /// </summary>
+    private static RoutePointMeta? RoutePointMetaFromGpx(string? name, string? desc)
+    {
+        if (name is null) return desc is null ? null : new RoutePointMeta(null, desc);
+        var text = PredictWindRoutePoint.TryDescribe(name, out var decoded) ? decoded : name;
+        if (desc is not null && desc != name) text += " · " + desc;
+        return new RoutePointMeta(null, text);
     }
 
     /// <summary>
@@ -371,7 +402,11 @@ public static class ResourceImporter
 
 public enum ImportFormat { Gpx, GeoJson }
 
-public sealed record ImportedRoute(string Name, string? Description, double[][] CoordsLatLon);
+/// <summary>An imported route. <paramref name="PointMeta"/> is parallel
+/// to <paramref name="CoordsLatLon"/> (entries may be null) and is null
+/// when the source carried no per-point name or description.</summary>
+public sealed record ImportedRoute(string Name, string? Description, double[][] CoordsLatLon,
+    RoutePointMeta?[]? PointMeta = null);
 public sealed record ImportedWaypoint(string Name, string? Description, double Lat, double Lon);
 public sealed record ImportedNote(string Title, string? Description, double Lat, double Lon);
 public sealed record ImportedRegion(string Name, string? Description, double[][] RingLatLon);

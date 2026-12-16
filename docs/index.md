@@ -45,7 +45,9 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Anchor watch** with on-map radius preview and tide-aware grounding alarm.
 - **MOB** one-tap drop; SART/EPIRB handled the same way.
 - **Routes, waypoints, notes and regions**, stored as standard SignalK
-  resources so other SignalK apps see them too. GPX import/export.
+  resources so other SignalK apps see them too. GPX import/export
+  (decimal-comma coordinates accepted; route point names, e.g.
+  PredictWind forecasts, kept as waypoint descriptions).
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
   replay, passage stats, live SignalK path inventory.
 - **Alarms** for depth, CPA, wind shift, anchor drag, deadman and
