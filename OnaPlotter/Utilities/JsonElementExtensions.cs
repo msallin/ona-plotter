@@ -54,6 +54,29 @@ public static class JsonElementExtensions
     }
 
     /// <summary>
+    /// Indices into a GeoJSON LineString 'coordinates' array of the
+    /// positions <see cref="ToLeafletLineString"/> keeps, in order. Lets
+    /// per-point data stored parallel to the raw array (a route's
+    /// coordinatesMeta) be lined up with the parsed points.
+    /// <code>
+    /// [[24.95, 60.15], [24.96, null], [24.97, 60.16]] -> [0, 2]
+    /// </code>
+    /// </summary>
+    public static int[] ReadableLineStringIndices(this JsonElement coordinates)
+    {
+        if (coordinates.ValueKind != JsonValueKind.Array) return [];
+        var result = new List<int>(coordinates.GetArrayLength());
+        int i = 0;
+        foreach (var point in coordinates.EnumerateArray())
+        {
+            if (TryReadLonLat(point, out _, out _))
+                result.Add(i);
+            i++;
+        }
+        return [.. result];
+    }
+
+    /// <summary>
     /// Parses a GeoJSON Point 'coordinates' array ([lon, lat]).
     /// Returns (lat, lon) or null if the array is malformed.
     /// </summary>

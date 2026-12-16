@@ -1342,7 +1342,9 @@
 //               rides through slow-link (1008) spoke stream drops.
 // v143 -> v144: forecast wind arrows are a fixed-size SVG (WindArrow).
 // v144 -> v145: forecast tables fit a 360 px phone (compact spacing).
-const CACHE_NAME = 'ona-plotter-v145';
+// v145 -> v146: route edit keeps coordinatesMeta (point names /
+//               descriptions) by origin index (getEditRouteState).
+const CACHE_NAME = 'ona-plotter-v146';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

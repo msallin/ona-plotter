@@ -135,7 +135,7 @@ export { setMeasureMode, clearMeasure, measureFromVesselTo, measureFromPoint } f
 export { setAnchor, clearAnchor, setAnchorRaising, updateAnchorRadius, setAnchorIncomplete, setAnchorMoveMode, setAnchorPosition, getAnchorMovedLatLng } from './anchorLayer.js';
 export { setActiveRoute, clearActiveRoute, setActiveOverlayHidden, setActiveRouteWaypointLabels } from './activeRouteLayer.js';
 export { setCourseLine, clearCourseLine } from './courseLineLayer.js';
-export { startRouteEdit, stopRouteEdit, getEditRouteCoords, reverseEditRoute, removeRouteEditWaypoint, loadRouteForEdit } from './routeEditLayer.js';
+export { startRouteEdit, stopRouteEdit, getEditRouteCoords, getEditRouteState, reverseEditRoute, removeRouteEditWaypoint, loadRouteForEdit } from './routeEditLayer.js';
 export { startPolygonEdit, stopPolygonEdit, getPolygonEditCoords, undoLastPolygonVertex, removePolygonEditVertex, loadPolygonForEdit } from './polygonEditLayer.js';
 export { addWaypointMarker, removeWaypointMarker } from './waypointLayer.js';
 export { addNoteMarker, removeNoteMarker, clearNotes, openNotePopup } from './noteLayer.js';

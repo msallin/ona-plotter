@@ -187,23 +187,40 @@ public class MapEditJsTests
     }
 
     // Route-edit stats (count + total NM) are derived in C# from
-    // getEditRouteCoords + RouteProgress
+    // getEditRouteState + RouteProgress
     // .TotalDistanceMeters. The route-edit-stats poll behaviour is
     // exercised end-to-end through the in-page UpdateRouteStats path
-    // and the existing GetEditRouteCoordsAsync test below.
+    // and the existing GetEditRouteStateAsync test below.
 
     [Test]
-    public async Task GetEditRouteCoordsAsync_ReturnsJsPayloadAsIs()
+    public async Task GetEditRouteStateAsync_ReturnsJsPayloadAsIs()
     {
         var fake = new RecordingJsRef();
-        var coords = new double[][] { new[] { 54.5, 11.2 }, new[] { 54.6, 11.3 } };
-        fake.Returns["getEditRouteCoords"] = coords;
+        var state = new RouteEditState(
+            [[54.5, 11.2], [54.6, 11.3]],
+            [1, -1]);
+        fake.Returns["getEditRouteState"] = state;
         var sut = new MapEditJs(fake);
 
-        var result = await sut.GetEditRouteCoordsAsync();
+        var result = await sut.GetEditRouteStateAsync();
 
-        await Assert.That(fake.Calls[0].id).IsEqualTo("getEditRouteCoords");
-        await Assert.That(result).IsSameReferenceAs(coords);
+        await Assert.That(fake.Calls[0].id).IsEqualTo("getEditRouteState");
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(0);
+        await Assert.That(result).IsSameReferenceAs(state);
+    }
+
+    [Test]
+    public async Task RouteEditState_DeserialisesTheJsShape()
+    {
+        // The interop layer reads the JS object with web defaults
+        // (camelCase); pin that the record binds from that shape.
+        var json = """{"coords":[[60.1,24.9],[60.2,25.0]],"origins":[1,-1]}""";
+        var state = System.Text.Json.JsonSerializer.Deserialize<RouteEditState>(
+            json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+        await Assert.That(state!.Coords.Length).IsEqualTo(2);
+        await Assert.That(state.Coords[1][1]).IsEqualTo(25.0);
+        await Assert.That(string.Join(",", state.Origins)).IsEqualTo("1,-1");
     }
 
     [Test]
@@ -221,13 +238,13 @@ public class MapEditJsTests
     }
 
     [Test]
-    public async Task GetEditRouteCoordsAsync_AfterDisposed_ReturnsNullWithoutCall()
+    public async Task GetEditRouteStateAsync_AfterDisposed_ReturnsNullWithoutCall()
     {
         var fake = new RecordingJsRef();
         var sut = new MapEditJs(fake);
         sut.MarkDisposed();
 
-        var result = await sut.GetEditRouteCoordsAsync();
+        var result = await sut.GetEditRouteStateAsync();
 
         await Assert.That(result).IsNull();
         await Assert.That(fake.Calls.Count).IsEqualTo(0);

@@ -84,6 +84,27 @@ public class JsonElementExtensionsTests
     }
 
     [Test]
+    public async Task ReadableLineStringIndices_MatchesWhatToLeafletLineStringKeeps()
+    {
+        // Same skip rule as ToLeafletLineString: null member, string
+        // member and a one-number position are left out.
+        var json = """[[8.5,47.4],[9.0,null],["x",1],[1],[9.1,48.1,2.0]]""";
+        using var doc = JsonDocument.Parse(json);
+
+        var indices = doc.RootElement.ReadableLineStringIndices();
+
+        await Assert.That(string.Join(",", indices)).IsEqualTo("0,4");
+        await Assert.That(doc.RootElement.ToLeafletLineString().Length).IsEqualTo(indices.Length);
+    }
+
+    [Test]
+    public async Task ReadableLineStringIndices_EmptyForMalformed()
+    {
+        using var doc = JsonDocument.Parse("{}");
+        await Assert.That(doc.RootElement.ReadableLineStringIndices().Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ToLatLonPoint_ParsesPoint()
     {
         using var doc = JsonDocument.Parse("[8.5, 47.4]");

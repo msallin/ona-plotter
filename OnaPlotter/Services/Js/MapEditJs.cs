@@ -46,14 +46,17 @@ public sealed class MapEditJs
     public Task ReverseEditRouteAsync()
         => _js.InvokeVoidAsync("reverseEditRoute");
 
-    /// <summary>Returns the current route-edit vertices as
-    /// Leaflet-ordered <c>[lat, lon]</c> pairs. Returns null when the
-    /// JS side has torn down. The C# poll derives stats (count +
-    /// total NM) from this directly via
+    /// <summary>Returns the current route-edit vertices
+    /// (Leaflet-ordered <c>[lat, lon]</c> pairs) together with each
+    /// vertex's index in the route as loaded (-1 when added during the
+    /// edit), read in one call so the two always describe the same edit
+    /// step. Returns null when the JS side has torn down. The C# poll
+    /// derives stats (count + total NM) from the coords via
     /// <c>RouteProgress.TotalDistanceMeters</c> rather than a JS-side
-    /// haversine loop, per the project rule (decisions in C#).</summary>
-    public Task<double[][]?> GetEditRouteCoordsAsync()
-        => _js.InvokeAsync<double[][]?>(null, "getEditRouteCoords");
+    /// haversine loop, per the project rule (decisions in C#); the
+    /// origins feed <c>RoutePointMetaMerge.Apply</c>.</summary>
+    public Task<RouteEditState?> GetEditRouteStateAsync()
+        => _js.InvokeAsync<RouteEditState?>(null, "getEditRouteState");
 
     /// <summary>Enter polygon-edit mode (fresh region). Hooks
     /// click-to-add-vertex + drag-to-reposition handlers.</summary>
@@ -106,3 +109,11 @@ public sealed class MapEditJs
     public Task MeasureFromPointAsync(double lat, double lon)
         => _js.InvokeVoidAsync("measureFromPoint", lat, lon);
 }
+
+/// <summary>Snapshot of the route-edit overlay: vertices in Leaflet
+/// <c>[lat, lon]</c> order and, parallel to them, each vertex's index in
+/// the route as loaded (-1 = added during the edit).
+/// <code>
+/// { "coords": [[60.1, 24.9], [60.2, 25.0]], "origins": [1, -1] }
+/// </code></summary>
+public sealed record RouteEditState(double[][] Coords, int[] Origins);

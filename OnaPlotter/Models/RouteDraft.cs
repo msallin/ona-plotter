@@ -39,4 +39,12 @@ public sealed record RouteDraft(
     /// restore prompt. String (not DateTime) because the JSON
     /// round-trip stays explicit - DateTime parsing modes have
     /// bitten this codebase before.</summary>
-    [property: JsonPropertyName("savedAt")] string SavedAtIso);
+    [property: JsonPropertyName("savedAt")] string SavedAtIso,
+    /// <summary>Per-point names and descriptions (the route's
+    /// coordinatesMeta), parallel to <see cref="Coords"/>, as they
+    /// stand after the edit. Null for a route without any, and for
+    /// drafts written before the field existed.</summary>
+    [property: JsonPropertyName("pointMeta")] RoutePointMeta?[]? PointMeta = null,
+    /// <summary>Route description carried through the edit so the
+    /// save doesn't blank it. Null when the route has none.</summary>
+    [property: JsonPropertyName("description")] string? Description = null);
