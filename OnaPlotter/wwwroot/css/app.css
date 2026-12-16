@@ -10498,6 +10498,18 @@ div.collision-quiet-chip { cursor: default; }
     max-width: min(18rem, 70vw);
     white-space: normal !important;
 }
+/* The next waypoint's label is always on screen: it stays on one line,
+   its point text cut with an ellipsis, so it can't cover the chart. The
+   full text is the pulse marker's hover title. */
+.route-wp-tooltip:has(.route-wp-point-next) { white-space: nowrap !important; }
+.route-wp-point-next {
+    display: inline-block;
+    max-width: min(10rem, 30vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
 
 /* XTE severity colors in HUD. --sev-* tokens auto-flip per theme so
    the route XTE label keeps AA contrast on both dark and light cards

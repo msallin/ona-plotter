@@ -335,25 +335,34 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
 // Tooltip HTML for waypoint i: its number ("WP n" on the next one),
 // the waypoint's own text (point) when the route has one, and, when C#
 // sent one, the forecast for its ETA. The next waypoint's label is
-// always on screen, so it carries only the short (wind-only) forecast;
-// its point text, which can be long (a decoded PredictWind name), goes
-// on the hover title instead. The other dots show point + full forecast
+// always on screen, so it stays compact: the short (wind-only) forecast,
+// and the point text in a span app.css cuts to one line with an
+// ellipsis (a decoded PredictWind name runs to ~70 characters); the full
+// text is on its hover title. The other dots show point + full forecast
 // on hover / tap. The forecast sits in its own span so app.css can hide
 // it on a compact map.
 // (2, { full: "14:20 · 14 kn g20", short: "14 kn g20", point: "Buoy A" })
 //   -> '3 · Buoy A<span class="route-wx-label"> · 14:20 · 14 kn g20</span>'
+//   as next: 'WP 3 · <span class="route-wp-point-next">Buoy A</span><span class="route-wx-label"> · 14 kn g20</span>'
+// (The separator sits outside the cut span: an inline-block drops its
+// leading space.)
 export function waypointTooltip(i) {
     const isNext = i === nextWpIdx;
     const label = wpLabels[i];
     let html = isNext ? `WP ${i + 1}` : `${i + 1}`;
-    if (!isNext && label?.point) html += ` \u00b7 ${esc(label.point)}`;
+    if (label?.point) {
+        html += isNext
+            ? ` \u00b7 <span class="route-wp-point-next">${esc(label.point)}</span>`
+            : ` \u00b7 ${esc(label.point)}`;
+    }
     const text = label ? (isNext ? label.short : label.full) : null;
     return text ? `${html}<span class="route-wx-label"> \u00b7 ${esc(text)}</span>` : html;
 }
 
 // The next waypoint's point text and full forecast go on its pulse
-// marker's hover title, since its visible label carries only the short
-// forecast. A title attribute is plain text, so no escaping.
+// marker's hover title in full, since its visible label cuts the point
+// text and carries only the short forecast. A title attribute is plain
+// text, so no escaping.
 function applyNextWpTitle() {
     const el = nextWpMarker?.getElement?.();
     if (!el) return;
