@@ -99,13 +99,15 @@ public class ActiveRouteControllerTests
             return Task.FromResult(CoordsByHref.TryGetValue(href, out var c) ? c : null);
         }
 
-        public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon, CancellationToken ct = default) =>
+        public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<string>.Ok(string.Empty));
 
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(ApiResult.Ok);
 
-        public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon, CancellationToken ct = default) =>
+        public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default) =>
             Task.FromResult(ApiResult.Ok);
     }
 

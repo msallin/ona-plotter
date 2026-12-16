@@ -88,6 +88,21 @@ public sealed class GeoJsonProperties
     /// <see cref="IsMob"/> is true.</summary>
     [JsonPropertyName("mobAlarmId")]
     public string? MobAlarmId { get; set; }
+
+    /// <summary>Route-only: the raw <c>coordinatesMeta</c> array, one
+    /// entry per LineString point. Kept as a <see cref="System.Text.Json.JsonElement"/>
+    /// so a peer client's malformed entry cannot fail deserialisation of
+    /// the route (or of the whole route dictionary); read it through
+    /// <see cref="PointMeta"/>. Waypoints / regions don't carry it.</summary>
+    [JsonPropertyName("coordinatesMeta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.JsonElement? CoordinatesMeta { get; set; }
+
+    /// <summary>Typed, lenient view of <see cref="CoordinatesMeta"/>
+    /// (see <see cref="RoutePointMeta.ReadArray"/>); null when the
+    /// route carries none.</summary>
+    [JsonIgnore]
+    public RoutePointMeta?[]? PointMeta => RoutePointMeta.ReadArray(CoordinatesMeta);
 }
 
 public sealed class GeoJsonGeometry

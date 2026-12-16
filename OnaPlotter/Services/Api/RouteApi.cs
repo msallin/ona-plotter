@@ -53,7 +53,8 @@ public sealed class RouteApi : IRouteApi
         return coords.Value.ToLeafletLineString();
     }
 
-    public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon, CancellationToken ct = default)
+    public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
     {
         // POST /resources/routes -> new id. Returns the server-
         // generated uuid in Value so the caller can activate /
@@ -64,19 +65,20 @@ public sealed class RouteApi : IRouteApi
         // the same server's next broadcast and (b) quietly wrong in
         // multi-plotter setups where another client might have
         // added its own route in the same interval.
-        var body = BuildRouteBody(name, coordsLatLon);
+        var body = BuildRouteBody(name, coordsLatLon, pointMeta, description);
         var url = _baseUrl.Combine(SignalKUrls.RoutesPath);
         return ResourceHttp.PostCreateAsync(_http, url, body, ct);
     }
 
-    public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon, CancellationToken ct = default)
+    public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
     {
         // PUT /resources/routes/{id} -> rewrite in place. Used when
         // the edit session was started from an existing route so the
         // helm's tweaks replace the original rather than spawning a
         // second copy on every save.
         if (string.IsNullOrEmpty(id)) return Task.FromResult(ApiResult.Fail("route id required"));
-        var body = BuildRouteBody(name, coordsLatLon);
+        var body = BuildRouteBody(name, coordsLatLon, pointMeta, description);
         var url = _baseUrl.Combine(SignalKUrls.Route(id));
         return ResourceHttp.PutAsync(_http, url, body, ct);
     }
@@ -86,7 +88,8 @@ public sealed class RouteApi : IRouteApi
 
     // --- shared body shape + transport helpers ----------------------
 
-    private static object BuildRouteBody(string name, double[][] coordsLatLon) =>
+    private static object BuildRouteBody(string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta, string? description) =>
         GeoJsonBuilder.RouteFeatureBody(
             name,
             GeoJsonBuilder.LineString(coordsLatLon),
@@ -100,5 +103,7 @@ public sealed class RouteApi : IRouteApi
             // property).
             distanceMeters: coordsLatLon.Length >= 2
                 ? OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsLatLon)
-                : (double?)null);
+                : (double?)null,
+            description: description,
+            pointMeta: pointMeta);
 }

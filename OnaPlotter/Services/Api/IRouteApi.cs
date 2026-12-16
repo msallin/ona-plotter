@@ -18,8 +18,12 @@ public interface IRouteApi
     /// POSTs a new route. <c>Value</c> is the server-generated uuid
     /// on success; callers use it to activate the freshly-saved
     /// route without reloading and diffing the full route list.
+    /// <paramref name="pointMeta"/> (parallel to the coordinates, may be
+    /// shorter or hold nulls) supplies per-point names / descriptions;
+    /// see <c>GeoJsonBuilder.RouteFeatureBody</c> for how they are written.
     /// </summary>
-    Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon, CancellationToken ct = default);
+    Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default);
     Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
@@ -29,5 +33,6 @@ public interface IRouteApi
     /// "My Passage", "My Passage (edited)", "My Passage (edited 2)"
     /// as the user iterates.
     /// </summary>
-    Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon, CancellationToken ct = default);
+    Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default);
 }

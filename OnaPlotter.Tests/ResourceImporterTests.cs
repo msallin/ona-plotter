@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
@@ -553,6 +554,116 @@ public class ResourceImporterTests
     {
         var ok = ResourceImporter.TryParseGpxCoordinate(raw, limit, out _);
         await Assert.That(ok).IsFalse();
+    }
+
+    // ---------------- GPX route point names ------------------------
+
+    [Test]
+    public async Task ParseGpx_PredictWindRoute_PointNamesBecomeDecodedDescriptions()
+    {
+        // Use case: PredictWind Offshore ECMWF route export on a de-CH
+        // device. Point names carry the forecast for each waypoint.
+        var r = ResourceImporter.ParseGpx(PredictWindGpx(",")).Routes.Single();
+
+        await Assert.That(r.PointMeta).IsNotNull();
+        await Assert.That(r.PointMeta!.Length).IsEqualTo(r.CoordsLatLon.Length);
+        await Assert.That(r.PointMeta[0]).IsEqualTo(new RoutePointMeta(null,
+            "2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa"));
+        await Assert.That(r.PointMeta[2]).IsEqualTo(new RoutePointMeta(null,
+            "2026-12-15 18:00 · TWS 15 kn · TWD 212° · TWA 74° P · 1008 hPa"));
+    }
+
+    [Test]
+    public async Task ParseGpx_RteptNamesAndDescs_MapToPointDescriptions()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>R</name>
+                <rtept lat="47.0" lon="8.0"><name>Buoy A</name></rtept>
+                <rtept lat="47.1" lon="8.1"/>
+                <rtept lat="47.2" lon="8.2"><name>Buoy B</name><desc>red can</desc></rtept>
+                <rtept lat="47.3" lon="8.3"><desc>only desc</desc></rtept>
+                <rtept lat="47.4" lon="8.4"><name>Same</name><desc>Same</desc></rtept>
+                <rtept lat="47.5" lon="8.5"><name>  </name></rtept>
+            </rte>
+        </gpx>
+        """;
+        var meta = ResourceImporter.ParseGpx(gpx).Routes.Single().PointMeta!;
+
+        await Assert.That(meta.Length).IsEqualTo(6);
+        await Assert.That(meta[0]).IsEqualTo(new RoutePointMeta(null, "Buoy A"));
+        await Assert.That(meta[1]).IsNull();
+        await Assert.That(meta[2]).IsEqualTo(new RoutePointMeta(null, "Buoy B · red can"));
+        await Assert.That(meta[3]).IsEqualTo(new RoutePointMeta(null, "only desc"));
+        await Assert.That(meta[4]).IsEqualTo(new RoutePointMeta(null, "Same"));
+        await Assert.That(meta[5]).IsNull();
+    }
+
+    [Test]
+    public async Task ParseGpx_RteptWithoutNames_PointMetaIsNull()
+    {
+        // Files without per-point text keep today's exact API body.
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>R</name><rtept lat="47" lon="8"/><rtept lat="48" lon="9"><name> </name></rtept></rte>
+        </gpx>
+        """;
+        await Assert.That(ResourceImporter.ParseGpx(gpx).Routes.Single().PointMeta).IsNull();
+    }
+
+    [Test]
+    public async Task ParseGpx_SkippedRtept_KeepsMetaAligned()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>R</name>
+                <rtept lat="47" lon="8"><name>first</name></rtept>
+                <rtept lat="bad" lon="8"><name>skipped</name></rtept>
+                <rtept lat="48" lon="9"><name>third</name></rtept>
+            </rte>
+        </gpx>
+        """;
+        var r = ResourceImporter.ParseGpx(gpx).Routes.Single();
+
+        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
+        await Assert.That(r.PointMeta!.Select(m => m!.Description!)).IsEquivalentTo(new[] { "first", "third" });
+    }
+
+    [Test]
+    public async Task ParseGpx_Wpt_PredictWindName_KeptAsName_DecodedAsDescription()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <wpt lat="32,2" lon="-80,6"><name>20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009</name></wpt>
+            <wpt lat="32,3" lon="-80,5"><name>20261215-1700-TWS14,2-TWD210-TWA70S-Pres1008</name><desc>own note</desc></wpt>
+            <wpt lat="32,4" lon="-80,4"><name>Buoy</name></wpt>
+        </gpx>
+        """;
+        var w = ResourceImporter.ParseGpx(gpx).Waypoints;
+
+        await Assert.That(w[0].Name).IsEqualTo("20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009");
+        await Assert.That(w[0].Description).IsEqualTo("2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa");
+        await Assert.That(w[1].Description).IsEqualTo("own note");
+        await Assert.That(w[2].Description).IsNull();
+    }
+
+    [Test]
+    public async Task ParseGpx_Track_HasNoPointMeta()
+    {
+        // Tracks are thinned, so per-point indices don't survive.
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <trk><name>T</name><trkseg>
+                <trkpt lat="47" lon="8"><name>a</name></trkpt><trkpt lat="48" lon="9"><name>b</name></trkpt>
+            </trkseg></trk>
+        </gpx>
+        """;
+        await Assert.That(ResourceImporter.ParseGpx(gpx).Routes.Single().PointMeta).IsNull();
     }
 
     // ---------------- GeoJSON parsing ------------------------------

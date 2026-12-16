@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
@@ -128,6 +129,80 @@ public class GeoJsonBuilderTests
         await Assert.That(names.All(n => !string.IsNullOrEmpty(n))).IsTrue();
         await Assert.That(names.Distinct().Count()).IsEqualTo(count);
         await Assert.That(names[^1]).IsEqualTo("WP12");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_NoMetaNoDescription_ExactBody()
+    {
+        // Routes without per-point text or a description keep the exact
+        // body peer clients have always received.
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "R", GeoJsonBuilder.LineString(new[] { new[] { 47.0, 8.0 }, new[] { 48.0, 9.0 } }), 2, 100.0);
+
+        await Assert.That(Serialize(body)).IsEqualTo(
+            "{\"name\":\"R\",\"distance\":100,\"feature\":{\"type\":\"Feature\","
+            + "\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[8,47],[9,48]]},"
+            + "\"properties\":{\"name\":\"R\",\"description\":\"\",\"coordinatesMeta\":[{\"name\":\"WP1\"},{\"name\":\"WP2\"}]}}}");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_PointDescriptions_RideWithGenericNames()
+    {
+        RoutePointMeta?[] meta = [new(null, "16:00 TWS 13.9"), null, new(null, "  ")];
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "R", GeoJsonBuilder.LineString(new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 1.0 }, new[] { 2.0, 2.0 } }),
+            3, null, pointMeta: meta);
+
+        await Assert.That(Serialize(body)).Contains(
+            "\"coordinatesMeta\":[{\"name\":\"WP1\",\"description\":\"16:00 TWS 13.9\"},{\"name\":\"WP2\"},{\"name\":\"WP3\"}]");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_CustomNames_ResolvedThroughRoutePointNames()
+    {
+        RoutePointMeta?[] meta = [new("WP7", null), new("Buoy, A", "red"), new("Buoy A", null)];
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "R", GeoJsonBuilder.LineString(new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 1.0 }, new[] { 2.0, 2.0 } }),
+            3, null, pointMeta: meta);
+
+        await Assert.That(Serialize(body)).Contains(
+            "\"coordinatesMeta\":[{\"name\":\"WP1\"},{\"name\":\"Buoy A\",\"description\":\"red\"},{\"name\":\"WP3\"}]");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_MetaShorterThanCount_PadsWithGeneric()
+    {
+        RoutePointMeta?[] meta = [new(null, "first")];
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "R", GeoJsonBuilder.LineString(new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 1.0 } }), 2, null, pointMeta: meta);
+
+        await Assert.That(Serialize(body)).Contains(
+            "\"coordinatesMeta\":[{\"name\":\"WP1\",\"description\":\"first\"},{\"name\":\"WP2\"}]");
+    }
+
+    [Test]
+    public async Task RouteFeatureBody_Description_AtTopLevelAndInProperties()
+    {
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "R", GeoJsonBuilder.LineString(new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 1.0 } }), 2, 5.0,
+            description: "ECMWF, 15 Dec");
+        var json = Serialize(body);
+
+        await Assert.That(json).StartsWith("{\"name\":\"R\",\"description\":\"ECMWF, 15 Dec\",\"distance\":5,");
+        await Assert.That(json).Contains("\"properties\":{\"name\":\"R\",\"description\":\"ECMWF, 15 Dec\",");
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("   ")]
+    public async Task RouteFeatureBody_BlankDescription_NoTopLevelKey(string? description)
+    {
+        var body = GeoJsonBuilder.RouteFeatureBody(
+            "R", GeoJsonBuilder.LineString(new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 1.0 } }), 2, null,
+            description: description);
+
+        await Assert.That(Serialize(body)).StartsWith("{\"name\":\"R\",\"distance\":null,\"feature\":");
     }
 
     [Test]

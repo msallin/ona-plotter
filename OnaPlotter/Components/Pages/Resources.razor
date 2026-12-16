@@ -779,7 +779,7 @@
                 if (string.IsNullOrEmpty(name)) { skipped++; _importProgressDone++; StateHasChanged(); continue; }
                 try
                 {
-                    var r = await RouteApi.SaveAsync(name, route.CoordsLatLon, ct);
+                    var r = await RouteApi.SaveAsync(name, route.CoordsLatLon, route.PointMeta, route.Description, ct);
                     if (r.Success)
                     {
                         rOk++;

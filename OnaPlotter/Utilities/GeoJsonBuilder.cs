@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
 
@@ -77,46 +78,52 @@ internal static class GeoJsonBuilder
 
     /// <summary>
     /// Variant used for routes: the <c>properties</c> block gets an
-    /// extra <c>coordinatesMeta</c> array (one entry per waypoint,
-    /// named "WP1", "WP2", ... in route order), and a top-level
-    /// <c>distance</c> in metres so the Layers panel + Resources page
-    /// can show "12.4 nm" without recomputing the haversine sum on
-    /// every render. Peer Signal K clients send distance too; without
-    /// it the Routes layer shows "-".
+    /// extra <c>coordinatesMeta</c> array (one entry per waypoint, in
+    /// route order), and a top-level <c>distance</c> in metres so the
+    /// Layers panel + Resources page can show "12.4 nm" without
+    /// recomputing the haversine sum on every render. Peer Signal K
+    /// clients send distance too; without it the Routes layer shows "-".
     /// <para>
-    /// The names must be non-empty and distinct. The server's Course API
-    /// publishes them as <c>navigation.course.nextPoint.name</c> /
-    /// <c>previousPoint.name</c>, and signalk-to-nmea0183 sends those as
-    /// the RMB / APB / BWC waypoint IDs. NMEA 0183 autopilots recognise a
-    /// new leg by the destination ID changing; with an empty name on
-    /// every point the ID never changes, so after the first waypoint the
-    /// autopilot does not pick up the next one. The resource schema
-    /// requires <c>name</c> on every entry, so it cannot be left out to
-    /// get the server's own "WPn" fallback.
+    /// Point names come from <see cref="RoutePointNames.Resolve"/>
+    /// (generic <c>WP1</c>, <c>WP2</c>, ... unless
+    /// <paramref name="pointMeta"/> carries a usable custom name; see
+    /// there for why they must be short, distinct and NMEA-safe). A
+    /// non-empty description in <paramref name="pointMeta"/> rides along
+    /// in the same entry. <paramref name="description"/> is written into
+    /// <c>properties</c> always and at the top level when non-empty
+    /// (<c>SignalkRoute.Description</c> and other clients read the top
+    /// level).
     /// </para>
     /// </summary>
-    public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters, string? description = null)
+    public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters,
+        string? description = null, IReadOnlyList<RoutePointMeta?>? pointMeta = null)
     {
+        var names = RoutePointNames.Resolve(pointMeta, waypointCount);
         var coordinatesMeta = new object[waypointCount];
         for (int i = 0; i < waypointCount; i++)
-            coordinatesMeta[i] = new { name = string.Create(CultureInfo.InvariantCulture, $"WP{i + 1}") };
-
-        return new
         {
-            name,
-            distance = distanceMeters,
-            feature = new
+            var pointDescription = pointMeta is not null && i < pointMeta.Count ? pointMeta[i]?.Description : null;
+            coordinatesMeta[i] = string.IsNullOrWhiteSpace(pointDescription)
+                ? new { name = names[i] }
+                : new { name = names[i], description = pointDescription };
+        }
+
+        var feature = new
+        {
+            type = "Feature",
+            geometry,
+            properties = new
             {
-                type = "Feature",
-                geometry,
-                properties = new
-                {
-                    name,
-                    description = description ?? "",
-                    coordinatesMeta,
-                },
+                name,
+                description = description ?? "",
+                coordinatesMeta,
             },
         };
+        // Two top-level shapes so a route without a description keeps
+        // the exact body it had before descriptions were passed through.
+        return string.IsNullOrWhiteSpace(description)
+            ? new { name, distance = distanceMeters, feature }
+            : new { name, description, distance = distanceMeters, feature };
     }
 
     /// <summary>
