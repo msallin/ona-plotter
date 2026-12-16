@@ -20,15 +20,26 @@ namespace OnaPlotter.Utilities;
 /// <para>
 /// Rules per point i (0-based): a missing, blank or generic name
 /// (<c>WP</c> + digits) becomes <c>WP{i+1}</c>, so numbering stays
-/// contiguous; any other name is kept with NMEA reserved characters
-/// removed. A kept name that is empty after cleaning, or that repeats an
-/// earlier name, falls back to <c>WP{i+1}</c>.
+/// contiguous; any other name is kept, cleaned for NMEA 0183: only
+/// printable ASCII without the reserved characters, at most
+/// <see cref="MaxLength"/> characters (the waypoint id shares an
+/// 82-character sentence with the rest of RMB / APB / BWC). A kept name
+/// that is empty or generic after cleaning, or that repeats an earlier
+/// name (also after truncation), falls back to <c>WP{i+1}</c>.
+/// <code>
+/// " Approach to Hamble, red can"  -> "Approach to Hamb"
+/// "Bøje Nord"                     -> "Bje Nord"
+/// </code>
 /// </para>
 /// </summary>
 internal static class RoutePointNames
 {
-    // NMEA 0183 reserved characters plus line breaks.
-    private static readonly char[] Reserved = [',', '*', '$', '!', '\\', '^', '~', '\r', '\n'];
+    /// <summary>Longest point name written; longer names are cut.</summary>
+    public const int MaxLength = 16;
+
+    // NMEA 0183 reserved characters. Control characters (CR / LF and the
+    // rest) and anything outside ASCII are dropped by Sanitize as well.
+    private static readonly char[] Reserved = [',', '*', '$', '!', '\\', '^', '~'];
 
     /// <summary>True for OnaPlotter's / the server's numbered default
     /// names: "WP1", "wp12". Not for "WP", "WP 3" or "WP3a".</summary>
@@ -61,9 +72,14 @@ internal static class RoutePointNames
 
     private static string Sanitize(string raw)
     {
-        var trimmed = raw.Trim();
-        return trimmed.IndexOfAny(Reserved) < 0
-            ? trimmed
-            : string.Concat(trimmed.Where(c => Array.IndexOf(Reserved, c) < 0)).Trim();
+        var kept = new System.Text.StringBuilder(Math.Min(raw.Length, MaxLength * 2));
+        foreach (var c in raw)
+        {
+            if (c is < ' ' or > '~') continue;               // control / non-ASCII
+            if (Array.IndexOf(Reserved, c) >= 0) continue;
+            kept.Append(c);
+        }
+        var clean = kept.ToString().Trim();
+        return clean.Length <= MaxLength ? clean : clean[..MaxLength].TrimEnd();
     }
 }
