@@ -52,10 +52,15 @@ public class ActiveRouteControllerTests
             return Task.CompletedTask;
         }
 
-        public Task ClearActiveRouteAsync()
+        /// <summary>When non-null, ClearActiveRouteAsync waits for this
+        /// (a slow interop call), so a test can run a tick inside the
+        /// clear-then-replace window of a refetch.</summary>
+        public TaskCompletionSource? ClearGate { get; set; }
+
+        public async Task ClearActiveRouteAsync()
         {
             ActiveRouteClears++;
-            return Task.CompletedTask;
+            if (ClearGate is { } gate) await gate.Task;
         }
 
         public List<RouteWaypointLabel?[]> Labels { get; } = [];
@@ -399,6 +404,41 @@ public class ActiveRouteControllerTests
         await forced;
 
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.Index).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Press_Null_While_A_Fetched_Geometry_Is_Being_Applied()
+    {
+        // The refetch has answered, but the old overlay is still being
+        // cleared when the next point moves: the concurrent redraw draws
+        // the old geometry, and no press may resolve against it.
+        var (sync, js, api, _, _, _) = NewSync();
+        const string href = "/resources/routes/r1";
+        api.CoordsByHref[href] = PressRoute;
+        var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        double[][] edited = [[48.00, 7.80], [48.015, 7.83], [48.01, 7.82], [48.02, 7.84]];
+        api.CoordsByHref[href] = edited;
+        var clearGate = new TaskCompletionSource();
+        js.ClearGate = clearGate;
+        var forced = sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+        await Assert.That(api.FetchCount).IsEqualTo(2);
+        await Assert.That(forced.IsCompleted).IsFalse();
+
+        var moved = ActiveRoute(href, 48.02, 7.84, pointIndex: 2);
+        js.ClearGate = null;   // the concurrent tick's own calls don't block
+        int draws = js.ActiveRoutes.Count;
+        await sync.SyncAsync(moved, new HashSet<string>(), []);
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(draws + 1);
+        await Assert.That(js.ActiveRoutes[^1].coords).IsSameReferenceAs(PressRoute);
+        await Assert.That(sync.ResolvePressedWaypoint(moved, 48.00, 7.80, PressMpp)).IsNull();
+
+        // Clear done, edited geometry in place and drawn: presses work on it.
+        clearGate.SetResult();
+        await forced;
+        await Assert.That(js.ActiveRoutes[^1].coords).IsSameReferenceAs(edited);
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)?.Index).IsEqualTo(3);
     }
 
     [Test]
