@@ -199,7 +199,7 @@ public class OnaJsonContextTests
         // future drop reverting that flag fails loudly.
         var feature = new GeoJsonWaypointFeature(
             "Feature",
-            new GeoJsonNameProperties("Marker"),
+            new GeoJsonWaypointProperties("Marker"),
             new GeoJsonPointGeometry("Point", [8.5, 47.4]));
         var json = JsonSerializer.Serialize(
             feature,

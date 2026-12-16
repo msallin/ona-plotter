@@ -64,67 +64,72 @@ public static class ResourceExporter
     // ---------------- ROUTE -----------------------------------------
 
     /// <summary>GPX 1.1 export of a single route. Returns null when
-    /// the route has no LineString geometry (defensive: the UI
-    /// shouldn't offer Export on a malformed row, but a stale
-    /// list-cache could surface one).
+    /// the route has no LineString geometry or no readable position
+    /// (defensive: the UI shouldn't offer Export on a malformed row, but
+    /// a stale list-cache could surface one).
     /// <para>
-    /// Every <c>rtept</c> carries the point name the server publishes
-    /// for it (see <see cref="RoutePointNames"/>), so the file names
-    /// the points as the autopilot does, and the point's description
-    /// from <c>coordinatesMeta</c> as <c>desc</c>. <c>coordinatesMeta</c>
+    /// Per-point data from <c>coordinatesMeta</c> goes on each
+    /// <c>rtept</c>: <c>name</c> when the point has a name of its own
+    /// (as OnaPlotter writes it, see <see cref="RoutePointNames"/>), and
+    /// the description as <c>desc</c>. Numbered names (WP1, WP2, ...)
+    /// are left out: they say nothing a reader's own numbering doesn't,
+    /// and a route OnaPlotter saved (generic names on every point) then
+    /// exports as bare positions, as it always did. <c>coordinatesMeta</c>
     /// is parallel to the raw coordinates array, so names and
     /// descriptions are looked up by raw index even when an unreadable
     /// position is skipped.
     /// <code>
-    /// coordinatesMeta [{name:"WP1", description:"2026-12-15 16:00 · TWS 13.9 kn"}]
-    ///   -> &lt;rtept lat=".." lon=".."&gt;&lt;name&gt;WP1&lt;/name&gt;&lt;desc&gt;2026-12-15 16:00 · TWS 13.9 kn&lt;/desc&gt;&lt;/rtept&gt;
+    /// coordinatesMeta [{name:"WP1", description:"2026-12-15 16:00 · TWS 13.9 kn"}, {name:"Buoy A"}]
+    ///   -> &lt;rtept ..&gt;&lt;desc&gt;2026-12-15 16:00 · TWS 13.9 kn&lt;/desc&gt;&lt;/rtept&gt;
+    ///      &lt;rtept ..&gt;&lt;name&gt;Buoy A&lt;/name&gt;&lt;/rtept&gt;
     /// </code>
     /// </para>
     /// </summary>
     public static string? RouteGpx(SignalkRoute route)
     {
         if (route.Feature?.Geometry?.Type is not "LineString") return null;
+        var coordinates = route.Feature.Geometry.Coordinates;
+        if (coordinates.ValueKind != JsonValueKind.Array) return null;
+
         var rte = new XElement(Gpx + "rte");
-        if (!string.IsNullOrEmpty(route.Name))
-            rte.Add(new XElement(Gpx + "name", route.Name));
-        if (!string.IsNullOrEmpty(route.Description))
-            rte.Add(new XElement(Gpx + "desc", route.Description));
+        AddText(rte, "name", route.Name);
+        AddText(rte, "desc", route.Description);
 
         // Coordinates field is a JsonElement; iterate as [lon, lat]
         // per GeoJSON convention and swap to GPX's lat/lon attrs.
-        var coordinates = route.Feature.Geometry.Coordinates;
-        if (coordinates.ValueKind != JsonValueKind.Array) return WrapGpx(rte);
         var meta = route.Feature.Properties?.PointMeta;
         var names = RoutePointNames.Resolve(meta, coordinates.GetArrayLength());
+        bool anyPoint = false;
         int index = 0;
         foreach (var pt in coordinates.EnumerateArray())
         {
             int i = index++;
             var lonLat = ReadLonLat(pt);
             if (lonLat is null) continue;
-            // GPX 1.1 wptType sequence: name before desc.
             var rtept = new XElement(Gpx + "rtept",
                 new XAttribute("lat", lonLat.Value.lat.ToString(LatLonFormat, Inv)),
-                new XAttribute("lon", lonLat.Value.lon.ToString(LatLonFormat, Inv)),
-                new XElement(Gpx + "name", names[i]));
-            var description = PointDescription(meta, i);
-            if (description is not null)
-                rtept.Add(new XElement(Gpx + "desc", description));
+                new XAttribute("lon", lonLat.Value.lon.ToString(LatLonFormat, Inv)));
+            // GPX 1.1 wptType sequence: name before desc.
+            if (!RoutePointNames.IsGeneric(names[i]))
+                AddText(rtept, "name", names[i]);
+            AddText(rtept, "desc", PointDescription(meta, i));
             rte.Add(rtept);
+            anyPoint = true;
         }
 
-        return WrapGpx(rte);
+        return anyPoint ? WrapGpx(rte) : null;
     }
 
     /// <summary>GeoJSON Feature export of a single route. Always a
     /// LineString; the SignalK route shape's coordinates field is
     /// already in [lon, lat] order, so we just round-trip the
-    /// geometry verbatim and rebuild the properties block. When the
-    /// route carries per-point meta, <c>properties.coordinatesMeta</c>
-    /// holds one <c>{ name, description? }</c> entry per exported
-    /// point (names as in <see cref="RouteGpx"/>), so the file
-    /// re-imports with its point descriptions; without meta the
-    /// properties carry name / description / distance only.</summary>
+    /// geometry verbatim and rebuild the properties block. When some
+    /// point has a description or a name of its own,
+    /// <c>properties.coordinatesMeta</c> holds one Signal K-shaped
+    /// <c>{ name, description? }</c> entry per exported point (names as
+    /// OnaPlotter writes them), so the file re-imports with its point
+    /// data; otherwise (no meta, or numbered names only) the properties
+    /// carry name / description / distance only, as they always did.</summary>
     public static string? RouteGeoJson(SignalkRoute route)
     {
         if (route.Feature?.Geometry?.Type is not "LineString") return null;
@@ -132,9 +137,10 @@ public static class ResourceExporter
         if (coordinates.ValueKind != JsonValueKind.Array) return null;
 
         var meta = route.Feature.Properties?.PointMeta;
-        var names = meta is null ? null : RoutePointNames.Resolve(meta, coordinates.GetArrayLength());
+        var names = RoutePointNames.Resolve(meta, coordinates.GetArrayLength());
         var coords = new List<double[]>();
-        var pointMeta = meta is null ? null : new List<GeoJsonRoutePointMeta>();
+        var pointMeta = new List<GeoJsonRoutePointMeta>();
+        bool informative = false;
         int index = 0;
         foreach (var pt in coordinates.EnumerateArray())
         {
@@ -142,7 +148,9 @@ public static class ResourceExporter
             var lonLat = ReadLonLat(pt);
             if (lonLat is null) continue;
             coords.Add([lonLat.Value.lon, lonLat.Value.lat]);
-            pointMeta?.Add(new GeoJsonRoutePointMeta(names![i], PointDescription(meta, i)));
+            var description = PointDescription(meta, i);
+            informative |= description is not null || !RoutePointNames.IsGeneric(names[i]);
+            pointMeta.Add(new GeoJsonRoutePointMeta(names[i], description));
         }
         if (coords.Count == 0) return null;
 
@@ -150,18 +158,18 @@ public static class ResourceExporter
             "Feature",
             new GeoJsonRouteProperties(route.Name ?? "", route.Description ?? "", route.Distance)
             {
-                CoordinatesMeta = pointMeta is null ? null : [.. pointMeta],
+                CoordinatesMeta = informative ? [.. pointMeta] : null,
             },
             new GeoJsonLineStringGeometry("LineString", [.. coords]));
         return JsonSerializer.Serialize(feature, OnaGeoJsonContext.Default.GeoJsonRouteFeature);
     }
 
-    /// <summary>Description of raw point <paramref name="index"/>, or
-    /// null when absent or blank.</summary>
+    /// <summary>Description of raw point <paramref name="index"/>,
+    /// trimmed; null when absent or blank.</summary>
     private static string? PointDescription(RoutePointMeta?[]? meta, int index)
     {
-        var description = meta is not null && index < meta.Length ? meta[index]?.Description : null;
-        return string.IsNullOrWhiteSpace(description) ? null : description;
+        var description = meta is not null && index < meta.Length ? meta[index]?.Description?.Trim() : null;
+        return string.IsNullOrEmpty(description) ? null : description;
     }
 
     // ---------------- WAYPOINT --------------------------------------
@@ -172,10 +180,8 @@ public static class ResourceExporter
         var wpt = new XElement(Gpx + "wpt",
             new XAttribute("lat", w.Latitude.Value.ToString(LatLonFormat, Inv)),
             new XAttribute("lon", w.Longitude.Value.ToString(LatLonFormat, Inv)));
-        if (!string.IsNullOrEmpty(w.Name))
-            wpt.Add(new XElement(Gpx + "name", w.Name));
-        if (!string.IsNullOrEmpty(w.Description))
-            wpt.Add(new XElement(Gpx + "desc", w.Description));
+        AddText(wpt, "name", w.Name);
+        AddText(wpt, "desc", w.Description);
         return WrapGpx(wpt);
     }
 
@@ -184,7 +190,10 @@ public static class ResourceExporter
         if (w.Latitude is null || w.Longitude is null) return null;
         var feature = new GeoJsonWaypointFeature(
             "Feature",
-            new GeoJsonNameProperties(w.Name ?? ""),
+            new GeoJsonWaypointProperties(w.Name ?? "")
+            {
+                Description = string.IsNullOrEmpty(w.Description) ? null : w.Description,
+            },
             // GeoJSON convention is [lon, lat]. Swap from the
             // helm-friendly [lat, lon] used in the model.
             new GeoJsonPointGeometry("Point", [w.Longitude.Value, w.Latitude.Value]));
@@ -203,10 +212,8 @@ public static class ResourceExporter
         var wpt = new XElement(Gpx + "wpt",
             new XAttribute("lat", n.Position.Latitude.ToString(LatLonFormat, Inv)),
             new XAttribute("lon", n.Position.Longitude.ToString(LatLonFormat, Inv)));
-        if (!string.IsNullOrEmpty(n.Title))
-            wpt.Add(new XElement(Gpx + "name", n.Title));
-        if (!string.IsNullOrEmpty(n.Description))
-            wpt.Add(new XElement(Gpx + "desc", n.Description));
+        AddText(wpt, "name", n.Title);
+        AddText(wpt, "desc", n.Description);
         return WrapGpx(wpt);
     }
 
@@ -249,8 +256,7 @@ public static class ResourceExporter
         if (points is null || points.Count < 2) return null;
         options ??= GpxTrackPointOptions.None;
         var trk = new XElement(Gpx + "trk");
-        if (!string.IsNullOrEmpty(name))
-            trk.Add(new XElement(Gpx + "name", name));
+        AddText(trk, "name", name);
         var seg = new XElement(Gpx + "trkseg");
         foreach (var p in points)
         {
@@ -422,6 +428,41 @@ public static class ResourceExporter
         return doc.ToString();
     }
 
+    /// <summary>Adds a GPX text child (<c>name</c>, <c>desc</c>) when
+    /// <paramref name="text"/> has content. Characters XML 1.0 cannot
+    /// carry (control characters other than tab / CR / LF, lone
+    /// surrogates) are dropped: the writer would throw on them, and
+    /// text from a peer client or an imported file can contain them.
+    /// <code>
+    /// "bad \u0001 char" -> &lt;desc&gt;bad  char&lt;/desc&gt;
+    /// </code>
+    /// </summary>
+    private static void AddText(XElement parent, string localName, string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var clean = XmlText(text);
+        if (clean.Length > 0) parent.Add(new XElement(Gpx + localName, clean));
+    }
+
+    internal static string XmlText(string text)
+    {
+        System.Text.StringBuilder? sb = null;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            int length = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2
+                : System.Xml.XmlConvert.IsXmlChar(c) ? 1 : 0;
+            if (length == 0)
+            {
+                sb ??= new System.Text.StringBuilder(text, 0, i, text.Length);
+                continue;
+            }
+            sb?.Append(text, i, length);
+            i += length - 1;
+        }
+        return sb?.ToString() ?? text;
+    }
+
     /// <summary>GeoJSON [lon, lat] reader for a single
     /// <c>JsonElement</c> coordinate pair. Returns null on
     /// malformed shape so the caller can skip a single bad point
@@ -433,7 +474,8 @@ public static class ResourceExporter
         double lon = 0, lat = 0;
         foreach (var v in pt.EnumerateArray())
         {
-            if (!v.TryGetDouble(out var d)) return null;
+            // TryGetDouble throws on a non-Number kind ([8.6, null]).
+            if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out var d)) return null;
             if (i == 0) lon = d;
             else if (i == 1) lat = d;
             i++;
@@ -459,7 +501,7 @@ public static class ResourceExporter
 
     // Properties-bag construction is inlined at each export site via
     // the per-shape named records (GeoJsonRouteProperties,
-    // GeoJsonNameProperties, GeoJsonTitleDescProperties,
+    // GeoJsonWaypointProperties, GeoJsonTitleDescProperties,
     // GeoJsonNameDescProperties) so source-gen, not reflection, picks
     // the shape. See OnaPlotter/Models/GeoJsonDtos.cs.
 }

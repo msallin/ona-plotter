@@ -141,16 +141,102 @@ public class ResourceExportRoundTripTests
         await Assert.That(back.PointMeta).IsNull();
     }
 
+    // ---------------- routes OnaPlotter saved export as before -------
+
+    [Test]
+    public async Task Gpx_RouteSavedByOnaPlotter_ExportsBarePositionsAsBefore()
+    {
+        // Every route RouteApi saves carries coordinatesMeta WP1..WPn. Its
+        // GPX export must be the bare-position file it always was.
+        var stored = Store("Plain", [[47.4, 8.5], [47.5, 8.6]], null, "Two legs");
+
+        var gpx = ResourceExporter.RouteGpx(stored);
+
+        await Assert.That(stored.Feature!.Properties!.PointMeta!.Length).IsEqualTo(2);
+        await Assert.That(gpx).IsEqualTo("""
+            <gpx version="1.1" creator="OnaPlotter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.topografix.com/GPX/1/1">
+              <rte>
+                <name>Plain</name>
+                <desc>Two legs</desc>
+                <rtept lat="47.400000" lon="8.500000" />
+                <rtept lat="47.500000" lon="8.600000" />
+              </rte>
+            </gpx>
+            """.ReplaceLineEndings("\n"));
+        await Assert.That(gpx).IsEqualTo(ResourceExporter.RouteGpx(WithoutMeta(stored)));
+    }
+
+    [Test]
+    public async Task GeoJson_RouteSavedByOnaPlotter_ExportsAsBefore()
+    {
+        var stored = Store("Plain", [[47.4, 8.5], [47.5, 8.6]], null, "Two legs");
+
+        var json = ResourceExporter.RouteGeoJson(stored)!;
+
+        await Assert.That(json).IsEqualTo(ResourceExporter.RouteGeoJson(WithoutMeta(stored)));
+        using var doc = JsonDocument.Parse(json);
+        await Assert.That(doc.RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray())
+            .IsEquivalentTo(new[] { "name", "description", "distance" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task HrefOnlyMeta_ExportsAsBefore()
+    {
+        // A peer route whose coordinatesMeta points at waypoint resources.
+        var stored = Store("Peer", [[47.4, 8.5], [47.5, 8.6]], null);
+        stored.Feature!.Properties!.CoordinatesMeta = JsonDocument.Parse(
+            """[{"href":"/resources/waypoints/a"},{"href":"/resources/waypoints/b"}]""").RootElement.Clone();
+
+        await Assert.That(ResourceExporter.RouteGpx(stored)).IsEqualTo(ResourceExporter.RouteGpx(WithoutMeta(stored)));
+        await Assert.That(ResourceExporter.RouteGeoJson(stored)).IsEqualTo(ResourceExporter.RouteGeoJson(WithoutMeta(stored)));
+    }
+
+    // ---------------- normalisation ----------------------------------
+
+    [Test]
+    public async Task PaddedDescription_RoundTripsTrimmed_InBothFormats()
+    {
+        RoutePointMeta?[] meta = [new(null, "  padded  "), null];
+        var stored = Store("Pad", Coords(2), meta);
+
+        var viaGpx = ResourceImporter.ParseGpx(ResourceExporter.RouteGpx(stored)!).Routes.Single();
+        var viaGeoJson = ResourceImporter.ParseGeoJson(ResourceExporter.RouteGeoJson(stored)!).Routes.Single();
+
+        await Assert.That(Text(viaGpx.PointMeta)).IsEqualTo("∅/padded | -");
+        await Assert.That(Text(viaGeoJson.PointMeta)).IsEqualTo("∅/padded | -");
+    }
+
+    [Test]
+    public async Task GeoJson_Waypoint_DescriptionRoundTrips()
+    {
+        var w = new SignalkWaypoint { Name = "Anchorage", Description = "Sand, 6 m", Latitude = 47.25, Longitude = 8.75 };
+
+        var back = ResourceImporter.ParseGeoJson(ResourceExporter.WaypointGeoJson(w)!).Waypoints.Single();
+
+        await Assert.That(back.Name).IsEqualTo("Anchorage");
+        await Assert.That(back.Description).IsEqualTo("Sand, 6 m");
+    }
+
     // ---------------- helpers --------------------------------------
 
     /// <summary>The route as the server returns it after RouteApi.SaveAsync:
     /// the POST body RouteFeatureBody builds, read back as SignalkRoute.</summary>
-    private static SignalkRoute Store(string name, double[][] coordsLatLon, RoutePointMeta?[]? meta)
+    private static SignalkRoute Store(string name, double[][] coordsLatLon, RoutePointMeta?[]? meta,
+        string? description = null)
     {
         var lonLat = coordsLatLon.Select(p => new[] { p[1], p[0] }).ToArray();
         var body = GeoJsonBuilder.RouteFeatureBody(
-            name, new { type = "LineString", coordinates = lonLat }, lonLat.Length, 1000, null, meta);
+            name, new { type = "LineString", coordinates = lonLat }, lonLat.Length, 1000, description, meta);
         return JsonSerializer.Deserialize<SignalkRoute>(JsonSerializer.Serialize(body))!;
+    }
+
+    /// <summary>The same route without coordinatesMeta: what every route
+    /// exported as before point meta was exported.</summary>
+    private static SignalkRoute WithoutMeta(SignalkRoute route)
+    {
+        var copy = JsonSerializer.Deserialize<SignalkRoute>(JsonSerializer.Serialize(route))!;
+        copy.Feature!.Properties!.CoordinatesMeta = null;
+        return copy;
     }
 
     // Order-sensitive text forms: point i must keep point i's data.

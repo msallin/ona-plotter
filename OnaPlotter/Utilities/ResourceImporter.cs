@@ -104,7 +104,7 @@ public static class ResourceImporter
                 if (!TryReadLatLon(rtept, out var lat, out var lon)) continue;
                 coords.Add([lat, lon]);
                 pointMeta.Add(ownExport
-                    ? RoutePointMetaFromOwnExport(Text(rtept, "name"), Text(rtept, "desc"))
+                    ? StoredPointMeta(Text(rtept, "name"), Text(rtept, "desc"))
                     : RoutePointMetaFromGpx(Text(rtept, "name"), Text(rtept, "desc")));
             }
             // < 2 points -> not a meaningful route. Skip silently;
@@ -207,20 +207,27 @@ public static class ResourceImporter
     }
 
     /// <summary>
-    /// Point meta from a GPX file OnaPlotter exported: <c>name</c> is the
-    /// point name as stored (kept unless it is a number, which the
-    /// chart's own numbering regenerates), <c>desc</c> the description,
-    /// verbatim (already decoded on the first import, so not decoded
-    /// again). Null when neither is left.
+    /// Point meta from a file that carries stored point names and
+    /// descriptions (OnaPlotter's own GPX export, a GeoJSON route's
+    /// <c>coordinatesMeta</c>). The description is taken verbatim: an
+    /// own export carries it already decoded, so it is not decoded
+    /// again. A numbered name is dropped. A name that
+    /// would not survive as a waypoint id unchanged (too long, NMEA
+    /// reserved or non-ASCII characters, see
+    /// <see cref="RoutePointNames.IsSafe"/>) is read like a foreign GPX
+    /// name instead, so its full text lands in the description rather
+    /// than only as a cut-down id.
     /// <code>
-    /// name "WP3", desc "2026-12-15 16:00 · TWS 13.9 kn" -> (null, "2026-12-15 16:00 · TWS 13.9 kn")
-    /// name "Buoy A", desc "red can"                    -> ("Buoy A", "red can")
-    /// name "WP3"                                       -> null
+    /// ("Buoy A", "red can")                            -> ("Buoy A", "red can")
+    /// ("20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009", null)
+    ///   -> (null, "2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa")
+    /// ("Buoy, A", "red can")                           -> (null, "Buoy, A · red can")
     /// </code>
     /// </summary>
-    private static RoutePointMeta? RoutePointMetaFromOwnExport(string? name, string? desc)
+    private static RoutePointMeta? StoredPointMeta(string? name, string? desc)
     {
         if (name is not null && IsPointNumber(name)) name = null;
+        if (name is not null && !RoutePointNames.IsSafe(name)) return RoutePointMetaFromGpx(name, desc);
         return name is null && desc is null ? null : new RoutePointMeta(name, desc);
     }
 
@@ -351,9 +358,9 @@ public static class ResourceImporter
             case "Point":
                 {
                     if (coords.ValueKind != JsonValueKind.Array
-                        || coords.GetArrayLength() < 2) return;
-                    double lon = coords[0].GetDouble();
-                    double lat = coords[1].GetDouble();
+                        || coords.GetArrayLength() < 2
+                        || !TryReadNumber(coords[0], out double lon)
+                        || !TryReadNumber(coords[1], out double lat)) return;
                     // Title-only -> Note (matches ResourceExporter.NoteGeoJson).
                     // Name-only -> Waypoint. Both -> prefer Note (the more
                     // specific shape; SignalK Notes carry both fields).
@@ -433,9 +440,13 @@ public static class ResourceImporter
         foreach (var p in coords.EnumerateArray())
         {
             int index = i++;
-            if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() < 2) continue;
+            // A position with a missing or non-numeric component
+            // ([8.2], [8.2, null], ["x", 47.2]) is skipped, as the chart
+            // and the exporter skip it.
+            if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() < 2
+                || !TryReadNumber(p[0], out var lon) || !TryReadNumber(p[1], out var lat)) continue;
             // GeoJSON [lon, lat] -> Leaflet [lat, lon].
-            pts.Add([p[1].GetDouble(), p[0].GetDouble()]);
+            pts.Add([lat, lon]);
             kept.Add(index);
         }
         keptIndices = [.. kept];
@@ -448,9 +459,9 @@ public static class ResourceImporter
     /// <see cref="ResourceExporter.RouteGeoJson"/> writes) lined up with
     /// the kept points. Read leniently: an array that isn't one entry per
     /// raw position is ignored rather than risk pinning a description to
-    /// the wrong point, and malformed entries read as null. Numbered names
-    /// ("WP3") are left to the chart's own numbering. Null when nothing
-    /// usable is left.
+    /// the wrong point, and malformed entries read as null. Names and
+    /// descriptions are trimmed and read by <see cref="StoredPointMeta"/>.
+    /// Null when nothing usable is left.
     /// <code>
     /// coordinates [[1,2], [3], [5,6]], coordinatesMeta [{name:"WP1"}, {}, {name:"Buoy A", description:"red can"}]
     ///   -> [null, ("Buoy A", "red can")]
@@ -467,16 +478,21 @@ public static class ResourceImporter
         for (int i = 0; i < kept.Length; i++)
         {
             var entry = meta[kept[i]];
-            var name = Blank(entry?.Name) ? null : entry!.Name!.Trim();
-            if (name is not null && IsPointNumber(name)) name = null;
-            var description = Blank(entry?.Description) ? null : entry!.Description;
-            if (name is null && description is null) continue;
-            result[i] = new RoutePointMeta(name, description);
-            any = true;
+            result[i] = StoredPointMeta(Trimmed(entry?.Name), Trimmed(entry?.Description));
+            any |= result[i] is not null;
         }
         return any ? result : null;
 
-        static bool Blank(string? s) => string.IsNullOrWhiteSpace(s);
+        static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    }
+
+    /// <summary>A coordinate component as a double; false for null,
+    /// strings, booleans and the rest (JsonElement.TryGetDouble throws on
+    /// those instead of returning false).</summary>
+    private static bool TryReadNumber(JsonElement value, out double number)
+    {
+        number = 0;
+        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out number);
     }
 
     private static string? ReadString(JsonElement props, string key)
