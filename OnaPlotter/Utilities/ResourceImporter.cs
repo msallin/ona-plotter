@@ -27,6 +27,11 @@ namespace OnaPlotter.Utilities;
 /// sometimes wrong (e.g. a "<c>passage.txt</c>" that contains
 /// GPX). Sniffing makes the import robust to that.
 /// </para>
+/// <para>
+/// GPX coordinates written with a decimal comma (some apps on devices
+/// set to a German / Swiss region) are accepted; points outside the
+/// globe are skipped. See <see cref="TryParseGpxCoordinate"/>.
+/// </para>
 /// </summary>
 public static class ResourceImporter
 {
@@ -83,7 +88,6 @@ public static class ResourceImporter
 
         var routes = new List<ImportedRoute>();
         var waypoints = new List<ImportedWaypoint>();
-        var inv = CultureInfo.InvariantCulture;
 
         foreach (var rte in root.Descendants(gpx + "rte"))
         {
@@ -137,13 +141,11 @@ public static class ResourceImporter
 
         return new ImportResult(routes, waypoints, [], []) { IgnoredTracks = ignoredTracks };
 
-        bool TryReadLatLon(XElement el, out double lat, out double lon)
+        static bool TryReadLatLon(XElement el, out double lat, out double lon)
         {
-            lat = 0; lon = 0;
-            return double.TryParse((string?)el.Attribute("lat"),
-                       NumberStyles.Float, inv, out lat)
-                && double.TryParse((string?)el.Attribute("lon"),
-                       NumberStyles.Float, inv, out lon);
+            lon = 0;
+            return TryParseGpxCoordinate((string?)el.Attribute("lat"), 90, out lat)
+                && TryParseGpxCoordinate((string?)el.Attribute("lon"), 180, out lon);
         }
 
         // Child element text, trimmed; blank (<name/>, whitespace)
@@ -153,6 +155,55 @@ public static class ResourceImporter
         {
             var v = ((string?)parent.Element(gpx + child))?.Trim();
             return string.IsNullOrEmpty(v) ? null : v;
+        }
+    }
+
+    /// <summary>
+    /// Reads one GPX <c>lat</c> / <c>lon</c> attribute value. Invariant
+    /// culture first; a value written with a decimal comma (PredictWind
+    /// Offshore on a device set to a German / Swiss region writes
+    /// <c>lat="32,23809"</c>) is accepted only when the whole value is
+    /// digits-comma-digits, so thousands separators, exponents and text
+    /// never slip through. Values outside [-limit, limit], NaN and
+    /// infinities are rejected: a point off the globe is never a usable
+    /// waypoint.
+    /// <code>
+    /// "32.23809"  -> 32.23809   (GPX as specified)
+    /// "32,23809"  -> 32.23809   (decimal comma)
+    /// " -80,6 "   -> -80.6
+    /// "1,234,5"   -> rejected   (more than one comma)
+    /// "3,2E1"     -> rejected   (comma form takes digits only)
+    /// "95"        -> rejected   (limit 90)
+    /// </code>
+    /// </summary>
+    internal static bool TryParseGpxCoordinate(string? raw, double limit, out double value)
+    {
+        value = 0;
+        if (raw is null) return false;
+        var inv = CultureInfo.InvariantCulture;
+        if (!double.TryParse(raw, NumberStyles.Float, inv, out value))
+        {
+            if (!IsDecimalCommaNumber(raw)
+                || !double.TryParse(raw.Replace(',', '.'), NumberStyles.Float, inv, out value))
+                return false;
+        }
+        return value >= -limit && value <= limit;
+    }
+
+    // True for "[ws][+|-]digits,digits[ws]", e.g. "-80,63417" or " 32,5 ".
+    private static bool IsDecimalCommaNumber(string s)
+    {
+        var t = s.AsSpan().Trim();
+        if (t.Length > 0 && (t[0] == '+' || t[0] == '-')) t = t[1..];
+        int comma = t.IndexOf(',');
+        if (comma <= 0 || comma == t.Length - 1) return false;
+        return IsAsciiDigits(t[..comma]) && IsAsciiDigits(t[(comma + 1)..]);
+
+        static bool IsAsciiDigits(ReadOnlySpan<char> part)
+        {
+            foreach (var c in part)
+                if (!char.IsAsciiDigit(c)) return false;
+            return true;
         }
     }
 

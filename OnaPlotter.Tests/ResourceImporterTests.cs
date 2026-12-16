@@ -1,3 +1,4 @@
+using System.Globalization;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
@@ -109,9 +110,8 @@ public class ResourceImporterTests
         // segment 2 holds only the point after a 90-degree turn, so the
         // corner exists only if the segments are joined. RDP must
         // collapse the straight to its ends and keep the corner.
-        // Coordinates are formatted invariantly: under de-DE "{x:F4}"
-        // would write "47,0099" and the importer would (correctly)
-        // reject every point.
+        // Coordinates are formatted invariantly so the fixture does not
+        // depend on the test machine's culture.
         var pts = string.Join("\n", Enumerable.Range(0, 100)
             .Select(i => FormattableString.Invariant(
                 $"<trkpt lat=\"{47 + i * 0.0001:F4}\" lon=\"8.0000\"><time>2026-06-01T10:00:00Z</time></trkpt>")));
@@ -307,6 +307,252 @@ public class ResourceImporterTests
         await Assert.That(result.Routes.Count).IsEqualTo(1);
         await Assert.That(result.Routes[0].Name).IsEqualTo("Planned");
         await Assert.That(result.IgnoredTracks).IsEqualTo(1);
+    }
+
+    // ---------------- GPX coordinates -----------------------------
+
+    /// <summary>PredictWind-style route as the Offshore app writes it on a
+    /// device set to a German / Swiss region: decimal-comma coordinates and
+    /// comma-laden point names. <paramref name="sep"/> is the decimal
+    /// separator written into lat / lon.</summary>
+    internal static string PredictWindGpx(string sep) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="PredictWind">
+          <rte>
+            <name>Charleston - Bermuda ECMWF</name>
+            <rtept lat="32{sep}23809" lon="-80{sep}63417"><name>20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009</name></rtept>
+            <rtept lat="32{sep}30120" lon="-80{sep}41007"><name>20261215-1700-TWS14,2-TWD210-TWA70S-Pres1008</name></rtept>
+            <rtept lat="32{sep}35501" lon="-80{sep}19955"><name>20261215-1800-TWS15-TWD212-TWA74P-Pres1008</name></rtept>
+          </rte>
+        </gpx>
+        """;
+
+    [Test]
+    public async Task ParseGpx_DecimalCommaLatLon_ImportsRoute()
+    {
+        // PredictWind Offshore on a de-CH device: lat="32,23809".
+        var result = ResourceImporter.ParseGpx(PredictWindGpx(","));
+
+        await Assert.That(result.Routes.Count).IsEqualTo(1);
+        var r = result.Routes[0];
+        await Assert.That(r.Name).IsEqualTo("Charleston - Bermuda ECMWF");
+        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(3);
+        await Assert.That(r.CoordsLatLon[0]).IsEquivalentTo(new[] { 32.23809, -80.63417 });
+        await Assert.That(r.CoordsLatLon[2]).IsEquivalentTo(new[] { 32.35501, -80.19955 });
+    }
+
+    [Test]
+    public async Task ParseGpx_DecimalCommaAndDot_GiveTheSameRoute()
+    {
+        var comma = ResourceImporter.ParseGpx(PredictWindGpx(","));
+        var dot = ResourceImporter.ParseGpx(PredictWindGpx("."));
+
+        await Assert.That(comma.Routes.Count).IsEqualTo(1);
+        await Assert.That(dot.Routes.Count).IsEqualTo(1);
+        for (int i = 0; i < 3; i++)
+            await Assert.That(comma.Routes[0].CoordsLatLon[i]).IsEquivalentTo(dot.Routes[0].CoordsLatLon[i]);
+    }
+
+    [Test]
+    public async Task ParseGpx_DecimalComma_WaypointAndTrack()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <wpt lat="47,5" lon="-8,25"><name>Comma buoy</name></wpt>
+            <trk><name>Logged</name><trkseg>
+                <trkpt lat="47,0" lon="8,0"/>
+                <trkpt lat="47,1" lon="8,1"/>
+            </trkseg></trk>
+        </gpx>
+        """;
+        var result = ResourceImporter.ParseGpx(gpx);
+
+        await Assert.That(result.Waypoints.Count).IsEqualTo(1);
+        await Assert.That(result.Waypoints[0].Lat).IsEqualTo(47.5);
+        await Assert.That(result.Waypoints[0].Lon).IsEqualTo(-8.25);
+        await Assert.That(result.Routes.Count).IsEqualTo(1);
+        await Assert.That(result.Routes[0].CoordsLatLon).IsEquivalentTo(new[] { new[] { 47.0, 8.0 }, new[] { 47.1, 8.1 } });
+    }
+
+    [Test]
+    public async Task ParseGpx_MixedDotAndCommaPoints_AllImported()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>Mixed</name>
+                <rtept lat="47.4" lon="8,5"/>
+                <rtept lat="47,5" lon="8.6"/>
+                <rtept lat="47" lon="8"/>
+            </rte>
+        </gpx>
+        """;
+        var r = ResourceImporter.ParseGpx(gpx).Routes.Single();
+
+        await Assert.That(r.CoordsLatLon).IsEquivalentTo(new[] { new[] { 47.4, 8.5 }, new[] { 47.5, 8.6 }, new[] { 47.0, 8.0 } });
+    }
+
+    [Test]
+    public async Task ParseGpx_CommaInNamesAndDescriptions_IsNotRewritten()
+    {
+        // Only lat / lon attributes take the decimal-comma fallback.
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <wpt lat="47,4" lon="8,5"><name>TWS13,9</name><desc>Gust 22,5 kn</desc></wpt>
+            <rte><name>Leg 1,2</name><desc>Dist 12,4 nm</desc>
+                <rtept lat="47,4" lon="8,5"/><rtept lat="47,5" lon="8,6"/>
+            </rte>
+        </gpx>
+        """;
+        var result = ResourceImporter.ParseGpx(gpx);
+
+        await Assert.That(result.Waypoints[0].Name).IsEqualTo("TWS13,9");
+        await Assert.That(result.Waypoints[0].Description).IsEqualTo("Gust 22,5 kn");
+        await Assert.That(result.Routes[0].Name).IsEqualTo("Leg 1,2");
+        await Assert.That(result.Routes[0].Description).IsEqualTo("Dist 12,4 nm");
+    }
+
+    [Test]
+    public async Task ParseGpx_OutOfRangeLatLon_PointSkipped()
+    {
+        // A coordinate off the globe is never a usable waypoint.
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <wpt lat="999" lon="-999"><name>Outlandish</name></wpt>
+            <wpt lat="47" lon="181"><name>LonTooFar</name></wpt>
+            <wpt lat="-90" lon="180"><name>Edge</name></wpt>
+            <rte><name>Shrinks</name>
+                <rtept lat="47" lon="8"/>
+                <rtept lat="95" lon="8"/>
+            </rte>
+            <rte><name>Survives</name>
+                <rtept lat="47" lon="8"/>
+                <rtept lat="91" lon="8"/>
+                <rtept lat="48" lon="9"/>
+            </rte>
+        </gpx>
+        """;
+        var result = ResourceImporter.ParseGpx(gpx);
+
+        await Assert.That(result.Waypoints.Select(w => w.Name)).IsEquivalentTo(new[] { "Edge" });
+        await Assert.That(result.Routes.Count).IsEqualTo(1);
+        await Assert.That(result.Routes[0].Name).IsEqualTo("Survives");
+        await Assert.That(result.Routes[0].CoordsLatLon.Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ParseGpx_CleanFile_IgnoresCurrentCulture()
+    {
+        // A de-CH device must read "47.390933" as 47.39, not fail or
+        // read 47390933.
+        var saved = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-CH");
+            var gpx = """
+            <?xml version="1.0"?>
+            <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+                <wpt lat="47.390933" lon="8.123456"><name>Precise</name></wpt>
+                <rte><name>R</name><rtept lat="47.4" lon="8.5"/><rtept lat="47.5" lon="8.6"/></rte>
+            </gpx>
+            """;
+            var result = ResourceImporter.ParseGpx(gpx);
+
+            await Assert.That(result.Waypoints[0].Lat).IsEqualTo(47.390933);
+            await Assert.That(result.Waypoints[0].Lon).IsEqualTo(8.123456);
+            await Assert.That(result.Routes[0].CoordsLatLon[1]).IsEquivalentTo(new[] { 47.5, 8.6 });
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = saved;
+        }
+    }
+
+    [Test]
+    public async Task ParseGpx_RouteWithSomeMalformedPoints_KeepsTheGoodOnes()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>Partial</name>
+                <rtept lat="48.0" lon="-123.0"/>
+                <rtept lat="not-a-number" lon="-123.5"/>
+                <rtept lat="48.5" lon="-123.5"/>
+            </rte>
+        </gpx>
+        """;
+        var r = ResourceImporter.ParseGpx(gpx).Routes.Single();
+        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
+        await Assert.That(r.CoordsLatLon[1]).IsEquivalentTo(new[] { 48.5, -123.5 });
+    }
+
+    [Test]
+    public async Task ParseGpx_WaypointWithMissingLat_DroppedSilently()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <wpt lon="-123.0"><name>NoLat</name></wpt>
+            <wpt lat="48.5" lon="-123.5"><name>Good</name></wpt>
+        </gpx>
+        """;
+        var result = ResourceImporter.ParseGpx(gpx);
+        await Assert.That(result.Waypoints.Select(w => w.Name)).IsEquivalentTo(new[] { "Good" });
+    }
+
+    [Test]
+    public async Task ParseGpx_MalformedXml_Throws()
+    {
+        await Assert.That(() => ResourceImporter.ParseGpx("<not valid xml"))
+            .Throws<System.Xml.XmlException>();
+    }
+
+    [Test]
+    [Arguments("32.5", 90.0, 32.5)]
+    [Arguments("32,5", 90.0, 32.5)]
+    [Arguments("+32,5", 90.0, 32.5)]
+    [Arguments("-32,5", 90.0, -32.5)]
+    [Arguments(" 32,5 ", 90.0, 32.5)]
+    [Arguments("0", 90.0, 0.0)]
+    [Arguments("90", 90.0, 90.0)]
+    [Arguments("-90", 90.0, -90.0)]
+    [Arguments("90,0", 90.0, 90.0)]
+    [Arguments("180", 180.0, 180.0)]
+    [Arguments("-180,0", 180.0, -180.0)]
+    [Arguments("1e1", 90.0, 10.0)]
+    public async Task TryParseGpxCoordinate_Accepts(string raw, double limit, double expected)
+    {
+        var ok = ResourceImporter.TryParseGpxCoordinate(raw, limit, out var value);
+        await Assert.That(ok).IsTrue();
+        await Assert.That(value).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(null, 90.0)]
+    [Arguments("", 90.0)]
+    [Arguments(" ", 90.0)]
+    [Arguments(",", 90.0)]
+    [Arguments(",5", 90.0)]
+    [Arguments("5,", 90.0)]
+    [Arguments("1,234,5", 90.0)]
+    [Arguments("1.234,5", 90.0)]
+    [Arguments("3,2E1", 90.0)]
+    [Arguments("NaN", 90.0)]
+    [Arguments("Infinity", 90.0)]
+    [Arguments("-Infinity", 180.0)]
+    [Arguments("0x1A", 90.0)]
+    [Arguments("abc", 90.0)]
+    [Arguments("90.0000001", 90.0)]
+    [Arguments("-90,0000001", 90.0)]
+    [Arguments("180,5", 180.0)]
+    [Arguments("91", 90.0)]
+    public async Task TryParseGpxCoordinate_Rejects(string? raw, double limit)
+    {
+        var ok = ResourceImporter.TryParseGpxCoordinate(raw, limit, out _);
+        await Assert.That(ok).IsFalse();
     }
 
     // ---------------- GeoJSON parsing ------------------------------
