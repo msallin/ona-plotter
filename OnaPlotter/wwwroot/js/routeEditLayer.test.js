@@ -16,7 +16,8 @@ function fakeLayer(kind, counts) {
     counts[kind]++;
     return {
         kind,
-        on() { return this; },
+        handlers: {},
+        on(evt, fn) { this.handlers[evt] = fn; return this; },
         addTo(container) { container.addLayer(this); return this; },
         setLatLngs() { counts.setLatLngs++; return this; },
         setLatLng() { counts.tooltipMoves++; return this; },
@@ -159,5 +160,84 @@ describe('leg labels on edits', () => {
         mod.loadRouteForEdit(route(mod.MAX_LEG_LABELS + 1));
         mod.addEditWaypoint(61.0, 24.0);
         assert.equal(counts.group.count('tooltip'), 0);
+    });
+});
+
+// Origins: each vertex's index in the route as loaded (-1 = added in
+// this session). C# maps the source route's point names and
+// descriptions onto the saved geometry by these, so every edit that
+// reorders, adds or removes vertices must keep them in step with the
+// coords.
+describe('origins', () => {
+    // Map / Leaflet surface the leg-insert path needs on top of the
+    // shared stub: identity projection, pass-through latLng.
+    async function editable(n) {
+        const ctx = await freshLayer();
+        globalThis.L.latLng = (lat, lng) => ({ lat, lng });
+        globalThis.L.DomEvent = { stopPropagation() {} };
+        ctx.mod.init(
+            { removeLayer() {}, latLngToLayerPoint: ll => ll },
+            { colors: { current: '#000' }, pointToSegmentPixels: () => 0 });
+        ctx.mod.loadRouteForEdit(route(n));
+        return ctx;
+    }
+
+    const origins = (mod) => mod.getEditRouteState().origins;
+
+    it('a loaded route maps every vertex to itself', async () => {
+        const { mod } = await editable(4);
+        assert.deepEqual(origins(mod), [0, 1, 2, 3]);
+        assert.deepEqual(mod.getEditRouteState().coords, route(4));
+    });
+
+    it('an appended waypoint has no origin', async () => {
+        const { mod } = await editable(3);
+        mod.addEditWaypoint(60.1, 23.5);
+        assert.deepEqual(origins(mod), [0, 1, 2, -1]);
+    });
+
+    it('a vertex inserted on a leg has no origin and shifts the rest', async () => {
+        // pointToSegmentPixels is 0 for every leg, so leg 0 wins and
+        // the new vertex lands at index 1.
+        const { mod, counts } = await editable(3);
+        const hitLine = [...counts.group.layers].find(l => l.kind === 'polyline' && l.handlers.click);
+        hitLine.handlers.click({ latlng: { lat: 60.05, lng: 23.401 } });
+        assert.deepEqual(origins(mod), [0, -1, 1, 2]);
+        assert.equal(mod.getEditRouteState().coords.length, 4);
+    });
+
+    it('removing a vertex drops its origin', async () => {
+        const { mod } = await editable(4);
+        mod.removeRouteEditWaypoint(1);
+        assert.deepEqual(origins(mod), [0, 2, 3]);
+    });
+
+    it('reversing reverses the origins with the coords', async () => {
+        const { mod } = await editable(3);
+        mod.addEditWaypoint(60.1, 23.5);
+        mod.reverseEditRoute();
+        assert.deepEqual(origins(mod), [-1, 2, 1, 0]);
+    });
+
+    it('dragging a vertex keeps its origin', async () => {
+        const { mod, counts } = await editable(3);
+        const marker = [...counts.group.layers].filter(l => l.kind === 'marker')[1];
+        marker.handlers.drag({ target: { getLatLng: () => ({ lat: 60.2, lng: 23.6 }) } });
+        assert.deepEqual(origins(mod), [0, 1, 2]);
+        assert.deepEqual(mod.getEditRouteState().coords[1], [60.2, 23.6]);
+    });
+
+    it('stopping the edit clears the origins', async () => {
+        const { mod } = await editable(3);
+        mod.stopRouteEdit();
+        assert.deepEqual(origins(mod), []);
+    });
+
+    it('a fresh route numbers nothing from a source', async () => {
+        const { mod } = await freshLayer();
+        mod.startRouteEdit();
+        mod.addEditWaypoint(60.0, 23.4);
+        mod.addEditWaypoint(60.1, 23.5);
+        assert.deepEqual(origins(mod), [-1, -1]);
     });
 });

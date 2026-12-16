@@ -64,6 +64,58 @@ public class RouteDraftStoreTests
     }
 
     [Test]
+    public async Task SaveThenLoad_Roundtrips_PointMetaAndDescription()
+    {
+        // An imported PredictWind route mid-edit: the per-point
+        // descriptions and the route description must survive a
+        // failed save + reload.
+        var store = new RouteDraftStore(new InMemoryKv());
+        var draft = NewDraft() with
+        {
+            PointMeta = [new RoutePointMeta(null, "2026-12-15 16:00"), null, new RoutePointMeta("Buoy A", null)],
+            Description = "ECMWF route",
+        };
+        await store.SaveAsync(draft);
+
+        var loaded = await store.LoadAsync();
+
+        await Assert.That(loaded!.Description).IsEqualTo("ECMWF route");
+        await Assert.That(loaded.PointMeta!.Length).IsEqualTo(3);
+        await Assert.That(loaded.PointMeta[0]!.Name).IsNull();
+        await Assert.That(loaded.PointMeta[0]!.Description).IsEqualTo("2026-12-15 16:00");
+        await Assert.That(loaded.PointMeta[1]).IsNull();
+        await Assert.That(loaded.PointMeta[2]!.Name).IsEqualTo("Buoy A");
+    }
+
+    [Test]
+    public async Task LoadAsync_DraftWithoutPointMeta_LoadsWithNulls()
+    {
+        // Draft written by a build that had no pointMeta / description
+        // keys: still restorable, the new fields read as null.
+        var kv = new InMemoryKv();
+        await kv.SetAsync(RouteDraftStore.StorageKey,
+            """{"routeId":"r1","name":"Old","coords":[[47.4,8.5],[47.5,8.6]],"savedAt":"2026-04-25T12:00:00Z"}""");
+
+        var loaded = await new RouteDraftStore(kv).LoadAsync();
+
+        await Assert.That(loaded!.Coords.Length).IsEqualTo(2);
+        await Assert.That(loaded.PointMeta).IsNull();
+        await Assert.That(loaded.Description).IsNull();
+    }
+
+    [Test]
+    public async Task LoadAsync_PointMetaLengthMismatch_DropsMetaKeepsCoords()
+    {
+        var store = new RouteDraftStore(new InMemoryKv());
+        await store.SaveAsync(NewDraft(3) with { PointMeta = [new RoutePointMeta(null, "x")] });
+
+        var loaded = await store.LoadAsync();
+
+        await Assert.That(loaded!.Coords.Length).IsEqualTo(3);
+        await Assert.That(loaded.PointMeta).IsNull();
+    }
+
+    [Test]
     public async Task ClearAsync_AfterSave_RemovesEntry()
     {
         var store = new RouteDraftStore(new InMemoryKv());

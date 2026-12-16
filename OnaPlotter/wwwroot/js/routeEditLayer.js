@@ -14,6 +14,14 @@ let pointToSegmentPixels = null;
 let routeEditMode = false;
 let routeEditLayer = null;
 let routeEditCoords = [];
+// Parallel to routeEditCoords: the index each vertex had in the route
+// as loaded, or -1 for a vertex added in this session. Bookkeeping
+// only; C# maps the source route's coordinatesMeta (point names and
+// descriptions) onto the saved geometry by these indices
+// (RoutePointMetaMerge).
+//   load [A, B, C] -> [0, 1, 2]; insert X after A -> [0, -1, 1, 2];
+//   remove B -> [0, -1, 2]; reverse -> [2, -1, 0]
+let routeEditOrigins = [];
 let routeEditMarkers = [];
 let routeEditLine = null;
 let routeEditHitLine = null;
@@ -201,6 +209,7 @@ function insertEditVertexOnSegment(ll) {
     // Insert at bestIdx + 1 so the order becomes ... prev, new, next ...
     const insertAt = bestIdx + 1;
     routeEditCoords.splice(insertAt, 0, [ll.lat, ll.lng]);
+    routeEditOrigins.splice(insertAt, 0, -1);
     // Signal the map-level click handler (fires immediately after
     // this one in Leaflet's dispatch order) to skip the append-on-
     // map-click fallback. Without this the user gets a phantom Nth+1
@@ -248,6 +257,7 @@ function bindEditMarker(marker, idx) {
 export function addEditWaypoint(lat, lon) {
     const idx = routeEditCoords.length;
     routeEditCoords.push([lat, lon]);
+    routeEditOrigins.push(-1);
 
     const marker = L.marker([lat, lon], {
         icon: makeEditWpIcon(idx + 1),
@@ -272,6 +282,7 @@ export function stopRouteEdit() {
     if (routeEditLayer && mapRef) mapRef.removeLayer(routeEditLayer);
     routeEditLayer = null;
     routeEditCoords = [];
+    routeEditOrigins = [];
     routeEditMarkers = [];
     routeEditLine = null;
     routeEditHitLine = null;
@@ -282,6 +293,13 @@ export function getEditRouteCoords() {
     return routeEditCoords;
 }
 
+// Coords and origins in one read so C# never pairs a geometry with
+// the origins of a different edit step (a tap can land between two
+// separate interop calls).
+export function getEditRouteState() {
+    return { coords: routeEditCoords, origins: routeEditOrigins };
+}
+
 // Reverse the order of all edit waypoints in place. Used when the
 // user wants to flip a route's direction (e.g. they planned outbound
 // and now need the return leg). The marker numbers and the polyline
@@ -289,6 +307,7 @@ export function getEditRouteCoords() {
 export function reverseEditRoute() {
     if (routeEditCoords.length < 2) return;
     routeEditCoords.reverse();
+    routeEditOrigins.reverse();
     rebuildRouteEditMarkers();
     redrawEditLine();
 }
@@ -301,6 +320,7 @@ export function reverseEditRoute() {
 export function removeRouteEditWaypoint(index) {
     if (index < 0 || index >= routeEditCoords.length) return;
     routeEditCoords.splice(index, 1);
+    routeEditOrigins.splice(index, 1);
     if (routeEditCoords.length < 2 && routeEditLine && routeEditLayer) {
         routeEditLayer.removeLayer(routeEditLine);
         if (routeEditHitLine) routeEditLayer.removeLayer(routeEditHitLine);
@@ -324,6 +344,7 @@ export function loadRouteForEdit(coords) {
     routeEditMode = true;
     routeEditLayer = L.layerGroup().addTo(mapRef);
     routeEditCoords = coords.map(c => [c[0], c[1]]);
+    routeEditOrigins = coords.map((_, i) => i);
     rebuildRouteEditMarkers();
 }
 
@@ -331,6 +352,7 @@ export function dispose() {
     routeEditMode = false;
     routeEditLayer = null;
     routeEditCoords = [];
+    routeEditOrigins = [];
     routeEditMarkers = [];
     routeEditLine = null;
     routeEditHitLine = null;

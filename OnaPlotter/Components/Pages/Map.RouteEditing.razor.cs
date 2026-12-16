@@ -43,6 +43,13 @@ public partial class Map
     // editing confirmation dialog. Empty array for fresh routes; the
     // loaded geometry for in-place edits.
     private double[][]? routeEditInitialCoords;
+    // Point names / descriptions (coordinatesMeta) and the description
+    // of the route as loaded, captured once at edit start: the server
+    // copy changes after the first save, and the edit maps this meta
+    // onto the edited geometry by origin index (RoutePointMetaMerge).
+    // Null for a fresh route.
+    private RoutePointMeta?[]? routeEditSourceMeta;
+    private string? routeEditSourceDescription;
 
     // --- Route Editing --------------------------------------------------
 
@@ -63,6 +70,8 @@ public partial class Map
         chartPanelOpen = false;
         routeEditMode = true;
         routeEditId = null;                     // fresh route, not an in-place edit
+        routeEditSourceMeta = null;
+        routeEditSourceDescription = null;
         // Prefill with the date-stamped default plus a numeric suffix
         // when the helm has already created a route with that name
         // earlier today. Prefilled (instead of placeholder) so iPad
@@ -135,6 +144,8 @@ public partial class Map
         routeEditOriginalName = null;
         routeEditInitialCoords = null;
         routeEditCoords = null;
+        routeEditSourceMeta = null;
+        routeEditSourceDescription = null;
         routeStatsTimer?.Dispose();
         routeStatsTimer = null;
         RemoveEditNavGuard();
@@ -273,6 +284,10 @@ public partial class Map
         routeEditId = routeId;
         routeEditName = draft.Name ?? "";
         routeEditOriginalName = routeEditName;
+        // The draft's meta is already lined up with its coords, which
+        // load as the edit's "source" geometry (origins 0..n-1).
+        routeEditSourceMeta = draft.PointMeta;
+        routeEditSourceDescription = draft.Description;
         // Use the draft as the baseline for "no edits made" - the
         // helm chose to restore THIS state, so re-cancelling it
         // immediately shouldn't prompt for confirmation.
@@ -335,6 +350,10 @@ public partial class Map
         routeEditMode = true;
         routeEditId = route.Id;                 // save will PUT in place
         routeEditName = route.Name ?? "";
+        routeEditSourceMeta = OnaPlotter.Utilities.RoutePointMetaMerge.ForParsedRoute(route);
+        routeEditSourceDescription = string.IsNullOrWhiteSpace(route.Description)
+            ? route.Feature.Properties?.Description
+            : route.Description;
         routeEditOriginalName = routeEditName;  // baseline for SaveAsCopy
         // Snapshot the loaded geometry so cancel can detect "no
         // edits made" and skip the Discard / Keep-editing prompt.
@@ -396,7 +415,7 @@ public partial class Map
         // Fetch the live edit coords; derive stats (count + total NM)
         // here in C# so the haversine math lives in one place per the
         // project rule, with no extra JS round-trip.
-        var coords = await _editJs.GetEditRouteCoordsAsync();
+        var coords = (await _editJs.GetEditRouteStateAsync())?.Coords;
         bool dirty = false;
         if (coords is not null)
         {
@@ -503,9 +522,10 @@ public partial class Map
         // The wrapper swallows the disposal exceptions and returns
         // null; the JSException catch stays so a real JS bug
         // surfaces as a toast rather than freezing the save flow.
-        double[][]? coords = null;
-        try { coords = await _editJs.GetEditRouteCoordsAsync(); }
+        OnaPlotter.Services.Js.RouteEditState? editState = null;
+        try { editState = await _editJs.GetEditRouteStateAsync(); }
         catch (JSException ex) { Toasts.LogException(ex, "Read route"); }
+        double[][]? coords = editState?.Coords;
 
         SignalkRoute? newRoute = null;
         bool ok = false;
@@ -537,6 +557,11 @@ public partial class Map
                     availableRoutes.Where(r => r.Id != routeEditId).Select(r => r.Name ?? string.Empty))
                 : routeEditName;
             string? existingId = routeEditId;
+            // Source point names / descriptions follow their points
+            // through moves, inserts, deletes and reverse.
+            var pointMeta = OnaPlotter.Utilities.RoutePointMetaMerge.Apply(
+                routeEditSourceMeta, editState?.Origins, coords.Length);
+            string? description = routeEditSourceDescription;
             // newRouteId captures the id either way:
             //   - edit flow: the same id we started with
             //   - fresh flow: the uuid the server returns in the
@@ -569,7 +594,9 @@ public partial class Map
                     RouteId: existingId,
                     Name: name,
                     Coords: coords,
-                    SavedAtIso: DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+                    SavedAtIso: DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+                    PointMeta: pointMeta,
+                    Description: description);
                 await RouteDraftStore.SaveAsync(draft);
             }
             catch (Exception) { /* swallow: see comment above */ }
@@ -578,14 +605,14 @@ public partial class Map
             {
                 if (existingId is not null)
                 {
-                    var r = await RouteApi.UpdateAsync(existingId, name, coords);
+                    var r = await RouteApi.UpdateAsync(existingId, name, coords, pointMeta, description);
                     ok = r.Success;
                     if (!ok) errMsg = r.Error;
                     if (ok) newRouteId = existingId;
                 }
                 else
                 {
-                    var r = await RouteApi.SaveAsync(name, coords);
+                    var r = await RouteApi.SaveAsync(name, coords, pointMeta, description);
                     ok = r.Success;
                     if (!ok) errMsg = r.Error;
                     if (ok) newRouteId = r.Value;
@@ -680,6 +707,8 @@ public partial class Map
             routeEditOriginalName = null;
             routeEditInitialCoords = null;
             routeEditCoords = null;
+            routeEditSourceMeta = null;
+            routeEditSourceDescription = null;
             routeStatsTimer?.Dispose();
             routeStatsTimer = null;
             RemoveEditNavGuard();

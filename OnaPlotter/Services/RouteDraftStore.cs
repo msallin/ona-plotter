@@ -54,6 +54,11 @@ public sealed class RouteDraftStore : IRouteDraftStore
                 if (lat < -90.0 || lat > 90.0) return null;
                 if (lon < -180.0 || lon > 180.0) return null;
             }
+            // Point meta that no longer lines up with the coords would
+            // pin descriptions to the wrong waypoints; drop it and keep
+            // the geometry.
+            if (draft.PointMeta is not null && draft.PointMeta.Length != draft.Coords.Length)
+                draft = draft with { PointMeta = null };
             return draft;
         }
         catch (JsonException)
