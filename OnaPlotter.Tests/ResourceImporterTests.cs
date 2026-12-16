@@ -614,6 +614,55 @@ public class ResourceImporterTests
     }
 
     [Test]
+    public async Task ParseGpx_NumberedRteptNames_PointMetaIsNull()
+    {
+        // Planner that numbers its route points: no description worth
+        // keeping, so the route body is the same as for a file without
+        // point names.
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>R</name>
+                <rtept lat="47" lon="8"><name>WP1</name></rtept>
+                <rtept lat="48" lon="9"><name>wp02</name></rtept>
+                <rtept lat="49" lon="10"><name>003</name></rtept>
+                <rtept lat="50" lon="11"><name>4</name><desc>4</desc></rtept>
+            </rte>
+        </gpx>
+        """;
+        var route = ResourceImporter.ParseGpx(gpx).Routes.Single();
+        await Assert.That(route.PointMeta).IsNull();
+
+        // Same route body as a file without point names.
+        string Body(RoutePointMeta?[]? meta) => System.Text.Json.JsonSerializer.Serialize(
+            OnaPlotter.Utilities.GeoJsonBuilder.RouteFeatureBody("R", new { type = "LineString" }, 4, 1000, null, meta));
+        await Assert.That(Body(route.PointMeta)).IsEqualTo(Body(null));
+    }
+
+    [Test]
+    public async Task ParseGpx_NumberedRteptName_DescriptionStillKept()
+    {
+        var gpx = """
+        <?xml version="1.0"?>
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <rte><name>R</name>
+                <rtept lat="47" lon="8"><name>003</name><desc>Buoy A</desc></rtept>
+                <rtept lat="48" lon="9"><name>WP4</name></rtept>
+                <rtept lat="49" lon="10"><name>WP 5</name></rtept>
+                <rtept lat="50" lon="11"><name>3a</name></rtept>
+            </rte>
+        </gpx>
+        """;
+        var meta = ResourceImporter.ParseGpx(gpx).Routes.Single().PointMeta!;
+
+        await Assert.That(meta[0]).IsEqualTo(new RoutePointMeta(null, "Buoy A"));
+        await Assert.That(meta[1]).IsNull();
+        // Not bare numbers: kept as written.
+        await Assert.That(meta[2]).IsEqualTo(new RoutePointMeta(null, "WP 5"));
+        await Assert.That(meta[3]).IsEqualTo(new RoutePointMeta(null, "3a"));
+    }
+
+    [Test]
     public async Task ParseGpx_SkippedRtept_KeepsMetaAligned()
     {
         var gpx = """
