@@ -263,6 +263,7 @@
                         NameChanged="v => routeEditName = v"
                         Stats="@routeEditStats"
                         Coords="routeEditCoords"
+                        PointLabels="routeEditPointLabels"
                         Saving="@_saveInFlight"
                         IsEditingExisting="@(routeEditId is not null)"
                         IsEditingActiveRoute="@(routeEditId is not null && routeEditId == _activeRouteSync?.ActiveRouteRegularSuppressed)"
@@ -3622,7 +3623,18 @@
         // RouteProgress.TotalDistanceMeters is the canonical source;
         // dividing by metres-per-NM keeps one conversion site.
         double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsArr) / 1852.0;
-        await _routeJs.AddRouteAsync(route.Id, route.Name, coordsArr, totalNm);
+        await _routeJs.AddRouteAsync(route.Id, route.Name, coordsArr, totalNm, SavedRoutePointLabels(route, coordsArr.Length));
+    }
+
+    /// <summary>Per-dot tooltip labels for a saved route (point names
+    /// and descriptions from its coordinatesMeta), lined up with
+    /// <see cref="ParseRouteCoords"/>. Null when no point has one, so
+    /// plain routes ship nothing extra over interop.</summary>
+    private static string?[]? SavedRoutePointLabels(SignalkRoute route, int count)
+    {
+        var labels = OnaPlotter.Utilities.RoutePointLabels.Build(
+            OnaPlotter.Utilities.RoutePointMetaMerge.ForParsedRoute(route), count);
+        return OnaPlotter.Utilities.RoutePointLabels.Any(labels) ? labels : null;
     }
 
     // ResourceStore -> Map adapters for delta-driven resource updates.
@@ -3747,7 +3759,7 @@
             if (coords.Length > 0)
             {
                 double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coords) / 1852.0;
-                await _routeJs.UpdateRouteAsync(id, route.Name, coords, totalNm);
+                await _routeJs.UpdateRouteAsync(id, route.Name, coords, totalNm, SavedRoutePointLabels(route, coords.Length));
             }
         }
 

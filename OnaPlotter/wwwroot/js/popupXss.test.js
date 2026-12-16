@@ -9,6 +9,7 @@ import { buildSelfPopupHtml } from './ownBoatPopup.js';
 import { buildAtonPopupHtml } from './atonLayer.js';
 import { buildAisPopupHtml } from './aisLayer.js';
 import { buildMarinePoiPopupHtml } from './marinePoiLayer.js';
+import { vertexTooltipHtml } from './routeLayer.js';
 
 const PAYLOAD = '<img src=x onerror=alert(1)>';
 const ATTR_PAYLOAD = '" onmouseover="alert(1)';
@@ -127,5 +128,25 @@ describe('marine POI popup', () => {
             id: 'n1', category: 'marina', tags: { website: 'https://marina.example/' },
         });
         assert.ok(html.includes('href="https://marina.example/"'));
+    });
+});
+
+// Saved-route vertex dots: bindTooltip writes innerHTML, and the point
+// label comes from coordinatesMeta any Signal K client can write.
+describe('vertexTooltipHtml', () => {
+    it('escapes the point label', () => {
+        const html = vertexTooltipHtml('Route', 0, '<img src=x onerror=alert(1)>');
+        assert.equal(html, 'Route [1] · &lt;img src=x onerror=alert(1)&gt;');
+    });
+
+    it('without a label is the route name and number', () => {
+        assert.equal(vertexTooltipHtml('Route', 2, null), 'Route [3]');
+        assert.equal(vertexTooltipHtml('Route', 2, undefined), 'Route [3]');
+        assert.equal(vertexTooltipHtml('Route', 2, ''), 'Route [3]');
+    });
+
+    it('an unnamed route falls back to WPT n', () => {
+        assert.equal(vertexTooltipHtml('', 0, null), 'WPT 1');
+        assert.equal(vertexTooltipHtml('', 0, 'Buoy A'), 'WPT 1 · Buoy A');
     });
 });

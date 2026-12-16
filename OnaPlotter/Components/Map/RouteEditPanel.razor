@@ -6,7 +6,8 @@
    with the first waypoint, when the list and the markers show what a
    tap does.
 
-   The list is a mirror of the JS routeEditCoords array; the parent
+   The list is a mirror of the JS routeEditCoords array (plus each
+   point's name / description from the route, PointLabels); the parent
    polls getEditRouteState on a timer (same one that updates Stats)
    and re-renders this panel with the new Coords array. Per-row remove
    buttons round-trip through the parent back to JS so numbering stays
@@ -54,9 +55,24 @@
                 {
                     var idx = i;
                     var c = Coords[idx];
+                    var label = PointLabels is not null && idx < PointLabels.Length ? PointLabels[idx] : null;
                     <li class="route-edit-wp-row">
                         <span class="route-edit-wp-badge">@(idx + 1)</span>
-                        <span class="route-edit-wp-coord">@Format.CoordDecimal(c)</span>
+                        @if (string.IsNullOrEmpty(label))
+                        {
+                            <span class="route-edit-wp-coord">@Format.CoordDecimal(c)</span>
+                        }
+                        else
+                        {
+                            @* The point's name / description from the route
+                               (e.g. a decoded PredictWind name) under the
+                               coordinate; title carries the full text when the
+                               line is cut off. *@
+                            <span class="route-edit-wp-text">
+                                <span class="route-edit-wp-coord">@Format.CoordDecimal(c)</span>
+                                <span class="route-edit-wp-label" title="@label">@label</span>
+                            </span>
+                        }
                         <button class="route-edit-wp-remove"
                                 title="Remove waypoint @(idx + 1)"
                                 aria-label="Remove waypoint @(idx + 1)"
@@ -166,6 +182,11 @@
     [Parameter] public EventCallback<string> NameChanged { get; set; }
     [Parameter] public string Stats { get; set; } = "";
     [Parameter] public double[][]? Coords { get; set; }
+    /// <summary>Per-waypoint text parallel to <see cref="Coords"/>: the
+    /// point's name / description carried over from the route being
+    /// edited (<c>RoutePointLabels</c>), null for points without one or
+    /// added during the edit.</summary>
+    [Parameter] public string?[]? PointLabels { get; set; }
     /// <summary>True while a Save / Save & Go is in flight. Disables all
     /// action buttons so a double-tap can't post two identical routes.
     /// Flips back to false once the REST round-trip + side-effects

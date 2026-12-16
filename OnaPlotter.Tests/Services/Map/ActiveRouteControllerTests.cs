@@ -25,13 +25,13 @@ public class ActiveRouteControllerTests
         public List<string> Removed { get; } = [];
         public List<(string id, double[][] coords)> Added { get; } = [];
 
-        public Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm)
+        public Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
         {
             Added.Add((id, coords));
             return Task.CompletedTask;
         }
 
-        public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm)
+        public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
         {
             // ActiveRouteController doesn't drive saved-route updates today
             // (that's the page's HandleRouteChangedFromStore path); the
@@ -83,8 +83,9 @@ public class ActiveRouteControllerTests
     private sealed class FakeRouteApi : IRouteApi
     {
         public Dictionary<string, double[][]?> CoordsByHref { get; } = [];
+        public Dictionary<string, RoutePointMeta?[]?> MetaByHref { get; } = [];
         public int FetchCount { get; private set; }
-        /// <summary>When non-null, GetCoordinatesAsync throws this
+        /// <summary>When non-null, the geometry fetch throws this
         /// exception instead of returning. Used to drive the timeout /
         /// transport-failure path in SyncAsync.</summary>
         public Func<Exception>? ThrowOnFetch { get; set; }
@@ -97,6 +98,15 @@ public class ActiveRouteControllerTests
             FetchCount++;
             if (ThrowOnFetch is { } make) throw make();
             return Task.FromResult(CoordsByHref.TryGetValue(href, out var c) ? c : null);
+        }
+
+        public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
+        {
+            FetchCount++;
+            if (ThrowOnFetch is { } make) throw make();
+            return Task.FromResult(CoordsByHref.TryGetValue(href, out var c) && c is not null
+                ? new RouteGeometry(c, MetaByHref.GetValueOrDefault(href))
+                : null);
         }
 
         public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
@@ -492,6 +502,56 @@ public class ActiveRouteControllerTests
 
         await Assert.That(Fulls(js.Labels.Single())).IsEquivalentTo(new string?[] { null, "14:20", "15:40" });
         await Assert.That(js.Labels.Single()[1]!.Short).IsEqualTo("short 14:20");
+    }
+
+    [Test]
+    public async Task PointLabels_PushedWithoutAForecast()
+    {
+        // Imported PredictWind route activated with the forecast off:
+        // the points' decoded names still reach the chart tooltips.
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        api.MetaByHref["/resources/routes/r1"] =
+            [new RoutePointMeta("WP1", "2026-12-15 16:00 · TWS 13.9 kn"), new RoutePointMeta("WP2", null), new RoutePointMeta("Buoy C", null)];
+
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+
+        var pushed = js.Labels.Single();
+        await Assert.That(pushed[0]!.Point).IsEqualTo("2026-12-15 16:00 · TWS 13.9 kn");
+        await Assert.That(pushed[0]!.Full).IsNull();
+        await Assert.That(pushed[1]).IsNull();
+        await Assert.That(pushed[2]!.Point).IsEqualTo("Buoy C");
+    }
+
+    [Test]
+    public async Task PointLabels_CombineWithTheForecast()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        api.MetaByHref["/resources/routes/r1"] = [null, new RoutePointMeta(null, "Buoy B"), null];
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+
+        await sync.SetWaypointForecastAsync("/resources/routes/r1", [Leg(1, "14:20"), Leg(2, "15:40")]);
+
+        var last = js.Labels[^1];
+        await Assert.That(last[1]).IsEqualTo(new RouteWaypointLabel("14:20", "short 14:20", "Buoy B"));
+        await Assert.That(last[2]).IsEqualTo(new RouteWaypointLabel("15:40", "short 15:40"));
+    }
+
+    [Test]
+    public async Task PointLabels_GoneAfterSwitchingToARouteWithout()
+    {
+        var (sync, js, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = R1;
+        api.MetaByHref["/resources/routes/r1"] = [new RoutePointMeta(null, "a"), null, null];
+        api.CoordsByHref["/resources/routes/r2"] = R1;
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+        int pushes = js.Labels.Count;
+
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r2", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
+
+        // The route change cleared the layer's labels; r2 has none to push.
+        await Assert.That(js.Labels.Count).IsEqualTo(pushes);
     }
 
     [Test]

@@ -9119,6 +9119,24 @@ div.collision-quiet-chip { cursor: default; }
     white-space: nowrap;
 }
 
+/* Coordinate with the point's name / description underneath (routes
+   whose points carry one, e.g. an imported PredictWind route). The
+   column takes the coordinate's place in the row; min-width: 0 lets
+   both lines ellipsize instead of pushing the remove button out. */
+.route-edit-wp-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.route-edit-wp-label {
+    color: var(--panel-text-muted);
+    font-size: 0.75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .route-edit-wp-remove {
     flex: 0 0 auto;
     width: 22px;
@@ -10468,6 +10486,18 @@ div.collision-quiet-chip { cursor: default; }
     box-shadow: none !important;
 }
 .route-wp-tooltip::before { display: none !important; }
+
+/* Route waypoint tooltips can carry a point's description (a decoded
+   PredictWind name runs to ~70 characters): wrap at a width a phone
+   can show instead of running off the screen. width: max-content keeps
+   short labels on one line; Leaflet's own nowrap would otherwise win
+   and its zero-width pane would wrap every word. */
+.route-wp-tooltip,
+.route-vertex-tooltip {
+    width: max-content;
+    max-width: min(18rem, 70vw);
+    white-space: normal !important;
+}
 
 /* XTE severity colors in HUD. --sev-* tokens auto-flip per theme so
    the route XTE label keeps AA contrast on both dark and light cards

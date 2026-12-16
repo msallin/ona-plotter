@@ -494,4 +494,46 @@ public class RouteEditPanelTests
 
         await Assert.That(cut.Find("button.route-edit-reverse").HasAttribute("disabled")).IsTrue();
     }
+
+    [Test]
+    public async Task PointLabels_ShownUnderTheirRows()
+    {
+        // Editing an imported PredictWind route: each row shows the
+        // point's decoded name under its coordinate.
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Coords, ThreeWaypoints)
+            .Add(x => x.PointLabels, new string?[] { "2026-12-15 16:00 · TWS 13.9 kn", null, "<b>Buoy</b>" }));
+
+        var rows = cut.FindAll("li.route-edit-wp-row");
+        await Assert.That(rows[0].QuerySelector(".route-edit-wp-label")!.TextContent).IsEqualTo("2026-12-15 16:00 · TWS 13.9 kn");
+        await Assert.That(rows[0].QuerySelector(".route-edit-wp-label")!.GetAttribute("title")).IsEqualTo("2026-12-15 16:00 · TWS 13.9 kn");
+        await Assert.That(rows[1].QuerySelector(".route-edit-wp-label")).IsNull();
+        // Rendered as text, not markup.
+        await Assert.That(rows[2].QuerySelector(".route-edit-wp-label")!.TextContent).IsEqualTo("<b>Buoy</b>");
+        await Assert.That(rows[2].QuerySelector("b")).IsNull();
+    }
+
+    [Test]
+    public async Task NoPointLabels_RowsUnchanged()
+    {
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        await Assert.That(cut.FindAll(".route-edit-wp-label").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".route-edit-wp-text").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".route-edit-wp-coord").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task PointLabels_ShorterThanCoords_ExtraRowsHaveNone()
+    {
+        // The poll can briefly hold labels for the previous edit step.
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Coords, ThreeWaypoints)
+            .Add(x => x.PointLabels, new string?[] { "a" }));
+
+        await Assert.That(cut.FindAll(".route-edit-wp-label").Count).IsEqualTo(1);
+    }
 }

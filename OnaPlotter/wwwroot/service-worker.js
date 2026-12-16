@@ -1344,7 +1344,10 @@
 // v144 -> v145: forecast tables fit a 360 px phone (compact spacing).
 // v145 -> v146: route edit keeps coordinatesMeta (point names /
 //               descriptions) by origin index (getEditRouteState).
-const CACHE_NAME = 'ona-plotter-v146';
+// v146 -> v147: waypoint names / descriptions in saved- and
+//               active-route tooltips and the route-edit list;
+//               route waypoint tooltips wrap (route-vertex-tooltip).
+const CACHE_NAME = 'ona-plotter-v147';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

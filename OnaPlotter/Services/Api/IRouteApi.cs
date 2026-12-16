@@ -4,7 +4,8 @@ namespace OnaPlotter.Services.Api;
 
 /// <summary>
 /// CRUD for SignalK routes. Reads (<see cref="GetAllAsync"/>,
-/// <see cref="GetCoordinatesAsync"/>) return empty / null on any
+/// <see cref="GetCoordinatesAsync"/>, <see cref="GetGeometryAsync"/>)
+/// return empty / null on any
 /// failure because the UI should simply not populate; writes return
 /// <see cref="ApiResult"/> so callers can surface the server's own
 /// error message instead of a generic failure toast.
@@ -14,6 +15,13 @@ public interface IRouteApi
 {
     Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default);
     Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default);
+    /// <summary>
+    /// The route's points together with their names / descriptions
+    /// (coordinatesMeta), lined up with the points (unreadable positions
+    /// are skipped in both). Null on any failure, as
+    /// <see cref="GetCoordinatesAsync"/>.
+    /// </summary>
+    Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default);
     /// <summary>
     /// POSTs a new route. <c>Value</c> is the server-generated uuid
     /// on success; callers use it to activate the freshly-saved
@@ -36,3 +44,8 @@ public interface IRouteApi
     Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default);
 }
+
+/// <summary>A route's points in Leaflet <c>[lat, lon]</c> order and,
+/// parallel to them, each point's coordinatesMeta entry (null when the
+/// route carries none).</summary>
+public sealed record RouteGeometry(double[][] Coords, RoutePointMeta?[]? PointMeta);
