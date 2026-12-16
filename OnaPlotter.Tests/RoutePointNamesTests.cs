@@ -62,6 +62,71 @@ public class RoutePointNamesTests
     }
 
     [Test]
+    public async Task Resolve_LongName_CutToMaxLength()
+    {
+        // Freeboard-SK route with a sentence as point name: the NMEA
+        // waypoint id must stay short.
+        RoutePointMeta?[] meta = [new("Approach to Hamble Point Marina, leave the red can to starboard", null)];
+        var names = RoutePointNames.Resolve(meta, 1);
+        await Assert.That(names[0]).IsEqualTo("Approach to Hamb");
+        await Assert.That(names[0].Length).IsEqualTo(RoutePointNames.MaxLength);
+    }
+
+    [Test]
+    public async Task Resolve_NameOfExactlyMaxLength_Kept()
+    {
+        RoutePointMeta?[] meta = [new("ABCDEFGHIJKLMNOP", null), new("ABCDEFGHIJKLMNO", null)];
+        await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 2)))
+            .IsEqualTo("ABCDEFGHIJKLMNOP|ABCDEFGHIJKLMNO");
+    }
+
+    [Test]
+    public async Task Resolve_CutEndingInSpace_Trimmed()
+    {
+        // 16th character is a space: no trailing blank in the id.
+        RoutePointMeta?[] meta = [new("North Cardinal 1 Bravo", null)];
+        await Assert.That(RoutePointNames.Resolve(meta, 1)[0]).IsEqualTo("North Cardinal 1");
+        RoutePointMeta?[] meta2 = [new("North Cardinal  Bravo", null)];
+        await Assert.That(RoutePointNames.Resolve(meta2, 1)[0]).IsEqualTo("North Cardinal");
+    }
+
+    [Test]
+    public async Task Resolve_NonAsciiAndControlCharactersDropped()
+    {
+        RoutePointMeta?[] meta = [new("Bøje\tNord\u0007", null), new("Ærø", null), new("Café\u007F", null)];
+        // "Ærø" keeps only "r"; DEL (0x7F) is dropped too.
+        await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 3)))
+            .IsEqualTo("BjeNord|r|Caf");
+    }
+
+    [Test]
+    public async Task Resolve_OnlyNonAscii_FallsBackToGeneric()
+    {
+        RoutePointMeta?[] meta = [new("Ø", null), new("北", null)];
+        await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 2))).IsEqualTo("WP1|WP2");
+    }
+
+    [Test]
+    public async Task Resolve_GenericAfterCleaning_Renumbered()
+    {
+        // "WP5ø" -> "WP5" is generic -> numbered by position.
+        RoutePointMeta?[] meta = [new("WP5ø", null)];
+        await Assert.That(RoutePointNames.Resolve(meta, 1)[0]).IsEqualTo("WP1");
+    }
+
+    [Test]
+    public async Task Resolve_DuplicateAfterTruncation_FallsBackToGeneric()
+    {
+        RoutePointMeta?[] meta =
+        [
+            new("Approach to Hamble east", null),
+            new("Approach to Hamble west", null),
+        ];
+        await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 2)))
+            .IsEqualTo("Approach to Hamb|WP2");
+    }
+
+    [Test]
     public async Task Resolve_DuplicateCustomName_FallsBackToGeneric()
     {
         RoutePointMeta?[] meta = [new("Buoy", null), new("buoy", null), new("Buoy", null)];
@@ -95,5 +160,6 @@ public class RoutePointNamesTests
         await Assert.That(names.All(n => n.Length > 0)).IsTrue();
         await Assert.That(names.Distinct(StringComparer.OrdinalIgnoreCase).Count()).IsEqualTo(12);
         await Assert.That(names.Any(n => n.IndexOfAny([',', '*']) >= 0)).IsFalse();
+        await Assert.That(names.All(n => n.Length <= RoutePointNames.MaxLength && n.All(c => c is >= ' ' and <= '}'))).IsTrue();
     }
 }
