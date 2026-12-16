@@ -100,13 +100,19 @@ public class ActiveRouteControllerTests
             return Task.FromResult(CoordsByHref.TryGetValue(href, out var c) ? c : null);
         }
 
-        public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
+        /// <summary>When non-null, the geometry fetch waits for this
+        /// before answering (a slow server), so a test can run another
+        /// tick while it is out.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public async Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
         {
             FetchCount++;
+            if (Gate is { } gate) await gate.Task;
             if (ThrowOnFetch is { } make) throw make();
-            return Task.FromResult(CoordsByHref.TryGetValue(href, out var c) && c is not null
+            return CoordsByHref.TryGetValue(href, out var c) && c is not null
                 ? new RouteGeometry(c, MetaByHref.GetValueOrDefault(href))
-                : null);
+                : null;
         }
 
         public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
@@ -335,6 +341,64 @@ public class ActiveRouteControllerTests
         time.Advance(TimeSpan.FromSeconds(10));
         await sync.SyncAsync(data, new HashSet<string>(), []);
         await Assert.That(api.FetchCount).IsEqualTo(fetches + 1);
+    }
+
+    [Test]
+    public async Task Failed_Retry_Does_Not_Redraw()
+    {
+        // Server down for a while: each retry that fails again must not
+        // push the same geometry, or the route blinks every 5 s.
+        var (sync, js, api, _, _, time) = NewSync();
+        const string href = "/resources/routes/r1";
+        api.CoordsByHref[href] = [[54.5, 11.2], [54.6, 11.3]];
+        var data = ActiveRoute(href, 54.6, 11.3, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        api.CoordsByHref[href] = null;
+        await sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+        int draws = js.ActiveRoutes.Count;
+        int fetches = api.FetchCount;
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+        time.Advance(TimeSpan.FromSeconds(5));
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        await Assert.That(api.FetchCount).IsEqualTo(fetches + 2);
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(draws);
+
+        // A real leg change during the outage still redraws (on the kept geometry).
+        var advanced = ActiveRoute(href, 54.6, 11.3, pointIndex: 0);
+        await sync.SyncAsync(advanced, new HashSet<string>(), []);
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(draws + 1);
+    }
+
+    [Test]
+    public async Task Press_Null_While_A_Refetch_Is_In_Flight_Even_After_A_Concurrent_Redraw()
+    {
+        // The route is edited in place (forced sync, slow fetch). Meanwhile
+        // the next point moves and a second tick redraws the old geometry.
+        // A "make WP n next" press must not resolve against that geometry:
+        // its indices may no longer match the route the server holds.
+        var (sync, js, api, _, _, _) = NewSync();
+        const string href = "/resources/routes/r1";
+        api.CoordsByHref[href] = PressRoute;
+        var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
+        await sync.SyncAsync(data, new HashSet<string>(), []);
+
+        api.Gate = new TaskCompletionSource();
+        var forced = sync.SyncAsync(data, new HashSet<string>(), [], force: true);
+        await Assert.That(forced.IsCompleted).IsFalse();
+
+        var moved = ActiveRoute(href, 48.02, 7.84, pointIndex: 2);
+        int draws = js.ActiveRoutes.Count;
+        await sync.SyncAsync(moved, new HashSet<string>(), []);
+        await Assert.That(js.ActiveRoutes.Count).IsEqualTo(draws + 1);   // the concurrent redraw happened
+        await Assert.That(sync.ResolvePressedWaypoint(moved, 48.00, 7.80, PressMpp)).IsNull();
+
+        api.Gate.SetResult();
+        await forced;
+
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.Index).IsEqualTo(0);
     }
 
     [Test]
