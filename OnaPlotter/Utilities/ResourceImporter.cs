@@ -89,6 +89,10 @@ public static class ResourceImporter
 
         var routes = new List<ImportedRoute>();
         var waypoints = new List<ImportedWaypoint>();
+        // OnaPlotter's own export writes each rtept's point name and
+        // description as stored (see ResourceExporter.RouteGpx); read
+        // them back as such instead of as foreign free text.
+        bool ownExport = (string?)root.Attribute("creator") == ResourceExporter.GpxCreator;
 
         foreach (var rte in root.Descendants(gpx + "rte"))
         {
@@ -99,7 +103,9 @@ public static class ResourceImporter
             {
                 if (!TryReadLatLon(rtept, out var lat, out var lon)) continue;
                 coords.Add([lat, lon]);
-                pointMeta.Add(RoutePointMetaFromGpx(Text(rtept, "name"), Text(rtept, "desc")));
+                pointMeta.Add(ownExport
+                    ? RoutePointMetaFromOwnExport(Text(rtept, "name"), Text(rtept, "desc"))
+                    : RoutePointMetaFromGpx(Text(rtept, "name"), Text(rtept, "desc")));
             }
             // < 2 points -> not a meaningful route. Skip silently;
             // GPX writers occasionally emit empty rte elements as
@@ -198,6 +204,24 @@ public static class ResourceImporter
         var text = PredictWindRoutePoint.TryDescribe(name, out var decoded) ? decoded : name;
         if (desc is not null && desc != name) text += " · " + desc;
         return new RoutePointMeta(null, text);
+    }
+
+    /// <summary>
+    /// Point meta from a GPX file OnaPlotter exported: <c>name</c> is the
+    /// point name as stored (kept unless it is a number, which the
+    /// chart's own numbering regenerates), <c>desc</c> the description,
+    /// verbatim (already decoded on the first import, so not decoded
+    /// again). Null when neither is left.
+    /// <code>
+    /// name "WP3", desc "2026-12-15 16:00 · TWS 13.9 kn" -> (null, "2026-12-15 16:00 · TWS 13.9 kn")
+    /// name "Buoy A", desc "red can"                    -> ("Buoy A", "red can")
+    /// name "WP3"                                       -> null
+    /// </code>
+    /// </summary>
+    private static RoutePointMeta? RoutePointMetaFromOwnExport(string? name, string? desc)
+    {
+        if (name is not null && IsPointNumber(name)) name = null;
+        return name is null && desc is null ? null : new RoutePointMeta(name, desc);
     }
 
     // "WP3", "wp12", "003", "7": a point number, not a description.
@@ -316,11 +340,12 @@ public static class ResourceImporter
         {
             case "LineString":
                 {
-                    var ring = ReadRing(coords);
+                    var ring = ReadRing(coords, out var kept);
                     if (ring.Length < 2) return;
                     var name = ReadString(props, "name") ?? "Imported route";
                     var description = ReadString(props, "description");
-                    routes.Add(new ImportedRoute(name, description, ring));
+                    routes.Add(new ImportedRoute(name, description, ring,
+                        GeoJsonPointMeta(props, coords, kept)));
                     return;
                 }
             case "Point":
@@ -392,17 +417,66 @@ public static class ResourceImporter
 
     /// <summary>Read a GeoJSON LineString or polygon-ring coordinate
     /// array into a Leaflet-order [lat, lon] double[][].</summary>
-    private static double[][] ReadRing(JsonElement coords)
+    private static double[][] ReadRing(JsonElement coords) => ReadRing(coords, out _);
+
+    /// <summary><see cref="ReadRing(JsonElement)"/>, also returning the
+    /// raw index of every kept position so data stored parallel to the
+    /// raw array (a route's coordinatesMeta) can be lined up with the
+    /// parsed points.</summary>
+    private static double[][] ReadRing(JsonElement coords, out int[] keptIndices)
     {
+        keptIndices = [];
         if (coords.ValueKind != JsonValueKind.Array) return [];
         var pts = new List<double[]>(coords.GetArrayLength());
+        var kept = new List<int>(coords.GetArrayLength());
+        int i = 0;
         foreach (var p in coords.EnumerateArray())
         {
+            int index = i++;
             if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() < 2) continue;
             // GeoJSON [lon, lat] -> Leaflet [lat, lon].
             pts.Add([p[1].GetDouble(), p[0].GetDouble()]);
+            kept.Add(index);
         }
+        keptIndices = [.. kept];
         return [.. pts];
+    }
+
+    /// <summary>
+    /// A GeoJSON route's <c>properties.coordinatesMeta</c> (Signal K's
+    /// per-point <c>{ name, description }</c>, also what
+    /// <see cref="ResourceExporter.RouteGeoJson"/> writes) lined up with
+    /// the kept points. Read leniently: an array that isn't one entry per
+    /// raw position is ignored rather than risk pinning a description to
+    /// the wrong point, and malformed entries read as null. Numbered names
+    /// ("WP3") are left to the chart's own numbering. Null when nothing
+    /// usable is left.
+    /// <code>
+    /// coordinates [[1,2], [3], [5,6]], coordinatesMeta [{name:"WP1"}, {}, {name:"Buoy A", description:"red can"}]
+    ///   -> [null, ("Buoy A", "red can")]
+    /// </code>
+    /// </summary>
+    private static RoutePointMeta?[]? GeoJsonPointMeta(JsonElement props, JsonElement coords, int[] kept)
+    {
+        if (props.ValueKind != JsonValueKind.Object
+            || !props.TryGetProperty("coordinatesMeta", out var raw)) return null;
+        var meta = RoutePointMeta.ReadArray(raw);
+        if (meta is null || meta.Length != coords.GetArrayLength()) return null;
+        var result = new RoutePointMeta?[kept.Length];
+        bool any = false;
+        for (int i = 0; i < kept.Length; i++)
+        {
+            var entry = meta[kept[i]];
+            var name = Blank(entry?.Name) ? null : entry!.Name!.Trim();
+            if (name is not null && IsPointNumber(name)) name = null;
+            var description = Blank(entry?.Description) ? null : entry!.Description;
+            if (name is null && description is null) continue;
+            result[i] = new RoutePointMeta(name, description);
+            any = true;
+        }
+        return any ? result : null;
+
+        static bool Blank(string? s) => string.IsNullOrWhiteSpace(s);
     }
 
     private static string? ReadString(JsonElement props, string key)

@@ -51,7 +51,8 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   ghost + live Δ-distance, numbered waypoint list, undo. Reverse,
   save-as-copy, GPX import/export (decimal-comma coordinates accepted;
   route point names, e.g. PredictWind forecasts, kept as waypoint
-  descriptions shown in the waypoint tooltips and the edit list).
+  descriptions shown in the waypoint tooltips and the edit list; GPX and
+  GeoJSON exports carry the point names and descriptions).
 - **Active route re-routing.** Tap a waypoint of the active route to
   make it the next one (confirmed), or long-press / right-click it and
   pick *Make WP N next* (with Undo).
