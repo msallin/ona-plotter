@@ -27,13 +27,8 @@ namespace OnaPlotter.Utilities;
 ///     (or MultiPolygon for the rare multi-ring shape).</description></item>
 /// </list>
 /// <para>
-/// Bulk-export of routes + waypoints together still lives in
-/// <see cref="OnaPlotter.Services.GpxService"/>. This class is the
-/// single-resource sibling. Sharing helpers via duplication rather
-/// than a base class because the bulk and single shapes diverge in
-/// the file metadata (single = creator / 1 element; bulk = creator
-/// + many elements + a top-level "Exported by OnaPlotter at ..."
-/// annotation Settings.razor adds at call time).
+/// This is the only GPX / GeoJSON writer; <see cref="ResourceImporter"/>
+/// is the matching reader.
 /// </para>
 /// </summary>
 public static class ResourceExporter
@@ -344,9 +339,8 @@ public static class ResourceExporter
     // ---------------- helpers ---------------------------------------
 
     /// <summary>Wraps a single GPX child element in the gpx 1.1
-    /// document envelope. Same shape as
-    /// <see cref="Services.GpxService.Export"/> emits; a re-import
-    /// through that path round-trips losslessly.</summary>
+    /// document envelope; <see cref="ResourceImporter.ParseGpx"/> reads
+    /// it back losslessly.</summary>
     private static string WrapGpx(XElement child, bool withTrackPointExtensionNs = false)
     {
         var gpx = new XElement(Gpx + "gpx",
