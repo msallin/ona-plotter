@@ -205,7 +205,11 @@ describe('setActiveRouteWaypointLabels', () => {
             null,
         ]);
 
-        assert.deepEqual(tooltips(markers), ['1 · 2026-12-15 16:00 · TWS 13.9 kn', '3', 'WP 2']);
+        assert.deepEqual(tooltips(markers), [
+            '1 · 2026-12-15 16:00 · TWS 13.9 kn',
+            '3',
+            'WP 2 · <span class="route-wp-point-next">Buoy A</span>',
+        ]);
         assert.equal(markers[markers.length - 1].attrs.title, 'Buoy A');
     });
 
@@ -222,9 +226,24 @@ describe('setActiveRouteWaypointLabels', () => {
         assert.deepEqual(tooltips(markers), [
             '1',
             '3 · Buoy B<span class="route-wx-label"> · 15:40 · 18 kn</span>',
-            'WP 2<span class="route-wx-label"> · 14 kn</span>',
+            'WP 2 · <span class="route-wp-point-next">Buoy A</span><span class="route-wx-label"> · 14 kn</span>',
         ]);
         assert.equal(markers[markers.length - 1].attrs.title, 'Buoy A · 14:20 · 14 kn');
+    });
+
+    it('a long point text on the next waypoint is in its tooltip and title, escaped', async () => {
+        // Touch screens have no hover: the visible label must carry the
+        // point text (app.css cuts it to one line); the title keeps it whole.
+        const { mod, markers } = await freshLayer();
+        mod.setActiveRoute(COORDS, 0, '', '', 1.0);
+        const long = '2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · <1009> hPa';
+
+        mod.setActiveRouteWaypointLabels([{ full: null, short: null, point: long }]);
+
+        const next = markers[markers.length - 1];
+        assert.equal(next.tooltip,
+            'WP 1 · <span class="route-wp-point-next">2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · &lt;1009&gt; hPa</span>');
+        assert.equal(next.attrs.title, long);
     });
 
     it('escapes the point text', async () => {
