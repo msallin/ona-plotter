@@ -173,21 +173,36 @@ public static class ResourceImporter
     /// and comma-free (see <see cref="RoutePointNames"/>). The name goes
     /// into the description instead, decoded when it is a PredictWind
     /// forecast name, followed by the GPX <c>desc</c> when that adds
-    /// something. Null when the point has neither.
+    /// something. A bare number as name ("WP3", "003": planners that
+    /// number their points) says nothing the chart's own numbering
+    /// doesn't, so it counts as no name; a file whose points carry only
+    /// such names imports exactly as one without names. Null when the
+    /// point has neither.
     /// <code>
     /// name "20261215-1600-TWS13,9-TWD208-TWA65S-Pres1009"
     ///   -> "2026-12-15 16:00 · TWS 13.9 kn · TWD 208° · TWA 65° S · 1009 hPa"
     /// name "Buoy A", desc "red can" -> "Buoy A · red can"
     /// desc "red can"                -> "red can"
+    /// name "WP3" / "003"            -> null
+    /// name "003", desc "Buoy A"     -> "Buoy A"
     /// </code>
     /// </summary>
     private static RoutePointMeta? RoutePointMetaFromGpx(string? name, string? desc)
     {
+        if (name is not null && IsPointNumber(name))
+        {
+            if (desc == name) desc = null;
+            name = null;
+        }
         if (name is null) return desc is null ? null : new RoutePointMeta(null, desc);
         var text = PredictWindRoutePoint.TryDescribe(name, out var decoded) ? decoded : name;
         if (desc is not null && desc != name) text += " · " + desc;
         return new RoutePointMeta(null, text);
     }
+
+    // "WP3", "wp12", "003", "7": a point number, not a description.
+    private static bool IsPointNumber(string name) =>
+        RoutePointNames.IsGeneric(name) || name.All(char.IsAsciiDigit);
 
     /// <summary>
     /// Reads one GPX <c>lat</c> / <c>lon</c> attribute value. Invariant
