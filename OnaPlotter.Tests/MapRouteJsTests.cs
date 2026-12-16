@@ -21,13 +21,42 @@ public class MapRouteJsTests
         await sut.AddRouteAsync("r1", "Plan A", coords, totalNm: 6.4);
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("addRoute");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(4);
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(5);
         await Assert.That(fake.Calls[0].args[0]).IsEqualTo("r1");
         await Assert.That(fake.Calls[0].args[1]).IsEqualTo("Plan A");
         await Assert.That(fake.Calls[0].args[2]).IsSameReferenceAs(coords);
         // totalNm now travels alongside coords - the JS popup uses
         // it directly instead of recomputing the haversine sum.
         await Assert.That(fake.Calls[0].args[3]).IsEqualTo(6.4);
+        await Assert.That(fake.Calls[0].args[4]).IsNull();
+    }
+
+    [Test]
+    public async Task AddRouteAsync_PassesPointLabelsAsFifthArg()
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapRouteJs(fake);
+        var labels = new string?[] { "2026-12-15 16:00", null };
+
+        await sut.AddRouteAsync("r1", "Plan A", [[54.5, 11.2], [54.6, 11.3]], totalNm: 6.4, pointLabels: labels);
+
+        await Assert.That(fake.Calls[0].args[4]).IsSameReferenceAs(labels);
+    }
+
+    [Test]
+    public async Task UpdateRouteAsync_PassesIdNameCoordsTotalNmAndLabels()
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapRouteJs(fake);
+        var coords = new[] { new[] { 54.5, 11.2 }, new[] { 54.6, 11.3 } };
+        var labels = new string?[] { null, "Buoy A" };
+
+        await sut.UpdateRouteAsync("r1", "Plan A", coords, 6.4, labels);
+
+        await Assert.That(fake.Calls[0].id).IsEqualTo("updateRoute");
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(5);
+        await Assert.That(fake.Calls[0].args[2]).IsSameReferenceAs(coords);
+        await Assert.That(fake.Calls[0].args[4]).IsSameReferenceAs(labels);
     }
 
     [Test]

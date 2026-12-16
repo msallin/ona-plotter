@@ -28,6 +28,8 @@ public class RouteForecastServiceTests
             Fetches++;
             return Task.FromResult(ByHref.GetValueOrDefault(href));
         }
+        public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
+            => Task.FromResult<RouteGeometry?>(null);
         public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<string>.Ok(""));

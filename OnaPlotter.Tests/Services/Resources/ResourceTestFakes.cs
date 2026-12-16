@@ -27,6 +27,8 @@ internal sealed class FakeRouteApi : IRouteApi
     }
     public Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
         => Task.FromResult<double[][]?>(null);
+    public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
+        => Task.FromResult<RouteGeometry?>(null);
     public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
         => Task.FromResult(ApiResult<string>.Ok(""));
@@ -103,6 +105,8 @@ internal sealed class ThrowingRouteApi : IRouteApi
         => throw new HttpRequestException("simulated server outage");
     public Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
         => Task.FromResult<double[][]?>(null);
+    public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
+        => Task.FromResult<RouteGeometry?>(null);
     public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
         => Task.FromResult(ApiResult<string>.Ok(""));

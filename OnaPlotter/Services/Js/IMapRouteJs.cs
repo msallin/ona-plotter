@@ -16,8 +16,12 @@ public interface IMapRouteJs
     /// distance in nautical miles, used by the popup's
     /// "<c>N WP &middot; X.X nm</c>" line. Computed C#-side via
     /// <c>RouteProgress.TotalDistanceMeters</c> so the JS render path
-    /// doesn't have to re-derive it.</summary>
-    Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm);
+    /// doesn't have to re-derive it.
+    /// <paramref name="pointLabels"/> is parallel to
+    /// <paramref name="coords"/>: the text shown in each waypoint dot's
+    /// tooltip next to the route name and number (see
+    /// <c>RoutePointLabels</c>); null when no point has one.</summary>
+    Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null);
 
     /// <summary>Update an existing route's geometry / name / total nm
     /// in place. Mirrors REST PUT semantics: same id, possibly different
@@ -27,7 +31,7 @@ public interface IMapRouteJs
     /// active-route diff thrash). Falls through to <c>addRoute</c> when
     /// the id is unknown so callers can use this as upsert without
     /// branching on cache state.</summary>
-    Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm);
+    Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null);
 
     /// <summary>Remove a previously-added saved-route polyline.</summary>
     Task RemoveRouteAsync(string id);

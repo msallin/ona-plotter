@@ -40,17 +40,20 @@ public sealed class RouteApi : IRouteApi
     }
 
     public async Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
+        => (await GetGeometryAsync(href, ct))?.Coords;
+
+    public async Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
     {
         var routeId = SignalKUrls.ExtractRouteId(href);
         var url = _baseUrl.Combine(SignalKUrls.Route(routeId));
         var result = await ResourceHttp.GetJsonAsync<SignalkRoute>(
             _http, url, _logger, ct, JsonSerializerOptions.Web);
-        if (!result.Success) return null;
+        if (!result.Success || result.Value is not { } route) return null;
 
-        var coords = result.Value?.Feature?.Geometry?.Coordinates;
+        var coords = route.Feature?.Geometry?.Coordinates;
         if (coords is null || coords.Value.ValueKind != JsonValueKind.Array) return null;
 
-        return coords.Value.ToLeafletLineString();
+        return new RouteGeometry(coords.Value.ToLeafletLineString(), RoutePointMetaMerge.ForParsedRoute(route));
     }
 
     public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,

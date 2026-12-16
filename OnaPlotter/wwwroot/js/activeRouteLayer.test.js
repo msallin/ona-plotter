@@ -193,6 +193,49 @@ describe('setActiveRouteWaypointLabels', () => {
             'WP 1<span class="route-wx-label"> · &lt;b&gt;x&lt;/b&gt;</span>');
     });
 
+    it('shows the point text on the dots and the next waypoint title', async () => {
+        // Imported PredictWind route: each point carries its decoded
+        // name, no forecast is on.
+        const { mod, markers } = await freshLayer();
+        mod.setActiveRoute(COORDS, 1, '', '', 1.0);
+
+        mod.setActiveRouteWaypointLabels([
+            { full: null, short: null, point: '2026-12-15 16:00 · TWS 13.9 kn' },
+            { full: null, short: null, point: 'Buoy A' },
+            null,
+        ]);
+
+        assert.deepEqual(tooltips(markers), ['1 · 2026-12-15 16:00 · TWS 13.9 kn', '3', 'WP 2']);
+        assert.equal(markers[markers.length - 1].attrs.title, 'Buoy A');
+    });
+
+    it('puts the point text ahead of the forecast', async () => {
+        const { mod, markers } = await freshLayer();
+        mod.setActiveRoute(COORDS, 1, '', '', 1.0);
+
+        mod.setActiveRouteWaypointLabels([
+            null,
+            { full: '14:20 · 14 kn', short: '14 kn', point: 'Buoy A' },
+            { full: '15:40 · 18 kn', short: '18 kn', point: 'Buoy B' },
+        ]);
+
+        assert.deepEqual(tooltips(markers), [
+            '1',
+            '3 · Buoy B<span class="route-wx-label"> · 15:40 · 18 kn</span>',
+            'WP 2<span class="route-wx-label"> · 14 kn</span>',
+        ]);
+        assert.equal(markers[markers.length - 1].attrs.title, 'Buoy A · 14:20 · 14 kn');
+    });
+
+    it('escapes the point text', async () => {
+        const { mod, markers } = await freshLayer();
+        mod.setActiveRoute(COORDS, 0, '', '', 1.0);
+
+        mod.setActiveRouteWaypointLabels([null, { full: null, short: null, point: '<img src=x onerror=alert(1)>' }]);
+
+        assert.equal(withTooltip(markers)[0].tooltip, '2 · &lt;img src=x onerror=alert(1)&gt;');
+    });
+
     it('clearing the route drops its labels', async () => {
         const { mod, markers } = await freshLayer();
         mod.setActiveRouteWaypointLabels([{ full: 'a', short: 'a' }, { full: 'b', short: 'b' }, { full: 'c', short: 'c' }]);

@@ -57,6 +57,10 @@ public sealed class ActiveRouteController
     private double? _lastNextWpLon;
     private int? _lastActiveRoutePointIndex;
     private double[][]? _activeRouteCoords;
+    // Per-point name / description text of the active route
+    // (RoutePointLabels), parallel to _activeRouteCoords; null when the
+    // route has none. Fetched with the geometry.
+    private string?[]? _activeRoutePointLabels;
     // Href and next-waypoint index of the overlay last drawn from
     // _activeRouteCoords; null while nothing is drawn (geometry cleared,
     // being refetched, or no leg known yet). Data.ActiveRouteHref moves on
@@ -193,6 +197,11 @@ public sealed class ActiveRouteController
     {
         if (_activeRouteCoords is not { Length: > 0 } coords) return;
         var labels = new RouteWaypointLabel?[coords.Length];
+        if (_activeRoutePointLabels is { } points)
+        {
+            for (int i = 0; i < labels.Length && i < points.Length; i++)
+                if (points[i] is { } point) labels[i] = new RouteWaypointLabel(null, null, point);
+        }
         if (_forecastHref is not null && _forecastHref == _lastActiveRouteHref)
         {
             foreach (var leg in _forecastLegs)
@@ -201,7 +210,7 @@ public sealed class ActiveRouteController
                 var c = coords[leg.Index];
                 if (Math.Abs(c[0] - leg.Latitude) > SamePlaceDegrees
                     || Math.Abs(c[1] - leg.Longitude) > SamePlaceDegrees) continue;
-                labels[leg.Index] = new RouteWaypointLabel(leg.Label, leg.ShortLabel);
+                labels[leg.Index] = new RouteWaypointLabel(leg.Label, leg.ShortLabel, labels[leg.Index]?.Point);
             }
         }
         // A freshly cleared layer holds no labels: nothing to push for none.
@@ -287,6 +296,7 @@ public sealed class ActiveRouteController
                 await _routeJs.ClearActiveRouteAsync();
                 await _routeJs.ClearCourseLineAsync();
                 _activeRouteCoords = null;
+                _activeRoutePointLabels = null;
                 _drawnRouteHref = null;
                 _pushedLabels = null;
                 OnActiveOverlayCleared?.Invoke();
@@ -354,7 +364,11 @@ public sealed class ActiveRouteController
                 try
                 {
                     _drawnRouteHref = null;
-                    _activeRouteCoords = await _routeApi.GetCoordinatesAsync(currentHref);
+                    var geometry = await _routeApi.GetGeometryAsync(currentHref);
+                    _activeRouteCoords = geometry?.Coords;
+                    _activeRoutePointLabels = geometry is null
+                        ? null
+                        : RoutePointLabels.Build(geometry.PointMeta, geometry.Coords.Length);
                     _activeRouteDistanceTotal = _activeRouteCoords is not null
                         ? RouteProgress.TotalDistanceMeters(_activeRouteCoords)
                         : null;

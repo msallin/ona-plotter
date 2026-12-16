@@ -50,6 +50,10 @@ public partial class Map
     // Null for a fresh route.
     private RoutePointMeta?[]? routeEditSourceMeta;
     private string? routeEditSourceDescription;
+    // Per-row text of the edit panel's waypoint list: the source meta
+    // mapped onto the live geometry, refreshed by the stats poll. Null
+    // when the route carries no point names / descriptions.
+    private string?[]? routeEditPointLabels;
 
     // --- Route Editing --------------------------------------------------
 
@@ -72,6 +76,7 @@ public partial class Map
         routeEditId = null;                     // fresh route, not an in-place edit
         routeEditSourceMeta = null;
         routeEditSourceDescription = null;
+        routeEditPointLabels = null;
         // Prefill with the date-stamped default plus a numeric suffix
         // when the helm has already created a route with that name
         // earlier today. Prefilled (instead of placeholder) so iPad
@@ -146,6 +151,7 @@ public partial class Map
         routeEditCoords = null;
         routeEditSourceMeta = null;
         routeEditSourceDescription = null;
+        routeEditPointLabels = null;
         routeStatsTimer?.Dispose();
         routeStatsTimer = null;
         RemoveEditNavGuard();
@@ -415,7 +421,8 @@ public partial class Map
         // Fetch the live edit coords; derive stats (count + total NM)
         // here in C# so the haversine math lives in one place per the
         // project rule, with no extra JS round-trip.
-        var coords = (await _editJs.GetEditRouteStateAsync())?.Coords;
+        var state = await _editJs.GetEditRouteStateAsync();
+        var coords = state?.Coords;
         bool dirty = false;
         if (coords is not null)
         {
@@ -436,6 +443,21 @@ public partial class Map
             // SaveRouteCoreInner (so a failed API call leaves the work
             // on disk) and is cleared on success / cancel.
             // Tap-and-walk-away leaves no draft.
+        }
+        if (state is not null)
+        {
+            // Panel row text: the source route's point names /
+            // descriptions, following their points through the edit.
+            var labels = routeEditSourceMeta is null
+                ? null
+                : OnaPlotter.Utilities.RoutePointLabels.Build(
+                    OnaPlotter.Utilities.RoutePointMetaMerge.Apply(routeEditSourceMeta, state.Origins, state.Coords.Length),
+                    state.Coords.Length);
+            if (labels is not null && !OnaPlotter.Utilities.RoutePointLabels.Any(labels)) labels = null;
+            bool same = labels is null
+                ? routeEditPointLabels is null
+                : routeEditPointLabels is not null && labels.SequenceEqual(routeEditPointLabels);
+            if (!same) { routeEditPointLabels = labels; dirty = true; }
         }
         if (dirty) await InvokeAsync(StateHasChanged);
     }
@@ -709,6 +731,7 @@ public partial class Map
             routeEditCoords = null;
             routeEditSourceMeta = null;
             routeEditSourceDescription = null;
+            routeEditPointLabels = null;
             routeStatsTimer?.Dispose();
             routeStatsTimer = null;
             RemoveEditNavGuard();

@@ -46,7 +46,10 @@ export function dispose() {
 // measure the click is absorbed as a new waypoint instead (same guard
 // as AIS markers) so the user can't accidentally fire Activate/Delete
 // while trying to extend a route.
-export function addRoute(id, name, coords, totalNm) {
+//
+// labels (optional) is parallel to coords: per waypoint, the text C#
+// built from the route's coordinatesMeta (RoutePointLabels), or null.
+export function addRoute(id, name, coords, totalNm, labels) {
     if (!mapRef || routeLayers.has(id)) return;
     const line = L.polyline(coords, {
         color: colors.route, weight: 2.5, opacity: 0.8
@@ -110,20 +113,32 @@ export function addRoute(id, name, coords, totalNm) {
     hitLine.on('popupopen', wirePopup);
 
     // Waypoint dots at each coordinate.
-    // bindTooltip writes its string argument to innerHTML, so the
-    // server-supplied route name has to be HTML-escaped or a name
-    // like '<img src=x onerror=...>' would execute. esc() once outside
-    // the loop - name doesn't change per vertex.
     const group = L.layerGroup([line, hitLine]).addTo(mapRef);
+    addVertexDots(group, name, coords, labels);
+    routeLayers.set(id, group);
+}
+
+// One dot per waypoint, each with a hover / tap tooltip. bindTooltip
+// writes its string to innerHTML, so the server-supplied route name
+// and labels go through esc() (vertexTooltipHtml).
+function addVertexDots(group, name, coords, labels) {
     const safeTipName = name ? esc(name) : '';
     for (let i = 0; i < coords.length; i++) {
         const dot = L.circleMarker(coords[i], {
             radius: 4, color: colors.route, fillColor: colors.route, fillOpacity: 1, weight: 1
         });
-        dot.bindTooltip(safeTipName ? `${safeTipName} [${i + 1}]` : `WPT ${i + 1}`, { className: 'bearing-tooltip' });
+        dot.bindTooltip(vertexTooltipHtml(safeTipName, i, labels?.[i]), { className: 'bearing-tooltip route-vertex-tooltip' });
         dot.addTo(group);
     }
-    routeLayers.set(id, group);
+}
+
+// Tooltip text of waypoint i: the (already escaped) route name and
+// number, plus the point's label when it has one.
+//   ('Bermuda', 2, 'Buoy A · 2026-12-15 16:00') -> 'Bermuda [3] · Buoy A · 2026-12-15 16:00'
+//   ('', 0, null)                              -> 'WPT 1'
+export function vertexTooltipHtml(safeName, i, label) {
+    const base = safeName ? `${safeName} [${i + 1}]` : `WPT ${i + 1}`;
+    return label ? `${base} · ${esc(label)}` : base;
 }
 
 function buildRoutePopupHtml(id, name, wpCount, nmTotal) {
@@ -159,20 +174,20 @@ export function removeRoute(id) { routeLayers.remove(id); }
 // activeRouteLayer's diff stay valid. Vertex DOTS are the one
 // piece that has to rebuild because their count is geometry-
 // dependent (route-edit can add or remove waypoints).
-export function updateRoute(id, name, coords, totalNm) {
+export function updateRoute(id, name, coords, totalNm, labels) {
     if (!mapRef) return;
     const group = routeLayers.get(id);
     if (!group) {
         // Upsert: first time we hear about this route. Defer to addRoute
         // which builds the full layer stack from scratch.
-        return addRoute(id, name, coords, totalNm);
+        return addRoute(id, name, coords, totalNm, labels);
     }
 
     const layers = group.getLayers();
     if (layers.length < 2) {
         // Defensive: layer group somehow lost its line + hitLine. Rebuild.
         routeLayers.remove(id);
-        return addRoute(id, name, coords, totalNm);
+        return addRoute(id, name, coords, totalNm, labels);
     }
 
     // Layer order from addRoute(): [line, hitLine, ...vertex_dots].
@@ -192,16 +207,7 @@ export function updateRoute(id, name, coords, totalNm) {
 
     // Vertex dots: count is geometry-dependent (route-edit adds /
     // removes waypoints), so rebuild rather than try to setLatLng
-    // each surviving one. Escape the route name once - bindTooltip
-    // writes its argument to innerHTML, so a remote-edited name must
-    // not be interpolated raw.
+    // each surviving one.
     for (const d of dots) group.removeLayer(d);
-    const safeTipName = name ? esc(name) : '';
-    for (let i = 0; i < coords.length; i++) {
-        const dot = L.circleMarker(coords[i], {
-            radius: 4, color: colors.route, fillColor: colors.route, fillOpacity: 1, weight: 1
-        });
-        dot.bindTooltip(safeTipName ? `${safeTipName} [${i + 1}]` : `WPT ${i + 1}`, { className: 'bearing-tooltip' });
-        dot.addTo(group);
-    }
+    addVertexDots(group, name, coords, labels);
 }

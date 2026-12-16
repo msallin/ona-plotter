@@ -42,9 +42,11 @@ let editModeAddPoint = null;
 let activeRouteLayer = null;
 let nextWpMarker = null;
 let activeOverlayHidden = false;
-// Per-waypoint forecast text from C# (setActiveRouteWaypointLabels),
-// indexed like the route coords: { full, short } or null. Kept across
-// redraws of the same route, dropped with it (clearActiveRoute).
+// Per-waypoint text from C# (setActiveRouteWaypointLabels), indexed
+// like the route coords: { full, short, point } or null, where full /
+// short are the forecast and point the waypoint's own name /
+// description from the route. Kept across redraws of the same route,
+// dropped with it (clearActiveRoute).
 let wpLabels = [];
 // Tooltip owner per waypoint index (a dot's hit disc, or for the next
 // waypoint the pulse marker, which replaces its dot) so a label update rewrites
@@ -330,28 +332,34 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     applyNextWpTitle();
 }
 
-// Tooltip HTML for waypoint i: its number ("WP n" on the next one) and,
-// when C# sent one, the forecast for its ETA. The next waypoint's label
-// is always on screen, so it carries the short (wind-only) text; the
-// other dots show the full text on hover / tap. The forecast sits in its
-// own span so app.css can hide it on a compact map.
-// (2, { full: "14:20 · 14 kn g20", short: "14 kn g20" })
-//   -> '3<span class="route-wx-label"> · 14:20 · 14 kn g20</span>'
+// Tooltip HTML for waypoint i: its number ("WP n" on the next one),
+// the waypoint's own text (point) when the route has one, and, when C#
+// sent one, the forecast for its ETA. The next waypoint's label is
+// always on screen, so it carries only the short (wind-only) forecast;
+// its point text, which can be long (a decoded PredictWind name), goes
+// on the hover title instead. The other dots show point + full forecast
+// on hover / tap. The forecast sits in its own span so app.css can hide
+// it on a compact map.
+// (2, { full: "14:20 · 14 kn g20", short: "14 kn g20", point: "Buoy A" })
+//   -> '3 · Buoy A<span class="route-wx-label"> · 14:20 · 14 kn g20</span>'
 export function waypointTooltip(i) {
     const isNext = i === nextWpIdx;
-    const base = isNext ? `WP ${i + 1}` : `${i + 1}`;
     const label = wpLabels[i];
+    let html = isNext ? `WP ${i + 1}` : `${i + 1}`;
+    if (!isNext && label?.point) html += ` \u00b7 ${esc(label.point)}`;
     const text = label ? (isNext ? label.short : label.full) : null;
-    return text ? `${base}<span class="route-wx-label"> \u00b7 ${esc(text)}</span>` : base;
+    return text ? `${html}<span class="route-wx-label"> \u00b7 ${esc(text)}</span>` : html;
 }
 
-// The full forecast of the next waypoint goes on its pulse marker's hover
-// title, since its visible label carries only the short form.
+// The next waypoint's point text and full forecast go on its pulse
+// marker's hover title, since its visible label carries only the short
+// forecast. A title attribute is plain text, so no escaping.
 function applyNextWpTitle() {
     const el = nextWpMarker?.getElement?.();
     if (!el) return;
-    const full = wpLabels[nextWpIdx]?.full;
-    if (full) el.setAttribute('title', full);
+    const label = wpLabels[nextWpIdx];
+    const title = [label?.point, label?.full].filter(Boolean).join(' \u00b7 ');
+    if (title) el.setAttribute('title', title);
     else el.removeAttribute('title');
 }
 

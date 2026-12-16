@@ -70,6 +70,52 @@ public class RouteApiTests
     }
 
     [Test]
+    public async Task GetGeometry_ReturnsPointMetaLinedUpWithTheCoords()
+    {
+        // The middle position is unreadable: both arrays skip it.
+        var body = """
+        { "name": "Route", "feature": { "type": "Feature",
+          "geometry": { "type": "LineString", "coordinates": [[8.5,47.4],[null,1],[9.0,48.0]] },
+          "properties": { "coordinatesMeta": [
+            {"name":"WP1","description":"a"}, {"name":"WP2"}, {"name":"Buoy C","description":"c"} ] } } }
+        """;
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var geometry = await api.GetGeometryAsync("/resources/routes/abc");
+
+        await Assert.That(geometry!.Coords.Length).IsEqualTo(2);
+        await Assert.That(geometry.PointMeta!.Length).IsEqualTo(2);
+        await Assert.That(geometry.PointMeta[0]!.Description).IsEqualTo("a");
+        await Assert.That(geometry.PointMeta[1]!.Name).IsEqualTo("Buoy C");
+    }
+
+    [Test]
+    public async Task GetGeometry_RouteWithoutMeta_HasNullPointMeta()
+    {
+        var body = """
+        { "name": "Route", "feature": { "type": "Feature",
+          "geometry": { "type": "LineString", "coordinates": [[8.5,47.4],[9.0,48.0]] } } }
+        """;
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var geometry = await api.GetGeometryAsync("/resources/routes/abc");
+
+        await Assert.That(geometry!.Coords.Length).IsEqualTo(2);
+        await Assert.That(geometry.PointMeta).IsNull();
+    }
+
+    [Test]
+    public async Task GetGeometry_FailureReturnsNull()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.ServiceUnavailable);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        await Assert.That(await api.GetGeometryAsync("/resources/routes/abc")).IsNull();
+    }
+
+    [Test]
     public async Task GetCoordinates_UsesCorrectUrl()
     {
         string? capturedUrl = null;

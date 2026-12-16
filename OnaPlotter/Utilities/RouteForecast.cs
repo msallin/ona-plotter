@@ -28,10 +28,12 @@ public sealed record RouteLegForecast(
     string Label,
     string? ShortLabel = null);
 
-/// <summary>A waypoint's forecast text for the chart: <see cref="Full"/>
-/// on its tooltip, <see cref="Short"/> where the label is always on
-/// screen (the next waypoint).</summary>
-public sealed record RouteWaypointLabel(string Full, string? Short);
+/// <summary>A waypoint's text for the active-route chart layer:
+/// forecast <see cref="Full"/> on its tooltip, <see cref="Short"/> where
+/// the label is always on screen (the next waypoint), and
+/// <see cref="Point"/>, the point's own name / description from the
+/// route (<c>RoutePointLabels</c>). Any of them may be null.</summary>
+public sealed record RouteWaypointLabel(string? Full, string? Short, string? Point = null);
 
 /// <summary>
 /// Pure planning for the per-waypoint route forecast: which waypoints,
