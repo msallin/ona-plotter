@@ -152,7 +152,7 @@ public class AisLayerControllerTests
     [Test]
     public async Task HarborMode_KeepsADriftingBeacon_LabelledAlways()
     {
-        // An AIS-MOB beacon drifts at 0.1 kn off the marina: it reads as
+        // An AIS-MOB beacon drifts at 0.05 m/s off the marina: it reads as
         // moored, like the hull on the pontoon beside it. Harbour mode
         // hides the hull and keeps the beacon, labelled through it.
         var store = new AisStore();
@@ -165,9 +165,11 @@ public class AisLayerControllerTests
         var svc = NewService(store, js, settings, new MooredVesselTracker(), time);
 
         await svc.PushAsync(new NavigationData());
-        time.Advance(TimeSpan.FromSeconds(75));      // past dwell
+        time.Advance(TimeSpan.FromSeconds(61));      // past the 60 s dwell
         await svc.PushAsync(new NavigationData());
 
+        // The delta drops the hull only; the unchanged beacon keeps the
+        // label it was sent with.
         await Assert.That(js.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:111" });
         var beacon = js.V(0).First(v => v.Context.EndsWith("972123456"));
         await Assert.That(beacon.Label).IsEqualTo(AisLabel.Always);

@@ -92,6 +92,41 @@ public class HarborAisFilterTests
     }
 
     [Test]
+    [Arguments("970123456")]   // SART
+    [Arguments("972000001")]   // AIS-MOB
+    [Arguments("974111222")]   // EPIRB
+    public async Task HarborOn_KeepsADriftingDistressBeacon(string mmsi)
+    {
+        // A crew member's AIS-MOB drifts at 0.2 m/s past the marina: as
+        // slow as the hull on the pontoon, and moored by the dwell rule
+        // after 60 s. The hull goes, the beacon stays on the chart.
+        var beacon = V("vessels.urn:mrn:imo:mmsi:" + mmsi, sogMs: 0.2);
+        beacon.Mmsi = mmsi;
+        var hull = V("vessels.urn:mrn:imo:mmsi:211234567", sogMs: 0.2);
+        hull.Mmsi = "211234567";
+        var tracker = new MooredVesselTracker();
+        var t0 = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        var first = HarborAisFilter.Apply(new[] { beacon, hull }, tracker, harbor: true, t0);
+        var later = HarborAisFilter.Apply(new[] { beacon, hull }, tracker, harbor: true, t0.AddSeconds(61));
+
+        await Assert.That(first.Count).IsEqualTo(2);
+        await Assert.That(later.Select(v => v.Context).ToList()).IsEquivalentTo(new[] { beacon.Context });
+    }
+
+    [Test]
+    public async Task HarborOn_KeepsADistressBeaconReportedMoored()
+    {
+        // navigation.state "moored" drops a hull at once; a beacon still stays.
+        var beacon = V("vessels.urn:mrn:imo:mmsi:970123456", sogMs: 0.0, navState: "moored");
+        var tracker = new MooredVesselTracker();
+
+        var kept = HarborAisFilter.Apply(new[] { beacon }, tracker, harbor: true, DateTime.UtcNow);
+
+        await Assert.That(kept.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task HarborOn_NavStateAnchored_DroppedImmediately()
     {
         // SK navigation.state = "anchored" is authoritative - no
