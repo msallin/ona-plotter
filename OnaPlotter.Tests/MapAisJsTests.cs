@@ -54,6 +54,25 @@ public class MapAisJsTests
     }
 
     [Test]
+    [Arguments(OnaPlotter.Services.Map.AisLabel.Always, "always")]
+    [Arguments(OnaPlotter.Services.Map.AisLabel.Declutter, "declutter")]
+    public async Task AisLabel_WireValues(OnaPlotter.Services.Map.AisLabel label, string wire)
+    {
+        // aisLayer.js labelShown compares these strings: pin them.
+        var v = new OnaPlotter.Services.Map.AisVesselPayload { Context = "v1", Label = label };
+        var root = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(v)).RootElement;
+        await Assert.That(root.GetProperty("label").GetString()).IsEqualTo(wire);
+    }
+
+    [Test]
+    public async Task AisLabel_Hidden_IsOmitted()
+    {
+        var v = new OnaPlotter.Services.Map.AisVesselPayload { Context = "v1", Label = OnaPlotter.Services.Map.AisLabel.Hidden };
+        var root = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(v)).RootElement;
+        await Assert.That(root.TryGetProperty("label", out _)).IsFalse();
+    }
+
+    [Test]
     public async Task AisUpdatePayload_SerialisesCompactCamelCaseWire()
     {
         // Pins the renderer contract: camelCase keys, enum roles as

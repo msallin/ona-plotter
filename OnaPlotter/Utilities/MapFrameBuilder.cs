@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -276,13 +277,16 @@ public readonly record struct FramePayload(
     FrameCurrentArrow? Current,
     /// <summary>True when no current arrow belongs on the chart (no
     /// set / drift, drift at or below the cutoff, or no fix): JS removes
-    /// the one drawn earlier.</summary>
+    /// the one drawn earlier. Omitted on the wire when false.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool ClearCurrent,
     /// <summary>Null on a frame that draws none; between throttled
     /// pushes the drawn laylines stay.</summary>
     FrameLaylines? Laylines,
     /// <summary>True when no laylines belong on the chart (hidden, no
-    /// true wind direction, or no fix): JS removes the drawn ones.</summary>
+    /// true wind direction, or no fix): JS removes the drawn ones.
+    /// Omitted on the wire when false.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool ClearLaylines);
 
 public readonly record struct FramePos(
