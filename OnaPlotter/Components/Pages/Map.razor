@@ -2566,6 +2566,9 @@
             _frameBuilder.ArrivalRadiusMeters =
                 Data.CourseArrivalCircleMeters ?? 0.0;
             // The course line dims while a Stop Navigation is pending.
+            // Settle the pending stop first (watchdog expiry, course
+            // cleared) so this frame carries this tick's answer.
+            if (_activeRouteSync is not null) await _activeRouteSync.ResolveStopPendingAsync(Data);
             _frameBuilder.CourseStopping = _activeRouteSync?.CourseStopPending ?? false;
             // Helm picks two COG sources independently: one for the
             // HUD numerical readout, one for the on-map COG vector
@@ -2915,7 +2918,7 @@
     {
         await Settings.SetLaylinesVisibleAsync(enabled);
         // Off then on between two frames: the next frame must draw them.
-        _frameBuilder.InvalidateRenderer();
+        _frameBuilder.InvalidateLaylines();
         if (!enabled && _controlsJs is not null)
             await _controlsJs.ClearLaylinesAsync();
     }

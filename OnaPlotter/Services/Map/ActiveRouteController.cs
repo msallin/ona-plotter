@@ -197,6 +197,49 @@ public sealed class ActiveRouteController
         await PushStoppingAsync();
     }
 
+    /// <summary>
+    /// Settles a pending Stop Navigation against <paramref name="data"/>:
+    /// the watchdog's timeout, and the server clearing the course. Runs at
+    /// the start of every <see cref="SyncAsync"/>; the page also calls it
+    /// before building the frame, so the course line's dim
+    /// (<see cref="CourseStopPending"/>) is current in the same tick.
+    /// </summary>
+    public async Task ResolveStopPendingAsync(NavigationData data)
+    {
+        // A course is still set while a route is active or a destination
+        // (Navigate Here, no route) is: the stop is confirmed only once
+        // neither is.
+        bool courseSet = data.ActiveRouteHref is not null || data.HasActiveCourse;
+
+        // Watchdog for a pending Stop Navigation: if the helm tapped
+        // Stop and CourseApi.ClearAsync returned success but the SK
+        // delta hasn't cleared the course within the timeout,
+        // surface a warning rather than leaving the overlay dimmed
+        // forever. Restore the un-dimmed style so the helm can see the
+        // course is genuinely still active server-side.
+        //
+        // Suppressed while the WebSocket is disconnected: the delta
+        // might exist server-side but the client isn't listening, so
+        // a "server didn't confirm" warning would be misleading. Re-
+        // arm the timer on every disconnected pass so the helm gets a
+        // fresh 5 s grace once we reconnect.
+        if (_courseStopPendingUtc is DateTime stopT && courseSet)
+        {
+            if (!_isSignalKConnected())
+            {
+                _courseStopPendingUtc = UtcNow();        // re-arm
+            }
+            else if ((UtcNow() - stopT).TotalSeconds > StopTimeoutSec)
+            {
+                _courseStopPendingUtc = null;
+                _stopTimeoutWarning("Stop navigation not confirmed by server - still navigating");
+            }
+        }
+        // The server cleared the course: the stop is confirmed.
+        if (!courseSet) _courseStopPendingUtc = null;
+        await PushStoppingAsync();
+    }
+
     // The route dim follows CourseStopPending: on when a stop is pending,
     // off once the server confirmed it or the watchdog gave up.
     private async Task PushStoppingAsync()
@@ -294,35 +337,7 @@ public sealed class ActiveRouteController
         var nextLon = data.CourseNextPointLongitude;
         var currentPointIndex = data.ActiveRoutePointIndex;
 
-        // Watchdog for a pending Stop Navigation: if the helm tapped
-        // Stop and CourseApi.ClearAsync returned success but the SK
-        // delta hasn't cleared the active route within the timeout,
-        // surface a warning rather than leaving the polyline dimmed
-        // forever. Restore the un-dimmed style so the helm can see the
-        // route is genuinely still active server-side.
-        //
-        // Suppressed while the WebSocket is disconnected: the delta
-        // might exist server-side but the client isn't listening, so
-        // a "server didn't confirm" warning would be misleading. Re-
-        // arm the timer on every disconnected pass so the helm gets a
-        // fresh 5 s grace once we reconnect.
-        if (_courseStopPendingUtc is DateTime stopT && currentHref is not null)
-        {
-            if (!_isSignalKConnected())
-            {
-                _courseStopPendingUtc = UtcNow();        // re-arm
-            }
-            else if ((UtcNow() - stopT).TotalSeconds > StopTimeoutSec)
-            {
-                _courseStopPendingUtc = null;
-                _stopTimeoutWarning("Stop navigation not confirmed by server - still navigating");
-            }
-        }
-        // If the delta cleared the route, the pending flag should
-        // follow truth - the dimming is moot once the polyline is
-        // gone, but the flag drives the watchdog above.
-        if (currentHref is null) _courseStopPendingUtc = null;
-        await PushStoppingAsync();
+        await ResolveStopPendingAsync(data);
 
         bool hrefChanged = currentHref != _lastActiveRouteHref;
         bool nextWpChanged = nextLat != _lastNextWpLat || nextLon != _lastNextWpLon;

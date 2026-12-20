@@ -94,15 +94,25 @@ public sealed class MapFrameBuilder
     public long LastTrackEmitTicks { get; set; }
 
     /// <summary>
-    /// Forgets what the renderer was sent: the renderer starts empty (map
-    /// init) or dropped the laylines itself (layline toggle). The next
-    /// frame pushes laylines at once and no clear-course frame is owed.
+    /// Forgets what the renderer was sent: it starts empty (map init).
+    /// The next frame pushes laylines at once and no clear-course frame
+    /// is owed.
     /// </summary>
     public void InvalidateRenderer()
     {
+        InvalidateLaylines();
+        CourseLineDrawn = false;
+    }
+
+    /// <summary>
+    /// Forgets the laylines alone: the renderer dropped them (laylines
+    /// toggle), so the next frame that can draw them pushes at once. The
+    /// course line is untouched, so its clear is still owed.
+    /// </summary>
+    public void InvalidateLaylines()
+    {
         _laylinesDrawn = false;
         LaylinesSkip = 0;
-        CourseLineDrawn = false;
     }
 
     /// <summary>Clock seam for the track-emit gate. Defaults to
