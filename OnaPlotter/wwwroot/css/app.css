@@ -356,9 +356,6 @@
     /* Route / anchor card values (.route-value); the compact map tier
        redefines it on .route-panel. */
     --hud-font-route:   1.1rem;
-    /* Multiplier the compact map tier applies to its fixed HUD sizes, so
-       the density classes below still step phone type down / up. */
-    --hud-density-scale: 1;
     --hud-tnum: tabular-nums slashed-zero;
 
     /* Colour encoding - monochrome by default, colour IS alarm. */
@@ -405,7 +402,6 @@
     --hud-font-label:   clamp(0.6rem, 1.3dvh, 0.7rem);
     --hud-font-value:   clamp(0.9rem, 2.6dvh, 1.2rem);
     --hud-font-primary: clamp(1.2rem, 3.6dvh, 1.8rem);
-    --hud-density-scale: 0.92;
 }
 .density-helm-console {
     --hud-edge: 16px;
@@ -416,7 +412,6 @@
     --hud-font-label:   clamp(0.85rem, 1.6vw, 1rem);
     --hud-font-value:   clamp(1.6rem,  3vw,   2.4rem);
     --hud-font-primary: clamp(2.4rem,  4.5vw, 4rem);
-    --hud-density-scale: 1.15;
 }
 
 /* === Night mode token overrides ===
@@ -4987,20 +4982,18 @@ html.night-mode-global body {
         --map-tier: compact;
         --ctrl-bar-height: var(--ctrl-bar-height-compact);
         --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
-        /* Phone HUD type: fixed sizes times the density scale (1 by
-           default, 0.92 compact, 1.15 helm console), so the user's
-           density still steps type within this tier. Values stay the
-           dominant reading at arm's length (17.6 px by default); the
-           cards shrink with them. Big HUD keeps its own larger sizes
-           (the .big-type rules later in the file outrank these, and
-           the padding / unit / summary rules below skip it). */
-        --hud-font-value:   calc(1.1rem * var(--hud-density-scale));
-        --hud-font-primary: calc(1.3rem * var(--hud-density-scale));
-        --hud-font-label:   calc(0.65rem * var(--hud-density-scale));
+        /* Phone HUD type: values stay the dominant reading at arm's
+           length (17.6 px) and the cards shrink with them. Big HUD
+           keeps its own larger sizes (the .big-type rules later in the
+           file outrank these, and the padding / unit / summary rules
+           below skip it). */
+        --hud-font-value:   1.1rem;
+        --hud-font-primary: 1.3rem;
+        --hud-font-label:   0.65rem;
     }
     .map-container:not(.big-type) > * {
-        --hud-card-pad-x: calc(10px * var(--hud-density-scale));
-        --hud-card-pad-y: calc(6px * var(--hud-density-scale));
+        --hud-card-pad-x: 10px;
+        --hud-card-pad-y: 6px;
     }
     .map-controls {
         max-width: calc(100% - 2 * var(--hud-edge));
@@ -5091,7 +5084,7 @@ html.night-mode-global body {
         padding: var(--hud-card-pad-y) var(--hud-card-pad-x);
     }
     .map-container:not(.big-type) .hud-wx-summary {
-        font-size: calc(0.8rem * var(--hud-density-scale));
+        font-size: 0.8rem;
     }
     /* The collapsed Wx card keeps its 44 px touch height on smaller
        type and padding: centre its one title row in it. */
@@ -5131,7 +5124,7 @@ html.night-mode-global body {
         margin-left: 0.15em;
     }
     .map-container:not(.big-type) .hud-unit {
-        font-size: calc(0.65rem * var(--hud-density-scale));
+        font-size: 0.65rem;
     }
 
     /* Compact route card: DTW / BRG / XTE / VMG at reading size, the
@@ -5152,7 +5145,7 @@ html.night-mode-global body {
            capped to the map), so 100cqi would be the stack, not the map. */
         max-width: 100%;
     }
-    .map-container .route-panel { --hud-font-route: calc(0.85rem * var(--hud-density-scale)); }
+    .map-container .route-panel { --hud-font-route: 0.85rem; }
     /* Big HUD keeps its glance-size route values and footer (the base
        sizes); the 2x2 grid has the width for them. */
     .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
@@ -5173,15 +5166,15 @@ html.night-mode-global body {
         gap: 4px 10px;
     }
     .map-container .route-info-item .hud-label {
-        font-size: calc(0.6rem * var(--hud-density-scale));
+        font-size: 0.6rem;
         opacity: 0.7;
     }
     .map-container .route-total-row {
-        font-size: calc(0.65rem * var(--hud-density-scale));
+        font-size: 0.65rem;
         gap: 2px 6px;
     }
     .map-container .route-total-label {
-        font-size: calc(0.6rem * var(--hud-density-scale));
+        font-size: 0.6rem;
     }
     .route-panel .route-info-item-leg-time { display: none !important; }
 }
@@ -5193,7 +5186,7 @@ html.night-mode-global body {
     .map-container .route-info-item { flex: 1 1 40%; }
     /* The footer wraps between its items (each stays whole: the row is
        white-space: nowrap), so a long ETA ("ETA 22.12 00:42" once
-       arrival is on another day, or larger density type) drops to a
+       arrival is on another day, on a 320 px phone) drops to a
        second line instead of running under the chevron. Only here: on
        a narrow map the card spans the map, while on a short, wide one
        its width follows the corner cards hudLayout.js measures, and a
