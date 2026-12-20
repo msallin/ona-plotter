@@ -32,7 +32,7 @@ public interface IMapControlsJs
     /// <summary>Drop the laylines polylines (close-hauled tack
     /// projections). Push happens automatically on every applyFrame
     /// when laylines are enabled, so there's no setLaylines wrapper
-    /// here - only the explicit clear on toggle-off / dispose.</summary>
+    /// here - only the explicit clear on toggle-off.</summary>
     Task ClearLaylinesAsync();
 
     /// <summary>Master gate for own-ship informational lines (COG
@@ -112,19 +112,10 @@ public interface IMapControlsJs
     /// need to know about <c>Map</c>.</summary>
     Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class;
 
-    /// <summary>Unhook the keyboard-shortcut handlers (called on
-    /// dispose).</summary>
-    Task DisableKeyboardShortcutsAsync();
-
     /// <summary>Push a per-tick frame snapshot (position, track
     /// segment, course line, current arrow, laylines). One bridge
     /// crossing per tick instead of N individual interop calls.</summary>
     Task ApplyFrameAsync(object frame);
-
-    /// <summary>Drop the current-arrow overlay (tide / set+drift
-    /// indicator). Cleared explicitly on dispose; the per-tick draw
-    /// rides on <see cref="ApplyFrameAsync"/>.</summary>
-    Task ClearCurrentArrowAsync();
 
     /// <summary>Returns the current map centre as <c>[lat, lon]</c>.
     /// Null when the JS side has torn down or when the JS map ref

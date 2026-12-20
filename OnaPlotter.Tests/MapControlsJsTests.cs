@@ -150,17 +150,6 @@ public class MapControlsJsTests
     }
 
     [Test]
-    public async Task DisableKeyboardShortcutsAsync_NoArgs()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
-
-        await sut.DisableKeyboardShortcutsAsync();
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("disableKeyboardShortcuts");
-    }
-
-    [Test]
     public async Task ApplyFrameAsync_PassesFrame()
     {
         var fake = new RecordingJsRef();
@@ -171,17 +160,6 @@ public class MapControlsJsTests
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("applyFrame");
         await Assert.That(fake.Calls[0].args[0]).IsSameReferenceAs(frame);
-    }
-
-    [Test]
-    public async Task ClearCurrentArrowAsync_NoArgs()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
-
-        await sut.ClearCurrentArrowAsync();
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("clearCurrentArrow");
     }
 
     [Test]
