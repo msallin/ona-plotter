@@ -104,6 +104,22 @@ public class HudRouteCardTests
     }
 
     [Test]
+    public async Task RouteTotalLabel_Carries_Long_And_Short_Forms()
+    {
+        // app.css shows "Route total" on wide maps and "Total" on a compact
+        // one, where the footer must keep one line with an overnight ETA.
+        // Both sit inside the one label span, so the footer keeps three items.
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var cut = ctx.Render<HudRouteCard>(p => p
+            .Add(x => x.Snapshot, Snap(routeDist: 15_000, routeTtg: 93_600)));
+        var label = cut.Find(".route-total-row > .route-total-label");
+        await Assert.That(label.QuerySelector(".route-total-label-long")!.TextContent).IsEqualTo("Route total");
+        await Assert.That(label.QuerySelector(".route-total-label-short")!.TextContent).IsEqualTo("Total");
+        await Assert.That(cut.FindAll(".route-total-row > span").Count).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task NoArrivalCircleHint_ShownWhenRadiusIsZero()
     {
         // Radius=0 means the SK server has not published
