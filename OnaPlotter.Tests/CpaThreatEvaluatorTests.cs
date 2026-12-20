@@ -282,12 +282,41 @@ public class CpaThreatEvaluatorTests
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.anchor.maxRadius", 40.0);
         nav.Apply("navigation.speedOverGround", 0.4);
         await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)!.Value.Anchored).IsTrue();
         nav.Apply("navigation.speedOverGround", 2.5);
         var own = CpaOwnState.From(nav, CpaZones.Coastal)!.Value;
         await Assert.That(own.Anchored).IsFalse();
         await Assert.That(own.Snap.SogMs).IsEqualTo(2.5);
+    }
+
+    [Test]
+    public async Task OwnStateFrom_DroppedWithoutRadius_NotAnchored()
+    {
+        // Backing down after Drop, radius not set yet: the boat is moving,
+        // so CPA keeps its motion, not the stationary-at-anchor relaxation.
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.courseOverGroundTrue", 3.1);
+        nav.Apply("navigation.speedOverGround", 0.4);
+        nav.ApplyAnchorPosition(OwnLat, OwnLon);
+
+        var own = CpaOwnState.From(nav, CpaZones.Coastal)!.Value;
+        await Assert.That(own.Anchored).IsFalse();
+
+        nav.Apply("navigation.anchor.maxRadius", 40.0);
+        await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)!.Value.Anchored).IsTrue();
+    }
+
+    [Test]
+    public async Task OwnStateFrom_DroppedWithoutRadius_NoCourse_IsNotProjected()
+    {
+        // Not anchored, so a missing SOG/COG isn't excused.
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)).IsNull();
     }
 
     // --- raising gates ----------------------------------------------------
@@ -375,6 +404,7 @@ public class CpaThreatEvaluatorTests
         await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)).IsNull()
             .Because("underway without COG / SOG there is nothing to project");
         nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.anchor.maxRadius", 40.0);
         var own = CpaOwnState.From(nav, CpaZones.Coastal);
         await Assert.That(own).IsNotNull();
         await Assert.That(own!.Value.Anchored).IsTrue();

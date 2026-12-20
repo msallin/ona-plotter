@@ -23,12 +23,15 @@ public readonly record struct CpaOwnState(
     /// counts as zero, so a GPS that drops COG at rest doesn't stop the
     /// evaluation; at anchor a missing SOG doesn't either. With the
     /// anchor alarm armed but making 1 kn or more (left on after weighing,
-    /// or dragging) own ship is under way, not anchored.
+    /// or dragging) own ship is under way, not anchored. Dropped without an
+    /// alarm radius (<c>NavigationData.AnchorIncomplete</c>) doesn't count:
+    /// the helm is still letting out chain and backing down, so the boat
+    /// moves and keeps the ordinary motion rules.
     /// </summary>
     public static CpaOwnState? From(NavigationData data, in CpaZones.ZoneSet zones)
     {
         if (data.Latitude is not double lat || data.Longitude is not double lon) return null;
-        bool anchored = data.AnchorActive
+        bool anchored = data.AnchorActive && !data.AnchorIncomplete
             && !(data.SpeedOverGround is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
         // True-north COG: AIS target COG is true, so own COG must be too
         // regardless of the helm's magnetic display preference.
