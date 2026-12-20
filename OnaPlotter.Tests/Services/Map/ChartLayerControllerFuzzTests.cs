@@ -16,6 +16,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// helm tracks the choices; at quiescence the controller must agree with
 /// it. Seeded: a failure reproduces by its seed.
 /// </summary>
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class ChartLayerControllerFuzzTests
 {
     /// <summary>200 seeds by default (about a second); CI runs 600 through
@@ -23,7 +24,13 @@ public class ChartLayerControllerFuzzTests
     /// an order slot saved but never pushed: slow-storage seeds where it
     /// lands after its layer's add answered (0x0C4A_0055, 0x0C4A_0077), and
     /// first-run seeds where seeding draws inside its batch and saves the
-    /// slots after (0x0C4A_003F, 0x0C4A_0042; see <see cref="RunAsync"/>).</summary>
+    /// slots after (0x0C4A_003F, 0x0C4A_0042; see <see cref="RunAsync"/>).
+    /// No seed is pinned for two threads running the controller at once
+    /// (seen at CI's 0x0C4A_0210, 206176784): that depends on thread
+    /// timing, not on the seed, and the class runs on
+    /// <see cref="SingleThreadedExecutor"/>, which
+    /// <c>ChartLayerControllerTests.Callers_Waiting_On_The_Same_Loop_Resume_One_At_A_Time</c>
+    /// checks.</summary>
     private static readonly int Runs =
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200;
     private const int StepsPerRun = 80;

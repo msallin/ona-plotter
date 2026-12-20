@@ -11,6 +11,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// the Signal K server offline and across reloads; the reorder +
 /// ApplyOrder bits guard the up/down arrows against a stale order.
 /// </summary>
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class ChartLayerControllerTests
 {
     private sealed class FakeOverlaysJs : IMapOverlaysJs
@@ -151,7 +152,30 @@ public class ChartLayerControllerTests
         public IReadOnlySet<string> EnabledChartIds => _enabled;
         public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
-        public IReadOnlyList<string> ChartOrder => _order;
+        public IReadOnlyList<string> ChartOrder
+        {
+            get
+            {
+                if (Volatile.Read(ref _watching) && Environment.CurrentManagedThreadId != _watchThread)
+                    Interlocked.Increment(ref _readsFromOtherThreads);
+                return _order;
+            }
+        }
+
+        private bool _watching;
+        private int _watchThread;
+        private int _readsFromOtherThreads;
+
+        /// <summary>Counts controller reads made from another thread while
+        /// the test holds its own thread: code that runs beside the test
+        /// rather than after it.</summary>
+        public int ReadsFromOtherThreads => Volatile.Read(ref _readsFromOtherThreads);
+
+        public void WatchThreads(bool on)
+        {
+            _watchThread = Environment.CurrentManagedThreadId;
+            Volatile.Write(ref _watching, on);
+        }
 
         public Task MarkChartsSeededAsync()
         {
@@ -309,6 +333,37 @@ public class ChartLayerControllerTests
         var ctrl = new ChartLayerController(js, settings, display, _time, _log,
             (name, msg) => errors.Add((name, msg)), (name, msg) => _infos.Add((name, msg)));
         return (ctrl, js, settings, display, errors);
+    }
+
+    [Test]
+    public async Task Callers_Waiting_On_The_Same_Loop_Resume_One_At_A_Time()
+    {
+        // A restore and two taps wait on one chart's loop. When its add
+        // answers, .NET runs the extra waiters' continuations on the thread
+        // pool; in the browser that pool is the one thread, so they run
+        // after the current step. The test executor gives tests the same
+        // model (SingleThreadedExecutor). This holds the test's thread
+        // after the answer and checks no controller code ran beside it:
+        // two threads at once corrupt its dictionaries (the CI fuzz
+        // failure, a null loop in SettleAsync).
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
+        var tick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
+
+        settings.WatchThreads(true);
+        gate.SetResult();
+        // Wall clock on purpose: the time a parallel thread would need to
+        // break in, not a wait for the code under test.
+        Thread.Sleep(300);
+        settings.WatchThreads(false);
+        await Task.WhenAll(restore, tap, tick);
+
+        await Assert.That(settings.ReadsFromOtherThreads).IsEqualTo(0);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
     }
 
     [Test]
@@ -1681,6 +1736,85 @@ public class ChartLayerControllerTests
 
         await Assert.That(js.OrderPushes[^1]).IsEquivalentTo(
             ["osm", "openseamap", "sk-sea"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Seeded_Layer_Landing_Later_Tells_The_Page()
+    {
+        // The seed returns before its add answers (the Map page's
+        // bootstrap goes on); when the layer lands, the page must hear of
+        // it to light the chip, with no other input to re-render it.
+        var (ctrl, js, _, _, _) = New();
+        var gate = new TaskCompletionSource();
+        js.AddGates[BuiltInCharts.OsmIdentifier] = gate;
+        int changes = 0;
+        ctrl.OnDrawnChanged = () => changes++;
+        await ctrl.SeedDefaultsOnceAsync(OfflineList());
+        int beforeTheAnswer = changes;
+
+        gate.SetResult();
+        await ctrl.WhenIdleAsync();
+
+        await Assert.That(beforeTheAnswer).IsEqualTo(1);   // OpenSeaMap, answered at once
+        await Assert.That(changes).IsEqualTo(2);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(BuiltInIds);
+    }
+
+    [Test]
+    public async Task No_Drawn_Change_Is_Raised_Once_The_Page_Is_Gone()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+        int changes = 0;
+        ctrl.OnDrawnChanged = () => changes++;
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+
+        ctrl.MarkDisposed();
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(changes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Unordered_Charts_Get_Their_Slots_In_The_Servers_Order()
+    {
+        // Two saved charts without order slots, listed by the server as
+        // b then a: their slots follow the server's order, not the saved
+        // set's (IChartSettings.ChartOrder: unordered charts render in
+        // server order).
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync([Chart("sk-b"), Chart("sk-a")]);
+
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(
+            ["sk-b", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Refused_Order_Push_Is_Retried_On_The_Next_Save()
+    {
+        // Saved order a, b, x, c with a, b and c drawn. Moving b up is
+        // refused by JS, so the map keeps a, b, c. Moving a down across x
+        // leaves the drawn charts ranked b, a, c, which is what the refused
+        // push asked for; it must still reach JS.
+        var saved = new ChartFakeSettings(
+            enabled: ["sk-a", "sk-b", "sk-c"], order: ["sk-a", "sk-b", "sk-x", "sk-c"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b"), Chart("sk-x"), Chart("sk-c")]);
+        js.OrderPushes.Clear();
+        js.NextOrderError = new Microsoft.JSInterop.JSException("setZIndex is undefined");
+
+        await ctrl.ReorderAsync(Chart("sk-b"), -1);
+        await ctrl.ReorderAsync(Chart("sk-a"), +1);
+
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
+        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
+            ["sk-b", "sk-x", "sk-a", "sk-c"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
