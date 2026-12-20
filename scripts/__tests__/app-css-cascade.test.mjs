@@ -21,7 +21,8 @@
 // only as an ANCESTOR state (`.map-container.big-type .x`); a state class
 // on the element itself (`.route-edit-list.collapsed`) is exempt only for
 // the properties named in ALLOWED_PAIRS, or where a size-tier rule
-// re-asserts the property for that state and outranks it (the compact
+// re-asserts the property for exactly that state, in a context that
+// applies wherever the override does, and outranks it (the compact
 // `.map-container .route-edit-list.collapsed { right }`); remove that
 // rule and the loss is reported again.
 
@@ -187,6 +188,41 @@ test('detector: a size-tier rule for the same state rescues the override', () =>
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }), []);
     const weaker = css.replace('.map-container .route-edit-list.collapsed { right: 12px; }', '.route-edit-list { right: 12px; }');
     assert.deepEqual(findCascadeLosses(parseRules(weaker), { allow }).map(f => f.property), ['right', 'right']);
+});
+
+test('detector: a rescuer in a tier that does not apply with the override rescues nothing', () => {
+    // A tablet-only rule cannot keep a phone override's right edge.
+    const css = `
+@container map (max-width: 719px) {
+    .map-container .route-edit-list { right: 12px; }
+}
+@container map (min-width: 720px) and (max-width: 1023px) {
+    .map-container .route-edit-list.collapsed { right: 12px; }
+}
+.route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['right']);
+    // An enclosing condition the override shares still counts.
+    const nested = `
+@media (pointer: coarse) {
+    @container map (max-width: 719px) {
+        .map-container .route-edit-list { right: 12px; }
+    }
+}
+@container map (max-width: 719px) {
+    .map-container .route-edit-list.collapsed { right: 12px; }
+}
+.route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(nested), { allow }), []);
+});
+
+test('detector: a rescuer for a narrower state (extra class) rescues nothing', () => {
+    const css = `
+@container map (max-width: 719px) {
+    .map-container .route-edit-list { right: 12px; }
+    .map-container .route-edit-list.collapsed.other { right: 12px; }
+}
+.route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['right']);
 });
 
 test('lastCompound strips functional pseudo-classes and ancestors', () => {
