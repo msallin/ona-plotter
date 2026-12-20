@@ -1559,7 +1559,7 @@
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
         _charts = new OnaPlotter.Services.Map.ChartLayerController(
-            _overlaysJs, Settings, Settings,
+            _overlaysJs, Settings, Settings, Time,
             toastError: (chartName, msg) => Toasts.Error($"Chart {chartName}: {msg}"))
         {
             // Re-sort the page-side availableCharts list when the
@@ -3607,8 +3607,11 @@
         if (_catalog is null || _charts is null || !mapInitialized) return;
         availableCharts = [.. _catalog.Charts];
         ReSortAvailableCharts();
-        // The order the layers are added in doesn't matter: the restore
-        // ends by pushing the saved ChartOrder to JS (SettleDrawnAsync).
+        // Show the new list now: the restore can take a while when JS
+        // refuses a layer and the reconciler retries.
+        StateHasChanged();
+        // The order the layers are added in doesn't matter: the
+        // reconciler pushes the saved ChartOrder once they are in.
         await _charts.RestoreAsync(_catalog.Charts);
         StateHasChanged();
     }
