@@ -8,8 +8,8 @@ namespace OnaPlotter.Services.Map;
 /// <summary>
 /// Owns the Map page's chart list: fetches it from <see cref="IChartApi"/>
 /// on start and on every Signal K connect edge while it holds only the
-/// built-ins, and retries on <see cref="RetrySchedule"/> while saved
-/// charts are still missing. The server comes up in stages: the
+/// built-ins or a saved chart is missing, and retries on
+/// <see cref="RetrySchedule"/> while saved charts are still missing. The server comes up in stages: the
 /// WebSocket accepts before the charts plugin has registered its routes
 /// or finished scanning its MBTiles, and the chart list reads empty
 /// until then, so one fetch on the connect edge can still miss every
@@ -52,6 +52,11 @@ public sealed class ChartCatalog : IDisposable
     private bool _started;
     private bool _disposed;
     private bool _warnedRetriesExhausted;
+    /// <summary>Sequence of the last fetch sent, and of the newest answer
+    /// holding server charts that was taken: an older answer arriving
+    /// after it says nothing newer and is dropped.</summary>
+    private long _sentSeq;
+    private long _heldServerSeq;
 
     public ChartCatalog(
         IChartApi api, ISignalkClient client, IChartSettings settings,
@@ -78,23 +83,33 @@ public sealed class ChartCatalog : IDisposable
 
     /// <summary>
     /// True while a re-fetch can still bring back something the helm
-    /// saved: connected, the list holds only the built-ins, and the
-    /// saved enabled set or the quick bar names a server chart. A boat
-    /// without Signal K charts never retries.
-    /// <para>The trade-off: a fresh device that has saved only the
-    /// built-ins gets one fetch per connect edge and no retries, so if
-    /// that fetch lands while the charts plugin is still scanning, the
-    /// server's charts show up only after the next connect edge or a
-    /// reload. Chosen so a boat without Signal K charts never polls.</para>
+    /// saved: connected, and the saved enabled set or the quick bar names
+    /// a server chart the list lacks. A boat without Signal K charts
+    /// never retries.
+    /// <para>Trade-offs: a fresh device that has saved only the built-ins
+    /// gets one fetch per connect edge and no retries, so if that fetch
+    /// lands while the charts plugin is still scanning, the server's
+    /// charts show up only after the next connect edge or a reload
+    /// (chosen so a boat without Signal K charts never polls). And a
+    /// saved chart deleted from the server for good keeps the schedule
+    /// running once per connect edge: bounded at five retries, logged as
+    /// a warning the first time (saved ids are never pruned, see
+    /// <see cref="ChartLayerController"/>).</para>
     /// </summary>
     public static bool NeedsRefetch(
         bool connected, IReadOnlyList<SignalkChart> current,
         IReadOnlySet<string> saved, IReadOnlySet<string> quickBar) =>
-        connected
-        && !ChartListMerge.HoldsServerCharts(current)
-        && (saved.Any(IsServerId) || quickBar.Any(IsServerId));
+        connected && MissesSavedServerCharts(current, saved, quickBar);
 
-    private static bool IsServerId(string id) => !BuiltInCharts.IsBuiltIn(id);
+    /// <summary>True when the saved set or the quick bar names a server
+    /// chart <paramref name="current"/> doesn't list.</summary>
+    public static bool MissesSavedServerCharts(
+        IReadOnlyList<SignalkChart> current,
+        IReadOnlySet<string> saved, IReadOnlySet<string> quickBar)
+    {
+        var listed = new HashSet<string>(current.Select(c => c.Identifier), StringComparer.Ordinal);
+        return saved.Concat(quickBar).Any(id => !BuiltInCharts.IsBuiltIn(id) && !listed.Contains(id));
+    }
 
     /// <summary>
     /// Subscribes to connection edges and fetches the list. The task
@@ -112,13 +127,16 @@ public sealed class ChartCatalog : IDisposable
     }
 
     /// <summary>A connect edge starts a fresh fetch with a fresh retry
-    /// schedule unless the server's charts are already listed; a
-    /// disconnect edge stops the retries (nothing can answer).</summary>
+    /// schedule while the list holds only the built-ins or misses a saved
+    /// server chart; a disconnect edge stops the retries (nothing can
+    /// answer).</summary>
     private void HandleConnectionChanged()
     {
         if (_disposed) return;
         if (!_client.IsConnected) _session?.Cancel();
-        else if (!ChartListMerge.HoldsServerCharts(Charts)) BeginSession();
+        else if (!ChartListMerge.HoldsServerCharts(Charts)
+            || MissesSavedServerCharts(Charts, _settings.EnabledChartIds, _settings.QuickBarChartIds))
+            BeginSession();
     }
 
     /// <summary>Replaces the session. The old source is cancelled before
@@ -186,13 +204,24 @@ public sealed class ChartCatalog : IDisposable
 
     private async Task FetchAsync(CancellationToken ct)
     {
+        long seq = ++_sentSeq;
         var fetched = await _api.GetAllAsync(ct);
         ct.ThrowIfCancellationRequested();
-        var next = ChartListMerge.Apply(Charts, fetched);
-        if (!ReferenceEquals(next, Charts))
+        // Fetches overlap (the boot fetch and a connect edge's): an older
+        // server answer must not replace a newer one, which may list a
+        // chart the older one predates. A built-ins-only answer is never
+        // newer news about the server's charts, so it neither counts nor
+        // is dropped here; ChartListMerge keeps it off a server list.
+        bool serverAnswer = ChartListMerge.HoldsServerCharts(fetched);
+        if (!serverAnswer || seq > _heldServerSeq)
         {
-            Charts = next;
-            Changed?.Invoke();
+            if (serverAnswer) _heldServerSeq = seq;
+            var next = ChartListMerge.Apply(Charts, fetched);
+            if (!ReferenceEquals(next, Charts))
+            {
+                Charts = next;
+                Changed?.Invoke();
+            }
         }
         _firstLoad.TrySetResult();
     }

@@ -58,11 +58,13 @@ that is down, or a charts plugin still scanning its MBTiles (its list
 is empty until then, and signalk-server doesn't await a plugin's
 start), with the built-ins only, which looks the same as a deleted
 chart. `ChartCatalog` fetches on start and on each connect edge while
-only the built-ins are listed, then retries after 2, 5, 10, 20 and 30 s
-while `NeedsRefetch` holds (connected, built-ins only, a saved or
-quick-bar id names a server chart), so a boat without Signal K charts
-never polls; the schedule restarts on a connect edge and stops on a
-disconnect.
+only the built-ins are listed or a saved chart is missing, then retries
+after 2, 5, 10, 20 and 30 s while `NeedsRefetch` holds (connected, and a
+saved or quick-bar id names a server chart the list lacks), so a boat
+without Signal K charts never polls; a chart deleted for good costs
+those five retries per connect edge. The schedule restarts on a connect
+edge and stops on a disconnect, and an older server answer never
+replaces a newer one.
 
 **Services/Map/*** controllers wrap JS interop and own diff-and-push state
 (`AisLayerController`, `AtonLayerController`, `ActiveRouteController`,

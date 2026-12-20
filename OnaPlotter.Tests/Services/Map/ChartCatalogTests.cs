@@ -420,6 +420,91 @@ public class ChartCatalogTests
         await rig.Catalog.Session;
     }
 
+    [Test]
+    [Arguments(new[] { "sk-a" }, new string[0], false)]           // every saved server chart listed
+    [Arguments(new[] { "sk-a", "sk-b" }, new string[0], true)]    // a saved one missing
+    [Arguments(new[] { "sk-a" }, new[] { "sk-b" }, true)]         // a quick-bar one missing
+    [Arguments(new[] { "osm" }, new string[0], false)]            // only built-ins saved
+    public async Task MissesSavedServerCharts_With_A_Partial_List(string[] saved, string[] quickBar, bool expected)
+    {
+        bool misses = ChartCatalog.MissesSavedServerCharts(
+            WithServer("sk-a"), new HashSet<string>(saved), new HashSet<string>(quickBar));
+
+        await Assert.That(misses).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task A_List_Missing_A_Saved_Chart_Keeps_Retrying()
+    {
+        // The plugin has scanned the first MBTiles file but not the
+        // second: A is listed, B is saved and missing. Retry until B is.
+        var rig = New(connected: true, enabled: ["sk-a", "sk-b"]);
+        rig.Api.Answer(WithServer("sk-a"));
+        rig.Api.Answer(WithServer("sk-a", "sk-b"));
+        await rig.Catalog.StartAsync();
+
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.RetrySchedule[0]);
+        await rig.Api.WaitForCallsAsync(2);
+        await rig.Catalog.Session;
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-b");
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Connect_Edge_With_A_Saved_Chart_Missing_Fetches()
+    {
+        // Offline for the boot fetch's retries: A listed, B missing. The
+        // next connect edge fetches again.
+        var rig = New(connected: false, enabled: ["sk-a", "sk-b"]);
+        rig.Api.Answer(WithServer("sk-a"));
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+
+        rig.Api.Answer(WithServer("sk-a", "sk-b"));
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-b");
+    }
+
+    [Test]
+    public async Task An_Older_Server_Answer_Never_Replaces_A_Newer_One()
+    {
+        // The boot fetch (sent first) answers late with A; the connect
+        // edge's fetch (sent second) already listed A and B. B stays.
+        var rig = New(connected: false, enabled: ["sk-a", "sk-b"]);
+        var bootAnswer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+        rig.Api.Answer(WithServer("sk-a", "sk-b"));
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+        await start;
+
+        bootAnswer.SetResult(WithServer("sk-a"));
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-b");
+        await Assert.That(rig.Changes.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task An_Older_Server_Answer_Still_Beats_A_Newer_Built_Ins_Answer()
+    {
+        // The newer fetch hit the plugin mid-restart (built-ins only);
+        // the older one, answering late, carries the server's charts.
+        var rig = New(connected: false, enabled: ["osm"]);
+        var bootAnswer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+        rig.Client.Connect();                 // answers built-ins
+        await rig.Catalog.Session;
+        await start;
+
+        bootAnswer.SetResult(WithServer("sk-a"));
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+    }
+
     // --- Dispose ---
 
     [Test]
