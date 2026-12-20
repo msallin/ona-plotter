@@ -49,12 +49,23 @@ comes from REST: `SignalkConnectSeeding` starts the
 `Signalk*Seeder`s per connect. They fetch through `ResourceHttp` and log
 through category loggers from the `ILoggerFactory` `SignalkClient` takes.
 
-**Chart restore.** The saved `EnabledChartIds` is the only record of
-the helm's chart choice; `ChartLayerController.EnabledCharts` means
-"drawn now". Restoring never writes the enabled set, and only an
-explicit off (chip, Layers untick) removes an id, drawn or not, and
-even when JS fails to take the layer down. A drawn chart whose
-descriptor changes is rebuilt from the new one. Never
+**Chart restore.** `ChartLayerController` is a declarative
+reconciler. Desired state is the helm's choice (the wanted set, saved
+as `EnabledChartIds`, and the quick bar) plus the latest chart list;
+applied state is the descriptor of each JS layer (`EnabledCharts` means
+"drawn now"). Taps, restores, seeding and list changes only change
+desired state, persist it and kick one loop per touched id, which
+re-reads desired state after every JS answer and adds, removes or
+rebuilds the layer until a layer is drawn exactly when its chart is
+wanted, listed and has tiles (a dropped chart comes off, its choice
+stays). A refused call is retried after 1, 3 and 10 s, then given up
+with a toast until the next kick. Settings are only written from
+desired state, never from a JS outcome, so no interleaving can save an
+outcome over a choice; `ChartLayerControllerFuzzTests` pins that.
+Switching on gives a chip and an order slot; only an explicit off
+(chip, Layers untick) removes an id, whatever JS then does. The
+built-ins own `osm` / `openseamap` (`ChartApi` drops server charts that
+claim them). Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
 is empty until then, and signalk-server doesn't await a plugin's
