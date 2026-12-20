@@ -48,6 +48,19 @@ let lastBearingSelfLat = null, lastBearingSelfLon = null;
 let lastBearingWpLat = null, lastBearingWpLon = null;
 let lastPulseWpLat = null, lastPulseWpLon = null;
 let lastRingWpLat = null, lastRingWpLon = null, lastRingRadius = null;
+
+// Each part's own opacity, and every part's while a Stop Navigation
+// waits for the server to clear the course.
+const BEARING_OPACITY = 0.7;
+const PULSE_OPACITY = 1;
+const RING_OPACITY = 0.55;
+const STOPPING_OPACITY = 0.3;
+// The stop dim belongs to the drawn course line: held until C# lifts
+// it or clears the line, so a part drawn meanwhile (the ring for a new
+// radius, the pulse once the active route lets it go) comes up dimmed.
+let stopping = false;
+const partOpacity = (own) => (stopping ? STOPPING_OPACITY : own);
+
 const courseLinePulseIcon = L.divIcon({
     className: 'active-wp-icon',
     html: '<div class="active-wp-pulse"></div>',
@@ -69,7 +82,7 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
     // neither endpoint moved since the last call.
     if (!courseLineBearing) {
         courseLineBearing = L.polyline([[selfLat, selfLon], [wpLat, wpLon]], {
-            color: colors.bearing, weight: 2, opacity: 0.7, dashArray: '6,4'
+            color: colors.bearing, weight: 2, opacity: partOpacity(BEARING_OPACITY), dashArray: '6,4'
         }).addTo(mapRef);
         lastBearingSelfLat = selfLat; lastBearingSelfLon = selfLon;
         lastBearingWpLat = wpLat; lastBearingWpLon = wpLon;
@@ -97,6 +110,7 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
             icon: courseLinePulseIcon,
             zIndexOffset: 800,
             interactive: false,
+            opacity: partOpacity(PULSE_OPACITY),
         }).addTo(mapRef);
         lastPulseWpLat = wpLat; lastPulseWpLon = wpLon;
     } else if (wpLat !== lastPulseWpLat || wpLon !== lastPulseWpLon) {
@@ -118,7 +132,7 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
                 radius: arrivalRadiusMeters,
                 color: colors.bearing,
                 weight: 1,
-                opacity: 0.55,
+                opacity: partOpacity(RING_OPACITY),
                 dashArray: '4,4',
                 fill: false,
                 interactive: false,
@@ -154,6 +168,7 @@ export function setCoursePulseSuppressed(suppress) {
 }
 
 export function clearCourseLine() {
+    stopping = false;
     if (courseLineBearing && mapRef) { mapRef.removeLayer(courseLineBearing); courseLineBearing = null; }
     if (courseLinePulse && mapRef) { mapRef.removeLayer(courseLinePulse); courseLinePulse = null; }
     if (courseLineArrivalRing && mapRef) { mapRef.removeLayer(courseLineArrivalRing); courseLineArrivalRing = null; }
@@ -163,24 +178,32 @@ export function clearCourseLine() {
     lastRingWpLat = null; lastRingWpLon = null; lastRingRadius = null;
 }
 
+// Recolour the drawn parts in place after a palette change (colors is
+// the mux's live palette object), keeping each part's opacity.
+export function refreshColors() {
+    if (courseLineBearing) courseLineBearing.setStyle({ color: colors.bearing });
+    if (courseLineArrivalRing) courseLineArrivalRing.setStyle({ color: colors.bearing });
+}
+
 // Dim/restore opacity. Called by setActiveRouteStopping in the mux
 // so the helm sees their "Stop Navigation" tap landed without us
 // optimistically tearing the lines down (the SK delta drives the
-// real teardown).
-export function setStoppingDim(stopping) {
-    const opacity = stopping ? 0.3 : 1.0;
+// real teardown). With no course line drawn there is nothing to dim.
+export function setStoppingDim(dim) {
+    stopping = !!dim && courseLineBearing !== null;
     if (courseLineBearing) {
-        try { courseLineBearing.setStyle({ opacity }); } catch (_) { }
+        try { courseLineBearing.setStyle({ opacity: partOpacity(BEARING_OPACITY) }); } catch (_) { }
     }
     if (courseLinePulse) {
-        try { courseLinePulse.setOpacity(opacity); } catch (_) { }
+        try { courseLinePulse.setOpacity(partOpacity(PULSE_OPACITY)); } catch (_) { }
     }
     if (courseLineArrivalRing) {
-        try { courseLineArrivalRing.setStyle({ opacity }); } catch (_) { }
+        try { courseLineArrivalRing.setStyle({ opacity: partOpacity(RING_OPACITY) }); } catch (_) { }
     }
 }
 
 export function dispose() {
+    stopping = false;
     courseLineBearing = null;
     courseLinePulse = null;
     courseLineArrivalRing = null;

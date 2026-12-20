@@ -27,28 +27,46 @@ async function freshLayer() {
         removeLayer: 0,
     };
 
-    const fakePolyline = {
-        setLatLngs: () => { calls.bearingSetLatLngs++; },
-        setStyle: () => {},
-        addTo: () => fakePolyline,
+    // Each created layer records its opacity (from its options, then
+    // from setStyle / setOpacity) so a test reads what the helm sees.
+    const created = { bearing: [], pulse: [], ring: [] };
+    const fakePolyline = (options) => {
+        const line = {
+            opacity: options.opacity,
+            setLatLngs: () => { calls.bearingSetLatLngs++; },
+            setStyle: (style) => { if ('opacity' in style) line.opacity = style.opacity; },
+            addTo: () => line,
+        };
+        created.bearing.push(line);
+        return line;
     };
-    const fakeMarker = {
-        setLatLng: () => { calls.pulseSetLatLng++; },
-        setOpacity: () => {},
-        addTo: () => fakeMarker,
+    const fakeMarker = (options) => {
+        const marker = {
+            opacity: options.opacity ?? 1,
+            setLatLng: () => { calls.pulseSetLatLng++; },
+            setOpacity: (value) => { marker.opacity = value; },
+            addTo: () => marker,
+        };
+        created.pulse.push(marker);
+        return marker;
     };
-    const fakeCircle = {
-        setLatLng: () => { calls.ringSetLatLng++; },
-        setRadius: () => { calls.ringSetRadius++; },
-        setStyle: () => {},
-        addTo: () => fakeCircle,
+    const fakeCircle = (options) => {
+        const circle = {
+            opacity: options.opacity,
+            setLatLng: () => { calls.ringSetLatLng++; },
+            setRadius: () => { calls.ringSetRadius++; },
+            setStyle: (style) => { if ('opacity' in style) circle.opacity = style.opacity; },
+            addTo: () => circle,
+        };
+        created.ring.push(circle);
+        return circle;
     };
     const fakeMap = { removeLayer: () => { calls.removeLayer++; } };
 
     globalThis.L = {
-        polyline: () => { calls.polyline++; return fakePolyline; },
-        marker:   () => { calls.marker++;   return fakeMarker;   },
-        circle:   () => { calls.circle++;   return fakeCircle;   },
+        polyline: (ll, o) => { calls.polyline++; return fakePolyline(o); },
+        marker:   (ll, o) => { calls.marker++;   return fakeMarker(o);   },
+        circle:   (ll, o) => { calls.circle++;   return fakeCircle(o);   },
         divIcon:  () => ({}),
     };
 
@@ -56,7 +74,9 @@ async function freshLayer() {
     // module-scope state (the diff caches live there).
     const mod = await import(`./courseLineLayer.js?t=${Date.now()}_${Math.random()}`);
     mod.init(fakeMap, { colors: { bearing: '#000' } });
-    return { mod, calls };
+    // The part the helm sees now: the last one created.
+    const drawn = (part) => created[part].at(-1);
+    return { mod, calls, drawn };
 }
 
 describe('setCourseLine diff guards', () => {
@@ -195,5 +215,75 @@ describe('setCourseLine diff guards', () => {
 
         assert.equal(calls.circle, 2, 'arrival ring created twice');
         assert.equal(calls.removeLayer, 1, 'ring removed during teardown');
+    });
+});
+
+describe('setStoppingDim', () => {
+    const own = { bearing: 0.7, pulse: 1, ring: 0.55 };
+    const opacities = (drawn) => ({
+        bearing: drawn('bearing').opacity,
+        pulse: drawn('pulse').opacity,
+        ring: drawn('ring').opacity,
+    });
+
+    it('dims every part, and restores each to its own opacity', async () => {
+        // The server didn't confirm Stop Navigation: the course is
+        // still live and must look like it again.
+        const { mod, drawn } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        assert.deepEqual(opacities(drawn), own);
+
+        mod.setStoppingDim(true);
+        assert.deepEqual(opacities(drawn), { bearing: 0.3, pulse: 0.3, ring: 0.3 });
+
+        mod.setStoppingDim(false);
+        assert.deepEqual(opacities(drawn), own);
+    });
+
+    it('dims a part created while stopping', async () => {
+        // The arrival radius arrives and the active route hands the
+        // pulse back while the stop is pending.
+        const { mod, drawn } = await freshLayer();
+        mod.setCoursePulseSuppressed(true);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 0);
+        mod.setStoppingDim(true);
+
+        mod.setCoursePulseSuppressed(false);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        assert.deepEqual(opacities(drawn), { bearing: 0.3, pulse: 0.3, ring: 0.3 });
+
+        mod.setStoppingDim(false);
+        assert.deepEqual(opacities(drawn), own);
+    });
+
+    it('keeps the dim through a palette change', async () => {
+        const { mod, drawn } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        mod.setStoppingDim(true);
+        mod.refreshColors();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        assert.deepEqual(opacities(drawn), { bearing: 0.3, pulse: 0.3, ring: 0.3 });
+    });
+
+    it('ends with the course line it dimmed', async () => {
+        // The server cleared the stopped course; the next course the
+        // helm starts is drawn at full strength.
+        const { mod, drawn } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        mod.setStoppingDim(true);
+        mod.clearCourseLine();
+
+        mod.setCourseLine(54.0, 11.0, 55.0, 12.0, 100);
+        assert.deepEqual(opacities(drawn), own);
+    });
+
+    it('has nothing to dim before a course line is drawn', async () => {
+        // Stop tapped with no course line on the chart (no fix yet):
+        // nothing clears it later, so it must not dim the next course.
+        const { mod, drawn } = await freshLayer();
+        mod.setStoppingDim(true);
+
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        assert.deepEqual(opacities(drawn), own);
     });
 });
