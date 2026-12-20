@@ -349,6 +349,9 @@
     --hud-font-label:   clamp(0.65rem, 1.5dvh, 0.75rem);
     --hud-font-value:   clamp(1.2rem,  3.6dvh, 1.6rem);
     --hud-font-primary: clamp(1.6rem,  4.8dvh, 2.5rem);
+    /* Route / anchor card values (.route-value); the compact map tier
+       redefines it on .route-panel. */
+    --hud-font-route:   1.1rem;
     --hud-tnum: tabular-nums slashed-zero;
 
     /* Colour encoding - monochrome by default, colour IS alarm. */
@@ -4943,11 +4946,9 @@ html.night-mode-global body {
    bar to the essentials - Follow, Stop (when active), Layers - so
    it fits one row even on a phone.
 
-   HUD layout strategy on phone: collapse all four corner cards into
-   a single top-left rail of compact text-only readings (no dials, no
-   primary type). A phone is a reference device, not an active helm;
-   the dials add real estate without adding info you can't read off
-   the digit. */
+   HUD layout strategy on a compact map: the corner cards stay in their
+   corners and drop to text-only readings (no dials, no hero type), so
+   the chart keeps the space between them. */
 /* === Compact map ===
    Keyed on the MAP's own size (the `map` size container on
    .map-container), not the viewport: the sidebar, Split View and a
@@ -4961,7 +4962,13 @@ html.night-mode-global body {
    query cannot style the container itself; --panel-bottom is
    recomputed there for the same reason (it resolves where defined).
    --map-tier names the tier for components that read it from script
-   (window.mapLayoutTier), so the threshold lives only here. */
+   (window.mapLayoutTier), so the threshold lives only here.
+
+   A container query adds no specificity. A rule in here that a base
+   rule LATER in the file also sets (same property, same or higher
+   specificity) loses silently, so such rules carry the .map-container
+   prefix, or the base rule reads a token this block redefines.
+   scripts/__tests__/app-css-cascade.test.mjs checks it. */
 @container map (max-width: 719px) or (max-height: 440px) {
     .map-container > * {
         --map-tier: compact;
@@ -5005,7 +5012,9 @@ html.night-mode-global body {
        later !important rule wins by source order, which is why this
        sits after the .ctrl-more-overflow re-enable above. */
     .ctrl-more-mobile-hide { display: none !important; }
-    .ctrl-more-item { min-height: 48px; font-size: 1rem; }
+    /* Prefixed: the base .ctrl-more-item rules (and their coarse-pointer
+       sizes) come later in the file. */
+    .map-container .ctrl-more-item { min-height: 48px; font-size: 1rem; }
     /* The More menu is sized to the map, never the viewport: anything
        taller scrolls inside the menu instead of being clipped by the
        map's overflow:hidden. */
@@ -5071,62 +5080,58 @@ html.night-mode-global body {
         margin-left: 0.15em;
     }
 
-    /* Phone route HUD: compact mobile layout for the active-route
-       card. The desktop / iPad layout has six metrics on one
-       horizontal row + a "Route total" footer, both eating ~120 px
-       of vertical real estate that on a 390-wide phone competes
-       with the chart itself. Tighter spacing + 2-column grid +
-       collapsed footer brings it down to a glanceable strip. */
+    /* Compact route card: DTW / BRG / XTE / VMG at reading size, the
+       per-leg TTG / ETA hidden (the footer keeps the route total and
+       the arrival ETA, which read steady across legs), prev / next
+       chevrons in 44 px gutters. XTE stays on every tier: on an active
+       route it is the number that says whether the boat is on the leg
+       line, and the chart cannot show that precisely at phone zoom.
+       On a narrow map the four metrics form a 2x2 grid (see the
+       max-width: 719px block below); on a short, wide map (phone
+       landscape) they share one row that wraps if it must.
+       Every rule here that a base route-card rule later in the file
+       also sets carries the .map-container prefix; the value size is
+       the --hud-font-route token .route-value reads. */
     .route-panel {
         padding: 4px 8px !important;
         /* The bc stack is itself an inline-size container (and already
            capped to the map), so 100cqi would be the stack, not the map. */
         max-width: 100%;
     }
-    .route-panel-compact .route-info-row,
-    .route-panel-compact .route-total-row {
-        /* Override the desktop 56 px padding (chevron clearance):
-           on phone the chevrons are absolutely positioned at the
-           edges and overlap the row; padding reserves space. The
-           desktop value (56) is too generous for phone; trim to
-           44 which is the chevron's true coarse-pointer width
-           plus 4 px breathing. */
+    .map-container .route-panel { --hud-font-route: 0.85rem; }
+    /* Big HUD keeps its glance-size route values; the 2x2 grid has the
+       width for them. */
+    .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
+    /* 44 px gutters = coarse-pointer chevron (36 px) + 4 px edge
+       offset + 4 px breathing; the wide-map 56 px is the base rule. */
+    .map-container .route-panel-compact .route-info-row,
+    .map-container .route-panel-compact .route-total-row {
         padding-left: 44px;
         padding-right: 44px;
     }
-    .route-info-row {
+    .map-container .route-info-row {
         flex-wrap: wrap;
         gap: 4px 10px;
     }
-    .route-info-item .hud-label {
+    .map-container .route-info-item .hud-label {
         font-size: 0.6rem;
         opacity: 0.7;
     }
-    .route-info-item .hud-value {
-        font-size: 0.85rem;
-    }
-    .route-total-row {
+    .map-container .route-total-row {
         font-size: 0.65rem;
         gap: 6px;
     }
-    .route-total-label {
+    .map-container .route-total-label {
         font-size: 0.55rem;
     }
-    /* Phone route HUD: drop the per-leg TTG / ETA fields so DTW /
-       BRG / VMG fit on one line inside a 390-wide viewport without
-       wrapping. The macro ETA still rides along at the bottom
-       inside the .route-total-row (route-passed / route-remaining
-       + ETA-of-arrival), which is what the helm actually wants on
-       a phone - the per-leg time changes every leg, the route-
-       total reads steady. Per-leg fields tagged in HudRouteCard
-       with .route-info-item-leg-time.
-       Prev/next chevron buttons stay on phone (there is room for
-       them); they sit absolute-positioned in the
-       gutters of the compact route panel and skip a leg with one
-       tap, faster than tapping the polyline waypoint dot. Their
-       tap target stays at the desktop ~36x32 size set on
-       .route-wp-step-btn below. */
     .route-panel .route-info-item-leg-time { display: none !important; }
+}
+/* Narrow map: the four route metrics take two fixed columns
+   (DTW | BRG over XTE | VMG), so each keeps its cell as values change
+   width instead of reflowing; .route-info-item already sets
+   min-width: 0. */
+@container map (max-width: 719px) {
+    .map-container .route-info-item { flex: 1 1 40%; }
 }
 
 /* === Compact device ===
@@ -6811,8 +6816,12 @@ html:fullscreen .chart-panel {
     color: var(--sk-text);
 }
 
+/* !important outranks the corner-stack .hud-value tier rules and
+   .map-container.big-type .hud-value: route and anchor values keep
+   their own size in Big HUD. Tiers change the --hud-font-route token
+   (defined in :root), never this rule. */
 .route-value {
-    font-size: 1.1rem !important;
+    font-size: var(--hud-font-route) !important;
 }
 
 /* Station name under the Tide heading when a plugin publishes it.
@@ -8520,6 +8529,11 @@ div.rotation-fallback-chip { cursor: default; }
     }
     .map-container .route-edit-list.collapsible:not(.collapsed) {
         max-height: max(var(--edit-list-floor), min(50cqb, var(--edit-room)));
+    }
+    /* The collapsed chip keeps the compact edge too; the base collapsed
+       rule (later in the file) pins it 10 px in. */
+    .map-container .route-edit-list.collapsed {
+        right: var(--hud-edge);
     }
 }
 /* Compact map on a touch screen: 44 px rows, so more of the list fits
