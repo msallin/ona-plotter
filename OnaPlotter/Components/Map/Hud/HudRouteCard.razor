@@ -100,7 +100,7 @@
                     var xte = Format.Xte(Snapshot.Xte);
                     <div class="route-info-item">
                         <div class="hud-label">XTE</div>
-                        <div class="hud-value route-value @Format.XteClass(Snapshot.Xte)">@xte.Magnitude<span class="hud-unit">@xte.Unit</span>@if (xte.Side.Length > 0) {<span class="hud-unit">@xte.Side</span>}</div>
+                        <div class="hud-value route-value @Format.XteClass(Snapshot.Xte)">@xte.Magnitude@if (xte.Unit.Length > 0) {<span class="hud-unit">@xte.Unit</span>}@if (xte.Side.Length > 0) {<span class="hud-unit">@xte.Side</span>}</div>
                     </div>
                 }
                 @if (Snapshot.Vmg is not null)

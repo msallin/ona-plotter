@@ -98,6 +98,8 @@ public class FormatTests
     [Arguments(0.0, "0", "m")]
     [Arguments(500.0, "500", "m")]
     [Arguments(999.4, "999", "m")]
+    [Arguments(999.6, "0.54", "nm")]
+    [Arguments(999.99, "0.54", "nm")]
     [Arguments(1000.0, "0.54", "nm")]
     [Arguments(1852.0, "1.00", "nm")]
     [Arguments(18520.0, "10.00", "nm")]

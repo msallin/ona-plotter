@@ -62,8 +62,8 @@ public static class Format
     /// <summary>
     /// A distance in meters, split into magnitude and unit so markup can
     /// dim the unit (<c>.hud-unit</c>): whole meters under 1000, nautical
-    /// miles with two decimals from there. Null or non-finite -> "--" and
-    /// no unit.
+    /// miles with two decimals from what rounds to 1000 m. Null or
+    /// non-finite -> "--" and no unit.
     /// <code>
     /// 500 -> ("500", "m")    1852 -> ("1.00", "nm")    null -> ("--", "")
     /// </code>
@@ -71,7 +71,9 @@ public static class Format
     public static DistanceText Distance(double? m)
     {
         if (m is not double v || !double.IsFinite(v)) return DistanceText.Missing;
-        return v < 1000
+        // Compare the rounded meters the helm would read: 999.6 m is
+        // "0.54 nm", never "1000 m".
+        return Math.Round(v) < 1000
             ? new DistanceText(v.ToString("F0", CultureInfo.InvariantCulture), "m")
             : new DistanceText((v / MetersPerNm).ToString("F2", CultureInfo.InvariantCulture), "nm");
     }
