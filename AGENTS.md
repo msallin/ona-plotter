@@ -57,9 +57,13 @@ applied state is the descriptor of each JS layer (`EnabledCharts` means
 desired state, persist it and kick one loop per touched id, which
 re-reads desired state after every JS answer and adds, removes or
 rebuilds the layer until a layer is drawn exactly when its chart is
-wanted, listed and has tiles (a dropped chart comes off, its choice
-stays). A refused call is retried after 1, 3 and 10 s, then given up
-with a toast until the next kick. Settings are only written from
+wanted, listed and has tiles (a dropped chart comes off with an info
+toast, its choice stays). A refused call is retried after 1, 3 and
+10 s, then given up with a toast until the next kick; toasts raised
+together are one per message naming every chart. The draw order
+reaches JS on one path, pushed once no loop runs whenever a layer was
+added or the saved order ranks the drawn charts differently from the
+last push. Settings are only written from
 desired state, never from a JS outcome, so no interleaving can save an
 outcome over a choice; `ChartLayerControllerFuzzTests` pins that.
 Switching on gives a chip and an order slot; only an explicit off

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -9,57 +10,42 @@ namespace OnaPlotter.Tests.Services.Map;
 /// <summary>
 /// Seeded interleaving fuzz of <see cref="ChartLayerController"/>: chip
 /// taps, Layers ticks and unticks, chart-list changes with descriptor
-/// revisions (and a server chart claiming a built-in id), JS calls that
-/// answer late or are refused, and the clock moving under the retry
-/// waits, all overlapping. A model of the helm tracks the choices; at
-/// quiescence the controller must agree with it. Seeded: a failure
-/// reproduces by its seed.
+/// revisions (and a server chart claiming a built-in id), JS calls and
+/// settings writes that answer late, JS calls that are refused, and the
+/// clock moving under the retry waits, all overlapping. A model of the
+/// helm tracks the choices; at quiescence the controller must agree with
+/// it. Seeded: a failure reproduces by its seed.
 /// </summary>
 public class ChartLayerControllerFuzzTests
 {
-    private const int Runs = 60;
+    private const int Runs = 600;
     private const int StepsPerRun = 80;
 
     private static readonly string[] ServerIds = ["sk-a", "sk-b", "sk-c", "sk-d"];
     private static readonly string[] AllIds =
         [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, .. ServerIds];
 
-    /// <summary>JS as the controller sees it: a layer per id, added or
-    /// removed when called (as Leaflet does), its answer immediate or held
-    /// for the test to release, or refused before any effect.</summary>
-    private sealed class ModelJs(Random rng) : IMapOverlaysJs
+    /// <summary>Answers the test holds back until it releases them,
+    /// shared by JS and storage so their order interleaves.</summary>
+    private sealed class Latency(Random rng)
     {
-        public readonly Dictionary<string, string> Layers = new(StringComparer.Ordinal);
         public readonly List<TaskCompletionSource> Held = [];
-        public double FailRate { get; set; } = 0.2;
         public double HoldRate { get; set; } = 0.35;
+        /// <summary>Storage answers late more often on some seeds, so a
+        /// write can still be out when the JS answers that follow it land.</summary>
+        public double StorageHoldRate { get; set; } = 0.35;
 
-        private Task Answer(Action effect, string what)
+        public Task Answer() => Answer(HoldRate);
+
+        public Task AnswerStorage() => Answer(StorageHoldRate);
+
+        private Task Answer(double rate)
         {
-            if (rng.NextDouble() < FailRate)
-                return Task.FromException(new Microsoft.JSInterop.JSException($"{what} refused"));
-            effect();
-            if (rng.NextDouble() >= HoldRate) return Task.CompletedTask;
+            if (rng.NextDouble() >= rate) return Task.CompletedTask;
             var held = new TaskCompletionSource();
             Held.Add(held);
             return held.Task;
         }
-
-        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity,
-            double[]? bounds, int upscaleLevels, string attribution, bool overlay) =>
-            Answer(() => Layers.TryAdd(id, tileUrl), "add");
-
-        public Task RemoveChartLayerAsync(string id) => Answer(() => Layers.Remove(id), "remove");
-
-        public Task SetChartLayerOrderAsync(string[] orderedIds) => Task.CompletedTask;
-        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => Task.CompletedTask;
-        public Task SetWeatherOverlayOpacityAsync(double opacity) => Task.CompletedTask;
-        public Task ClearWeatherOverlayAsync() => Task.CompletedTask;
-        public Task SetColoredTrackAsync(TrackPolylineRun[] runs) => Task.CompletedTask;
-        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => Task.CompletedTask;
-        public Task SetServerTrackClipToBoundsAsync(bool enabled) => Task.CompletedTask;
-        public Task ClearServerTrackAsync() => Task.CompletedTask;
-        public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;
 
         public void ReleaseOne(int index)
         {
@@ -69,17 +55,57 @@ public class ChartLayerControllerFuzzTests
         }
     }
 
-    private sealed class SavedCharts : IChartSettings
+    /// <summary>JS as the controller sees it: a layer per id, added or
+    /// removed when called (as Leaflet does), its answer immediate or held,
+    /// or refused before any effect. Records the order of adds and order
+    /// pushes so the test can check the stack ends in the saved order.</summary>
+    private sealed class ModelJs(Random rng, Latency latency) : IMapOverlaysJs
     {
-        private HashSet<string> _enabled = new(StringComparer.Ordinal);
-        private HashSet<string> _quickBar = new(StringComparer.Ordinal);
-        private List<string> _order = [];
+        public readonly Dictionary<string, string> Layers = new(StringComparer.Ordinal);
+        public double FailRate { get; set; } = 0.2;
+        public int LastAddSeq { get; private set; }
+        public int LastPushSeq { get; private set; }
+        public string[] LastPush { get; private set; } = [];
+        private int _seq;
 
-        public SavedCharts(IEnumerable<string> enabled, IEnumerable<string> quickBar)
+        private Task Answer(Action effect, string what)
         {
-            _enabled.UnionWith(enabled);
-            _quickBar.UnionWith(quickBar);
+            if (rng.NextDouble() < FailRate)
+                return Task.FromException(new Microsoft.JSInterop.JSException($"{what} refused"));
+            effect();
+            return latency.Answer();
         }
+
+        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity,
+            double[]? bounds, int upscaleLevels, string attribution, bool overlay) =>
+            Answer(() => { Layers.TryAdd(id, tileUrl); LastAddSeq = ++_seq; }, "add");
+
+        public Task RemoveChartLayerAsync(string id) => Answer(() => Layers.Remove(id), "remove");
+
+        public Task SetChartLayerOrderAsync(string[] orderedIds)
+        {
+            LastPush = orderedIds;
+            LastPushSeq = ++_seq;
+            return Task.CompletedTask;
+        }
+
+        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => Task.CompletedTask;
+        public Task SetWeatherOverlayOpacityAsync(double opacity) => Task.CompletedTask;
+        public Task ClearWeatherOverlayAsync() => Task.CompletedTask;
+        public Task SetColoredTrackAsync(TrackPolylineRun[] runs) => Task.CompletedTask;
+        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => Task.CompletedTask;
+        public Task SetServerTrackClipToBoundsAsync(bool enabled) => Task.CompletedTask;
+        public Task ClearServerTrackAsync() => Task.CompletedTask;
+        public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;
+    }
+
+    /// <summary>Settings that take a value at once (as AppSettingsService
+    /// does) and let storage answer late.</summary>
+    private sealed class SavedCharts(IEnumerable<string> enabled, IEnumerable<string> quickBar, Latency latency) : IChartSettings
+    {
+        private HashSet<string> _enabled = new(enabled, StringComparer.Ordinal);
+        private HashSet<string> _quickBar = new(quickBar, StringComparer.Ordinal);
+        private List<string> _order = [];
 
         public bool ChartsSeeded => true;
         public IReadOnlySet<string> EnabledChartIds => _enabled;
@@ -87,10 +113,10 @@ public class ChartLayerControllerFuzzTests
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
         public IReadOnlyList<string> ChartOrder => _order;
         public Task MarkChartsSeededAsync() => Task.CompletedTask;
-        public Task SetEnabledChartsAsync(IEnumerable<string> ids) { _enabled = new(ids, StringComparer.Ordinal); return Task.CompletedTask; }
+        public Task SetEnabledChartsAsync(IEnumerable<string> ids) { _enabled = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
         public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
-        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { _quickBar = new(ids, StringComparer.Ordinal); return Task.CompletedTask; }
-        public Task SetChartOrderAsync(IEnumerable<string> ids) { _order = ids.ToList(); return Task.CompletedTask; }
+        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { _quickBar = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
+        public Task SetChartOrderAsync(IEnumerable<string> ids) { _order = ids.ToList(); return latency.AnswerStorage(); }
     }
 
     private static SignalkChart ServerChart(string id, int revision) => new()
@@ -103,23 +129,35 @@ public class ChartLayerControllerFuzzTests
     private static string[] Some(Random rng, IEnumerable<string> ids) =>
         [.. ids.Where(_ => rng.NextDouble() < 0.5)];
 
-    [Test]
-    [MethodDataSource(nameof(Seeds))]
-    public async Task Controller_Converges_To_The_Helms_Choices(int seed)
+    private sealed record RunResult(int GaveUp);
+
+    /// <summary>One run. Every fourth seed refuses most JS calls, so the
+    /// retries run out and give-ups occur.</summary>
+    private static async Task<RunResult> RunAsync(int seed)
     {
         var rng = new Random(seed);
-        var js = new ModelJs(rng);
+        var latency = new Latency(rng) { StorageHoldRate = seed % 2 == 1 ? 0.8 : 0.35 };
+        var js = new ModelJs(rng, latency) { FailRate = seed % 4 == 0 ? 0.7 : 0.2 };
         var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
+        var errors = new List<(string Name, string Message)>();
 
         // The helm's choices, as the model sees them.
         var wanted = new HashSet<string>(Some(rng, AllIds), StringComparer.Ordinal);
         var quickBar = new HashSet<string>(wanted.Concat(Some(rng, AllIds)), StringComparer.Ordinal);
-        var settings = new SavedCharts(wanted, quickBar);
-        var ctrl = new ChartLayerController(js, settings, new FakeSettings(), time, (_, _) => { });
+        var settings = new SavedCharts(wanted, quickBar, latency);
+        var ctrl = new ChartLayerController(js, settings, new FakeSettings(), time,
+            NullLogger<ChartLayerController>.Instance, (n, m) => errors.Add((n, m)), (_, _) => { });
 
         var revisions = ServerIds.ToDictionary(id => id, _ => 0);
         List<SignalkChart> listed = [];
         var calls = new List<Task>();
+
+        void Deliver(List<SignalkChart> list)
+        {
+            foreach (var id in wanted)
+                if (list.Exists(c => c.Identifier == id)) quickBar.Add(id);
+            calls.Add(ctrl.RestoreAsync(list));
+        }
 
         void TakeList()
         {
@@ -131,9 +169,7 @@ public class ChartLayerControllerFuzzTests
             }
             // A chart source that publishes its own "osm" now and then.
             if (rng.NextDouble() < 0.15) listed.Add(ServerChart(BuiltInCharts.OsmIdentifier, 99));
-            foreach (var id in wanted)
-                if (listed.Exists(c => c.Identifier == id)) quickBar.Add(id);
-            calls.Add(ctrl.RestoreAsync(listed));
+            Deliver(listed);
         }
 
         TakeList();
@@ -161,35 +197,62 @@ public class ChartLayerControllerFuzzTests
             {
                 TakeList();
             }
-            else if (pick < 0.8 && js.Held.Count > 0)
+            else if (pick < 0.8 && latency.Held.Count > 0)
             {
-                js.ReleaseOne(rng.Next(js.Held.Count));
+                latency.ReleaseOne(rng.Next(latency.Held.Count));
             }
             else
             {
                 time.Advance(TimeSpan.FromMilliseconds(rng.Next(200, 6000)));
             }
+
+            // Whenever nothing is in flight, the stack is in the saved
+            // order: a layer added since the last push, or an order slot
+            // saved after it, would show here at once.
+            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted)
+                await AssertStackInSavedOrder(js, settings, ctrl);
+        }
+
+        // A harsh seed keeps refusing while the clock runs past every retry
+        // wait, so loops give up.
+        if (seed % 4 == 0)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                while (latency.Held.Count > 0) latency.ReleaseOne(0);
+                time.Advance(TimeSpan.FromSeconds(15));
+                await Task.Yield();
+            }
         }
 
         // Quiescence: JS stops refusing, every held answer arrives and the
-        // retry waits run out. A loop that gave up after its retries is
-        // retried by the next kick, here one more delivery of the list.
+        // retry waits run out.
         js.FailRate = 0;
-        js.HoldRate = 0;
-        await Settle(js, time, ctrl);
-        calls.Add(ctrl.RestoreAsync(listed));
-        foreach (var id in wanted)
-            if (listed.Exists(c => c.Identifier == id)) quickBar.Add(id);
-        await Settle(js, time, ctrl);
+        latency.HoldRate = 0;
+        latency.StorageHoldRate = 0;
+        await SettleAsync(latency, time, ctrl);
+
+        // Every layer still out of line belongs to a loop that gave up, and
+        // the helm was told about that chart.
+        var expected = Expected(listed, wanted);
+        foreach (var id in AllIds)
+        {
+            bool inLine = expected.TryGetValue(id, out var url)
+                ? js.Layers.TryGetValue(id, out var shown) && shown == url
+                : !js.Layers.ContainsKey(id);
+            if (inLine) continue;
+            string name = BuiltInCharts.All.FirstOrDefault(b => b.Identifier == id)?.Name ?? id;
+            await Assert.That(ctrl.GaveUp.Contains(id)).IsTrue();
+            await Assert.That(errors.Exists(e => e.Message.StartsWith("still could not", StringComparison.Ordinal)
+                && e.Name.Split([", ", " and "], StringSplitOptions.None).Contains(name))).IsTrue();
+        }
+        int gaveUp = ctrl.GaveUp.Count;
+
+        // The next kick (here one more delivery of the list) retries them.
+        Deliver(listed);
+        await SettleAsync(latency, time, ctrl);
         await Task.WhenAll(calls).WaitAsync(TimeSpan.FromSeconds(10));
 
-        var expected = listed
-            .GroupBy(c => c.Identifier)
-            .Select(g => g.First())
-            .Where(c => wanted.Contains(c.Identifier))
-            .ToDictionary(c => c.Identifier, c => BuiltInCharts.IsBuiltIn(c.Identifier)
-                ? BuiltInCharts.All.First(b => b.Identifier == c.Identifier).GetTileUrl()!
-                : c.GetTileUrl()!);
         await Assert.That(js.Layers).IsEquivalentTo(expected);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(expected.Keys);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(wanted);
@@ -201,19 +264,62 @@ public class ChartLayerControllerFuzzTests
             await Assert.That(listed.Exists(c => c.Identifier == drawn)).IsTrue();
             await Assert.That(ctrl.QuickBarCharts.Contains(drawn)).IsTrue();
         }
+        await AssertStackInSavedOrder(js, settings, ctrl);
+        return new RunResult(gaveUp);
     }
 
-    private static async Task Settle(ModelJs js, TimerAwareFakeTimeProvider time, ChartLayerController ctrl)
+    /// <summary>The last order push came after the last add and ranks the
+    /// drawn charts as the saved order does.</summary>
+    private static async Task AssertStackInSavedOrder(ModelJs js, SavedCharts settings, ChartLayerController ctrl)
+    {
+        if (js.LastAddSeq == 0) return;
+        await Assert.That(js.LastPushSeq).IsGreaterThan(js.LastAddSeq);
+        var drawn = ctrl.EnabledCharts;
+        await Assert.That(js.LastPush.Where(drawn.Contains)).IsEquivalentTo(
+            settings.ChartOrder.Where(drawn.Contains), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        foreach (var id in drawn)
+            await Assert.That(js.LastPush).Contains(id);
+    }
+
+    /// <summary>Layers the helm's choices call for: wanted and listed, at
+    /// the listed descriptor's URL (the built-in's for a reserved id).</summary>
+    private static Dictionary<string, string> Expected(List<SignalkChart> listed, HashSet<string> wanted) =>
+        listed
+            .GroupBy(c => c.Identifier)
+            .Select(g => g.First())
+            .Where(c => wanted.Contains(c.Identifier))
+            .ToDictionary(c => c.Identifier, c => BuiltInCharts.IsBuiltIn(c.Identifier)
+                ? BuiltInCharts.All.First(b => b.Identifier == c.Identifier).GetTileUrl()!
+                : c.GetTileUrl()!);
+
+    private static async Task SettleAsync(Latency latency, TimerAwareFakeTimeProvider time, ChartLayerController ctrl)
     {
         for (int i = 0; i < 50; i++)
         {
-            while (js.Held.Count > 0) js.ReleaseOne(0);
+            while (latency.Held.Count > 0) latency.ReleaseOne(0);
             var idle = ctrl.WhenIdleAsync();
-            if (idle.IsCompleted && js.Held.Count == 0) return;
+            // Past every retry wait and toast window before calling it idle.
             time.Advance(TimeSpan.FromSeconds(15));
             await Task.Yield();
+            if (idle.IsCompleted && ctrl.WhenIdleAsync().IsCompleted && latency.Held.Count == 0) return;
         }
         throw new InvalidOperationException("The controller never went idle");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Seeds))]
+    public async Task Controller_Converges_To_The_Helms_Choices(int seed) => await RunAsync(seed);
+
+    [Test]
+    public async Task The_Harsh_Seeds_Do_Exercise_Give_Ups()
+    {
+        // Without give-ups the "every mismatch was given up loudly" check
+        // above would never run.
+        int gaveUp = 0;
+        foreach (var seed in Seeds().Where(s => s % 4 == 0))
+            gaveUp += (await RunAsync(seed)).GaveUp;
+
+        await Assert.That(gaveUp).IsGreaterThan(0);
     }
 
     public static IEnumerable<int> Seeds() => Enumerable.Range(0x0C4A_0000, Runs);
