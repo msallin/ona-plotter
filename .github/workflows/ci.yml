@@ -180,7 +180,7 @@ jobs:
       # path crashes after N random clicks" regressions the local
       # 10-min fuzz exercises. Seed is fixed so a failure reproduces on
       # a dev machine with the same input.
-      - name: Playwright smoke + actions + short fuzz
+      - name: Playwright smoke + actions + phone HUD + short fuzz
         working-directory: OnaPlotter.UiTests
         env:
           BASE_URL: http://localhost:5282/
@@ -194,8 +194,9 @@ jobs:
         # Explicit spec list keeps the diagnose-*.spec.js files (manual
         # debug helpers that only log) out of the CI run. Ordering:
         # smoke first for the quickest failure signal, fuzz last since
-        # it's the slowest of the three.
-        run: npx playwright test smoke.spec.js actions.spec.js fuzz.spec.js --reporter=list
+        # it's the slowest. phone-hud.spec.js mocks Signal K entirely
+        # (Chromium only) and guards the compact-map HUD layout.
+        run: npx playwright test smoke.spec.js actions.spec.js phone-hud.spec.js fuzz.spec.js --reporter=list
 
       # The list reporter writes no HTML report; the per-test trace,
       # screenshot, video and error-context.md land in test-results/.
