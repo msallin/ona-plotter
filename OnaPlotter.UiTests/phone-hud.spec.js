@@ -5,15 +5,17 @@
 // geometry AND computed styles: the compact-tier route-card rules once
 // lost the cascade to later base rules without any visible overflow on a
 // 412 px phone, so the styles are asserted directly, not only the boxes.
+// Every case but the light one renders the dark theme (the report was a
+// dark phone), and the test checks the theme actually applied.
 //
 // What a phone report showed, and what each case pins:
 //   - VMG under the next-waypoint chevron, its value outside the card
-//     -> every metric inside the card, none under a chevron; compact
-//        styles (wrap, 44 px gutters, 13.6 px values); 2x2 grid on a
+//     -> every metric inside the card and at least 8 px clear of a
+//        chevron; compact styles (wrap, 52 px gutters); 2x2 grid on a
 //        narrow map; XTE on every tier.
 //   - "Overview, TCL2405, Arc" cut mid-letter -> chips are not flex
 //     containers and a long name ends in an ellipsis; Harbor's label is
-//     whole.
+//     whole; the Collision Alerts quiet chip ellipsizes its headline.
 //   - "AW/TW 13.6 kn" with no dial -> the label reads AWS.
 //   - "101 °" vs "77°T" -> COG / BRG / HDG read "<n>°T".
 //   - "296m S" -> "296" + dimmed "m" + "STBD".
@@ -43,9 +45,12 @@ const CASES = [
 
 const isCompact = c => c.width < 720 || c.height <= 440;
 const isNarrow = c => c.width < 720;
+const themeOf = c => c.theme ?? 'dark';
 
-async function openMap(page, c) {
-    await page.addInitScript(({ theme, big }) => {
+/** Seeds settings for a case (theme, Big HUD, charts, disabled alarm
+ * rules) and opens the map with the mocked route, weather and chart. */
+async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } = {}) {
+    await page.addInitScript(({ theme, big, disabled }) => {
         localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
         localStorage.setItem('ona.hints.mapLongPress.v1.dismissed', '1');
         localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
@@ -56,10 +61,11 @@ async function openMap(page, c) {
         localStorage.setItem('ona.chartsSeeded.v1', 'true');
         localStorage.setItem('ona.enabledChartIds.v1', 'osm\nopenseamap');
         localStorage.setItem('ona.quickBarChartIds.v1', 'osm\nopenseamap\ntcl2405');
-        if (theme) localStorage.setItem('ona.theme.v1', theme);
+        localStorage.setItem('ona.theme.v1', theme);
         if (big) localStorage.setItem('ona.bigType.v1', 'true');
-    }, { theme: c.theme ?? null, big: !!c.big });
-    await mockActiveRoute(page);
+        if (disabled) localStorage.setItem('ona.disabledAlarmRules.v1', disabled);
+    }, { theme: themeOf(c), big: !!c.big, disabled: disabledAlarmRules });
+    await mockActiveRoute(page, { extraValues });
     await mockWeather(page);
     await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
         status: 200,
@@ -81,6 +87,10 @@ async function openMap(page, c) {
     await layers.click();
     await expect(page.locator('.chart-panel')).toHaveCount(0);
     await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toBeVisible();
+    // The theme must really be the one the case names, or the dark and
+    // light cases silently collapse into one rendering.
+    const light = await page.evaluate(() => document.documentElement.classList.contains('theme-effective-light'));
+    expect(light, `${themeOf(c)} theme applied`).toBe(themeOf(c) === 'light');
 }
 
 /** Opens More, reads the first row's size, turns Harbor mode on (which
@@ -112,6 +122,7 @@ function routeCardReport(page) {
             compactCard: card.classList.contains('route-panel-compact'),
             row: { wrap: getComputedStyle(row).flexWrap, padLeft: getComputedStyle(row).paddingLeft },
             items,
+            footer: [...card.querySelectorAll('.route-total-row > span')].map(s => ({ label: s.textContent.trim(), box: box(s) })),
             chevrons: [...card.querySelectorAll('.route-wp-step-btn')].map(box),
             total: total && { box: box(total), font: getComputedStyle(total).fontSize },
         };
@@ -120,7 +131,12 @@ function routeCardReport(page) {
 
 for (const c of CASES) {
     test.describe(`phone HUD [${c.name}]`, () => {
-        test.use({ viewport: { width: c.width, height: c.height }, hasTouch: c.touch, isMobile: c.touch && c.width < 1000 });
+        test.use({
+            viewport: { width: c.width, height: c.height },
+            hasTouch: c.touch,
+            isMobile: c.touch && c.width < 1000,
+            colorScheme: themeOf(c),
+        });
 
         test('route card, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
             test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
@@ -131,12 +147,16 @@ for (const c of CASES) {
             // --- Route card -----------------------------------------
             const rc = await routeCardReport(page);
             const visible = rc.items.filter(i => i.visible);
-            for (const i of visible) {
+            // Metrics and footer items alike stay inside the card and at
+            // least 8 px clear of a chevron on their row.
+            for (const i of [...visible, ...rc.footer]) {
                 expect(i.box.x >= rc.card.x - 0.5 && i.box.r <= rc.card.r + 0.5
                     && i.box.y >= rc.card.y - 0.5 && i.box.b <= rc.card.b + 0.5, `${i.label} lies inside the route card`).toBe(true);
                 for (const ch of rc.chevrons) {
-                    const hit = i.box.r > ch.x + 0.5 && i.box.x < ch.r - 0.5 && i.box.b > ch.y + 0.5 && i.box.y < ch.b - 0.5;
-                    expect(hit, `${i.label} clear of the waypoint chevron`).toBe(false);
+                    const sameRow = i.box.b > ch.y && i.box.y < ch.b;
+                    if (!sameRow) continue;
+                    const gap = i.box.x >= ch.r ? i.box.x - ch.r : ch.x - i.box.r;
+                    expect(gap, `${i.label} at least 8 px clear of the waypoint chevron`).toBeGreaterThanOrEqual(8);
                 }
             }
             if (rc.total) {
@@ -146,11 +166,12 @@ for (const c of CASES) {
             expect(byLabel.XTE?.visible, 'XTE shown').toBe(true);
             if (compact) {
                 expect(rc.row.wrap, 'compact row wraps').toBe('wrap');
-                expect(rc.row.padLeft, 'compact gutters').toBe(rc.compactCard ? '44px' : '0px');
+                expect(rc.row.padLeft, 'compact gutters').toBe(rc.compactCard ? '52px' : '0px');
                 for (const l of ['DTW', 'BRG', 'XTE', 'VMG']) {
                     expect(byLabel[l].valueFont, `${l} value size`).toBe(c.big ? '17.6px' : '13.6px');
                 }
-                expect(rc.total.font, 'route total size').toBe('10.4px');
+                // Big HUD keeps the base footer size.
+                expect(rc.total.font, 'route total size').toBe(c.big ? '12px' : '10.4px');
                 expect(byLabel.TTG.visible, 'per-leg TTG hidden').toBe(false);
                 expect(byLabel.ETA.visible, 'per-leg ETA hidden').toBe(false);
                 if (isNarrow(c)) {
@@ -238,15 +259,59 @@ for (const c of CASES) {
     });
 }
 
+// The Collision Alerts quiet chip on a 384 px phone, driven through the
+// plugin's paused flag. The headline ellipsizes inside its cap and the
+// "CPA alarm is active" detail is left to the title; with this plotter's
+// CPA alarm switched off too, no alarm judges any boat, so both lines
+// show whole and the chip grows (the band scrolls).
+test.describe('Collision Alerts quiet chip [phone-384]', () => {
+    const phone = CASES[0];
+    test.use({ viewport: { width: phone.width, height: phone.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+    const paused = [{ path: 'navigation.collisionAlerts.paused', value: 1 }];
+    const chipReport = page => page.locator('.chart-quick-bar > .collision-quiet-chip').evaluate(el => ({
+        cls: el.className,
+        spans: [...el.querySelectorAll(':scope > span')].map(s => ({
+            cls: s.className, shown: getComputedStyle(s).display !== 'none',
+            overflows: s.scrollWidth > s.clientWidth + 1, textOverflow: getComputedStyle(s).textOverflow,
+        })),
+    }));
+
+    test('headline ellipsizes, the reassuring detail is left to the title', async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+        await openMap(page, phone, { extraValues: paused });
+        await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
+        const chip = await chipReport(page);
+        const [headline, detail] = chip.spans;
+        expect(headline.cls).toContain('collision-quiet-headline');
+        expect(headline.overflows && headline.textOverflow === 'ellipsis', 'headline ends in an ellipsis').toBe(true);
+        expect(detail.shown, 'detail left to the title').toBe(false);
+    });
+
+    test('with the local CPA alarm off both lines show whole', async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+        await openMap(page, phone, { extraValues: paused, disabledAlarmRules: 'CPA' });
+        await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
+        const chip = await chipReport(page);
+        expect(chip.cls).toContain('collision-quiet-cpa-off');
+        for (const s of chip.spans) {
+            expect(s.shown, `${s.cls} shown`).toBe(true);
+            expect(s.overflows, `${s.cls} whole`).toBe(false);
+        }
+    });
+});
+
 // The long chart sits in the quick bar but is not enabled ("hidden, tap
 // to show"). Restoring the enabled charts at page load must not rewrite
 // the persisted quick-bar list to the enabled charts alone, or that chip
 // vanishes on the next load.
-test('a hidden chart keeps its quick chip across a load', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openMap(page, CASES.at(-1));
-    await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toHaveAttribute('aria-pressed', 'false');
-    const stored = await page.evaluate(() => localStorage.getItem('ona.quickBarChartIds.v1'));
-    expect(stored.split('\n').sort()).toEqual(['openseamap', 'osm', 'tcl2405']);
+test.describe('quick bar', () => {
+    test.use({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+
+    test('a hidden chart keeps its quick chip across a load', async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+        await openMap(page, CASES.at(-1));
+        await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toHaveAttribute('aria-pressed', 'false');
+        const stored = await page.evaluate(() => localStorage.getItem('ona.quickBarChartIds.v1'));
+        expect(stored.split('\n').sort()).toEqual(['openseamap', 'osm', 'tcl2405']);
+    });
 });
