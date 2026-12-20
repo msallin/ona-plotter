@@ -5127,8 +5127,8 @@ html.night-mode-global body {
        the --hud-font-route token .route-value reads. */
     .route-panel {
         padding: 4px 8px !important;
-        /* The bc stack is itself an inline-size container (and already
-           capped to the map), so 100cqi would be the stack, not the map. */
+        /* Never wider than the bottom-centre stack, which is capped to
+           the map. */
         max-width: 100%;
     }
     .map-container .route-panel { --hud-font-route: 0.85rem; }
@@ -5164,12 +5164,23 @@ html.night-mode-global body {
     }
     .route-panel .route-info-item-leg-time { display: none !important; }
 }
-/* Narrow map: the four route metrics take two fixed columns
-   (DTW | BRG over XTE | VMG), so each keeps its cell as values change
-   width instead of reflowing; .route-info-item already sets
-   min-width: 0. */
+/* Narrow map: the four route metrics take two columns (DTW | BRG over
+   XTE | VMG), so each keeps its cell as values change width instead of
+   reflowing. Each column is at least as wide as its widest metric
+   ("XTE 296 m STBD" outgrows a half-row cell on a 320 px phone) and
+   the two share the rest equally. */
 @container map (max-width: 719px) {
-    .map-container .route-info-item { flex: 1 1 40%; }
+    .map-container .route-info-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(max-content, 1fr));
+    }
+    /* The card spans the map, so its width (and the chevrons at its
+       edges) does not follow the values as they tick; the grid would
+       otherwise shrink it to its content. 100cqi is the map: the
+       bottom-centre stack is no size container. */
+    .map-container .route-panel {
+        width: calc(100cqi - 2 * var(--hud-edge));
+    }
     /* The footer wraps between its items (each stays whole: the row is
        white-space: nowrap), so a long ETA ("ETA 22.12 00:42" once
        arrival is on another day, on a 320 px phone) drops to a
