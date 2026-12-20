@@ -176,9 +176,126 @@ test('an Adjust panel on an armed anchor stays open when the radius changes else
     await expect(page.locator(PANEL)).toBeVisible();
 
     send([{ path: 'navigation.anchor.maxRadius', value: 50 }]);
-    await page.waitForTimeout(500);
+    // The HUD refresh follows the panel-close decision on the same tick.
+    const radiusCell = page.locator('.anchor-info-row > div', { has: page.locator('.hud-label', { hasText: /^Radius$/ }) });
+    await expect(radiusCell.locator('.hud-value')).toContainText('50');
     await expect(page.locator(PANEL)).toBeVisible();
 
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('a Set in flight survives a route edit: the reopened panel stays busy, the late success closes it quietly', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION, PIN]);
+    let release;
+    const held = new Promise(r => { release = r; });
+    let puts = 0;
+    await page.route(/navigation\/anchor\/maxRadius/, async route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        puts++;
+        await held;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    const panel = page.locator(PANEL);
+    await expect(panel.locator('.anchor-edit-set')).toBeEnabled();
+    await panel.locator('.anchor-edit-set').click();
+    await expect(panel.locator('.anchor-edit-set')).toHaveText('Setting...');
+
+    // A route edit takes the strip while the PUT is still out.
+    const map = page.locator('#mapDiv.leaflet-container');
+    const box = await map.boundingBox();
+    await map.click({ button: 'right', position: { x: box.width * 0.3, y: box.height * 0.3 } });
+    await page.locator('.ctx-menu-item', { hasText: 'Add Route' }).click();
+    await expect(page.locator('.anchor-edit-bar')).toHaveCount(0);
+    await page.locator('.route-edit-bar button', { hasText: 'Cancel' }).click();
+    send([POSITION]);
+
+    // The replacement panel can't send a second radius while the first
+    // is in flight.
+    await expect(panel.locator('.anchor-edit-set')).toBeDisabled();
+    expect(puts).toBe(1);
+
+    release();
+    send([{ path: 'navigation.anchor.maxRadius', value: 20 }]);
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('.toast-message', { hasText: 'set elsewhere' })).toHaveCount(0);
+    expect(puts).toBe(1);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+// Clear of the own-boat marker, which draws over the move handle when
+// the two overlap at the default zoom.
+const PIN_FAR = { path: 'navigation.anchor.position', value: { latitude: 43.2012, longitude: -7.6 } };
+
+/** Tap Move and drag the anchor's handle 60 px to the right. */
+async function dragAnchor(page) {
+    await page.locator(PANEL + ' .anchor-edit-move').click();
+    const handle = page.locator('.anchor-move-handle');
+    await expect(handle).toBeVisible();
+    const b = await handle.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 30, y, { steps: 5 });
+    await page.mouse.move(x + 60, y, { steps: 5 });
+    await page.mouse.up();
+}
+
+test('armed elsewhere during the move PUT: no radius is sent, the panel says so', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION, PIN_FAR]);
+    let release;
+    const held = new Promise(r => { release = r; });
+    let radiusPuts = 0;
+    await page.route(/navigation\/anchor\/(position|maxRadius)/, async route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        if (/maxRadius/.test(route.request().url())) { radiusPuts++; return route.fulfill({ status: 200, body: '{}' }); }
+        await held;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await expect(page.locator(PANEL)).toBeVisible();
+    await dragAnchor(page);
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+
+    // Another plotter arms while our move PUT is out.
+    send([{ path: 'navigation.anchor.maxRadius', value: 40 }]);
+    release();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await expect(page.locator('.toast-message', { hasText: 'Anchor moved; alarm radius was set elsewhere' })).toBeVisible();
+    expect(radiusPuts).toBe(0);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('radius PUT fails after a move: the toast says the radius is NOT set', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await controllableStream(page, [POSITION, PIN_FAR]);
+    await page.route(/navigation\/anchor\/(position|maxRadius)/, async route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        if (/maxRadius/.test(route.request().url()))
+            return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await dragAnchor(page);
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator('.toast-message', { hasText: 'Anchor moved, but the alarm radius is NOT set' })).toBeVisible();
+    // The panel stays for a retry.
+    await expect(page.locator(PANEL)).toBeVisible();
+    await assertBlazorErrorNotVisible();
 });
