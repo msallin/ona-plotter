@@ -30,35 +30,16 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     private readonly INotificationsApi _api;
     private readonly IPublishedAlarmTracker _publishedTracker;
     private readonly NotificationActionMonitor _monitor;
-    private readonly AnchorIncompleteAlarmRule? _anchorIncomplete;
 
-    /// <summary>Where the anchor plugin raises its alarms, including its
-    /// one-shot Incomplete Anchor Alarm.</summary>
-    internal const string PluginAnchorAlarmPath = "notifications.navigation.anchor";
-
-    /// <summary>The plugin's Incomplete Anchor Alarm message
-    /// (signalk-anchoralarm-plugin v2). Matched exactly so its other
-    /// alarms on the same path ("No position received" runs during the
-    /// gap too) are never hidden; if the text ever changes, both banners
-    /// show, which is the safe failure.</summary>
-    internal const string PluginIncompleteAnchorMessage = "The anchoring process has not been completed";
-
-    /// <param name="anchorIncomplete">This plotter's ANCHOR NOT ARMED
-    /// rule. While it is switched on and due at the same or a higher
-    /// severity, the plugin's own Incomplete Anchor Alarm is hidden so
-    /// the helm gets one banner for one problem. Null (tests, or the rule not registered) shows the
-    /// plugin's banner as is.</param>
     public ServerNotificationsAlarmRule(ServerNotificationStore store,
         INotificationsApi api,
         IPublishedAlarmTracker publishedTracker,
-        NotificationActionMonitor monitor,
-        AnchorIncompleteAlarmRule? anchorIncomplete = null)
+        NotificationActionMonitor monitor)
     {
         _store = store;
         _api = api;
         _publishedTracker = publishedTracker;
         _monitor = monitor;
-        _anchorIncomplete = anchorIncomplete;
     }
 
     /// <summary>Empty title - this rule never goes through the
@@ -86,21 +67,6 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// auto-drop the stack entry mirrors that lifecycle without needing
     /// a side-channel ClearByKey.</summary>
     public bool AutoClear => true;
-
-    /// <summary>True when this plotter's ANCHOR NOT ARMED alarm says what
-    /// the plugin's Incomplete Anchor Alarm says, at least as loudly. The
-    /// plugin raises it as <c>alarm</c> (Danger); hiding it behind a local
-    /// Warn would turn a red banner into an amber one, so the hand-over
-    /// waits until the local alarm has escalated. "Due" is the rule's
-    /// view, not the banner stack's: a dismiss of the local banner (30 s
-    /// cooldown) does not bring the plugin's back.</summary>
-    private bool ShadowedByLocalAnchorIncomplete(ServerNotification n, AlarmEvaluationContext ctx) =>
-        _anchorIncomplete is not null
-        && n.Path == PluginAnchorAlarmPath
-        && n.Message == PluginIncompleteAnchorMessage
-        && !AlarmRuleId.AnchorIncomplete.IsDisabledIn(ctx.Settings.DisabledAlarmRules)
-        && _anchorIncomplete.Check(ctx) is { } local
-        && local.Severity >= n.Severity;
 
     /// <summary>Single-output Check is unused for this rule - the
     /// store can have several notifications armed at once. Returning
@@ -152,11 +118,6 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // Another plotter's own CPA alarm for a boat the plugin is
             // alarming on right here: the same boat twice.
             if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin) && plugin >= n.Severity) continue;
-            // The plugin's Incomplete Anchor Alarm while this plotter's
-            // ANCHOR NOT ARMED alarm already says the same thing. Never
-            // hidden before ours shows: a longer local window, or ours
-            // switched off, must not mute the plugin's.
-            if (ShadowedByLocalAnchorIncomplete(n, ctx)) continue;
             yield return BuildAlarmInfo(n, _api, _monitor);
         }
         if (otherCpa is null) yield break;

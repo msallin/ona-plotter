@@ -627,12 +627,14 @@ radius legitimately); needs the plugin to send `maxRadius: null` on drop.
 ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
 `AnchorIncompleteTracker`, a singleton observing the client itself (the
 manager skips a disabled rule's Check) that persists the first sighting
-per pin in `anchor.incompleteSince.v1`. `ServerNotificationsAlarmRule`
-hides the plugin's own Incomplete Anchor Alarm (exact message match on
-`notifications.navigation.anchor`) only while that rule is on and due at
-the same or a higher severity (never turns the plugin's red alarm amber;
-"due" ignores a dismiss cooldown on the local banner);
-the plugin's other alarms on that path ("No position received") always show.
+per pin in `anchor.incompleteSince.v1` (removed only when the stored
+record is still the one this tracker is ending: tabs share the key). The
+rule yields to the plugin's own Incomplete Anchor Alarm (exact message
+match on `notifications.navigation.anchor`) while that is at least as
+severe or silenced / acknowledged on the server, so the banner keeps the
+server's actions and audio state; the bridge never hides a plugin
+notification. CPA treats own ship as anchored only once the anchor is
+armed (`!AnchorIncomplete`): backing down is motion.
 
 **Cruise/Race mode is a preset, not a lockout.** Mode flips defaults and
 surfaces mode-specific overlays; every individual toggle still works in
