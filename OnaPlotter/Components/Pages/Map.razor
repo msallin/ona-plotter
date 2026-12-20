@@ -57,7 +57,7 @@
 <PageTitle>Map</PageTitle>
 
 @* data-anchor-state: the anchor state of the page's last data-tick
-   render (_lastPageSnapshot: none / holding / dragging). Nothing styles
+   render (_lastPageSnapshot: none / incomplete / holding / dragging). Nothing styles
    it; UI tests wait on it to know the page has taken in a delta. *@
 <div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") mode-@Settings.SailingMode"
      data-anchor-state="@PageAnchorState">
@@ -104,6 +104,7 @@
                  OrientationLabel="@mapOrientationLabel"
                  NightMode="nightMode"
                  AnchorActive="AnchorButtonActive"
+                 AnchorIncomplete="Data.AnchorIncomplete"
                  RouteNavigating="SignalkClient.Data.HasActiveCourse"
                  OnStopNavigation="StopNavigation"
                  MobActive="mobActive"
@@ -2390,7 +2391,7 @@
     /// anchor panel is open) the HUD data its auto-radius preview
     /// reads.</summary>
     private readonly record struct MapPageSnapshot(
-        bool HasActiveCourse, bool AnchorActive, bool AnchorDragging,
+        bool HasActiveCourse, bool AnchorActive, bool AnchorIncomplete, bool AnchorDragging,
         OnaPlotter.Components.Map.HudSnapshot AnchorPanelData,
         // The Auto chip's radius and breakdown: they also move with the
         // tide forecast, which the HUD snapshot doesn't carry.
@@ -2402,6 +2403,7 @@
     /// map container's <c>data-anchor-state</c>.</summary>
     private string PageAnchorState =>
         !_lastPageSnapshot.AnchorActive ? "none"
+        : _lastPageSnapshot.AnchorIncomplete ? "incomplete"
         : _lastPageSnapshot.AnchorDragging ? "dragging"
         : "holding";
 
@@ -2620,6 +2622,16 @@
             // snapshot.
             if (_anchorSync is not null) await _anchorSync.SyncAsync(Data);
 
+            // Anchor down without an alarm radius: reopen the Set-radius
+            // panel once per sighting (page opened mid-gap, another
+            // plotter dropped), so step 2 can't be lost with the panel.
+            if (_anchorReopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
+                    panelOpen: anchorEditMode, otherEditOpen: ShapeEditing, raiseInFlight: _anchorRaiseInFlight))
+            {
+                OpenAnchorSetRadiusPanel();
+                await InvokeAsync(StateHasChanged);
+            }
+
             // Anchor state transitions narrow the CPA classifier on
             // the next AIS push tick (AisLayerController reads
             // SignalkClient.Data.AnchorActive each call). No explicit
@@ -2651,6 +2663,7 @@
             var pageSnap = new MapPageSnapshot(
                 Data.HasActiveCourse,
                 Data.AnchorActive,
+                Data.AnchorIncomplete,
                 AnchorDragging,
                 anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
                 anchorEditMode ? AutoRadiusPreview() : null,
@@ -4141,6 +4154,9 @@
     // chrome and the plugin's PUT-handler surface.
 
     private bool anchorEditMode;
+    /// <summary>When to reopen the Set-radius panel by itself for an
+    /// anchor dropped without a radius; see the class doc.</summary>
+    private readonly OnaPlotter.Services.Map.AnchorPanelReopenPolicy _anchorReopen = new();
     private OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode _anchorPanelMode =
         OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
     private int anchorEditInitialRadius;
@@ -4276,8 +4292,9 @@
         anchorEditBusy = false;
         _anchorMoveActive = false;
         _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
-        // Standalone open: helm tapped Adjust on the anchor-watch
-        // HUD card. Show the Close button so they can back out
+        // Standalone open: helm tapped the anchor-watch HUD card (or
+        // the page reopened the panel for an anchor dropped without a
+        // radius). Show the Close button so they can back out
         // without committing a new radius.
         _anchorPanelStandalone = true;
         anchorEditMode = true;
@@ -4544,6 +4561,14 @@
     /// ring matches the server's authoritative MaxRadius.</summary>
     private async Task OnAnchorPanelCancel()
     {
+        // Closed without setting a radius: don't auto-reopen for this pin
+        // again (the amber HUD card still offers the panel).
+        if (_anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
+            && Data.AnchorIncomplete
+            && Data.AnchorLatitude is double dLat && Data.AnchorLongitude is double dLon)
+        {
+            _anchorReopen.MarkDismissed(dLat, dLon);
+        }
         anchorEditMode = false;
         anchorEditBusy = false;
         await CancelAnchorMoveAsync();
@@ -4559,8 +4584,15 @@
     {
         if (!_anchorPreviewActive || _anchorJs is null) return;
         _anchorPreviewActive = false;
-        double serverRadius = Data.AnchorMaxRadius ?? 30;
-        try { await _anchorJs.UpdateAnchorRadiusAsync(serverRadius); }
+        double serverRadius = Data.AnchorMaxRadius
+            ?? OnaPlotter.Services.Map.ServerAnchorController.PlaceholderRadiusMeters;
+        try
+        {
+            await _anchorJs.UpdateAnchorRadiusAsync(serverRadius);
+            // No radius on the server: hide the preview ring again so
+            // the chart doesn't show a watch radius that isn't armed.
+            if (Data.AnchorIncomplete) await _anchorJs.SetAnchorIncompleteAsync(true);
+        }
         catch (Exception ex) { Toasts.LogException(ex, "Revert anchor preview"); }
     }
 

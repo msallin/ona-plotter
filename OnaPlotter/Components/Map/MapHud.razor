@@ -1361,18 +1361,14 @@
 
     private OnaPlotter.Components.Map.Hud.HudAnchorCard.AnchorHudSnapshot BuildAnchorSnapshot() =>
         new(
-            // Card is only visible once the alarm is fully ARMED
-            // (AnchorActive + MaxRadius), not merely dropped. With the
-            // v2 two-step flow, AnchorActive flips true on Drop (before
-            // Arm); showing the card then reads as "anchor watch is
-            // active" before a radius is set. During the
-            // dropped-but-not-armed window the chart marker's
-            // amber-pulse + "RADIUS NOT SET" tooltip + the still-open
-            // AnchorEditPanel SetRadius dialog are the visible signals
-            // that step 2 is pending. Plugin v2.0.0+ is required; there
-            // is no JS-only manual fallback.
-            Visible: Data.AnchorActive && Data.AnchorMaxRadius is not null,
-            Dragging: AnchorDragging,
+            // Visible whenever a pin exists. Dropped without a radius
+            // (v2 two-step flow, step 2 pending) the card renders its
+            // amber "alarm NOT active - set radius" variant, which is
+            // also the tap target for setting the radius; the chart pin
+            // carries a "Radius not set" label. Plugin v2.0.0+ is
+            // required; there is no JS-only manual fallback.
+            Visible: Data.AnchorActive,
+            Dragging: AnchorDragging && !Data.AnchorIncomplete,
             CurrentRadius: Data.AnchorCurrentRadius,
             MaxRadius: Data.AnchorMaxRadius,
             DormantReason: AnchorTideDormantReason(),
@@ -1384,7 +1380,8 @@
             BearingTrue: Data.Latitude is double lat && Data.Longitude is double lon
                 && Data.AnchorLatitude is double anchorLat && Data.AnchorLongitude is double anchorLon
                 ? GeoMath.BearingDeg(lat, lon, anchorLat, anchorLon) * GeoMath.DegToRad
-                : null);
+                : null,
+            Incomplete: Data.AnchorIncomplete);
 
     // NOAA / UKHO station names often run 40+ chars. The BL depth-
     // card width budget is tight; a long name pushes the row off the

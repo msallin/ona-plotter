@@ -182,16 +182,34 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
-    public async Task Anchor_MaxRadius_NumberApplies_NullClearsAnchor()
+    public async Task Anchor_MaxRadius_NumberApplies_NullKeepsPinClearsRadius()
     {
+        // Reload between Drop and Set radius: the server replays the pin
+        // and then the null maxRadius the previous raise left behind. The
+        // pin must survive so the plotter shows "dropped, not armed".
         var r = NewRig();
         r.Self("navigation.anchor.position", """{"latitude":50.1,"longitude":-1.2}""");
         r.Self("navigation.anchor.maxRadius", "45");
         await Assert.That(r.Data.AnchorMaxRadius).IsEqualTo(45.0);
+        await Assert.That(r.Data.AnchorIncomplete).IsFalse();
 
         r.Self("navigation.anchor.maxRadius", "null");
-        await Assert.That(r.Data.AnchorLatitude).IsNull();
+        await Assert.That(r.Data.AnchorLatitude).IsEqualTo(50.1);
         await Assert.That(r.Data.AnchorMaxRadius).IsNull();
+        await Assert.That(r.Data.AnchorIncomplete).IsTrue();
+    }
+
+    [Test]
+    public async Task Anchor_Position_Null_ClearsEverything()
+    {
+        var r = NewRig();
+        r.Self("navigation.anchor.position", """{"latitude":50.1,"longitude":-1.2}""");
+        r.Self("navigation.anchor.maxRadius", "45");
+
+        r.Self("navigation.anchor.position", "null");
+        await Assert.That(r.Data.AnchorActive).IsFalse();
+        await Assert.That(r.Data.AnchorMaxRadius).IsNull();
+        await Assert.That(r.Data.AnchorIncomplete).IsFalse();
     }
 
     // --- tide -----------------------------------------------------------

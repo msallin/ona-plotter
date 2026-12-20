@@ -36,6 +36,12 @@ public sealed class ServerAnchorController
     /// used before the extraction.</summary>
     private const int RaiseTimeoutSec = 5;
 
+    /// <summary>Circle geometry for an anchor dropped without a radius.
+    /// Never shown as a watch ring (the JS layer hides it while
+    /// incomplete); it exists so chip previews have a circle to
+    /// resize.</summary>
+    public const double PlaceholderRadiusMeters = 30;
+
     // Diff state.
     private bool _serverAnchorDrawn;
     private double _lastPushedRadius;
@@ -102,13 +108,12 @@ public sealed class ServerAnchorController
         if (data.AnchorActive)
         {
             // v2.0.0+ two-step intermediate state: position is pinned
-            // (AnchorActive=true) but the helm hasn't set MaxRadius
-            // yet (or it cleared in transit). Use a placeholder
-            // radius for rendering, but flag the JS layer to render
-            // the pin in "incomplete" amber-pulse styling so the
-            // helm sees the half-armed state on the chart.
-            bool incomplete = data.AnchorMaxRadius is null;
-            double radius = data.AnchorMaxRadius ?? 30;
+            // but the helm hasn't set MaxRadius yet. The JS layer hides
+            // the circle and labels the pin "Radius not set"
+            // (setAnchorIncomplete); the placeholder only gives the
+            // Set-radius panel's chip previews a circle to resize.
+            bool incomplete = data.AnchorIncomplete;
+            double radius = data.AnchorMaxRadius ?? PlaceholderRadiusMeters;
             // AnchorActive guarantees both coordinates are set.
             double lat = data.AnchorLatitude!.Value;
             double lon = data.AnchorLongitude!.Value;

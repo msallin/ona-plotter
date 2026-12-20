@@ -197,6 +197,47 @@ public class NavigationDataTests
     }
 
     [Test]
+    public async Task AnchorIncomplete_FalseWithoutPin()
+    {
+        var nav = new NavigationData();
+        nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
+        await Assert.That(nav.AnchorIncomplete).IsFalse();
+    }
+
+    [Test]
+    public async Task AnchorIncomplete_TrueWhenPinWithoutRadius()
+    {
+        // Step 1 of the plugin's two-step flow: pin dropped, no radius.
+        var nav = new NavigationData();
+        nav.ApplyAnchorPosition(47.39, 8.54);
+        await Assert.That(nav.AnchorIncomplete).IsTrue();
+    }
+
+    [Test]
+    public async Task AnchorIncomplete_FalseOnceRadiusSet()
+    {
+        var nav = new NavigationData();
+        nav.ApplyAnchorPosition(47.39, 8.54);
+        nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
+        await Assert.That(nav.AnchorIncomplete).IsFalse();
+    }
+
+    [Test]
+    public async Task ClearAnchorRadius_KeepsPin()
+    {
+        var nav = new NavigationData();
+        nav.ApplyAnchorPosition(47.39, 8.54);
+        nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
+
+        nav.ClearAnchorRadius();
+
+        await Assert.That(nav.AnchorLatitude).IsEqualTo(47.39);
+        await Assert.That(nav.AnchorLongitude).IsEqualTo(8.54);
+        await Assert.That(nav.AnchorMaxRadius).IsNull();
+        await Assert.That(nav.AnchorIncomplete).IsTrue();
+    }
+
+    [Test]
     public async Task ClearAnchor_ResetsAllAnchorProperties()
     {
         var nav = new NavigationData();

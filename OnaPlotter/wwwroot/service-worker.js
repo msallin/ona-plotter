@@ -1349,7 +1349,10 @@
 //               route waypoint tooltips wrap (route-vertex-tooltip).
 // v147 -> v148: next active-route waypoint label shows its point text,
 //               one line with ellipsis (route-wp-point-next).
-const CACHE_NAME = 'ona-plotter-v148';
+// v148 -> v149: anchor dropped without a radius: pin labelled "Radius
+//               not set", placeholder ring hidden (anchorLayer.js);
+//               amber "Not armed" button and HUD card styles.
+const CACHE_NAME = 'ona-plotter-v149';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -21,6 +21,9 @@ public class ServerAnchorControllerTests
         public List<bool> Raisings { get; } = [];
         public List<double> RadiusUpdates { get; } = [];
         public List<bool> Incompletes { get; } = [];
+        /// <summary>Radius and incomplete pushes in call order, so a test
+        /// can pin that the radius lands before the incomplete flag clears.</summary>
+        public List<string> Ordered { get; } = [];
 
         public Task SetAnchorAsync(double lat, double lon, double radiusMeters)
         {
@@ -43,12 +46,14 @@ public class ServerAnchorControllerTests
         public Task UpdateAnchorRadiusAsync(double radiusMeters)
         {
             RadiusUpdates.Add(radiusMeters);
+            Ordered.Add($"radius:{radiusMeters}");
             return Task.CompletedTask;
         }
 
         public Task SetAnchorIncompleteAsync(bool incomplete)
         {
             Incompletes.Add(incomplete);
+            Ordered.Add($"incomplete:{incomplete}");
             return Task.CompletedTask;
         }
 
@@ -154,7 +159,53 @@ public class ServerAnchorControllerTests
 
         await sync.SyncAsync(data);
 
-        await Assert.That(js.Drops[0].r).IsEqualTo(30.0);
+        await Assert.That(js.Drops[0].r).IsEqualTo(ServerAnchorController.PlaceholderRadiusMeters);
+    }
+
+    [Test]
+    public async Task Incomplete_Pushed_Once_On_The_Edge()
+    {
+        // Helm dropped, radius not set yet: the chart must switch to the
+        // "Radius not set" look once, not on every tick.
+        var (sync, js, _, _) = NewSync();
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(54.5, 11.2);
+
+        await sync.SyncAsync(data);
+        await sync.SyncAsync(data);
+
+        await Assert.That(js.Incompletes).IsEquivalentTo([true]);
+    }
+
+    [Test]
+    public async Task Radius_Arrival_Pushes_Radius_Then_Clears_Incomplete()
+    {
+        var (sync, js, _, _) = NewSync();
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(54.5, 11.2);
+        await sync.SyncAsync(data);
+
+        data.Apply("navigation.anchor.maxRadius", 45.0);
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("incomplete:True,radius:45,incomplete:False");
+    }
+
+    [Test]
+    public async Task Raise_While_Incomplete_Clears_And_Resets_The_Flag()
+    {
+        // A raise, then a fresh drop: the incomplete look must be pushed
+        // again for the new pin.
+        var (sync, js, _, _) = NewSync();
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(54.5, 11.2);
+        await sync.SyncAsync(data);
+
+        await sync.SyncAsync(new NavigationData());
+        await Assert.That(js.Clears).IsEqualTo(1);
+
+        await sync.SyncAsync(data);
+        await Assert.That(js.Incompletes).IsEquivalentTo([true, true]);
     }
 
     [Test]

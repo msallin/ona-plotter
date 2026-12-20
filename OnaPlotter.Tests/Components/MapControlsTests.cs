@@ -449,6 +449,90 @@ public class MapControlsTests
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
     }
 
+    // - Anchor dropped without a radius (not armed) ------------------
+
+    [Test]
+    public async Task Incomplete_BarButton_ReadsNotArmed_AmberNotActive()
+    {
+        // Helm dropped but never set the radius: the bar must not say
+        // "Anchored" or light up, because no drag alarm is running.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.AnchorIncomplete, true));
+
+        var btn = cut.Find("button.ctrl-btn-warn");
+        await Assert.That(btn.TextContent).Contains("Not armed");
+        await Assert.That(btn.TextContent).DoesNotContain("Anchored");
+        await Assert.That(btn.ClassList).DoesNotContain("active");
+        await Assert.That(btn.GetAttribute("title")!).Contains("NOT set");
+    }
+
+    [Test]
+    public async Task Incomplete_MoreRow_ReadsRaiseAnchorNotArmed()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderWithMoreController(ctx, out _, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.AnchorIncomplete, true));
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        var row = MenuRow(cut, "Raise Anchor (not armed)");
+
+        await Assert.That(row.ClassList).Contains("ctrl-more-warn");
+        await Assert.That(row.ClassList).DoesNotContain("ctrl-more-active");
+    }
+
+    [Test]
+    public async Task Incomplete_FirstTap_StillArmsConfirm()
+    {
+        // The button keeps its single meaning: two taps raise.
+        using var ctx = new Bunit.BunitContext();
+        int toggles = 0;
+        var cut = Render(ctx, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.AnchorIncomplete, true)
+            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
+
+        cut.Find("button.ctrl-btn-warn").Click();
+        await Assert.That(toggles).IsEqualTo(0);
+        var armed = cut.Find("button.ctrl-btn-confirming");
+        await Assert.That(armed.TextContent).Contains("Confirm?");
+
+        armed.Click();
+        await Assert.That(toggles).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Armed_StillReadsAnchored()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.AnchorIncomplete, false));
+
+        var btn = cut.Find("button[title='Raise anchor (A)']");
+        await Assert.That(btn.TextContent).Contains("Anchored");
+        await Assert.That(btn.ClassList).Contains("active");
+        await Assert.That(cut.FindAll(".ctrl-btn-warn").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Incomplete_Flip_Rerenders()
+    {
+        // Radius set on another plotter: the bar must repaint even though
+        // AnchorActive stayed true.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p
+            .Add(x => x.AnchorActive, true)
+            .Add(x => x.AnchorIncomplete, true));
+        int before = cut.RenderCount;
+
+        cut.Render(p => p.Add(x => x.AnchorIncomplete, false));
+
+        await Assert.That(cut.RenderCount).IsEqualTo(before + 1);
+    }
+
     [Test]
     public async Task More_Menu_Stop_Needs_Two_Taps_On_The_Same_Row()
     {

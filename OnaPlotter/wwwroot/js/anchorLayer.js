@@ -3,6 +3,10 @@
 // drive the colour:
 //   * boat inside the alarm circle -> green ("anchorOk")
 //   * boat outside the alarm circle -> red ("anchorDrag")
+// A third state, "incomplete" (pin dropped, no alarm radius yet),
+// paints the pin amber with a permanent "Radius not set" label and
+// hides the circle: a ring would read as a watch radius that does not
+// exist. The ring shows only while the Set-radius panel previews a chip.
 // The "raising" flag from the C# side dims everything while we wait
 // for the server's cleared-anchor delta to land, so the helm sees
 // their tap took effect without us optimistically tearing things down
@@ -28,6 +32,17 @@ let anchorRadiusLine = null;
 // "inside the alarm circle" colour the moment the radius arrives - the
 // helm needs to see ON THE CHART that step 2 is still pending.
 let anchorIncomplete = false;
+// True while the Set-radius panel previews a chip on an incomplete
+// anchor: the otherwise-hidden ring is drawn amber so the helm sees
+// the radius they are about to commit.
+let anchorPreviewing = false;
+// Amber of the incomplete state, shared by the pin and the preview ring.
+const INCOMPLETE_COLOR = '#f59e0b';
+const INCOMPLETE_HIDDEN_RING = { opacity: 0, fillOpacity: 0 };
+const INCOMPLETE_PREVIEW_RING = {
+    color: INCOMPLETE_COLOR, fillColor: INCOMPLETE_COLOR,
+    opacity: 1, fillOpacity: 0.04, weight: 1.5, dashArray: '2,8'
+};
 // Swing-arc history: own-boat positions sampled while the anchor is
 // set, trimmed to ANCHOR_TRAIL_MINUTES so the captain sees at a glance
 // how much water the boat has actually covered on this tide cycle.
@@ -136,6 +151,7 @@ export function setAnchor(lat, lon, radiusM) {
 
 export function clearAnchor() {
     anchorIncomplete = false;
+    anchorPreviewing = false;
     _lastInside = null;
     _lastRadiusLineKey = null;
     anchorMovedLatLng = null;
@@ -145,48 +161,52 @@ export function clearAnchor() {
         return;
     }
     if (anchorMoveHandle) { mapRef.removeLayer(anchorMoveHandle); anchorMoveHandle = null; }
-    if (anchorMarker) { mapRef.removeLayer(anchorMarker); anchorMarker = null; }
+    if (anchorMarker) {
+        if (typeof anchorMarker.unbindTooltip === 'function') anchorMarker.unbindTooltip();
+        mapRef.removeLayer(anchorMarker);
+        anchorMarker = null;
+    }
     if (anchorCircle) { mapRef.removeLayer(anchorCircle); anchorCircle = null; }
     if (anchorTrailLayer) { mapRef.removeLayer(anchorTrailLayer); anchorTrailLayer = null; }
     if (anchorRadiusLine) { mapRef.removeLayer(anchorRadiusLine); anchorRadiusLine = null; }
     anchorTrail.length = 0;
 }
 
-// Visually mark the anchor as "drop committed but radius not yet set"
-// (the two-step flow's intermediate state). Switches the marker
-// to amber + the circle to a heavier dash so the chart visibly
-// distinguishes "still in step 2" from a fully-armed anchor; the
-// AnchorEditPanel SetRadius dialog itself is the helm-facing
-// instruction surface. No permanent "RADIUS NOT SET" tooltip: it
-// would duplicate the dialog and add visual noise on the chart.
+// Visually mark the anchor as "dropped, alarm radius NOT set" (the
+// two-step flow's intermediate state). The plugin does no drag check
+// here, so the chart must not suggest a watch: the pin turns amber and
+// carries a permanent "Radius not set" label, and the circle is hidden
+// (C# still gives it a placeholder radius so chip previews have a
+// circle to resize). The label is needed because the Set-radius panel
+// can be absent (page reload, another plotter dropped the anchor).
+// Calling it with true again also ends a chip preview (ring hidden).
 //
 // Idempotent: safe to call with the same value, safe to call when no
 // anchor is set (the toggles fall through to no-op).
 export function setAnchorIncomplete(incomplete) {
     anchorIncomplete = !!incomplete;
+    anchorPreviewing = false;
     if (!mapRef || !anchorMarker || !anchorCircle) return;
     if (anchorIncomplete) {
-        // Heavier dashed ring + amber-ish tone so the chart visibly
-        // says "this isn't fully armed yet". Reuse the anchorDrag
-        // colour as the visual cue (fallback to amber): drag is the
-        // attention-grabbing red, but for a not-yet-armed anchor we
-        // want amber-grade attention. Marker class triggers the
-        // CSS pulse animation.
-        anchorMarker.setStyle({ color: '#f59e0b', fillColor: '#f59e0b', weight: 2 });
-        anchorCircle.setStyle({
-            color: '#f59e0b', fillColor: '#f59e0b',
-            fillOpacity: 0.04, weight: 1.5, dashArray: '2,8'
-        });
+        anchorMarker.setStyle({ color: INCOMPLETE_COLOR, fillColor: INCOMPLETE_COLOR, weight: 2 });
+        if (typeof anchorMarker.bindTooltip === 'function'
+            && !(typeof anchorMarker.getTooltip === 'function' && anchorMarker.getTooltip())) {
+            anchorMarker.bindTooltip('Radius not set', {
+                permanent: true, direction: 'top', className: 'anchor-incomplete-tip'
+            });
+        }
+        anchorCircle.setStyle(INCOMPLETE_HIDDEN_RING);
     } else {
         // Restore the fully-armed look, then colour the circle for
         // where the boat is right now. The cached inside/outside bucket
         // is stale (the incomplete styling overwrote the colour), so
         // drop it; otherwise a boat already outside keeps the anchorOk
         // restyle until it crosses the line again.
+        if (typeof anchorMarker.unbindTooltip === 'function') anchorMarker.unbindTooltip();
         anchorMarker.setStyle({ color: colors.anchorOk, fillColor: colors.anchorOk, weight: 1 });
         anchorCircle.setStyle({
             color: colors.anchorOk, fillColor: colors.anchorOk,
-            fillOpacity: 0.06, weight: 2, dashArray: '6,4'
+            opacity: 1, fillOpacity: 0.06, weight: 2, dashArray: '6,4'
         });
         _lastInside = null;
         if (hasBoatFix()) restyleForBoatPosition();
@@ -208,9 +228,16 @@ export function setAnchorRaising(raising) {
             : { opacity: 1.0, fillOpacity: 1.0 });
     }
     if (anchorCircle) {
-        anchorCircle.setStyle(raising
-            ? { opacity: 0.35, fillOpacity: 0.02, dashArray: '4,6' }
-            : { opacity: 1.0, fillOpacity: 0.06, dashArray: '6,4' });
+        // An incomplete anchor keeps its ring hidden (or its amber
+        // preview look): un-dimming must not paint a watch radius
+        // that does not exist.
+        if (anchorIncomplete) {
+            anchorCircle.setStyle(anchorPreviewing ? INCOMPLETE_PREVIEW_RING : INCOMPLETE_HIDDEN_RING);
+        } else {
+            anchorCircle.setStyle(raising
+                ? { opacity: 0.35, fillOpacity: 0.02, dashArray: '4,6' }
+                : { opacity: 1.0, fillOpacity: 0.06, dashArray: '6,4' });
+        }
     }
     if (anchorRadiusLine) {
         anchorRadiusLine.setStyle(raising
@@ -221,6 +248,12 @@ export function setAnchorRaising(raising) {
 
 export function updateAnchorRadius(radiusM) {
     if (anchorCircle) anchorCircle.setRadius(radiusM);
+    // On an incomplete anchor a radius push is a Set-radius chip
+    // preview: show the otherwise-hidden ring in amber.
+    if (anchorCircle && anchorIncomplete) {
+        anchorPreviewing = true;
+        anchorCircle.setStyle(INCOMPLETE_PREVIEW_RING);
+    }
     if (anchorMarker) {
         const ll = anchorMarker.getLatLng();
         redrawAnchorRadiusOverlay(ll.lat, ll.lng, radiusM);
