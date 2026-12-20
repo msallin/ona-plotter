@@ -19,14 +19,15 @@ public class MapAnchorJsTests
         var fake = new RecordingJsRef();
         var sut = new MapAnchorJs(fake);
 
-        await sut.SetAnchorAsync(54.5, 11.2, 30);
+        await sut.SetAnchorAsync(54.5, 11.2, 30, true);
 
         await Assert.That(fake.Calls.Count).IsEqualTo(1);
         await Assert.That(fake.Calls[0].id).IsEqualTo("setAnchor");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(3);
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(4);
         await Assert.That(fake.Calls[0].args[0]).IsEqualTo(54.5);
         await Assert.That(fake.Calls[0].args[1]).IsEqualTo(11.2);
         await Assert.That(fake.Calls[0].args[2]).IsEqualTo(30.0);
+        await Assert.That((bool)fake.Calls[0].args[3]!).IsTrue();
     }
 
     [Test]
@@ -130,7 +131,7 @@ public class MapAnchorJsTests
         var sut = new MapAnchorJs(fake);
 
         sut.MarkDisposed();
-        await sut.SetAnchorAsync(1, 2, 3);
+        await sut.SetAnchorAsync(1, 2, 3, false);
         await sut.ClearAnchorAsync();
         await sut.SetAnchorRaisingAsync(true);
         await sut.UpdateAnchorRadiusAsync(10);
@@ -151,7 +152,7 @@ public class MapAnchorJsTests
         var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
         var sut = new MapAnchorJs(fake);
 
-        await sut.SetAnchorAsync(1, 2, 3);
+        await sut.SetAnchorAsync(1, 2, 3, false);
         // No exception propagated; first call recorded.
         await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
@@ -175,6 +176,6 @@ public class MapAnchorJsTests
         var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
         var sut = new MapAnchorJs(fake);
 
-        await Assert.ThrowsAsync<JSException>(() => sut.SetAnchorAsync(1, 2, 3));
+        await Assert.ThrowsAsync<JSException>(() => sut.SetAnchorAsync(1, 2, 3, false));
     }
 }

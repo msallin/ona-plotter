@@ -29,8 +29,8 @@ public sealed class MapAnchorJs : IMapAnchorJs
     /// already-disposed JS reference.</summary>
     public void MarkDisposed() => _js.MarkDisposed();
 
-    public Task SetAnchorAsync(double lat, double lon, double radiusMeters)
-        => _js.InvokeVoidAsync("setAnchor", lat, lon, radiusMeters);
+    public Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete)
+        => _js.InvokeVoidAsync("setAnchor", lat, lon, radiusMeters, incomplete);
 
     public Task ClearAnchorAsync()
         => _js.InvokeVoidAsync("clearAnchor");

@@ -120,8 +120,9 @@ public sealed class ServerAnchorController
             if (!_serverAnchorDrawn)
             {
                 // Server anchor just appeared - draw it on the map.
-                await _anchorJs.SetAnchorAsync(lat, lon, radius);
+                await _anchorJs.SetAnchorAsync(lat, lon, radius, incomplete);
                 _serverAnchorDrawn = true;
+                _incompletePushed = incomplete;
                 _lastPushedRadius = radius;
                 _lastPushedLat = lat;
                 _lastPushedLon = lon;

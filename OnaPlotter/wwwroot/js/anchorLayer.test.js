@@ -34,13 +34,14 @@ async function freshLayer() {
     globalThis.L = {
         circleMarker: (ll, o) => { const l = stubLayer(ll, o); created.push(['marker', l]); return l; },
         circle: (ll, o) => { const l = stubLayer(ll, o); created.push(['circle', l]); return l; },
-        polyline: (ll, o) => stubLayer([0, 0], o),
+        polyline: (ll, o) => { const l = stubLayer([0, 0], o); created.push(['line', l]); return l; },
     };
     const mod = await import(`./anchorLayer.js?t=${Date.now()}_${Math.random()}`);
     mod.init({ removeLayer() {} }, { colors });
     const circle = () => created.filter(([k]) => k === 'circle').at(-1)[1];
     const marker = () => created.filter(([k]) => k === 'marker').at(-1)[1];
-    return { mod, circle, marker };
+    const lines = () => created.filter(([k]) => k === 'line').map(([, l]) => l);
+    return { mod, circle, marker, lines };
 }
 
 // ~0.0009 deg of latitude is ~100 m north of the anchor.
@@ -158,5 +159,33 @@ describe('incomplete anchor (radius not set)', () => {
         const first = marker().tooltip;
         mod.setAnchorIncomplete(true);
         assert.equal(marker().tooltip, first);
+    });
+
+    it('setAnchor with incomplete draws the hidden ring in the same call', async () => {
+        // Page opened mid-gap: no green watch ring, not even for a frame.
+        const { mod, circle, marker } = await freshLayer();
+        mod.setBoatPosition(...INSIDE);
+        mod.setAnchor(...ANCHOR, 30, true);
+        assert.equal(circle().style.opacity, 0);
+        assert.equal(marker().style.color, '#f59e0b');
+        assert.equal(marker().tooltip.text, 'Radius not set');
+    });
+
+    it('the boat-anchor line is amber while not armed and green once armed', async () => {
+        const { mod, lines } = await freshLayer();
+        mod.setBoatPosition(...INSIDE);
+        mod.setAnchor(...ANCHOR, 30, true);
+        const line = lines()[0];
+        assert.equal(line.style.color, '#f59e0b');
+        mod.setAnchorIncomplete(false);
+        assert.equal(line.style.color, 'green');
+    });
+
+    it('a line created while not armed starts amber', async () => {
+        // Boat fix arrives after the incomplete pin.
+        const { mod, lines } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30, true);
+        mod.setBoatPosition(...INSIDE);
+        assert.equal(lines().at(-1).style.color, '#f59e0b');
     });
 });
