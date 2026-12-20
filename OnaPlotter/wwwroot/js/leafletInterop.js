@@ -930,13 +930,30 @@ export function refreshPalette() {
     if (!map) return;
     readMapColors();
     setRadarRingColor(MapColors.radarRing);
-    // The course line's diff cache compares positions only, not
-    // colour, so its parts are recoloured in place.
+    // Lines and markers keep the colour they were built with, and the
+    // diff caches compare positions only, so they are recoloured in place.
     courseLineLayerMod.refreshColors();
+    laylineLayerMod.refreshColors();
+    refreshOwnShipColors();
     // Re-issue the cached active-route call so the polyline + WP
     // dots pick up the new bearing hue. Idempotent + no-op when no
     // route is active.
     activeRouteLayerMod.refreshActiveRoute();
+}
+
+// Own-ship parts drawn from the palette: the boat icon, the COG vector
+// and its tip, and the current arrow. The icon is rebuilt (its colour
+// is baked into the SVG) and turned back to the heading it showed.
+function refreshOwnShipColors() {
+    if (boatVector) boatVector.setStyle({ color: MapColors.own });
+    if (boatVectorTip) boatVectorTip.setStyle({ color: MapColors.own, fillColor: MapColors.own });
+    if (currentArrow) currentArrow.setStyle({ color: MapColors.current });
+    selfIcon = makeIcon(makeBoatSvg(MapColors.own, 30, true), 30, 'own-boat-icon');
+    if (boatMarker) {
+        const deg = boatMarker._rotDeg;
+        boatMarker.setIcon(selfIcon);
+        if (deg != null) rotateMarker(boatMarker, deg / DEG);
+    }
 }
 
 /**

@@ -103,6 +103,18 @@ function drawWaypointLaylines(wpLat, wpLon, stbdBrg, portBrg, lineLen) {
     }
 }
 
+// Recolour the drawn laylines in place after a palette change (colors is
+// the mux's live palette object).
+export function refreshColors() {
+    if (!colors) return;
+    for (const line of [laylineStarboard, laylineWpStarboard]) {
+        if (line) line.setStyle({ color: colors.anchorOk });
+    }
+    for (const line of [laylinePort, laylineWpPort]) {
+        if (line) line.setStyle({ color: colors.mob });
+    }
+}
+
 export function clearLaylines() {
     lastBoatKey = null;
     lastWpKey = null;

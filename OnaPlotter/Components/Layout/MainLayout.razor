@@ -759,9 +759,9 @@
             await themeModule.InvokeVoidQuietAsync("setTheme", EffectiveTheme);
             await themeModule.InvokeVoidQuietAsync("setNightMode", Settings.NightMode);
             // After the class flip, kick the map's palette cache so
-            // construction-time colours (active-route polyline, the
-            // course-line bearing dash) pick up the new --map-*
-            // tokens. Skipped when the leaflet module hasn't loaded
+            // construction-time colours (own boat and its COG vector,
+            // current arrow, laylines, course line, active route) pick
+            // up the new --map-* tokens. Skipped when the leaflet module hasn't loaded
             // yet (helm is on a non-map page); the next Map page
             // mount reads the palette fresh in initMap anyway.
             try { await leafletModule.InvokeVoidQuietAsync("refreshPalette"); }

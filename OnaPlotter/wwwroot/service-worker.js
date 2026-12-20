@@ -1369,7 +1369,10 @@
 //               `labelVisible`; distress beacons stay labelled through
 //               harbour mode, labels off and the overview zoom
 //               (aisLayer.js labelShown).
-const CACHE_NAME = 'ona-plotter-v156';
+// v156 -> v157: a palette or night-mode change recolours the own boat,
+//               its COG vector and tip, the current arrow and the
+//               laylines in place (laylineLayer.js refreshColors).
+const CACHE_NAME = 'ona-plotter-v157';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
