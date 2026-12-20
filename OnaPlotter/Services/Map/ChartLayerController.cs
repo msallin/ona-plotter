@@ -122,8 +122,9 @@ public sealed class ChartLayerController
     /// (first-run seeding passes several), then re-applies the saved
     /// draw order. A chart whose layer JS rejects is toasted and not
     /// saved. A chart with a call in flight (a restore adding it, an off
-    /// still removing it) is saved now and left to that call, which
-    /// ends with the layer on; JS is not asked twice.
+    /// still removing it) is left to that call, which ends with the layer
+    /// on, and saved with the batch; JS is not asked twice. The save
+    /// leaves out any chart the helm switched off again meanwhile.
     /// </summary>
     public async Task EnableAsync(IEnumerable<SignalkChart> charts)
     {
@@ -145,6 +146,10 @@ public sealed class ChartLayerController
             if (!wasDrawn) drawn.Add(id);
         }
         if (drawn.Count > 0) await SettleDrawnAsync(drawn);
+        // The save follows the helm's wish as it stands now: an off
+        // during the settle above already took the layer down and must
+        // not be undone here.
+        chosen.RemoveAll(id => !IsOnOrComingOn(id));
         // A chart saved but not drawn (its layer failed earlier) is
         // already in the saved set.
         if (chosen.TrueForAll(_settings.EnabledChartIds.Contains)) return;
@@ -187,6 +192,10 @@ public sealed class ChartLayerController
     private bool IsSavedButNotDrawn(string id) =>
         _settings.EnabledChartIds.Contains(id) && !_enabled.Contains(id);
 
+    /// <summary>Drawn, or a call in flight is bringing it on.</summary>
+    private bool IsOnOrComingOn(string id) =>
+        _enabled.Contains(id) || (_pending.TryGetValue(id, out bool on) && on);
+
     /// <summary>
     /// Adds or removes the chart's layer until it matches the latest on /
     /// off the helm asked for, one JS call at a time, and returns
@@ -194,8 +203,9 @@ public sealed class ChartLayerController
     /// without a call in flight; a tap meanwhile updates
     /// <see cref="_pending"/> instead of calling JS itself, so a tick and
     /// an untick within one JS round-trip (either order) end in the
-    /// state of the later tap. A JS refusal (toasted) stops it where it
-    /// is.
+    /// state of the later tap. A JS refusal stops it where it is; it is
+    /// toasted unless the helm has meanwhile asked for the state the
+    /// layer is in anyway (an add failing after an untick is no news).
     /// </summary>
     private async Task<bool> ConvergeAsync(SignalkChart chart, bool on)
     {
@@ -207,8 +217,21 @@ public sealed class ChartLayerController
             while (_pending[id] != drawn)
             {
                 bool target = _pending[id];
-                bool done = target ? await AddLayerAsync(chart) : await RemoveLayerAsync(chart);
-                if (!done) break;
+                try
+                {
+                    if (target) { if (!await AddLayerAsync(chart)) break; }
+                    else await _overlaysJs.RemoveChartLayerAsync(id);
+                }
+                catch (Microsoft.JSInterop.JSException ex)
+                {
+                    // A JS-side regression (wrong object shape, missing
+                    // layer type, etc.) must not bubble into Blazor's
+                    // error UI and freeze the render pass. Toast, stay
+                    // alive.
+                    if (_pending[id] != drawn)
+                        _toastError(chart.Name, $"could not {(target ? "enable" : "disable")} ({ex.Message})");
+                    break;
+                }
                 drawn = target;
             }
         }
@@ -221,79 +244,52 @@ public sealed class ChartLayerController
         return drawn;
     }
 
-    /// <summary>Takes one chart layer off the map. False when JS rejects
-    /// the call (toasted).</summary>
-    private async Task<bool> RemoveLayerAsync(SignalkChart chart)
-    {
-        try
-        {
-            await _overlaysJs.RemoveChartLayerAsync(chart.Identifier);
-            return true;
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            _toastError(chart.Name, $"could not disable ({ex.Message})");
-            return false;
-        }
-    }
-
     /// <summary>Pushes one chart layer to JS. False when the chart has
-    /// no tile URL or JS rejects the layer (toasted).</summary>
+    /// no tile URL; a JS refusal throws for <see cref="ConvergeAsync"/>
+    /// to report.</summary>
     private async Task<bool> AddLayerAsync(SignalkChart chart)
     {
         var tileUrl = chart.GetTileUrl();
         if (tileUrl is null) return false;
-        try
-        {
-            // Upscale levels resolved here (master flag * configured
-            // levels * the chart's own AllowUpscale opt-out) so
-            // the JS side stays a thin renderer; the decorator
-            // no-ops on 0. The built-in OSM + OpenSeaMap charts
-            // disable AllowUpscale because their upscaled tiles
-            // arriving a frame after a SK chart's GPU upscale
-            // looked like the basemap was loading on top of the
-            // chart - helm reported the visual flicker as
-            // confusing during a close-quarters zoom.
-            int upscale = chart.AllowUpscale
-                ? OnaPlotter.Utilities.ChartUpscale.Effective(
-                    _display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
-                : 0;
-            // Sanity-clamp MinZoom / MaxZoom: a hostile or buggy SK
-            // chart provider sending negative or zero values would
-            // pass the null-coalescing fallback (which only catches
-            // null) and reach the JS layer where the `|| 18` falsy
-            // idiom doesn't catch negatives either; the layer would
-            // render nothing and the calibrator's floor would
-            // misfire. Force a positive int with a sane default
-            // before crossing the JS boundary.
-            int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
-            int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
-            // Attribution lands in Leaflet's AttributionControl
-            // which uses innerHTML - a SK chart provider is an
-            // in-scope trust boundary, so untrusted values are
-            // HTML-escaped here. Only the built-in OSM + OpenSeaMap
-            // entries (synthesised in BuiltInCharts.cs) ship
-            // IsTrustedAttribution=true and pass through with
-            // their clickable ODbL / CC-BY-SA links intact.
-            string safeAttribution = OnaPlotter.Utilities.AttributionSanitizer.Sanitize(
-                chart.Attribution, chart.IsTrustedAttribution);
-            // chart.Opacity is only the initial value: chartStack.js
-            // sets the final opacity in the same JS call (base-chart
-            // ramp, overlays always 1.0).
-            await _overlaysJs.AddChartLayerAsync(
-                chart.Identifier, tileUrl, safeMin, safeMax,
-                chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
-            return true;
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            // A JS-side regression (wrong object shape, missing
-            // layer type, etc.) must not bubble into Blazor's
-            // error UI and freeze the render pass. Toast, log,
-            // stay alive.
-            _toastError(chart.Name, $"could not enable ({ex.Message})");
-            return false;
-        }
+        // Upscale levels resolved here (master flag * configured
+        // levels * the chart's own AllowUpscale opt-out) so
+        // the JS side stays a thin renderer; the decorator
+        // no-ops on 0. The built-in OSM + OpenSeaMap charts
+        // disable AllowUpscale because their upscaled tiles
+        // arriving a frame after a SK chart's GPU upscale
+        // looked like the basemap was loading on top of the
+        // chart - helm reported the visual flicker as
+        // confusing during a close-quarters zoom.
+        int upscale = chart.AllowUpscale
+            ? OnaPlotter.Utilities.ChartUpscale.Effective(
+                _display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
+            : 0;
+        // Sanity-clamp MinZoom / MaxZoom: a hostile or buggy SK
+        // chart provider sending negative or zero values would
+        // pass the null-coalescing fallback (which only catches
+        // null) and reach the JS layer where the `|| 18` falsy
+        // idiom doesn't catch negatives either; the layer would
+        // render nothing and the calibrator's floor would
+        // misfire. Force a positive int with a sane default
+        // before crossing the JS boundary.
+        int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
+        int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
+        // Attribution lands in Leaflet's AttributionControl
+        // which uses innerHTML - a SK chart provider is an
+        // in-scope trust boundary, so untrusted values are
+        // HTML-escaped here. Only the built-in OSM + OpenSeaMap
+        // entries (synthesised in BuiltInCharts.cs) ship
+        // IsTrustedAttribution=true and pass through with
+        // their clickable ODbL / CC-BY-SA links intact.
+        string safeAttribution = OnaPlotter.Utilities.AttributionSanitizer.Sanitize(
+            chart.Attribution, chart.IsTrustedAttribution);
+        // chart.Opacity is only the initial value: chartStack.js
+        // sets the final opacity in the same JS call (base-chart
+        // ramp, overlays always 1.0).
+        await _overlaysJs.AddChartLayerAsync(
+            chart.Identifier, tileUrl, safeMin, safeMax,
+            chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
+        return true;
     }
 
     /// <summary>
@@ -325,33 +321,40 @@ public sealed class ChartLayerController
 
     private async Task AdoptAsync(List<string> drawn)
     {
+        // Both sets change before the first await, so an untick landing
+        // during the writes edits the quick bar after this, not before.
         var ordered = new HashSet<string>(_settings.ChartOrder, StringComparer.Ordinal);
         var appended = new List<string>();
         foreach (var id in drawn)
             if (ordered.Add(id)) appended.Add(id);
-        if (appended.Count > 0)
-            await SaveOrderAsync([.. _settings.ChartOrder, .. appended]);
-
         int quickBarCount = _quickBar.Count;
         _quickBar.UnionWith(drawn);
-        if (_quickBar.Count != quickBarCount)
-        {
-            QuickBarVersion++;
+        bool quickBarChanged = _quickBar.Count != quickBarCount;
+        if (quickBarChanged) QuickBarVersion++;
+
+        if (appended.Count > 0)
+            await SaveOrderAsync([.. _settings.ChartOrder, .. appended]);
+        if (quickBarChanged)
             await SaveQuickBarAsync();
-        }
     }
 
     /// <summary>Switches a chart off and drops it from the saved set. With
     /// a call in flight (the chart is still being added, say) the off is
     /// handed to that call, which removes the layer once JS answers; the
-    /// saved set changes now either way. If JS refuses the remove
-    /// (toasted), the chart stays drawn and saved.</summary>
+    /// saved set changes now either way. The chart ends drawn when the
+    /// helm tapped it on again while the remove was out (that tap saved
+    /// it), or when JS refuses the remove (toasted); either way the
+    /// layer may have been re-added on top, so the saved order is pushed
+    /// again.</summary>
     private async Task DisableAsync(SignalkChart chart)
     {
         if (_pending.ContainsKey(chart.Identifier))
             _pending[chart.Identifier] = false;
         else if (await ConvergeAsync(chart, on: false))
+        {
+            await SettleDrawnAsync([chart.Identifier]);
             return;
+        }
         var saved = new HashSet<string>(_settings.EnabledChartIds, StringComparer.Ordinal);
         if (saved.Remove(chart.Identifier))
             await SaveEnabledAsync(saved);
