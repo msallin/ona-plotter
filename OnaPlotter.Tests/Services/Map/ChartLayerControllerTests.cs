@@ -33,6 +33,9 @@ public class ChartLayerControllerTests
         /// chart-server entries ship empty.</summary>
         public List<string> AttributionCalls { get; } = [];
 
+        /// <summary>The tile URL of every add, in call order.</summary>
+        public List<string> TileUrlCalls { get; } = [];
+
         /// <summary>Records the most recent opacity arg. Built-in OSM
         /// is 1.0 (basemap); OpenSeaMap is 0.8 (transparent overlay);
         /// SK charts default 0.8.</summary>
@@ -52,6 +55,7 @@ public class ChartLayerControllerTests
             Added.Add(id);
             UpscaleLevelsCalls.Add(upscaleLevels);
             AttributionCalls.Add(attribution);
+            TileUrlCalls.Add(tileUrl);
             OpacityCalls.Add(opacity);
             MinZoomCalls.Add(minZoom);
             MaxZoomCalls.Add(maxZoom);
@@ -132,13 +136,19 @@ public class ChartLayerControllerTests
         public int QuickBarWrites { get; private set; }
         public int OrderWrites { get; private set; }
 
-        public bool ChartsSeeded => false;
+        public bool ChartsSeeded { get; set; }
+        public int MarkSeededCalls { get; private set; }
         public IReadOnlySet<string> EnabledChartIds => _enabled;
         public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
         public IReadOnlyList<string> ChartOrder => _order;
 
-        public Task MarkChartsSeededAsync() => Task.CompletedTask;
+        public Task MarkChartsSeededAsync()
+        {
+            MarkSeededCalls++;
+            ChartsSeeded = true;
+            return Task.CompletedTask;
+        }
 
         public Task SetEnabledChartsAsync(IEnumerable<string> ids)
         {
@@ -1256,8 +1266,12 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Disable_Js_Failure_Keeps_The_Chart_Saved_And_Drawn()
+    public async Task Disable_Js_Failure_Keeps_The_Layer_But_Saves_The_Off()
     {
+        // JS refuses the remove: the layer is still on the map (so the
+        // chip shows it and a tap retries), and the toast says why. The
+        // off is the helm's choice all the same, so the next reload
+        // doesn't bring the chart back.
         var saved = new ChartFakeSettings(enabled: ["sk-a"]);
         var (ctrl, js, settings, _, errors) = New(saved);
         await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
@@ -1267,7 +1281,197 @@ public class ChartLayerControllerTests
 
         await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["Alpha"]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Untick_With_A_Js_Failure_Keeps_The_Untick()
+    {
+        // Same refusal from the Layers panel: the chart isn't adopted
+        // back into the quick bar the helm just took it out of.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+        js.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
+
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+
+        await Assert.That(ctrl.QuickBarCharts).IsEmpty();
+        await Assert.That(settings.QuickBarChartIds).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Untick_While_The_Restore_Adds_Another_Chart_Keeps_The_Untick()
+    {
+        // The restore drew A and is still adding B when the helm unticks
+        // A. Settling the batch must not adopt A back into the quick bar
+        // or the order.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-b"] = gate;
+
+        var restore = ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["sk-b"]);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["sk-b"]);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["sk-b"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-b"]);
+    }
+
+    // --- A drawn chart whose descriptor changed ---
+
+    private static SignalkChart ChartAt(string id, string tileUrl) => new()
+    {
+        Identifier = id,
+        Name = id,
+        TilemapUrl = tileUrl,
+        MinZoom = 1,
+        MaxZoom = 18,
+    };
+
+    [Test]
+    public async Task Restore_Rebuilds_A_Drawn_Chart_Whose_Descriptor_Changed()
+    {
+        // The charts plugin serves a chart from a new tile URL: the drawn
+        // layer is rebuilt from the new descriptor and restacked in the
+        // saved order.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "osm"], order: ["sk-a", "osm"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}"), BuiltInCharts.All[0]]);
+        js.OrderPushes.Clear();
+
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}"), BuiltInCharts.All[0]]);
+
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(js.TileUrlCalls[^1]).IsEqualTo("http://pi/v2/{z}/{x}/{y}");
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "osm"]);
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
+        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
+            ["sk-a", "osm"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Restore_Leaves_An_Unchanged_Drawn_Chart_Alone()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
+        js.OrderPushes.Clear();
+
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
+
+        await Assert.That(js.Added.Count).IsEqualTo(1);
+        await Assert.That(js.Removed).IsEmpty();
+        await Assert.That(js.OrderPushes).IsEmpty();
+    }
+
+    [Test]
+    public async Task Off_During_A_Rebuild_Ends_Off()
+    {
+        // The helm switches the chart off while its new layer is being
+        // added: it ends off and unsaved.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var restore = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
+        await ctrl.ToggleAsync(ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}"), false);
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a", "sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Failed_Rebuild_Remove_Keeps_The_Old_Layer_And_Toasts()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
+        js.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
+
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
+
+        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(["could not update (removeLayer is undefined)"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(js.Added.Count).IsEqualTo(1);
+    }
+
+    // --- First-run seeding ---
+
+    [Test]
+    public async Task Seeding_Enables_The_Defaults_And_Marks_It_Done()
+    {
+        var (ctrl, _, settings, _, _) = New();
+        List<SignalkChart> listed = [.. BuiltInCharts.All, Chart("sk-sea", "Bahamas Sea Map"), Chart("sk-other", "Exumas")];
+
+        await ctrl.SeedDefaultsOnceAsync(listed);
+
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "openseamap", "sk-sea"]);
+        await Assert.That(settings.MarkSeededCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Seeding_Runs_Once()
+    {
+        var saved = new ChartFakeSettings { ChartsSeeded = true };
+        var (ctrl, js, settings, _, _) = New(saved);
+
+        await ctrl.SeedDefaultsOnceAsync(OfflineList());
+
+        await Assert.That(js.Added).IsEmpty();
+        await Assert.That(settings.MarkSeededCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Seeding_Without_A_List_Is_Not_Marked_Done()
+    {
+        // The page went away before any list arrived.
+        var (ctrl, _, settings, _, _) = New();
+
+        await ctrl.SeedDefaultsOnceAsync([]);
+
+        await Assert.That(settings.MarkSeededCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Seeding_Interrupted_By_The_Page_Going_Is_Not_Marked_Done()
+    {
+        // Nothing was saved, so a later visit must seed again.
+        var (ctrl, js, settings, _, _) = New();
+        var gate = new TaskCompletionSource();
+        js.AddGates[BuiltInCharts.OsmIdentifier] = gate;
+
+        var seeding = ctrl.SeedDefaultsOnceAsync(OfflineList());
+        ctrl.MarkDisposed();
+        gate.SetResult();
+        await seeding;
+
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+        await Assert.That(settings.MarkSeededCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Seeding_With_Every_Layer_Failing_Is_Not_Marked_Done()
+    {
+        var (ctrl, js, settings, _, _) = New();
+        js.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        var noTiles = Chart("sk-sea", "Sea Map");
+        noTiles.TilemapUrl = null;
+
+        await ctrl.SeedDefaultsOnceAsync([BuiltInCharts.All[0], noTiles]);
+
+        await Assert.That(settings.MarkSeededCalls).IsEqualTo(0);
     }
 
     [Test]

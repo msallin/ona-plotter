@@ -1749,33 +1749,12 @@
         var buddiesTask = BuddyListApi.GetAllAsync();
         await Task.WhenAll(chartsTask, buddiesTask);
 
-        // First-run seeding: auto-enable the built-in OSM + OpenSeaMap
-        // charts (the basemap pair) plus any
-        // SK-server chart whose name reads as "seamap" so the map
-        // isn't blank on first visit. ChartsSeeded is persisted so
-        // this fires EXACTLY ONCE in a device's history; re-seeding
-        // whenever EnabledChartIds is empty would "reset" the user's
-        // deliberate choice to disable every chart (common when
-        // plotter is paired with offline tiles).
-        //
-        // The OSM + OpenSeaMap entries come from
-        // OnaPlotter/Utilities/BuiltInCharts.cs via ChartApi; matching
-        // them by Identifier rather than Name is more robust because
-        // a SK plugin could theoretically also publish a chart named
-        // "OpenStreetMap".
-        //
-        // On a first boot with the server offline only the built-ins
-        // are listed, so no Signal K "seamap" chart is seeded: seeding
-        // is a one-time default, and enabling charts that turn up later
-        // would override whatever the helm picked meanwhile.
-        if (!Settings.ChartsSeeded)
-        {
-            await _charts!.EnableAsync(_catalog.Charts.Where(chart =>
-                BuiltInCharts.IsBuiltIn(chart.Identifier)
-                || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
-                || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase)));
-            await Settings.MarkChartsSeededAsync();
-        }
+        // A page left while the fetches were out stops here: seeding it
+        // now would save nothing yet could still be marked done.
+        if (_disposing) return;
+        // First-run seeding (once per device; the rules sit with the
+        // controller).
+        await _charts!.SeedDefaultsOnceAsync(_catalog.Charts);
 
         // Radar device discovery runs beside the rest of the bootstrap:
         // the list waits on every radar's /state (capped at 3 s), which

@@ -176,12 +176,13 @@ public sealed class ChartCatalog : IDisposable
             {
                 if (retry == RetrySchedule.Count)
                 {
-                    // Once per catalog: on a link that keeps dropping, every
-                    // connect edge runs out the same way.
-                    var level = _warnedRetriesExhausted ? LogLevel.Information : LogLevel.Warning;
+                    // Warn once per catalog: on a link that keeps dropping,
+                    // every connect edge runs out the same way, so the
+                    // repeats go to Debug instead of filling the console.
+                    var level = _warnedRetriesExhausted ? LogLevel.Debug : LogLevel.Warning;
                     _warnedRetriesExhausted = true;
                     _logger.Log(level,
-                        "Chart list still holds only the built-ins after {Retries} retries; saved Signal K charts stay hidden until the next connection",
+                        "Chart list still lacks a saved Signal K chart after {Retries} retries; it stays hidden until the next connection",
                         retry);
                     return;
                 }
