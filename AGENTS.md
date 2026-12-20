@@ -611,6 +611,12 @@ with on-map preview: chip taps fire `OnPreviewRadius` (visual only via
 `MapAnchorJs.UpdateAnchorRadiusAsync`); Set fires `OnSetRadius` (the PUT).
 `_anchorPreviewActive` tracks "preview pushed but not committed" so
 cancel paths can revert the on-map ring to server MaxRadius.
+Dropped-but-not-armed (pin, no radius) has one definition,
+`NavigationData.AnchorIncomplete`; button, HUD card, chart and alarm all
+read it. A null `maxRadius` delta nulls the radius only (a fresh
+subscription replays it after the pin mid-gap); the pin goes with a null
+position. `AnchorPanelReopenPolicy` reopens the Set-radius panel on the
+page-local first sighting of that state and remembers a dismissal per pin.
 
 **Cruise/Race mode is a preset, not a lockout.** Mode flips defaults and
 surfaces mode-specific overlays; every individual toggle still works in

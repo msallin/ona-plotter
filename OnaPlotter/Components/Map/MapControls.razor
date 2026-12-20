@@ -104,12 +104,12 @@
                    on the row the helm just tapped; it closes once the
                    action runs. MOB is not in this menu: it keeps its
                    own bar button on every viewport. *@
-                <button class="ctrl-more-item ctrl-more-overflow @(AnchorActive ? "ctrl-more-active" : "") @(anchorClearConfirming ? "ctrl-more-confirming" : "")"
+                <button class="ctrl-more-item ctrl-more-overflow @(AnchorArmed ? "ctrl-more-active" : "") @(AnchorIncomplete ? "ctrl-more-warn" : "") @(anchorClearConfirming ? "ctrl-more-confirming" : "")"
                         style="--confirm-window: @(ConfirmWindowMs)ms;"
                         @onclick="() => SelectGuarded(OnAnchorClicked, () => anchorClearConfirming)"
-                        title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorActive ? "Raise anchor" : "Drop anchor")">
+                        title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor" : "Drop anchor")">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Anchor)</span>
-                    <span>@(anchorClearConfirming ? "Confirm raise?" : AnchorActive ? "Raise Anchor" : "Drop Anchor")</span>
+                    <span>@(anchorClearConfirming ? "Confirm raise?" : AnchorIncomplete ? "Raise Anchor (not armed)" : AnchorActive ? "Raise Anchor" : "Drop Anchor")</span>
                 </button>
                 @if (RouteNavigating)
                 {
@@ -226,18 +226,23 @@
     @* Anchor: one-tap drop; two-tap raise (same confirm pattern as
        MOB clear and Stop Navigation so the three safety-critical
        red-path controls in the bar feel identical under stress). *@
-    <button class="ctrl-btn ctrl-btn-overflow @(AnchorActive ? "active" : "") @(anchorClearConfirming ? "ctrl-btn-confirming" : "")"
+    <button class="ctrl-btn ctrl-btn-overflow @(AnchorArmed ? "active" : "") @(AnchorIncomplete ? "ctrl-btn-warn" : "") @(anchorClearConfirming ? "ctrl-btn-confirming" : "")"
             @onclick="OnAnchorClicked"
-            title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorActive ? "Raise anchor (A)" : "Drop anchor (A)")">
+            title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor (A)" : "Drop anchor (A)")">
         <span class="ctrl-ico">@((MarkupString)Icons.Anchor)</span>
         @* "Anchored" reads as state ("an anchor IS down"); "Set"
            field-tested as ambiguous ("set what?"). The button is a state indicator + toggle: when
            inactive it says "Anchor" (the noun, also the affordance),
-           when active it says "Anchored" (the state). *@
+           when armed it says "Anchored" (the state). Dropped without
+           an alarm radius it says "Not armed" in amber and never
+           lights as active: the plugin does no drag check yet, and a
+           lit "Anchored" is what made helms believe the watch was on.
+           Tapping still raises (two-tap), so the button keeps one
+           meaning; the radius is set from the amber HUD card. *@
         @* Suppress the (A) suffix during the confirm window: the
            "Confirm?" label is itself a transient mid-action state and
            the helm doesn't need a shortcut hint at that moment. *@
-        <span class="ctrl-lbl">@(anchorClearConfirming ? "Confirm?" : AnchorActive ? "Anchored" : "Anchor")@(ShowKeyboardHints && !anchorClearConfirming ? " (A)" : "")</span>
+        <span class="ctrl-lbl">@(anchorClearConfirming ? "Confirm?" : AnchorIncomplete ? "Not armed" : AnchorActive ? "Anchored" : "Anchor")@(ShowKeyboardHints && !anchorClearConfirming ? " (A)" : "")</span>
     </button>
     @* Stop Navigation lives next to Anchor because the two are the
        "end the current safety state" grouping: a route and a manual
@@ -381,6 +386,19 @@
     [Parameter] public string OrientationLabel { get; set; } = "N\u2191";
     [Parameter] public bool NightMode { get; set; }
     [Parameter] public bool AnchorActive { get; set; }
+
+    /// <summary>Anchor dropped without an alarm radius
+    /// (<c>NavigationData.AnchorIncomplete</c>). The button and the
+    /// More row then read "not armed" in amber instead of the lit
+    /// "Anchored" state; tap semantics stay the two-tap raise.</summary>
+    [Parameter] public bool AnchorIncomplete { get; set; }
+
+    /// <summary>Lit "active" look only when the anchor watch is
+    /// actually armed.</summary>
+    private bool AnchorArmed => AnchorActive && !AnchorIncomplete;
+
+    private const string NotArmedTitle =
+        "Anchor dropped, alarm radius NOT set - no drag alarm. Set the radius from the amber HUD card; tap twice here to raise.";
     [Parameter] public bool MobActive { get; set; }
 
     /// <summary>True when a route / destination is currently active.
@@ -614,7 +632,7 @@
     /// callbacks are left out: they don't change what is drawn, and the
     /// latest delegate is used at click time regardless.</summary>
     private readonly record struct RenderState(
-        bool Follow, string OrientationLabel, bool NightMode, bool AnchorActive,
+        bool Follow, string OrientationLabel, bool NightMode, bool AnchorActive, bool AnchorIncomplete,
         bool MobActive, bool RouteNavigating, bool HarborMode, bool ServerAlarmsPaused, bool MeasureActive,
         bool RouteEditMode, bool RaceTimerActive, string RaceTimerLabel,
         bool LayersPanelOpen, bool LegendOpen, bool FabMenuOpen, string SailingMode,
@@ -624,7 +642,7 @@
     private RenderState? _renderedState;
 
     private RenderState CurrentRenderState() => new(
-        Follow, OrientationLabel, NightMode, AnchorActive,
+        Follow, OrientationLabel, NightMode, AnchorActive, AnchorIncomplete,
         MobActive, RouteNavigating, HarborMode, ServerAlarmsPaused, MeasureActive,
         RouteEditMode, RaceTimerActive, RaceTimerLabel,
         LayersPanelOpen, LegendOpen, FabMenuOpen, SailingMode,

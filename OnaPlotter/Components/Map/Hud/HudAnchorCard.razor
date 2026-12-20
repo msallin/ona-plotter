@@ -7,15 +7,31 @@
    often than the primary HUD corners, which is exactly the point of
    splitting it out. *@
 
-@if (Snapshot.Visible)
+@if (Snapshot.Visible && Snapshot.Incomplete)
+{
+    @* Dropped, alarm radius NOT set: the plugin does no drag check, so
+       the card says so instead of showing Dist / Radius cells (the
+       plugin publishes currentRadius 0 at drop and nothing after,
+       which would read as a working watch). Tapping it opens the
+       Set-radius panel: the step-2 entry point whenever the panel
+       isn't on screen (page reload, closed, another plotter dropped). *@
+    var canSet = OnAdjust.HasDelegate;
+    <div class="hud-panel hud-card anchor-panel anchor-incomplete @(canSet ? "anchor-panel-tappable" : "")"
+         @onclick="@(canSet ? OnAdjust : default)"
+         role="@(canSet ? "button" : null)"
+         title="@(canSet ? "Tap to set the alarm radius" : null)">
+        <div class="hud-card-title">
+            <span class="hud-card-name">Anchor Watch</span>
+        </div>
+        <div class="anchor-incomplete-hint" role="status" aria-live="polite">
+            &#9888; Anchor alarm NOT active - set radius
+        </div>
+    </div>
+}
+else if (Snapshot.Visible)
 {
     @* Tap-to-adjust: when the parent has wired OnAdjust, the whole
-       card becomes a click target that re-opens the SetRadius panel.
-       Card visibility is gated by Snapshot.Visible (= AnchorActive
-       AND MaxRadius set on the parent), so the dropped-but-not-armed
-       intermediate state never shows the card - the chart marker's
-       amber-pulse + the AnchorEditPanel SetRadius dialog carry that
-       state. *@
+       card becomes a click target that re-opens the SetRadius panel. *@
     var canAdjust = OnAdjust.HasDelegate;
     <div class="hud-panel hud-card anchor-panel @(Snapshot.Dragging ? "anchor-alarm" : "") @(canAdjust ? "anchor-panel-tappable" : "")"
          @onclick="@(canAdjust ? OnAdjust : default)"
@@ -136,5 +152,9 @@
         // so it works on both the plugin and the JS-only manual flow.
         // Null when either endpoint is missing (no GPS, no anchor)
         // - the card uses that as the hide signal.
-        double? BearingTrue = null);
+        double? BearingTrue = null,
+        // Anchor dropped without an alarm radius
+        // (NavigationData.AnchorIncomplete): the card renders the amber
+        // "alarm NOT active - set radius" variant instead of the watch.
+        bool Incomplete = false);
 }

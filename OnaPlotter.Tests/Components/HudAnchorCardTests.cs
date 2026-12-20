@@ -20,9 +20,10 @@ public class HudAnchorCardTests
         double? maxRadius = 30,
         string? dormantReason = null,
         double? peakRadius = null,
-        double? bearingTrue = null) =>
+        double? bearingTrue = null,
+        bool incomplete = false) =>
         new(visible, dragging, currentRadius, maxRadius,
-            dormantReason, peakRadius, bearingTrue);
+            dormantReason, peakRadius, bearingTrue, incomplete);
 
     [Test]
     public async Task NotVisible_RendersNothing()
@@ -251,5 +252,53 @@ public class HudAnchorCardTests
         var a = Snap(bearingTrue: 1.0);
         var b = Snap(bearingTrue: 1.5);
         await Assert.That(a).IsNotEqualTo(b);
+    }
+
+    // - Anchor dropped without a radius (not armed) ------------------
+
+    [Test]
+    public async Task Incomplete_RendersAmberHintAndNoInfoCells()
+    {
+        // Plugin publishes currentRadius 0 at drop: a "Dist 0 m" cell
+        // would read as a working watch, so the card shows only the hint.
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(currentRadius: 0, maxRadius: null, incomplete: true, bearingTrue: 1.0)));
+
+        await Assert.That(cut.FindAll(".anchor-panel.anchor-incomplete").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".anchor-incomplete-hint").TextContent).Contains("Anchor alarm NOT active - set radius");
+        await Assert.That(cut.FindAll(".anchor-info-row").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Incomplete_IsTappable_FiresOnAdjust()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int taps = 0;
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(maxRadius: null, incomplete: true))
+            .Add(x => x.OnAdjust, Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => taps++)));
+
+        var card = cut.Find(".anchor-panel.anchor-incomplete");
+        await Assert.That(card.GetAttribute("role")).IsEqualTo("button");
+        await Assert.That(card.GetAttribute("title")).IsEqualTo("Tap to set the alarm radius");
+        card.Click();
+        await Assert.That(taps).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Incomplete_SnapshotEquality_IncludesFlag()
+    {
+        await Assert.That(Snap(incomplete: true)).IsNotEqualTo(Snap(incomplete: false));
+    }
+
+    [Test]
+    public async Task Incomplete_NotVisible_RendersNothing()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(visible: false, incomplete: true)));
+        await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
     }
 }

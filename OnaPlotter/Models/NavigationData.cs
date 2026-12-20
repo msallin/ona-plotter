@@ -294,6 +294,14 @@ public sealed class NavigationData
 
     public bool AnchorActive => AnchorLatitude is not null && AnchorLongitude is not null;
 
+    /// <summary>Anchor dropped but not armed: the plugin's v2 two-step
+    /// flow has a pin (<c>navigation.anchor.position</c>) but no
+    /// <c>maxRadius</c> yet. The plugin does no drag check in this state,
+    /// so every surface (button, chart, HUD card, the ANCHOR NOT ARMED
+    /// alarm) must read it as "alarm NOT active". The one definition;
+    /// implies both anchor coordinates are set.</summary>
+    public bool AnchorIncomplete => AnchorActive && AnchorMaxRadius is null;
+
     /// <summary>Signal K Collision Alerts plugin pause flag from
     /// <c>navigation.collisionAlerts.paused</c>: 1 while its alarms are
     /// paused, 0 otherwise. Null until the plugin has published it, which
@@ -815,6 +823,19 @@ public sealed class NavigationData
     /// <summary>Client-clock now, for handlers that stamp a received
     /// value with this instance's clock.</summary>
     internal DateTime Now => UtcNow();
+
+    /// <summary>Drops the alarm radius only and keeps the pin: a null
+    /// <c>navigation.anchor.maxRadius</c> means "not armed" in the
+    /// plugin's two-step flow, which a fresh subscription replays right
+    /// after the pin while the helm is between Drop and Set radius.</summary>
+    public void ClearAnchorRadius()
+    {
+        lock (_lock)
+        {
+            AnchorMaxRadius = null;
+            AnchorRadiusUpdatedUtc = UtcNow();
+        }
+    }
 
     public void ClearAnchor()
     {

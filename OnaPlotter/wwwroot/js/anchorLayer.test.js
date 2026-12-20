@@ -20,6 +20,10 @@ function stubLayer(latlng, opts) {
         setLatLngs() {},
         getRadius() { return layer.radius; },
         setRadius(r) { layer.radius = r; },
+        tooltip: null,
+        bindTooltip(text, o) { layer.tooltip = { text, ...o }; return layer; },
+        unbindTooltip() { layer.tooltip = null; return layer; },
+        getTooltip() { return layer.tooltip; },
         on() {},
     };
     return layer;
@@ -35,7 +39,8 @@ async function freshLayer() {
     const mod = await import(`./anchorLayer.js?t=${Date.now()}_${Math.random()}`);
     mod.init({ removeLayer() {} }, { colors });
     const circle = () => created.filter(([k]) => k === 'circle').at(-1)[1];
-    return { mod, circle };
+    const marker = () => created.filter(([k]) => k === 'marker').at(-1)[1];
+    return { mod, circle, marker };
 }
 
 // ~0.0009 deg of latitude is ~100 m north of the anchor.
@@ -62,9 +67,10 @@ describe('anchor circle colour', () => {
         mod.setBoatPosition(...OUTSIDE);
         assert.equal(circle().style.color, 'red');
         mod.setAnchorIncomplete(true);
-        assert.equal(circle().style.color, '#f59e0b');
+        assert.equal(circle().style.opacity, 0);
         mod.setAnchorIncomplete(false);
         assert.equal(circle().style.color, 'red');
+        assert.equal(circle().style.opacity, 1);
     });
 
     it('a later tick outside still restyles after the incomplete state clears', async () => {
@@ -86,5 +92,71 @@ describe('anchor circle colour', () => {
         mod.setAnchorIncomplete(true);
         mod.setAnchorIncomplete(false);
         assert.equal(circle().style.color, 'green');
+    });
+});
+
+// Pin dropped, no alarm radius: the plugin does no drag check, so the
+// chart must not show a watch ring, and the pin says why.
+describe('incomplete anchor (radius not set)', () => {
+    it('hides the circle and labels the pin', async () => {
+        const { mod, circle, marker } = await freshLayer();
+        mod.setBoatPosition(...INSIDE);
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorIncomplete(true);
+        assert.equal(circle().style.opacity, 0);
+        assert.equal(circle().style.fillOpacity, 0);
+        assert.equal(marker().style.color, '#f59e0b');
+        assert.equal(marker().tooltip.text, 'Radius not set');
+        assert.equal(marker().tooltip.permanent, true);
+    });
+
+    it('a chip preview while incomplete shows an amber ring', async () => {
+        const { mod, circle } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorIncomplete(true);
+        mod.updateAnchorRadius(50);
+        assert.equal(circle().radius, 50);
+        assert.equal(circle().style.opacity, 1);
+        assert.equal(circle().style.color, '#f59e0b');
+    });
+
+    it('setAnchorIncomplete(true) after a preview hides the ring again', async () => {
+        // Helm previews a chip, then closes the panel without Set.
+        const { mod, circle } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorIncomplete(true);
+        mod.updateAnchorRadius(50);
+        mod.setAnchorIncomplete(true);
+        assert.equal(circle().style.opacity, 0);
+    });
+
+    it('un-dimming after a failed raise keeps the ring hidden', async () => {
+        const { mod, circle } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorIncomplete(true);
+        mod.setAnchorRaising(true);
+        mod.setAnchorRaising(false);
+        assert.equal(circle().style.opacity, 0);
+    });
+
+    it('clearing the incomplete state removes the label and restyles for the boat', async () => {
+        const { mod, circle, marker } = await freshLayer();
+        mod.setBoatPosition(...OUTSIDE);
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorIncomplete(true);
+        mod.updateAnchorRadius(50);
+        mod.setAnchorIncomplete(false);
+        assert.equal(marker().tooltip, null);
+        assert.equal(circle().style.opacity, 1);
+        assert.equal(circle().style.color, 'red');
+    });
+
+    it('a second incomplete push does not bind the label twice', async () => {
+        const { mod, marker } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorIncomplete(true);
+        const first = marker().tooltip;
+        mod.setAnchorIncomplete(true);
+        assert.equal(marker().tooltip, first);
     });
 });

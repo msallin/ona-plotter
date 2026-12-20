@@ -197,14 +197,16 @@ internal sealed class SelfDeltaHandler
         return Outcome.Handled;
     }
 
-    // Plugins also deactivate by nulling maxRadius (the alarm is only
-    // armed when both position + radius are set), covering servers that
-    // don't re-emit a null position on deactivation. A number is the
-    // radius itself and goes through NavigationData.Apply.
+    // A null maxRadius means "dropped, not armed" in the plugin's v2
+    // two-step flow: a fresh subscription during the gap between Drop
+    // and Set radius replays the pin followed by maxRadius null (the
+    // value the previous raise left behind). Only the radius goes; the
+    // pin clears on a null position, which the plugin sends on raise.
+    // A number is the radius itself and goes through NavigationData.Apply.
     private Outcome OnAnchorMaxRadius(DeltaValue value)
     {
         if (!value.IsNull) return Outcome.NotHandled;
-        _data.ClearAnchor();
+        _data.ClearAnchorRadius();
         return Outcome.Changed;
     }
 

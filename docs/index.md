@@ -42,7 +42,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
   COLREGS crossing classification. See [collision detection](collision-detection.md)
   and [setting up Signal K Collision Alerts](signalk-collision-alerts.md).
-- **Anchor watch** with on-map radius preview and tide-aware grounding alarm.
+- **Anchor watch** with on-map radius preview, an honest "Not armed" state when the radius isn't set, and tide-aware grounding alarm.
 - **MOB** one-tap drop; SART/EPIRB handled the same way.
 - **Routes, waypoints, notes and regions**, stored as standard SignalK
   resources so other SignalK apps see them too. GPX import/export

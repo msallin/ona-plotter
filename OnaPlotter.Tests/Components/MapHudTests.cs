@@ -548,6 +548,45 @@ public class MapHudTests
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task BuildAnchorSnapshot_IncompleteCard_WhenPinWithoutRadius()
+    {
+        // Dropped, radius not set (step 2 forgotten): the HUD must show
+        // the amber "NOT active" card, not hide the anchor entirely.
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(0.0, 0.0);
+        data.ApplyPosition(0.001, 0.0);
+
+        var cut = Render(ctx, data);
+
+        await Assert.That(cut.FindAll(".anchor-panel.anchor-incomplete").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".anchor-incomplete-hint").TextContent).Contains("NOT active");
+        await Assert.That(cut.FindAll(".anchor-info-row").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task BuildAnchorSnapshot_ArmedCard_HasNoIncompleteVariant()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(0.0, 0.0);
+        data.Apply("navigation.anchor.maxRadius", 30.0);
+
+        var cut = Render(ctx, data);
+
+        await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".anchor-incomplete").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task BuildAnchorSnapshot_NoCard_WithoutPin()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new NavigationData());
+        await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
+    }
+
     // - RefreshAsync (page-independent repaint) -----------------------
 
     private static HudLiveInputs Live(double? heading = null) => new(
