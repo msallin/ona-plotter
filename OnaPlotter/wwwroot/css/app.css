@@ -3768,6 +3768,9 @@ html, body {
 .paths-row-live .paths-live { color: var(--sev-ok); font-weight: 700; }
 .paths-row-missing .paths-live { color: var(--sk-text-muted); }
 .paths-row-missing > * { opacity: 0.7; }
+/* A path that should be set but is not (anchor radius while not armed). */
+.paths-row-warn .paths-live,
+.paths-row-warn .paths-value { color: var(--sev-warn); font-weight: 700; }
 .paths-path {
     font-family: var(--bs-font-monospace, monospace);
     color: var(--sk-text);

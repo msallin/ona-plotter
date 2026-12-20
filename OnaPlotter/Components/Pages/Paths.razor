@@ -60,14 +60,15 @@
             @foreach (var p in group.Paths)
             {
                 string? value = p.GetValue?.Invoke(Data);
-                bool live = value is not null || (p.IsLive?.Invoke(liveState) ?? false);
-                <div class="paths-row @(live ? "paths-row-live" : "paths-row-missing")" role="row">
-                    <span class="paths-live" role="cell" title="@(live ? "Published" : "Not seen this session")">
-                        @(live ? "\u2713" : "\u2013")
+                var state = RowStateOf(value, p.IsWarning?.Invoke(Data) ?? false,
+                    p.IsLive?.Invoke(liveState) ?? false);
+                <div class="paths-row @RowClass(state)" role="row">
+                    <span class="paths-live" role="cell" title="@RowTitle(state)">
+                        @RowGlyph(state)
                     </span>
                     <code class="paths-path" role="cell">@p.Path</code>
                     <span class="paths-value" role="cell">
-                        @(value ?? (live ? "(present)" : "\u2013"))
+                        @(value ?? (state == PathRowState.Live ? "(present)" : "\u2013"))
                     </span>
                     <span class="paths-use" role="cell">@p.UsedFor</span>
                     <span class="paths-plugin" role="cell">@((MarkupString)p.Plugin)</span>
@@ -92,7 +93,48 @@
         // bulk-context / REST-only paths (AIS, charts, flags) fall
         // back to IsLive against the seen-set.
         Func<NavigationData, string?>? GetValue = null,
-        Func<HashSet<string>, bool>? IsLive = null);
+        Func<HashSet<string>, bool>? IsLive = null,
+        // True when the value text is a warning about a path that should
+        // be set but is not (e.g. the anchor radius while not armed): the
+        // row shows the text without claiming the path was published.
+        Func<NavigationData, bool>? IsWarning = null);
+
+    /// <summary>What the Live column says about a row.</summary>
+    public enum PathRowState { Live, Missing, Warning }
+
+    /// <summary>A warning wins over a value: its text explains a path
+    /// that was not published. Otherwise a value, or a bulk / REST path
+    /// in the seen-set, is live.</summary>
+    internal static PathRowState RowStateOf(string? value, bool warning, bool seen) =>
+        warning ? PathRowState.Warning
+        : value is not null || seen ? PathRowState.Live
+        : PathRowState.Missing;
+
+    // Exhaustive over PathRowState: a new state must pick its class,
+    // tooltip and glyph here.
+    private static string RowClass(PathRowState state) => state switch
+    {
+        PathRowState.Live => "paths-row-live",
+        PathRowState.Missing => "paths-row-missing",
+        PathRowState.Warning => "paths-row-warn",
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
+    internal static string RowTitle(PathRowState state) => state switch
+    {
+        PathRowState.Live => "Published",
+        PathRowState.Missing => "Not seen this session",
+        PathRowState.Warning => "Not set - needs attention",
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
+    internal static string RowGlyph(PathRowState state) => state switch
+    {
+        PathRowState.Live => "\u2713",
+        PathRowState.Missing => "\u2013",
+        PathRowState.Warning => "!",
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
 
     private record PathGroup(string Title, List<PathInfo> Paths)
     {
@@ -303,7 +345,8 @@
                         : null),
                 new("navigation.anchor.maxRadius", "Anchor-watch alarm circle size",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+ (PUT navigation.anchor.maxRadius)",
-                    GetValue: d => AnchorMaxRadiusValue(d.AnchorIncomplete, d.AnchorMaxRadius)),
+                    GetValue: d => AnchorMaxRadiusValue(d.AnchorIncomplete, d.AnchorMaxRadius),
+                    IsWarning: d => d.AnchorIncomplete),
                 new("navigation.anchor.currentRadius", "Distance-from-anchor HUD, drag detection",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+",
                     GetValue: d => Metres(d.AnchorCurrentRadius, "F1")),
