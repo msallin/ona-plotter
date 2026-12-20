@@ -61,6 +61,7 @@ public class WeatherForecastViewTests
         var view = Build(forecast: Forecast(points));
 
         await Assert.That(view.Rows[0].Gust).IsEqualTo("");
+        await Assert.That(view.Rows[0].GustClass).IsEqualTo("");
         await Assert.That(view.Summary).IsEqualTo("12 kn 37°T · → 1019 hPa");
     }
 

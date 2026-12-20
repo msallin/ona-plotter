@@ -37,7 +37,7 @@ else
                             <WindArrow FromDeg="Format.WholeDegrees(p.WindDirectionRad)" />
                             <span class="wx-kn">@WeatherFormat.Knots(p.WindSpeedMs)</span>
                         </span>
-                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs)" role="cell">@WeatherFormat.Gust(p.GustMs, p.WindSpeedMs)</span>
+                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs)" role="cell">@WeatherFormat.Gust(p.GustMs, p.WindSpeedMs)</span>
                         <span class="wx-waves" role="cell">@WeatherFormat.Waves(p)</span>
                     }
                 </div>
