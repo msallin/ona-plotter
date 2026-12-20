@@ -162,7 +162,29 @@ function installObserverStub() {
     };
     observers.mutation = mutationObservers;
     globalThis.getComputedStyle = () => ({ rowGap: '8px' });
+    // Resize publishes wait for the next animation frame: the stub queues
+    // frames like a browser, `observers.frames.flush()` runs them.
+    const frames = { queue: new Map(), next: 1, cancelled: [] };
+    frames.flush = () => {
+        const due = [...frames.queue.values()];
+        frames.queue.clear();
+        for (const cb of due) cb();
+    };
+    globalThis.requestAnimationFrame = (cb) => {
+        const id = frames.next++;
+        frames.queue.set(id, cb);
+        return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => { frames.cancelled.push(id); frames.queue.delete(id); };
+    observers.frames = frames;
     return observers;
+}
+
+/** Delivers a resize to the first ResizeObserver and runs the frame it
+ * schedules, so the test reads what the next frame publishes. */
+function fireResize(observers) {
+    observers[0].cb();
+    observers.frames.flush();
 }
 
 describe('observeBottomStack', () => {
@@ -171,6 +193,8 @@ describe('observeBottomStack', () => {
         delete globalThis.ResizeObserver;
         delete globalThis.MutationObserver;
         delete globalThis.getComputedStyle;
+        delete globalThis.requestAnimationFrame;
+        delete globalThis.cancelAnimationFrame;
     });
 
     it('is a no-op without a map container', () => {
@@ -187,8 +211,54 @@ describe('observeBottomStack', () => {
 
         // Route card collapses: the stack empties, corners drop back.
         stack.height = 0;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--bc-stack-h'], '0px');
+    });
+
+    it('publishes a resize on the next frame, once per frame', () => {
+        // Writing inside the ResizeObserver delivery would resize the
+        // centre stack in the same frame (a reported ResizeObserver loop).
+        const observers = installObserverStub();
+        const { mapElement, stack, props } = fakeMap(72);
+        observeBottomStack(mapElement);
+        assert.equal(props['--bc-stack-h'], '80px', 'the first publish is at once');
+
+        stack.height = 40;
+        observers[0].cb();
+        observers[0].cb();
+        assert.equal(props['--bc-stack-h'], '80px', 'nothing written inside the delivery');
+        assert.equal(observers.frames.queue.size, 1, 'two resizes, one frame');
+        observers.frames.flush();
+        assert.equal(props['--bc-stack-h'], '48px');
+
+        // The next resize gets a frame of its own.
+        stack.height = 0;
+        observers[0].cb();
+        assert.equal(observers.frames.queue.size, 1);
+        observers.frames.flush();
+        assert.equal(props['--bc-stack-h'], '0px');
+    });
+
+    it('a child added publishes at once', () => {
+        const observers = installObserverStub();
+        const { mapElement, container, props } = fakeMap(0);
+        observeBottomStack(mapElement);
+        container.children.push(fakeStrip(64));
+        observers.mutation[0].cb();
+        assert.equal(props['--safety-strip-h'], '72px');
+        assert.equal(observers.frames.queue.size, 0);
+    });
+
+    it('detaching cancels a pending frame', () => {
+        const observers = installObserverStub();
+        const { mapElement, stack, props } = fakeMap(72);
+        observeBottomStack(mapElement);
+        stack.height = 0;
+        observers[0].cb();
+        detachBottomStack();
+        assert.equal(observers.frames.cancelled.length, 1);
+        observers.frames.flush();
+        assert.equal(props['--bc-stack-h'], '80px', 'no publish after detach');
     });
 
     it('publishes the bottom-right stack height', () => {
@@ -204,7 +274,7 @@ describe('observeBottomStack', () => {
         for (const el of [stack, br, container]) assert.ok(observers[0].targets.includes(el));
 
         br.height = 0;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--br-stack-h'], '0px');
     });
 
@@ -254,7 +324,7 @@ describe('observeBottomStack', () => {
 
         // The bar wraps onto one row (landscape): resize republishes.
         bar.height = 62;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--edit-bar-h'], '70px');
 
         // Save / Cancel: the bar leaves, the offset drops and the
@@ -281,7 +351,7 @@ describe('observeBottomStack', () => {
 
         // Short map: the readouts go side by side.
         strip.height = 46;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--safety-strip-h'], '54px');
 
         container.children = [];
@@ -351,13 +421,13 @@ describe('observeBottomStack', () => {
         // A card that only changes width republishes through its own
         // observation (the zero-wide stack does not resize).
         autopilot.width = 236;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--br-stack-w'], '244px');
 
         // The autopilot card leaves: it is no longer observed and the
         // compass alone sets the width.
         br.children.splice(0, 1);
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--br-stack-w'], '94px');
         assert.ok(!observers[0].targets.includes(autopilot));
     });
@@ -391,7 +461,7 @@ describe('observeBottomStack', () => {
         assert.ok(observers.mutation[0].targets.includes(tl));
 
         depth.width = 140;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--bl-stack-w'], '148px');
     });
 
@@ -416,7 +486,7 @@ describe('observeBottomStack', () => {
         observeBottomStack(mapElement);
 
         controlBar.button.right = 930;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--layers-btn-right'], '350px');
     });
 
@@ -430,7 +500,7 @@ describe('observeBottomStack', () => {
 
         container.right = 1120;
         controlBar.button.right = 810;
-        observers[0].cb();
+        fireResize(observers);
         assert.equal(props['--layers-btn-right'], '310px');
     });
 
