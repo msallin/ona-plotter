@@ -284,9 +284,11 @@ test('a Set in flight survives a route edit: the reopened panel stays busy, the 
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
-// Clear of the own-boat marker, which draws over the move handle when
-// the two overlap at the default zoom.
+// About 130 m north of the boat, clear of the own-boat marker.
 const PIN_FAR = { path: 'navigation.anchor.position', value: { latitude: 43.2012, longitude: -7.6 } };
+// Under the own-boat marker: the boat lies about 11 m south of its
+// anchor, so Leaflet stacks the boat (lower on screen) over the pin.
+const PIN_ON_BOAT = PIN;
 
 /** Tap Move and drag the anchor's handle 60 px to the right. */
 async function dragAnchor(page) {
@@ -295,6 +297,9 @@ async function dragAnchor(page) {
     await expect(handle).toBeVisible();
     const b = await handle.boundingBox();
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    // The handle, not a marker drawn over it, takes the press.
+    expect(await page.evaluate(([px, py]) =>
+        !!document.elementFromPoint(px, py)?.closest('.anchor-move-handle'), [x, y])).toBe(true);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 30, y, { steps: 5 });
@@ -305,7 +310,8 @@ async function dragAnchor(page) {
 test('armed elsewhere during the move PUT: no radius is sent, the panel says so', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    const send = await controllableStream(page, [POSITION, PIN_FAR]);
+    // The boat sits on the pin: the handle must still be grabbable.
+    const send = await controllableStream(page, [POSITION, PIN_ON_BOAT]);
     let release;
     const held = new Promise(r => { release = r; });
     let radiusPuts = 0;

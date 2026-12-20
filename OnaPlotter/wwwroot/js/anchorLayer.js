@@ -83,6 +83,11 @@ let _lastRadiusLineKey = null;
 // dragged position for C# to read on commit; null when move mode is off.
 let anchorMoveHandle = null;
 let anchorMovedLatLng = null;
+// Leaflet stacks markers by screen y plus zIndexOffset. The highest
+// other offsets are the own boat (1000) and the active waypoint (2000);
+// overlapping markers differ in screen y by about an icon height, so
+// 10000 keeps the handle on top of either.
+export const MOVE_HANDLE_Z_OFFSET = 10000;
 
 // Min boat-tail movement (m) within the sample window before we
 // repaint the trail polyline. GPS noise at rest is bounded ~0.5 m;
@@ -310,7 +315,10 @@ export function setAnchorMoveMode(enable) {
         anchorMoveHandle = L.marker(ll, {
             draggable: true,
             keyboard: false,
-            zIndexOffset: 1000,
+            // Above every other chart marker: the own-boat marker
+            // (1000) sits on the pin whenever the boat lies close to
+            // its anchor and would otherwise take the drag.
+            zIndexOffset: MOVE_HANDLE_Z_OFFSET,
             icon: L.divIcon({
                 className: 'anchor-move-handle',
                 html: '<div class="anchor-move-handle-dot"></div>',

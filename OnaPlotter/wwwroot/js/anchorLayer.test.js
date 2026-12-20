@@ -35,13 +35,16 @@ async function freshLayer() {
         circleMarker: (ll, o) => { const l = stubLayer(ll, o); created.push(['marker', l]); return l; },
         circle: (ll, o) => { const l = stubLayer(ll, o); created.push(['circle', l]); return l; },
         polyline: (ll, o) => { const l = stubLayer([0, 0], o); created.push(['line', l]); return l; },
+        marker: (ll, o) => { const l = stubLayer([ll.lat, ll.lng], o); created.push(['handle', l]); return l; },
+        divIcon: o => o,
     };
     const mod = await import(`./anchorLayer.js?t=${Date.now()}_${Math.random()}`);
     mod.init({ removeLayer() {} }, { colors });
     const circle = () => created.filter(([k]) => k === 'circle').at(-1)[1];
     const marker = () => created.filter(([k]) => k === 'marker').at(-1)[1];
     const lines = () => created.filter(([k]) => k === 'line').map(([, l]) => l);
-    return { mod, circle, marker, lines };
+    const handle = () => created.filter(([k]) => k === 'handle').at(-1)?.[1];
+    return { mod, circle, marker, lines, handle };
 }
 
 // ~0.0009 deg of latitude is ~100 m north of the anchor.
@@ -187,5 +190,18 @@ describe('incomplete anchor (radius not set)', () => {
         mod.setAnchor(...ANCHOR, 30, true);
         mod.setBoatPosition(...INSIDE);
         assert.equal(lines().at(-1).style.color, '#f59e0b');
+    });
+});
+
+describe('anchor move handle', () => {
+    it('stacks above the own-boat marker so it can be grabbed with the boat on the pin', async () => {
+        // At anchor the boat usually lies within a few metres of the pin.
+        // Own boat: zIndexOffset 1000; active waypoint: 2000.
+        const { mod, handle } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30, true);
+        mod.setAnchorMoveMode(true);
+        assert.equal(handle().style.draggable, true);
+        assert.equal(handle().style.zIndexOffset, mod.MOVE_HANDLE_Z_OFFSET);
+        assert.ok(mod.MOVE_HANDLE_Z_OFFSET > 2000);
     });
 });
