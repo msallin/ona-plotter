@@ -48,6 +48,8 @@ public sealed class SafetyBootstrap : IHostedService
                 services.GetRequiredService<AlarmEvaluationDriver>();
                 services.GetRequiredService<AutoAdvanceService>();
                 services.GetRequiredService<INavigationAverages>();
+                // Stamps "anchor dropped, no radius" even while its rule is off.
+                services.GetRequiredService<AnchorIncompleteTracker>();
             },
             logger)
     {

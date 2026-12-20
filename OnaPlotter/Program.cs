@@ -99,6 +99,13 @@ builder.Services.AddSingleton<IAlarmRule, AisSartAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, ShallowAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, AnchorTideAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, AnchorDragAlarmRule>();
+// ANCHOR NOT ARMED: the tracker stamps the drop-without-radius time (it
+// observes the client itself, so a disabled rule doesn't lose the clock);
+// the concrete rule is also handed to ServerNotificationsAlarmRule, which
+// hides the plugin's own incomplete alarm while this one shows.
+builder.Services.AddSingleton<AnchorIncompleteTracker>();
+builder.Services.AddSingleton<AnchorIncompleteAlarmRule>();
+builder.Services.AddSingleton<IAlarmRule>(sp => sp.GetRequiredService<AnchorIncompleteAlarmRule>());
 // One moored-vessel classifier shared by CpaAlarmRule and the Harbor-mode filter.
 builder.Services.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
 // The one CPA classifier, shared by CpaAlarmRule, the chart chip and the

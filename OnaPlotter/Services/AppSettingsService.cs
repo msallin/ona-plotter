@@ -133,6 +133,7 @@ public sealed class AppSettingsService : IAppSettings
         _anchorAutoRadiusSafetyMargin,
         _manualAnchorRadiusMeters,
         _anchorChainLengthMeters,
+        _anchorIncompleteAlarmMinutes,
         _deadmanTimeoutMinutes,
         _deadmanNightMinutes,
         _snoozeDurationMinutes,
@@ -411,6 +412,16 @@ public sealed class AppSettingsService : IAppSettings
     // is a length, so 0 ("none entered") is the floor.
     private readonly Setting<double> _anchorChainLengthMeters = Setting.Number(
         SettingKeys.AnchorChainLengthMeters, 0.0, normalize: v => Math.Max(0, v), format: "F1");
+    public double AnchorIncompleteAlarmMinutes => _anchorIncompleteAlarmMinutes.Value;
+    // Whole minutes, as the Settings input steps. At least 1 so the alarm
+    // can't fire on the drop tick itself, at most 60: a longer gap with
+    // no drag check is no longer a reminder.
+    private readonly Setting<double> _anchorIncompleteAlarmMinutes = Setting.Number(
+        SettingKeys.AnchorIncompleteAlarmMinutes, DefaultAnchorIncompleteAlarmMinutes,
+        normalize: v => Math.Clamp(
+            double.IsFinite(v) ? Math.Round(v, MidpointRounding.AwayFromZero) : DefaultAnchorIncompleteAlarmMinutes,
+            1.0, 60.0));
+    private const double DefaultAnchorIncompleteAlarmMinutes = 5.0;
     public double DeadmanTimeoutMinutes => _deadmanTimeoutMinutes.Value;
     private readonly Setting<double> _deadmanTimeoutMinutes = Setting.Number(
         SettingKeys.DeadmanTimeoutMinutes, 0.0, format: "F1");
@@ -1252,6 +1263,7 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetAnchorChainLengthMetersAsync(double value) => SetAsync(_anchorChainLengthMeters, value);
 
     public Task SetDeadmanTimeoutMinutesAsync(double value) => SetAsync(_deadmanTimeoutMinutes, value);
+    public Task SetAnchorIncompleteAlarmMinutesAsync(double value) => SetAsync(_anchorIncompleteAlarmMinutes, value);
 
     public Task SetDeadmanNightMinutesAsync(double value) => SetAsync(_deadmanNightMinutes, value);
 

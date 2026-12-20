@@ -65,6 +65,7 @@ internal sealed class FakeSettings : IAppSettings
     public double WindShiftMinTrueWindSpeed { get; set; } = 3.0;
     public double AnchorTideSafetyMargin { get; set; } = 1.0;
     public double AnchorTideHorizonHours { get; set; } = 24.0;
+    public double AnchorIncompleteAlarmMinutes { get; set; } = 5.0;
     public double AnchorAutoRadiusSafetyMargin { get; set; } = 5.0;
     public double ManualAnchorRadiusMeters { get; set; } = 30.0;
     public double AnchorChainLengthMeters { get; set; } = 0.0;
@@ -210,6 +211,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetWindShiftMinTrueWindSpeedAsync(double v) { WindShiftMinTrueWindSpeed = v; return Task.CompletedTask; }
     public Task SetAnchorTideSafetyMarginAsync(double v) => Task.CompletedTask;
     public Task SetAnchorTideHorizonHoursAsync(double v) { AnchorTideHorizonHours = v; return Task.CompletedTask; }
+    public Task SetAnchorIncompleteAlarmMinutesAsync(double v) { AnchorIncompleteAlarmMinutes = v; return Task.CompletedTask; }
     public Task SetAnchorAutoRadiusSafetyMarginAsync(double v) { AnchorAutoRadiusSafetyMargin = v; return Task.CompletedTask; }
     public Task SetManualAnchorRadiusMetersAsync(double v) => Task.CompletedTask;
     public Task SetAnchorChainLengthMetersAsync(double v) { AnchorChainLengthMeters = Math.Max(0, v); return Task.CompletedTask; }

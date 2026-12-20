@@ -617,6 +617,13 @@ read it. A null `maxRadius` delta nulls the radius only (a fresh
 subscription replays it after the pin mid-gap); the pin goes with a null
 position. `AnchorPanelReopenPolicy` reopens the Set-radius panel on the
 page-local first sighting of that state and remembers a dismissal per pin.
+ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
+`AnchorIncompleteTracker`, a singleton observing the client itself (the
+manager skips a disabled rule's Check) that persists the first sighting
+per pin in `anchor.incompleteSince.v1`. `ServerNotificationsAlarmRule`
+hides the plugin's own Incomplete Anchor Alarm (exact message match on
+`notifications.navigation.anchor`) only while that rule is on and firing;
+the plugin's other alarms on that path ("No position received") always show.
 
 **Cruise/Race mode is a preset, not a lockout.** Mode flips defaults and
 surfaces mode-specific overlays; every individual toggle still works in
