@@ -50,6 +50,7 @@
 @inject OnaPlotter.Services.Pois.IMarinePoiService MarinePois
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
+@inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
 @inject ILogger<Map> Logger
 @inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
 @inject OnaPlotter.Services.Weather.WeatherForecastStore WeatherStore
@@ -737,6 +738,16 @@
     private OnaPlotter.Services.Map.WeatherOverlayController? _weather;
     private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
     private OnaPlotter.Services.Map.ChartLayerController? _charts;
+    private OnaPlotter.Services.Map.ChartCatalog? _catalog;
+
+    protected override void OnInitialized()
+    {
+        // Built before the page's first await, so DisposeAsync always
+        // finds it: a catalog started after the page is gone stays inert.
+        _catalog = new OnaPlotter.Services.Map.ChartCatalog(
+            ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
+        _catalog.Changed += HandleChartCatalogChanged;
+    }
 
     // OSM marine-POI overlay (Layers > Marine services). JS bridge +
     // controller; the controller owns the cache-first render loop and
@@ -1653,6 +1664,9 @@
         // so a Replace that fires 50+ Changed events still coalesces to
         // one drain pass; they hold until the snapshot is drawn
         // (_resourceBootstrapDone).
+        // A page left during the awaits above has already unsubscribed;
+        // subscribing now would leave these handlers behind for good.
+        if (_disposing) return;
         ResourceStore.OnRouteChanged += _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved += _routeRemovals.Enqueue;
         ResourceStore.OnWaypointChanged += _waypointChanges.Enqueue;
@@ -1719,30 +1733,21 @@
 
         // Restore persisted settings (including enabled charts/routes) before
         // applying defaults so user choices survive a reload; the chart
-        // sort and restore below read them. Settings init is idempotent
+        // catalog and restore below read them. Settings init is idempotent
         // (SafetyBootstrap runs it once at startup) so this call is
         // essentially free after the first paint.
         await Settings.InitializeAsync();
 
-        // Subscribed before the fetch so a server that comes up while it
-        // runs (the iPad booted before the Pi) still gets its charts
-        // listed and restored; ApplyChartListAsync keeps whichever of the
-        // two answers carries the server's charts.
-        SignalkClient.OnConnectionChanged += HandleChartServerConnectionChanged;
-
         // Charts / buddies are NOT in ResourceStore - they come from
         // their own SignalK endpoints, so we still fetch them here.
         // Parallel WhenAll keeps the wall-clock to the longest single
-        // round-trip. SafeLoad swallows per-call failures so one bad
-        // endpoint can't take the rest down.
-        var chartsTask  = SafeLoad(() => ChartApi.GetAllAsync(),  "charts");
+        // round-trip. The chart catalog keeps fetching after this first
+        // list while saved charts are missing (server or charts plugin
+        // not up yet) and raises Changed, where the saved charts are
+        // drawn (HandleChartCatalogChanged).
+        var chartsTask  = _catalog!.StartAsync();
         var buddiesTask = BuddyListApi.GetAllAsync();
         await Task.WhenAll(chartsTask, buddiesTask);
-
-        // Re-enables the charts the helm had on before navigating away /
-        // reloading. Saved charts the list lacks (server offline) stay
-        // saved and restore once a re-fetch on reconnect lists them.
-        await ApplyChartListAsync(chartsTask.Result ?? []);
 
         // First-run seeding: auto-enable the built-in OSM + OpenSeaMap
         // charts (the basemap pair) plus any
@@ -1758,9 +1763,14 @@
         // them by Identifier rather than Name is more robust because
         // a SK plugin could theoretically also publish a chart named
         // "OpenStreetMap".
+        //
+        // On a first boot with the server offline only the built-ins
+        // are listed, so no Signal K "seamap" chart is seeded: seeding
+        // is a one-time default, and enabling charts that turn up later
+        // would override whatever the helm picked meanwhile.
         if (!Settings.ChartsSeeded)
         {
-            await _charts!.EnableAsync(availableCharts.Where(chart =>
+            await _charts!.EnableAsync(_catalog.Charts.Where(chart =>
                 BuiltInCharts.IsBuiltIn(chart.Identifier)
                 || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
                 || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase)));
@@ -1862,6 +1872,8 @@
         // pre-tinted by the helm doesn't flash unfiltered for one
         // paint while the OnSettingsChanged path catches up.
         await PushChartFilterAsync();
+        // Same reason as before the ResourceStore subscriptions.
+        if (_disposing) return;
         Settings.OnSettingsChanged += HandleSettingsChanged;
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
@@ -1887,6 +1899,9 @@
 
         await Task.Yield();
 
+        // The timer and the subscription below outlive a page left
+        // during the yield (DisposeAsync has already run).
+        if (_disposing) return;
         aisTimer = new System.Threading.Timer(_ => _ = PushAisTargets(), null, AisPushInitialDelayMs, AisPushIntervalMs);
         // AtoNs push once after init, then on the AIS tick whenever the
         // store changed. AtonsVisible is honoured by setAtonsVisible
@@ -3600,46 +3615,20 @@
         RebuildFilteredLayers();
     }
 
-    /// <summary>
-    /// Takes a fetched chart list and draws the saved charts it carries.
-    /// A list holding the server's charts is never swapped for one
-    /// without them: ChartApi answers a failed fetch with the built-ins
-    /// only, and a late failed answer must not take the server's charts
-    /// (and their quick-bar chips) off the page.
-    /// </summary>
-    private async Task ApplyChartListAsync(List<SignalkChart> charts)
+    private async void HandleChartCatalogChanged()
     {
-        if (!ListsServerCharts(availableCharts) || ListsServerCharts(charts))
-        {
-            availableCharts = charts;
-            ReSortAvailableCharts();
-        }
-        await _charts!.RestoreAsync(availableCharts);
-    }
-
-    private static bool ListsServerCharts(List<SignalkChart> charts) =>
-        charts.Exists(c => !BuiltInCharts.IsBuiltIn(c.Identifier));
-
-    private async void HandleChartServerConnectionChanged()
-    {
-        try { await InvokeAsync(ReloadChartsFromServerAsync); }
+        try { await InvokeAsync(ApplyChartCatalogAsync); }
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>
-    /// On a connect edge, re-fetches the chart list while it holds only
-    /// the built-ins (the server wasn't reachable when it was fetched),
-    /// so the saved Signal K charts restore and their quick-bar chips
-    /// come back without a reload. A list that already holds the
-    /// server's charts is left alone: re-fetching it on every reconnect
-    /// over a flaky link would buy nothing.
-    /// </summary>
-    private async Task ReloadChartsFromServerAsync()
+    /// <summary>Shows the catalog's new list and draws the saved charts
+    /// it now carries.</summary>
+    private async Task ApplyChartCatalogAsync()
     {
-        if (!SignalkClient.IsConnected || !mapInitialized || ListsServerCharts(availableCharts)) return;
-        var charts = await SafeLoad(() => ChartApi.GetAllAsync(), "charts");
-        if (charts is null || !mapInitialized) return;
-        await ApplyChartListAsync(charts);
+        if (_catalog is null || _charts is null || !mapInitialized) return;
+        availableCharts = [.. _catalog.Charts];
+        ReSortAvailableCharts();
+        await _charts.RestoreAsync(_catalog.Charts);
         StateHasChanged();
     }
 
@@ -4842,8 +4831,9 @@
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
-        SignalkClient.OnConnectionChanged -= HandleChartServerConnectionChanged;
         CollisionPause.Changed -= HandleConnectionChanged;
+        _catalog?.Dispose();
+        _charts?.MarkDisposed();
         RouteForecasts.Changed -= HandleRouteForecastChanged;
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
