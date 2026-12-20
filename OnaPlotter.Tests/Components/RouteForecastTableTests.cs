@@ -43,12 +43,16 @@ public class RouteForecastTableTests
     [Test]
     public async Task GustEqualToTheMean_EmptyGustCell()
     {
+        // 35 kn mean with a 35 kn gust: an empty cell with no severity class.
         using var ctx = new BunitContext();
-        var point = new WeatherPoint(Now.AddHours(2), WindSpeedMs: 6.2, WindDirectionRad: Math.PI, GustMs: 6.2);
+        var point = new WeatherPoint(Now.AddHours(2), WindSpeedMs: 18.0, WindDirectionRad: Math.PI, GustMs: 18.0);
 
         var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, false, ""));
 
-        await Assert.That(cut.Find(".wx-gust").TextContent.Trim()).IsEqualTo("");
+        var cell = cut.Find(".wx-gust");
+        await Assert.That(cell.TextContent.Trim()).IsEqualTo("");
+        await Assert.That(cell.ClassList.Contains("wx-strong")).IsFalse();
+        await Assert.That(cell.ClassList.Contains("wx-gale")).IsFalse();
     }
 
     [Test]
