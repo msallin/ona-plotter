@@ -117,6 +117,20 @@ public class MapHudTests
     }
 
     [Test]
+    public async Task WindLabel_Names_Dial_And_Number()
+    {
+        // The label carries both names; app.css shows "AW/TW" next to the
+        // two-arrow dial and "AWS" on a compact map, where the dial is
+        // hidden and the label must name the single AWS number.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new NavigationData());
+
+        var label = cut.Find(".hud-stack-tr .hud-label");
+        await Assert.That(label.QuerySelector(".wind-label-dial")!.TextContent).IsEqualTo("AW/TW");
+        await Assert.That(label.QuerySelector(".wind-label-aws")!.TextContent).IsEqualTo("AWS");
+    }
+
+    [Test]
     public async Task Expanded_TopLeft_Shows_DMS_Position_When_Fix_Available()
     {
         using var ctx = new Bunit.BunitContext();
