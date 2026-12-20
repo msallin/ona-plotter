@@ -18,7 +18,9 @@
     var canSet = OnAdjust.HasDelegate;
     <div class="hud-panel hud-card anchor-panel anchor-incomplete @(canSet ? "anchor-panel-tappable" : "")"
          @onclick="@(canSet ? OnAdjust : default)"
+         @onkeydown="OnKeyDown"
          role="@(canSet ? "button" : null)"
+         tabindex="@(canSet ? "0" : null)"
          title="@(canSet ? "Tap to set the alarm radius" : null)">
         <div class="hud-card-title">
             <span class="hud-card-name">Anchor Watch</span>
@@ -35,7 +37,9 @@ else if (Snapshot.Visible)
     var canAdjust = OnAdjust.HasDelegate;
     <div class="hud-panel hud-card anchor-panel @(Snapshot.Dragging ? "anchor-alarm" : "") @(canAdjust ? "anchor-panel-tappable" : "")"
          @onclick="@(canAdjust ? OnAdjust : default)"
+         @onkeydown="OnKeyDown"
          role="@(canAdjust ? "button" : null)"
+         tabindex="@(canAdjust ? "0" : null)"
          title="@(canAdjust ? "Tap to adjust the alarm radius" : null)">
             <div class="hud-card-title">
                 <span class="hud-card-name">Anchor Watch</span>
@@ -115,6 +119,15 @@ else if (Snapshot.Visible)
     /// gesture so the two operations don't share a button.
     /// Null / not-wired = card is non-interactive.</summary>
     [Parameter] public EventCallback OnAdjust { get; set; }
+
+    /// <summary>Keyboard activation for the tappable card (Enter /
+    /// Space, as a native button). Inert when OnAdjust isn't wired: the
+    /// card then has no tabindex and can't take focus anyway.</summary>
+    private async Task OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (!OnAdjust.HasDelegate) return;
+        if (e.Key is "Enter" or " ") await OnAdjust.InvokeAsync();
+    }
 
     /// <summary>Normalise a bearing in radians to whole degrees on
     /// [0, 360). Returns null when the input is null, NaN, or
