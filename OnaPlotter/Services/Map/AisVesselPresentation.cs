@@ -79,16 +79,21 @@ public static class AisVesselPresentation
         radar ? AisTone.Radar : buddy ? AisTone.Buddy : AisTone.Ship;
 
     /// <summary>
-    /// Whether the name label is drawn. Needs a display name; hidden past
-    /// the helm's "AIS inactive" threshold so a chart full of ghost
-    /// MMSIs doesn't drown the live targets, except for SART beacons and
-    /// buddies (life-safety and "where's my friend" tolerate lateness).
-    /// Harbour mode and the global labels toggle are applied by the
-    /// renderer on top.
+    /// How the name label is drawn. Needs a display name. A distress
+    /// beacon (SART, AIS-MOB, EPIRB) is labelled always: its position is
+    /// the rescue, so neither harbour mode, the labels-off setting, the
+    /// overview zoom nor its age hides it. Any other target's label
+    /// yields to that declutter and is hidden past the helm's "AIS
+    /// inactive" threshold so a chart full of ghost MMSIs doesn't drown
+    /// the live targets, except for a buddy ("where's my friend"
+    /// tolerates lateness).
     /// </summary>
-    public static bool LabelVisible(string? displayName, double ageSeconds,
-        double inactiveSeconds, bool sart, bool buddy) =>
-        displayName is not null && (ageSeconds < inactiveSeconds || sart || buddy);
+    public static AisLabel Label(string? displayName, double ageSeconds,
+        double inactiveSeconds, bool beacon, bool buddy) =>
+        displayName is null ? AisLabel.Hidden
+        : beacon ? AisLabel.Always
+        : ageSeconds < inactiveSeconds || buddy ? AisLabel.Declutter
+        : AisLabel.Hidden;
 
     /// <summary>
     /// Closing-encounter overlay. Drawn only for a closing target

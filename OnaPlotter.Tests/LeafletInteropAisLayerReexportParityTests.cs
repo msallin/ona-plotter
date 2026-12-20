@@ -56,7 +56,7 @@ public class LeafletInteropAisLayerReexportParityTests
         {
             "init", "dispose", "setBoatPosition", "setFollow",
             "applyTrailUpdate", "acceptsUpdate", "toneColor",
-            "tipDotPartsByColor", "isCollapsedDot", "cpaChipCompact", "buildAisPopupHtml",
+            "tipDotPartsByColor", "isCollapsedDot", "cpaChipCompact", "buildAisPopupHtml", "labelShown",
         };
 
         await Assert.That(aisLayerExports.Count)

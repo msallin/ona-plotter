@@ -260,7 +260,8 @@ public sealed class AppSettingsService : IAppSettings
     /// also suppresses labels for as long as it's on, but the helm-set
     /// AisLabelsVisible flag is the persistent preference. Effective
     /// rule: labels render only when <c>AisLabelsVisible AND
-    /// !HarborMode</c>. Toggling harbor mode off does NOT silently
+    /// !HarborMode</c>, except a distress beacon's, which always
+    /// renders. Toggling harbor mode off does NOT silently
     /// resurrect labels the helm previously hid via this setting.</summary>
     public bool AisLabelsVisible => _aisLabelsVisible.Value;
     private readonly Setting<bool> _aisLabelsVisible = Setting.Bool(SettingKeys.AisLabelsVisible, true);

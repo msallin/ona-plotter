@@ -4,7 +4,8 @@
 //   * CPA crossing-situation overlay: projection lines, X markers at
 //     both CPA points and the labelled closest-approach segment.
 //   * Distance rings around own boat.
-//   * Harbor-mode / labels-off declutter of the name labels.
+//   * Harbor-mode / labels-off / overview-zoom declutter of the name
+//     labels C# marks as yielding to it.
 //
 // Every decision (colour role, opacity, label visibility, overlay mode,
 // titles, popup numbers, trail deltas) is made C#-side in
@@ -217,7 +218,23 @@ function flushVectorTips() {
 // Name labels are hidden below this zoom: at harbour-overview scale a
 // label per target turns into a wall of text over the chart.
 const AIS_LABEL_MIN_ZOOM = 12;
-let labelZoomOk = true;
+// Zoom the labels were last decided at, taken at zoomend so a push
+// mid-pinch decides at the settled zoom.
+let labelZoom = AIS_LABEL_MIN_ZOOM;
+
+/**
+ * Whether a target's name label is drawn. C# decides the label
+ * (AisVesselPresentation.Label): 'always' is drawn through the declutter,
+ * 'declutter' only while harbour mode is off, labels are on and the
+ * chart is at AIS_LABEL_MIN_ZOOM or closer; a hidden one is omitted.
+ *
+ * Example: ('always', { harborMode: true, labelsVisible: false, zoom: 9 }) -> true;
+ *          ('declutter', { harborMode: false, labelsVisible: true, zoom: 11 }) -> false
+ */
+export function labelShown(label, { harborMode, labelsVisible, zoom }) {
+    if (label === 'always') return true;
+    return label === 'declutter' && !harborMode && labelsVisible && zoom >= AIS_LABEL_MIN_ZOOM;
+}
 
 /**
  * Applies a C# trail update to the renderer's point list. A full `trail`
@@ -386,16 +403,16 @@ export function init(map, deps) {
         pane.style.pointerEvents = 'none';
     }
 
-    labelZoomOk = map.getZoom() >= AIS_LABEL_MIN_ZOOM;
+    labelZoom = map.getZoom();
     map.on('zoomend', onZoomEndLabels);
 }
 
 function onZoomEndLabels() {
     if (!mapRef) return;
-    const ok = mapRef.getZoom() >= AIS_LABEL_MIN_ZOOM;
-    if (ok === labelZoomOk) return;
-    labelZoomOk = ok;
-    rerenderLabels();
+    const zoom = mapRef.getZoom();
+    const crossed = (zoom >= AIS_LABEL_MIN_ZOOM) !== (labelZoom >= AIS_LABEL_MIN_ZOOM);
+    labelZoom = zoom;
+    if (crossed) rerenderLabels();
 }
 
 // Own-boat fix from the mux. The CPA overlay's own-side line starts
@@ -903,7 +920,8 @@ function createLabelSlot() {
 }
 
 function renderLabel(rec, s) {
-    const show = rec.v.labelVisible && !harborMode && aisLabelsVisible && labelZoomOk
+    const show = labelShown(rec.v.label,
+        { harborMode, labelsVisible: aisLabelsVisible, zoom: labelZoom })
         && !!s.displayName;
     const el = show ? rec.marker.getElement() : null;
     if (!el) {
@@ -1219,8 +1237,8 @@ export function setAisLabelsVisible(enabled) {
     rerenderLabels();
 }
 
-// Harbor mode hides name labels: hundreds of pontoon vessels stack into
-// a wall of text.
+// Harbor mode hides name labels that yield to the declutter: hundreds
+// of pontoon vessels stack into a wall of text.
 export function setHarborMode(enabled) {
     harborMode = !!enabled;
     rerenderLabels();

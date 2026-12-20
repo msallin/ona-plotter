@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     applyTrailUpdate, acceptsUpdate, toneColor, cpaChipCompact, tipDotPartsByColor,
-    isCollapsedDot,
+    isCollapsedDot, labelShown,
 } from './aisLayer.js';
 
 // applyTrailUpdate replays AisTrailBuffer deltas onto the renderer's
@@ -141,3 +141,42 @@ describe('isCollapsedDot', () => {
         assert.equal(isCollapsedDot([]), false);
     });
 });
+
+// labelShown applies the chart's declutter to the label mode C# sent
+// (AisVesselPresentation.Label): a distress beacon's 'always' label
+// stays through every gate, an ordinary target's 'declutter' one
+// yields to each.
+describe('labelShown', () => {
+    const clear = { harborMode: false, labelsVisible: true, zoom: 12 };
+    const gates = {
+        'harbour mode': { ...clear, harborMode: true },
+        'labels off': { ...clear, labelsVisible: false },
+        'zoom 11': { ...clear, zoom: 11 },
+    };
+
+    it('shows both with no gate closed', () => {
+        assert.equal(labelShown('always', clear), true);
+        assert.equal(labelShown('declutter', clear), true);
+    });
+
+    for (const [gate, state] of Object.entries(gates)) {
+        it(`${gate} keeps a beacon's label`, () => {
+            assert.equal(labelShown('always', state), true);
+        });
+
+        it(`${gate} hides an ordinary vessel's label`, () => {
+            assert.equal(labelShown('declutter', state), false);
+        });
+    }
+
+    it('keeps a beacon labelled with every gate closed', () => {
+        // Moored in harbour mode, labels off, zoomed out to the bay:
+        // the SART drifting past is still named.
+        assert.equal(labelShown('always', { harborMode: true, labelsVisible: false, zoom: 9 }), true);
+    });
+
+    it('never shows a hidden label', () => {
+        assert.equal(labelShown(undefined, clear), false);
+    });
+});
+

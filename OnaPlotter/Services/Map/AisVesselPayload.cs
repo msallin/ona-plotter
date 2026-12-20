@@ -57,6 +57,18 @@ public enum AisCpaOverlay
     [JsonStringEnumMemberName("warn")] Warn,
 }
 
+/// <summary>How a target's name label is drawn. <see cref="Declutter"/>
+/// yields to the chart's declutter (harbour mode, the labels-off
+/// setting, the overview zoom), which the renderer holds;
+/// <see cref="Always"/> stays through all of it.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AisLabel>))]
+public enum AisLabel
+{
+    [JsonStringEnumMemberName("hidden")] Hidden,
+    [JsonStringEnumMemberName("declutter")] Declutter,
+    [JsonStringEnumMemberName("always")] Always,
+}
+
 /// <summary>
 /// Identity fields that change only when AIS static data, the buddy list
 /// or the target source changes. Sent with a vessel on a full snapshot
@@ -152,10 +164,9 @@ public sealed record AisVesselPayload
     [JsonPropertyName("opacity"), JsonIgnore(Condition = SkipNull)]
     public string? Opacity { get; init; }
 
-    /// <summary>Name label shown (subject to the renderer's global
-    /// harbour-mode and labels toggles).</summary>
-    [JsonPropertyName("labelVisible"), JsonIgnore(Condition = SkipDefault)]
-    public bool LabelVisible { get; init; }
+    /// <summary>Name label, omitted when hidden.</summary>
+    [JsonPropertyName("label"), JsonIgnore(Condition = SkipDefault)]
+    public AisLabel Label { get; init; }
 
     /// <summary>COG-vector endpoint, null when stationary or COG / SOG
     /// unknown.</summary>
