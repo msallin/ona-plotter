@@ -17,8 +17,10 @@ namespace OnaPlotter.Services.Js;
 public interface IMapAnchorJs
 {
     /// <summary>Drop the anchor at the given lat/lon with the
-    /// stated swing-watch radius (metres).</summary>
-    Task SetAnchorAsync(double lat, double lon, double radiusMeters);
+    /// stated swing-watch radius (metres). <paramref name="incomplete"/>
+    /// draws the "radius not set" look in the same call (no ring flash
+    /// when the page opens mid-gap).</summary>
+    Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete);
 
     /// <summary>Clear the on-map anchor marker, ring, and trail.</summary>
     Task ClearAnchorAsync();

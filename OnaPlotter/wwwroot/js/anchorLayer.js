@@ -127,7 +127,10 @@ function restyleForBoatPosition() {
     anchorCircle.setStyle({ color: acColor, fillColor: acColor });
 }
 
-export function setAnchor(lat, lon, radiusM) {
+// `incomplete` draws the "dropped, radius NOT set" look in the same
+// call, so a page opened mid-gap never paints the green watch ring for a
+// frame before the separate setAnchorIncomplete call lands.
+export function setAnchor(lat, lon, radiusM, incomplete = false) {
     // Swallow calls that hit after the Map page unmounted. Blazor's
     // OnDataChanged handler dispatches asynchronously, so an in-flight
     // HandleDataChanged can land here after DisposeAsync -> dispose()
@@ -147,6 +150,19 @@ export function setAnchor(lat, lon, radiusM) {
     // renders without waiting for ANCHOR_TRAIL_SAMPLE_MS.
     if (hasBoatFix()) anchorTrail.push({ lat: selfLat, lon: selfLon, t: Date.now() });
     redrawAnchorRadiusOverlay(lat, lon, radiusM);
+    if (incomplete) setAnchorIncomplete(true);
+}
+
+// Colour of the boat-to-anchor line and the swing trail: amber while
+// the anchor is not armed, so nothing on the chart reads as a watch.
+function overlayColor() {
+    return anchorIncomplete ? INCOMPLETE_COLOR : colors.anchorOk;
+}
+
+function restyleOverlays() {
+    const color = overlayColor();
+    if (anchorRadiusLine) anchorRadiusLine.setStyle({ color });
+    if (anchorTrailLayer) anchorTrailLayer.setStyle({ color });
 }
 
 export function clearAnchor() {
@@ -187,6 +203,7 @@ export function setAnchorIncomplete(incomplete) {
     anchorIncomplete = !!incomplete;
     anchorPreviewing = false;
     if (!mapRef || !anchorMarker || !anchorCircle) return;
+    restyleOverlays();
     if (anchorIncomplete) {
         anchorMarker.setStyle({ color: INCOMPLETE_COLOR, fillColor: INCOMPLETE_COLOR, weight: 2 });
         if (typeof anchorMarker.bindTooltip === 'function'
@@ -354,7 +371,7 @@ function redrawAnchorRadiusOverlay(anchorLat, anchorLon, _radiusM) {
     if (!anchorRadiusLine) {
         anchorRadiusLine = L.polyline(
             [[selfLat, selfLon], [anchorLat, anchorLon]],
-            { color: colors.anchorOk, weight: 1.5, opacity: 0.7, dashArray: '4,3', interactive: false }
+            { color: overlayColor(), weight: 1.5, opacity: 0.7, dashArray: '4,3', interactive: false }
         ).addTo(mapRef);
     } else {
         anchorRadiusLine.setLatLngs([[selfLat, selfLon], [anchorLat, anchorLon]]);
@@ -423,7 +440,7 @@ function updateAnchorTrail(lat, lon) {
     if (anchorTrail.length < 2) return;
     if (!anchorTrailLayer) {
         anchorTrailLayer = L.polyline(anchorTrail.map(p => [p.lat, p.lon]), {
-            color: colors.anchorOk, weight: 2, opacity: 0.55,
+            color: overlayColor(), weight: 2, opacity: 0.55,
             dashArray: '2,4', interactive: false
         }).addTo(mapRef);
     } else if (drawn) {

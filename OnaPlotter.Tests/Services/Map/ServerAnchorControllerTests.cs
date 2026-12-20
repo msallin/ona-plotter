@@ -17,6 +17,7 @@ public class ServerAnchorControllerTests
     private sealed class FakeAnchorJs : IMapAnchorJs
     {
         public List<(double lat, double lon, double r)> Drops { get; } = [];
+        public List<bool> DropIncompletes { get; } = [];
         public int Clears { get; private set; }
         public List<bool> Raisings { get; } = [];
         public List<double> RadiusUpdates { get; } = [];
@@ -25,9 +26,10 @@ public class ServerAnchorControllerTests
         /// can pin that the radius lands before the incomplete flag clears.</summary>
         public List<string> Ordered { get; } = [];
 
-        public Task SetAnchorAsync(double lat, double lon, double radiusMeters)
+        public Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete)
         {
             Drops.Add((lat, lon, radiusMeters));
+            DropIncompletes.Add(incomplete);
             return Task.CompletedTask;
         }
 
@@ -163,10 +165,11 @@ public class ServerAnchorControllerTests
     }
 
     [Test]
-    public async Task Incomplete_Pushed_Once_On_The_Edge()
+    public async Task Incomplete_Drawn_In_The_First_Call_And_Not_Pushed_Again()
     {
-        // Helm dropped, radius not set yet: the chart must switch to the
-        // "Radius not set" look once, not on every tick.
+        // Page opened mid-gap: the first draw already carries the
+        // "Radius not set" look (no green ring flash), and later ticks
+        // push nothing more.
         var (sync, js, _, _) = NewSync();
         var data = new NavigationData();
         data.ApplyAnchorPosition(54.5, 11.2);
@@ -174,6 +177,27 @@ public class ServerAnchorControllerTests
         await sync.SyncAsync(data);
         await sync.SyncAsync(data);
 
+        await Assert.That(js.DropIncompletes).IsEquivalentTo([true]);
+        await Assert.That(js.Incompletes).IsEmpty();
+    }
+
+    [Test]
+    public async Task Armed_Anchor_Drawn_As_Armed()
+    {
+        var (sync, js, _, _) = NewSync();
+        await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
+        await Assert.That(js.DropIncompletes).IsEquivalentTo([false]);
+        await Assert.That(js.Incompletes).IsEmpty();
+    }
+
+    [Test]
+    public async Task Radius_Cleared_On_Armed_Anchor_Pushes_Incomplete()
+    {
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 30);
+        await sync.SyncAsync(data);
+        data.ClearAnchorRadius();
+        await sync.SyncAsync(data);
         await Assert.That(js.Incompletes).IsEquivalentTo([true]);
     }
 
@@ -188,7 +212,7 @@ public class ServerAnchorControllerTests
         data.Apply("navigation.anchor.maxRadius", 45.0);
         await sync.SyncAsync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("incomplete:True,radius:45,incomplete:False");
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:45,incomplete:False");
     }
 
     [Test]
@@ -205,7 +229,7 @@ public class ServerAnchorControllerTests
         await Assert.That(js.Clears).IsEqualTo(1);
 
         await sync.SyncAsync(data);
-        await Assert.That(js.Incompletes).IsEquivalentTo([true, true]);
+        await Assert.That(js.DropIncompletes).IsEquivalentTo([true, true]);
     }
 
     [Test]
