@@ -17,17 +17,22 @@ namespace OnaPlotter.Services.Map;
 /// is the part of it drawn right now. A saved chart the server doesn't
 /// list (server not up yet at boot, chart provider unmounted) stays
 /// saved until the helm switches it off, and <see cref="RestoreAsync"/>
-/// draws it once a later list carries it.
+/// draws it once a later list carries it. Ids of charts deleted from
+/// the server stay saved too: a list without them can't be told apart
+/// from a charts plugin still scanning its MBTiles, so pruning on it
+/// would drop charts that are about to appear.
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available; the settings must be
-/// loaded before the first call. Disposal via the wrapper's
-/// MarkDisposed.
+/// once the JS module reference is available. The settings must be
+/// initialised before construction (<c>SettingsBootstrap</c> loads
+/// them before the first render), because the constructor loads the
+/// quick bar from them. <see cref="MarkDisposed"/> goes with the JS
+/// wrapper's: a call still in flight then persists nothing.
 ///
 /// Threading: Blazor WASM is single-threaded; the controller assumes
 /// every public call runs on the renderer's synchronisation context.
 /// Calls may still interleave at their awaits (a tap while a restore
-/// is adding layers), which <see cref="RestoreAsync"/> allows for.
+/// is adding layers), which <see cref="DrawAsync"/> allows for.
 /// </summary>
 public sealed class ChartLayerController
 {
@@ -38,7 +43,9 @@ public sealed class ChartLayerController
 
     private readonly HashSet<string> _enabled = new(StringComparer.Ordinal);
     private readonly HashSet<string> _quickBar = new(StringComparer.Ordinal);
-    private bool _quickBarLoaded;
+    /// <summary>Ids whose JS add is awaiting its answer.</summary>
+    private readonly HashSet<string> _adding = new(StringComparer.Ordinal);
+    private bool _disposed;
 
     /// <summary>Chart ids drawn on the map right now. Bound directly
     /// into LayersPanel (which expects a <see cref="HashSet{T}"/>) and
@@ -46,9 +53,9 @@ public sealed class ChartLayerController
     /// controller owns the lifecycle.</summary>
     public HashSet<string> EnabledCharts => _enabled;
 
-    /// <summary>User-curated quick-bar set. Same binding rationale +
-    /// caveat as <see cref="EnabledCharts"/>. Empty until the first
-    /// restore or toggle loads it from the settings.</summary>
+    /// <summary>User-curated quick-bar set, loaded from the settings on
+    /// construction. Same binding rationale + caveat as
+    /// <see cref="EnabledCharts"/>.</summary>
     public HashSet<string> QuickBarCharts => _quickBar;
 
     /// <summary>Bumps on every change to <see cref="QuickBarCharts"/>, so
@@ -71,37 +78,60 @@ public sealed class ChartLayerController
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _display = display ?? throw new ArgumentNullException(nameof(display));
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
+        // Every quick-bar write starts from the saved members, including
+        // those the current chart list lacks.
+        _quickBar.UnionWith(_settings.QuickBarChartIds);
     }
+
+    /// <summary>The owning page is gone: calls still in flight finish
+    /// without writing settings (the JS wrapper answers every call
+    /// silently by then, so "drawn" no longer means anything).</summary>
+    public void MarkDisposed() => _disposed = true;
 
     /// <summary>
     /// Draws every saved chart that <paramref name="listed"/> carries
-    /// and isn't drawn yet. The page calls it with each chart list it
-    /// gets (on load, and again when the server comes back); saved
-    /// charts the list lacks stay saved for a later call. Restoring
-    /// doesn't change the helm's choice, so the enabled set isn't
-    /// written; the draw order and the quick bar are written at most
-    /// once each, for charts they didn't hold yet.
+    /// and isn't drawn yet, then re-applies the saved draw order. The
+    /// page calls it with each chart list it gets (on load, and again
+    /// when the server comes back); saved charts the list lacks stay
+    /// saved for a later call. Restoring doesn't change the helm's
+    /// choice, so the enabled set isn't written; the draw order and the
+    /// quick bar are written at most once each, for charts they didn't
+    /// hold yet.
     /// </summary>
     public async Task RestoreAsync(IEnumerable<SignalkChart> listed)
     {
-        EnsureQuickBarLoaded();
         var drawn = await DrawAsync(listed, IsSavedButNotDrawn);
+        if (drawn.Count == 0) return;
         await AdoptAsync(drawn);
+        // JS stacks every new layer on top, so charts restored after
+        // others (the server's, once it is up) would cover the built-ins
+        // whatever the helm's order says.
+        if (_disposed) return;
+        try
+        {
+            await _overlaysJs.SetChartLayerOrderAsync([.. _settings.ChartOrder]);
+        }
+        catch (Microsoft.JSInterop.JSException ex)
+        {
+            _toastError("stack", $"could not restore the draw order ({ex.Message})");
+        }
     }
 
     /// <summary>
-    /// Switches charts on and saves them: one write of the enabled set,
-    /// the draw order and the quick bar for the whole batch (first-run
-    /// seeding passes several). A chart whose layer JS rejects is
-    /// toasted and not saved.
+    /// Switches charts on and saves them: at most one write each of the
+    /// enabled set, the draw order and the quick bar for the whole batch
+    /// (first-run seeding passes several). A chart whose layer JS
+    /// rejects is toasted and not saved.
     /// </summary>
     public async Task EnableAsync(IEnumerable<SignalkChart> charts)
     {
-        EnsureQuickBarLoaded();
         var drawn = await DrawAsync(charts, static _ => true);
         if (drawn.Count == 0) return;
         await AdoptAsync(drawn);
-        await _settings.SetEnabledChartsAsync([.. _settings.EnabledChartIds.Union(drawn, StringComparer.Ordinal)]);
+        // A chart saved but not drawn (its layer failed earlier) is
+        // already in the saved set.
+        if (drawn.TrueForAll(_settings.EnabledChartIds.Contains)) return;
+        await SaveEnabledAsync([.. _settings.EnabledChartIds.Union(drawn, StringComparer.Ordinal)]);
     }
 
     /// <summary>
@@ -123,7 +153,6 @@ public sealed class ChartLayerController
     /// </summary>
     public async Task ToggleQuickBarAsync(SignalkChart chart, bool inQuickBar)
     {
-        EnsureQuickBarLoaded();
         var id = chart.Identifier;
         if (inQuickBar)
         {
@@ -137,18 +166,7 @@ public sealed class ChartLayerController
             if (_enabled.Contains(id) || _settings.EnabledChartIds.Contains(id))
                 await DisableAsync(chart);
         }
-        await _settings.SetQuickBarChartsAsync(_quickBar);
-    }
-
-    /// <summary>Loads the quick bar from the settings on the first call
-    /// that can change it, so every quick-bar write starts from the
-    /// saved members, including those the current list lacks.</summary>
-    private void EnsureQuickBarLoaded()
-    {
-        if (_quickBarLoaded) return;
-        _quickBarLoaded = true;
-        _quickBar.UnionWith(_settings.QuickBarChartIds);
-        QuickBarVersion++;
+        await SaveQuickBarAsync();
     }
 
     private bool IsSavedButNotDrawn(string id) =>
@@ -156,18 +174,25 @@ public sealed class ChartLayerController
 
     /// <summary>
     /// Adds the layer of every chart <paramref name="shouldDraw"/>
-    /// accepts and returns the ids now drawn. The predicate is asked
-    /// again once the JS add returns: a tap that switched the chart off
-    /// meanwhile already removed the layer, and one that switched it on
-    /// already counted it, so either way the chart is not counted here.
+    /// accepts and returns the ids this call drew. An id whose add is
+    /// already in flight (a restore and a tap, two restores) is left to
+    /// that call, so JS is asked once. The predicate is asked again
+    /// once the JS add returns: a tap that switched the chart off
+    /// meanwhile already removed the layer, so the chart is not counted.
     /// </summary>
     private async Task<List<string>> DrawAsync(IEnumerable<SignalkChart> charts, Func<string, bool> shouldDraw)
     {
         var drawn = new List<string>();
         foreach (var chart in charts)
         {
+            if (_disposed) break;
             var id = chart.Identifier;
-            if (!shouldDraw(id) || !await AddLayerAsync(chart) || !shouldDraw(id)) continue;
+            if (_adding.Contains(id) || !shouldDraw(id)) continue;
+            bool added;
+            _adding.Add(id);
+            try { added = await AddLayerAsync(chart); }
+            finally { _adding.Remove(id); }
+            if (!added || !shouldDraw(id)) continue;
             _enabled.Add(id);
             drawn.Add(id);
         }
@@ -243,24 +268,19 @@ public sealed class ChartLayerController
     /// </summary>
     private async Task AdoptAsync(List<string> drawn)
     {
-        if (drawn.Count == 0) return;
-
         var ordered = new HashSet<string>(_settings.ChartOrder, StringComparer.Ordinal);
         var appended = new List<string>();
         foreach (var id in drawn)
             if (ordered.Add(id)) appended.Add(id);
         if (appended.Count > 0)
-        {
-            await _settings.SetChartOrderAsync([.. _settings.ChartOrder, .. appended]);
-            OnChartOrderChanged?.Invoke();
-        }
+            await SaveOrderAsync([.. _settings.ChartOrder, .. appended]);
 
         int quickBarCount = _quickBar.Count;
         _quickBar.UnionWith(drawn);
         if (_quickBar.Count != quickBarCount)
         {
             QuickBarVersion++;
-            await _settings.SetQuickBarChartsAsync(_quickBar);
+            await SaveQuickBarAsync();
         }
     }
 
@@ -278,7 +298,23 @@ public sealed class ChartLayerController
         _enabled.Remove(chart.Identifier);
         var saved = new HashSet<string>(_settings.EnabledChartIds, StringComparer.Ordinal);
         if (saved.Remove(chart.Identifier))
-            await _settings.SetEnabledChartsAsync(saved);
+            await SaveEnabledAsync(saved);
+    }
+
+    // Every settings write goes through these, so nothing is persisted
+    // once the owning page is gone.
+
+    private Task SaveEnabledAsync(IEnumerable<string> ids) =>
+        _disposed ? Task.CompletedTask : _settings.SetEnabledChartsAsync(ids);
+
+    private Task SaveQuickBarAsync() =>
+        _disposed ? Task.CompletedTask : _settings.SetQuickBarChartsAsync(_quickBar);
+
+    private async Task SaveOrderAsync(IEnumerable<string> order)
+    {
+        if (_disposed) return;
+        await _settings.SetChartOrderAsync(order);
+        OnChartOrderChanged?.Invoke();
     }
 
     /// <summary>
@@ -313,8 +349,7 @@ public sealed class ChartLayerController
         if (swapWith < 0 || swapWith >= order.Count) return;
         (order[idx], order[swapWith]) = (order[swapWith], order[idx]);
 
-        await _settings.SetChartOrderAsync(order);
-        OnChartOrderChanged?.Invoke();
+        await SaveOrderAsync(order);
 
         // Push the new draw order to JS so z-index on each layer
         // matches. JS regressions are toasted so the helm sees a
