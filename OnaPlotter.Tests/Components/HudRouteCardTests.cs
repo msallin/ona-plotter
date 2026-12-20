@@ -201,6 +201,18 @@ public class HudRouteCardTests
     }
 
     [Test]
+    public async Task Xte_NonFinite_Reads_Dashes_Without_Unit_Spans()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var cut = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, Snap(xte: double.NaN)));
+        var value = cut.FindAll(".route-info-item").Single(i => i.QuerySelector(".hud-label")!.TextContent == "XTE")
+            .QuerySelector(".hud-value")!;
+        await Assert.That(value.TextContent).IsEqualTo("--");
+        await Assert.That(value.QuerySelectorAll(".hud-unit").Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Xte_Zero_Has_No_Side()
     {
         using var ctx = new Bunit.BunitContext();

@@ -410,7 +410,7 @@
                     <div class="card-body text-center">
                         <h6 class="card-subtitle mb-1 text-muted">XTE</h6>
                         @{ var xte = Format.Xte(Data.CrossTrackError); }
-                        <p class="card-text display-6 @Format.XteClass(Data.CrossTrackError)">@xte.Magnitude<span class="dash-unit">@xte.Unit</span>@if (xte.Side.Length > 0) {<span class="dash-unit">@xte.Side</span>}</p>
+                        <p class="card-text display-6 @Format.XteClass(Data.CrossTrackError)">@xte.Magnitude@if (xte.Unit.Length > 0) {<span class="dash-unit">@xte.Unit</span>}@if (xte.Side.Length > 0) {<span class="dash-unit">@xte.Side</span>}</p>
                     </div>
                 </div>
             </div>

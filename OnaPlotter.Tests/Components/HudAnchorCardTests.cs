@@ -49,6 +49,18 @@ public class HudAnchorCardTests
     }
 
     [Test]
+    public async Task Distance_NonFinite_Reads_Dashes_Without_Unit_Span()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(currentRadius: double.NaN)));
+        var dist = cut.FindAll(".anchor-info-row > div")
+            .Single(c => c.QuerySelector(".hud-label")!.TextContent == "Dist").QuerySelector(".hud-value")!;
+        await Assert.That(dist.TextContent).IsEqualTo("--");
+        await Assert.That(dist.QuerySelector(".hud-unit")).IsNull();
+    }
+
+    [Test]
     public async Task Distances_Have_Dimmed_Unit()
     {
         // "500" then a dimmed "m", like every other HUD value; from
