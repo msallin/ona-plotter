@@ -223,6 +223,77 @@ public class AnchorIncompleteTrackerTests
         await Assert.That(tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
     }
 
+    [Test]
+    [Arguments(119.0, true)]
+    [Arguments(120.0, true)]
+    [Arguments(121.0, false)]
+    public async Task Adopts_A_Stored_Stamp_Only_Up_To_120_Min_Old(double ageMinutes, bool adopted)
+    {
+        // App closed during an earlier gap, anchor raised elsewhere, new
+        // drop at the same spot hours later: no instant Danger.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-ageMinutes));
+        var r = await NewRig(kv);
+        r.Drop();
+        var expected = adopted ? T0.AddMinutes(-ageMinutes).UtcDateTime : T0.UtcDateTime;
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Settled_Data_Without_Anchor_Drops_The_Stored_Stamp()
+    {
+        // Opened after the anchor was raised while this plotter was closed:
+        // the stored gap is over, and a later drop at the same spot starts
+        // a fresh clock.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Client.Connect();
+        r.Client.Data.ApplyPosition(Lat, Lon);
+        r.Time.Advance(AnchorIncompleteTracker.SettleAfterConnect);
+        r.Client.RaiseDataChanged();
+        await Assert.That(await r.StoredAsync()).IsNull();
+
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.Add(AnchorIncompleteTracker.SettleAfterConnect).UtcDateTime);
+    }
+
+    [Test]
+    public async Task Unsettled_Data_Without_Anchor_Keeps_The_Stored_Stamp()
+    {
+        // Own position arrived but the replay may still be landing.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Client.Connect();
+        r.Client.Data.ApplyPosition(Lat, Lon);
+        r.Time.Advance(TimeSpan.FromSeconds(2));
+        r.Client.RaiseDataChanged();
+        await Assert.That(await r.StoredAsync()).IsNotNull();
+    }
+
+    [Test]
+    public async Task Settled_Without_Own_Fix_Keeps_The_Stored_Stamp()
+    {
+        // Connected but no self data at all yet: nothing says "no anchor".
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Client.Connect();
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        r.Client.RaiseDataChanged();
+        await Assert.That(await r.StoredAsync()).IsNotNull();
+    }
+
+    [Test]
+    public async Task Disconnected_Never_Counts_As_Settled()
+    {
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Client.Connect();
+        r.Client.Data.ApplyPosition(Lat, Lon);
+        r.Client.Disconnect();
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        r.Client.RaiseDataChanged();
+        await Assert.That(await r.StoredAsync()).IsNotNull();
+    }
+
     /// <summary>KV whose first read waits for <see cref="Release"/>.</summary>
     private sealed class GatedKv(InMemoryKeyValueStore inner) : OnaPlotter.Services.IKeyValueStore
     {

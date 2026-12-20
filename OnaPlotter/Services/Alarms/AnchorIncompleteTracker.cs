@@ -14,8 +14,10 @@ namespace OnaPlotter.Services.Alarms;
 /// so a reload mid-gap keeps counting: reloading at minute 4 of a 5 min
 /// window still fires at minute 5, not minute 9. A stored stamp is only
 /// adopted for the same pin (within <see cref="SamePinMeters"/>), when
-/// it is earlier than the live one and not in the future (clock moved
-/// back). Each plotter keeps its own clock; the plugin's own Incomplete
+/// it is earlier than the live one, not in the future (clock moved
+/// back) and at most <see cref="MaxAdoptedAge"/> old. The record is also
+/// dropped once settled data shows no anchor at all (the gap ended while
+/// this plotter was closed). Each plotter keeps its own clock; the plugin's own Incomplete
 /// Anchor Alarm is the cross-device backstop.</para>
 ///
 /// <para>A singleton observing <see cref="ISignalkClient.OnDataChanged"/>
@@ -32,6 +34,20 @@ public sealed class AnchorIncompleteTracker
     /// farther apart is a new drop with a fresh clock.</summary>
     internal const double SamePinMeters = 1.0;
 
+    /// <summary>Oldest stored stamp a reload may adopt. Adoption exists for
+    /// a reload inside one gap (minutes). The window tops out at 60 min and
+    /// escalates to Danger at twice that, so a stamp older than 120 min is
+    /// almost surely from a gap this plotter never saw end (app closed,
+    /// anchor raised elsewhere) and would fire a false Danger the moment a
+    /// new pin lands on the same spot; a fresh stamp still alarms within
+    /// the window. Also bounds a clock that jumped forward.</summary>
+    internal static readonly TimeSpan MaxAdoptedAge = TimeSpan.FromMinutes(120);
+
+    /// <summary>How long after the socket connects the self data counts as
+    /// settled: the server's initial replay has landed, so "own position
+    /// but no anchor" means there is no anchor, not "not here yet".</summary>
+    internal static readonly TimeSpan SettleAfterConnect = TimeSpan.FromSeconds(5);
+
     private readonly ISignalkClient _client;
     private readonly IKeyValueStore _kv;
     private readonly TimeProvider _time;
@@ -45,6 +61,8 @@ public sealed class AnchorIncompleteTracker
     // Until the stored record has been read, nothing is written: a write
     // before the read would replace the earlier stamp with "now".
     private bool _loaded;
+    // When the socket last connected; null while disconnected.
+    private DateTime? _connectedSinceUtc;
 
     public AnchorIncompleteTracker(ISignalkClient client, IKeyValueStore kv, TimeProvider time,
         ILogger<AnchorIncompleteTracker> logger)
@@ -54,6 +72,8 @@ public sealed class AnchorIncompleteTracker
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _client.OnDataChanged += Observe;
+        _client.OnConnectionChanged += OnConnectionChanged;
+        OnConnectionChanged();
         Loaded = LoadAsync();
     }
 
@@ -72,9 +92,16 @@ public sealed class AnchorIncompleteTracker
     /// data change; the alarm rule also calls it before reading, so the
     /// rule never pairs a fresh pin with the previous pin's stamp when
     /// the evaluation driver happens to see a delta first.</summary>
+    private void OnConnectionChanged()
+    {
+        lock (_lock)
+            _connectedSinceUtc = _client.IsConnected ? _time.GetUtcNow().UtcDateTime : null;
+    }
+
     public void Observe()
     {
         var data = _client.Data;
+        bool ownFix = data.Latitude is not null && data.Longitude is not null;
         bool incomplete = data.AnchorIncomplete;
         double? lat = data.AnchorLatitude;
         double? lon = data.AnchorLongitude;
@@ -89,8 +116,13 @@ public sealed class AnchorIncompleteTracker
                 // The gap ended (radius set or anchor raised) if we were
                 // tracking it. An armed anchor also ends any stored gap.
                 // "No anchor data yet" right after start must NOT drop
-                // the stored stamp: the pin may still be on its way.
-                if (_pin is not null || (armed && _stored is not null))
+                // the stored stamp: the pin may still be on its way. Once
+                // the data has settled with no anchor at all, the stored
+                // gap is over.
+                bool settledWithoutAnchor = !data.AnchorActive && ownFix
+                    && _connectedSinceUtc is DateTime connected
+                    && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
+                if (_pin is not null || (_stored is not null && (armed || settledWithoutAnchor)))
                 {
                     _pin = null;
                     _since = null;
@@ -111,7 +143,8 @@ public sealed class AnchorIncompleteTracker
                 {
                     _stored = null;
                     if (SamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
-                        && rec.SinceUtc < _since && rec.SinceUtc <= now)
+                        && rec.SinceUtc < _since && rec.SinceUtc <= now
+                        && now - rec.SinceUtc <= MaxAdoptedAge)
                     {
                         _since = rec.SinceUtc;
                     }
