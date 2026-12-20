@@ -13,28 +13,47 @@
 //
 // Limits: the detector pairs selectors by the classes of their last
 // compound, so it cannot see two different classes on one element
-// (`.route-info-item .hud-value` vs `.route-value`). The computed-style
+// (`.route-info-item .hud-value` vs `.route-value`); the computed-style
 // assertions in OnaPlotter.UiTests/phone-hud.spec.js cover that kind.
+// It only weighs later rules outside every size tier, so a later tablet
+// rule (`@media (max-width: 1023px)`, which also matches a phone) that
+// beats a compact override goes unreported. And a state tier is exempt
+// only as an ANCESTOR state (`.map-container.big-type .x`); a state class
+// on the element itself (`.route-edit-list.collapsed`) is exempt only for
+// the properties named in ALLOWED_PAIRS, or where a size-tier rule
+// re-asserts the property for that state and outranks it (the compact
+// `.map-container .route-edit-list.collapsed { right }`); remove that
+// rule and the loss is reported again.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-    parseRules, findCascadeLosses, specificity, compareSpecificity, propertiesOverlap,
+    parseRules, findCascadeLosses, specificity, compareSpecificity, propertiesOverlap, lastCompound,
 } from '../css-cascade.mjs';
 
 const APP_CSS = fileURLToPath(new URL('../../OnaPlotter/wwwroot/css/app.css', import.meta.url));
 
-// State tiers that must outrank a size tier: Big HUD / big type keep
-// helm-size type and targets on a compact map, the editing overlay moves
-// cards, a collapsed waypoint list drops its height cap, an expanded
-// card shows its extras, fullscreen uses the whole screen.
+// State tiers that must outrank a size tier when they sit on an ancestor
+// of the element: Big HUD / big type keep helm-size type and targets on a
+// compact map, the editing overlay moves cards, an expanded card shows
+// its extras, fullscreen uses the whole screen.
 const STATE_TIERS = /\.(big-type|page-big-type|editing|collapsed|hud-panel-expanded)\b|:fullscreen/;
 
+/** True when a state class sits on an ancestor compound of `selector`. */
+function hasAncestorState(selector) {
+    const last = lastCompound(selector);
+    const ancestors = selector.slice(0, selector.lastIndexOf(last));
+    return STATE_TIERS.test(ancestors);
+}
+
 // Later rules that win on purpose or never meet the override's element,
-// as "override selector => later selector", each with its reason.
+// as "override selector => later selector", each with its reason; an
+// entry with `props` holds only for those properties.
 const ALLOWED_PAIRS = new Map([
+    // A collapsed waypoint list drops the open sheet's height cap.
+    ['.map-container .route-edit-list => .route-edit-list.collapsed', { props: ['max-height'], reason: 'collapsed chip has no height cap' }],
     // Different components that both use Bootstrap's .btn.
     ['.active-route-pin-actions .btn => .history-controls .btn-group-sm > .btn', 'History page buttons, not the route pin'],
     ['.active-route-pin-actions .btn => .segmented .btn', 'segmented controls, not the route pin'],
@@ -51,10 +70,12 @@ const ALLOWED_PAIRS = new Map([
     ['.topbar-search .topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'different button (search, not menu)'],
 ]);
 
-function allow(later, override) {
-    if (STATE_TIERS.test(later.selector)) return true;
+function allow(later, override, property) {
+    if (hasAncestorState(later.selector)) return true;
     if (later.context.some(c => c.includes('prefers-reduced-motion'))) return true;
-    return ALLOWED_PAIRS.has(`${override.selector} => ${later.selector}`);
+    const entry = ALLOWED_PAIRS.get(`${override.selector} => ${later.selector}`);
+    if (entry === undefined) return false;
+    return typeof entry === 'string' || entry.props.includes(property);
 }
 
 const describe = f => `line ${f.override.line} ${f.override.selector} { ${f.property}: ${f.override.value} } `
@@ -139,7 +160,38 @@ test('detector: same value, other class, other tier, min-width tier and custom p
 test('detector: allow() exempts a later rule', () => {
     const css = `@media (max-width: 600px) { .a { color: red; } }\n.big-type .a { color: blue; }`;
     assert.equal(findCascadeLosses(parseRules(css)).length, 1);
-    assert.deepEqual(findCascadeLosses(parseRules(css), { allow: later => STATE_TIERS.test(later.selector) }), []);
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }), []);
+});
+
+test('allow: a state class on the element itself is no blanket exemption', () => {
+    // The collapsed waypoint list may drop its height cap, but a compact
+    // right edge beaten by the collapsed rule is a real loss.
+    const css = `
+@container map (max-width: 719px) {
+    .map-container .route-edit-list { right: 12px; max-height: 33cqb; }
+}
+.route-edit-list.collapsed { right: 10px; max-height: none; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['right']);
+});
+
+test('detector: a size-tier rule for the same state rescues the override', () => {
+    // The compact block re-asserts the right edge for the collapsed list
+    // itself, at a higher specificity: no loss. Without it, the loss
+    // above is reported.
+    const css = `
+@container map (max-width: 719px) {
+    .map-container .route-edit-list { right: 12px; }
+    .map-container .route-edit-list.collapsed { right: 12px; }
+}
+.route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }), []);
+    const weaker = css.replace('.map-container .route-edit-list.collapsed { right: 12px; }', '.route-edit-list { right: 12px; }');
+    assert.deepEqual(findCascadeLosses(parseRules(weaker), { allow }).map(f => f.property), ['right', 'right']);
+});
+
+test('lastCompound strips functional pseudo-classes and ancestors', () => {
+    assert.equal(lastCompound('.map-container.big-type > .hud-stack .hud-value:not(.x)'), '.hud-value');
+    assert.equal(lastCompound('.route-edit-list.collapsed'), '.route-edit-list.collapsed');
 });
 
 test('parser: comments, strings with braces, selector lists, nested groups, skipped at-rules', () => {

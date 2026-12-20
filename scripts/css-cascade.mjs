@@ -12,7 +12,10 @@
 // classes, are the same compound). It cannot see a conflict between
 // different classes on one element (`.route-info-item .hud-value` vs
 // `.route-value` on the same div); the Playwright computed-style checks
-// in OnaPlotter.UiTests/phone-hud.spec.js cover those.
+// in OnaPlotter.UiTests/phone-hud.spec.js cover those. Later rules inside
+// another max-width / max-height tier are not candidates either: a
+// tablet `@media (max-width: 1023px)` rule that also matches a phone and
+// beats a compact override goes unreported (none exists today).
 //
 // Example finding:
 //   @container map (max-width: 719px) { .route-info-row { flex-wrap: wrap } }   (line 10, 0,1,0)
@@ -208,9 +211,15 @@ const isSizeOverrideContext = ctx => /^@(media|container)\b/.test(ctx) && /max-(
 const isMinSizeContext = ctx => /^@(media|container)\b/.test(ctx) && /min-(width|height)/.test(ctx);
 
 const classesOf = compound => [...compound.matchAll(/\.([-\w]+)/g)].map(m => m[1]);
-// The compound the declaration lands on: functional pseudo-classes
-// (and what they wrap) stripped, last part after a combinator.
-function lastCompound(selector) {
+/**
+ * The compound a declaration lands on: functional pseudo-classes (and
+ * what they wrap) stripped, the last part after a combinator.
+ * <code>
+ * ".map-container.big-type > .hud-stack .hud-value:not(.x)" -> ".hud-value"
+ * </code>
+ * @param {string} selector
+ */
+export function lastCompound(selector) {
     let s = selector;
     for (;;) {
         const next = s.replace(/:(is|not|has|where|matches)\([^()]*\)/g, '');
@@ -221,12 +230,16 @@ function lastCompound(selector) {
 }
 
 /**
- * Size-tier declarations beaten by a later rule outside any size tier.
+ * Size-tier declarations beaten by a later rule outside any size tier,
+ * unless another size-tier rule re-asserts the property for that later
+ * rule's own state and outranks it.
  * @param {ReturnType<typeof parseRules>} rules
  * @param {{ allow?: (later: ReturnType<typeof parseRules>[number],
- *                     override: ReturnType<typeof parseRules>[number]) => boolean }} [options]
+ *                     override: ReturnType<typeof parseRules>[number],
+ *                     property: string) => boolean }} [options]
  *   `allow` exempts a later rule that is meant to win over that override
- *   (a state tier such as Big HUD) or cannot match the same element.
+ *   for that property (a state tier such as Big HUD) or cannot match the
+ *   same element.
  * @returns {{ property: string, override: { line: number, selector: string, value: string },
  *            beatenBy: { line: number, selector: string, value: string } }[]}
  */
@@ -249,6 +262,36 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
         if (classes.length === 0) index(`=${last}`, r);
         for (const c of classes) index(`.${c}`, r);
     }
+    // Size-tier rules indexed by declared property, for the rescue check.
+    const tierByProp = new Map();
+    for (const t of rules) {
+        if (!t.context.some(isSizeOverrideContext)) continue;
+        for (const td of t.decls) {
+            const list = tierByProp.get(td.prop);
+            if (list) list.push({ rule: t, decl: td }); else tierByProp.set(td.prop, [{ rule: t, decl: td }]);
+        }
+    }
+    // A later rule's win is undone when another size-tier rule sets the
+    // same property on a compound naming every class of the later rule's
+    // compound (the same state, e.g. `.map-container .x.collapsed` for
+    // `.x.collapsed`) and outranks it: !important first, then
+    // specificity, then source order.
+    const rescued = (r, rd, prop) => {
+        const rInfo = info.get(r);
+        for (const [p, list] of tierByProp) {
+            if (!propertiesOverlap(p, prop)) continue;
+            for (const { rule: t, decl: td } of list) {
+                const tInfo = info.get(t);
+                if (!rInfo.classes.every(c => tInfo.classes.includes(c))) continue;
+                if (rInfo.classes.length === 0 && tInfo.last !== rInfo.last) continue;
+                if (rd.important && !td.important) continue;
+                if (td.important && !rd.important) return true;
+                const cmp = compareSpecificity(tInfo.spec, rInfo.spec);
+                if (cmp > 0 || (cmp === 0 && t.order > r.order)) return true;
+            }
+        }
+        return false;
+    };
     const findings = [];
     for (const o of rules) {
         if (!o.context.some(isSizeOverrideContext)) continue;
@@ -260,12 +303,12 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
         for (const d of o.decls) {
             if (d.prop.startsWith('--')) continue;
             for (const r of ordered) {
-                if (allow(r, o)) continue;
+                if (allow(r, o, d.prop)) continue;
                 const rd = r.decls.find(x => propertiesOverlap(x.prop, d.prop));
                 if (!rd || rd.value === d.value) continue;
                 const higherOrEqual = compareSpecificity(info.get(r).spec, oSpec) >= 0;
                 const wins = d.important ? rd.important && higherOrEqual : rd.important || higherOrEqual;
-                if (!wins) continue;
+                if (!wins || rescued(r, rd, d.prop)) continue;
                 findings.push({
                     property: d.prop,
                     override: { line: o.line, selector: o.selector, value: d.value + (d.important ? ' !important' : '') },
