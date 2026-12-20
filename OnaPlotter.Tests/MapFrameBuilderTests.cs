@@ -261,6 +261,42 @@ public class MapFrameBuilderTests
     }
 
     [Test]
+    public async Task Laylines_ToggledOffAndOn_BetweenTwoFrames_PushedAtOnce()
+    {
+        // The helm flicks laylines off and on again between two fixes: no
+        // frame ever saw them hidden, but the renderer dropped them on
+        // the off. The toggle invalidates the renderer state, so the next
+        // frame pushes them.
+        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 5 };
+        var nav = NavAt(47.4, 8.5);
+        nav.Apply("environment.wind.directionTrue", 3.14);
+        await Assert.That(b.Build(nav).Laylines).IsNotNull();
+
+        b.InvalidateRenderer();
+        b.InvalidateRenderer();
+
+        var next = b.Build(nav);
+        await Assert.That(next.Laylines).IsNotNull();
+        await Assert.That(b.LaylinesSkip).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task InvalidateRenderer_Owes_No_ClearCourse()
+    {
+        // The renderer restarted with nothing drawn: a course that ends
+        // afterwards needs no clear-course frame.
+        var b = new MapFrameBuilder();
+        var withCourse = NavAt(47.4, 8.5);
+        withCourse.ApplyCourseNextPointPosition(47.6, 8.7);
+        b.Build(withCourse);
+
+        b.InvalidateRenderer();
+
+        await Assert.That(b.CourseLineDrawn).IsFalse();
+        await Assert.That(b.Build(NavAt(47.4, 8.5)).ClearCourse).IsFalse();
+    }
+
+    [Test]
     public async Task Laylines_Pushed_On_The_First_Fix_Once_Wind_Is_Known_Again()
     {
         // Laylines drawn, two frames in, then a snapshot without a true
