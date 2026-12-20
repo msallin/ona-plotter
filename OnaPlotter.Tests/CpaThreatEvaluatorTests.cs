@@ -310,13 +310,32 @@ public class CpaThreatEvaluatorTests
     }
 
     [Test]
-    public async Task OwnStateFrom_DroppedWithoutRadius_NoCourse_IsNotProjected()
+    public async Task OwnStateFrom_DroppedWithoutRadius_NoCourse_IsStoppedNotAnchored()
     {
-        // Not anchored, so a missing SOG/COG isn't excused.
+        // Pin down, no radius, GPS gives no SOG / COG: CPA still runs with
+        // own ship stopped, but without the at-anchor relaxation.
         var nav = new NavigationData();
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.ApplyAnchorPosition(OwnLat, OwnLon);
-        await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)).IsNull();
+        var own = CpaOwnState.From(nav, CpaZones.Coastal);
+        await Assert.That(own).IsNotNull();
+        await Assert.That(own!.Value.Anchored).IsFalse();
+        await Assert.That(own.Value.Snap.SogMs).IsEqualTo(0.0);
+    }
+
+    [Test]
+    public async Task OwnStateFrom_BackingDownWithoutRadius_KeepsMeasuredMotion()
+    {
+        // Backing down at 0.4 m/s (above stationary, below the anchored
+        // ceiling) with a COG: the motion is real and is projected.
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.courseOverGroundTrue", 3.1);
+        nav.Apply("navigation.speedOverGround", 0.4);
+        nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        var own = CpaOwnState.From(nav, CpaZones.Coastal)!.Value;
+        await Assert.That(own.Anchored).IsFalse();
+        await Assert.That(own.Snap.SogMs).IsEqualTo(0.4);
     }
 
     // --- raising gates ----------------------------------------------------

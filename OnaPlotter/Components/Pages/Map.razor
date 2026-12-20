@@ -2634,7 +2634,7 @@
                 anchorEditMode = false;
                 await CancelAnchorMoveAsync();
                 await RevertAnchorPreviewIfActiveAsync();
-                Toasts.Warning("Alarm radius set on another plotter - panel closed");
+                Toasts.Warning("Alarm radius was set elsewhere - panel closed");
                 await InvokeAsync(StateHasChanged);
             }
 
