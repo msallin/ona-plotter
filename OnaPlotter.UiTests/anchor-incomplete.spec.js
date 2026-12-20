@@ -99,7 +99,7 @@ test('phone: the More menu row reads Raise Anchor (not armed)', async ({ page })
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
-test('radius set on another plotter closes a first-arm panel with a toast', async ({ page }) => {
+test('radius set elsewhere closes a first-arm panel with a toast', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     const send = await controllableStream(page, [POSITION, PIN]);
@@ -110,7 +110,7 @@ test('radius set on another plotter closes a first-arm panel with a toast', asyn
 
     send([{ path: 'navigation.anchor.maxRadius', value: 40 }]);
     await expect(page.locator(PANEL)).toHaveCount(0);
-    await expect(page.locator('.toast-message', { hasText: 'set on another plotter' })).toBeVisible();
+    await expect(page.locator('.toast-message', { hasText: 'Alarm radius was set elsewhere - panel closed' })).toBeVisible();
     await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
     await expect(page.locator('.anchor-panel.anchor-incomplete')).toHaveCount(0);
 

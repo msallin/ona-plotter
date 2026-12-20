@@ -26,18 +26,25 @@ public readonly record struct CpaOwnState(
     /// or dragging) own ship is under way, not anchored. Dropped without an
     /// alarm radius (<c>NavigationData.AnchorIncomplete</c>) doesn't count:
     /// the helm is still letting out chain and backing down, so the boat
-    /// moves and keeps the ordinary motion rules.
+    /// moves and keeps the ordinary motion rules (a missing SOG / COG there
+    /// still counts as stopped, so the evaluation goes on).
     /// </summary>
     public static CpaOwnState? From(NavigationData data, in CpaZones.ZoneSet zones)
     {
         if (data.Latitude is not double lat || data.Longitude is not double lon) return null;
-        bool anchored = data.AnchorActive && !data.AnchorIncomplete
+        // Pinned: an anchor is down and own ship isn't making way.
+        bool pinned = data.AnchorActive
             && !(data.SpeedOverGround is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
+        bool anchored = pinned && !data.AnchorIncomplete;
         // True-north COG: AIS target COG is true, so own COG must be too
         // regardless of the helm's magnetic display preference.
         double? cog = data.CourseOverGroundTrueResolved;
         double? sog = data.SpeedOverGround;
-        bool stopped = anchored || sog is double s0 && s0 < Cpa.StationaryMs;
+        // A pin without a radius (backing down) keeps a measured motion,
+        // but a missing SOG / COG there still counts as stopped, as at
+        // anchor, so CPA keeps evaluating during the gap.
+        bool stopped = anchored || sog is double s0 && s0 < Cpa.StationaryMs
+            || pinned && (sog is null || cog is null);
         var snap = stopped
             ? Cpa.PrecomputeOwn(lat, lon, cog ?? 0, 0)
             : Cpa.PrecomputeOwn(lat, lon, cog, sog);
