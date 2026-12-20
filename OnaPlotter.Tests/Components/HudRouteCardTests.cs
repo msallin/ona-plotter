@@ -185,6 +185,34 @@ public class HudRouteCardTests
     }
 
     [Test]
+    [Arguments(296.0, "296", "STBD", "xte-danger")]
+    [Arguments(-60.0, "60", "PORT", "xte-warn")]
+    public async Task Xte_Value_Has_Dimmed_Unit_And_Side(double xte, string magnitude, string side, string cls)
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var cut = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, Snap(xte: xte)));
+        var value = cut.FindAll(".route-info-item").Single(i => i.QuerySelector(".hud-label")!.TextContent == "XTE")
+            .QuerySelector(".hud-value")!;
+        await Assert.That(value.FirstChild!.TextContent).IsEqualTo(magnitude);
+        await Assert.That(value.QuerySelectorAll(".hud-unit").Select(u => u.TextContent).ToArray())
+            .IsEquivalentTo(new[] { "m", side });
+        await Assert.That(value.ClassList.Contains(cls)).IsTrue();
+    }
+
+    [Test]
+    public async Task Xte_Zero_Has_No_Side()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var cut = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, Snap(xte: 0)));
+        var value = cut.FindAll(".route-info-item").Single(i => i.QuerySelector(".hud-label")!.TextContent == "XTE")
+            .QuerySelector(".hud-value")!;
+        await Assert.That(value.QuerySelectorAll(".hud-unit").Select(u => u.TextContent).ToArray())
+            .IsEquivalentTo(new[] { "m" });
+    }
+
+    [Test]
     public async Task Stop_Button_Is_Not_Rendered_On_Card()
     {
         // Stop Navigation lives on the control bar (MapControls) now,
