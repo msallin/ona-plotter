@@ -596,6 +596,66 @@ public class ActiveRouteControllerTests
         await Assert.That(js.StoppingFlags).IsEquivalentTo([true, false]);
     }
 
+    private static NavigationData NavigateHere(double lat, double lon)
+    {
+        var data = new NavigationData();
+        data.ApplyCourseNextPointPosition(lat, lon);
+        return data;
+    }
+
+    [Test]
+    public async Task Stop_Pending_Holds_For_A_Navigate_Here_Course_Until_Cleared()
+    {
+        // A waypoint-only course has no route href: the dim must hold
+        // until the server clears the destination, not lift on the next
+        // tick.
+        var (sync, js, _, _, warnings, _) = NewSync();
+        await sync.MarkCourseStopPendingAsync();
+
+        await sync.SyncAsync(NavigateHere(54.6, 11.3), new HashSet<string>(), []);
+        await Assert.That(sync.CourseStopPending).IsTrue();
+        await Assert.That(js.StoppingFlags).IsEquivalentTo([true]);
+
+        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
+        await Assert.That(sync.CourseStopPending).IsFalse();
+        await Assert.That(js.StoppingFlags).IsEquivalentTo([true, false]);
+        await Assert.That(warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Stop_Watchdog_Fires_For_A_Navigate_Here_Course()
+    {
+        var (sync, _, _, _, warnings, time) = NewSync();
+        await sync.MarkCourseStopPendingAsync();
+
+        time.Advance(TimeSpan.FromSeconds(6));
+        await sync.SyncAsync(NavigateHere(54.6, 11.3), new HashSet<string>(), []);
+
+        await Assert.That(warnings.Count).IsEqualTo(1);
+        await Assert.That(sync.CourseStopPending).IsFalse();
+    }
+
+    [Test]
+    public async Task Stop_Watchdog_Expiry_Undims_The_Course_Line_In_The_Same_Tick()
+    {
+        // The page settles the pending stop before it builds the frame,
+        // so the frame of the tick the watchdog gives up is not dimmed.
+        var (sync, _, _, _, _, time) = NewSync();
+        var data = NavigateHere(54.6, 11.3);
+        data.ApplyPosition(54.5, 11.2);
+        var frames = new OnaPlotter.Utilities.MapFrameBuilder();
+        await sync.MarkCourseStopPendingAsync();
+        await sync.ResolveStopPendingAsync(data);
+        frames.CourseStopping = sync.CourseStopPending;
+        await Assert.That(frames.Build(data).Course!.Value.Stopping).IsTrue();
+
+        time.Advance(TimeSpan.FromSeconds(6));
+        await sync.ResolveStopPendingAsync(data);
+        frames.CourseStopping = sync.CourseStopPending;
+
+        await Assert.That(frames.Build(data).Course!.Value.Stopping).IsFalse();
+    }
+
     [Test]
     public async Task Stop_Pending_Redraw_Comes_Up_Dimmed()
     {

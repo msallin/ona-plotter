@@ -312,12 +312,28 @@ public class MapFrameBuilderTests
         nav.Apply("environment.wind.directionTrue", 3.14);
         await Assert.That(b.Build(nav).Laylines).IsNotNull();
 
-        b.InvalidateRenderer();
-        b.InvalidateRenderer();
+        b.InvalidateLaylines();
+        b.InvalidateLaylines();
 
         var next = b.Build(nav);
         await Assert.That(next.Laylines).IsNotNull();
         await Assert.That(b.LaylinesSkip).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task InvalidateLaylines_Keeps_The_ClearCourse_Owed()
+    {
+        // Navigate Here course drawn, the helm toggles laylines, then the
+        // course ends: the clear-course frame is still emitted.
+        var b = new MapFrameBuilder { LaylinesVisible = true };
+        var withCourse = NavAt(47.4, 8.5);
+        withCourse.ApplyCourseNextPointPosition(47.6, 8.7);
+        b.Build(withCourse);
+
+        b.InvalidateLaylines();
+
+        await Assert.That(b.CourseLineDrawn).IsTrue();
+        await Assert.That(b.Build(NavAt(47.4, 8.5)).ClearCourse).IsTrue();
     }
 
     [Test]
