@@ -306,9 +306,9 @@
            180 - |TWA| and P - TWD = 180 + |TWA|, so S / P are near
            the top or a corner only while TWD is well away from them
            (and the reverse), and only one of the three meets the
-           chrome at a time. Inside, tgt sits inward of the card labels, so a target
-           tick near a 30° mark never prints over its number, and
-           stacks inward of AWD where the two meet. *@
+           chrome at a time. Inside, tgt sits inward of the card
+           labels, so a target tick near a 30° mark never prints over
+           its number, and stacks inward of AWD where the two meet. *@
         @{
             DialLabel.Box sBox = default, pBox = default;
             bool laylines = Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null;
@@ -497,7 +497,7 @@
     private const double LaylineLabelEdge = R + 8;
 
     /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
-    internal static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
+    private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
 
     // Corner readouts: centre x of each column and the text baselines
     // of each row (top: label, angle, speed, unit; bottom: label, value,
