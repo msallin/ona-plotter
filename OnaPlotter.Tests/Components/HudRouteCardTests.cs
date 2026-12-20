@@ -149,16 +149,39 @@ public class HudRouteCardTests
     [Test]
     public async Task Metrics_Render_On_Horizontal_Row()
     {
-        // The card is a single horizontal flex row (DTW / BRG / VMG /
-        // TTG / ETA / XTE) rather than a 2-col grid, so it eats
-        // landscape width instead of helm-screen height. Pin the
-        // markup class so a drift to a grid layout breaks this test.
+        // The card is a single horizontal flex row (DTW / BRG / XTE /
+        // VMG / TTG / ETA) rather than a grid in markup, so it eats
+        // landscape width instead of helm-screen height; the compact
+        // 2x2 arrangement is CSS on the same row. Pin the markup class
+        // so a drift to a markup grid breaks this test.
         using var ctx = new Bunit.BunitContext();
         ctx.Services.AddSingleton(TimeProvider.System);
         var cut = ctx.Render<HudRouteCard>(p => p
             .Add(x => x.Snapshot, Snap()));
         await Assert.That(cut.FindAll(".route-info-row").Count).IsEqualTo(1);
         await Assert.That(cut.FindAll(".route-info-grid").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Xte_Rendered_In_Small_And_Big_Hud(bool bigHud)
+    {
+        // XTE is the number that says whether the boat is on the leg
+        // line; both layouts show it whenever the server publishes it.
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var with = ctx.Render<HudRouteCard>(p => p
+            .Add(x => x.Snapshot, Snap(xte: 296))
+            .Add(x => x.BigHud, bigHud));
+        var without = ctx.Render<HudRouteCard>(p => p
+            .Add(x => x.Snapshot, Snap(xte: null))
+            .Add(x => x.BigHud, bigHud));
+
+        var labels = with.FindAll(".route-info-item .hud-label").Select(e => e.TextContent.Trim()).ToList();
+        await Assert.That(labels).Contains("XTE");
+        await Assert.That(without.FindAll(".route-info-item .hud-label").Select(e => e.TextContent.Trim()))
+            .DoesNotContain("XTE");
     }
 
     [Test]
