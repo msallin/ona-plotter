@@ -38,8 +38,8 @@ public static class DialLabel
     /// dodges another label.</summary>
     private const double DodgeStep = 1;
 
-    /// <summary>Upper bound on dodge steps; three stacked labels need about
-    /// 40 px.</summary>
+    /// <summary>Upper bound on dodge steps, radial and tangential; three
+    /// stacked labels need about 40 px.</summary>
     private const int MaxDodgeSteps = 64;
 
     /// <summary>Axis-aligned text box in SVG user units.</summary>
@@ -111,20 +111,91 @@ public static class DialLabel
     /// otherwise print over; the caller keeps the obstacles far enough
     /// apart that clearing one never lands the label on another.</summary>
     public static (double X, double Y) ShiftClearSideways((double X, double Y) at,
-        string text, double fontSize, bool bold, ReadOnlySpan<Box> obstacles)
+        string text, double fontSize, bool bold, ReadOnlySpan<Box> obstacles) =>
+        (ShiftSideways(at.X, at.Y, WidthEm(text, bold) * fontSize / 2, fontSize * HalfCapHeightEm, obstacles), at.Y);
+
+    private static double ShiftSideways(double x, double y, double halfWidth, double halfHeight,
+        ReadOnlySpan<Box> obstacles)
     {
-        double halfWidth = WidthEm(text, bold) * fontSize / 2;
-        double halfHeight = fontSize * HalfCapHeightEm;
-        double x = at.X;
         foreach (ref readonly var obstacle in obstacles)
         {
-            var box = new Box(x - halfWidth, at.Y - halfHeight, x + halfWidth, at.Y + halfHeight);
+            var box = new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
             if (!box.Intersects(obstacle, ClearanceGap)) continue;
             x = x < (obstacle.Left + obstacle.Right) / 2
                 ? obstacle.Left - ClearanceGap - halfWidth
                 : obstacle.Right + ClearanceGap + halfWidth;
         }
-        return (x, at.Y);
+        return x;
+    }
+
+    private static bool Fits(double x, double y, double halfWidth, double halfHeight, double cx, double cy,
+        ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed, in Box viewport, double minRadius)
+    {
+        var box = new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
+        if (!Within(box, viewport)) return false;
+        // Nearest point of the box to the centre.
+        double dx = Math.Max(Math.Max(box.Left - cx, cx - box.Right), 0);
+        double dy = Math.Max(Math.Max(box.Top - cy, cy - box.Bottom), 0);
+        if (dx * dx + dy * dy < minRadius * minRadius) return false;
+        return !HitsAny(x, y, halfWidth, halfHeight, chrome) && !HitsAny(x, y, halfWidth, halfHeight, placed);
+    }
+
+    private static bool Within(in Box box, in Box viewport) =>
+        box.Left >= viewport.Left && box.Top >= viewport.Top
+        && box.Right <= viewport.Right && box.Bottom <= viewport.Bottom;
+
+    /// <summary>
+    /// Places a label outside the ring at <paramref name="screenDeg"/>, clear
+    /// of fixed <paramref name="chrome"/> (the HDG pill, corner readouts) and
+    /// of the labels already <paramref name="placed"/>, inside
+    /// <paramref name="viewport"/> and no nearer the centre than
+    /// <paramref name="minRadius"/> (the ring). Candidates, first fit wins:
+    /// the touching position (<see cref="Place(double, double, double, double, string, double, bool, bool)"/>),
+    /// then one step further out at a time; each candidate first moves
+    /// sideways off any chrome and then off any placed label it meets (a
+    /// label at the top moves beside the pill rather than under it). When
+    /// the outward stack leaves the viewport (three labels on one ray at the
+    /// dial's side), it walks along the tangent from the touching position,
+    /// alternating sides. If nothing fits, the touching position is
+    /// returned.
+    /// </summary>
+    public static (double X, double Y) PlaceOutside(double cx, double cy, double screenDeg,
+        double edgeRadius, string text, double fontSize, bool bold,
+        ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed, in Box viewport, double minRadius)
+    {
+        double rad = screenDeg * Math.PI / 180.0;
+        double sin = Math.Sin(rad);
+        double cos = Math.Cos(rad);
+        double halfWidth = WidthEm(text, bold) * fontSize / 2;
+        double halfHeight = fontSize * HalfCapHeightEm;
+        double r0 = edgeRadius + Math.Abs(sin) * halfWidth + Math.Abs(cos) * halfHeight;
+        double baseX = cx + sin * r0;
+        double baseY = cy - cos * r0;
+
+        for (int i = 0; i < MaxDodgeSteps; i++)
+        {
+            double r = r0 + i * DodgeStep;
+            double x = cx + sin * r;
+            double y = cy - cos * r;
+            if (!Within(new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight), viewport))
+                break;
+            double moved = ShiftSideways(ShiftSideways(x, y, halfWidth, halfHeight, chrome), y, halfWidth, halfHeight, placed);
+            if (Fits(moved, y, halfWidth, halfHeight, cx, cy, chrome, placed, viewport, minRadius))
+                return (moved, y);
+        }
+        // Tangent at the touching position, clockwise: (cos, sin).
+        for (int d = 1; d <= MaxDodgeSteps; d++)
+        {
+            for (int side = 1; side >= -1; side -= 2)
+            {
+                double x = baseX + cos * d * side;
+                double y = baseY + sin * d * side;
+                double moved = ShiftSideways(ShiftSideways(x, y, halfWidth, halfHeight, chrome), y, halfWidth, halfHeight, placed);
+                if (Fits(moved, y, halfWidth, halfHeight, cx, cy, chrome, placed, viewport, minRadius))
+                    return (moved, y);
+            }
+        }
+        return (baseX, baseY);
     }
 
     /// <summary>Estimated advance width of <paramref name="text"/> in ems.</summary>

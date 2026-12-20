@@ -298,15 +298,16 @@
         @* === Wind and layline labels ===
            Same placement as the card labels, at the angle of the arrow
            or tick they name. Outside the ring, S / P clear their
-           layline ticks and TWD its arrow's base; P stacks outward of
-           S and TWD outward of both where they meet (a dead run), and
-           a label that would print over the HDG pill or a corner
-           readout moves sideways beside it. That sideways move never
-           lands on a label placed earlier: on screen S - TWD =
-           180 - |TWA| and P - TWD = 180 + |TWA|, so S / P are near
-           the top or a corner only while TWD is well away from them
-           (and the reverse), and only one of the three meets the
-           chrome at a time. Inside, tgt sits inward of the card
+           layline ticks and TWD its arrow's base, and each goes to the
+           first position (DialLabel.PlaceOutside) that is clear of the
+           HDG pill, the corner readouts and the labels placed before
+           it, inside the SVG and outside the ring: further out along
+           its ray (P beyond S, TWD beyond both on a dead run), beside
+           the pill or a readout it would print over, or along the ring
+           where an outward stack would leave the SVG. Three labels can
+           share a ray anywhere on the dial, since with no heading the
+           card shows north-up while TWD keeps its compass bearing.
+           Inside, tgt sits inward of the card
            labels, so a target tick near a 30° mark never prints over
            its number, and stacks inward of AWD where the two meet. *@
         @{
@@ -319,13 +320,9 @@
             double twaD = Math.Abs(Data.WindAngleTrue!.Value) * Format.RadToDeg;
             double stbdDeg = twdD + 180 - twaD;
             double portDeg = twdD + 180 + twaD;
-            var (sx, sy) = DialLabel.ShiftClearSideways(
-                CompassLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, bold: true, inside: false),
-                "S", 11, bold: true, chrome);
+            var (sx, sy) = OutsideLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, chrome, []);
             sBox = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
-            var (px, py) = DialLabel.ShiftClearSideways(
-                CompassLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, bold: true, inside: false, [sBox]),
-                "P", 11, bold: true, chrome);
+            var (px, py) = OutsideLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, chrome, [sBox]);
             pBox = DialLabel.BoxAt(px, py, "P", 11, bold: true);
             @SvgTxt(sx, sy, "S", "var(--sev-ok)", 11, "700")
             @SvgTxt(px, py, "P", "var(--sev-danger)", 11, "700")
@@ -334,9 +331,7 @@
         {
             double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
             ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sBox, pBox] : [];
-            var (lx, ly) = DialLabel.ShiftClearSideways(
-                CompassLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, bold: true, inside: false, twdAvoid),
-                "TWD", 10, bold: true, chrome);
+            var (lx, ly) = OutsideLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, chrome, twdAvoid);
             @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
         }
         @if (TargetLayline is (double tStbd, double tPort))
@@ -496,6 +491,13 @@
     /// 1.5 px round cap.</summary>
     private const double LaylineLabelEdge = R + 8;
 
+    /// <summary>The SVG's 500 x 500 view box; outside labels stay within it.</summary>
+    private static readonly DialLabel.Box ViewBox = new(0, 0, 500, 500);
+
+    /// <summary>Outside labels keep this far from the centre: clear of the
+    /// outer ring's 2 px stroke.</summary>
+    private const double OutsideLabelMinRadius = R + 2;
+
     /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
     private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
 
@@ -576,6 +578,14 @@
     private static (double X, double Y) CompassLabelPos(double headingDeg, double compassDeg,
         double edgeRadius, string text, int fontSize, bool bold, bool inside) =>
         DialLabel.Place(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold, inside);
+
+    /// <summary>A bold label outside the ring naming a compass-frame angle,
+    /// clear of <paramref name="chrome"/> and the labels already
+    /// <paramref name="placed"/> (see <see cref="DialLabel.PlaceOutside"/>).</summary>
+    private static (double X, double Y) OutsideLabelPos(double headingDeg, double compassDeg, double edgeRadius,
+        string text, int fontSize, ReadOnlySpan<DialLabel.Box> chrome, ReadOnlySpan<DialLabel.Box> placed) =>
+        DialLabel.PlaceOutside(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold: true,
+            chrome, placed, ViewBox, OutsideLabelMinRadius);
 
     /// <summary>As <see cref="CompassLabelPos(double, double, double, string, int, bool, bool)"/>,
     /// stepping along the radius away from the ring while the label meets
