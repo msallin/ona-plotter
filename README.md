@@ -41,7 +41,9 @@ SignalK webapp on a Pi, or runs standalone from any browser.
 - **Anchor watch** via [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin). Two-step drop + set-radius with on-map preview as you pick
   the chip. Dropped without a radius, the anchor reads "Not armed" on the
   button, chart pin and an amber HUD card (tap it to set the radius), and
-  the Set-radius panel reopens when the Map page opens; tide-aware grounding alarm when a tide plugin is feeding
+  the Set-radius panel reopens when the Map page opens, and the ANCHOR NOT
+  ARMED alarm sounds after 5 min (adjustable) until the radius is set;
+  tide-aware grounding alarm when a tide plugin is feeding
   ([signalk-tides](https://github.com/openwatersio/signalk-tides)
   recommended). It plans for the lowest low water in the next 24 h
   (adjustable), so a night spanning two unequal lows is judged by the
@@ -131,7 +133,7 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   severity, so plugin alerts don't get lost.
 - **Log** button opens the last 20 alarms with dismissal reason.
 - Configurable thresholds in Settings; rules: SHALLOW, CPA, WIND SHIFT,
-  SART, ANCHOR-TIDE, ANCHOR-DRAG, DEADMAN, WAYPOINT-APPROACH, WEATHER
+  SART, ANCHOR-TIDE, ANCHOR-DRAG, ANCHOR-NOT-ARMED, DEADMAN, WAYPOINT-APPROACH, WEATHER
   (warnings from the weather provider for the boat's position).
 
 ### Connection health
@@ -149,7 +151,7 @@ absent.
 
 | Plugin | Lights up |
 |---|---|
-| [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection, incomplete-anchor alarm |
+| [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection, incomplete-anchor alarm (hidden while Ona's own ANCHOR NOT ARMED alarm shows the same thing) |
 | [signalk-tides](https://github.com/openwatersio/signalk-tides) (recommended) | Tide card in HUD + Dashboard with station distance, anchor-tide grounding alarm over a 24 h look-ahead (offline harmonic predictions, no internet needed; needs a tide station within 100 km of the boat, otherwise it publishes no tide) |
 | [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) (alternative, or any `environment.tide.*` publisher) | Same tide card and alarm, without station distance; use it where a national service gives measured levels / surge. The 24 h look-ahead needs its `tides` resource enabled |
 | [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) (recommended) | Weather card in the HUD, Dashboard forecast, route waypoint forecast, Forecast here. No API key; needs internet on the server; no weather warnings |

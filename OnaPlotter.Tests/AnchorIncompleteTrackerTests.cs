@@ -1,0 +1,248 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Services.Alarms;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Pins the drop-without-radius clock behind ANCHOR NOT ARMED: stamped on
+/// the first sighting of a pin without a radius, cleared when the gap
+/// ends, and carried across a reload for the same pin only.
+/// </summary>
+public class AnchorIncompleteTrackerTests
+{
+    private const double Lat = 54.0;
+    private const double Lon = 11.0;
+    // ~0.000045 deg of latitude is ~5 m.
+    private const double Lat5m = 54.000045;
+    private static readonly DateTimeOffset T0 = new(2026, 12, 20, 18, 0, 0, TimeSpan.Zero);
+
+    private sealed class Rig
+    {
+        public FakeSignalkClient Client { get; } = new();
+        public InMemoryKeyValueStore Kv { get; init; } = new();
+        public FakeTimeProvider Time { get; } = new(T0);
+        public AnchorIncompleteTracker Tracker { get; private set; } = null!;
+
+        public async Task<Rig> StartAsync()
+        {
+            Tracker = new AnchorIncompleteTracker(Client, Kv, Time, NullLogger<AnchorIncompleteTracker>.Instance);
+            await Tracker.Loaded;
+            return this;
+        }
+
+        public void Drop(double lat = Lat, double lon = Lon)
+        {
+            Client.Data.ApplyAnchorPosition(lat, lon);
+            Client.RaiseDataChanged();
+        }
+
+        public void SetRadius(double r)
+        {
+            Client.Data.Apply("navigation.anchor.maxRadius", r);
+            Client.RaiseDataChanged();
+        }
+
+        public void Raise()
+        {
+            Client.Data.ClearAnchor();
+            Client.RaiseDataChanged();
+        }
+
+        public async Task<AnchorIncompleteRecord?> StoredAsync()
+        {
+            var json = await Kv.GetAsync(AnchorIncompleteTracker.StorageKey);
+            return json is null ? null
+                : JsonSerializer.Deserialize(json, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
+        }
+    }
+
+    private static Task<Rig> NewRig(InMemoryKeyValueStore? kv = null) =>
+        new Rig { Kv = kv ?? new InMemoryKeyValueStore() }.StartAsync();
+
+    private static async Task<InMemoryKeyValueStore> KvWith(double lat, double lon, DateTimeOffset since)
+    {
+        var kv = new InMemoryKeyValueStore();
+        await kv.SetAsync(AnchorIncompleteTracker.StorageKey, JsonSerializer.Serialize(
+            new AnchorIncompleteRecord(lat, lon, since.UtcDateTime),
+            OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord));
+        return kv;
+    }
+
+    [Test]
+    public async Task Stamps_On_The_Edge()
+    {
+        var r = await NewRig();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsNull();
+
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+
+        // Later ticks of the same state keep the first stamp.
+        r.Time.Advance(TimeSpan.FromMinutes(3));
+        r.Client.RaiseDataChanged();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+    }
+
+    [Test]
+    public async Task Clears_When_Radius_Arrives()
+    {
+        var r = await NewRig();
+        r.Drop();
+        r.SetRadius(40);
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsNull();
+    }
+
+    [Test]
+    public async Task Clears_When_Pin_Goes()
+    {
+        var r = await NewRig();
+        r.Drop();
+        r.Raise();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsNull();
+    }
+
+    [Test]
+    public async Task Persists_On_Edge_And_Removes_On_Clear()
+    {
+        var r = await NewRig();
+        r.Drop();
+        var stored = await r.StoredAsync();
+        await Assert.That(stored).IsEqualTo(new AnchorIncompleteRecord(Lat, Lon, T0.UtcDateTime));
+
+        r.SetRadius(40);
+        await Assert.That(await r.StoredAsync()).IsNull();
+    }
+
+    [Test]
+    public async Task Reload_Adopts_Earlier_Stamp_For_The_Same_Pin()
+    {
+        // Helm reloads at minute 4 of the gap: the clock keeps running
+        // from the drop, not from the reload.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+        await Assert.That((await r.StoredAsync())!.SinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+    }
+
+    [Test]
+    public async Task Startup_Without_Anchor_Data_Keeps_The_Stored_Stamp()
+    {
+        // Other deltas arrive before the anchor pin after a reload: the
+        // stored stamp must survive until the pin shows up.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Client.RaiseDataChanged();
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+    }
+
+    [Test]
+    public async Task Ignores_Stored_Stamp_For_A_Pin_5m_Away()
+    {
+        var kv = await KvWith(Lat5m, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That((await r.StoredAsync())!.Latitude).IsEqualTo(Lat);
+    }
+
+    [Test]
+    public async Task Ignores_A_Future_Stamp()
+    {
+        // Clock moved back since the stamp was written.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(30));
+        var r = await NewRig(kv);
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+    }
+
+    [Test]
+    public async Task Armed_Anchor_Drops_A_Stale_Stored_Stamp()
+    {
+        // Radius was set on another plotter while this one was closed.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-30));
+        var r = await NewRig(kv);
+        r.Client.Data.ApplyAnchorPosition(Lat, Lon);
+        r.SetRadius(40);
+        await Assert.That(await r.StoredAsync()).IsNull();
+
+        r.Raise();
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+    }
+
+    [Test]
+    public async Task Corrupt_Json_Treated_As_Empty()
+    {
+        var kv = new InMemoryKeyValueStore();
+        await kv.SetAsync(AnchorIncompleteTracker.StorageKey, "{not json");
+        var r = await NewRig(kv);
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+    }
+
+    [Test]
+    public async Task ReDrop_At_A_New_Position_Restamps()
+    {
+        // Re-drop elsewhere without a radius in between.
+        var r = await NewRig();
+        r.Drop();
+        r.Time.Advance(TimeSpan.FromMinutes(7));
+        r.Drop(Lat5m);
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(7).UtcDateTime);
+    }
+
+    [Test]
+    public async Task Gps_Jitter_Keeps_The_Stamp()
+    {
+        var r = await NewRig();
+        r.Drop();
+        r.Time.Advance(TimeSpan.FromMinutes(2));
+        r.Drop(Lat + 0.000005);   // ~0.55 m
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+    }
+
+    [Test]
+    public async Task Data_Before_Load_Is_Reconciled_After_It()
+    {
+        // The pin arrives while the stored stamp is still being read: the
+        // earlier stamp still wins and nothing overwrote it in between.
+        var kv = new GatedKv(await KvWith(Lat, Lon, T0.AddMinutes(-4)));
+        var client = new FakeSignalkClient();
+        var tracker = new AnchorIncompleteTracker(client, kv, new FakeTimeProvider(T0),
+            NullLogger<AnchorIncompleteTracker>.Instance);
+        client.Data.ApplyAnchorPosition(Lat, Lon);
+        client.RaiseDataChanged();
+        await Assert.That(kv.Writes).IsEqualTo(0);
+
+        kv.Release();
+        await tracker.Loaded;
+        await Assert.That(tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+    }
+
+    /// <summary>KV whose first read waits for <see cref="Release"/>.</summary>
+    private sealed class GatedKv(InMemoryKeyValueStore inner) : OnaPlotter.Services.IKeyValueStore
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Writes { get; private set; }
+        public void Release() => _gate.SetResult();
+        public async Task<string?> GetAsync(string key, CancellationToken ct = default)
+        {
+            await _gate.Task;
+            return await inner.GetAsync(key, ct);
+        }
+        public Task SetAsync(string key, string value, CancellationToken ct = default)
+        {
+            Writes++;
+            return inner.SetAsync(key, value, ct);
+        }
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            Writes++;
+            return inner.RemoveAsync(key, ct);
+        }
+    }
+}

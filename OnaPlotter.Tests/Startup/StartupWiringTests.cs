@@ -82,6 +82,7 @@ public class StartupWiringTests
         services.AddSingleton(sp => Uninit<AlarmPublisher>(e, "publisher"));
         services.AddSingleton(sp => Uninit<AlarmEvaluationDriver>(e, "driver"));
         services.AddSingleton(sp => Uninit<AutoAdvanceService>(e, "autoadvance"));
+        services.AddSingleton(sp => Uninit<AnchorIncompleteTracker>(e, "anchorincomplete"));
         services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(TimeProvider.System); });
         // The weather poller's first probe never answers, so it requests nothing more.
         var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
@@ -116,7 +117,7 @@ public class StartupWiringTests
         // injected; the alarm subscribers and MOB are not built yet.
         await Assert.That(e.Log.Contains("ctor:connection-deps")).IsTrue();
         await Assert.That(e.Log.Contains("ctor:regions")).IsTrue();
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages" })
+        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete" })
         {
             await Assert.That(e.Log.Contains(late)).IsFalse();
         }
@@ -133,7 +134,7 @@ public class StartupWiringTests
             .IsEqualTo("login,socket,refresh:startup,mob,alarms");
         // Snoozes are rehydrated before any alarm subscriber is built.
         await Assert.That(started.IndexOf("alarms")).IsLessThan(started.IndexOf("ctor:publisher"));
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages" })
+        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete" })
         {
             await Assert.That(started.Contains(late)).IsTrue();
         }

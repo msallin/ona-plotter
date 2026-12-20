@@ -86,6 +86,12 @@ public interface IAlarmThresholds
     /// Clamped to 1..168 (the tides resource holds 7 days).</summary>
     double AnchorTideHorizonHours { get; }
 
+    /// <summary>Minutes an anchor may sit dropped without an alarm
+    /// radius before the ANCHOR NOT ARMED alarm sounds (the plugin does
+    /// no drag check until the radius is set). Default 5, whole minutes,
+    /// clamped to 1..60; the rule's Settings switch turns it off.</summary>
+    double AnchorIncompleteAlarmMinutes { get; }
+
     /// <summary>Pad added on top of swing + tide-drop in the
     /// "Auto" anchor-radius preview shown on the Drop / Set panel
     /// (metres). Default 5; raise for soft-mud anchorages where
@@ -168,6 +174,7 @@ public interface IAlarmThresholds
     Task SetWindShiftMinTrueWindSpeedAsync(double value);
     Task SetAnchorTideSafetyMarginAsync(double value);
     Task SetAnchorTideHorizonHoursAsync(double value);
+    Task SetAnchorIncompleteAlarmMinutesAsync(double value);
     Task SetAnchorAutoRadiusSafetyMarginAsync(double value);
     Task SetManualAnchorRadiusMetersAsync(double value);
     Task SetAnchorChainLengthMetersAsync(double value);

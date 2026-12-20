@@ -54,6 +54,11 @@ public enum AlarmRuleId
     /// (signalk-openweather-provider's alerts), evaluated on this plotter
     /// by <c>WeatherWarningAlarmRule</c>, so the helm can switch it off.</summary>
     Weather,
+    /// <summary>Anchor dropped without an alarm radius for longer than the
+    /// configured window: the anchor plugin does no drag check until the
+    /// radius is set. Evaluated on this plotter by
+    /// <c>AnchorIncompleteAlarmRule</c>, so the helm can switch it off.</summary>
+    AnchorIncomplete,
 }
 
 /// <summary>Persistence mapping for <see cref="AlarmRuleId"/>.</summary>
@@ -81,6 +86,7 @@ public static class AlarmRuleIds
         AlarmRuleId.ServerNotification => null,
         AlarmRuleId.OtherServerCpa => null,
         AlarmRuleId.Weather => "WEATHER",
+        AlarmRuleId.AnchorIncomplete => "ANCHOR NOT ARMED",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unmapped AlarmRuleId"),
     };
 

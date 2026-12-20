@@ -1406,6 +1406,27 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.DeadmanNightMinutes).IsEqualTo(20);
     }
 
+    [Test]
+    public async Task AnchorIncompleteAlarmMinutes_DefaultsTo5_RoundTrips_AndClamps()
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await Assert.That(svc.AnchorIncompleteAlarmMinutes).IsEqualTo(5);
+
+        await svc.SetAnchorIncompleteAlarmMinutesAsync(8);
+        var svc2 = new AppSettingsService(kv);
+        await svc2.InitializeAsync();
+        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(8);
+
+        await svc2.SetAnchorIncompleteAlarmMinutesAsync(0);
+        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(1);
+        await svc2.SetAnchorIncompleteAlarmMinutesAsync(500);
+        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(60);
+        await svc2.SetAnchorIncompleteAlarmMinutesAsync(double.NaN);
+        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(5);
+    }
+
     // --- ServerSideApproachAlarms -------------------------------------
     //
     // Default ON; the SK course-provider plugin is the single source of

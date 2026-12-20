@@ -51,7 +51,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
   chart; exports carry the point names and descriptions).
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
   replay, passage stats, live SignalK path inventory.
-- **Alarms** for depth, CPA, wind shift, anchor drag, deadman and
+- **Alarms** for depth, CPA, wind shift, anchor drag, anchor not armed (dropped without a radius), deadman and
   waypoint approach, stacked by severity and time-to-event, merged with
   server-side SignalK notifications.
 - **Night modes** (soft, amber, red) and a Cruise/Race preset.

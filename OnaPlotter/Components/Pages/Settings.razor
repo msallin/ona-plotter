@@ -971,6 +971,25 @@
         </div>
     </div>
 
+    @* ANCHOR NOT ARMED: anchor dropped without an alarm radius. *@
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
+                <label class="form-label" for="anchor-incomplete-minutes">Alarm after</label>
+                <div class="input-group">
+                    <input type="number" id="anchor-incomplete-minutes"
+                           class="form-control" step="1" min="1" max="60"
+                           aria-label="Minutes after dropping without a radius before the anchor-not-armed alarm"
+                           @bind:get="AnchorIncompleteMinutesText"
+                           @bind:set="OnAnchorIncompleteMinutesSetAsync" />
+                    <span class="input-group-text">min</span>
+                </div>
+                <small class="text-muted">Sounds when the anchor has been dropped this long without an alarm radius (the anchor plugin does no drag check until the radius is set). Keeps sounding until you set the radius or raise. While it shows, the plugin's own Incomplete Anchor Alarm banner is hidden; before that, or with this switched off, the plugin's banner shows as usual.</small>
+            </div>
+        </div>
+    </div>
+
     @* ANCHOR TIDE: per-rule enable + safety margin + checklist *@
     <div class="col-sm-6">
         <div class="card">
@@ -1936,6 +1955,23 @@
         if (System.Math.Abs(hours - raw) > 0.001)
             Toasts.Show($"Set to {hours:F0} h (whole hours, range 1–168)");
         await AppSettings.SetAnchorTideHorizonHoursAsync(hours);
+    }
+
+    // Whole minutes, 1..60 like the setting's own normalisation; bound
+    // for the same reason as the tide look-ahead above.
+    private string AnchorIncompleteMinutesText =>
+        AppSettings.AnchorIncompleteAlarmMinutes.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task OnAnchorIncompleteMinutesSetAsync(string? text)
+    {
+        if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double raw)
+            || !double.IsFinite(raw))
+            return;
+        double minutes = System.Math.Clamp(System.Math.Round(raw, System.MidpointRounding.AwayFromZero), 1, 60);
+        if (System.Math.Abs(minutes - raw) > 0.001)
+            Toasts.Show($"Set to {minutes:F0} min (whole minutes, range 1–60)");
+        await AppSettings.SetAnchorIncompleteAlarmMinutesAsync(minutes);
     }
 
     private Task OnAnchorAutoRadiusMarginChanged(ChangeEventArgs e)

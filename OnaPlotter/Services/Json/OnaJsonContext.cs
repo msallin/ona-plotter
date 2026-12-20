@@ -64,6 +64,7 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingRaise[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingClear[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.ResolvedMobPosition[]))]
+[JsonSerializable(typeof(OnaPlotter.Services.Alarms.AnchorIncompleteRecord))]
 [JsonSerializable(typeof(SignalkSubscribeRequest))]
 [JsonSerializable(typeof(SignalkUnsubscribeRequest))]
 // Bare string for RadarDtos' typed Serialize call; registering it keeps

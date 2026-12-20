@@ -845,4 +845,77 @@ public class ServerNotificationsAlarmRuleTests
 
         await Assert.That(NewRule(store).CheckMany(CtxWith()).Single().Message).IsEqualTo("a-plugin: a-plugin");
     }
+
+    // --- Plugin's Incomplete Anchor Alarm vs ANCHOR NOT ARMED ---------
+
+    /// <summary>Anchor dropped without a radius <paramref name="minutesAgo"/>
+    /// minutes ago; the plugin's incomplete alarm is in the store.</summary>
+    private static (ServerNotificationsAlarmRule Rule, AlarmEvaluationContext Ctx, FakeSettings Settings) IncompleteRig(
+        double minutesAgo, string message = ServerNotificationsAlarmRule.PluginIncompleteAnchorMessage)
+    {
+        var t0 = new DateTimeOffset(2026, 12, 20, 18, 0, 0, TimeSpan.Zero);
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(t0);
+        var client = new FakeSignalkClient();
+        var tracker = new AnchorIncompleteTracker(client, new InMemoryKeyValueStore(), time,
+            NullLogger<AnchorIncompleteTracker>.Instance);
+        client.Data.ApplyAnchorPosition(54.0, 11.0);
+        client.RaiseDataChanged();
+        var local = new AnchorIncompleteAlarmRule(tracker);
+
+        var store = new ServerNotificationStore();
+        store.Apply(ServerNotificationsAlarmRule.PluginAnchorAlarmPath, "alarm", message);
+        var rule = new ServerNotificationsAlarmRule(store, NoopApi(), NoopPublishedAlarmTracker.Instance,
+            TestNotificationMonitor.Create(), local);
+        var settings = new FakeSettings();
+        var ctx = new AlarmEvaluationContext(client.Data, [], settings,
+            t0.AddMinutes(minutesAgo).UtcDateTime, _ => false);
+        return (rule, ctx, settings);
+    }
+
+    [Test]
+    public async Task PluginIncompleteAlarm_Hidden_While_Local_Rule_Shows()
+    {
+        // Ona's ANCHOR NOT ARMED already says it: one banner for one problem.
+        var (rule, ctx, _) = IncompleteRig(minutesAgo: 12);
+        await Assert.That(rule.CheckMany(ctx).Count()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PluginIncompleteAlarm_Shown_Before_Local_Rule_Fires()
+    {
+        // Plugin's window shorter than Ona's: the plugin's alarm must not
+        // be muted while Ona's is still waiting.
+        var (rule, ctx, _) = IncompleteRig(minutesAgo: 2);
+        await Assert.That(rule.CheckMany(ctx).Single().Message)
+            .IsEqualTo(ServerNotificationsAlarmRule.PluginIncompleteAnchorMessage);
+    }
+
+    [Test]
+    public async Task PluginIncompleteAlarm_Shown_When_Local_Rule_Disabled()
+    {
+        var (rule, ctx, settings) = IncompleteRig(minutesAgo: 12);
+        settings.DisabledAlarmRulesSet.Add("ANCHOR NOT ARMED");
+        await Assert.That(rule.CheckMany(ctx).Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PluginNoPositionAlarm_Never_Hidden_While_Incomplete()
+    {
+        // The plugin also raises "No position received" on the same path
+        // during the gap; that must always reach the helm.
+        var (rule, ctx, _) = IncompleteRig(minutesAgo: 12, message: "No position received");
+        await Assert.That(rule.CheckMany(ctx).Single().Message).IsEqualTo("No position received");
+    }
+
+    [Test]
+    public async Task PluginAnchorAlarm_Shown_Without_Local_Rule()
+    {
+        var store = new ServerNotificationStore();
+        store.Apply(ServerNotificationsAlarmRule.PluginAnchorAlarmPath, "alarm",
+            ServerNotificationsAlarmRule.PluginIncompleteAnchorMessage);
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(54.0, 11.0);
+        var ctx = new AlarmEvaluationContext(data, [], new FakeSettings(), DateTime.UtcNow, _ => false);
+        await Assert.That(NewRule(store).CheckMany(ctx).Count()).IsEqualTo(1);
+    }
 }

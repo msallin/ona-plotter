@@ -54,6 +54,7 @@ public static class SettingKeys
     public const string AnchorAutoRadiusSafetyMargin = "anchorAutoRadiusSafetyMargin.v1";
     public const string ManualAnchorRadiusMeters = "manualAnchorRadiusMeters.v1";
     public const string AnchorChainLengthMeters = "anchorChainLengthMeters.v1";
+    public const string AnchorIncompleteAlarmMinutes = "anchorIncompleteAlarmMinutes.v1";
     public const string DeadmanTimeoutMinutes = "deadmanTimeoutMinutes.v1";
     public const string DeadmanNightMinutes = "deadmanNightMinutes.v1";
     public const string SnoozeDurationMinutes = "snoozeDurationMinutes.v1";
