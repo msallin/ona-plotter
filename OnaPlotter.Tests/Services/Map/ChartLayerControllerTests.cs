@@ -830,10 +830,152 @@ public class ChartLayerControllerTests
         gate.SetResult();
         await Task.WhenAll(first, second);
 
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
         await Assert.That(settings.OrderWrites).IsEqualTo(1);
         await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
         await Assert.That(settings.ChartOrder).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task Tap_On_While_Its_Restore_Is_In_Flight_Adds_The_Layer_Once()
+    {
+        // The helm taps the chip of a saved chart the restore is still
+        // adding: JS is asked once, and nothing is saved twice.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
+        gate.SetResult();
+        await Task.WhenAll(restore, tap);
+
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+        await Assert.That(settings.OrderWrites).IsEqualTo(1);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Restore_While_A_Tap_On_Is_In_Flight_Leaves_The_Chart_To_The_Tap()
+    {
+        // The helm switches a new chart on just as the server comes back:
+        // the tap saves it once, the restore doesn't touch it.
+        var (ctrl, js, settings, _, _) = New();
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        gate.SetResult();
+        await Task.WhenAll(tap, restore);
+
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(1);
+        await Assert.That(settings.OrderWrites).IsEqualTo(1);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Tick_Retries_A_Saved_Chart_Whose_Layer_Failed()
+    {
+        // The layer failed on restore; ticking the chart again in the
+        // Layers panel draws it. It is already saved, so the enabled set
+        // isn't rewritten.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        js.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
+
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Two_Phase_Restore_Reapplies_The_Saved_Draw_Order()
+    {
+        // Offline boot draws OSM; the server's chart, drawn later, lands
+        // on top in JS. The helm's order keeps it under OSM, so the
+        // restore pushes that order.
+        var saved = new ChartFakeSettings(
+            enabled: ["osm", "sk-bahamas"], order: ["sk-bahamas", "osm"]);
+        var (ctrl, js, _, _, _) = New(saved);
+
+        await ctrl.RestoreAsync(OfflineList());
+        await ctrl.RestoreAsync(OnlineList("sk-bahamas"));
+
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(2);
+        await Assert.That(js.OrderPushes[^1]).IsEquivalentTo(
+            ["sk-bahamas", "osm"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Restore_That_Draws_Nothing_Pushes_No_Order()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-bahamas"], order: ["sk-bahamas"]);
+        var (ctrl, js, _, _, _) = New(saved);
+
+        await ctrl.RestoreAsync(OfflineList());
+
+        await Assert.That(js.OrderPushes).IsEmpty();
+    }
+
+    [Test]
+    public async Task Restore_Order_Push_Failure_Toasts()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        js.NextOrderError = new Microsoft.JSInterop.JSException("setZIndex is undefined");
+
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Is_Loaded_On_Construction()
+    {
+        var saved = new ChartFakeSettings(quickBar: ["sk-bahamas", "osm"]);
+        var (ctrl, _, _, _, _) = New(saved);
+
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["sk-bahamas", "osm"]);
+    }
+
+    [Test]
+    public async Task Calls_In_Flight_When_The_Page_Goes_Write_No_Settings()
+    {
+        // The helm leaves the chart while a tap and a restore are adding
+        // layers: the JS wrapper answers silently by then, and nothing
+        // may be persisted from it.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+        js.AddGates["sk-b"] = gate;
+
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        var tap = ctrl.ToggleAsync(Chart("sk-b"), true);
+        ctrl.MarkDisposed();
+        gate.SetResult();
+        await Task.WhenAll(restore, tap);
+        await ctrl.ToggleQuickBarAsync(Chart("sk-c"), true);
+        await ctrl.ToggleAsync(Chart("sk-a"), false);
+        await ctrl.ReorderAsync(Chart("sk-a"), -1);
+
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+        await Assert.That(settings.OrderWrites).IsEqualTo(0);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(0);
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);   // the reorder's own push only
     }
 
     [Test]
