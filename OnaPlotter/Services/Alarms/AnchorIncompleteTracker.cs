@@ -45,8 +45,13 @@ public sealed class AnchorIncompleteTracker
 
     /// <summary>How long after the socket connects the self data counts as
     /// settled: the server's initial replay has landed, so "own position
-    /// but no anchor" means there is no anchor, not "not here yet".</summary>
-    internal static readonly TimeSpan SettleAfterConnect = TimeSpan.FromSeconds(5);
+    /// but no anchor" means there is no anchor, not "not here yet".
+    /// Measured from socket open, before the subscribe frames and the
+    /// SelfSlow tier's replay, so it spans two slow periods plus margin:
+    /// on a slow Pi or an iPad resume a late pin replay must not drop the
+    /// stored stamp and restart the not-armed clock.</summary>
+    internal static readonly TimeSpan SettleAfterConnect =
+        TimeSpan.FromMilliseconds(2 * SignalkClient.SlowSubscriptionPeriodMs + 5_000);
 
     private readonly ISignalkClient _client;
     private readonly IKeyValueStore _kv;
