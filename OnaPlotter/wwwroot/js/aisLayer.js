@@ -919,8 +919,16 @@ function createLabelSlot() {
     return slot;
 }
 
+// The label mode on a payload. An older C# build (a cached WASM beside
+// this module) sends `labelVisible` instead: true reads as 'declutter',
+// so a mixed pair never hides labels.
+function wireLabel(v) {
+    if (v.label !== undefined) return v.label;
+    return v.labelVisible ? 'declutter' : undefined;
+}
+
 function renderLabel(rec, s) {
-    const show = labelShown(rec.v.label, harborMode, aisLabelsVisible, labelZoom);
+    const show = labelShown(wireLabel(rec.v), harborMode, aisLabelsVisible, labelZoom);
     const el = show ? rec.marker.getElement() : null;
     if (!el) {
         rec.removeLabel();
