@@ -46,7 +46,11 @@ namespace OnaPlotter.Services.Map;
 ///
 /// <para>Threading: Blazor WASM is single-threaded; every public call
 /// runs on the renderer's synchronisation context. Calls interleave at
-/// their awaits, which the reconciler is built for.</para>
+/// their awaits, which the reconciler is built for, but never run at the
+/// same time: nothing here is thread-safe. Work .NET queues to the thread
+/// pool (the extra continuations when several callers await one loop) runs
+/// later on that one thread. Tests drive it on <c>SingleThreadedExecutor</c>
+/// for the same reason.</para>
 /// </summary>
 public sealed class ChartLayerController
 {
@@ -79,8 +83,13 @@ public sealed class ChartLayerController
     private readonly HashSet<string> _quickBar = new(StringComparer.Ordinal);
     /// <summary>Latest descriptor per listed id.</summary>
     private Dictionary<string, SignalkChart> _listed = new(StringComparer.Ordinal);
+    /// <summary>The listed ids in catalog order. Code that walks charts in
+    /// an order that shows (order slots, the reorder padding, which loop
+    /// starts first) walks this, not the saved set, which walks in the
+    /// order the helm switched charts on.</summary>
+    private List<string> _listedOrder = [];
     /// <summary>Ids switched on or restored that still need an order slot.</summary>
-    private readonly HashSet<string> _needOrderSlot = new(StringComparer.Ordinal);
+    private readonly List<string> _needOrderSlot = [];
 
     // Applied state.
     private readonly Dictionary<string, SignalkChart> _applied = new(StringComparer.Ordinal);
@@ -92,8 +101,11 @@ public sealed class ChartLayerController
     /// whose first JS answers can arrive at once): the order is pushed
     /// and toasts are shown once it ends, not per loop.</summary>
     private bool _inBatch;
-    /// <summary>A layer was added since the last push (JS puts it on top).</summary>
-    private bool _orderDirty;
+    /// <summary>Layers added so far, and how many of them JS had when it
+    /// last took an order push: a layer added since is on top (JS stacks
+    /// every new layer there) until the next push.</summary>
+    private int _addsSeen;
+    private int _addsPushed;
     /// <summary>The drawn charts in the order last pushed.</summary>
     private List<string> _pushedStack = [];
     private readonly List<(bool Error, string Name, string Message)> _toasts = [];
@@ -127,6 +139,13 @@ public sealed class ChartLayerController
     /// <c>availableCharts</c> via <see cref="ApplyOrder"/> and flush
     /// its filtered-layers cache.</summary>
     public Action? OnChartOrderChanged { get; set; }
+
+    /// <summary>Raised when <see cref="EnabledCharts"/> changes. Most layer
+    /// changes land after the call that set them off has returned (a
+    /// seeded add, a retry that succeeds, a slow JS answer), so the page
+    /// re-renders its chips on this rather than only after its own
+    /// calls.</summary>
+    public Action? OnDrawnChanged { get; set; }
 
     public ChartLayerController(
         IMapOverlaysJs overlaysJs,
@@ -173,24 +192,31 @@ public sealed class ChartLayerController
     public Task RestoreAsync(IEnumerable<SignalkChart> listed)
     {
         var next = new Dictionary<string, SignalkChart>(StringComparer.Ordinal);
-        foreach (var chart in listed) next.TryAdd(chart.Identifier, Owned(chart));
-        var touched = new HashSet<string>(next.Keys, StringComparer.Ordinal);
-        touched.UnionWith(_listed.Keys);
-        touched.UnionWith(_applied.Keys);
+        var nextOrder = new List<string>();
+        foreach (var chart in listed)
+            if (next.TryAdd(chart.Identifier, Owned(chart))) nextOrder.Add(chart.Identifier);
+        // The new list's charts first, then the ones it drops (the old
+        // list's order), then any other drawn chart.
+        var touched = new List<string>(nextOrder);
+        touched.AddRange(_listedOrder.Where(id => !next.ContainsKey(id)));
+        touched.AddRange(_applied.Keys.Where(id => !touched.Contains(id)).Order(StringComparer.Ordinal));
         InBatch(() =>
         {
             // A drawn chart the server stops offering comes off the map
             // below; say so, or it would just vanish.
-            foreach (var (id, shown) in _applied)
+            foreach (var id in touched)
             {
-                if (next.ContainsKey(id) || !_wanted.Contains(id)) continue;
+                if (next.ContainsKey(id) || !_wanted.Contains(id) || !_applied.TryGetValue(id, out var shown)) continue;
                 _logger.LogInformation("Chart {Id} is no longer in the server's chart list; hiding it until it is back", id);
                 Report(error: false, shown.Name, "no longer offered by the server; hidden until it is back");
             }
             _listed = next;
+            _listedOrder = nextOrder;
             _haveList = true;
-            foreach (var id in _wanted)
-                if (_listed.ContainsKey(id)) Adopt(id);
+            // In catalog order, so charts without a slot yet keep the
+            // server's order among themselves (IChartSettings.ChartOrder).
+            foreach (var id in _listedOrder)
+                if (_wanted.Contains(id)) Adopt(id);
             Kick(touched);
         });
         return PersistAndSettleAsync(touched);
@@ -288,7 +314,7 @@ public sealed class ChartLayerController
     /// render that predates it can't draw a chart the list dropped.</summary>
     private void Know(SignalkChart chart)
     {
-        if (!_haveList) _listed.TryAdd(chart.Identifier, Owned(chart));
+        if (!_haveList && _listed.TryAdd(chart.Identifier, Owned(chart))) _listedOrder.Add(chart.Identifier);
     }
 
     /// <summary>A reserved id always means the built-in: a server chart
@@ -301,7 +327,7 @@ public sealed class ChartLayerController
     private void Adopt(string id)
     {
         if (_quickBar.Add(id)) QuickBarVersion++;
-        if (!_settings.ChartOrder.Contains(id)) _needOrderSlot.Add(id);
+        if (!_settings.ChartOrder.Contains(id) && !_needOrderSlot.Contains(id)) _needOrderSlot.Add(id);
     }
 
     /// <summary>Kicks the touched charts' loops, persists desired state,
@@ -428,13 +454,15 @@ public sealed class ChartLayerController
                         await AddLayerAsync(target!);
                         _applied[id] = target!;
                         _drawn.Add(id);
-                        _orderDirty = true;
+                        _addsSeen++;
+                        DrawnChanged();
                     }
                     else
                     {
                         await _overlaysJs.RemoveChartLayerAsync(id);
                         _applied.Remove(id);
                         _drawn.Remove(id);
+                        DrawnChanged();
                     }
                     failures = 0;
                 }
@@ -485,17 +513,26 @@ public sealed class ChartLayerController
     {
         if (_loops.Count > 0 || _inBatch || _disposed) return;
         var stack = _settings.ChartOrder.Where(_applied.ContainsKey).ToList();
-        if (!_orderDirty && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
-        _orderDirty = false;
-        _pushedStack = stack;
+        int adds = _addsSeen;
+        if (adds == _addsPushed && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
         try
         {
             await _overlaysJs.SetChartLayerOrderAsync([.. _settings.ChartOrder]);
+            // Only what JS took counts as pushed: after a refusal the next
+            // order save or settle tries again. Adds made during the push
+            // stay pending (they came after the stack JS got).
+            _addsPushed = adds;
+            _pushedStack = stack;
         }
         catch (Microsoft.JSInterop.JSException ex)
         {
             _toastError("stack", $"could not restore the draw order ({ex.Message})");
         }
+    }
+
+    private void DrawnChanged()
+    {
+        if (!_disposed) OnDrawnChanged?.Invoke();
     }
 
     private static bool SameTarget(SignalkChart? a, SignalkChart? b) =>
@@ -612,7 +649,7 @@ public sealed class ChartLayerController
         // enabled charts can leave a neighbour missing, so the
         // bounds check `swapWith >= order.Count` returns and the
         // user sees nothing happen.
-        foreach (var drawnId in _drawn)
+        foreach (var drawnId in DrawnInCatalogOrder())
         {
             if (!order.Contains(drawnId)) order.Add(drawnId);
         }
@@ -632,6 +669,10 @@ public sealed class ChartLayerController
         // z-index on each layer matches.
         await SaveOrderAsync(order);
     }
+
+    private IEnumerable<string> DrawnInCatalogOrder() =>
+        _listedOrder.Where(_drawn.Contains)
+            .Concat(_drawn.Where(id => !_listed.ContainsKey(id)).Order(StringComparer.Ordinal));
 
     /// <summary>
     /// Sorts the supplied chart list by

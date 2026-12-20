@@ -308,7 +308,11 @@ Add when the function under test has algebraic invariants
 (commutativity, monotonicity, bounded output range) that a hand-picked
 case set wouldn't catch. Seed the PRNG so failures reproduce.
 `ChartLayerControllerFuzzTests` runs 200 seeds locally and 600 in CI
-(`ONA_FUZZ_SEEDS`).
+(`ONA_FUZZ_SEEDS`). Tests that drive single-threaded app code through
+interleavings (the chart controller) run on `SingleThreadedExecutor`
+(`[TestExecutor<SingleThreadedExecutor>]`), one logical thread as in the
+browser: TUnit's thread pool otherwise runs the extra continuations of a
+task several callers await beside the test.
 
 ### 4. API contract tests
 

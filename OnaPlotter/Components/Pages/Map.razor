@@ -1569,6 +1569,9 @@
             // markup binds against availableCharts directly so the
             // re-sort propagates without an extra render call.
             OnChartOrderChanged = ReSortAvailableCharts,
+            // Layers land after the calls that set them off (a seeded add,
+            // a retry, a slow JS answer): re-render the chips then.
+            OnDrawnChanged = HandleChartsDrawnChanged,
         };
         _resourceJs = new OnaPlotter.Services.Js.MapResourceJs(module);
         _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs);
@@ -3594,6 +3597,12 @@
         // explicitly so an order-only change forces a rebuild.
         lastFilterKey = default;
         RebuildFilteredLayers();
+    }
+
+    private async void HandleChartsDrawnChanged()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
     }
 
     private async void HandleChartCatalogChanged()
