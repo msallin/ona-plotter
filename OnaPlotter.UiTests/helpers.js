@@ -308,12 +308,14 @@ export const ACTIVE_ROUTE = {
  * Serves an active route without a SignalK server: the v2 course seed,
  * the route resource, and a self stream carrying own-ship data plus the
  * course provider's calcValues (DTW 8.95 nm, BRG 101°, XTE 296 m to
- * starboard, VMG 6.0 kn), the shape of a phone report. Every other
+ * starboard, VMG 6.0 kn, route ETA a day ahead), the shape of a phone
+ * report. Every other
  * resources / vessels request answers `{}`. The delta repeats every 3 s
- * so no reading goes stale during a test. Register `mockWeather` and any
+ * so no reading goes stale during a test. `extraValues` (path/value
+ * pairs) ride along in the same delta. Register `mockWeather` and any
  * more specific `page.route` after this, so they win.
  */
-export async function mockActiveRoute(page) {
+export async function mockActiveRoute(page, { extraValues = [] } = {}) {
     const { id, name, coordinates } = ACTIVE_ROUTE;
     const href = `/resources/routes/${id}`;
     const next = { latitude: coordinates[1][1], longitude: coordinates[1][0] };
@@ -347,7 +349,9 @@ export async function mockActiveRoute(page) {
             { path: 'navigation.course.calcValues.timeToGo', value: 5345 },
             { path: 'navigation.course.calcValues.crossTrackError', value: 296 },
             { path: 'navigation.course.calcValues.route.distance', value: 28500 },
-            { path: 'navigation.course.calcValues.route.timeToGo', value: 9200 },
+            // 26 h: the route ETA is always on another day, so it shows in
+            // its longest form ("ETA 22.12 01:14"), whatever the clock.
+            { path: 'navigation.course.calcValues.route.timeToGo', value: 93600 },
             { path: 'navigation.course.nextPoint.position', value: next },
             { path: 'navigation.course.previousPoint.position', value: prev },
             { path: 'navigation.course.activeRoute.href', value: href },
@@ -355,6 +359,7 @@ export async function mockActiveRoute(page) {
             { path: 'navigation.course.arrivalCircle', value: 100 },
             { path: 'navigation.course.activeRoute.pointIndex', value: 1 },
             { path: 'navigation.course.activeRoute.pointTotal', value: coordinates.length },
+            ...extraValues,
         ] }],
     });
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
