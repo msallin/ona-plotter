@@ -92,20 +92,38 @@ public static class DialLabel
         return new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
     }
 
-    /// <summary>Moves a label centred on <paramref name="at"/> sideways, to
-    /// the nearer side of <paramref name="obstacle"/>, when its box comes
-    /// within <see cref="ClearanceGap"/> of it; otherwise returns it as is.
-    /// For fixed chrome a label would otherwise sit half under.</summary>
-    public static (double X, double Y) ShiftClearSideways((double X, double Y) at,
-        string text, double fontSize, bool bold, in Box obstacle)
+    /// <summary>The box of <paramref name="text"/> drawn centred on
+    /// <paramref name="x"/> with its baseline at <paramref name="baselineY"/>
+    /// (no central baseline): from the cap line down to the baseline.
+    /// <paramref name="letterSpacingEm"/> adds CSS letter-spacing after
+    /// every glyph.</summary>
+    public static Box BoxOnBaseline(double x, double baselineY, string text, double fontSize, bool bold,
+        double letterSpacingEm = 0)
     {
-        var box = BoxAt(at.X, at.Y, text, fontSize, bold);
-        if (!box.Intersects(obstacle, ClearanceGap)) return at;
-        double halfWidth = (box.Right - box.Left) / 2;
-        bool left = at.X < (obstacle.Left + obstacle.Right) / 2;
-        double x = left
-            ? obstacle.Left - ClearanceGap - halfWidth
-            : obstacle.Right + ClearanceGap + halfWidth;
+        double halfWidth = (WidthEm(text, bold) + letterSpacingEm * text.Length) * fontSize / 2;
+        return new Box(x - halfWidth, baselineY - 2 * HalfCapHeightEm * fontSize, x + halfWidth, baselineY);
+    }
+
+    /// <summary>Moves a label centred on <paramref name="at"/> sideways,
+    /// keeping its height: for each box in <paramref name="obstacles"/>, in
+    /// order, that the label comes within <see cref="ClearanceGap"/> of, it
+    /// goes to that box's nearer side. For fixed chrome a label would
+    /// otherwise print over; the caller keeps the obstacles far enough
+    /// apart that clearing one never lands the label on another.</summary>
+    public static (double X, double Y) ShiftClearSideways((double X, double Y) at,
+        string text, double fontSize, bool bold, ReadOnlySpan<Box> obstacles)
+    {
+        double halfWidth = WidthEm(text, bold) * fontSize / 2;
+        double halfHeight = fontSize * HalfCapHeightEm;
+        double x = at.X;
+        foreach (ref readonly var obstacle in obstacles)
+        {
+            var box = new Box(x - halfWidth, at.Y - halfHeight, x + halfWidth, at.Y + halfHeight);
+            if (!box.Intersects(obstacle, ClearanceGap)) continue;
+            x = x < (obstacle.Left + obstacle.Right) / 2
+                ? obstacle.Left - ClearanceGap - halfWidth
+                : obstacle.Right + ClearanceGap + halfWidth;
+        }
         return (x, at.Y);
     }
 
@@ -128,13 +146,17 @@ public static class DialLabel
     // DejaVu Sans advances, rounded up within each class: digits 0.636 /
     // 0.693 (book / bold), capitals up to 0.772 / 0.833 (D, N) with W and M
     // apart at 0.991 / 1.105, narrow lower case (t, i, l, f, r, j) up to
-    // 0.395 / 0.482, other lower case up to 0.632 / 0.719.
+    // 0.395 / 0.482, other lower case up to 0.632 / 0.719, space and full
+    // stop 0.318 / 0.380, hyphen 0.361 / 0.415, degree sign 0.5 / 0.5.
     private static double GlyphEm(char c, bool bold) => c switch
     {
         >= '0' and <= '9' => bold ? 0.70 : 0.64,
         'W' or 'M' => bold ? 1.11 : 1.00,
         >= 'A' and <= 'Z' => bold ? 0.84 : 0.78,
         't' or 'i' or 'l' or 'f' or 'r' or 'j' => bold ? 0.49 : 0.40,
+        ' ' or '.' => bold ? 0.38 : 0.32,
+        '-' => bold ? 0.42 : 0.37,
+        '°' => 0.5,
         >= 'a' and <= 'z' => bold ? 0.72 : 0.64,
         _ => bold ? 0.84 : 0.78,
     };

@@ -36,10 +36,39 @@
             double headingDeg = HeadingDeg;
             // 0 - x, not -x: no heading stays +0 and prints "0.0".
             double cardRotationDeg = 0 - headingDeg;
+            double? awaDeg = Data.WindAngleApparent * Format.RadToDeg;
             // Placed first: the tgt labels dodge it.
-            (double X, double Y)? awdLabel = Data.WindAngleApparent is double awaRad
-                ? DialLabel.Place(Cx, Cy, awaRad * Format.RadToDeg, InnerLabelEdge, "AWD", 10, bold: true, inside: true)
+            (double X, double Y)? awdLabel = awaDeg is double awa
+                ? DialLabel.Place(Cx, Cy, awa, InnerLabelEdge, "AWD", 10, bold: true, inside: true)
                 : null;
+            // Corner readout text, formatted once: drawn below and boxed
+            // for the outside wind labels to keep clear of.
+            string twaText = FormatWindAngle(Data.WindAngleTrue);
+            string twsText = Format.Speed(Data.WindSpeedTrue);
+            string awaText = FormatWindAngle(Data.WindAngleApparent);
+            string awsText = Format.Speed(Data.WindSpeedApparent);
+            string sogText = Format.Speed(Data.SpeedOverGround);
+            string cogText = $"{Format.Degrees(Data.CourseOverGround)}°";
+            // Fixed chrome the outside labels (TWD / S / P) move beside
+            // rather than print over: the HDG pill and every corner row.
+            ReadOnlySpan<DialLabel.Box> chrome =
+            [
+                HdgPill,
+                ReadoutBox(ReadoutLeftX, TopLabelY, "TWA", ReadoutRow.Label),
+                ReadoutBox(ReadoutLeftX, TopValueY, twaText, ReadoutRow.Value),
+                ReadoutBox(ReadoutLeftX, TopSpeedY, twsText, ReadoutRow.Value),
+                ReadoutBox(ReadoutLeftX, TopUnitY, "TWS knots", ReadoutRow.Unit),
+                ReadoutBox(ReadoutRightX, TopLabelY, "AWA", ReadoutRow.Label),
+                ReadoutBox(ReadoutRightX, TopValueY, awaText, ReadoutRow.Value),
+                ReadoutBox(ReadoutRightX, TopSpeedY, awsText, ReadoutRow.Value),
+                ReadoutBox(ReadoutRightX, TopUnitY, "AWS knots", ReadoutRow.Unit),
+                ReadoutBox(ReadoutLeftX, BottomLabelY, "SOG", ReadoutRow.Label),
+                ReadoutBox(ReadoutLeftX, BottomValueY, sogText, ReadoutRow.Value),
+                ReadoutBox(ReadoutLeftX, BottomUnitY, "knots", ReadoutRow.Unit),
+                ReadoutBox(ReadoutRightX, BottomLabelY, "COG", ReadoutRow.Label),
+                ReadoutBox(ReadoutRightX, BottomValueY, cogText, ReadoutRow.Value),
+                ReadoutBox(ReadoutRightX, BottomUnitY, "true", ReadoutRow.Unit),
+            ];
         }
 
         @* === Corner data readouts (fixed, do not rotate) ===
@@ -59,30 +88,30 @@
         @* Top-left: TWA + TWS cluster. TWA shows port / stbd
            prefix so a quick glance disambiguates which side the
            wind is on. *@
-        @Txt(70, 22, "TWA", "sailsteer-label")
-        @Txt(70, 44, FormatWindAngle(Data.WindAngleTrue), Vcls(Data.WindAngleTrue))
-        @Txt(70, 70, Format.Speed(Data.WindSpeedTrue), Vcls(Data.WindSpeedTrue))
-        @Txt(70, 84, "TWS knots", "sailsteer-unit")
+        @Txt(ReadoutLeftX, TopLabelY, "TWA", "sailsteer-label")
+        @Txt(ReadoutLeftX, TopValueY, twaText, Vcls(Data.WindAngleTrue))
+        @Txt(ReadoutLeftX, TopSpeedY, twsText, Vcls(Data.WindSpeedTrue))
+        @Txt(ReadoutLeftX, TopUnitY, "TWS knots", "sailsteer-unit")
 
         @* Top-right: AWA + AWS cluster. Same port / stbd convention
            on AWA so the helm pattern-matches the two clusters. *@
-        @Txt(430, 22, "AWA", "sailsteer-label")
-        @Txt(430, 44, FormatWindAngle(Data.WindAngleApparent), Vcls(Data.WindAngleApparent))
-        @Txt(430, 70, Format.Speed(Data.WindSpeedApparent), Vcls(Data.WindSpeedApparent))
-        @Txt(430, 84, "AWS knots", "sailsteer-unit")
+        @Txt(ReadoutRightX, TopLabelY, "AWA", "sailsteer-label")
+        @Txt(ReadoutRightX, TopValueY, awaText, Vcls(Data.WindAngleApparent))
+        @Txt(ReadoutRightX, TopSpeedY, awsText, Vcls(Data.WindSpeedApparent))
+        @Txt(ReadoutRightX, TopUnitY, "AWS knots", "sailsteer-unit")
 
         @* Bottom-left: SOG with unit. The unit subscript matches the
            TWS / AWS clusters so the helm doesn't have to remember
            which readouts include units and which don't. *@
-        @Txt(70, 440, "SOG", "sailsteer-label")
-        @Txt(70, 462, Format.Speed(Data.SpeedOverGround), Vcls(Data.SpeedOverGround))
-        @Txt(70, 478, "knots", "sailsteer-unit")
+        @Txt(ReadoutLeftX, BottomLabelY, "SOG", "sailsteer-label")
+        @Txt(ReadoutLeftX, BottomValueY, sogText, Vcls(Data.SpeedOverGround))
+        @Txt(ReadoutLeftX, BottomUnitY, "knots", "sailsteer-unit")
 
         @* Bottom-right: COG with unit (degrees true; SK publishes
            navigation.courseOverGroundTrue by default). *@
-        @Txt(430, 440, "COG", "sailsteer-label")
-        @Txt(430, 462, $"{Format.Degrees(Data.CourseOverGround)}°", Vcls(Data.CourseOverGround))
-        @Txt(430, 478, "true", "sailsteer-unit")
+        @Txt(ReadoutRightX, BottomLabelY, "COG", "sailsteer-label")
+        @Txt(ReadoutRightX, BottomValueY, cogText, Vcls(Data.CourseOverGround))
+        @Txt(ReadoutRightX, BottomUnitY, "true", "sailsteer-unit")
 
         @* === VMG-to-target performance bar ===
            Mid-right, sitting between the AWA/AWS cluster and the
@@ -271,8 +300,13 @@
            or tick they name. Outside the ring, S / P clear their
            layline ticks and TWD its arrow's base; P stacks outward of
            S and TWD outward of both where they meet (a dead run), and
-           a label that would sit half under the HDG pill moves beside
-           it. Inside, tgt sits inward of the card labels, so a target
+           a label that would print over the HDG pill or a corner
+           readout moves sideways beside it. That sideways move never
+           lands on a label placed earlier: on screen S - TWD =
+           180 - |TWA| and P - TWD = 180 + |TWA|, so S / P are near
+           the top or a corner only while TWD is well away from them
+           (and the reverse), and only one of the three meets the
+           chrome at a time. Inside, tgt sits inward of the card labels, so a target
            tick near a 30° mark never prints over its number, and
            stacks inward of AWD where the two meet. *@
         @{
@@ -287,11 +321,11 @@
             double portDeg = twdD + 180 + twaD;
             var (sx, sy) = DialLabel.ShiftClearSideways(
                 CompassLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, bold: true, inside: false),
-                "S", 11, bold: true, HdgPill);
+                "S", 11, bold: true, chrome);
             sBox = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
             var (px, py) = DialLabel.ShiftClearSideways(
                 CompassLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, bold: true, inside: false, [sBox]),
-                "P", 11, bold: true, HdgPill);
+                "P", 11, bold: true, chrome);
             pBox = DialLabel.BoxAt(px, py, "P", 11, bold: true);
             @SvgTxt(sx, sy, "S", "var(--sev-ok)", 11, "700")
             @SvgTxt(px, py, "P", "var(--sev-danger)", 11, "700")
@@ -302,7 +336,7 @@
             ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sBox, pBox] : [];
             var (lx, ly) = DialLabel.ShiftClearSideways(
                 CompassLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, bold: true, inside: false, twdAvoid),
-                "TWD", 10, bold: true, HdgPill);
+                "TWD", 10, bold: true, chrome);
             @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
         }
         @if (TargetLayline is (double tStbd, double tPort))
@@ -327,15 +361,13 @@
            thinner so the helm pattern-matches "magenta outer = true,
            amber inner = relative". The label sits inward of the card
            labels so it never prints over a 30° number. *@
-        @if (Data.WindAngleApparent is not null)
+        @if (awaDeg is double awaArrowDeg && awdLabel is (double awaLabelX, double awaLabelY))
         {
-            double awaDeg = Data.WindAngleApparent.Value * Format.RadToDeg;
-            <g transform="rotate(@F(awaDeg), 250, 250)">
+            <g transform="rotate(@F(awaArrowDeg), 250, 250)">
                 <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
                 <polygon points="250,@F(Cy - R + 22) 246,@F(Cy - R + 6) 254,@F(Cy - R + 6)"
                          class="sailsteer-awa-arrow" />
             </g>
-            var (awaLabelX, awaLabelY) = awdLabel!.Value;
             @SvgTxt(awaLabelX, awaLabelY, "AWD", "var(--sev-warn)", 10, "700")
         }
 
@@ -457,7 +489,7 @@
     /// <summary>AWD and tgt sit inward of the card labels: the deepest
     /// card label, a 10 px three-digit number beside the dial, reaches
     /// 19.2 px in from <see cref="CardLabelEdge"/>.</summary>
-    private const double InnerLabelEdge = CardLabelEdge - 23;
+    internal const double InnerLabelEdge = CardLabelEdge - 23;
     /// <summary>Outside the TWD arrow, whose base corners reach R + 12.1.</summary>
     private const double TwdLabelEdge = R + 15;
     /// <summary>Outside the S / P layline ticks, which reach R + 4 plus a
@@ -465,22 +497,52 @@
     private const double LaylineLabelEdge = R + 8;
 
     /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
-    private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
+    internal static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
+
+    // Corner readouts: centre x of each column and the text baselines
+    // of each row (top: label, angle, speed, unit; bottom: label, value,
+    // unit).
+    private const double ReadoutLeftX = 70;
+    private const double ReadoutRightX = 430;
+    private const double TopLabelY = 22;
+    private const double TopValueY = 44;
+    private const double TopSpeedY = 70;
+    private const double TopUnitY = 84;
+    private const double BottomLabelY = 440;
+    private const double BottomValueY = 462;
+    private const double BottomUnitY = 478;
+
+    private enum ReadoutRow { Label, Value, Unit }
+
+    /// <summary>Box of a corner readout row, from the metrics its CSS
+    /// class sets in app.css (.sailsteer-label 11 px, letter-spacing
+    /// 0.05em; .sailsteer-value 18 px, weight 600; .sailsteer-unit 10 px).</summary>
+    private static DialLabel.Box ReadoutBox(double x, double baselineY, string text, ReadoutRow row) => row switch
+    {
+        ReadoutRow.Label => DialLabel.BoxOnBaseline(x, baselineY, text, 11, bold: false, letterSpacingEm: 0.05),
+        ReadoutRow.Value => DialLabel.BoxOnBaseline(x, baselineY, text, 18, bold: true),
+        _ => DialLabel.BoxOnBaseline(x, baselineY, text, 10, bold: false),
+    };
 
     private readonly record struct CardLabel(int Deg, string Text, string Cls, int FontSize, bool Bold);
 
     /// <summary>N / E / S / W (bold, 13 px; north in the danger colour)
     /// and the 30° numbers (10 px, muted).</summary>
-    private static readonly CardLabel[] CardLabels = [.. Enumerable.Range(0, 12).Select(i =>
-    {
-        int deg = i * 30;
-        bool cardinal = deg % 90 == 0;
-        string text = deg switch { 0 => "N", 90 => "E", 180 => "S", 270 => "W", _ => deg.ToString() };
-        string cls = deg == 0
-            ? "sailsteer-cardinal-north"
-            : (cardinal ? "sailsteer-cardinal" : "sailsteer-cardinal-minor");
-        return new CardLabel(deg, text, cls, cardinal ? 13 : 10, cardinal);
-    })];
+    private static readonly CardLabel[] CardLabels =
+    [
+        new(0, "N", "sailsteer-cardinal-north", 13, true),
+        new(30, "30", "sailsteer-cardinal-minor", 10, false),
+        new(60, "60", "sailsteer-cardinal-minor", 10, false),
+        new(90, "E", "sailsteer-cardinal", 13, true),
+        new(120, "120", "sailsteer-cardinal-minor", 10, false),
+        new(150, "150", "sailsteer-cardinal-minor", 10, false),
+        new(180, "S", "sailsteer-cardinal", 13, true),
+        new(210, "210", "sailsteer-cardinal-minor", 10, false),
+        new(240, "240", "sailsteer-cardinal-minor", 10, false),
+        new(270, "W", "sailsteer-cardinal", 13, true),
+        new(300, "300", "sailsteer-cardinal-minor", 10, false),
+        new(330, "330", "sailsteer-cardinal-minor", 10, false),
+    ];
 
     /// <summary>Conservative fallback half-width (degrees) for the
     /// no-go zone when the polar isn't loaded yet. ~35° matches a
