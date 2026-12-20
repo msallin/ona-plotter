@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
@@ -31,6 +31,13 @@ public class ChartCatalogTests
         public void Answer(List<SignalkChart> charts)
         {
             lock (_gate) _answers.Enqueue(Task.FromResult(charts));
+        }
+
+        /// <summary>Scripts a fetch that throws (a bug: ChartApi only
+        /// throws on cancellation).</summary>
+        public void Throw(Exception ex)
+        {
+            lock (_gate) _answers.Enqueue(Task.FromException<List<SignalkChart>>(ex));
         }
 
         /// <summary>Scripts an answer the test completes later.</summary>
@@ -93,7 +100,11 @@ public class ChartCatalogTests
 
     private sealed record Rig(
         ChartCatalog Catalog, ScriptedChartApi Api, FakeSignalkClient Client,
-        TimerAwareFakeTimeProvider Time, List<IReadOnlyList<SignalkChart>> Changes);
+        TimerAwareFakeTimeProvider Time, List<IReadOnlyList<SignalkChart>> Changes,
+        RecordingLogger<ChartCatalog> Log)
+    {
+        public IEnumerable<LogLevel> Levels => Log.Entries.Select(e => e.Level);
+    }
 
     private static Rig New(bool connected, string[]? enabled = null, string[]? quickBar = null)
     {
@@ -101,12 +112,13 @@ public class ChartCatalogTests
         var client = new FakeSignalkClient();
         if (connected) client.Connect();
         var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
+        var log = new RecordingLogger<ChartCatalog>();
         var catalog = new ChartCatalog(
             api, client, new SavedCharts(enabled ?? ["osm", "sk-bahamas"], quickBar ?? []),
-            time, NullLogger<ChartCatalog>.Instance);
+            time, log);
         var changes = new List<IReadOnlyList<SignalkChart>>();
         catalog.Changed += () => changes.Add(catalog.Charts);
-        return new Rig(catalog, api, client, time, changes);
+        return new Rig(catalog, api, client, time, changes, log);
     }
 
     private static List<SignalkChart> BuiltIns() => [.. BuiltInCharts.All];
@@ -318,6 +330,96 @@ public class ChartCatalogTests
         await rig.Catalog.Session;
     }
 
+    [Test]
+    public async Task Connect_Edge_During_The_Boot_Fetch_Keeps_One_Schedule()
+    {
+        // The boot fetch is still out when the WebSocket connects, and
+        // both answer built-ins only. The replaced boot session must not
+        // start a wait of its own: one timer, and it is the new one's.
+        var rig = New(connected: false);
+        var bootAnswer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+        var bootSession = rig.Catalog.Session;
+        rig.Client.Connect();                  // second fetch answers built-ins at once
+        var edgeSession = rig.Catalog.Session;
+        await rig.Time.WaitForTimersCreatedAsync(1);
+
+        bootAnswer.SetResult(BuiltIns());
+        await bootSession;
+        await start;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(1);
+        await Assert.That(bootSession.IsCompleted).IsTrue();
+        await Assert.That(edgeSession.IsCompleted).IsFalse();   // the timer is its wait
+        await Assert.That(rig.Levels).DoesNotContain(LogLevel.Error);
+
+        rig.Time.Advance(ChartCatalog.RetrySchedule[0]);
+        await rig.Api.WaitForCallsAsync(3);
+        rig.Catalog.Dispose();
+        await edgeSession;
+    }
+
+    [Test]
+    public async Task Disconnect_During_A_Fetch_Still_Applies_Its_Answer()
+    {
+        // The link drops while the fetch is out; the HTTP answer still
+        // arrives with the server's charts. It is applied, and nothing
+        // waits to retry.
+        var rig = New(connected: true);
+        var answer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+
+        rig.Client.Disconnect();
+        answer.SetResult(WithServer("sk-bahamas"));
+        await rig.Catalog.Session;
+        await start;
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-bahamas");
+        await Assert.That(rig.Changes.Count).IsEqualTo(1);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Throwing_Chart_Api_Releases_The_Page_And_Logs_An_Error()
+    {
+        var rig = New(connected: true);
+        rig.Api.Throw(new InvalidOperationException("bug"));
+
+        await rig.Catalog.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Catalog.Charts).IsEmpty();
+        await Assert.That(rig.Changes).IsEmpty();
+        await Assert.That(rig.Levels).Contains(LogLevel.Error);
+    }
+
+    [Test]
+    public async Task Exhausted_Retries_Warn_Once_Then_Log_Information()
+    {
+        // A link that keeps dropping runs the schedule out on every
+        // connect edge; only the first time is a warning.
+        var rig = New(connected: true);
+        await rig.Catalog.StartAsync();
+        await RunOutTheScheduleAsync(rig, timersBefore: 0);
+
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        await RunOutTheScheduleAsync(rig, timersBefore: ChartCatalog.RetrySchedule.Count);
+
+        await Assert.That(rig.Levels).IsEquivalentTo(
+            [LogLevel.Warning, LogLevel.Information], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    /// <summary>Advances through every retry wait of the session in
+    /// progress and waits for it to end.</summary>
+    private static async Task RunOutTheScheduleAsync(Rig rig, int timersBefore)
+    {
+        for (int retry = 0; retry < ChartCatalog.RetrySchedule.Count; retry++)
+            await rig.Time.AdvanceWhenArmedAsync(timersBefore + retry + 1, ChartCatalog.RetrySchedule[retry]);
+        await rig.Catalog.Session;
+    }
+
     // --- Dispose ---
 
     [Test]
@@ -350,6 +452,32 @@ public class ChartCatalogTests
         rig.Time.Advance(TimeSpan.FromMinutes(5));
 
         await Assert.That(rig.Api.Calls).IsEqualTo(1);
+        // The wait saw the disposed source as cancelled, not as a fault.
+        await Assert.That(rig.Catalog.Session.IsCanceled || rig.Catalog.Session.IsFaulted).IsFalse();
+        await Assert.That(rig.Log.Entries).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Replaced_Session_Ends_Quietly_On_Its_Disposed_Token()
+    {
+        // A connect edge during a retry wait disposes the old session's
+        // source; the old run ends without an error, and an edge on the
+        // disposed source never throws.
+        var rig = New(connected: true);
+        await rig.Catalog.StartAsync();
+        var first = rig.Catalog.Session;
+        await rig.Time.WaitForTimersCreatedAsync(1);
+
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        rig.Client.Disconnect();
+        await first;
+
+        await Assert.That(first.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(rig.Log.Entries).IsEmpty();
+        rig.Catalog.Dispose();
+        await rig.Catalog.Session;
+        await Assert.That(rig.Log.Entries).IsEmpty();
     }
 
     [Test]
