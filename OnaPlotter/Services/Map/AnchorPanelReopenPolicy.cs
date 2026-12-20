@@ -77,6 +77,15 @@ public sealed class AnchorPanelReopenPolicy
         return _dismissedPin is not { } dismissed || !SamePin(dismissed, pinLat, pinLon);
     }
 
+    /// <summary>The page closed the panel for another edit (route /
+    /// region) rather than the helm closing it: the current sighting is
+    /// due again, and opens once that edit has ended (the blocked path
+    /// of <see cref="ShouldReopen"/>). No-op without a not-armed pin.</summary>
+    public void Rearm()
+    {
+        if (_seenPin is not null) _pending = true;
+    }
+
     /// <summary>The helm closed the Set-radius panel for the pin at
     /// (<paramref name="lat"/>, <paramref name="lon"/>) without setting a
     /// radius: don't reopen it for that pin again on this page.</summary>

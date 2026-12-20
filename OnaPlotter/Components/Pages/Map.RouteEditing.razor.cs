@@ -72,6 +72,7 @@ public partial class Map
         // as EditRoute does; HUD cards kept on screen while editing
         // would otherwise share its corner.
         chartPanelOpen = false;
+        await SuspendAnchorPanelForEditAsync();
         routeEditMode = true;
         routeEditId = null;                     // fresh route, not an in-place edit
         routeEditSourceMeta = null;
@@ -286,6 +287,7 @@ public partial class Map
 
         fabMenuOpen = false;
         contextMenuVisible = false;
+        await SuspendAnchorPanelForEditAsync();
         routeEditMode = true;
         routeEditId = routeId;
         routeEditName = draft.Name ?? "";
@@ -353,6 +355,7 @@ public partial class Map
         if (skipped > 0)
             Toasts.Warning($"Route '{label}' has {skipped} invalid waypoint(s); they are left out and Save removes them");
 
+        await SuspendAnchorPanelForEditAsync();
         routeEditMode = true;
         routeEditId = route.Id;                 // save will PUT in place
         routeEditName = route.Name ?? "";

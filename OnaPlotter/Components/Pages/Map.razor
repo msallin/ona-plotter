@@ -2622,11 +2622,35 @@
             // snapshot.
             if (_anchorSync is not null) await _anchorSync.SyncAsync(Data);
 
+            // First-arm panel superseded: another plotter armed the
+            // anchor while this one was picking a radius. A Set now would
+            // overwrite their radius as an "adjustment", so close and say
+            // why. Our own Set is in flight while busy and closes the
+            // panel itself.
+            if (anchorEditMode && _anchorPanelFirstArm && !anchorEditBusy
+                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
+                && Data.AnchorActive && !Data.AnchorIncomplete)
+            {
+                anchorEditMode = false;
+                await CancelAnchorMoveAsync();
+                await RevertAnchorPreviewIfActiveAsync();
+                Toasts.Warning("Alarm radius set on another plotter - panel closed");
+                await InvokeAsync(StateHasChanged);
+            }
+
             // Anchor down without an alarm radius: reopen the Set-radius
             // panel once per sighting (page opened mid-gap, another
             // plotter dropped), so step 2 can't be lost with the panel.
+            // Only a Set-radius panel satisfies the reminder; an idle Drop
+            // panel switches to Set radius, one whose drop is in flight
+            // waits (its own success switches it).
+            bool setRadiusOpen = anchorEditMode
+                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
+            bool localDropInFlight = anchorEditMode && anchorEditBusy
+                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
             if (_anchorReopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
-                    panelOpen: anchorEditMode, otherEditOpen: ShapeEditing, raiseInFlight: _anchorRaiseInFlight))
+                    panelOpen: setRadiusOpen, otherEditOpen: ShapeEditing || localDropInFlight,
+                    raiseInFlight: _anchorRaiseInFlight))
             {
                 OpenAnchorSetRadiusPanel();
                 await InvokeAsync(StateHasChanged);
@@ -4185,6 +4209,30 @@
     /// renders a Close button in SetRadius mode - standalone opens
     /// need an exit; the post-Drop continuation does not.</summary>
     private bool _anchorPanelStandalone;
+    /// <summary>True when the open Set-radius panel is arming an anchor
+    /// that had no radius (Drop continuation, auto-reopen, amber card).
+    /// If the radius then arrives from another plotter the panel closes:
+    /// a Set would silently overwrite their choice. False for an Adjust
+    /// of an armed anchor, which keeps today's behaviour.</summary>
+    private bool _anchorPanelFirstArm;
+
+    /// <summary>A route / region edit takes the panel strip. Close the
+    /// anchor panel the way Close does (revert the preview, drop a pending
+    /// move) without counting it as a dismissal: for an anchor still not
+    /// armed the reminder re-arms and the panel comes back when the edit
+    /// ends. Meanwhile the editing chrome hides the HUD cards as for any
+    /// edit; the amber "Not armed" button and ANCHOR NOT ARMED stay.</summary>
+    private async Task SuspendAnchorPanelForEditAsync()
+    {
+        if (!anchorEditMode) return;
+        bool rearm = _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
+            && Data.AnchorIncomplete;
+        anchorEditMode = false;
+        anchorEditBusy = false;
+        await CancelAnchorMoveAsync();
+        await RevertAnchorPreviewIfActiveAsync();
+        if (rearm) _anchorReopen.Rearm();
+    }
 
     /// <summary>Eyebrow text the panel renders above its title. Mode-
     /// switched: Drop shows a static reminder; SetRadius shows the
@@ -4297,6 +4345,7 @@
         // radius). Show the Close button so they can back out
         // without committing a new radius.
         _anchorPanelStandalone = true;
+        _anchorPanelFirstArm = Data.AnchorIncomplete;
         anchorEditMode = true;
     }
 
@@ -4373,6 +4422,7 @@
             anchorEditInitialRadius = OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius;
             _anchorEditInitialPickIsAuto = true;
             _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
+            _anchorPanelFirstArm = true;
             anchorEditBusy = false;
             return;
         }
