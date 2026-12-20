@@ -1355,7 +1355,9 @@
 //               keyValueStore.js (one-step compare-and-remove).
 // v149 -> v150: an open More / Add menu lifts the bottom bar above the
 //               edit strip (.map-controls.menu-open).
-const CACHE_NAME = 'ona-plotter-v150';
+// v150 -> v151: anchor move handle stacks above the own-boat marker
+//               (anchorLayer.js MOVE_HANDLE_Z_OFFSET).
+const CACHE_NAME = 'ona-plotter-v151';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
