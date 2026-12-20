@@ -63,6 +63,8 @@ public sealed class AnchorIncompleteTracker
     private DateTime? _since;
     // Loaded record waiting to be matched against the first pin seen.
     private AnchorIncompleteRecord? _stored;
+    // The stored record's text as read, for the compare-and-remove.
+    private string? _storedJson;
     // Until the stored record has been read, nothing is written: a write
     // before the read would replace the earlier stamp with "now".
     private bool _loaded;
@@ -118,7 +120,7 @@ public sealed class AnchorIncompleteTracker
         double? lon = data.AnchorLongitude;
         bool armed = data.AnchorActive && !incomplete;
         AnchorIncompleteRecord? write = null;
-        AnchorIncompleteRecord? remove = null;
+        string? remove = null;
 
         lock (_lock)
         {
@@ -135,10 +137,13 @@ public sealed class AnchorIncompleteTracker
                     && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
                 if (_pin is not null || (_stored is not null && (armed || settledWithoutAnchor)))
                 {
-                    remove = _pin is not null ? _persisted : _stored;
+                    remove = _pin is not null
+                        ? (_persisted is { } mine ? Serialize(mine) : null)
+                        : _storedJson;
                     _pin = null;
                     _since = null;
                     _stored = null;
+                    _storedJson = null;
                     _persisted = null;
                     _unsaved = false;
                 }
@@ -155,6 +160,7 @@ public sealed class AnchorIncompleteTracker
                 if (_loaded && _stored is { } rec)
                 {
                     _stored = null;
+                    _storedJson = null;
                     if (SamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
                         && rec.SinceUtc < _since && rec.SinceUtc <= now
                         && now - rec.SinceUtc <= MaxAdoptedAge)
@@ -187,32 +193,21 @@ public sealed class AnchorIncompleteTracker
     }
 
     /// <summary>Removes the stored record only while it is still
-    /// <paramref name="expected"/>: another tab may have written a newer
-    /// drop under the same key since.</summary>
-    private async Task RemoveIfStillAsync(AnchorIncompleteRecord expected)
-    {
-        var json = await _kv.GetAsync(StorageKey).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(json)) return;
-        AnchorIncompleteRecord? current;
-        try
-        {
-            current = JsonSerializer.Deserialize(json, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
-        }
-        catch (JsonException)
-        {
-            // Unreadable: not ours to judge; the next drop overwrites it and
-            // a load ignores it.
-            return;
-        }
-        if (current == expected) await _kv.RemoveAsync(StorageKey).ConfigureAwait(false);
-    }
+    /// <paramref name="expectedJson"/>, in one store call: another tab may
+    /// have written a newer drop under the same key.</summary>
+    private Task RemoveIfStillAsync(string expectedJson) =>
+        _kv.RemoveIfEqualsAsync(StorageKey, expectedJson);
+
+    private static string Serialize(AnchorIncompleteRecord record) =>
+        JsonSerializer.Serialize(record, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
 
     private async Task LoadAsync()
     {
         AnchorIncompleteRecord? rec = null;
+        string? json = null;
         try
         {
-            var json = await _kv.GetAsync(StorageKey).ConfigureAwait(false);
+            json = await _kv.GetAsync(StorageKey).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(json))
                 rec = JsonSerializer.Deserialize(json, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
         }
@@ -228,6 +223,7 @@ public sealed class AnchorIncompleteTracker
         lock (_lock)
         {
             _stored = rec;
+            _storedJson = rec is null ? null : json;
             _loaded = true;
         }
         // Reconcile against whatever data arrived while the read ran
@@ -237,7 +233,7 @@ public sealed class AnchorIncompleteTracker
 
     private void Persist(AnchorIncompleteRecord record)
     {
-        var json = JsonSerializer.Serialize(record, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
+        var json = Serialize(record);
         BackgroundKick.Run(() => _kv.SetAsync(StorageKey, json), _logger, "Store anchor-not-armed stamp");
     }
 

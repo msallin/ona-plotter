@@ -156,7 +156,8 @@ token (`compact` or empty, published on the map's children;
 - **Alarm severity is a token, not a colour.** Reference
   `--sev-ok / --sev-warn / --sev-danger` in `app.css :root`. Never hardcode
   red or green.
-- **Persistence through `IKeyValueStore`.** No raw `localStorage.*` in JS.
+- **Persistence through `IKeyValueStore`.** No raw `localStorage.*` in JS
+  outside `keyValueStore.js`, which is that store's own implementation.
   Keys end in `.v1` so schemas can migrate.
 - **`MarkerLayer` JS class for any new resource type.** No hand-rolled
   `{}` + `delete` dicts.

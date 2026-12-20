@@ -150,4 +150,19 @@ public class LocalStorageKeyValueStoreTests
 
         await Assert.That(await store.GetAsync("k")).IsEqualTo("v");
     }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RemoveIfEqualsAsync_Is_One_Module_Call_With_The_Prefixed_Key(bool removed)
+    {
+        // Compare and remove happen together in keyValueStore.js, so a value
+        // another tab wrote in between can't be removed by mistake.
+        using var ctx = new Bunit.BunitContext();
+        var module = ctx.JSInterop.SetupModule("./js/keyValueStore.js");
+        module.Setup<bool>("removeIfEquals", "ona.anchor.incompleteSince.v1", "{\"x\":1}").SetResult(removed);
+        var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
+
+        await Assert.That(await store.RemoveIfEqualsAsync("anchor.incompleteSince.v1", "{\"x\":1}")).IsEqualTo(removed);
+    }
 }
