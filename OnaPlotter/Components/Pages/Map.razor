@@ -1717,6 +1717,19 @@
 
         await Task.Yield();
 
+        // Restore persisted settings (including enabled charts/routes) before
+        // applying defaults so user choices survive a reload; the chart
+        // sort and restore below read them. Settings init is idempotent
+        // (SafetyBootstrap runs it once at startup) so this call is
+        // essentially free after the first paint.
+        await Settings.InitializeAsync();
+
+        // Subscribed before the fetch so a server that comes up while it
+        // runs (the iPad booted before the Pi) still gets its charts
+        // listed and restored; ApplyChartListAsync keeps whichever of the
+        // two answers carries the server's charts.
+        SignalkClient.OnConnectionChanged += HandleChartServerConnectionChanged;
+
         // Charts / buddies are NOT in ResourceStore - they come from
         // their own SignalK endpoints, so we still fetch them here.
         // Parallel WhenAll keeps the wall-clock to the longest single
@@ -1726,8 +1739,34 @@
         var buddiesTask = BuddyListApi.GetAllAsync();
         await Task.WhenAll(chartsTask, buddiesTask);
 
-        availableCharts = chartsTask.Result ?? [];
-        ReSortAvailableCharts();
+        // Re-enables the charts the helm had on before navigating away /
+        // reloading. Saved charts the list lacks (server offline) stay
+        // saved and restore once a re-fetch on reconnect lists them.
+        await ApplyChartListAsync(chartsTask.Result ?? []);
+
+        // First-run seeding: auto-enable the built-in OSM + OpenSeaMap
+        // charts (the basemap pair) plus any
+        // SK-server chart whose name reads as "seamap" so the map
+        // isn't blank on first visit. ChartsSeeded is persisted so
+        // this fires EXACTLY ONCE in a device's history; re-seeding
+        // whenever EnabledChartIds is empty would "reset" the user's
+        // deliberate choice to disable every chart (common when
+        // plotter is paired with offline tiles).
+        //
+        // The OSM + OpenSeaMap entries come from
+        // OnaPlotter/Utilities/BuiltInCharts.cs via ChartApi; matching
+        // them by Identifier rather than Name is more robust because
+        // a SK plugin could theoretically also publish a chart named
+        // "OpenStreetMap".
+        if (!Settings.ChartsSeeded)
+        {
+            await _charts!.EnableAsync(availableCharts.Where(chart =>
+                BuiltInCharts.IsBuiltIn(chart.Identifier)
+                || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
+                || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase)));
+            await Settings.MarkChartsSeededAsync();
+        }
+
         // Radar device discovery runs beside the rest of the bootstrap:
         // the list waits on every radar's /state (capped at 3 s), which
         // must not hold up the chart. Empty when no radar provider is
@@ -1747,66 +1786,15 @@
         }
         StateHasChanged();
 
-        // Restore persisted settings (including enabled charts/routes) before
-        // applying defaults so user choices survive a reload. Settings
-        // init is idempotent (SafetyBootstrap runs it once at startup) so
-        // this call is essentially free after the first paint.
-        await Settings.InitializeAsync();
-
         // Wake lock is managed globally from MainLayout, not per-page,
         // so the screen doesn't sleep when the helm switches to Wind /
         // History mid-watch. No-op here.
 
         await Task.Yield();
 
-        // Re-enable charts the user had turned on before navigating
-        // away / reloading. Snapshot the persisted set FIRST - if we
-        // iterate against Settings.EnabledChartIds directly, the
-        // controller's ToggleAsync calls SetEnabledChartsAsync on
-        // every iteration, which rewrites the persisted set to "only
-        // the charts we've restored so far". That wiped every chart
-        // after the first on page navigation, showing as "settings
-        // reset" in the field.
-        var chartsToRestore = Settings.EnabledChartIds.ToList();
-        foreach (var chart in availableCharts)
-            if (chartsToRestore.Contains(chart.Identifier))
-                await _charts!.ToggleAsync(chart, true);
-
-        // First-run seeding: auto-enable the built-in OSM + OpenSeaMap
-        // charts (the basemap pair) plus any
-        // SK-server chart whose name reads as "seamap" so the map
-        // isn't blank on first visit. ChartsSeeded is persisted so
-        // this fires EXACTLY ONCE in a device's history; re-seeding
-        // whenever EnabledChartIds is empty would "reset" the user's
-        // deliberate choice to disable every chart (common when
-        // plotter is paired with offline tiles).
-        //
-        // The OSM + OpenSeaMap entries come from
-        // OnaPlotter/Utilities/BuiltInCharts.cs via ChartApi; matching
-        // them by Identifier rather than Name is more robust because
-        // a SK plugin could theoretically also publish a chart named
-        // "OpenStreetMap".
-        if (!Settings.ChartsSeeded)
-        {
-            foreach (var chart in availableCharts)
-            {
-                bool builtInBasemap =
-                    chart.Identifier == OnaPlotter.Utilities.BuiltInCharts.OsmIdentifier
-                    || chart.Identifier == OnaPlotter.Utilities.BuiltInCharts.OpenSeaMapIdentifier;
-                bool seamapByName =
-                    chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
-                    || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase);
-                if (builtInBasemap || seamapByName)
-                {
-                    await _charts!.ToggleAsync(chart, true);
-                }
-            }
-            await Settings.MarkChartsSeededAsync();
-        }
-
-        // Same snapshot-first pattern as charts above: ToggleRoute
-        // writes SetEnabledRoutesAsync(enabledRoutes) on every
-        // iteration, which would mid-loop wipe the persisted set.
+        // Snapshot the persisted set first: ToggleRoute writes
+        // SetEnabledRoutesAsync(enabledRoutes) on every iteration,
+        // which would mid-loop wipe the persisted set.
         var routesToRestore = Settings.EnabledRouteIds.ToList();
         // Looked up per id instead of walking availableRoutes: the route
         // queue drains between these awaits and upserts into that list,
@@ -1815,12 +1803,6 @@
         foreach (var routeId in routesToRestore)
             if (availableRoutes.Find(r => r.Id == routeId) is { } route)
                 await ToggleRoute(route, true);
-
-        // Quick-bar membership. Seed the controller's local mirror
-        // from persisted settings; AppSettingsService has already
-        // migrated first-run users by copying EnabledChartIds into
-        // QuickBarChartIds.
-        _charts!.SeedFromSettings();
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
@@ -3618,6 +3600,49 @@
         RebuildFilteredLayers();
     }
 
+    /// <summary>
+    /// Takes a fetched chart list and draws the saved charts it carries.
+    /// A list holding the server's charts is never swapped for one
+    /// without them: ChartApi answers a failed fetch with the built-ins
+    /// only, and a late failed answer must not take the server's charts
+    /// (and their quick-bar chips) off the page.
+    /// </summary>
+    private async Task ApplyChartListAsync(List<SignalkChart> charts)
+    {
+        if (!ListsServerCharts(availableCharts) || ListsServerCharts(charts))
+        {
+            availableCharts = charts;
+            ReSortAvailableCharts();
+        }
+        await _charts!.RestoreAsync(availableCharts);
+    }
+
+    private static bool ListsServerCharts(List<SignalkChart> charts) =>
+        charts.Exists(c => !BuiltInCharts.IsBuiltIn(c.Identifier));
+
+    private async void HandleChartServerConnectionChanged()
+    {
+        try { await InvokeAsync(ReloadChartsFromServerAsync); }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>
+    /// On a connect edge, re-fetches the chart list while it holds only
+    /// the built-ins (the server wasn't reachable when it was fetched),
+    /// so the saved Signal K charts restore and their quick-bar chips
+    /// come back without a reload. A list that already holds the
+    /// server's charts is left alone: re-fetching it on every reconnect
+    /// over a flaky link would buy nothing.
+    /// </summary>
+    private async Task ReloadChartsFromServerAsync()
+    {
+        if (!SignalkClient.IsConnected || !mapInitialized || ListsServerCharts(availableCharts)) return;
+        var charts = await SafeLoad(() => ChartApi.GetAllAsync(), "charts");
+        if (charts is null || !mapInitialized) return;
+        await ApplyChartListAsync(charts);
+        StateHasChanged();
+    }
+
     private async Task ToggleRoute(SignalkRoute route, bool enabled)
     {
         if (_routeJs is null || route.Feature?.Geometry is null) return;
@@ -4817,6 +4842,7 @@
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
+        SignalkClient.OnConnectionChanged -= HandleChartServerConnectionChanged;
         CollisionPause.Changed -= HandleConnectionChanged;
         RouteForecasts.Changed -= HandleRouteForecastChanged;
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;

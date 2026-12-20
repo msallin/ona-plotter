@@ -6,10 +6,10 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the chart enable / quick-bar / reorder lifecycle. The
-/// reorder + ApplyOrder bits are the highest-value tests: without the
-/// controller's safety pad, a stale chart-order list silently breaks
-/// the up/down arrows.
+/// Pins the chart enable / restore / quick-bar / reorder lifecycle.
+/// The restore tests guard the helm's saved choice across a boot with
+/// the Signal K server offline and across reloads; the reorder +
+/// ApplyOrder bits guard the up/down arrows against a stale order.
 /// </summary>
 public class ChartLayerControllerTests
 {
@@ -57,8 +57,13 @@ public class ChartLayerControllerTests
             MaxZoomCalls.Add(maxZoom);
             BoundsCalls.Add(bounds);
             OverlayCalls.Add(overlay);
-            return Task.CompletedTask;
+            return AddGates.TryGetValue(id, out var gate) ? gate.Task : Task.CompletedTask;
         }
+
+        /// <summary>Holds the add of a chart id open until the test
+        /// completes the source, so a test can act while that JS
+        /// round-trip is in flight.</summary>
+        public Dictionary<string, TaskCompletionSource> AddGates { get; } = [];
 
         public Task RemoveChartLayerAsync(string id)
         {
@@ -95,12 +100,27 @@ public class ChartLayerControllerTests
 
     /// <summary>Minimal IChartSettings implementation that round-trips
     /// through real persisted state. Lets the controller's reorder /
-    /// quick-bar / enabled-set logic drive against a live store.</summary>
+    /// quick-bar / enabled-set logic drive against a live store, and
+    /// counts the writes so tests can pin how often a batch persists.</summary>
     private sealed class ChartFakeSettings : OnaPlotter.Services.Settings.IChartSettings
     {
         private HashSet<string> _enabled = new(StringComparer.Ordinal);
         private HashSet<string> _quickBar = new(StringComparer.Ordinal);
         private List<string> _order = [];
+
+        public ChartFakeSettings(
+            IEnumerable<string>? enabled = null,
+            IEnumerable<string>? quickBar = null,
+            IEnumerable<string>? order = null)
+        {
+            if (enabled is not null) _enabled = new HashSet<string>(enabled, StringComparer.Ordinal);
+            if (quickBar is not null) _quickBar = new HashSet<string>(quickBar, StringComparer.Ordinal);
+            if (order is not null) _order = order.ToList();
+        }
+
+        public int EnabledWrites { get; private set; }
+        public int QuickBarWrites { get; private set; }
+        public int OrderWrites { get; private set; }
 
         public bool ChartsSeeded => false;
         public IReadOnlySet<string> EnabledChartIds => _enabled;
@@ -112,6 +132,7 @@ public class ChartLayerControllerTests
 
         public Task SetEnabledChartsAsync(IEnumerable<string> ids)
         {
+            EnabledWrites++;
             _enabled = new HashSet<string>(ids, StringComparer.Ordinal);
             return Task.CompletedTask;
         }
@@ -120,12 +141,14 @@ public class ChartLayerControllerTests
 
         public Task SetQuickBarChartsAsync(IEnumerable<string> ids)
         {
+            QuickBarWrites++;
             _quickBar = new HashSet<string>(ids, StringComparer.Ordinal);
             return Task.CompletedTask;
         }
 
         public Task SetChartOrderAsync(IEnumerable<string> ids)
         {
+            OrderWrites++;
             _order = ids.ToList();
             return Task.CompletedTask;
         }
@@ -217,10 +240,10 @@ public class ChartLayerControllerTests
     }
 
     private static (ChartLayerController ctrl, FakeOverlaysJs js, ChartFakeSettings settings, DisplayFakeSettings display, List<(string name, string msg)> errors)
-        New()
+        New(ChartFakeSettings? saved = null)
     {
         var js = new FakeOverlaysJs();
-        var settings = new ChartFakeSettings();
+        var settings = saved ?? new ChartFakeSettings();
         var display = new DisplayFakeSettings();
         var errors = new List<(string, string)>();
         var ctrl = new ChartLayerController(js, settings, display, (name, msg) => errors.Add((name, msg)));
@@ -543,5 +566,359 @@ public class ChartLayerControllerTests
         await ctrl.ReorderAsync(Chart("b"), -1);
 
         await Assert.That(fired).IsTrue();
+    }
+
+    // --- Restore: the saved enabled set is the helm's choice ---
+
+    private static readonly string[] BuiltInIds = [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier];
+
+    private static SignalkChart OpenSeaMap() =>
+        BuiltInCharts.All.Single(c => c.Identifier == BuiltInCharts.OpenSeaMapIdentifier);
+
+    /// <summary>What ChartApi answers with the Signal K server offline.</summary>
+    private static List<SignalkChart> OfflineList() => [.. BuiltInCharts.All];
+
+    /// <summary>What ChartApi answers with the server up: the built-ins,
+    /// then the server's charts.</summary>
+    private static List<SignalkChart> OnlineList(params string[] serverIds) =>
+        [.. BuiltInCharts.All, .. serverIds.Select(id => Chart(id, id))];
+
+    [Test]
+    public async Task Restore_With_Server_Offline_Keeps_Every_Saved_Chart()
+    {
+        // The iPad boots before the Pi: only the built-ins are listed.
+        // OSM is drawn, the two Signal K charts stay saved for later.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-bahamas", "sk-exumas"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync(OfflineList());
+
+        await Assert.That(js.Added).IsEquivalentTo(["osm"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "sk-bahamas", "sk-exumas"]);
+    }
+
+    [Test]
+    public async Task Next_Boot_With_Server_Up_Restores_Charts_Saved_Before_An_Offline_Boot()
+    {
+        // Boot 1 with the server offline, then the helm turns
+        // OpenSeaMap on (a later write of the enabled set). Boot 2 with
+        // the server up must draw every chart from before boot 1.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-bahamas"]);
+        var (offline, _, _, _, _) = New(saved);
+        await offline.RestoreAsync(OfflineList());
+        await offline.ToggleAsync(OpenSeaMap(), true);
+
+        var (online, js, settings, _, _) = New(saved);
+        await online.RestoreAsync(OnlineList("sk-bahamas"));
+
+        await Assert.That(online.EnabledCharts).IsEquivalentTo(["osm", "openseamap", "sk-bahamas"]);
+        await Assert.That(js.Added).IsEquivalentTo(["osm", "openseamap", "sk-bahamas"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "openseamap", "sk-bahamas"]);
+    }
+
+    [Test]
+    public async Task Restore_With_The_Server_Back_Draws_The_Charts_It_Now_Lists()
+    {
+        // Same page, the server comes up: the page re-fetches the list
+        // and restores again. Only the charts not drawn yet are added.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-bahamas", "sk-exumas"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync(OfflineList());
+
+        await ctrl.RestoreAsync(OnlineList("sk-bahamas", "sk-exumas", "sk-unused"));
+
+        await Assert.That(js.Added).IsEquivalentTo(["osm", "sk-bahamas", "sk-exumas"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-bahamas", "sk-exumas"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "sk-bahamas", "sk-exumas"]);
+    }
+
+    [Test]
+    public async Task Restore_Of_Many_Charts_Writes_Each_Setting_At_Most_Once()
+    {
+        // A saved set that the order and quick bar don't know yet (both
+        // empty): restore draws all five, then writes the order and the
+        // quick bar once each. Restoring doesn't change the helm's
+        // choice, so the enabled set isn't written at all.
+        string[] ids = ["c1", "c2", "c3", "c4", "c5"];
+        var saved = new ChartFakeSettings(enabled: ids);
+        var (ctrl, js, settings, _, _) = New(saved);
+        int orderChanged = 0;
+        ctrl.OnChartOrderChanged = () => orderChanged++;
+
+        await ctrl.RestoreAsync(ids.Select(id => Chart(id)).ToList());
+
+        await Assert.That(js.Added).IsEquivalentTo(ids, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+        await Assert.That(settings.OrderWrites).IsEqualTo(1);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
+        await Assert.That(orderChanged).IsEqualTo(1);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(ids, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(ids);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(ids);
+    }
+
+    [Test]
+    public async Task Restore_Of_Charts_Already_In_Order_And_Quick_Bar_Writes_Nothing()
+    {
+        // The everyday reload: every drawn chart is already ordered and
+        // in the quick bar, so the restore persists nothing.
+        string[] ids = ["osm", "sk-bahamas", "sk-exumas"];
+        var saved = new ChartFakeSettings(enabled: ids, quickBar: ids, order: ids);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync(OnlineList("sk-bahamas", "sk-exumas"));
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(ids);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+        await Assert.That(settings.OrderWrites).IsEqualTo(0);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Restore_Appends_Only_Unordered_Charts_After_The_Saved_Order()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b", "sk-c"], order: ["sk-b", "sk-unlisted"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b"), Chart("sk-c")]);
+
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(
+            ["sk-b", "sk-unlisted", "sk-a", "sk-c"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Survives_A_Reload_Including_Members_That_Were_Not_Enabled()
+    {
+        // The helm keeps three charts in the quick bar but only shows
+        // OSM. Reloading must keep all three chips, in memory and saved.
+        var saved = new ChartFakeSettings(
+            enabled: ["osm"],
+            quickBar: ["osm", "sk-bahamas", "sk-exumas"],
+            order: ["osm"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync(OnlineList("sk-bahamas", "sk-exumas"));
+
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["osm", "sk-bahamas", "sk-exumas"]);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["osm", "sk-bahamas", "sk-exumas"]);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Keeps_Unlisted_Members_Through_An_Offline_Restore()
+    {
+        // Offline boot: OSM is restored and isn't in the quick bar yet,
+        // so the restore adds it and writes the quick bar. That write
+        // must still carry the Signal K member the list lacks.
+        var saved = new ChartFakeSettings(enabled: ["osm"], quickBar: ["sk-bahamas"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync(OfflineList());
+
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["osm", "sk-bahamas"]);
+    }
+
+    [Test]
+    public async Task Toggle_Before_The_First_Restore_Keeps_The_Saved_Quick_Bar()
+    {
+        // Every quick-bar write starts from the saved members, whichever
+        // call comes first.
+        var saved = new ChartFakeSettings(quickBar: ["sk-bahamas"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.ToggleAsync(Chart("sk-exumas"), true);
+
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["sk-bahamas", "sk-exumas"]);
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["sk-bahamas", "sk-exumas"]);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Untick_Before_The_First_Restore_Keeps_The_Other_Members()
+    {
+        var saved = new ChartFakeSettings(quickBar: ["sk-bahamas", "sk-exumas"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+
+        await ctrl.ToggleQuickBarAsync(Chart("sk-bahamas"), false);
+
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["sk-exumas"]);
+    }
+
+    [Test]
+    public async Task Disable_Removes_A_Saved_Chart_The_Server_Does_Not_List()
+    {
+        // Only the helm's explicit off removes a saved id. After it, a
+        // restore with the server back no longer draws that chart.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-bahamas", "sk-exumas"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync(OfflineList());
+
+        await ctrl.ToggleAsync(Chart("sk-bahamas"), false);
+        await ctrl.RestoreAsync(OnlineList("sk-bahamas", "sk-exumas"));
+
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "sk-exumas"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-exumas"]);
+        await Assert.That(js.Added).DoesNotContain("sk-bahamas");
+    }
+
+    [Test]
+    public async Task Restore_Keeps_A_Saved_Chart_Whose_Layer_Failed_And_Toasts()
+    {
+        // A JS failure on one chart doesn't drop the helm's choice: it
+        // stays saved (drawn on the next restore or tap), and the other
+        // charts are drawn.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+        js.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha"), Chart("sk-b", "Bravo")]);
+
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["Alpha"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-b"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a", "sk-b"]);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Untick_Removes_A_Saved_Chart_That_Is_Not_Drawn()
+    {
+        // The chart's layer failed on restore, so it is saved but not
+        // drawn. Unticking it in the Layers panel is an explicit off.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        js.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+        await Assert.That(settings.QuickBarChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Disable_While_Its_Restore_Is_In_Flight_Wins()
+    {
+        // The helm taps a chart off while the restore is still adding
+        // its layer: the off removes the layer, and the restore must not
+        // count the chart as drawn when the add returns.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        await ctrl.ToggleAsync(Chart("sk-a"), false);
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+        await Assert.That(settings.QuickBarChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Overlapping_Restores_Draw_A_Chart_Once()
+    {
+        // Two connect edges in quick succession can run two restores at
+        // once; the chart is adopted into the order and quick bar once.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var first = ctrl.RestoreAsync([Chart("sk-a")]);
+        var second = ctrl.RestoreAsync([Chart("sk-a")]);
+        gate.SetResult();
+        await Task.WhenAll(first, second);
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.OrderWrites).IsEqualTo(1);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task Enable_Many_Saves_Each_Setting_Once()
+    {
+        // First-run seeding switches the built-in pair on in one batch.
+        var (ctrl, js, settings, _, _) = New();
+        int orderChanged = 0;
+        ctrl.OnChartOrderChanged = () => orderChanged++;
+
+        await ctrl.EnableAsync(OfflineList());
+
+        await Assert.That(js.Added).IsEquivalentTo(BuiltInIds, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(BuiltInIds);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(BuiltInIds, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(BuiltInIds);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(1);
+        await Assert.That(settings.OrderWrites).IsEqualTo(1);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
+        await Assert.That(orderChanged).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Enable_Keeps_Saved_Charts_The_Server_Does_Not_List()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-bahamas"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync(OfflineList());
+
+        await ctrl.EnableAsync([Chart("sk-exumas")]);
+
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-bahamas", "sk-exumas"]);
+    }
+
+    [Test]
+    public async Task Enable_With_Every_Layer_Failing_Saves_Nothing()
+    {
+        var (ctrl, js, settings, _, _) = New();
+        js.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+
+        await ctrl.EnableAsync([Chart("sk-a")]);
+
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+        await Assert.That(settings.OrderWrites).IsEqualTo(0);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Disable_Of_An_Unsaved_Chart_Writes_Nothing()
+    {
+        var (ctrl, js, settings, _, _) = New();
+
+        await ctrl.ToggleAsync(Chart("sk-a"), false);
+
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Disable_Js_Failure_Keeps_The_Chart_Saved_And_Drawn()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
+        js.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
+
+        await ctrl.ToggleAsync(Chart("sk-a", "Alpha"), false);
+
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["Alpha"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task Restore_Skips_A_Chart_Without_A_Tile_Url()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var chart = Chart("sk-a");
+        chart.TilemapUrl = null;
+
+        await ctrl.RestoreAsync([chart]);
+
+        await Assert.That(js.Added).IsEmpty();
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
     }
 }

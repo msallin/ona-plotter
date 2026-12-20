@@ -5,19 +5,29 @@ using OnaPlotter.Services.Settings;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// Owns the chart-tile-layer lifecycle: enabled set, quick-bar
+/// Owns the chart-tile-layer lifecycle: drawn set, quick-bar
 /// membership set, draw-order maintenance, and the JS interop pushes
 /// for add/remove/reorder. Decouples the helm-driven decisions
 /// (which charts are on, in what order, in the quick bar) from the
 /// page's view-model concerns (caching the filtered list, paging
 /// re-renders).
 ///
+/// The saved enabled set (<see cref="IChartSettings.EnabledChartIds"/>)
+/// is the helm's choice and the only record of it; <see cref="EnabledCharts"/>
+/// is the part of it drawn right now. A saved chart the server doesn't
+/// list (server not up yet at boot, chart provider unmounted) stays
+/// saved until the helm switches it off, and <see cref="RestoreAsync"/>
+/// draws it once a later list carries it.
+///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available. Disposal via the
-/// wrapper's MarkDisposed.
+/// once the JS module reference is available; the settings must be
+/// loaded before the first call. Disposal via the wrapper's
+/// MarkDisposed.
 ///
 /// Threading: Blazor WASM is single-threaded; the controller assumes
 /// every public call runs on the renderer's synchronisation context.
+/// Calls may still interleave at their awaits (a tap while a restore
+/// is adding layers), which <see cref="RestoreAsync"/> allows for.
 /// </summary>
 public sealed class ChartLayerController
 {
@@ -28,15 +38,17 @@ public sealed class ChartLayerController
 
     private readonly HashSet<string> _enabled = new(StringComparer.Ordinal);
     private readonly HashSet<string> _quickBar = new(StringComparer.Ordinal);
+    private bool _quickBarLoaded;
 
-    /// <summary>Currently-enabled chart ids. Bound directly into
-    /// LayersPanel (which expects a <see cref="HashSet{T}"/>) and the
-    /// quick-bar render gate. Callers must NOT mutate from outside;
-    /// the controller owns the lifecycle.</summary>
+    /// <summary>Chart ids drawn on the map right now. Bound directly
+    /// into LayersPanel (which expects a <see cref="HashSet{T}"/>) and
+    /// the quick-bar chips. Callers must NOT mutate from outside; the
+    /// controller owns the lifecycle.</summary>
     public HashSet<string> EnabledCharts => _enabled;
 
     /// <summary>User-curated quick-bar set. Same binding rationale +
-    /// caveat as <see cref="EnabledCharts"/>.</summary>
+    /// caveat as <see cref="EnabledCharts"/>. Empty until the first
+    /// restore or toggle loads it from the settings.</summary>
     public HashSet<string> QuickBarCharts => _quickBar;
 
     /// <summary>Bumps on every change to <see cref="QuickBarCharts"/>, so
@@ -61,140 +73,212 @@ public sealed class ChartLayerController
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
     }
 
-    /// <summary>Seed the local mirror sets from persisted settings
-    /// (called once at page init). Avoids re-reading
-    /// <see cref="IAppSettings.QuickBarChartIds"/> on every binding
-    /// query.</summary>
-    public void SeedFromSettings()
+    /// <summary>
+    /// Draws every saved chart that <paramref name="listed"/> carries
+    /// and isn't drawn yet. The page calls it with each chart list it
+    /// gets (on load, and again when the server comes back); saved
+    /// charts the list lacks stay saved for a later call. Restoring
+    /// doesn't change the helm's choice, so the enabled set isn't
+    /// written; the draw order and the quick bar are written at most
+    /// once each, for charts they didn't hold yet.
+    /// </summary>
+    public async Task RestoreAsync(IEnumerable<SignalkChart> listed)
     {
-        _quickBar.Clear();
-        foreach (var id in _settings.QuickBarChartIds) _quickBar.Add(id);
-        QuickBarVersion++;
+        EnsureQuickBarLoaded();
+        var drawn = await DrawAsync(listed, IsSavedButNotDrawn);
+        await AdoptAsync(drawn);
     }
 
     /// <summary>
-    /// Toggles a chart layer on or off, syncs the persisted enabled
-    /// set, and (on enable) ensures the quick-bar membership +
-    /// chart-order list contain the id.
+    /// Switches charts on and saves them: one write of the enabled set,
+    /// the draw order and the quick bar for the whole batch (first-run
+    /// seeding passes several). A chart whose layer JS rejects is
+    /// toasted and not saved.
     /// </summary>
-    public async Task ToggleAsync(SignalkChart chart, bool enabled)
+    public async Task EnableAsync(IEnumerable<SignalkChart> charts)
     {
-        var tileUrl = chart.GetTileUrl();
-        if (tileUrl is null) return;
-
-        if (enabled)
-        {
-            try
-            {
-                // Upscale levels resolved here (master flag * configured
-                // levels * the chart's own AllowUpscale opt-out) so
-                // the JS side stays a thin renderer; the decorator
-                // no-ops on 0. The built-in OSM + OpenSeaMap charts
-                // disable AllowUpscale because their upscaled tiles
-                // arriving a frame after a SK chart's GPU upscale
-                // looked like the basemap was loading on top of the
-                // chart - helm reported the visual flicker as
-                // confusing during a close-quarters zoom.
-                int upscale = chart.AllowUpscale
-                    ? OnaPlotter.Utilities.ChartUpscale.Effective(
-                        _display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
-                    : 0;
-                // Sanity-clamp MinZoom / MaxZoom: a hostile or buggy SK
-                // chart provider sending negative or zero values would
-                // pass the null-coalescing fallback (which only catches
-                // null) and reach the JS layer where the `|| 18` falsy
-                // idiom doesn't catch negatives either; the layer would
-                // render nothing and the calibrator's floor would
-                // misfire. Force a positive int with a sane default
-                // before crossing the JS boundary.
-                int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
-                int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
-                // Attribution lands in Leaflet's AttributionControl
-                // which uses innerHTML - a SK chart provider is an
-                // in-scope trust boundary, so untrusted values are
-                // HTML-escaped here. Only the built-in OSM + OpenSeaMap
-                // entries (synthesised in BuiltInCharts.cs) ship
-                // IsTrustedAttribution=true and pass through with
-                // their clickable ODbL / CC-BY-SA links intact.
-                string safeAttribution = OnaPlotter.Utilities.AttributionSanitizer.Sanitize(
-                    chart.Attribution, chart.IsTrustedAttribution);
-                // chart.Opacity is only the initial value: chartStack.js
-                // sets the final opacity in the same JS call (base-chart
-                // ramp, overlays always 1.0).
-                await _overlaysJs.AddChartLayerAsync(
-                    chart.Identifier, tileUrl, safeMin, safeMax,
-                    chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
-            }
-            catch (Microsoft.JSInterop.JSException ex)
-            {
-                // A JS-side regression (wrong object shape, missing
-                // layer type, etc.) must not bubble into Blazor's
-                // error UI and freeze the render pass. Toast, log,
-                // stay alive.
-                _toastError(chart.Name, $"could not enable ({ex.Message})");
-                return;
-            }
-            _enabled.Add(chart.Identifier);
-            // Seed the chart order with any newly-seen id so user-
-            // driven reorders have something to reorder. Append -
-            // new charts go to the top of the draw stack (last
-            // .addTo wins).
-            if (!_settings.ChartOrder.Contains(chart.Identifier))
-            {
-                await _settings.SetChartOrderAsync(_settings.ChartOrder.Append(chart.Identifier));
-                OnChartOrderChanged?.Invoke();
-            }
-            // Keep the quick-bar set in sync with any auto-enabled
-            // chart (first-run OpenSeaMap seeding, future auto-rules).
-            // Without this the chart would render but be missing from
-            // the quick bar, so the user couldn't tap to hide it
-            // again.
-            if (_quickBar.Add(chart.Identifier))
-            {
-                QuickBarVersion++;
-                await _settings.SetQuickBarChartsAsync(_quickBar);
-            }
-        }
-        else
-        {
-            try
-            {
-                await _overlaysJs.RemoveChartLayerAsync(chart.Identifier);
-            }
-            catch (Microsoft.JSInterop.JSException ex)
-            {
-                _toastError(chart.Name, $"could not disable ({ex.Message})");
-                return;
-            }
-            _enabled.Remove(chart.Identifier);
-        }
-        await _settings.SetEnabledChartsAsync(_enabled);
+        EnsureQuickBarLoaded();
+        var drawn = await DrawAsync(charts, static _ => true);
+        if (drawn.Count == 0) return;
+        await AdoptAsync(drawn);
+        await _settings.SetEnabledChartsAsync([.. _settings.EnabledChartIds.Union(drawn, StringComparer.Ordinal)]);
     }
+
+    /// <summary>
+    /// Toggles a chart layer on (<see cref="EnableAsync"/>) or off. Off
+    /// is the helm's explicit choice and the only way a chart leaves the
+    /// saved set, whether it is drawn or not.
+    /// </summary>
+    public Task ToggleAsync(SignalkChart chart, bool enabled) =>
+        enabled ? EnableAsync([chart]) : DisableAsync(chart);
 
     /// <summary>
     /// Layers-panel checkbox toggles membership of the quick-bar set
     /// (curation). Rendering is controlled by the quick bar itself.
-    /// On untick we also tear down rendering so a removed chart
-    /// doesn't linger as a ghost layer without a chip to toggle it
-    /// off; on tick we activate the chart so the membership tap
-    /// doubles as "I want this chart" and a separate quick-bar tap
-    /// isn't required.
+    /// On untick we also switch the chart off so a removed chart
+    /// doesn't linger as a ghost layer (or come back on the next
+    /// restore) without a chip to toggle it off; on tick we activate
+    /// the chart so the membership tap doubles as "I want this chart"
+    /// and a separate quick-bar tap isn't required.
     /// </summary>
     public async Task ToggleQuickBarAsync(SignalkChart chart, bool inQuickBar)
     {
+        EnsureQuickBarLoaded();
+        var id = chart.Identifier;
         if (inQuickBar)
         {
-            if (_quickBar.Add(chart.Identifier)) QuickBarVersion++;
-            if (!_enabled.Contains(chart.Identifier))
-                await ToggleAsync(chart, true);
+            if (_quickBar.Add(id)) QuickBarVersion++;
+            if (!_enabled.Contains(id))
+                await EnableAsync([chart]);
         }
         else
         {
-            if (_quickBar.Remove(chart.Identifier)) QuickBarVersion++;
-            if (_enabled.Contains(chart.Identifier))
-                await ToggleAsync(chart, false);
+            if (_quickBar.Remove(id)) QuickBarVersion++;
+            if (_enabled.Contains(id) || _settings.EnabledChartIds.Contains(id))
+                await DisableAsync(chart);
         }
         await _settings.SetQuickBarChartsAsync(_quickBar);
+    }
+
+    /// <summary>Loads the quick bar from the settings on the first call
+    /// that can change it, so every quick-bar write starts from the
+    /// saved members, including those the current list lacks.</summary>
+    private void EnsureQuickBarLoaded()
+    {
+        if (_quickBarLoaded) return;
+        _quickBarLoaded = true;
+        _quickBar.UnionWith(_settings.QuickBarChartIds);
+        QuickBarVersion++;
+    }
+
+    private bool IsSavedButNotDrawn(string id) =>
+        _settings.EnabledChartIds.Contains(id) && !_enabled.Contains(id);
+
+    /// <summary>
+    /// Adds the layer of every chart <paramref name="shouldDraw"/>
+    /// accepts and returns the ids now drawn. The predicate is asked
+    /// again once the JS add returns: a tap that switched the chart off
+    /// meanwhile already removed the layer, and one that switched it on
+    /// already counted it, so either way the chart is not counted here.
+    /// </summary>
+    private async Task<List<string>> DrawAsync(IEnumerable<SignalkChart> charts, Func<string, bool> shouldDraw)
+    {
+        var drawn = new List<string>();
+        foreach (var chart in charts)
+        {
+            var id = chart.Identifier;
+            if (!shouldDraw(id) || !await AddLayerAsync(chart) || !shouldDraw(id)) continue;
+            _enabled.Add(id);
+            drawn.Add(id);
+        }
+        return drawn;
+    }
+
+    /// <summary>Pushes one chart layer to JS. False when the chart has
+    /// no tile URL or JS rejects the layer (toasted).</summary>
+    private async Task<bool> AddLayerAsync(SignalkChart chart)
+    {
+        var tileUrl = chart.GetTileUrl();
+        if (tileUrl is null) return false;
+        try
+        {
+            // Upscale levels resolved here (master flag * configured
+            // levels * the chart's own AllowUpscale opt-out) so
+            // the JS side stays a thin renderer; the decorator
+            // no-ops on 0. The built-in OSM + OpenSeaMap charts
+            // disable AllowUpscale because their upscaled tiles
+            // arriving a frame after a SK chart's GPU upscale
+            // looked like the basemap was loading on top of the
+            // chart - helm reported the visual flicker as
+            // confusing during a close-quarters zoom.
+            int upscale = chart.AllowUpscale
+                ? OnaPlotter.Utilities.ChartUpscale.Effective(
+                    _display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
+                : 0;
+            // Sanity-clamp MinZoom / MaxZoom: a hostile or buggy SK
+            // chart provider sending negative or zero values would
+            // pass the null-coalescing fallback (which only catches
+            // null) and reach the JS layer where the `|| 18` falsy
+            // idiom doesn't catch negatives either; the layer would
+            // render nothing and the calibrator's floor would
+            // misfire. Force a positive int with a sane default
+            // before crossing the JS boundary.
+            int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
+            int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
+            // Attribution lands in Leaflet's AttributionControl
+            // which uses innerHTML - a SK chart provider is an
+            // in-scope trust boundary, so untrusted values are
+            // HTML-escaped here. Only the built-in OSM + OpenSeaMap
+            // entries (synthesised in BuiltInCharts.cs) ship
+            // IsTrustedAttribution=true and pass through with
+            // their clickable ODbL / CC-BY-SA links intact.
+            string safeAttribution = OnaPlotter.Utilities.AttributionSanitizer.Sanitize(
+                chart.Attribution, chart.IsTrustedAttribution);
+            // chart.Opacity is only the initial value: chartStack.js
+            // sets the final opacity in the same JS call (base-chart
+            // ramp, overlays always 1.0).
+            await _overlaysJs.AddChartLayerAsync(
+                chart.Identifier, tileUrl, safeMin, safeMax,
+                chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
+            return true;
+        }
+        catch (Microsoft.JSInterop.JSException ex)
+        {
+            // A JS-side regression (wrong object shape, missing
+            // layer type, etc.) must not bubble into Blazor's
+            // error UI and freeze the render pass. Toast, log,
+            // stay alive.
+            _toastError(chart.Name, $"could not enable ({ex.Message})");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gives newly drawn charts a place in the draw order and the quick
+    /// bar, one write each for the whole batch. Appending puts a new
+    /// chart at the top of the draw stack (last .addTo wins) and gives
+    /// the reorder arrows something to move; the quick-bar chip lets
+    /// the helm hide an auto-enabled chart (first-run seeding, restore)
+    /// again.
+    /// </summary>
+    private async Task AdoptAsync(List<string> drawn)
+    {
+        if (drawn.Count == 0) return;
+
+        var ordered = new HashSet<string>(_settings.ChartOrder, StringComparer.Ordinal);
+        var appended = new List<string>();
+        foreach (var id in drawn)
+            if (ordered.Add(id)) appended.Add(id);
+        if (appended.Count > 0)
+        {
+            await _settings.SetChartOrderAsync([.. _settings.ChartOrder, .. appended]);
+            OnChartOrderChanged?.Invoke();
+        }
+
+        int quickBarCount = _quickBar.Count;
+        _quickBar.UnionWith(drawn);
+        if (_quickBar.Count != quickBarCount)
+        {
+            QuickBarVersion++;
+            await _settings.SetQuickBarChartsAsync(_quickBar);
+        }
+    }
+
+    private async Task DisableAsync(SignalkChart chart)
+    {
+        try
+        {
+            await _overlaysJs.RemoveChartLayerAsync(chart.Identifier);
+        }
+        catch (Microsoft.JSInterop.JSException ex)
+        {
+            _toastError(chart.Name, $"could not disable ({ex.Message})");
+            return;
+        }
+        _enabled.Remove(chart.Identifier);
+        var saved = new HashSet<string>(_settings.EnabledChartIds, StringComparer.Ordinal);
+        if (saved.Remove(chart.Identifier))
+            await _settings.SetEnabledChartsAsync(saved);
     }
 
     /// <summary>
