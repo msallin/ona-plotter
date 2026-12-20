@@ -301,4 +301,51 @@ public class HudAnchorCardTests
             .Add(x => x.Snapshot, Snap(visible: false, incomplete: true)));
         await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
     }
+
+    // - Keyboard -------------------------------------------------------
+
+    [Test]
+    [Arguments(true, "Enter")]
+    [Arguments(true, " ")]
+    [Arguments(false, "Enter")]
+    [Arguments(false, " ")]
+    public async Task Wired_Card_Is_Focusable_And_Keyboard_Activates(bool incomplete, string key)
+    {
+        // Keyboard helm closed the auto-opened panel: the card is the way back.
+        using var ctx = new Bunit.BunitContext();
+        int taps = 0;
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(maxRadius: incomplete ? null : 30, incomplete: incomplete))
+            .Add(x => x.OnAdjust, Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => taps++)));
+
+        var card = cut.Find(".anchor-panel");
+        await Assert.That(card.GetAttribute("tabindex")).IsEqualTo("0");
+        card.KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = key });
+        await Assert.That(taps).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Wired_Card_Ignores_Other_Keys()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int taps = 0;
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(maxRadius: null, incomplete: true))
+            .Add(x => x.OnAdjust, Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => taps++)));
+        cut.Find(".anchor-panel").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "a" });
+        await Assert.That(taps).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Unwired_Card_Is_Not_Focusable(bool incomplete)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(maxRadius: incomplete ? null : 30, incomplete: incomplete)));
+        var card = cut.Find(".anchor-panel");
+        await Assert.That(card.HasAttribute("tabindex")).IsFalse();
+        await Assert.That(card.HasAttribute("role")).IsFalse();
+    }
 }
