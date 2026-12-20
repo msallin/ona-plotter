@@ -2103,6 +2103,10 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .hud-dial-cardinal-minor { fill: var(--hud-ink-stale); }
 .hud-dial-center      { fill:   var(--hud-ink); opacity: 0.55; }
 
+/* The wind card's label names the dial ("AW/TW") where it shows and
+   the number ("AWS") where the compact tier hides it. */
+.wind-label-aws { display: none; }
+
 .wind-dial g {
     transform-origin: 0 0;
     transform-box: view-box;
@@ -5031,7 +5035,7 @@ html.night-mode-global body {
        tablet); only the CONTENT is trimmed:
        - dials hidden (wind + compass) - text only
        - .hud-primary downgraded to .hud-value so SOG/depth match COG
-       - wind: AW value only, TW + separator hidden
+       - wind: dial hidden, so the label reads AWS (the value is AWS)
        - depth: just DEPTH + value - alarm threshold, tide row, warning
          glyph, depth trend all hidden
        - TL position (lat/lon) hidden - intentionally minimal */
@@ -5039,6 +5043,8 @@ html.night-mode-global body {
     .hud-stack-br .hud-card .compass-dial {
         display: none !important;
     }
+    .map-container .hud-stack-tr .wind-label-dial { display: none; }
+    .map-container .hud-stack-tr .wind-label-aws { display: inline; }
     /* Compact-HUD typography: every corner card uses the same
        value font size + weight on phone - no card has the
        desktop hero-primary look. Targeting all four stacks (not
