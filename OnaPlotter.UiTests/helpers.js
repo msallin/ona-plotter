@@ -295,3 +295,73 @@ export async function stubSelfDelta(page, values) {
         })), 100);
     });
 }
+
+/** The active route `mockActiveRoute` serves: five waypoints off Ferrol,
+ * heading for the second (pointIndex 1). */
+export const ACTIVE_ROUTE = {
+    id: 'abc-123',
+    name: 'Test Passage',
+    coordinates: [[-7.6, 43.2], [-7.55, 43.25], [-7.5, 43.3], [-7.4, 43.35], [-7.3, 43.4]],
+};
+
+/**
+ * Serves an active route without a SignalK server: the v2 course seed,
+ * the route resource, and a self stream carrying own-ship data plus the
+ * course provider's calcValues (DTW 8.95 nm, BRG 101°, XTE 296 m to
+ * starboard, VMG 6.0 kn), the shape of a phone report. Every other
+ * resources / vessels request answers `{}`. The delta repeats every 3 s
+ * so no reading goes stale during a test. Register `mockWeather` and any
+ * more specific `page.route` after this, so they win.
+ */
+export async function mockActiveRoute(page) {
+    const { id, name, coordinates } = ACTIVE_ROUTE;
+    const href = `/resources/routes/${id}`;
+    const next = { latitude: coordinates[1][1], longitude: coordinates[1][0] };
+    const prev = { latitude: coordinates[0][1], longitude: coordinates[0][0] };
+    const json = body => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => route.fulfill(json({})));
+    await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course$/, route => route.fulfill(json({
+        activeRoute: { href, name, pointIndex: 1, pointTotal: coordinates.length },
+        nextPoint: { type: 'RoutePoint', position: next },
+        previousPoint: { type: 'VesselPosition', position: prev },
+    })));
+    await page.route(new RegExp(`/signalk/v[12]/api/resources/routes/${id}\\b.*`), route => route.fulfill(json({
+        name,
+        feature: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { name } },
+    })));
+    const delta = () => JSON.stringify({
+        context: 'vessels.self',
+        updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values: [
+            { path: 'navigation.position', value: prev },
+            { path: 'navigation.speedOverGround', value: 3.4 },
+            { path: 'navigation.courseOverGroundTrue', value: 1.763 },
+            { path: 'navigation.headingTrue', value: 1.344 },
+            { path: 'environment.depth.belowTransducer', value: 6.1 },
+            { path: 'environment.wind.angleApparent', value: 0.61 },
+            { path: 'environment.wind.speedApparent', value: 7.0 },
+            { path: 'environment.wind.angleTrueWater', value: 0.96 },
+            { path: 'environment.wind.speedTrue', value: 6.0 },
+            { path: 'navigation.course.calcValues.distance', value: 16575 },
+            { path: 'navigation.course.calcValues.bearingTrue', value: 1.763 },
+            { path: 'navigation.course.calcValues.velocityMadeGood', value: 3.1 },
+            { path: 'navigation.course.calcValues.timeToGo', value: 5345 },
+            { path: 'navigation.course.calcValues.crossTrackError', value: 296 },
+            { path: 'navigation.course.calcValues.route.distance', value: 28500 },
+            { path: 'navigation.course.calcValues.route.timeToGo', value: 9200 },
+            { path: 'navigation.course.nextPoint.position', value: next },
+            { path: 'navigation.course.previousPoint.position', value: prev },
+            { path: 'navigation.course.activeRoute.href', value: href },
+            { path: 'navigation.course.activeRoute.name', value: name },
+            { path: 'navigation.course.arrivalCircle', value: 100 },
+            { path: 'navigation.course.activeRoute.pointIndex', value: 1 },
+            { path: 'navigation.course.activeRoute.pointTotal', value: coordinates.length },
+        ] }],
+    });
+    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
+        ws.onMessage(() => { /* ignore subscribe messages */ });
+        const send = () => { try { ws.send(delta()); } catch { /* socket closed */ } };
+        setTimeout(send, 200);
+        const timer = setInterval(send, 3000);
+        ws.onClose(() => clearInterval(timer));
+    });
+}

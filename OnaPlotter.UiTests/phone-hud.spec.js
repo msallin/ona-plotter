@@ -1,0 +1,252 @@
+// Phone HUD layout guard.
+//
+// The map page with an active route, a long chart name in the quick-chip
+// band and a weather provider, from a 384 px phone to a desktop. Checks
+// geometry AND computed styles: the compact-tier route-card rules once
+// lost the cascade to later base rules without any visible overflow on a
+// 412 px phone, so the styles are asserted directly, not only the boxes.
+//
+// What a phone report showed, and what each case pins:
+//   - VMG under the next-waypoint chevron, its value outside the card
+//     -> every metric inside the card, none under a chevron; compact
+//        styles (wrap, 44 px gutters, 13.6 px values); 2x2 grid on a
+//        narrow map; XTE on every tier.
+//   - "Overview, TCL2405, Arc" cut mid-letter -> chips are not flex
+//     containers and a long name ends in an ellipsis; Harbor's label is
+//     whole.
+//   - "AW/TW 13.6 kn" with no dial -> the label reads AWS.
+//   - "101 °" vs "77°T" -> COG / BRG / HDG read "<n>°T".
+//   - "296m S" -> "296" + dimmed "m" + "STBD".
+//   - "1019→" -> "→ 1019 hPa".
+//
+// Chromium only: route fulfilment of the course seed races Blazor's
+// HttpClient on WebKit (same as active-route-nav.spec.js).
+//
+// Run with:
+//   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js --project=chromium
+
+import { test, expect } from '@playwright/test';
+import { collectErrors, mockActiveRoute, mockWeather } from './helpers.js';
+
+const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
+
+// width < 720 or height <= 440 is the compact map tier (app.css).
+const CASES = [
+    { name: 'phone-384', width: 384, height: 719, touch: true },
+    { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light' },
+    { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true },
+    { name: 'phone-412', width: 412, height: 915, touch: true },
+    { name: 'phone-landscape', width: 844, height: 390, touch: true },
+    { name: 'ipad-landscape', width: 1194, height: 834, touch: true },
+    { name: 'desktop', width: 1440, height: 900, touch: false },
+];
+
+const isCompact = c => c.width < 720 || c.height <= 440;
+const isNarrow = c => c.width < 720;
+
+async function openMap(page, c) {
+    await page.addInitScript(({ theme, big }) => {
+        localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
+        localStorage.setItem('ona.hints.mapLongPress.v1.dismissed', '1');
+        localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
+        localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
+        localStorage.setItem('ona.serverTrackVisible.v1', 'false');
+        // Charts already seeded: first-run seeding would rewrite the
+        // quick-bar list before it reads this one.
+        localStorage.setItem('ona.chartsSeeded.v1', 'true');
+        localStorage.setItem('ona.enabledChartIds.v1', 'osm\nopenseamap');
+        localStorage.setItem('ona.quickBarChartIds.v1', 'osm\nopenseamap\ntcl2405');
+        if (theme) localStorage.setItem('ona.theme.v1', theme);
+        if (big) localStorage.setItem('ona.bigType.v1', 'true');
+    }, { theme: c.theme ?? null, big: !!c.big });
+    await mockActiveRoute(page);
+    await mockWeather(page);
+    await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({
+            [LONG_CHART.id]: { identifier: LONG_CHART.id, name: LONG_CHART.name, tilemapUrl: '/charts/tcl2405/{z}/{x}/{y}.png', minzoom: 3, maxzoom: 16 },
+        }),
+    }));
+    await page.goto('map');
+    await expect(page.locator('.route-panel')).toBeVisible({ timeout: 40_000 });
+    await expect(page.locator('.route-info-item', { hasText: 'XTE' })).toBeVisible();
+    await expect(page.locator('.hud-wx-summary')).toContainText('hPa', { timeout: 25_000 });
+    // The chips draw on the chart page's next render after the settings
+    // load; opening and closing Layers provides one.
+    const layers = page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'Layers' }) });
+    await layers.click();
+    await expect(page.locator('.chart-panel')).toBeVisible();
+    await layers.click();
+    await expect(page.locator('.chart-panel')).toHaveCount(0);
+    await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toBeVisible();
+}
+
+/** Opens More, reads the first row's size, turns Harbor mode on (which
+ * closes the menu) so the Harbor chip joins the band. */
+async function harborOnViaMore(page) {
+    await page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
+    const item = page.locator('.ctrl-more-item:has(.ctrl-harbor-label)');
+    await expect(item).toBeVisible();
+    const size = await item.evaluate(el => ({ minHeight: getComputedStyle(el).minHeight, fontSize: getComputedStyle(el).fontSize }));
+    await item.click();
+    await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
+    return size;
+}
+
+function routeCardReport(page) {
+    return page.evaluate(() => {
+        const box = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom }; };
+        const card = document.querySelector('.route-panel');
+        const row = card.querySelector('.route-info-row');
+        const items = [...card.querySelectorAll('.route-info-item')].map(it => ({
+            label: it.querySelector('.hud-label').textContent.trim(),
+            visible: getComputedStyle(it).display !== 'none',
+            box: box(it),
+            valueFont: getComputedStyle(it.querySelector('.hud-value')).fontSize,
+        }));
+        const total = card.querySelector('.route-total-row');
+        return {
+            card: box(card),
+            compactCard: card.classList.contains('route-panel-compact'),
+            row: { wrap: getComputedStyle(row).flexWrap, padLeft: getComputedStyle(row).paddingLeft },
+            items,
+            chevrons: [...card.querySelectorAll('.route-wp-step-btn')].map(box),
+            total: total && { box: box(total), font: getComputedStyle(total).fontSize },
+        };
+    });
+}
+
+for (const c of CASES) {
+    test.describe(`phone HUD [${c.name}]`, () => {
+        test.use({ viewport: { width: c.width, height: c.height }, hasTouch: c.touch, isMobile: c.touch && c.width < 1000 });
+
+        test('route card, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
+            test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+            const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+            await openMap(page, c);
+            const compact = isCompact(c);
+
+            // --- Route card -----------------------------------------
+            const rc = await routeCardReport(page);
+            const visible = rc.items.filter(i => i.visible);
+            for (const i of visible) {
+                expect(i.box.x >= rc.card.x - 0.5 && i.box.r <= rc.card.r + 0.5
+                    && i.box.y >= rc.card.y - 0.5 && i.box.b <= rc.card.b + 0.5, `${i.label} lies inside the route card`).toBe(true);
+                for (const ch of rc.chevrons) {
+                    const hit = i.box.r > ch.x + 0.5 && i.box.x < ch.r - 0.5 && i.box.b > ch.y + 0.5 && i.box.y < ch.b - 0.5;
+                    expect(hit, `${i.label} clear of the waypoint chevron`).toBe(false);
+                }
+            }
+            if (rc.total) {
+                expect(rc.total.box.x >= rc.card.x - 0.5 && rc.total.box.r <= rc.card.r + 0.5, 'route total inside the card').toBe(true);
+            }
+            const byLabel = Object.fromEntries(rc.items.map(i => [i.label, i]));
+            expect(byLabel.XTE?.visible, 'XTE shown').toBe(true);
+            if (compact) {
+                expect(rc.row.wrap, 'compact row wraps').toBe('wrap');
+                expect(rc.row.padLeft, 'compact gutters').toBe(rc.compactCard ? '44px' : '0px');
+                for (const l of ['DTW', 'BRG', 'XTE', 'VMG']) {
+                    expect(byLabel[l].valueFont, `${l} value size`).toBe(c.big ? '17.6px' : '13.6px');
+                }
+                expect(rc.total.font, 'route total size').toBe('10.4px');
+                expect(byLabel.TTG.visible, 'per-leg TTG hidden').toBe(false);
+                expect(byLabel.ETA.visible, 'per-leg ETA hidden').toBe(false);
+                if (isNarrow(c)) {
+                    expect(Math.abs(byLabel.DTW.box.x - byLabel.XTE.box.x), 'DTW over XTE').toBeLessThan(1);
+                    expect(Math.abs(byLabel.BRG.box.x - byLabel.VMG.box.x), 'BRG over VMG').toBeLessThan(1);
+                    expect(byLabel.XTE.box.y, 'XTE on the second row').toBeGreaterThan(byLabel.DTW.box.y);
+                }
+            } else {
+                expect(rc.row.wrap, 'wide row stays on one line').toBe('nowrap');
+                expect(rc.row.padLeft, 'wide gutters').toBe(rc.compactCard ? '56px' : '0px');
+                for (const i of visible) expect(i.valueFont, `${i.label} value size`).toBe('17.6px');
+                expect(visible.length, 'six metrics').toBe(6);
+                for (const i of visible) expect(Math.abs(i.box.y - visible[0].box.y), `${i.label} on the metric row`).toBeLessThan(1);
+            }
+
+            // --- XTE: magnitude, dimmed unit and side ---------------
+            const xte = page.locator('.route-info-item', { hasText: 'XTE' }).locator('.hud-value');
+            await expect(xte).toHaveClass(/xte-danger/);
+            expect(await xte.locator('.hud-unit').allInnerTexts()).toEqual(['m', 'STBD']);
+
+            // --- Bearings: "<n>°" then the dimmed reference ---------
+            const squash = s => s.replace(/\s+/g, '');
+            const cog = page.locator('.hud-stack-tl .hud-card .hud-value:not(.hud-primary)').first();
+            const hdg = page.locator('.hud-stack-br .hud-card:has(.compass-dial) > .hud-value');
+            const brg = page.locator('.route-info-item', { hasText: 'BRG' }).locator('.hud-value');
+            for (const [name, loc, deg] of [['COG', cog, 101], ['HDG', hdg, 77], ['BRG', brg, 101]]) {
+                expect(squash(await loc.innerText()), `${name} reads ${deg}°T`).toBe(`${deg}°T`);
+                await expect(loc.locator('.hud-unit'), `${name} reference dimmed`).toHaveText('T');
+            }
+
+            // --- Wind label -----------------------------------------
+            expect((await page.locator('.hud-stack-tr .hud-label').innerText()).trim(), 'wind label')
+                .toBe(compact ? 'AWS' : 'AW/TW');
+
+            // --- Weather summary ------------------------------------
+            expect((await page.locator('.hud-wx-summary').innerText()).trim(), 'weather summary')
+                .toMatch(/^\d+ kn \d+°T( g\d+)? · ([↗↘→] )?\d+ hPa$/);
+
+            // --- Chips ----------------------------------------------
+            const moreSize = compact ? await harborOnViaMore(page) : null;
+            if (moreSize) {
+                // Big HUD keeps its own larger rows (a state tier).
+                expect(moreSize.minHeight, 'compact More row height').toBe(c.big ? '52px' : '48px');
+                expect(moreSize.fontSize, 'compact More row type').toBe('16px');
+            }
+            const chips = await page.evaluate(() => [...document.querySelectorAll('.chart-quick-bar > *')].map(el => ({
+                cls: el.className,
+                text: el.textContent.trim(),
+                display: getComputedStyle(el).display,
+                textOverflow: getComputedStyle(el).textOverflow,
+                overflows: el.scrollWidth > el.clientWidth + 1,
+                height: el.getBoundingClientRect().height,
+                spans: [...el.querySelectorAll(':scope > span')].map(s => ({
+                    text: s.textContent.trim(), shown: getComputedStyle(s).display !== 'none',
+                    whole: s.scrollWidth <= s.clientWidth + 1, textOverflow: getComputedStyle(s).textOverflow,
+                })),
+            })));
+            for (const ch of chips.filter(x => x.cls.includes('chart-quick-chip'))) {
+                expect(['flex', 'inline-flex'].includes(ch.display), `${ch.text} chip is not a flex container`).toBe(false);
+            }
+            const long = chips.find(x => x.text === LONG_CHART.name);
+            expect(long, 'long chart chip rendered').toBeTruthy();
+            // The chip band caps chips on a narrow map; a short, wide one
+            // (phone landscape) keeps the wrapping band of wide maps.
+            if (isNarrow(c)) {
+                expect(long.overflows && long.textOverflow === 'ellipsis', 'long chart name ends in an ellipsis').toBe(true);
+            } else {
+                expect(long.overflows, 'long chart name whole on a wide map').toBe(false);
+            }
+            if (compact) {
+                const harbor = chips.find(x => x.cls.split(' ').includes('harbor-chip') && !x.cls.includes('collision-quiet-chip'));
+                expect(harbor.spans[0].whole, 'HARBOR label whole').toBe(true);
+                for (const s of harbor.spans.filter(s => s.shown && !s.whole)) {
+                    expect(s.textOverflow, `${s.text} ends in an ellipsis`).toBe('ellipsis');
+                }
+            }
+            if (c.touch) {
+                for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
+            }
+
+            await page.screenshot({ path: test.info().outputPath(`${c.name}.png`) });
+            await assertBlazorErrorNotVisible();
+            expect(errors, 'no client errors').toEqual([]);
+        });
+    });
+}
+
+// The long chart sits in the quick bar but is not enabled ("hidden, tap
+// to show"). Restoring the enabled charts at page load must not rewrite
+// the persisted quick-bar list to the enabled charts alone, or that chip
+// vanishes on the next load.
+test('a hidden chart keeps its quick chip across a load', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openMap(page, CASES.at(-1));
+    await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toHaveAttribute('aria-pressed', 'false');
+    const stored = await page.evaluate(() => localStorage.getItem('ona.quickBarChartIds.v1'));
+    expect(stored.split('\n').sort()).toEqual(['openseamap', 'osm', 'tcl2405']);
+});
