@@ -930,11 +930,9 @@ export function refreshPalette() {
     if (!map) return;
     readMapColors();
     setRadarRingColor(MapColors.radarRing);
-    // Force the course-line bearing dash to rebuild on the next
-    // applyFrame tick by tearing it down here - the diff cache in
-    // courseLineLayer.setCourseLine compares lat/lon only, not
-    // colour, so we have to drop the layer object itself.
-    courseLineLayerMod.clearCourseLine();
+    // The course line's diff cache compares positions only, not
+    // colour, so its parts are recoloured in place.
+    courseLineLayerMod.refreshColors();
     // Re-issue the cached active-route call so the polyline + WP
     // dots pick up the new bearing hue. Idempotent + no-op when no
     // route is active.

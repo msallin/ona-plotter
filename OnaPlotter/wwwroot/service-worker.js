@@ -1362,7 +1362,10 @@
 //               clearCurrent.
 // v153 -> v154: applyFrame removes the laylines on the frame's
 //               clearLaylines.
-const CACHE_NAME = 'ona-plotter-v154';
+// v154 -> v155: the Stop Navigation dim restores each course-line part's
+//               own opacity and covers parts drawn while it holds
+//               (courseLineLayer.js refreshColors).
+const CACHE_NAME = 'ona-plotter-v155';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
