@@ -44,6 +44,16 @@
 // in the same frame, which the browser reports as "ResizeObserver loop
 // completed with undelivered notifications" (relayed as a client
 // error). A child added or removed still publishes at once.
+//
+// Invariant: a published size must not change the size of what is
+// measured in a way that changes it back. A rule that, say, wraps a
+// row depending on a width this module publishes would flip the
+// measurement every frame, and since publishing waits for the next
+// frame the browser no longer reports it: it just oscillates. That is
+// why the compact route footer wraps only on a narrow map, where the
+// route card spans the map, and not on a short, wide one, where its
+// width follows the corner widths published here (app.css, compact
+// route card).
 
 /**
  * Room a HUD stack takes above whatever sits on top of it.
