@@ -957,6 +957,7 @@ export function refreshPalette() {
  *     course: { wpLat, wpLon, prevLat, prevLon, xte } | null,
  *     clearCourse: bool,
  *     current: { lat, lon, setRad, driftMs } | null,
+ *     clearCurrent: bool,
  *     laylines: { lat, lon, twdRad, twaRad, wpLat, wpLon } | null
  *   }
  * Any null / missing field is a no-op on that subsystem. Individual
@@ -995,6 +996,8 @@ export function applyFrame(frame) {
     if (frame.current) {
         const cu = frame.current;
         setCurrentArrow(cu.lat, cu.lon, cu.setRad, cu.driftMs);
+    } else if (frame.clearCurrent) {
+        clearCurrentArrow();
     }
     if (frame.laylines) {
         const l = frame.laylines;

@@ -34,6 +34,7 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Course).IsNull();
         await Assert.That(frame.ClearCourse).IsFalse();
         await Assert.That(frame.Current).IsNull();
+        await Assert.That(frame.ClearCurrent).IsTrue();
         await Assert.That(frame.Laylines).IsNull();
     }
 
@@ -153,6 +154,7 @@ public class MapFrameBuilderTests
         nav.Apply("environment.current.drift", 0.04);           // below cutoff
         var frame = b.Build(nav);
         await Assert.That(frame.Current).IsNull();
+        await Assert.That(frame.ClearCurrent).IsTrue();
     }
 
     [Test]
@@ -166,6 +168,27 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Current).IsNotNull();
         await Assert.That(frame.Current!.Value.SetRad).IsEqualTo(1.57);
         await Assert.That(frame.Current!.Value.DriftMs).IsEqualTo(0.5);
+        await Assert.That(frame.ClearCurrent).IsFalse();
+    }
+
+    [Test]
+    public async Task Current_Arrow_Cleared_When_Drift_Falls_To_Cutoff()
+    {
+        // Slack water: the tide eases from 1 kn to the cutoff. The arrow
+        // drawn on the ebb must go, not linger as a current that no
+        // longer runs. Every frame without an arrow says so, so a frame
+        // the page skips or resends still leaves the chart clear.
+        var b = new MapFrameBuilder { MinCurrentDriftMs = 0.05 };
+        var nav = NavAt(47.4, 8.5);
+        nav.Apply("environment.current.setTrue", 1.57);
+        nav.Apply("environment.current.drift", 0.5);
+        await Assert.That(b.Build(nav).ClearCurrent).IsFalse();
+
+        nav.Apply("environment.current.drift", 0.05);           // at cutoff
+        var slack = b.Build(nav);
+        await Assert.That(slack.Current).IsNull();
+        await Assert.That(slack.ClearCurrent).IsTrue();
+        await Assert.That(b.Build(nav).ClearCurrent).IsTrue();
     }
 
     [Test]
