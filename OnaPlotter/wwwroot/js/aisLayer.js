@@ -228,10 +228,10 @@ let labelZoom = AIS_LABEL_MIN_ZOOM;
  * 'declutter' only while harbour mode is off, labels are on and the
  * chart is at AIS_LABEL_MIN_ZOOM or closer; a hidden one is omitted.
  *
- * Example: ('always', { harborMode: true, labelsVisible: false, zoom: 9 }) -> true;
- *          ('declutter', { harborMode: false, labelsVisible: true, zoom: 11 }) -> false
+ * Example: ('always', true, false, 9) -> true;
+ *          ('declutter', false, true, 11) -> false
  */
-export function labelShown(label, { harborMode, labelsVisible, zoom }) {
+export function labelShown(label, harborMode, labelsVisible, zoom) {
     if (label === 'always') return true;
     return label === 'declutter' && !harborMode && labelsVisible && zoom >= AIS_LABEL_MIN_ZOOM;
 }
@@ -920,9 +920,7 @@ function createLabelSlot() {
 }
 
 function renderLabel(rec, s) {
-    const show = labelShown(rec.v.label,
-        { harborMode, labelsVisible: aisLabelsVisible, zoom: labelZoom })
-        && !!s.displayName;
+    const show = labelShown(rec.v.label, harborMode, aisLabelsVisible, labelZoom);
     const el = show ? rec.marker.getElement() : null;
     if (!el) {
         rec.removeLabel();

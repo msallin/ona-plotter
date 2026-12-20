@@ -27,7 +27,21 @@ public sealed class AisVessel
     public string Context { get; }
     public TargetSource Source { get; set; } = TargetSource.Ais;
     public string? Name { get; set; }
-    public string? Mmsi { get; set; }
+    public string? Mmsi
+    {
+        get => _mmsi;
+        set
+        {
+            _mmsi = value;
+            IsDistressBeacon = AisSart.IsDistressBeacon(value, Context);
+        }
+    }
+    private string? _mmsi;
+
+    /// <summary>A SART, AIS-MOB or EPIRB (<see cref="AisSart.IsDistressBeacon"/>),
+    /// worked out when the context or the MMSI is set so the per-push
+    /// paths (harbour filter, chart payload) read a flag.</summary>
+    public bool IsDistressBeacon { get; private set; }
     public string? Callsign { get; set; }
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
@@ -177,6 +191,7 @@ public sealed class AisVessel
     public AisVessel(string context, TimeProvider time)
     {
         Context = context;
+        IsDistressBeacon = AisSart.IsDistressBeacon(null, context);
         _time = time;
         LastSeen = CreatedUtc = UtcNow();
         // Default MinValue so the FIRST AIS-evidence delta always sets

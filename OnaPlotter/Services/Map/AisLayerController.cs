@@ -577,7 +577,7 @@ public sealed class AisLayerController
         AisVesselPayload? prev)
     {
         bool radar = AisVesselPresentation.IsRadar(v);
-        bool beacon = AisSart.IsDistressBeacon(v.Mmsi, v.Context);
+        bool beacon = v.IsDistressBeacon;
         bool alarm = threat.Threat == Cpa.Threat.Alarm;
         double ageSec = (tick.NowUtc - v.LastAisSeen).TotalSeconds;
         string? displayName = AisVesselPresentation.DisplayName(v.Name, v.Mmsi, v.IsBuddy);

@@ -13,6 +13,31 @@ public class AisVesselTests
     }
 
     [Test]
+    [Arguments("vessels.urn:mrn:imo:mmsi:970123456", true)]   // SART
+    [Arguments("vessels.urn:mrn:imo:mmsi:972123456", true)]   // AIS-MOB
+    [Arguments("vessels.urn:mrn:imo:mmsi:974123456", true)]   // EPIRB
+    [Arguments("vessels.urn:mrn:imo:mmsi:211234567", false)]
+    [Arguments("radar.r1.12", false)]
+    public async Task IsDistressBeacon_FromTheContext(string context, bool expected)
+    {
+        await Assert.That(new AisVessel(context).IsDistressBeacon).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task IsDistressBeacon_FollowsTheMmsi()
+    {
+        // A context without the MMSI in it: the mmsi delta decides.
+        var vessel = new AisVessel("vessels.urn:mrn:signalk:uuid:c0d79334");
+        await Assert.That(vessel.IsDistressBeacon).IsFalse();
+
+        await Assert.That(vessel.Apply("mmsi", JsonSerializer.SerializeToElement("972000001"))).IsTrue();
+        await Assert.That(vessel.IsDistressBeacon).IsTrue();
+
+        vessel.Mmsi = "211234567";
+        await Assert.That(vessel.IsDistressBeacon).IsFalse();
+    }
+
+    [Test]
     public async Task Apply_Position_SetsLatLon()
     {
         var vessel = new AisVessel("vessels.test");
