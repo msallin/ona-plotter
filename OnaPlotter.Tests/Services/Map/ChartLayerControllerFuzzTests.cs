@@ -18,7 +18,12 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class ChartLayerControllerFuzzTests
 {
-    private const int Runs = 600;
+    /// <summary>200 seeds by default (about a second); CI runs 600 through
+    /// <c>ONA_FUZZ_SEEDS</c>. Keep the default range covering seeds
+    /// 0x0C4A_0055 and 0x0C4A_0077: slow-storage runs that catch an order
+    /// slot saved after its layer's add answered and never pushed.</summary>
+    private static readonly int Runs =
+        int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200;
     private const int StepsPerRun = 80;
 
     private static readonly string[] ServerIds = ["sk-a", "sk-b", "sk-c", "sk-d"];
@@ -107,22 +112,28 @@ public class ChartLayerControllerFuzzTests
         private HashSet<string> _quickBar = new(quickBar, StringComparer.Ordinal);
         private List<string> _order = [];
 
-        public bool ChartsSeeded => true;
+        public bool ChartsSeeded { get; set; } = true;
         public IReadOnlySet<string> EnabledChartIds => _enabled;
         public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
         public IReadOnlyList<string> ChartOrder => _order;
-        public Task MarkChartsSeededAsync() => Task.CompletedTask;
+        public Task MarkChartsSeededAsync() { ChartsSeeded = true; return latency.AnswerStorage(); }
         public Task SetEnabledChartsAsync(IEnumerable<string> ids) { _enabled = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
         public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
         public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { _quickBar = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
         public Task SetChartOrderAsync(IEnumerable<string> ids) { _order = ids.ToList(); return latency.AnswerStorage(); }
     }
 
+    /// <summary>The name a chart shows (and toasts) under; sk-d is a
+    /// server sea map, which first-run seeding switches on.</summary>
+    private static string NameOf(string id) =>
+        BuiltInCharts.All.FirstOrDefault(b => b.Identifier == id)?.Name
+        ?? (id == "sk-d" ? "Bahamas sea map" : id);
+
     private static SignalkChart ServerChart(string id, int revision) => new()
     {
         Identifier = id,
-        Name = id,
+        Name = BuiltInCharts.IsBuiltIn(id) ? id : NameOf(id),
         TilemapUrl = $"http://pi/{id}/r{revision}/{{z}}/{{x}}/{{y}}",
     };
 
@@ -132,7 +143,9 @@ public class ChartLayerControllerFuzzTests
     private sealed record RunResult(int GaveUp);
 
     /// <summary>One run. Every fourth seed refuses most JS calls, so the
-    /// retries run out and give-ups occur.</summary>
+    /// retries run out and give-ups occur; every odd seed has slow
+    /// storage; every third seed starts as a first run and seeds the
+    /// default charts.</summary>
     private static async Task<RunResult> RunAsync(int seed)
     {
         var rng = new Random(seed);
@@ -144,7 +157,8 @@ public class ChartLayerControllerFuzzTests
         // The helm's choices, as the model sees them.
         var wanted = new HashSet<string>(Some(rng, AllIds), StringComparer.Ordinal);
         var quickBar = new HashSet<string>(wanted.Concat(Some(rng, AllIds)), StringComparer.Ordinal);
-        var settings = new SavedCharts(wanted, quickBar, latency);
+        bool firstRun = seed % 3 == 2;
+        var settings = new SavedCharts(wanted, quickBar, latency) { ChartsSeeded = !firstRun };
         var ctrl = new ChartLayerController(js, settings, new FakeSettings(), time,
             NullLogger<ChartLayerController>.Instance, (n, m) => errors.Add((n, m)), (_, _) => { });
 
@@ -173,6 +187,16 @@ public class ChartLayerControllerFuzzTests
         }
 
         TakeList();
+        if (firstRun)
+        {
+            // As the Map page does once the first list is in.
+            foreach (var chart in listed.Where(ChartLayerController.IsSeedDefault))
+            {
+                wanted.Add(chart.Identifier);
+                quickBar.Add(chart.Identifier);
+            }
+            calls.Add(ctrl.SeedDefaultsOnceAsync(listed));
+        }
         for (int step = 0; step < StepsPerRun; step++)
         {
             double pick = rng.NextDouble();
@@ -241,7 +265,7 @@ public class ChartLayerControllerFuzzTests
                 ? js.Layers.TryGetValue(id, out var shown) && shown == url
                 : !js.Layers.ContainsKey(id);
             if (inLine) continue;
-            string name = BuiltInCharts.All.FirstOrDefault(b => b.Identifier == id)?.Name ?? id;
+            string name = NameOf(id);
             await Assert.That(ctrl.GaveUp.Contains(id)).IsTrue();
             await Assert.That(errors.Exists(e => e.Message.StartsWith("still could not", StringComparison.Ordinal)
                 && e.Name.Split([", ", " and "], StringSplitOptions.None).Contains(name))).IsTrue();
@@ -256,6 +280,7 @@ public class ChartLayerControllerFuzzTests
         await Assert.That(js.Layers).IsEquivalentTo(expected);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(expected.Keys);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(wanted);
+        await Assert.That(settings.ChartsSeeded).IsTrue();
         await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(quickBar);
         await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(quickBar);
         // Every drawn chart is listed (a Layers row) and has a chip.
