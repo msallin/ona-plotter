@@ -42,10 +42,11 @@ function stubMap() {
 }
 
 // A layer that records its style (options, then setStyle), its icon
-// (setIcon) and whether it is on the map; the rest of its API is inert.
+// (setIcon), where it was put (getLatLng / getRadius) and whether it is
+// on the map; the rest of its API is inert.
 // Its element holds one <svg> stand-in, replaced (and disconnected) by
 // setIcon as Leaflet replaces the icon element.
-function recordedLayer(options) {
+function recordedLayer(latlng, options) {
     const newSvg = () => ({ style: {}, isConnected: true });
     const state = { options: { ...options }, icon: options?.icon, onMap: false, svg: newSvg() };
     const element = { querySelector: (sel) => (sel === 'svg' ? state.svg : null) };
@@ -62,6 +63,8 @@ function recordedLayer(options) {
                 };
             }
             if (key === 'getElement') return () => element;
+            if (key === 'getLatLng') return () => ({ lat: latlng[0], lng: latlng[1] });
+            if (key === 'getRadius') return () => target.options.radius;
             if (key in target) return target[key];
             // Fields the renderer stashes on a layer (_lastLat, _rotSvg)
             // start unset.
@@ -74,6 +77,7 @@ function recordedLayer(options) {
 
 let polylines = [];
 let circleMarkers = [];
+let circles = [];
 let markers = [];
 let map = null;
 // The --map-* palette getComputedStyle answers with. readMapColors
@@ -85,12 +89,14 @@ const DAY = {
     '--map-anchor-ok': '#22c55e',
     '--map-mob': '#ef4444',
     '--map-bearing': '#06b6d4',
+    '--map-anchor-drag': '#dc2626',
+    '--map-measure': '#e2e8f0',
 };
 let cssVars = DAY;
 
 function recording(list) {
     return (latlngs, options) => {
-        const layer = recordedLayer(options);
+        const layer = recordedLayer(latlngs, options);
         list.push(layer);
         return layer;
     };
@@ -101,6 +107,7 @@ globalThis.L.map = () => map;
 globalThis.L.polyline = (...args) => recording(polylines)(...args);
 globalThis.L.circleMarker = (...args) => recording(circleMarkers)(...args);
 globalThis.L.marker = (...args) => recording(markers)(...args);
+globalThis.L.circle = (...args) => recording(circles)(...args);
 globalThis.L.divIcon = (options) => options;
 globalThis.document = inert();
 globalThis.window = inert();
@@ -137,6 +144,7 @@ describe('applyFrame', () => {
     beforeEach(() => {
         polylines = [];
         circleMarkers = [];
+        circles = [];
         markers = [];
         cssVars = DAY;
         map = stubMap();
@@ -197,6 +205,8 @@ describe('applyFrame', () => {
             '--map-anchor-ok': '#ff9a9a',
             '--map-mob': '#ff4d4d',
             '--map-bearing': '#ff9a6b',
+            '--map-anchor-drag': '#ff2a2a',
+            '--map-measure': '#ffb3b3',
         };
         const underway = () => frame({
             pos: { lat: 54.0, lon: 11.0, headingRad: 1, cogRad: 1, sogMs: 3, headingTrueRad: 1 },
@@ -231,6 +241,37 @@ describe('applyFrame', () => {
             assert.equal(bearing.onMap, true, 'not torn down');
             assert.equal(bearing.options.color, '#ff9a6b');
             assert.deepEqual(drawnBy(() => mod.applyFrame(frame({ course }))), [], 'not redrawn');
+        });
+
+        it('recolours the anchor, its watch circle and the boat-to-anchor line', () => {
+            // Anchored, the boat swung about 1.1 km off a 50 m circle:
+            // the circle is red, and stays red in the night palette.
+            const markersBefore = circleMarkers.length;
+            const line = drawnBy(() => {
+                mod.setAnchor(54.01, 11.0, 50);
+                mod.applyFrame(frame({}));
+            }).find(l => l.options.dashArray === '4,3');
+            const pin = circleMarkers[markersBefore];
+            const [watch] = circles;
+            assert.equal(watch.options.color, DAY['--map-anchor-drag']);
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.equal(pin.options.color, '#ff9a9a');
+            assert.equal(watch.options.color, '#ff2a2a');
+            assert.equal(line.options.color, '#ff9a9a');
+        });
+
+        it('recolours the measure line', () => {
+            const [segment] = drawnBy(() => mod.measureFromVesselTo(54.05, 11.0))
+                .filter(l => l.options.className === 'ona-measure-line');
+            assert.equal(segment.options.color, DAY['--map-measure']);
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.equal(segment.options.color, '#ffb3b3');
         });
 
         it('re-applies the own-boat icon kind and its rotation', () => {

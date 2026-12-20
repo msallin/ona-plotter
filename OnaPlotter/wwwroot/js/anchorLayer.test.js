@@ -205,3 +205,29 @@ describe('anchor move handle', () => {
         assert.ok(mod.MOVE_HANDLE_Z_OFFSET > 2000);
     });
 });
+
+describe('refreshColors', () => {
+    it('keeps an incomplete anchor amber and its ring hidden', async () => {
+        // The radius isn't set: nothing on the chart may read as a watch,
+        // night palette or not.
+        const { mod, circle, marker } = await freshLayer();
+        mod.setBoatPosition(...INSIDE);
+        mod.setAnchor(...ANCHOR, 50, true);
+
+        mod.refreshColors();
+
+        assert.equal(marker().style.color, '#f59e0b');
+        assert.equal(circle().style.opacity, 0);
+    });
+
+    it('keeps the watch circle red for a boat outside it', async () => {
+        const { mod, circle } = await freshLayer();
+        mod.setBoatPosition(...INSIDE);
+        mod.setAnchor(...ANCHOR, 50);
+        mod.setBoatPosition(...OUTSIDE);
+
+        mod.refreshColors();
+
+        assert.equal(circle().style.color, 'red');
+    });
+});

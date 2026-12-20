@@ -170,6 +170,19 @@ function restyleOverlays() {
     if (anchorTrailLayer) anchorTrailLayer.setStyle({ color });
 }
 
+// Recolour the drawn anchor in place after a palette change (colors is
+// the mux's live palette object): pin, watch circle (green inside, red
+// outside), boat-to-anchor line and swing trail. The incomplete amber is
+// not a palette colour and stays.
+export function refreshColors() {
+    if (!colors) return;
+    restyleOverlays();
+    if (!anchorMarker || !anchorCircle || anchorIncomplete) return;
+    anchorMarker.setStyle({ color: colors.anchorOk, fillColor: colors.anchorOk });
+    const circleColor = _lastInside === false ? colors.anchorDrag : colors.anchorOk;
+    anchorCircle.setStyle({ color: circleColor, fillColor: circleColor });
+}
+
 export function clearAnchor() {
     anchorIncomplete = false;
     anchorPreviewing = false;

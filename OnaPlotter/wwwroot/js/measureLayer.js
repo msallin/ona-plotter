@@ -91,6 +91,13 @@ function removeMeasureLayers() {
     measureTooltips = [];
 }
 
+// Recolour the drawn segments in place after a palette change (colors
+// is the mux's live palette object); the dots and labels follow the CSS.
+export function refreshColors() {
+    if (!colors) return;
+    for (const seg of measureSegments) seg.setStyle({ color: colors.measure });
+}
+
 export function clearMeasure() {
     removeMeasureLayers();
     measurePoints = [];
