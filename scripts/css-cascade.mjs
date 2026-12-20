@@ -231,8 +231,9 @@ export function lastCompound(selector) {
 
 /**
  * Size-tier declarations beaten by a later rule outside any size tier,
- * unless another size-tier rule re-asserts the property for that later
- * rule's own state and outranks it.
+ * unless another size-tier rule that applies wherever the override does
+ * re-asserts the property for exactly that later rule's state and
+ * outranks it.
  * @param {ReturnType<typeof parseRules>} rules
  * @param {{ allow?: (later: ReturnType<typeof parseRules>[number],
  *                     override: ReturnType<typeof parseRules>[number],
@@ -271,18 +272,25 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
             if (list) list.push({ rule: t, decl: td }); else tierByProp.set(td.prop, [{ rule: t, decl: td }]);
         }
     }
-    // A later rule's win is undone when another size-tier rule sets the
-    // same property on a compound naming every class of the later rule's
-    // compound (the same state, e.g. `.map-container .x.collapsed` for
-    // `.x.collapsed`) and outranks it: !important first, then
-    // specificity, then source order.
-    const rescued = (r, rd, prop) => {
+    // A later rule's win over override `o` is undone when another
+    // size-tier rule re-asserts the property for exactly that state and
+    // outranks the later rule (!important first, then specificity, then
+    // source order). "Exactly that state": the rescuer's last compound
+    // names the same classes as the later rule's, no more (a rescuer for
+    // `.x.collapsed.other` does not cover `.x.collapsed`), or for a
+    // compound without classes is the same compound. It must also apply
+    // wherever the override applies: each of its conditional contexts is
+    // one of the override's (same block, or an enclosing one), so a
+    // tablet-only rule never rescues a phone override.
+    const sameClasses = (a, b) => a.length === b.length && a.every(c => b.includes(c));
+    const rescued = (o, r, rd, prop) => {
         const rInfo = info.get(r);
         for (const [p, list] of tierByProp) {
             if (!propertiesOverlap(p, prop)) continue;
             for (const { rule: t, decl: td } of list) {
                 const tInfo = info.get(t);
-                if (!rInfo.classes.every(c => tInfo.classes.includes(c))) continue;
+                if (!t.context.every(c => o.context.includes(c))) continue;
+                if (!sameClasses(rInfo.classes, tInfo.classes)) continue;
                 if (rInfo.classes.length === 0 && tInfo.last !== rInfo.last) continue;
                 if (rd.important && !td.important) continue;
                 if (td.important && !rd.important) return true;
@@ -308,7 +316,7 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
                 if (!rd || rd.value === d.value) continue;
                 const higherOrEqual = compareSpecificity(info.get(r).spec, oSpec) >= 0;
                 const wins = d.important ? rd.important && higherOrEqual : rd.important || higherOrEqual;
-                if (!wins || rescued(r, rd, d.prop)) continue;
+                if (!wins || rescued(o, r, rd, d.prop)) continue;
                 findings.push({
                     property: d.prop,
                     override: { line: o.line, selector: o.selector, value: d.value + (d.important ? ' !important' : '') },
