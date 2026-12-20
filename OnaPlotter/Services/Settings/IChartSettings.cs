@@ -13,14 +13,16 @@ public interface IChartSettings
     /// <summary>True once first-run chart seeding has run.</summary>
     bool ChartsSeeded { get; }
 
-    /// <summary>Chart IDs the user has enabled.</summary>
+    /// <summary>Chart IDs the user has enabled, including charts the
+    /// server doesn't list right now; only switching a chart off
+    /// removes its id.</summary>
     IReadOnlySet<string> EnabledChartIds { get; }
 
     /// <summary>Route IDs the user has enabled.</summary>
     IReadOnlySet<string> EnabledRouteIds { get; }
 
-    /// <summary>Charts in the on-map quick-switch bar (curated
-    /// subset of <see cref="EnabledChartIds"/>).</summary>
+    /// <summary>Charts in the on-map quick-switch bar (curated; a
+    /// member is shown as a chip whether it is enabled or not).</summary>
     IReadOnlySet<string> QuickBarChartIds { get; }
 
     /// <summary>User-preferred chart draw order (first = bottom of
