@@ -985,7 +985,7 @@
                            @bind:set="OnAnchorIncompleteMinutesSetAsync" />
                     <span class="input-group-text">min</span>
                 </div>
-                <small class="text-muted">Sounds when the anchor has been dropped this long without an alarm radius (the anchor plugin does no drag check until the radius is set). Keeps sounding until you set the radius or raise. Escalates at twice this window. Once it is as severe as the plugin's own Incomplete Anchor Alarm (an alarm, so from twice this window), the plugin's banner is hidden; before that, or with this switched off, the plugin's banner shows as usual.</small>
+                <small class="text-muted">Sounds when the anchor has been dropped this long without an alarm radius (the anchor plugin does no drag check until the radius is set). Keeps sounding until you set the radius or raise. Escalates at twice this window. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm is showing (or was silenced or acknowledged), so one banner covers one problem.</small>
             </div>
         </div>
     </div>

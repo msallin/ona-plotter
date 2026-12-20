@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
 
@@ -19,13 +20,14 @@ public class AnchorIncompleteAlarmRuleTests
         public FakeSignalkClient Client { get; } = new();
         public FakeTimeProvider Time { get; } = new(T0);
         public FakeSettings Settings { get; } = new();
+        public ServerNotificationStore Store { get; } = new();
         public AnchorIncompleteAlarmRule Rule { get; }
 
         public Rig()
         {
             var tracker = new AnchorIncompleteTracker(Client, new InMemoryKeyValueStore(), Time,
                 NullLogger<AnchorIncompleteTracker>.Instance);
-            Rule = new AnchorIncompleteAlarmRule(tracker);
+            Rule = new AnchorIncompleteAlarmRule(tracker, Store);
         }
 
         public void Drop()
@@ -33,6 +35,10 @@ public class AnchorIncompleteAlarmRuleTests
             Client.Data.ApplyAnchorPosition(54.0, 11.0);
             Client.RaiseDataChanged();
         }
+
+        public void PluginAlarm(string state, string message = AnchorIncompleteAlarmRule.PluginIncompleteAnchorMessage,
+            NotificationStatus? status = null) =>
+            Store.Apply(AnchorIncompleteAlarmRule.PluginAnchorAlarmPath, state, message, id: "n1", status: status);
 
         public AlarmEvaluationContext CtxAfter(double minutes)
         {
@@ -129,5 +135,72 @@ public class AnchorIncompleteAlarmRuleTests
         IAlarmRule rule = new Rig().Rule;
         var info = new AlarmInfo(AlarmRuleId.AnchorIncomplete, "ANCHOR NOT ARMED", "x", AlarmSeverity.Warn);
         await Assert.That(rule.GetPublishPath(info)).IsNull();
+    }
+
+    // - The plugin's own Incomplete Anchor Alarm -------------------------
+
+    [Test]
+    [Arguments(6.0)]
+    [Arguments(20.0)]
+    public async Task Yields_To_The_Plugins_Alarm_At_Same_Or_Higher_Severity(double minutes)
+    {
+        // The plugin raises it as alarm (Danger): its banner, with the
+        // server's acknowledge / silence actions, is the one shown.
+        var r = new Rig();
+        r.Drop();
+        r.PluginAlarm("alarm");
+        await Assert.That(r.Rule.Check(r.CtxAfter(minutes))).IsNull();
+    }
+
+    [Test]
+    public async Task Speaks_When_The_Plugins_Alarm_Is_Milder()
+    {
+        var r = new Rig();
+        r.Drop();
+        r.PluginAlarm("warn");
+        await Assert.That(r.Rule.Check(r.CtxAfter(6))).IsNull();
+        await Assert.That(r.Rule.Check(r.CtxAfter(10))!.Severity).IsEqualTo(AlarmSeverity.Danger);
+    }
+
+    [Test]
+    public async Task Stays_Quiet_When_The_Plugins_Alarm_Was_Silenced()
+    {
+        // Silenced on the server: a locally audible Danger must not undo it.
+        var r = new Rig();
+        r.Drop();
+        r.PluginAlarm("warn", status: new NotificationStatus(Silenced: true, Acknowledged: false,
+            CanSilence: true, CanAcknowledge: true, CanClear: false));
+        await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
+    }
+
+    [Test]
+    public async Task Stays_Quiet_When_The_Plugins_Alarm_Was_Acknowledged()
+    {
+        var r = new Rig();
+        r.Drop();
+        r.PluginAlarm("warn", status: new NotificationStatus(Silenced: false, Acknowledged: true,
+            CanSilence: true, CanAcknowledge: true, CanClear: false));
+        await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
+    }
+
+    [Test]
+    public async Task Other_Plugin_Anchor_Alarms_Dont_Count()
+    {
+        // "No position received" is not the incomplete alarm.
+        var r = new Rig();
+        r.Drop();
+        r.PluginAlarm("emergency", message: "No position received");
+        await Assert.That(r.Rule.Check(r.CtxAfter(6))).IsNotNull();
+    }
+
+    [Test]
+    public async Task Speaks_Again_Once_The_Plugins_Alarm_Clears()
+    {
+        var r = new Rig();
+        r.Drop();
+        r.PluginAlarm("alarm");
+        await Assert.That(r.Rule.Check(r.CtxAfter(6))).IsNull();
+        r.PluginAlarm("normal");
+        await Assert.That(r.Rule.Check(r.CtxAfter(6))).IsNotNull();
     }
 }
