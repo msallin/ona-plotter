@@ -127,20 +127,13 @@
          @onclick='() => ToggleExpanded(CornerTopRight)' @onclick:stopPropagation
          @onkeydown='e => OnHudKeyDown(e, CornerTopRight)'
          title="Click for more detail">
-        @* Single dial - both apparent (blue) and true (green) arrows
-           share the same circle, rotated to their own angles. Reads as
-           one wind picture, not two cards: the angular delta between
-           the two arrows IS the lift/header you're sailing in. AWS
-           and TWS values sit below in matching colours so the eye can
-           pair value <-> arrow without needing the AWA/TWA letters
-           spelled out (the colours do that work). *@
-        @* Label is "AW/TW" - the dial draws BOTH arrows (apparent
-           blue + true green) so the angular delta between the two
-           IS the lift/header you're sailing in. The big number below
-           shows apparent wind speed (smoothed); TWA / TWS appear in
-           the expanded view for the helm who wants the precise
-           true-wind numbers. *@
-        <div class="hud-label" title="Apparent + True wind: AW arrow (blue) is what you feel; TW arrow (green) is what a stationary observer would measure. The angle between them is the lift/header.">AW/TW</div>
+        @* One dial carries both arrows, apparent (blue) and true (green),
+           so the angle between them IS the lift / header you're sailing
+           in. The number below is the 1 min mean AWS; TWA / TWS / TWD
+           are in the expanded view. A compact map hides the dial, so
+           the label swaps from "AW/TW" to "AWS" there (app.css, Compact
+           HUD): with no dial the label names the number. *@
+        <div class="hud-label" title="Apparent + True wind: AW arrow (blue) is what you feel; TW arrow (green) is what a stationary observer would measure. The angle between them is the lift/header."><span class="wind-label-dial">AW/TW</span><span class="wind-label-aws">AWS</span></div>
         @* Same dial radius as the HDG compass (r=24 in a -26..26 viewBox)
            so the two dials read as a matched pair across the right column. *@
         <svg width="52" height="52" viewBox="-26 -26 52 52" class="wind-dial"
