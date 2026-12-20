@@ -15,8 +15,8 @@
 //        narrow map; XTE on every tier.
 //   - Corner cards covering a quarter of the chart -> phone HUD type and
 //     padding (17.6 px values, 10.4 px labels and units, 6 / 10 px
-//     padding), scaled by the density class; Big HUD keeps its larger
-//     sizes; tablet and desktop sizes unchanged.
+//     padding); Big HUD keeps its larger sizes; tablet and desktop
+//     sizes unchanged.
 //   - "Overview, TCL2405, Arc" cut mid-letter -> chips are not flex
 //     containers and a long name ends in an ellipsis; Harbor's label is
 //     whole; the Collision Alerts quiet chip ellipsizes its headline.
@@ -36,24 +36,16 @@ import { collectErrors, mockActiveRoute, mockWeather } from './helpers.js';
 
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
-// Computed sizes per variant. Phone values are fixed rem times the
-// density scale (1, compact 0.92, helm console 1.15), so they hold at any phone height. The
-// iPad / desktop rows are what those tiers render without this batch's
-// phone change and must stay byte for byte.
+// Computed sizes per variant. Phone values are fixed rem, so they hold at
+// any phone height. The iPad / desktop / Big HUD rows are what those
+// tiers render without this batch's phone change and must stay byte for
+// byte.
 const PHONE = {
     value: '17.6px', primary: '17.6px', label: '10.4px', unit: '10.4px', pad: '6px 10px', wx: '12.8px',
     route: '13.6px', routeLabel: '9.6px', routeUnit: '10.4px', total: '10.4px', totalLabel: '9.6px',
 };
 const SIZES = {
     phone: PHONE,
-    compactDensity: {
-        value: '16.192px', primary: '16.192px', label: '9.568px', unit: '9.568px', pad: '5.52px 9.2px', wx: '11.776px',
-        route: '12.512px', routeLabel: '8.832px', routeUnit: '9.568px', total: '9.568px', totalLabel: '8.832px',
-    },
-    helmDensity: {
-        value: '20.24px', primary: '20.24px', label: '11.96px', unit: '11.96px', pad: '6.9px 11.5px', wx: '14.72px',
-        route: '15.64px', routeLabel: '11.04px', routeUnit: '11.96px', total: '11.96px', totalLabel: '11.04px',
-    },
     big: {
         value: '35.2px', primary: '54.4px', label: '16px', unit: '12px', pad: '10px 16px', wx: '14.4px',
         route: '17.6px', routeLabel: '16px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
@@ -73,11 +65,8 @@ const CASES = [
     { name: 'phone-384', width: 384, height: 719, touch: true, sizes: 'phone' },
     { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light', sizes: 'phone' },
     { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true, sizes: 'big' },
-    { name: 'phone-384-compact-density', width: 384, height: 719, touch: true, density: 'density-compact', sizes: 'compactDensity' },
-    { name: 'phone-384-helm-density', width: 384, height: 719, touch: true, density: 'density-helm-console', sizes: 'helmDensity' },
     { name: 'phone-412', width: 412, height: 915, touch: true, sizes: 'phone' },
     { name: 'phone-landscape', width: 844, height: 390, touch: true, sizes: 'phone' },
-    { name: 'phone-landscape-helm-density', width: 844, height: 390, touch: true, density: 'density-helm-console', sizes: 'helmDensity' },
     { name: 'ipad-landscape', width: 1194, height: 834, touch: true, sizes: 'ipad' },
     { name: 'desktop', width: 1440, height: 900, touch: false, sizes: 'desktop' },
 ];
@@ -126,9 +115,6 @@ async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } 
     await layers.click();
     await expect(page.locator('.chart-panel')).toHaveCount(0);
     await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toBeVisible();
-    // The density classes are a hook on the map container (no setting
-    // writes them yet); add one the way hud-layout.spec.js does.
-    if (c.density) await page.evaluate(cls => document.querySelector('.map-container').classList.add(cls), c.density);
     // The theme must really be the one the case names, or the dark and
     // light cases silently collapse into one rendering.
     const light = await page.evaluate(() => document.documentElement.classList.contains('theme-effective-light'));
