@@ -3628,6 +3628,8 @@
         if (_catalog is null || _charts is null || !mapInitialized) return;
         availableCharts = [.. _catalog.Charts];
         ReSortAvailableCharts();
+        // The order the layers are added in doesn't matter: the restore
+        // ends by pushing the saved ChartOrder to JS (SettleDrawnAsync).
         await _charts.RestoreAsync(_catalog.Charts);
         StateHasChanged();
     }

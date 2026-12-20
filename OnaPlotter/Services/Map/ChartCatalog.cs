@@ -46,9 +46,12 @@ public sealed class ChartCatalog : IDisposable
     private readonly ILogger<ChartCatalog> _logger;
     private readonly TaskCompletionSource _firstLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _disposeCts = new();
+    /// <summary>Read once: <c>Token</c> throws on a disposed source.</summary>
+    private readonly CancellationToken _disposedToken;
     private CancellationTokenSource? _session;
     private bool _started;
     private bool _disposed;
+    private bool _warnedRetriesExhausted;
 
     public ChartCatalog(
         IChartApi api, ISignalkClient client, IChartSettings settings,
@@ -59,6 +62,7 @@ public sealed class ChartCatalog : IDisposable
         _settings = settings;
         _time = time;
         _logger = logger;
+        _disposedToken = _disposeCts.Token;
     }
 
     /// <summary>The chart list: the built-ins first, then the server's
@@ -77,6 +81,11 @@ public sealed class ChartCatalog : IDisposable
     /// saved: connected, the list holds only the built-ins, and the
     /// saved enabled set or the quick bar names a server chart. A boat
     /// without Signal K charts never retries.
+    /// <para>The trade-off: a fresh device that has saved only the
+    /// built-ins gets one fetch per connect edge and no retries, so if
+    /// that fetch lands while the charts plugin is still scanning, the
+    /// server's charts show up only after the next connect edge or a
+    /// reload. Chosen so a boat without Signal K charts never polls.</para>
     /// </summary>
     public static bool NeedsRefetch(
         bool connected, IReadOnlyList<SignalkChart> current,
@@ -112,11 +121,23 @@ public sealed class ChartCatalog : IDisposable
         else if (!ChartListMerge.HoldsServerCharts(Charts)) BeginSession();
     }
 
+    /// <summary>Replaces the session. The old source is cancelled before
+    /// it is disposed, so its run sees a cancelled token from then on: a
+    /// wait it starts later returns cancelled at once (Task.Delay checks
+    /// the token before it registers), and nothing registers on the
+    /// disposed source.</summary>
     private void BeginSession()
     {
-        _session?.Cancel();
+        EndSession();
         _session = new CancellationTokenSource();
         Session = RunSessionAsync(_session.Token);
+    }
+
+    private void EndSession()
+    {
+        _session?.Cancel();
+        _session?.Dispose();
+        _session = null;
     }
 
     /// <summary>
@@ -128,7 +149,7 @@ public sealed class ChartCatalog : IDisposable
     /// </summary>
     private async Task RunSessionAsync(CancellationToken retries)
     {
-        var disposed = _disposeCts.Token;
+        var disposed = _disposedToken;
         try
         {
             await FetchAsync(disposed);
@@ -137,7 +158,11 @@ public sealed class ChartCatalog : IDisposable
             {
                 if (retry == RetrySchedule.Count)
                 {
-                    _logger.LogWarning(
+                    // Once per catalog: on a link that keeps dropping, every
+                    // connect edge runs out the same way.
+                    var level = _warnedRetriesExhausted ? LogLevel.Information : LogLevel.Warning;
+                    _warnedRetriesExhausted = true;
+                    _logger.Log(level,
                         "Chart list still holds only the built-ins after {Retries} retries; saved Signal K charts stay hidden until the next connection",
                         retry);
                     return;
@@ -177,8 +202,11 @@ public sealed class ChartCatalog : IDisposable
         if (_disposed) return;
         _disposed = true;
         _client.OnConnectionChanged -= HandleConnectionChanged;
-        _session?.Cancel();
+        EndSession();
+        // Same cancel-then-dispose order: a fetch in flight was sent with
+        // this token and only reads its cancelled state afterwards.
         _disposeCts.Cancel();
+        _disposeCts.Dispose();
         Changed = null;
         _firstLoad.TrySetResult();
     }
