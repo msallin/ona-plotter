@@ -324,6 +324,24 @@ public class CpaThreatEvaluatorTests
     }
 
     [Test]
+    public async Task DroppedWithoutRadius_SogWithoutCog_GetsStoppedPassingProtection()
+    {
+        // Harbour, pin down without a radius, SOG 0.4 but no COG: own ship
+        // counts as stopped, so the stopped-ship passing protection applies.
+        // A target 40 m north, 30 m east, heading south at 0.5 m/s passes
+        // 30 m off in 80 s: an alarm, not a warning.
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.speedOverGround", 0.4);
+        nav.ApplyAnchorPosition(OwnLat, OwnLon);
+        var own = CpaOwnState.From(nav, CpaZones.Harbour)!.Value;
+
+        await Assert.That(own.Anchored).IsFalse();
+        await Assert.That(own.SogMs).IsEqualTo(0.0);
+        await Assert.That(New().Assess(Target(40, 30, 180, 0.5, T0), own, T0).Threat).IsEqualTo(Cpa.Threat.Alarm);
+    }
+
+    [Test]
     public async Task OwnStateFrom_BackingDownWithoutRadius_KeepsMeasuredMotion()
     {
         // Backing down at 0.4 m/s (above stationary, below the anchored
