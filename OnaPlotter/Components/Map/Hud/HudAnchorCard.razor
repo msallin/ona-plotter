@@ -11,8 +11,8 @@
 {
     @* Dropped, alarm radius NOT set: the plugin does no drag check, so
        the card says so instead of showing Dist / Radius cells (the
-       plugin publishes currentRadius 0 at drop and nothing after,
-       which would read as a working watch). Tapping it opens the
+       plugin keeps publishing currentRadius during the gap, and a live
+       Dist with no radius reads as a working watch). Tapping it opens the
        Set-radius panel: the step-2 entry point whenever the panel
        isn't on screen (page reload, closed, another plotter dropped). *@
     var canSet = OnAdjust.HasDelegate;

@@ -19,7 +19,11 @@ namespace OnaPlotter.Services.Map;
 /// if the anchor is still not armed.
 ///
 /// Pure and page-local: one instance per Map page lifetime, called on
-/// the renderer's thread (Blazor WASM is single-threaded).
+/// the renderer's thread (Blazor WASM is single-threaded). A Close is
+/// remembered for this Map page visit only and not persisted: leaving
+/// the chart and coming back reopens the panel for the same pin. That is
+/// deliberate: the reopen is the reminder, and the amber card alone is
+/// easy to stop seeing.
 /// </summary>
 public sealed class AnchorPanelReopenPolicy
 {

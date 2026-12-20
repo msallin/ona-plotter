@@ -1,9 +1,9 @@
 @* Two-state anchor panel matching signalk-anchoralarm-plugin v2.0.0+
    workflow: helm drops the pin first (no radius), then backs down +
-   sets the radius once the boat has settled. The plugin's Incomplete
-   Anchor Alarm guards the gap if the helm forgets step 2 - that fires
-   as a server-side notification surfaced via the existing alarm
-   bridge, not as panel state.
+   sets the radius once the boat has settled. If the helm forgets
+   step 2, the page shows the gap (amber "Not armed" button, HUD card
+   and pin label), reopens this panel, and raises ANCHOR NOT ARMED;
+   none of that is panel state.
 
    The panel renders one of two layouts driven by Mode, set by the
    parent off Data.AnchorActive + Data.AnchorMaxRadius:
@@ -148,8 +148,8 @@
            a new radius. Hidden during the Drop->SetRadius two-step
            continuation: at that point the helm has already committed
            to setting one, and bailing here would leave the anchor
-           dropped without a radius (the plugin's Incomplete Anchor
-           Alarm guards that, but a Close affordance there reads as
+           dropped without a radius (the amber card and ANCHOR NOT
+           ARMED guard that, but a Close affordance there reads as
            "this is a normal exit" which it isn't). *@
         @if (ShowCloseButton)
         {

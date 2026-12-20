@@ -40,10 +40,10 @@ SignalK webapp on a Pi, or runs standalone from any browser.
   danger band; two-line vessel + CPA/TCPA label.
 - **Anchor watch** via [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin). Two-step drop + set-radius with on-map preview as you pick
   the chip. Dropped without a radius, the anchor reads "Not armed" on the
-  button, chart pin and an amber HUD card (tap it to set the radius), and
-  the Set-radius panel reopens when the Map page opens, and the ANCHOR NOT
-  ARMED alarm sounds after 5 min (adjustable) until the radius is set;
-  tide-aware grounding alarm when a tide plugin is feeding
+  button, chart pin and an amber HUD card (tap it to set the radius). The
+  Set-radius panel reopens when the Map page opens. The ANCHOR NOT ARMED
+  alarm sounds after 5 min (adjustable) until the radius is set.
+- **Tide-aware grounding alarm** at anchor when a tide plugin is feeding
   ([signalk-tides](https://github.com/openwatersio/signalk-tides)
   recommended). It plans for the lowest low water in the next 24 h
   (adjustable), so a night spanning two unequal lows is judged by the
