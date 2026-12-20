@@ -4592,6 +4592,10 @@
         }
 
         Toasts.Success("Anchor moved");
+        // Our own move: the first-arm pin check follows it, so a retry of
+        // a radius that failed after this move isn't read as a move
+        // elsewhere.
+        if (_anchorPanelFirstArm) _anchorFirstArmPin = (moveTarget.Lat, moveTarget.Lon);
         _anchorMoveActive = false;
         try { await _anchorJs.SetAnchorMoveModeAsync(false); }
         catch (Exception ex) { Toasts.LogException(ex, "Clear anchor move handle"); }
