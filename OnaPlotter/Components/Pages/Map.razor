@@ -1571,7 +1571,7 @@
             OnChartOrderChanged = ReSortAvailableCharts,
             // Layers land after the calls that set them off (a seeded add,
             // a retry, a slow JS answer): re-render the chips then.
-            OnDrawnChanged = HandleChartsDrawnChanged,
+            OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
         _resourceJs = new OnaPlotter.Services.Js.MapResourceJs(module);
         _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs);
@@ -3599,9 +3599,21 @@
         RebuildFilteredLayers();
     }
 
+    /// <summary>A restore of several charts settles one loop at a time,
+    /// each changing the drawn set: one render per window, not per chart.</summary>
+    private static readonly TimeSpan ChartsDrawnRenderInterval = TimeSpan.FromMilliseconds(120);
+    private RenderThrottle? _chartsDrawnThrottleInstance;
+    private RenderThrottle _chartsDrawnThrottle =>
+        _chartsDrawnThrottleInstance ??= new RenderThrottle(ChartsDrawnRenderInterval, HandleChartsDrawnChanged);
+
     private async void HandleChartsDrawnChanged()
     {
-        try { await InvokeAsync(StateHasChanged); }
+        try
+        {
+            // Off the controller's loop step that raised it, then render.
+            await Task.Yield();
+            await InvokeAsync(StateHasChanged);
+        }
         catch (ObjectDisposedException) { }
     }
 
@@ -4825,6 +4837,7 @@
         MapChrome.Set(false, false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
+        _chartsDrawnThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         CollisionPause.Changed -= HandleConnectionChanged;
         _catalog?.Dispose();

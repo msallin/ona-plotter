@@ -19,6 +19,15 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public sealed class SingleThreadedExecutor : GenericAbstractExecutor
 {
+    /// <summary>For fakes the code under test calls: throws unless it runs
+    /// on this executor's one thread (the thread pool's default scheduler
+    /// means a continuation escaped to run beside the test).</summary>
+    public static void RequireOneThread()
+    {
+        if (TaskScheduler.Current == TaskScheduler.Default)
+            throw new InvalidOperationException("Code under test ran off the test's one thread (SingleThreadedExecutor)");
+    }
+
     protected override ValueTask ExecuteAsync(Func<ValueTask> action)
     {
         var scheduler = new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;

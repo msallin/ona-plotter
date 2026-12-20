@@ -44,13 +44,13 @@ namespace OnaPlotter.Services.Map;
 /// the quick bar. <see cref="MarkDisposed"/> goes with the JS wrapper's:
 /// loops stop and nothing is persisted after it.</para>
 ///
-/// <para>Threading: Blazor WASM is single-threaded; every public call
-/// runs on the renderer's synchronisation context. Calls interleave at
-/// their awaits, which the reconciler is built for, but never run at the
-/// same time: nothing here is thread-safe. Work .NET queues to the thread
-/// pool (the extra continuations when several callers await one loop) runs
-/// later on that one thread. Tests drive it on <c>SingleThreadedExecutor</c>
-/// for the same reason.</para>
+/// <para>Threading: Blazor WASM is single-threaded; every continuation
+/// runs on the one WASM thread. Calls interleave at their awaits, which
+/// the reconciler is built for, but never run at the same time: nothing
+/// here is thread-safe. Work .NET queues to the thread pool (the extra
+/// continuations when several callers await one loop) runs later on that
+/// one thread. Tests drive it on <c>SingleThreadedExecutor</c> for the
+/// same reason.</para>
 /// </summary>
 public sealed class ChartLayerController
 {
@@ -89,7 +89,7 @@ public sealed class ChartLayerController
     /// order the helm switched charts on.</summary>
     private List<string> _listedOrder = [];
     /// <summary>Ids switched on or restored that still need an order slot.</summary>
-    private readonly List<string> _needOrderSlot = [];
+    private readonly HashSet<string> _needOrderSlot = new(StringComparer.Ordinal);
 
     // Applied state.
     private readonly Dictionary<string, SignalkChart> _applied = new(StringComparer.Ordinal);
@@ -106,6 +106,13 @@ public sealed class ChartLayerController
     /// every new layer there) until the next push.</summary>
     private int _addsSeen;
     private int _addsPushed;
+    private OrderPush? _pushInFlight;
+    private OrderPush? _pushRefused;
+    private int _pushSeq;
+    private int _pushAccepted;
+    private bool _pushFailing;
+    private bool _pushRetryUsed;
+    private bool _pushRetryPending;
     /// <summary>The drawn charts in the order last pushed.</summary>
     private List<string> _pushedStack = [];
     private readonly List<(bool Error, string Name, string Message)> _toasts = [];
@@ -116,7 +123,8 @@ public sealed class ChartLayerController
     private bool _haveList;
     private bool _disposed;
 
-    /// <summary>Chart ids drawn on the map right now. Bound directly
+    /// <summary>Chart ids drawn on the map, as of each chart's last settled
+    /// loop (a rebuild in progress still counts as drawn). Bound directly
     /// into LayersPanel (which expects a <see cref="HashSet{T}"/>) and
     /// the quick-bar chips. Callers must NOT mutate from outside; the
     /// controller owns the lifecycle.</summary>
@@ -144,7 +152,9 @@ public sealed class ChartLayerController
     /// changes land after the call that set them off has returned (a
     /// seeded add, a retry that succeeds, a slow JS answer), so the page
     /// re-renders its chips on this rather than only after its own
-    /// calls.</summary>
+    /// calls. Raised once per loop that changed the set, when it settles;
+    /// a restore of several charts raises it once per chart, so the page
+    /// throttles its renders.</summary>
     public Action? OnDrawnChanged { get; set; }
 
     public ChartLayerController(
@@ -199,7 +209,7 @@ public sealed class ChartLayerController
         // list's order), then any other drawn chart.
         var touched = new List<string>(nextOrder);
         touched.AddRange(_listedOrder.Where(id => !next.ContainsKey(id)));
-        touched.AddRange(_applied.Keys.Where(id => !touched.Contains(id)).Order(StringComparer.Ordinal));
+        touched.AddRange(_applied.Keys.Where(id => !next.ContainsKey(id) && !_listed.ContainsKey(id)).Order(StringComparer.Ordinal));
         InBatch(() =>
         {
             // A drawn chart the server stops offering comes off the map
@@ -327,7 +337,7 @@ public sealed class ChartLayerController
     private void Adopt(string id)
     {
         if (_quickBar.Add(id)) QuickBarVersion++;
-        if (!_settings.ChartOrder.Contains(id) && !_needOrderSlot.Contains(id)) _needOrderSlot.Add(id);
+        if (!_settings.ChartOrder.Contains(id)) _needOrderSlot.Add(id);
     }
 
     /// <summary>Kicks the touched charts' loops, persists desired state,
@@ -372,7 +382,13 @@ public sealed class ChartLayerController
         if (!_quickBar.SetEquals(_settings.QuickBarChartIds))
             await _settings.SetQuickBarChartsAsync([.. _quickBar]);
         if (_disposed || _needOrderSlot.Count == 0) return;
-        var appended = _needOrderSlot.Where(id => !_settings.ChartOrder.Contains(id)).ToList();
+        // In catalog order as it stands now, so restores racing each other
+        // still append in the server's order; ids no list carries yet
+        // (taps before the first list) follow.
+        var appended = _listedOrder.Where(_needOrderSlot.Contains)
+            .Concat(_needOrderSlot.Where(id => !_listed.ContainsKey(id)).Order(StringComparer.Ordinal))
+            .Where(id => !_settings.ChartOrder.Contains(id))
+            .ToList();
         _needOrderSlot.Clear();
         if (appended.Count > 0) await SaveOrderAsync([.. _settings.ChartOrder, .. appended]);
     }
@@ -453,16 +469,12 @@ public sealed class ChartLayerController
                     {
                         await AddLayerAsync(target!);
                         _applied[id] = target!;
-                        _drawn.Add(id);
                         _addsSeen++;
-                        DrawnChanged();
                     }
                     else
                     {
                         await _overlaysJs.RemoveChartLayerAsync(id);
                         _applied.Remove(id);
-                        _drawn.Remove(id);
-                        DrawnChanged();
                     }
                     failures = 0;
                 }
@@ -495,6 +507,10 @@ public sealed class ChartLayerController
         finally
         {
             _loops.Remove(id);
+            // EnabledCharts follows the layer once the loop settles (in
+            // line, given up, or the page gone), not at each JS step: a
+            // rebuild's remove and add never show the chip as off.
+            if (_applied.ContainsKey(id) ? _drawn.Add(id) : _drawn.Remove(id)) DrawnChanged();
         }
         await PushOrderIfQuietAsync();
     }
@@ -509,25 +525,81 @@ public sealed class ChartLayerController
     /// than JS). The comparison is against what was pushed, so it holds
     /// however the saves and the JS answers interleave.
     /// </summary>
-    private async Task PushOrderIfQuietAsync()
+    private async Task PushOrderIfQuietAsync() => await PushOrderIfQuietAsync(retry: false);
+
+    private async Task PushOrderIfQuietAsync(bool retry)
     {
         if (_loops.Count > 0 || _inBatch || _disposed) return;
         var stack = _settings.ChartOrder.Where(_applied.ContainsKey).ToList();
         int adds = _addsSeen;
         if (adds == _addsPushed && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
+        string[] order = [.. _settings.ChartOrder];
+        // The same push is already on its way to JS, or was just refused
+        // and its retry is pending.
+        if (_pushInFlight is { } sent && sent.Same(order, adds)) return;
+        if (!retry && _pushRetryPending && _pushRefused is { } refused && refused.Same(order, adds)) return;
+        var push = new OrderPush(order, stack, adds, ++_pushSeq);
+        _pushInFlight = push;
         try
         {
-            await _overlaysJs.SetChartLayerOrderAsync([.. _settings.ChartOrder]);
+            await _overlaysJs.SetChartLayerOrderAsync(order);
             // Only what JS took counts as pushed: after a refusal the next
             // order save or settle tries again. Adds made during the push
-            // stay pending (they came after the stack JS got).
-            _addsPushed = adds;
-            _pushedStack = stack;
+            // stay pending (they came after the stack JS got), and an older
+            // push answering after a newer one doesn't count.
+            if (push.Seq > _pushAccepted)
+            {
+                _pushAccepted = push.Seq;
+                _addsPushed = adds;
+                _pushedStack = stack;
+            }
+            _pushFailing = false;
+            _pushRetryUsed = false;
+            _pushRefused = null;
         }
         catch (Microsoft.JSInterop.JSException ex)
         {
-            _toastError("stack", $"could not restore the draw order ({ex.Message})");
+            _pushRefused = push;
+            // One toast per run of refusals, batched with the rest, and one
+            // retry after the first wait (the next save or settle tries
+            // again too).
+            if (!_pushFailing)
+            {
+                _pushFailing = true;
+                Report(error: true, "stack", $"could not restore the draw order ({ex.Message})");
+            }
+            if (!_pushRetryUsed)
+            {
+                _pushRetryUsed = true;
+                _pushRetryPending = true;
+                _ = RetryPushAsync();
+            }
         }
+        finally
+        {
+            if (ReferenceEquals(_pushInFlight, push)) _pushInFlight = null;
+        }
+    }
+
+    private async Task RetryPushAsync()
+    {
+        try
+        {
+            await Task.Delay(RetrySchedule[0], _time, _disposedToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;   // The page is gone.
+        }
+        _pushRetryPending = false;
+        await PushOrderIfQuietAsync(retry: true);
+    }
+
+    /// <summary>An order push: the full order sent, the drawn charts it
+    /// ranks, and the adds JS had seen by then.</summary>
+    private sealed record OrderPush(string[] Order, List<string> Stack, int Adds, int Seq)
+    {
+        public bool Same(string[] order, int adds) => Adds == adds && Order.AsSpan().SequenceEqual(order);
     }
 
     private void DrawnChanged()

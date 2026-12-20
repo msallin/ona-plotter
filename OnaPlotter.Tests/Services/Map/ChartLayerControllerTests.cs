@@ -31,6 +31,11 @@ public class ChartLayerControllerTests
         /// <summary>Every add call, refused or not.</summary>
         public int AddAttempts { get; private set; }
 
+        /// <summary>How many of the next order pushes JS refuses, and every
+        /// order push call, refused or not.</summary>
+        public int FailOrderPushes { get; set; }
+        public int OrderPushAttempts { get; private set; }
+
         /// <summary>Records the most recent upscaleLevels arg so tests
         /// can assert the controller resolved it correctly from
         /// IMapDisplaySettings.ChartUpscaleEnabled / Levels.</summary>
@@ -59,6 +64,7 @@ public class ChartLayerControllerTests
 
         public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay)
         {
+            SingleThreadedExecutor.RequireOneThread();
             AddAttempts++;
             if (NextAddError is not null) { var e = NextAddError; NextAddError = null; throw e; }
             if (FailAdds > 0) { FailAdds--; throw new Microsoft.JSInterop.JSException("addLayer is undefined"); }
@@ -81,6 +87,7 @@ public class ChartLayerControllerTests
 
         public Task RemoveChartLayerAsync(string id)
         {
+            SingleThreadedExecutor.RequireOneThread();
             if (NextRemoveError is not null) { var e = NextRemoveError; NextRemoveError = null; throw e; }
             if (FailRemoves > 0) { FailRemoves--; throw new Microsoft.JSInterop.JSException("removeLayer is undefined"); }
             Removed.Add(id);
@@ -92,7 +99,10 @@ public class ChartLayerControllerTests
 
         public Task SetChartLayerOrderAsync(string[] orderedIds)
         {
+            SingleThreadedExecutor.RequireOneThread();
+            OrderPushAttempts++;
             if (NextOrderError is not null) { var e = NextOrderError; NextOrderError = null; throw e; }
+            if (FailOrderPushes > 0) { FailOrderPushes--; throw new Microsoft.JSInterop.JSException("setZIndex is undefined"); }
             OrderPushes.Add(orderedIds);
             if (NextOrderGate is null) return Task.CompletedTask;
             var gate = NextOrderGate;
@@ -156,25 +166,9 @@ public class ChartLayerControllerTests
         {
             get
             {
-                if (Volatile.Read(ref _watching) && Environment.CurrentManagedThreadId != _watchThread)
-                    Interlocked.Increment(ref _readsFromOtherThreads);
+                SingleThreadedExecutor.RequireOneThread();
                 return _order;
             }
-        }
-
-        private bool _watching;
-        private int _watchThread;
-        private int _readsFromOtherThreads;
-
-        /// <summary>Counts controller reads made from another thread while
-        /// the test holds its own thread: code that runs beside the test
-        /// rather than after it.</summary>
-        public int ReadsFromOtherThreads => Volatile.Read(ref _readsFromOtherThreads);
-
-        public void WatchThreads(bool on)
-        {
-            _watchThread = Environment.CurrentManagedThreadId;
-            Volatile.Write(ref _watching, on);
         }
 
         public Task MarkChartsSeededAsync()
@@ -186,6 +180,7 @@ public class ChartLayerControllerTests
 
         public Task SetEnabledChartsAsync(IEnumerable<string> ids)
         {
+            SingleThreadedExecutor.RequireOneThread();
             EnabledWrites++;
             _enabled = new HashSet<string>(ids, StringComparer.Ordinal);
             if (NextEnabledWriteGate is not { } gate) return Task.CompletedTask;
@@ -202,6 +197,7 @@ public class ChartLayerControllerTests
 
         public Task SetQuickBarChartsAsync(IEnumerable<string> ids)
         {
+            SingleThreadedExecutor.RequireOneThread();
             QuickBarWrites++;
             _quickBar = new HashSet<string>(ids, StringComparer.Ordinal);
             return Task.CompletedTask;
@@ -209,6 +205,7 @@ public class ChartLayerControllerTests
 
         public Task SetChartOrderAsync(IEnumerable<string> ids)
         {
+            SingleThreadedExecutor.RequireOneThread();
             OrderWrites++;
             _order = ids.ToList();
             return Task.CompletedTask;
@@ -341,29 +338,23 @@ public class ChartLayerControllerTests
         // A restore and two taps wait on one chart's loop. When its add
         // answers, .NET runs the extra waiters' continuations on the thread
         // pool; in the browser that pool is the one thread, so they run
-        // after the current step. The test executor gives tests the same
-        // model (SingleThreadedExecutor). This holds the test's thread
-        // after the answer and checks no controller code ran beside it:
-        // two threads at once corrupt its dictionaries (the CI fuzz
-        // failure, a null loop in SettleAsync).
+        // after the current step. The class runs on SingleThreadedExecutor,
+        // the same model, and every fake the controller calls throws if it
+        // runs off that thread: two threads at once corrupt the controller's
+        // dictionaries (a null loop in SettleAsync).
         var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, js, settings, _, _) = New(saved);
+        var (ctrl, js, _, _, _) = New(saved);
         var gate = new TaskCompletionSource();
         js.AddGates["sk-a"] = gate;
         var restore = ctrl.RestoreAsync([Chart("sk-a")]);
         var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
         var tick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
 
-        settings.WatchThreads(true);
         gate.SetResult();
-        // Wall clock on purpose: the time a parallel thread would need to
-        // break in, not a wait for the code under test.
-        Thread.Sleep(300);
-        settings.WatchThreads(false);
         await Task.WhenAll(restore, tap, tick);
 
-        await Assert.That(settings.ReadsFromOtherThreads).IsEqualTo(0);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(TaskScheduler.Current).IsNotEqualTo(TaskScheduler.Default);
     }
 
     [Test]
@@ -1157,9 +1148,127 @@ public class ChartLayerControllerTests
         js.NextOrderError = new Microsoft.JSInterop.JSException("setZIndex is undefined");
 
         await ctrl.RestoreAsync([Chart("sk-a")]);
+        FlushToasts();
 
         await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task A_Refused_Order_Push_Is_Retried_Once_After_The_First_Wait()
+    {
+        // JS refuses the restore's push: one retry after the first retry
+        // wait gets the order to JS.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"], order: ["sk-b", "sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        js.FailOrderPushes = 1;
+
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
+        await Assert.That(js.OrderPushes).IsEmpty();
+        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
+
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
+        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
+            ["sk-b", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Order_Push_Refusals_Retry_Once_And_Toast_Once_Per_Run()
+    {
+        // JS keeps refusing: one toast, one retry, and nothing more until
+        // something new asks for a push. After a push is taken, the next
+        // refusal toasts again.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"], order: ["sk-a", "sk-b"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        js.FailOrderPushes = int.MaxValue;
+
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
+        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        FlushToasts();
+
+        await Assert.That(js.OrderPushAttempts).IsEqualTo(2);
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
+
+        js.FailOrderPushes = 0;
+        await ctrl.ReorderAsync(Chart("sk-b"), -1);
+        js.FailOrderPushes = 1;
+        await ctrl.ReorderAsync(Chart("sk-b"), +1);
+        FlushToasts();
+
+        await Assert.That(errors.Count(e => e.name == "stack")).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task The_Order_Push_Retry_Stops_When_The_Page_Goes()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        js.FailOrderPushes = 1;
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+
+        ctrl.MarkDisposed();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await Assert.That(js.OrderPushAttempts).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task An_Order_Push_Already_In_Flight_Is_Not_Sent_Again()
+    {
+        // The restore's push is still out when a tap on the same, already
+        // drawn chart settles: the stack is the same, so JS is asked once.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        js.NextOrderGate = new TaskCompletionSource();
+        var gate = js.NextOrderGate;
+
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        await ctrl.ToggleAsync(Chart("sk-a"), true);
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(js.OrderPushAttempts).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Rebuild_Never_Shows_The_Chart_As_Off()
+    {
+        // The server changes a drawn chart's tiles: its layer is removed
+        // and added again. The chip reads EnabledCharts, so it must stay
+        // on throughout, and no change is announced (nothing changed for
+        // the helm).
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
+        var seen = new List<bool>();
+        ctrl.OnDrawnChanged = () => seen.Add(ctrl.EnabledCharts.Contains("sk-a"));
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var restore = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(seen).IsEmpty();
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task A_Rebuild_Whose_Add_Fails_For_Good_Announces_The_Chart_Off()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
+        var seen = new List<bool>();
+        ctrl.OnDrawnChanged = () => seen.Add(ctrl.EnabledCharts.Contains("sk-a"));
+        js.FailAdds = int.MaxValue;
+
+        await DriveAsync(ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]));
+
+        await Assert.That(seen).IsEquivalentTo([false]);
     }
 
     [Test]
@@ -1810,6 +1919,7 @@ public class ChartLayerControllerTests
 
         await ctrl.ReorderAsync(Chart("sk-b"), -1);
         await ctrl.ReorderAsync(Chart("sk-a"), +1);
+        FlushToasts();
 
         await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
         await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
