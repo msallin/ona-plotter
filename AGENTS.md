@@ -622,7 +622,9 @@ ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
 manager skips a disabled rule's Check) that persists the first sighting
 per pin in `anchor.incompleteSince.v1`. `ServerNotificationsAlarmRule`
 hides the plugin's own Incomplete Anchor Alarm (exact message match on
-`notifications.navigation.anchor`) only while that rule is on and firing;
+`notifications.navigation.anchor`) only while that rule is on and due at
+the same or a higher severity (never turns the plugin's red alarm amber;
+"due" ignores a dismiss cooldown on the local banner);
 the plugin's other alarms on that path ("No position received") always show.
 
 **Cruise/Race mode is a preset, not a lockout.** Mode flips defaults and

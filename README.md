@@ -151,7 +151,7 @@ absent.
 
 | Plugin | Lights up |
 |---|---|
-| [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection, incomplete-anchor alarm (hidden while Ona's own ANCHOR NOT ARMED alarm shows the same thing) |
+| [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection, incomplete-anchor alarm (hidden once Ona's own ANCHOR NOT ARMED alarm says the same thing at least as loudly) |
 | [signalk-tides](https://github.com/openwatersio/signalk-tides) (recommended) | Tide card in HUD + Dashboard with station distance, anchor-tide grounding alarm over a 24 h look-ahead (offline harmonic predictions, no internet needed; needs a tide station within 100 km of the boat, otherwise it publishes no tide) |
 | [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) (alternative, or any `environment.tide.*` publisher) | Same tide card and alarm, without station distance; use it where a national service gives measured levels / surge. The 24 h look-ahead needs its `tides` resource enabled |
 | [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) (recommended) | Weather card in the HUD, Dashboard forecast, route waypoint forecast, Forecast here. No API key; needs internet on the server; no weather warnings |
