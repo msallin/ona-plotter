@@ -31,11 +31,11 @@
                 Depth
                 @if (stripDepthFreshness == FieldFreshness.Stale)
                 {
-                    <span class="hud-stale-badge" title="Depth not updated in &gt;10s">stale</span>
+                    <span class="hud-stale-badge" title="Depth not updated in >10s">stale</span>
                 }
                 else if (stripDepthFreshness == FieldFreshness.Dead)
                 {
-                    <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for &gt;30s - do not rely on this reading">dead</span>
+                    <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for >30s - do not rely on this reading">dead</span>
                 }
             </div>
             @* Fixed Format.DepthClass bands, not DepthAlarmThreshold: the depth alarm itself is the MainLayout banner. *@
@@ -261,11 +261,11 @@
             }
             @if (depthFreshness == FieldFreshness.Stale)
             {
-                <span class="hud-stale-badge" title="Depth not updated in &gt;10s">stale</span>
+                <span class="hud-stale-badge" title="Depth not updated in >10s">stale</span>
             }
             else if (depthFreshness == FieldFreshness.Dead)
             {
-                <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for &gt;30s - do not rely on this reading">dead</span>
+                <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for >30s - do not rely on this reading">dead</span>
             }
         </div>
         @* Match HDG / COG sizing (plain .hud-value) instead of the

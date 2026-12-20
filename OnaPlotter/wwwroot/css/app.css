@@ -1798,7 +1798,8 @@ h2 {
    list. Stby wins: the card draws over the list (which still scrolls
    and collapses) rather than the list swallowing the tap. An open
    Layers panel is the surface the helm chose, so it keeps the top
-   (edit start closes it). */
+   (edit start closes it). An open More / Add flyout draws over the
+   card (.map-controls.menu-open, +30). */
 .map-container.editing > .hud-stack.hud-stack-br {
     bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
     z-index: calc(var(--z-controls) + 20);
@@ -1824,7 +1825,9 @@ h2 {
    alarm card, from the heights hudLayout.js publishes. The open
    waypoint list stops above both; where the map has no room for that
    the strip, like the autopilot card, draws over the list, so depth
-   and SOG stay readable. An open Layers panel keeps the top. */
+   and SOG stay readable. An open Layers panel keeps the top, and an
+   open More / Add flyout draws over the strip (.map-controls.menu-open,
+   +30). */
 @container map (max-width: 719px) or (max-height: 440px) {
     .map-container > .hud-safety-strip {
         top: auto;
