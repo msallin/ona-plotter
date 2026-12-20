@@ -300,18 +300,21 @@
            or tick they name. Outside the ring, S / P clear their
            layline ticks and TWD its arrow's base, and each goes to the
            first position (DialLabel.PlaceOutside) that is clear of the
-           HDG pill, the corner readouts and the labels placed before
-           it, inside the SVG and outside the ring: further out along
-           its ray (P beyond S, TWD beyond both on a dead run), beside
-           the pill or a readout it would print over, or along the ring
-           where an outward stack would leave the SVG. Three labels can
-           share a ray anywhere on the dial, since with no heading the
-           card shows north-up while TWD keeps its compass bearing.
-           Inside, tgt sits inward of the card
-           labels, so a target tick near a 30° mark never prints over
-           its number, and stacks inward of AWD where the two meet. *@
+           HDG pill, the corner readouts, the labels placed before it
+           and the other wind marks (S / P keep off the TWD arrow and
+           the other layline tick, TWD off both ticks), inside the SVG
+           and outside the ring: beside the label or mark it meets (P
+           beside S, TWD beside both on a dead run), further out along
+           its ray when that is blocked, beside the pill or a readout it
+           would print over, or along the ring where an outward stack
+           would leave the SVG. Three labels can share a ray anywhere on
+           the dial, since with no heading the card shows north-up while
+           TWD keeps its compass bearing. Inside, tgt sits inward of the
+           card labels, so a target tick near a 30° mark never prints
+           over its number, and stacks inward of AWD where the two
+           meet. *@
         @{
-            DialLabel.Box sBox = default, pBox = default;
+            DialLabel.Box sBox = default, pBox = default, sTick = default, pTick = default;
             bool laylines = Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null;
         }
         @if (laylines)
@@ -320,9 +323,12 @@
             double twaD = Math.Abs(Data.WindAngleTrue!.Value) * Format.RadToDeg;
             double stbdDeg = twdD + 180 - twaD;
             double portDeg = twdD + 180 + twaD;
-            var (sx, sy) = OutsideLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, chrome, []);
+            var twdArrow = DialLabel.RayBox(Cx, Cy, twdD - headingDeg, TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth);
+            sTick = DialLabel.RayBox(Cx, Cy, stbdDeg - headingDeg, LaylineTickInnerR, LaylineTickOuterR, LaylineTickHalfWidth);
+            pTick = DialLabel.RayBox(Cx, Cy, portDeg - headingDeg, LaylineTickInnerR, LaylineTickOuterR, LaylineTickHalfWidth);
+            var (sx, sy) = OutsideLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, chrome, [twdArrow, pTick]);
             sBox = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
-            var (px, py) = OutsideLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, chrome, [sBox]);
+            var (px, py) = OutsideLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, chrome, [twdArrow, sTick, sBox]);
             pBox = DialLabel.BoxAt(px, py, "P", 11, bold: true);
             @SvgTxt(sx, sy, "S", "var(--sev-ok)", 11, "700")
             @SvgTxt(px, py, "P", "var(--sev-danger)", 11, "700")
@@ -330,7 +336,7 @@
         @if (Data.WindDirectionTrue is not null)
         {
             double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
-            ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sBox, pBox] : [];
+            ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sTick, pTick, sBox, pBox] : [];
             var (lx, ly) = OutsideLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, chrome, twdAvoid);
             @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
         }
@@ -490,6 +496,16 @@
     /// <summary>Outside the S / P layline ticks, which reach R + 4 plus a
     /// 1.5 px round cap.</summary>
     private const double LaylineLabelEdge = R + 8;
+
+    // Bounds of the wind marks the outside labels keep clear of: the TWD
+    // arrow (tip at R - 5, base R + 12, 12 px wide) and the actual layline
+    // ticks (R - 6 +/- 10, 3 px stroke with round caps).
+    internal const double TwdArrowInnerR = R - 5;
+    internal const double TwdArrowOuterR = R + 12;
+    internal const double TwdArrowHalfWidth = 6;
+    private const double LaylineTickInnerR = R - 17.5;
+    private const double LaylineTickOuterR = R + 5.5;
+    private const double LaylineTickHalfWidth = 1.5;
 
     /// <summary>The SVG's 500 x 500 view box; outside labels stay within it.</summary>
     private static readonly DialLabel.Box ViewBox = new(0, 0, 500, 500);
