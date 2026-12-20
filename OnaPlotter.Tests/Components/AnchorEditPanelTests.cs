@@ -885,6 +885,18 @@ public class AnchorEditPanelTests
     }
 
     [Test]
+    public async Task SetRadiusMode_ChainInput_PlaceholderIsEnDash()
+    {
+        // Razor does not decode entities in attribute values, so the
+        // placeholder must hold the character itself, not "&ndash;".
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderSetRadius(ctx, initial: 30);
+
+        await Assert.That(cut.Find(".anchor-edit-chain-input").GetAttribute("placeholder"))
+            .IsEqualTo("–");
+    }
+
+    [Test]
     public async Task SetRadiusMode_ChainInput_Change_FiresParsedValue()
     {
         using var ctx = new Bunit.BunitContext();
