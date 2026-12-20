@@ -69,8 +69,11 @@ public class ChartLayerControllerTests
         {
             if (NextRemoveError is not null) { var e = NextRemoveError; NextRemoveError = null; throw e; }
             Removed.Add(id);
-            return Task.CompletedTask;
+            return RemoveGates.TryGetValue(id, out var gate) ? gate.Task : Task.CompletedTask;
         }
+
+        /// <summary>Same as <see cref="AddGates"/>, for removes.</summary>
+        public Dictionary<string, TaskCompletionSource> RemoveGates { get; } = [];
 
         public Task SetChartLayerOrderAsync(string[] orderedIds)
         {
@@ -1087,14 +1090,86 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Disable_Of_An_Unsaved_Chart_Writes_Nothing()
+    public async Task Disable_Of_An_Undrawn_Unsaved_Chart_Does_Nothing()
     {
+        // Nothing on the map and nothing saved: no JS call, no write.
         var (ctrl, js, settings, _, _) = New();
 
         await ctrl.ToggleAsync(Chart("sk-a"), false);
 
-        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(js.Removed).IsEmpty();
         await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Tick_Then_Untick_Within_One_Round_Trip_Leaves_The_Chart_Off()
+    {
+        // The helm ticks a chart in the Layers panel and unticks it
+        // before JS answered the add: the layer comes off once the add
+        // returns, and nothing is saved, ordered or kept in the quick bar.
+        var (ctrl, js, settings, _, _) = New();
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var tick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+        gate.SetResult();
+        await tick;
+
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(ctrl.QuickBarCharts).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+        await Assert.That(settings.QuickBarChartIds).IsEmpty();
+        await Assert.That(settings.ChartOrder).IsEmpty();
+    }
+
+    [Test]
+    public async Task Untick_Then_Tick_Within_One_Round_Trip_Leaves_The_Chart_On()
+    {
+        // The other order: an untick still removing the layer, then a
+        // tick. The tick wins: the layer goes back on and stays saved.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+        var gate = new TaskCompletionSource();
+        js.RemoveGates["sk-a"] = gate;
+
+        var untick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
+        gate.SetResult();
+        await untick;
+
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a", "sk-a"]);
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task Chip_Off_On_Off_Within_One_Round_Trip_Ends_Off()
+    {
+        // Three taps on a restoring chart before JS answers: the last
+        // one counts, and JS is asked to add once and remove once.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+
+        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        await ctrl.ToggleAsync(Chart("sk-a"), false);
+        await ctrl.ToggleAsync(Chart("sk-a"), true);
+        await ctrl.ToggleAsync(Chart("sk-a"), false);
+        gate.SetResult();
+        await restore;
+
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
     }
 
     [Test]
