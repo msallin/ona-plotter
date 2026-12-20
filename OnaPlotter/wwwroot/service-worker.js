@@ -1379,7 +1379,10 @@
 //               takes `stopping` and the route keeps it through a redraw.
 // v159 -> v160: a map init or a laylines toggle resets the frame
 //               builder (MapFrameBuilder.InvalidateRenderer).
-const CACHE_NAME = 'ona-plotter-v160';
+// v160 -> v161: own-boat icons built in one place (buildOwnIcons); a
+//               palette change re-applies the icon kind and rotation;
+//               marker rotation cached in radians.
+const CACHE_NAME = 'ona-plotter-v161';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

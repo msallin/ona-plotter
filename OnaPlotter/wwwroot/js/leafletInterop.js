@@ -366,15 +366,33 @@ function readMapColors() {
     MapColors.measure    = pick('--map-measure',    MapColors.measure);
 }
 
-// selfIcon is rebuilt on each initMap() call so a fresh palette read
-// is reflected. A module-level const would be built before CSS had a
-// chance to load and lock the magenta hex even after the stylesheet
-// defines a new --map-own.
-let selfIcon = null;
+// Own-boat icons by kind, built from the palette by buildOwnIcons() on
+// each initMap() and refreshPalette(). A module-level const would be
+// built before CSS had a chance to load and lock the magenta hex even
+// after the stylesheet defines a new --map-own. The marker remembers
+// the kind it shows (_ownIconKind) so a rebuild re-applies that one.
+// When adding an icon kind: build it in buildOwnIcons and pick it where
+// the marker's state calls for it via showOwnIcon.
+let ownIcons = null;
+const OWN_ICON_HEADING = 'heading';
+
+function buildOwnIcons() {
+    ownIcons = {
+        [OWN_ICON_HEADING]: makeIcon(makeBoatSvg(MapColors.own, 30, true), 30, 'own-boat-icon'),
+    };
+}
+
+// Shows the icon of `kind` on the own-boat marker and turns it back to
+// the rotation it showed: setIcon replaces the element that carried it.
+function showOwnIcon(marker, kind) {
+    marker.setIcon(ownIcons[kind]);
+    marker._ownIconKind = kind;
+    rotateMarker(marker, marker._rotRad);
+}
 
 function rotateMarker(marker, rad) {
     if (rad == null) return;
-    // Cache the inner <svg> + last-applied degree on the marker to avoid
+    // Cache the inner <svg> + last-applied angle on the marker to avoid
     // a per-tick querySelector + style write. The selector walk costs
     // a layout-aware DOM scan; the style write triggers a paint even
     // when the value hasn't changed. Both compound on a 200-vessel
@@ -382,8 +400,7 @@ function rotateMarker(marker, rad) {
     // re-attaches the marker DOM (setIcon detaches the old element);
     // we re-resolve via getElement() / querySelector when the cached
     // ref's ownerDocument no longer matches the live element.
-    const deg = rad * DEG;
-    if (marker._rotDeg === deg && marker._rotSvg && marker._rotSvg.isConnected) {
+    if (marker._rotRad === rad && marker._rotSvg && marker._rotSvg.isConnected) {
         return;
     }
     let svg = marker._rotSvg;
@@ -394,8 +411,8 @@ function rotateMarker(marker, rad) {
         if (!svg) return;
         marker._rotSvg = svg;
     }
-    svg.style.transform = `rotate(${deg}deg)`;
-    marker._rotDeg = deg;
+    svg.style.transform = `rotate(${rad * DEG}deg)`;
+    marker._rotRad = rad;
 }
 
 // ========== EXPORTED FUNCTIONS ==========
@@ -420,7 +437,7 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // palette tweak applied via :root takes effect without touching
     // the JS - the one edit site is app.css.
     readMapColors();
-    selfIcon = makeIcon(makeBoatSvg(MapColors.own, 30, true), 30, 'own-boat-icon');
+    buildOwnIcons();
 
     // The slow-client flag is detected on the C# side
     // (ClientCapabilitiesService) and passed in here. Coercing to a
@@ -604,7 +621,8 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     trackLayer = L.featureGroup().addTo(map);
     // Fresh run bookkeeping for the new layer instance.
     ownTrack.reset();
-    boatMarker = L.marker([lat, lon], { icon: selfIcon, zIndexOffset: 1000 }).addTo(map);
+    boatMarker = L.marker([lat, lon], { icon: ownIcons[OWN_ICON_HEADING], zIndexOffset: 1000 }).addTo(map);
+    boatMarker._ownIconKind = OWN_ICON_HEADING;
     // Bind an empty popup and rebuild its content on every open so the
     // numbers match the current NavigationData snapshot rather than a
     // frozen one from the last click. updatePosition passes lat/lon and
@@ -942,18 +960,14 @@ export function refreshPalette() {
 }
 
 // Own-ship parts drawn from the palette: the boat icon, the COG vector
-// and its tip, and the current arrow. The icon is rebuilt (its colour
-// is baked into the SVG) and turned back to the heading it showed.
+// and its tip, and the current arrow. The icons are rebuilt (the colour
+// is baked into the SVG) and the marker gets back the kind it showed.
 function refreshOwnShipColors() {
     if (boatVector) boatVector.setStyle({ color: MapColors.own });
     if (boatVectorTip) boatVectorTip.setStyle({ color: MapColors.own, fillColor: MapColors.own });
     if (currentArrow) currentArrow.setStyle({ color: MapColors.current });
-    selfIcon = makeIcon(makeBoatSvg(MapColors.own, 30, true), 30, 'own-boat-icon');
-    if (boatMarker) {
-        const deg = boatMarker._rotDeg;
-        boatMarker.setIcon(selfIcon);
-        if (deg != null) rotateMarker(boatMarker, deg / DEG);
-    }
+    buildOwnIcons();
+    if (boatMarker) showOwnIcon(boatMarker, boatMarker._ownIconKind);
 }
 
 /**
