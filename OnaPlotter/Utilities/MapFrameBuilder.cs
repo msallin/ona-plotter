@@ -191,6 +191,8 @@ public sealed class MapFrameBuilder
 
         // Tidal current arrow. Gated on drift cutoff so a resting
         // boat in a river doesn't draw a random 0.01 kn indicator.
+        // Every frame decides the arrow, so a frame without one clears
+        // whatever an earlier frame drew.
         FrameCurrentArrow? current = null;
         if (data.CurrentSet is not null && data.CurrentDrift is not null
             && data.CurrentDrift > MinCurrentDriftMs
@@ -219,7 +221,8 @@ public sealed class MapFrameBuilder
                 data.HasActiveCourse ? data.CourseNextPointLongitude : null);
         }
 
-        return new FramePayload(pos, track, course, clearCourse, current, laylines);
+        return new FramePayload(pos, track, course, clearCourse,
+            current, ClearCurrent: current is null, laylines);
     }
 }
 
@@ -234,6 +237,10 @@ public readonly record struct FramePayload(
     FrameCourseLine? Course,
     bool ClearCourse,
     FrameCurrentArrow? Current,
+    /// <summary>True when no current arrow belongs on the chart (no
+    /// set / drift, drift at or below the cutoff, or no fix): JS removes
+    /// the one drawn earlier.</summary>
+    bool ClearCurrent,
     FrameLaylines? Laylines);
 
 public readonly record struct FramePos(
