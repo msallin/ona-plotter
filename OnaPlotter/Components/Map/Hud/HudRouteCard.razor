@@ -16,9 +16,11 @@
 @* Layout keeps vertical real estate to a minimum on the landscape
    screens that are actually used at sea:
      - Title row keeps route name + WP-progress chip.
-     - Six metrics (DTW / BRG / VMG / TTG / ETA / XTE) live in a
-       single horizontal flex row; flex-wrap handles narrow portrait
-       iPads by breaking onto two rows before overflowing.
+     - Six metrics (DTW / BRG / XTE / VMG / TTG / ETA) live in a
+       single horizontal flex row on wide maps. A compact map hides
+       the per-leg TTG / ETA and keeps the other four, as a 2x2 grid
+       on a narrow map (app.css, compact route card). XTE shows on
+       every tier.
      - Stop Navigation lives in MapControls, next to Anchor (same
        safety-toggle grouping; route + anchor are already mutually
        exclusive). Keeping the button out of here saves a full row. *@
@@ -109,12 +111,11 @@
                 }
                 @if (Snapshot.TimeToGo is not null)
                 {
-                    @* TTG / ETA for the active leg. Hidden on phones
-                       (route-info-item-leg-time targets both via the
-                       phone media query) to leave the strip room for
-                       DTW + BRG + VMG; the route-total row at the
-                       bottom carries the macro TTG / ETA which is
-                       what the helm actually wants on a phone. *@
+                    @* TTG / ETA for the active leg. Hidden on a compact
+                       map (route-info-item-leg-time) to leave room for
+                       DTW / BRG / XTE / VMG; the route-total row at the
+                       bottom carries the arrival ETA, which is what the
+                       helm wants on a phone. *@
                     <div class="route-info-item route-info-item-leg-time">
                         <div class="hud-label">TTG</div>
                         <div class="hud-value route-value">@Format.TimeToGo(Snapshot.TimeToGo)</div>
@@ -199,12 +200,13 @@
     [Parameter] public EventCallback OnNextWaypoint { get; set; }
 
     /// <summary>True when the helm has Big HUD mode enabled (Settings
-    /// page - "Big type"). Drives the small-vs-big-HUD layout
-    /// trimming on the route card: the small layout drops fields the
-    /// helm doesn't need at a glance (XTE numeric, route name in the
-    /// title row) so the chart underneath isn't swallowed by the
-    /// HUD on landscape iPad. Big HUD adds the trimmed fields back
-    /// for cockpit-glance situational awareness.</summary>
+    /// page - "Big type"). The small layout drops the route name and
+    /// the WP-progress chip from the title row and the next-waypoint
+    /// forecast row, and pins the prev / next buttons into the card's
+    /// gutters, so the chart underneath isn't swallowed by the HUD on
+    /// landscape iPad. Big HUD adds them back for cockpit-glance
+    /// situational awareness. The metrics (XTE included) are the same
+    /// in both.</summary>
     [Parameter] public bool BigHud { get; set; }
 
     /// <summary>
