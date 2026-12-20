@@ -31,7 +31,7 @@ public class DialLabelTests
     [Test]
     public async Task WidthEm_BoldIsWiderForEveryClass()
     {
-        foreach (string glyph in (string[])["0", "E", "W", "t", "g", "°"])
+        foreach (string glyph in (string[])["0", "E", "W", "t", "g", ".", "-"])
             await Assert.That(DialLabel.WidthEm(glyph, bold: true))
                 .IsGreaterThan(DialLabel.WidthEm(glyph, bold: false));
     }
@@ -197,7 +197,7 @@ public class DialLabelTests
     {
         var pill = new DialLabel.Box(207, 2, 293, 44);
 
-        await Assert.That(DialLabel.ShiftClearSideways((250, 60), "S", 11, bold: true, pill)).IsEqualTo((250.0, 60.0));
+        await Assert.That(DialLabel.ShiftClearSideways((250, 60), "S", 11, bold: true, [pill])).IsEqualTo((250.0, 60.0));
     }
 
     [Test]
@@ -207,7 +207,7 @@ public class DialLabelTests
     {
         var pill = new DialLabel.Box(207, 2, 293, 44);
 
-        var (nx, ny) = DialLabel.ShiftClearSideways((x, 40), "TWD", 10, bold: true, pill);
+        var (nx, ny) = DialLabel.ShiftClearSideways((x, 40), "TWD", 10, bold: true, [pill]);
         var box = DialLabel.BoxAt(nx, ny, "TWD", 10, bold: true);
 
         await Assert.That(ny).IsEqualTo(40);
@@ -216,5 +216,49 @@ public class DialLabelTests
             await Assert.That(box.Right).IsEqualTo(pill.Left - DialLabel.ClearanceGap).Within(1e-9);
         else
             await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap).Within(1e-9);
+    }
+
+    [Test]
+    public async Task BoxOnBaseline_StandsOnTheBaseline_WithLetterSpacing()
+    {
+        var box = DialLabel.BoxOnBaseline(70, 84, "TWS knots", 10, bold: false, letterSpacingEm: 0.05);
+        double halfWidth = (DialLabel.WidthEm("TWS knots", false) + 0.05 * 9) * 10 / 2;
+
+        await Assert.That(box.Left).IsEqualTo(70 - halfWidth).Within(Tolerance);
+        await Assert.That(box.Right).IsEqualTo(70 + halfWidth).Within(Tolerance);
+        await Assert.That(box.Top).IsEqualTo(84 - 2 * HalfHeight(10)).Within(Tolerance);
+        await Assert.That(box.Bottom).IsEqualTo(84);
+    }
+
+    [Test]
+    [Arguments(" ", 0.32, 0.38)]
+    [Arguments(".", 0.32, 0.38)]
+    [Arguments("-", 0.37, 0.42)]
+    [Arguments("°", 0.5, 0.5)]
+    public async Task WidthEm_Punctuation(string glyph, double book, double bold)
+    {
+        await Assert.That(DialLabel.WidthEm(glyph, bold: false)).IsEqualTo(book).Within(1e-9);
+        await Assert.That(DialLabel.WidthEm(glyph, bold: true)).IsEqualTo(bold).Within(1e-9);
+    }
+
+    [Test]
+    public async Task ShiftClearSideways_ClearsEachObstacleInTurn()
+    {
+        // A readout row left of the label, the pill far away: only the row moves it.
+        var row = new DialLabel.Box(40, 76, 99, 84);
+        var pill = new DialLabel.Box(207, 2, 293, 44);
+
+        var (x, y) = DialLabel.ShiftClearSideways((101, 85), "TWD", 10, bold: true, [pill, row]);
+        var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
+
+        await Assert.That(y).IsEqualTo(85);
+        await Assert.That(box.Left).IsEqualTo(row.Right + DialLabel.ClearanceGap).Within(1e-9);
+        await Assert.That(box.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
+    }
+
+    [Test]
+    public async Task ShiftClearSideways_NoObstacles_ReturnsTheAnchor()
+    {
+        await Assert.That(DialLabel.ShiftClearSideways((12.5, 40), "P", 11, bold: true, [])).IsEqualTo((12.5, 40.0));
     }
 }

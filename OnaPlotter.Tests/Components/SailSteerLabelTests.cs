@@ -45,11 +45,11 @@ public class SailSteerLabelTests
     private static double Rad(double deg) => deg * Math.PI / 180.0;
 
     private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
-        double twaDeg = TwaDeg, double awaDeg = AwaDeg)
+        double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0)
     {
         var data = new NavigationData();
         if (headingDeg is double h) data.Apply("navigation.headingTrue", Rad(h));
-        double twdDeg = ((headingDeg ?? HeadingDeg) + twaDeg + 360) % 360;
+        double twdDeg = (((headingDeg ?? HeadingDeg) + twaDeg + twdOffsetDeg) % 360 + 360) % 360;
         data.Apply("environment.wind.directionTrue", Rad(twdDeg));
         data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
         data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
@@ -162,73 +162,144 @@ public class SailSteerLabelTests
         await Assert.That(cut.FindAll("svg.sailsteer-dial text").Count(t => t.TextContent == "tgt")).IsEqualTo(2);
     }
 
-    private static readonly Box HdgPill = new(207, 2, 293, 44);
+    /// <summary>The HDG pill as the page draws it.</summary>
+    private static Box Pill(IRenderedComponent<SailSteer> cut)
+    {
+        var rect = cut.Find("rect.sailsteer-hdg-pill");
+        double N(string name) => double.Parse(rect.GetAttribute(name)!, CultureInfo.InvariantCulture);
+        return new Box(N("x"), N("y"), N("x") + N("width"), N("y") + N("height"));
+    }
 
-    /// <summary>Boxes of the dial's sized labels (card, wind, layline, tgt;
-    /// the corner readouts and the HDG pill text size by CSS class), rebuilt
-    /// from their anchors with the placement's own width estimate.</summary>
-    private static List<(string Text, Box Box)> LabelBoxes(IRenderedComponent<SailSteer> cut) =>
+    /// <summary>Metrics app.css gives each class-sized readout text: font
+    /// size, weight 600 and up, letter-spacing in ems.</summary>
+    private static (double FontSize, bool Bold, double SpacingEm)? ReadoutMetrics(string? cls) =>
+        cls?.Split(' ')[0] switch
+        {
+            "sailsteer-label" => (11, false, 0.05),
+            "sailsteer-value" => (18, true, 0),
+            "sailsteer-unit" => (10, false, 0),
+            "sailsteer-value-lg" => (22, true, 0),
+            _ => null,
+        };
+
+    private sealed record DialText(string Text, Box Box, bool Readout);
+
+    /// <summary>Boxes of every dial text but the help button's "?": the
+    /// ring labels (sized by attribute, centred on their anchor) and the
+    /// corner readouts and HDG text (sized by CSS class, standing on their
+    /// baseline), rebuilt with the placement's own width estimate.</summary>
+    private static List<DialText> LabelBoxes(IRenderedComponent<SailSteer> cut) =>
         cut.FindAll("svg.sailsteer-dial text")
-            .Where(t => t.HasAttribute("font-size") && t.TextContent != "?")
+            .Where(t => t.TextContent != "?")
             .Select(t =>
             {
                 var (x, y) = Anchor(t);
-                double fs = double.Parse(t.GetAttribute("font-size")!, CultureInfo.InvariantCulture);
-                bool bold = int.Parse(t.GetAttribute("font-weight") ?? "400", CultureInfo.InvariantCulture) >= 600;
-                return (t.TextContent, BoxAt(x, y, t.TextContent, fs, bold));
+                if (t.GetAttribute("font-size") is string size)
+                {
+                    double fs = double.Parse(size, CultureInfo.InvariantCulture);
+                    bool bold = int.Parse(t.GetAttribute("font-weight") ?? "400", CultureInfo.InvariantCulture) >= 600;
+                    return new DialText(t.TextContent, BoxAt(x, y, t.TextContent, fs, bold), Readout: false);
+                }
+                var (rfs, rbold, spacing) = ReadoutMetrics(t.GetAttribute("class"))
+                    ?? throw new InvalidOperationException($"no metrics for text '{t.TextContent}'");
+                return new DialText(t.TextContent, BoxOnBaseline(x, y, t.TextContent, rfs, rbold, spacing), Readout: true);
             })
             .ToList();
+
+    private static List<string> Overlaps(IRenderedComponent<SailSteer> cut, string scene)
+    {
+        var failures = new List<string>();
+        var pill = Pill(cut);
+        var labels = LabelBoxes(cut);
+        for (int i = 0; i < labels.Count; i++)
+        {
+            // The HDG text lives in the pill; every other label keeps out.
+            if (!labels[i].Readout && labels[i].Box.Intersects(pill, 0))
+                failures.Add($"{scene}: {labels[i].Text} under the HDG pill");
+            for (int j = i + 1; j < labels.Count; j++)
+                if (labels[i].Box.Intersects(labels[j].Box, 0))
+                    failures.Add($"{scene}: {labels[i].Text} meets {labels[j].Text}");
+        }
+        return failures;
+    }
 
     /// <summary>
     /// Sweeps the wind round the boat (TWA every 5°, apparent a little
     /// forward of it as on a moving boat) at a spread of headings, with the
-    /// polar's targets showing: no two labels touch and no label sits under
-    /// the HDG pill. Covers the reported close-hauled case (AWD over "60"),
-    /// a close reach and a deep run where tgt meets AWD, beam reaches where
-    /// a layline label reaches the pill, and the dead run where TWD, S and
-    /// P share one angle.
+    /// polar's targets showing: no two texts touch (ring labels and corner
+    /// readouts alike) and no ring label sits under the HDG pill. Covers the
+    /// reported close-hauled case (AWD over "60"), TWD beside the "TWS
+    /// knots" / "AWS knots" rows in the upwind groove, broad reaches and the
+    /// deep run where a downwind tgt meets AWD, beam reaches where a layline label
+    /// reaches the pill, and the dead run where TWD, S and P share one
+    /// angle.
     /// </summary>
     [Test]
     public async Task NoLabels_Overlap_AnyPointOfSail()
     {
         var failures = new List<string>();
-        int checkedLabels = 0;
+        int checkedRenders = 0;
         for (int twa = -180; twa <= 180; twa += 5)
         {
             double heading = (twa * 37 % 360 + 360) % 360;
-            double awa = twa * 0.9;
             using var ctx = new BunitContext();
-            var cut = await RenderAsync(ctx, heading, twa, awa);
-            var boxes = LabelBoxes(cut);
-            checkedLabels += boxes.Count;
-            for (int i = 0; i < boxes.Count; i++)
-            {
-                if (boxes[i].Box.Intersects(HdgPill, 0))
-                    failures.Add($"HDG {heading} TWA {twa}: {boxes[i].Text} under the HDG pill");
-                for (int j = i + 1; j < boxes.Count; j++)
-                    if (boxes[i].Box.Intersects(boxes[j].Box, 0))
-                        failures.Add($"HDG {heading} TWA {twa}: {boxes[i].Text} meets {boxes[j].Text}");
-            }
+            var cut = await RenderAsync(ctx, heading, twa, twa * 0.9);
+            failures.AddRange(Overlaps(cut, $"HDG {heading} TWA {twa}"));
+            checkedRenders++;
         }
 
         await Assert.That(failures).IsEmpty();
-        // 12 card labels plus TWD, AWD, S and P on every render.
-        await Assert.That(checkedLabels).IsGreaterThanOrEqualTo(73 * 16);
+        await Assert.That(checkedRenders).IsEqualTo(73);
+    }
+
+    /// <summary>A magnetic heading against a true TWD (the helm's
+    /// PreferMagneticHeading) moves the wind labels off heading + TWA; the
+    /// labels still keep clear of each other and of the readouts.</summary>
+    [Test]
+    [Arguments(15.0)]
+    [Arguments(-25.0)]
+    public async Task NoLabels_Overlap_WithTwdOffFromHeadingPlusTwa(double twdOffsetDeg)
+    {
+        var failures = new List<string>();
+        for (int twa = -180; twa <= 180; twa += 15)
+        {
+            double heading = (twa * 53 % 360 + 360) % 360;
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, heading, twa, twa * 0.75, twdOffsetDeg);
+            failures.AddRange(Overlaps(cut, $"HDG {heading} TWA {twa} TWD {twdOffsetDeg:+0;-0}"));
+        }
+
+        await Assert.That(failures).IsEmpty();
     }
 
     [Test]
-    [Arguments(-70.0, -63.0)]   // port close reach: port tgt at AWD's angle
-    [Arguments(170.0, 162.0)]   // starboard deep run: port tgt at AWD's angle
+    [Arguments(-110.0, -99.0)]  // port broad reach: a downwind tgt at AWD's angle
+    [Arguments(170.0, 162.0)]   // starboard deep run: a downwind tgt at AWD's angle
     public async Task Tgt_StacksInwardOfAwd_WhereTheyMeet(double twa, double awa)
     {
         using var ctx = new BunitContext();
         var cut = await RenderAsync(ctx, HeadingDeg, twa, awa);
 
-        var boxes = LabelBoxes(cut);
-        var awd = boxes.Single(b => b.Text == "AWD").Box;
-        var tgts = boxes.Where(b => b.Text == "tgt").Select(b => b.Box).ToList();
+        var labels = LabelBoxes(cut);
+        var awdAnchor = Anchor(Label(cut, "AWD"));
+        var awd = labels.Single(l => l.Text == "AWD").Box;
+        double awdRadius = Math.Sqrt(Math.Pow(awdAnchor.X - Cx, 2) + Math.Pow(awdAnchor.Y - Cy, 2));
+        var tgts = cut.FindAll("svg.sailsteer-dial text").Where(t => t.TextContent == "tgt").ToList();
         await Assert.That(tgts.Count).IsEqualTo(2);
+
+        int dodged = 0;
         foreach (var tgt in tgts)
-            await Assert.That(tgt.Intersects(awd, 0)).IsFalse();
+        {
+            var at = Anchor(tgt);
+            var box = BoxAt(at.X, at.Y, "tgt", 8, bold: true);
+            await Assert.That(box.Intersects(awd, 0)).IsFalse();
+            var (ux, uy) = Place(Cx, Cy, ScreenDeg(at), SailSteer.InnerLabelEdge, "tgt", 8, bold: true, inside: true);
+            if (!BoxAt(ux, uy, "tgt", 8, bold: true).Intersects(awd, ClearanceGap)) continue;
+            // Where it would have met AWD it sits on the same ray, inward of it.
+            dodged++;
+            double radius = Math.Sqrt(Math.Pow(at.X - Cx, 2) + Math.Pow(at.Y - Cy, 2));
+            await Assert.That(radius).IsLessThan(awdRadius);
+        }
+        await Assert.That(dodged).IsEqualTo(1);
     }
 }
