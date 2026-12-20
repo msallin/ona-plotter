@@ -21,6 +21,10 @@ internal sealed class FakeSignalkClient : ISignalkClient
 
     public event Action? OnDataChanged;
     public event Action? OnConnectionChanged;
+
+    /// <summary>True while anything listens for connection edges, so a
+    /// test can pin that an owner unsubscribed.</summary>
+    public bool HasConnectionListeners => OnConnectionChanged is not null;
     public event Action<string, string, JsonElement>? OnResourceDelta;
 
     public void Connect()

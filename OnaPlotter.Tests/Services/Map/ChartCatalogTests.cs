@@ -1,0 +1,395 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Settings;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests.Services.Map;
+
+/// <summary>
+/// Pins when the Map page's chart list is fetched: on start, on a
+/// connect edge while only the built-ins are listed, and on the retry
+/// schedule while saved Signal K charts are missing (the charts plugin
+/// answers an empty list until its MBTiles scan is done). The use case
+/// throughout: the iPad boots before the Pi.
+/// </summary>
+public class ChartCatalogTests
+{
+    /// <summary>ChartApi stand-in: answers from a script (built-ins
+    /// once the script runs out) and counts the calls.</summary>
+    private sealed class ScriptedChartApi : IChartApi
+    {
+        private readonly Lock _gate = new();
+        private readonly Queue<Task<List<SignalkChart>>> _answers = new();
+        private readonly List<(int Target, TaskCompletionSource Signal)> _waiters = [];
+        private int _calls;
+
+        public int Calls { get { lock (_gate) return _calls; } }
+        public List<CancellationToken> Tokens { get; } = [];
+
+        public void Answer(List<SignalkChart> charts)
+        {
+            lock (_gate) _answers.Enqueue(Task.FromResult(charts));
+        }
+
+        /// <summary>Scripts an answer the test completes later.</summary>
+        public TaskCompletionSource<List<SignalkChart>> Hold()
+        {
+            var answer = new TaskCompletionSource<List<SignalkChart>>();
+            lock (_gate) _answers.Enqueue(answer.Task);
+            return answer;
+        }
+
+        public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
+        {
+            Task<List<SignalkChart>> answer;
+            List<TaskCompletionSource> ready = [];
+            lock (_gate)
+            {
+                _calls++;
+                Tokens.Add(ct);
+                answer = _answers.Count > 0 ? _answers.Dequeue() : Task.FromResult(BuiltIns());
+                for (int i = _waiters.Count - 1; i >= 0; i--)
+                {
+                    if (_waiters[i].Target > _calls) continue;
+                    ready.Add(_waiters[i].Signal);
+                    _waiters.RemoveAt(i);
+                }
+            }
+            foreach (var signal in ready) signal.TrySetResult();
+            return answer;
+        }
+
+        /// <summary>Completes once <paramref name="count"/> fetches were
+        /// made; throws after 10 s so a broken loop fails by name.</summary>
+        public Task WaitForCallsAsync(int count)
+        {
+            TaskCompletionSource signal;
+            lock (_gate)
+            {
+                if (_calls >= count) return Task.CompletedTask;
+                signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Add((count, signal));
+            }
+            return signal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    /// <summary>The saved choices the retry gate reads.</summary>
+    private sealed class SavedCharts(string[] enabled, string[] quickBar) : IChartSettings
+    {
+        public bool ChartsSeeded => true;
+        public IReadOnlySet<string> EnabledChartIds { get; } = new HashSet<string>(enabled);
+        public IReadOnlySet<string> EnabledRouteIds { get; } = new HashSet<string>();
+        public IReadOnlySet<string> QuickBarChartIds { get; } = new HashSet<string>(quickBar);
+        public IReadOnlyList<string> ChartOrder => [];
+        public Task MarkChartsSeededAsync() => Task.CompletedTask;
+        public Task SetEnabledChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
+        public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
+        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
+        public Task SetChartOrderAsync(IEnumerable<string> ids) => Task.CompletedTask;
+    }
+
+    private sealed record Rig(
+        ChartCatalog Catalog, ScriptedChartApi Api, FakeSignalkClient Client,
+        TimerAwareFakeTimeProvider Time, List<IReadOnlyList<SignalkChart>> Changes);
+
+    private static Rig New(bool connected, string[]? enabled = null, string[]? quickBar = null)
+    {
+        var api = new ScriptedChartApi();
+        var client = new FakeSignalkClient();
+        if (connected) client.Connect();
+        var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
+        var catalog = new ChartCatalog(
+            api, client, new SavedCharts(enabled ?? ["osm", "sk-bahamas"], quickBar ?? []),
+            time, NullLogger<ChartCatalog>.Instance);
+        var changes = new List<IReadOnlyList<SignalkChart>>();
+        catalog.Changed += () => changes.Add(catalog.Charts);
+        return new Rig(catalog, api, client, time, changes);
+    }
+
+    private static List<SignalkChart> BuiltIns() => [.. BuiltInCharts.All];
+
+    private static List<SignalkChart> WithServer(params string[] ids) =>
+        [.. BuiltInCharts.All, .. ids.Select(id => new SignalkChart
+        {
+            Identifier = id,
+            Name = id,
+            TilemapUrl = $"https://tile.example/{id}/{{z}}/{{x}}/{{y}}.png",
+        })];
+
+    private static string[] Ids(IReadOnlyList<SignalkChart> charts) =>
+        [.. charts.Select(c => c.Identifier)];
+
+    // --- NeedsRefetch ---
+
+    [Test]
+    [Arguments(true, false, new[] { "sk-a" }, new string[0], true)]     // saved server chart missing
+    [Arguments(true, false, new string[0], new[] { "sk-a" }, true)]     // quick-bar server chart missing
+    [Arguments(false, false, new[] { "sk-a" }, new string[0], false)]   // offline: nothing can answer
+    [Arguments(true, true, new[] { "sk-a" }, new string[0], false)]     // server's charts already listed
+    [Arguments(true, false, new[] { "osm", "openseamap" }, new[] { "osm" }, false)] // built-ins only saved
+    [Arguments(true, false, new string[0], new string[0], false)]       // nothing saved
+    public async Task NeedsRefetch_Truth_Table(
+        bool connected, bool listsServer, string[] saved, string[] quickBar, bool expected)
+    {
+        var current = listsServer ? WithServer("sk-a") : BuiltIns();
+
+        bool needs = ChartCatalog.NeedsRefetch(
+            connected, current, new HashSet<string>(saved), new HashSet<string>(quickBar));
+
+        await Assert.That(needs).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Retry_Schedule_Is_Five_Waits_Over_About_A_Minute()
+    {
+        await Assert.That(ChartCatalog.RetrySchedule.Select(d => d.TotalSeconds))
+            .IsEquivalentTo([2.0, 5.0, 10.0, 20.0, 30.0], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // --- Start and connect edges ---
+
+    [Test]
+    public async Task Offline_Boot_Then_Connect_Fetches_The_Server_Charts()
+    {
+        var rig = New(connected: false);
+
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(["osm", "openseamap"]);
+
+        rig.Api.Answer(WithServer("sk-bahamas"));
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-bahamas");
+        await Assert.That(rig.Changes.Count).IsEqualTo(2);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Built_Ins_Answers_Are_Retried_On_The_Schedule_Then_Given_Up()
+    {
+        // Connected, but the charts plugin is still scanning: every
+        // answer is built-ins only. One fetch, then a retry after each
+        // scheduled wait, five in all, then nothing.
+        var rig = New(connected: true);
+        await rig.Catalog.StartAsync();
+
+        for (int retry = 0; retry < ChartCatalog.RetrySchedule.Count; retry++)
+        {
+            var wait = ChartCatalog.RetrySchedule[retry];
+            await rig.Time.WaitForTimersCreatedAsync(retry + 1);
+            rig.Time.Advance(wait - TimeSpan.FromMilliseconds(1));
+            await Assert.That(rig.Api.Calls).IsEqualTo(retry + 1);
+            rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+            await rig.Api.WaitForCallsAsync(retry + 2);
+        }
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1 + ChartCatalog.RetrySchedule.Count);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(ChartCatalog.RetrySchedule.Count);
+        await Assert.That(rig.Changes.Count).IsEqualTo(1);   // the first list only
+    }
+
+    [Test]
+    public async Task Retries_Stop_At_The_First_Server_List()
+    {
+        var rig = New(connected: true);
+        rig.Api.Answer(BuiltIns());
+        rig.Api.Answer(BuiltIns());
+        rig.Api.Answer(WithServer("sk-bahamas"));
+        await rig.Catalog.StartAsync();
+
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.RetrySchedule[0]);
+        await rig.Time.AdvanceWhenArmedAsync(2, ChartCatalog.RetrySchedule[1]);
+        await rig.Api.WaitForCallsAsync(3);
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(3);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(2);
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-bahamas");
+    }
+
+    [Test]
+    public async Task A_Quick_Bar_Server_Chart_Alone_Keeps_Retrying()
+    {
+        var rig = New(connected: true, enabled: ["osm"], quickBar: ["sk-bahamas"]);
+        rig.Api.Answer(BuiltIns());
+        rig.Api.Answer(WithServer("sk-bahamas"));
+        await rig.Catalog.StartAsync();
+
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.RetrySchedule[0]);
+        await rig.Api.WaitForCallsAsync(2);
+        await rig.Catalog.Session;
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-bahamas");
+    }
+
+    [Test]
+    public async Task No_Retries_When_Only_Built_Ins_Are_Saved()
+    {
+        // A boat without Signal K charts: one fetch, never a poll.
+        var rig = New(connected: true, enabled: ["osm", "openseamap"], quickBar: ["osm"]);
+
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Late_Built_Ins_Answer_Never_Replaces_The_Server_List()
+    {
+        // The boot fetch hangs on a server that is still coming up; the
+        // connect edge's fetch lists the server's charts; then the boot
+        // fetch fails late (built-ins only). The server's charts stay.
+        var rig = New(connected: false);
+        var bootAnswer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+        rig.Api.Answer(WithServer("sk-bahamas"));
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+        await start;
+
+        bootAnswer.SetResult(BuiltIns());
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-bahamas");
+        await Assert.That(rig.Changes.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Connect_Edge_With_The_Server_Charts_Listed_Fetches_Nothing()
+    {
+        var rig = New(connected: true);
+        rig.Api.Answer(WithServer("sk-bahamas"));
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Disconnect_Edge_Fetches_Nothing_And_Stops_The_Retries()
+    {
+        var rig = New(connected: true);
+        await rig.Catalog.StartAsync();
+        await rig.Time.WaitForTimersCreatedAsync(1);
+
+        rig.Client.Disconnect();
+        await rig.Catalog.Session;
+        rig.Time.Advance(TimeSpan.FromMinutes(5));
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Connect_Edge_Restarts_The_Schedule()
+    {
+        // Two retries in, the link drops and comes back: the edge fetches
+        // at once and the next wait is the first one again.
+        var rig = New(connected: true);
+        await rig.Catalog.StartAsync();
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.RetrySchedule[0]);
+        await rig.Time.AdvanceWhenArmedAsync(2, ChartCatalog.RetrySchedule[1]);
+        await rig.Api.WaitForCallsAsync(3);
+        await rig.Time.WaitForTimersCreatedAsync(3);
+
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        await rig.Api.WaitForCallsAsync(4);
+        await rig.Time.WaitForTimersCreatedAsync(4);
+        rig.Time.Advance(ChartCatalog.RetrySchedule[0]);
+        await rig.Api.WaitForCallsAsync(5);
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(5);
+        rig.Catalog.Dispose();
+        await rig.Catalog.Session;
+    }
+
+    // --- Dispose ---
+
+    [Test]
+    public async Task Dispose_During_A_Fetch_Applies_Nothing()
+    {
+        var rig = New(connected: true);
+        var answer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+
+        rig.Catalog.Dispose();
+        answer.SetResult(WithServer("sk-bahamas"));
+        await rig.Catalog.Session;
+        await start;   // a page awaiting the first list is released
+
+        await Assert.That(rig.Catalog.Charts).IsEmpty();
+        await Assert.That(rig.Changes).IsEmpty();
+        await Assert.That(rig.Api.Tokens[0].IsCancellationRequested).IsTrue();
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Dispose_During_A_Retry_Wait_Stops_It()
+    {
+        var rig = New(connected: true);
+        await rig.Catalog.StartAsync();
+        await rig.Time.WaitForTimersCreatedAsync(1);
+
+        rig.Catalog.Dispose();
+        await rig.Catalog.Session;
+        rig.Time.Advance(TimeSpan.FromMinutes(5));
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Dispose_Unsubscribes_From_Connection_Edges()
+    {
+        var rig = New(connected: false);
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Client.HasConnectionListeners).IsTrue();
+        rig.Catalog.Dispose();
+        rig.Client.Connect();
+
+        await Assert.That(rig.Client.HasConnectionListeners).IsFalse();
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Start_After_Dispose_Is_Inert()
+    {
+        // The page was left before its bootstrap reached the chart fetch.
+        var rig = New(connected: false);
+        rig.Catalog.Dispose();
+
+        await rig.Catalog.StartAsync();
+        rig.Client.Connect();
+
+        await Assert.That(rig.Client.HasConnectionListeners).IsFalse();
+        await Assert.That(rig.Api.Calls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Start_Twice_Fetches_Once()
+    {
+        var rig = New(connected: false);
+
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+}
