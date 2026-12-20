@@ -79,14 +79,8 @@ public sealed class MapControlsJs : IMapControlsJs
     public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class
         => _js.InvokeVoidAsync("enableKeyboardShortcuts", dotNetRef, keys);
 
-    public Task DisableKeyboardShortcutsAsync()
-        => _js.InvokeVoidAsync("disableKeyboardShortcuts");
-
     public Task ApplyFrameAsync(object frame)
         => _js.InvokeVoidAsync("applyFrame", frame);
-
-    public Task ClearCurrentArrowAsync()
-        => _js.InvokeVoidAsync("clearCurrentArrow");
 
     public async Task<double[]?> GetMapCenterAsync()
     {

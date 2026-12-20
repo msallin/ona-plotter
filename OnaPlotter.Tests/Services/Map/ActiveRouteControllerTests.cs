@@ -165,9 +165,7 @@ public class ActiveRouteControllerTests
         public Task ZoomToTrackAsync() => Task.CompletedTask;
         public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon) => Task.CompletedTask;
         public Task EnableKeyboardShortcutsAsync<T>(Microsoft.JSInterop.DotNetObjectReference<T> dotNetRef, string[] keys) where T : class => Task.CompletedTask;
-        public Task DisableKeyboardShortcutsAsync() => Task.CompletedTask;
         public Task ApplyFrameAsync(object frame) => Task.CompletedTask;
-        public Task ClearCurrentArrowAsync() => Task.CompletedTask;
         public Task<double[]?> GetMapCenterAsync() => Task.FromResult<double[]?>(null);
     }
 
