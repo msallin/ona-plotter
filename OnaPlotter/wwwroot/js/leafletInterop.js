@@ -988,9 +988,9 @@ function refreshOwnShipColors() {
  *     course: { wpLat, wpLon, arrivalRadiusMeters, stopping } | null,
  *     clearCourse: bool,
  *     current: { lat, lon, setRad, driftMs } | null,
- *     clearCurrent: bool,
+ *     clearCurrent: true (omitted when false),
  *     laylines: { lat, lon, twdRad, twaRad, wpLat, wpLon } | null,
- *     clearLaylines: bool
+ *     clearLaylines: true (omitted when false)
  *   }
  * Any null / missing field is a no-op on that subsystem. Individual
  * export functions (updatePosition etc.) stay exported so anything
@@ -998,45 +998,77 @@ function refreshOwnShipColors() {
  */
 export function applyFrame(frame) {
     if (!map || !frame) return;
-    if (frame.pos) {
-        const p = frame.pos;
-        updatePosition(p.lat, p.lon, p.headingRad, p.cogRad, p.sogMs, p.headingTrueRad);
-    }
-    if (frame.track) {
-        const t = frame.track;
-        addColoredTrackPoint(t[0], t[1], t[2], t[3], t[4]);
-    }
-    if (frame.course) {
-        const c = frame.course;
-        // Reuse the boat position from the frame - course line needs
-        // it and the C# side already sent it, no reason to duplicate.
-        const selfLat = frame.pos ? frame.pos.lat : null;
-        const selfLon = frame.pos ? frame.pos.lon : null;
-        // While editing the active route, suppress the course-line
-        // overlay (bearing + arrival ring + destination pulse). The
-        // user is actively moving waypoints so the course-line would
-        // point at stale geometry; we already cleared the active
-        // polyline + next-waypoint marker via
-        // setActiveOverlayHidden(true). Re-emerges when the C# side
-        // calls setActiveOverlayHidden(false) on edit cancel / save.
-        if (selfLat != null && selfLon != null && !activeRouteLayerMod.isOverlayHidden()) {
-            courseLineLayerMod.setCourseLine(selfLat, selfLon, c.wpLat, c.wpLon, c.arrivalRadiusMeters, c.stopping);
+    try {
+        if (frame.pos) {
+            const p = frame.pos;
+            updatePosition(p.lat, p.lon, p.headingRad, p.cogRad, p.sogMs, p.headingTrueRad);
         }
-    } else if (frame.clearCourse) {
-        courseLineLayerMod.clearCourseLine();
-    }
-    if (frame.current) {
-        const cu = frame.current;
-        setCurrentArrow(cu.lat, cu.lon, cu.setRad, cu.driftMs);
-    } else if (frame.clearCurrent) {
-        clearCurrentArrow();
-    }
-    if (frame.laylines) {
-        const l = frame.laylines;
-        laylineLayerMod.setLaylines(l.lat, l.lon, l.twdRad, l.twaRad, l.wpLat, l.wpLon);
-    } else if (frame.clearLaylines) {
-        laylineLayerMod.clearLaylines();
-    }
+        frameStepSucceeded('pos');
+    } catch (e) { frameStepFailed('pos', e); }
+    try {
+        if (frame.track) {
+            const t = frame.track;
+            addColoredTrackPoint(t[0], t[1], t[2], t[3], t[4]);
+        }
+        frameStepSucceeded('track');
+    } catch (e) { frameStepFailed('track', e); }
+    try {
+        if (frame.course) {
+            const c = frame.course;
+            // Reuse the boat position from the frame - course line needs
+            // it and the C# side already sent it, no reason to duplicate.
+            const selfLat = frame.pos ? frame.pos.lat : null;
+            const selfLon = frame.pos ? frame.pos.lon : null;
+            // While editing the active route, suppress the course-line
+            // overlay (bearing + arrival ring + destination pulse). The
+            // user is actively moving waypoints so the course-line would
+            // point at stale geometry; we already cleared the active
+            // polyline + next-waypoint marker via
+            // setActiveOverlayHidden(true). Re-emerges when the C# side
+            // calls setActiveOverlayHidden(false) on edit cancel / save.
+            if (selfLat != null && selfLon != null && !activeRouteLayerMod.isOverlayHidden()) {
+                courseLineLayerMod.setCourseLine(selfLat, selfLon, c.wpLat, c.wpLon, c.arrivalRadiusMeters, c.stopping);
+            }
+        } else if (frame.clearCourse) {
+            courseLineLayerMod.clearCourseLine();
+        }
+        frameStepSucceeded('course');
+    } catch (e) { frameStepFailed('course', e); }
+    try {
+        if (frame.current) {
+            const cu = frame.current;
+            setCurrentArrow(cu.lat, cu.lon, cu.setRad, cu.driftMs);
+        } else if (frame.clearCurrent) {
+            clearCurrentArrow();
+        }
+        frameStepSucceeded('current');
+    } catch (e) { frameStepFailed('current', e); }
+    try {
+        if (frame.laylines) {
+            const l = frame.laylines;
+            laylineLayerMod.setLaylines(l.lat, l.lon, l.twdRad, l.twaRad, l.wpLat, l.wpLon);
+        } else if (frame.clearLaylines) {
+            laylineLayerMod.clearLaylines();
+        }
+        frameStepSucceeded('laylines');
+    } catch (e) { frameStepFailed('laylines', e); }
+}
+
+// applyFrame runs each overlay on its own, so one that throws (a Leaflet
+// error in the boat marker) can't keep the others, the clears above all,
+// off the chart. A failing step is logged once per failure streak:
+// console.error reaches the server log through errorRelayBoot.js, and a
+// fault that persists would otherwise log on every tick.
+const failingFrameSteps = new Set();
+
+function frameStepSucceeded(step) {
+    if (failingFrameSteps.size !== 0) failingFrameSteps.delete(step);
+}
+
+function frameStepFailed(step, error) {
+    if (failingFrameSteps.has(step)) return;
+    failingFrameSteps.add(step);
+    console.error(`[applyFrame] ${step} failed (repeats are not logged until it succeeds again)`, error);
 }
 
 /**

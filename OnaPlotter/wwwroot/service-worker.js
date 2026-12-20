@@ -1385,7 +1385,9 @@
 // v161 -> v162: a palette change recolours the anchor (pin, watch
 //               circle, boat-to-anchor line, swing trail) and the
 //               measure line in place.
-const CACHE_NAME = 'ona-plotter-v162';
+// v162 -> v163: applyFrame applies each overlay on its own and logs a
+//               failing one once per streak; false clears are omitted.
+const CACHE_NAME = 'ona-plotter-v163';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

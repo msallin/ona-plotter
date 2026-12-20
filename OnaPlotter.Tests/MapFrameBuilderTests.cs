@@ -80,6 +80,46 @@ public class MapFrameBuilderTests
         await Assert.That(json).Contains("\"headingTrueRad\":3.14");
     }
 
+    private static System.Text.Json.JsonElement Wire(FramePayload frame) =>
+        System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(frame,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))).RootElement;
+
+    [Test]
+    public async Task FramePayload_WireKeys_ClearsAndStopping()
+    {
+        // applyFrame reads frame.clearCurrent, frame.clearLaylines and
+        // frame.course.stopping (Blazor interop serialises with the Web
+        // defaults): pin the keys so a rename can't silently leave a
+        // stale arrow or a wrong dim on the chart.
+        var b = new MapFrameBuilder { CourseStopping = true };
+        var nav = NavAt(47.4, 8.5);
+        nav.ApplyCourseNextPointPosition(47.6, 8.7);
+        var json = Wire(b.Build(nav));
+
+        await Assert.That(json.GetProperty("clearCurrent").GetBoolean()).IsTrue();
+        await Assert.That(json.GetProperty("clearLaylines").GetBoolean()).IsTrue();
+        await Assert.That(json.GetProperty("course").GetProperty("stopping").GetBoolean()).IsTrue();
+        await Assert.That(json.GetProperty("course").GetProperty("arrivalRadiusMeters").GetDouble()).IsEqualTo(0.0);
+    }
+
+    [Test]
+    public async Task FramePayload_WireOmitsFalseClears()
+    {
+        // A frame that draws the arrow and the laylines carries neither
+        // clear: false is the default JS reads for a missing key.
+        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
+        var nav = NavAt(47.4, 8.5);
+        nav.Apply("environment.wind.directionTrue", 3.14);
+        nav.Apply("environment.current.setTrue", 1.57);
+        nav.Apply("environment.current.drift", 0.5);
+        var json = Wire(b.Build(nav));
+
+        await Assert.That(json.TryGetProperty("clearCurrent", out _)).IsFalse();
+        await Assert.That(json.TryGetProperty("clearLaylines", out _)).IsFalse();
+        await Assert.That(json.TryGetProperty("current", out _)).IsTrue();
+        await Assert.That(json.TryGetProperty("laylines", out _)).IsTrue();
+    }
+
     [Test]
     public async Task FirstFix_Emits_Position_But_No_TrackSegment()
     {

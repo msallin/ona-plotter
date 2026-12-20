@@ -52,6 +52,8 @@ function recordedLayer(latlng, options) {
     const element = { querySelector: (sel) => (sel === 'svg' ? state.svg : null) };
     const layer = new Proxy(state, {
         get(target, key) {
+            // A test sets `fail` to a method name to make that call throw.
+            if (key === target.fail) return () => { throw new Error(`${key} failed`); };
             if (key === 'addTo') return () => { target.onMap = true; return layer; };
             if (key === 'setStyle') return (style) => { Object.assign(target.options, style); return layer; };
             if (key === 'setIcon') {
@@ -164,6 +166,33 @@ describe('applyFrame', () => {
 
         mod.applyFrame(frame({ clearCurrent: true }));
         assert.equal(arrow.onMap, false, 'arrow removed');
+    });
+
+    it('a throwing boat marker still lets the frame clear the current arrow', () => {
+        // Leaflet throws in the boat marker's move; the rest of the frame
+        // is applied, and the failure is logged once for the streak.
+        const [arrow] = drawnBy(() => mod.applyFrame(frame({
+            current: { lat: 54.0, lon: 11.0, setRad: 1.57, driftMs: 0.5 },
+        })));
+        const [boat] = markers;
+        boat.fail = 'setLatLng';
+        const logged = [];
+        const realError = console.error;
+        console.error = (...args) => logged.push(args);
+        try {
+            const moved = (lat) => frame({
+                pos: { lat, lon: 11.0, headingRad: 0, cogRad: 0, sogMs: 0, headingTrueRad: 0 },
+                clearCurrent: true,
+            });
+            mod.applyFrame(moved(54.001));
+            mod.applyFrame(moved(54.002));
+        } finally {
+            console.error = realError;
+        }
+
+        assert.equal(arrow.onMap, false, 'arrow removed');
+        assert.equal(logged.length, 1, 'logged once per failure streak');
+        assert.match(String(logged[0][0]), /\[applyFrame\] pos failed/);
     });
 
     it('a frame between layline pushes keeps the laylines', () => {
