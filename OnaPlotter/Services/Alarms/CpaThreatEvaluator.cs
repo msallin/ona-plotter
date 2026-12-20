@@ -8,7 +8,9 @@ namespace OnaPlotter.Services.Alarms;
 /// </summary>
 /// <param name="Snap">Own position and velocity; zero velocity at anchor.</param>
 /// <param name="SogMs">Own speed over ground as reported (the limit
-/// selector's "own stopped"); 0 when unknown at anchor.</param>
+/// selector's "own stopped"); 0 when unknown at anchor, and 0 when a pin
+/// without a radius makes own ship count as stopped (so the limits match
+/// the zero-velocity projection).</param>
 /// <param name="Anchored">The anchor alarm has a drop point set and own
 /// ship makes under 1 kn.</param>
 /// <param name="AnchorMaxRadiusM">The anchor alarm's swing radius, m.</param>
@@ -49,8 +51,12 @@ public readonly record struct CpaOwnState(
             ? Cpa.PrecomputeOwn(lat, lon, cog ?? 0, 0)
             : Cpa.PrecomputeOwn(lat, lon, cog, sog);
         if (snap is null) return null;
-        return new CpaOwnState(snap.Value, sog is double s && double.IsFinite(s) ? s : 0,
-            anchored, data.AnchorMaxRadius, zones);
+        // The limits must see the same speed the projection uses: a pin
+        // without a radius that counts as stopped is stopped for the
+        // passing protection too (an armed anchor has its own branch).
+        double limitSog = stopped && !anchored ? 0
+            : sog is double s && double.IsFinite(s) ? s : 0;
+        return new CpaOwnState(snap.Value, limitSog, anchored, data.AnchorMaxRadius, zones);
     }
 }
 
