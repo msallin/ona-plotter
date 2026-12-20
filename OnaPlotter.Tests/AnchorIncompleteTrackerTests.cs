@@ -294,6 +294,58 @@ public class AnchorIncompleteTrackerTests
         await Assert.That(await r.StoredAsync()).IsNotNull();
     }
 
+    [Test]
+    public async Task Pin_During_An_Empty_Read_Is_Persisted_After_It()
+    {
+        // The pin arrives while the (empty) stored record is being read:
+        // once the read completes the live stamp is saved, so a reload
+        // keeps counting from it.
+        var kv = new GatedKv(new InMemoryKeyValueStore());
+        var client = new FakeSignalkClient();
+        var tracker = new AnchorIncompleteTracker(client, kv, new FakeTimeProvider(T0),
+            NullLogger<AnchorIncompleteTracker>.Instance);
+        client.Data.ApplyAnchorPosition(Lat, Lon);
+        client.RaiseDataChanged();
+
+        kv.Release();
+        await tracker.Loaded;
+        var json = await kv.GetAsync(AnchorIncompleteTracker.StorageKey);
+        var stored = JsonSerializer.Deserialize(json!, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
+        await Assert.That(stored).IsEqualTo(new AnchorIncompleteRecord(Lat, Lon, T0.UtcDateTime));
+    }
+
+    [Test]
+    public async Task Ending_A_Gap_Keeps_Another_Tabs_Newer_Record()
+    {
+        // Two tabs share the key. Tab B saved a newer drop; tab A then sees
+        // its own older gap end and must not erase B's record.
+        var r = await NewRig();
+        r.Drop();
+        var newer = new AnchorIncompleteRecord(Lat5m, Lon, T0.AddMinutes(3).UtcDateTime);
+        await r.Kv.SetAsync(AnchorIncompleteTracker.StorageKey,
+            JsonSerializer.Serialize(newer, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord));
+
+        r.Raise();
+        await Assert.That(await r.StoredAsync()).IsEqualTo(newer);
+    }
+
+    [Test]
+    public async Task Dropping_A_Stale_Stored_Record_Keeps_A_Replaced_One()
+    {
+        // Settled without an anchor: this tab drops the record it loaded,
+        // but not one another tab wrote in the meantime.
+        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
+        var r = await NewRig(kv);
+        var newer = new AnchorIncompleteRecord(Lat5m, Lon, T0.UtcDateTime);
+        await kv.SetAsync(AnchorIncompleteTracker.StorageKey,
+            JsonSerializer.Serialize(newer, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord));
+        r.Client.Connect();
+        r.Client.Data.ApplyPosition(Lat, Lon);
+        r.Time.Advance(AnchorIncompleteTracker.SettleAfterConnect);
+        r.Client.RaiseDataChanged();
+        await Assert.That(await r.StoredAsync()).IsEqualTo(newer);
+    }
+
     /// <summary>KV whose first read waits for <see cref="Release"/>.</summary>
     private sealed class GatedKv(InMemoryKeyValueStore inner) : OnaPlotter.Services.IKeyValueStore
     {
