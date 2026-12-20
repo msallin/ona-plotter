@@ -28,7 +28,11 @@
      on by default the first time the app opens on a large touch
      screen (DisplayClass.IsLargeTouchScreen).
    A few legacy width-only rules (600 / 640) remain for page content
-   that only reflows; don't copy them for new layout rules. */
+   that only reflows; don't copy them for new layout rules.
+   A tier query adds no specificity: a rule inside one carries the
+   .map-container prefix (or sets a token the base rule reads) when a
+   base rule later in the file sets the same property;
+   scripts/__tests__/app-css-cascade.test.mjs checks it. */
 
 /* ===== Inter Variable - self-hosted for offline use =====
    One file covers weight 100..900. font-display: swap so the page
