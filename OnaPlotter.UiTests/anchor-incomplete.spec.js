@@ -41,6 +41,24 @@ const HALF_ARMED = [
     { path: 'navigation.anchor.maxRadius', value: null },
 ];
 
+/** Labels of the open bottom-bar menu's visible items that another
+ * element covers at their centre (the edit strip, a HUD card). */
+async function coveredMenuItems(page) {
+    return page.evaluate(() => [...document.querySelectorAll('.ctrl-more-menu .ctrl-more-item')]
+        .filter(el => el.getClientRects().length > 0)
+        .filter(el => {
+            const r = el.getBoundingClientRect();
+            return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })
+        .map(el => el.textContent.trim()));
+}
+
+/** Start a new route from the bottom bar's Add menu. */
+async function startRouteFromAddMenu(page) {
+    await page.locator('.ctrl-btn', { hasText: /^\s*Add\s*$/ }).click();
+    await page.locator('.ctrl-more-menu .ctrl-more-item', { hasText: /^\s*\S*\s*Route\s*$/ }).click();
+}
+
 test('reload mid-gap: panel reopens, card and button say not armed, Close keeps the card', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -149,11 +167,7 @@ test('a route edit takes the strip, the Set-radius panel returns after it', asyn
     await waitForMapReady(page);
     await expect(page.locator(PANEL)).toBeVisible();
 
-    // From the chart's context menu (top of the map, clear of the panel).
-    const map = page.locator('#mapDiv.leaflet-container');
-    const box = await map.boundingBox();
-    await map.click({ button: 'right', position: { x: box.width * 0.3, y: box.height * 0.3 } });
-    await page.locator('.ctx-menu-item', { hasText: 'Add Route' }).click();
+    await startRouteFromAddMenu(page);
     await expect(page.locator('.anchor-edit-bar')).toHaveCount(0);
     await expect(page.locator('.route-edit-bar')).toHaveCount(1);
     await expect(page.locator('.ctrl-btn.ctrl-btn-warn')).toContainText('Not armed');
@@ -167,6 +181,45 @@ test('a route edit takes the strip, the Set-radius panel returns after it', asyn
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
+
+for (const [width, height] of [[1280, 800], [390, 844], [1920, 1080]]) {
+    test(`${width}x${height}: the bottom-bar menus open above the edit strip`, async ({ page }) => {
+        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+        await page.setViewportSize({ width, height });
+        await stubSelfDelta(page, HALF_ARMED);
+
+        await page.goto('map');
+        await waitForMapReady(page);
+        await expect(page.locator(PANEL)).toBeVisible();
+
+        await page.getByRole('button', { name: 'More', exact: true }).click();
+        await expect(page.locator('.ctrl-more-menu')).toBeVisible();
+        expect(await coveredMenuItems(page)).toEqual([]);
+        await page.getByRole('button', { name: 'More', exact: true }).click();
+
+        // The Add button folds into More on a compact map.
+        const add = page.locator('.ctrl-btn', { hasText: /^\s*Add\s*$/ });
+        if (await add.isVisible()) {
+            await add.click();
+            await expect(page.locator('.ctrl-more-menu')).toBeVisible();
+            expect(await coveredMenuItems(page)).toEqual([]);
+            await page.locator('.ctrl-more-menu .ctrl-more-item', { hasText: /^\s*\S*\s*Route\s*$/ }).click();
+        } else {
+            await page.getByRole('button', { name: 'More', exact: true }).click();
+            await page.locator('.ctrl-more-menu .ctrl-more-item', { hasText: 'Add Route' }).click();
+        }
+        // The route edit takes the strip from the anchor panel.
+        await expect(page.locator('.route-edit-bar:not(.anchor-edit-bar)')).toBeVisible();
+
+        // And a menu still opens above the route's edit bar.
+        await page.getByRole('button', { name: 'More', exact: true }).click();
+        await expect(page.locator('.ctrl-more-menu')).toBeVisible();
+        expect(await coveredMenuItems(page)).toEqual([]);
+
+        await assertBlazorErrorNotVisible();
+        if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+    });
+}
 
 test('an Adjust panel on an armed anchor stays open when the radius changes elsewhere', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
@@ -211,10 +264,7 @@ test('a Set in flight survives a route edit: the reopened panel stays busy, the 
     await expect(panel.locator('.anchor-edit-set')).toHaveText('Setting...');
 
     // A route edit takes the strip while the PUT is still out.
-    const map = page.locator('#mapDiv.leaflet-container');
-    const box = await map.boundingBox();
-    await map.click({ button: 'right', position: { x: box.width * 0.3, y: box.height * 0.3 } });
-    await page.locator('.ctx-menu-item', { hasText: 'Add Route' }).click();
+    await startRouteFromAddMenu(page);
     await expect(page.locator('.anchor-edit-bar')).toHaveCount(0);
     await page.locator('.route-edit-bar button', { hasText: 'Cancel' }).click();
     send([POSITION]);

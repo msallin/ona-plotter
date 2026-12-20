@@ -13,7 +13,7 @@
    lines" toggle so the helm has one place for all own-ship
    informational chart lines. *@
 
-<div class="map-controls">
+<div class="map-controls @(MoreMenuOpen || FabMenuOpen ? "menu-open" : "")">
     @* Overflow menu anchor. Shows a dot badge when any contained
        toggle is currently active so the helm can tell at a glance
        that Night or Harbor mode is on without opening the menu. *@
