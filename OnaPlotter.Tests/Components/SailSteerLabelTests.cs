@@ -279,21 +279,65 @@ public class SailSteerLabelTests
         await Assert.That(failures).IsEmpty();
     }
 
-    /// <summary>Dead run with no heading: TWD 90 stacks S, P and TWD at the
-    /// dial's right edge, TWD 0 under the HDG pill, TWD 270 at the left
-    /// edge.</summary>
+    /// <summary>Box of the TWD or layline S / P label: the colour-styled
+    /// text (the card's "S" and the readouts carry a class).</summary>
+    private static Box Outside(IRenderedComponent<SailSteer> cut, string text)
+    {
+        var t = cut.FindAll("svg.sailsteer-dial text").Single(e => e.TextContent == text && !e.HasAttribute("class"));
+        var (x, y) = Anchor(t);
+        return BoxAt(x, y, text, double.Parse(t.GetAttribute("font-size")!, CultureInfo.InvariantCulture), bold: true);
+    }
+
+    /// <summary>Dead run with no heading, all three on the right or left
+    /// ray: S and P line up beside each other and the TWD arrow, and TWD,
+    /// which would leave the SVG beside them, moves along the ring above or
+    /// below them.</summary>
     [Test]
     [Arguments(90.0)]
-    [Arguments(0.0)]
     [Arguments(270.0)]
-    public async Task DeadRun_NoHeading_StacksWithinTheSvg(double twd)
+    public async Task DeadRun_NoHeading_AtTheSide_TwdMovesAlongTheRing(double twd)
     {
         using var ctx = new BunitContext();
         var cut = await RenderAsync(ctx, headingDeg: null, 180, 175, twdDeg: twd);
 
         await Assert.That(Overlaps(cut, $"dead run TWD {twd}")).IsEmpty();
-        var outside = LabelBoxes(cut).Where(l => l.Text is "TWD" || (l.Text is "S" or "P" && !l.Readout)).ToList();
-        await Assert.That(outside.Count(l => l.Text != "TWD")).IsGreaterThanOrEqualTo(2);
+        var t = Outside(cut, "TWD");
+        foreach (var b in (Box[])[Outside(cut, "S"), Outside(cut, "P")])
+            await Assert.That(t.Top >= b.Bottom + ClearanceGap || t.Bottom <= b.Top - ClearanceGap).IsTrue();
+    }
+
+    /// <summary>Dead run with no heading, all three on the top ray: each
+    /// moves sideways beside the HDG pill, at the pill's height, rather than
+    /// under it or down the dial.</summary>
+    [Test]
+    public async Task DeadRun_NoHeading_UnderThePill_LinesUpBesideIt()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, headingDeg: null, 180, 175, twdDeg: 0);
+
+        await Assert.That(Overlaps(cut, "dead run TWD 0")).IsEmpty();
+        var pill = Pill(cut);
+        foreach (string text in (string[])["S", "P", "TWD"])
+        {
+            var box = Outside(cut, text);
+            await Assert.That(box.Right < pill.Left || box.Left > pill.Right).IsTrue();
+            await Assert.That(box.Top < pill.Bottom && box.Bottom > pill.Top).IsTrue();
+        }
+    }
+
+    /// <summary>With a heading, a dead run puts S, P and TWD at the bottom:
+    /// S and P keep off the TWD arrow there.</summary>
+    [Test]
+    public async Task DeadRun_LaylineLabels_KeepOffTheTwdArrow()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg, 179, 176);
+
+        // TWD's screen angle is the TWA.
+        var arrow = RayBox(Cx, Cy, 179, SailSteer.TwdArrowInnerR, SailSteer.TwdArrowOuterR, SailSteer.TwdArrowHalfWidth);
+        await Assert.That(Overlaps(cut, "dead run")).IsEmpty();
+        await Assert.That(Outside(cut, "S").Intersects(arrow, 0)).IsFalse();
+        await Assert.That(Outside(cut, "P").Intersects(arrow, 0)).IsFalse();
     }
 
     /// <summary>A magnetic heading against a true TWD (the helm's

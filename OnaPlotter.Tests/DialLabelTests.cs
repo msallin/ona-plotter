@@ -324,6 +324,54 @@ public class DialLabelTests
         await Assert.That(p.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
         await Assert.That(t.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
         await Assert.That(t.Intersects(p, DialLabel.ClearanceGap)).IsFalse();
+        // The tangent walk ran: TWD sits above or below the S / P row.
+        await Assert.That(t.Top >= p.Bottom + DialLabel.ClearanceGap || t.Bottom <= p.Top - DialLabel.ClearanceGap).IsTrue();
+    }
+
+    /// <summary>Chrome beside the dial's right edge: moving off it sideways
+    /// would put the label inside the ring, so that candidate is refused
+    /// and a position along the ring wins.</summary>
+    [Test]
+    public async Task PlaceOutside_RefusesACandidateInsideTheRing()
+    {
+        var chrome = new DialLabel.Box(455, 238, 500, 262);
+        var (x, y) = DialLabel.PlaceOutside(Cx, Cy, 90, 203, "S", 11, bold: true, [chrome], [], View, 197);
+        var box = DialLabel.BoxAt(x, y, "S", 11, bold: true);
+
+        await Assert.That(box.Intersects(chrome, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(NearestRadius(box)).IsGreaterThanOrEqualTo(197);
+        await Assert.That(Inside(box, View)).IsTrue();
+        // Sideways off the chrome alone would have crossed the ring.
+        var (sx, sy) = DialLabel.ShiftClearSideways(
+            DialLabel.Place(Cx, Cy, 90, 203, "S", 11, bold: true, inside: false), "S", 11, bold: true, [chrome]);
+        await Assert.That(NearestRadius(DialLabel.BoxAt(sx, sy, "S", 11, bold: true))).IsLessThan(197);
+    }
+
+    [Test]
+    [Arguments(0.0)]
+    [Arguments(90.0)]
+    [Arguments(135.0)]
+    [Arguments(250.0)]
+    public async Task RayBox_BoundsTheMarksCorners(double deg)
+    {
+        var box = DialLabel.RayBox(Cx, Cy, deg, 180, 200, 3);
+        double rad = deg * Math.PI / 180;
+        double sin = Math.Sin(rad), cos = Math.Cos(rad);
+        foreach (double r in (double[])[180, 200])
+        foreach (double w in (double[])[-3, 3])
+        {
+            double x = Cx + sin * r + cos * w;
+            double y = Cy - cos * r + sin * w;
+            await Assert.That(x).IsBetween(box.Left - 1e-9, box.Right + 1e-9);
+            await Assert.That(y).IsBetween(box.Top - 1e-9, box.Bottom + 1e-9);
+        }
+        // Tight: some corner reaches each side.
+        double[] xs = [.. ((double[])[180, 200]).SelectMany(r => ((double[])[-3, 3]).Select(w => Cx + sin * r + cos * w))];
+        double[] ys = [.. ((double[])[180, 200]).SelectMany(r => ((double[])[-3, 3]).Select(w => Cy - cos * r + sin * w))];
+        await Assert.That(xs.Min()).IsEqualTo(box.Left).Within(1e-9);
+        await Assert.That(xs.Max()).IsEqualTo(box.Right).Within(1e-9);
+        await Assert.That(ys.Min()).IsEqualTo(box.Top).Within(1e-9);
+        await Assert.That(ys.Max()).IsEqualTo(box.Bottom).Within(1e-9);
     }
 
     /// <summary>Three labels on the top ray, where the HDG pill sits: each

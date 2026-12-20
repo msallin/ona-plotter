@@ -198,6 +198,25 @@ public static class DialLabel
         return (baseX, baseY);
     }
 
+    /// <summary>Axis-aligned bounds of a mark drawn along the ray at
+    /// <paramref name="screenDeg"/> from <paramref name="innerRadius"/> to
+    /// <paramref name="outerRadius"/>, <paramref name="halfWidth"/> either
+    /// side of the ray (a tick, or an arrow's bounding rectangle), so a
+    /// label can keep clear of it.</summary>
+    public static Box RayBox(double cx, double cy, double screenDeg,
+        double innerRadius, double outerRadius, double halfWidth)
+    {
+        double rad = screenDeg * Math.PI / 180.0;
+        double sin = Math.Sin(rad);
+        double cos = Math.Cos(rad);
+        // Corners at r * (sin, -cos) +/- halfWidth * (cos, sin).
+        double wx = Math.Abs(cos) * halfWidth;
+        double wy = Math.Abs(sin) * halfWidth;
+        double x1 = cx + sin * innerRadius, x2 = cx + sin * outerRadius;
+        double y1 = cy - cos * innerRadius, y2 = cy - cos * outerRadius;
+        return new Box(Math.Min(x1, x2) - wx, Math.Min(y1, y2) - wy, Math.Max(x1, x2) + wx, Math.Max(y1, y2) + wy);
+    }
+
     /// <summary>Estimated advance width of <paramref name="text"/> in ems.</summary>
     public static double WidthEm(string text, bool bold)
     {
