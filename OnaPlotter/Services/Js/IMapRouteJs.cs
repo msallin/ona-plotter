@@ -40,8 +40,10 @@ public interface IMapRouteJs
     /// pulsing next-WP marker. <paramref name="wpIndex"/> is the
     /// 0-based index of the leg currently being navigated; the JS side
     /// dims earlier legs as "passed". <paramref name="totalNm"/> is the
-    /// route length shown in the tap-the-line popup.</summary>
-    Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm);
+    /// route length shown in the tap-the-line popup. <paramref name="stopping"/>
+    /// draws it dimmed for a pending Stop Navigation.</summary>
+    Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm,
+        bool stopping);
 
     /// <summary>Clear the active course overlay (used on
     /// deactivation, edit-end, page dispose). Drops the waypoint
@@ -60,9 +62,10 @@ public interface IMapRouteJs
     /// doesn't double-draw with the active overlay.</summary>
     Task SetActiveOverlayHiddenAsync(bool hidden);
 
-    /// <summary>Dim the active-route polyline while a Stop Navigation
+    /// <summary>Dim the drawn active route while a Stop Navigation
     /// request is in flight; restored by passing <c>false</c> when the
-    /// SK delta confirms (or the watchdog times out).</summary>
+    /// SK delta confirms (or the watchdog times out). The course line's
+    /// dim rides on the frame (<c>FrameCourseLine.Stopping</c>).</summary>
     Task SetActiveRouteStoppingAsync(bool stopping);
 
     /// <summary>Clear the next-leg course-line overlay (the bearing /

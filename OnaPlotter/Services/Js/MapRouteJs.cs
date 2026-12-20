@@ -29,8 +29,9 @@ public sealed class MapRouteJs : IMapRouteJs
     public Task RemoveRouteAsync(string id)
         => _js.InvokeVoidAsync("removeRoute", id);
 
-    public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm)
-        => _js.InvokeVoidAsync("setActiveRoute", (object)coords, wpIndex, routeId, routeName, totalNm);
+    public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm,
+        bool stopping)
+        => _js.InvokeVoidAsync("setActiveRoute", (object)coords, wpIndex, routeId, routeName, totalNm, stopping);
 
     public Task ClearActiveRouteAsync()
         => _js.InvokeVoidAsync("clearActiveRoute");

@@ -89,6 +89,9 @@ public sealed class ActiveRouteController
     private static readonly TimeSpan RefetchRetryDelay = TimeSpan.FromSeconds(5);
     private string? _activeRouteRegularSuppressed;
     private DateTime? _courseStopPendingUtc;
+    // The stop dim the renderer was last told to show, so a change of
+    // CourseStopPending is pushed once.
+    private bool _stoppingShown;
     private string? _forecastHref;
     private IReadOnlyList<RouteLegForecast> _forecastLegs = [];
     // What the JS layer holds; null after the route was cleared there.
@@ -183,12 +186,25 @@ public sealed class ActiveRouteController
     }
 
     /// <summary>
-    /// Arms the Stop Navigation watchdog. Called from the page's Stop
-    /// path after <c>CourseApi.ClearAsync</c> returns success; the next
-    /// sync tick that still sees a non-null active route after
-    /// <see cref="StopTimeoutSec"/> fires the warning callback.
+    /// Arms the Stop Navigation watchdog and dims the drawn route. Called
+    /// from the page's Stop path after <c>CourseApi.ClearAsync</c> returns
+    /// success; the next sync tick that still sees a non-null active
+    /// route after <see cref="StopTimeoutSec"/> fires the warning callback.
     /// </summary>
-    public void MarkCourseStopPending() => _courseStopPendingUtc = UtcNow();
+    public async Task MarkCourseStopPendingAsync()
+    {
+        _courseStopPendingUtc = UtcNow();
+        await PushStoppingAsync();
+    }
+
+    // The route dim follows CourseStopPending: on when a stop is pending,
+    // off once the server confirmed it or the watchdog gave up.
+    private async Task PushStoppingAsync()
+    {
+        if (CourseStopPending == _stoppingShown) return;
+        _stoppingShown = CourseStopPending;
+        await _routeJs.SetActiveRouteStoppingAsync(_stoppingShown);
+    }
 
     /// <summary>
     /// Wipes the cached href so the next <see cref="SyncAsync"/>
@@ -300,13 +316,13 @@ public sealed class ActiveRouteController
             {
                 _courseStopPendingUtc = null;
                 _stopTimeoutWarning("Stop navigation not confirmed by server - still navigating");
-                await _routeJs.SetActiveRouteStoppingAsync(false);
             }
         }
         // If the delta cleared the route, the pending flag should
         // follow truth - the dimming is moot once the polyline is
         // gone, but the flag drives the watchdog above.
         if (currentHref is null) _courseStopPendingUtc = null;
+        await PushStoppingAsync();
 
         bool hrefChanged = currentHref != _lastActiveRouteHref;
         bool nextWpChanged = nextLat != _lastNextWpLat || nextLon != _lastNextWpLon;
@@ -476,7 +492,8 @@ public sealed class ActiveRouteController
                     ?? availableRoutes.FirstOrDefault(r => r.Id == routeId)?.Name
                     ?? string.Empty;
                 double totalNm = (_activeRouteDistanceTotal ?? 0) / Format.MetersPerNm;
-                await _routeJs.SetActiveRouteAsync(_activeRouteCoords, idx, routeId, routeName, totalNm);
+                await _routeJs.SetActiveRouteAsync(_activeRouteCoords, idx, routeId, routeName, totalNm,
+                    CourseStopPending);
                 // The renderer clamps the next index into the route. While
                 // a fetch is in flight this geometry is about to be
                 // replaced: drawn, but not marked current.

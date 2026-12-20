@@ -60,6 +60,11 @@ public sealed class MapFrameBuilder
     // Settings.WaypointArrivalRadiusMeters.
     public double ArrivalRadiusMeters { get; set; }
 
+    // True while a Stop Navigation waits for the server to clear the
+    // course (ActiveRouteController.CourseStopPending); the page sets it
+    // every tick and the course line is drawn dimmed meanwhile.
+    public bool CourseStopping { get; set; }
+
     // True when the unified ship-track layer is hidden. The page
     // sets this from <c>!Settings.ServerTrackVisible</c> on every
     // tick - when the helm toggles the layer off, per-tick local
@@ -185,7 +190,7 @@ public sealed class MapFrameBuilder
         {
             course = new FrameCourseLine(
                 wpLat.Value, wpLon.Value,
-                ArrivalRadiusMeters);
+                ArrivalRadiusMeters, CourseStopping);
             CourseLineDrawn = true;
         }
         else if (CourseLineDrawn)
@@ -287,7 +292,11 @@ public readonly record struct FrameCourseLine(
     /// negative) suppresses the ring - the route HUD also shows an
     /// "APPROACH alarm off (radius 0 m)" banner in that case so the
     /// helm knows the alarm is disabled.</summary>
-    double ArrivalRadiusMeters);
+    double ArrivalRadiusMeters,
+    /// <summary>A Stop Navigation is pending: every part of the course
+    /// line is drawn dimmed until the server clears the course or the
+    /// watchdog gives up.</summary>
+    bool Stopping);
 
 public readonly record struct FrameCurrentArrow(
     double Lat, double Lon,

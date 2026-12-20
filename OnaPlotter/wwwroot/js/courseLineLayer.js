@@ -55,11 +55,11 @@ const BEARING_OPACITY = 0.7;
 const PULSE_OPACITY = 1;
 const RING_OPACITY = 0.55;
 const STOPPING_OPACITY = 0.3;
-// The stop dim belongs to the drawn course line: held until C# lifts
-// it or clears the line, so a part drawn meanwhile (the ring for a new
-// radius, the pulse once the active route lets it go) comes up dimmed.
-let stopping = false;
-const partOpacity = (own) => (stopping ? STOPPING_OPACITY : own);
+// Whether the drawn parts show the stop dim. C# decides it per frame
+// (FrameCourseLine.stopping); this caches what was applied so the
+// parts are restyled only when it changes.
+let drawnStopping = false;
+const partOpacity = (own, stopping) => (stopping ? STOPPING_OPACITY : own);
 
 const courseLinePulseIcon = L.divIcon({
     className: 'active-wp-icon',
@@ -74,15 +74,17 @@ export function init(map, deps) {
 }
 
 // Draw/update course line: bearing line + arrival-radius ring around
-// the destination + destination pulse.
-export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeters) {
+// the destination + destination pulse. `stopping` draws every part
+// dimmed while a Stop Navigation is pending.
+export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeters, stopping) {
     if (!mapRef) return;
+    const dim = !!stopping;
 
     // Bearing line: boat to next WP. Skip the setLatLngs rebuild when
     // neither endpoint moved since the last call.
     if (!courseLineBearing) {
         courseLineBearing = L.polyline([[selfLat, selfLon], [wpLat, wpLon]], {
-            color: colors.bearing, weight: 2, opacity: partOpacity(BEARING_OPACITY), dashArray: '6,4'
+            color: colors.bearing, weight: 2, opacity: partOpacity(BEARING_OPACITY, dim), dashArray: '6,4'
         }).addTo(mapRef);
         lastBearingSelfLat = selfLat; lastBearingSelfLon = selfLon;
         lastBearingWpLat = wpLat; lastBearingWpLon = wpLon;
@@ -110,7 +112,7 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
             icon: courseLinePulseIcon,
             zIndexOffset: 800,
             interactive: false,
-            opacity: partOpacity(PULSE_OPACITY),
+            opacity: partOpacity(PULSE_OPACITY, dim),
         }).addTo(mapRef);
         lastPulseWpLat = wpLat; lastPulseWpLon = wpLon;
     } else if (wpLat !== lastPulseWpLat || wpLon !== lastPulseWpLon) {
@@ -132,7 +134,7 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
                 radius: arrivalRadiusMeters,
                 color: colors.bearing,
                 weight: 1,
-                opacity: partOpacity(RING_OPACITY),
+                opacity: partOpacity(RING_OPACITY, dim),
                 dashArray: '4,4',
                 fill: false,
                 interactive: false,
@@ -148,6 +150,13 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
         mapRef.removeLayer(courseLineArrivalRing);
         courseLineArrivalRing = null;
         lastRingWpLat = null; lastRingWpLon = null; lastRingRadius = null;
+    }
+
+    if (dim !== drawnStopping) {
+        drawnStopping = dim;
+        courseLineBearing.setStyle({ opacity: partOpacity(BEARING_OPACITY, dim) });
+        if (courseLinePulse) courseLinePulse.setOpacity(partOpacity(PULSE_OPACITY, dim));
+        if (courseLineArrivalRing) courseLineArrivalRing.setStyle({ opacity: partOpacity(RING_OPACITY, dim) });
     }
 }
 
@@ -168,7 +177,7 @@ export function setCoursePulseSuppressed(suppress) {
 }
 
 export function clearCourseLine() {
-    stopping = false;
+    drawnStopping = false;
     if (courseLineBearing && mapRef) { mapRef.removeLayer(courseLineBearing); courseLineBearing = null; }
     if (courseLinePulse && mapRef) { mapRef.removeLayer(courseLinePulse); courseLinePulse = null; }
     if (courseLineArrivalRing && mapRef) { mapRef.removeLayer(courseLineArrivalRing); courseLineArrivalRing = null; }
@@ -185,25 +194,8 @@ export function refreshColors() {
     if (courseLineArrivalRing) courseLineArrivalRing.setStyle({ color: colors.bearing });
 }
 
-// Dim/restore opacity. Called by setActiveRouteStopping in the mux
-// so the helm sees their "Stop Navigation" tap landed without us
-// optimistically tearing the lines down (the SK delta drives the
-// real teardown). With no course line drawn there is nothing to dim.
-export function setStoppingDim(dim) {
-    stopping = !!dim && courseLineBearing !== null;
-    if (courseLineBearing) {
-        try { courseLineBearing.setStyle({ opacity: partOpacity(BEARING_OPACITY) }); } catch (_) { }
-    }
-    if (courseLinePulse) {
-        try { courseLinePulse.setOpacity(partOpacity(PULSE_OPACITY)); } catch (_) { }
-    }
-    if (courseLineArrivalRing) {
-        try { courseLineArrivalRing.setStyle({ opacity: partOpacity(RING_OPACITY) }); } catch (_) { }
-    }
-}
-
 export function dispose() {
-    stopping = false;
+    drawnStopping = false;
     courseLineBearing = null;
     courseLinePulse = null;
     courseLineArrivalRing = null;

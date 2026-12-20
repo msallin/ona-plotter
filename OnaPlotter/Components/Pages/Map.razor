@@ -1421,7 +1421,7 @@
 
     // Course-stop watchdog state lives on ActiveRouteController. The page
     // reads CourseStopPending for HUD-card binding and calls
-    // MarkCourseStopPending() from the StopNavigation flow.
+    // MarkCourseStopPendingAsync() from the StopNavigation flow.
 
     // First-visit welcome + touch coachmark state lives in
     // Map.FirstRun.razor.cs so the onboarding overlays stay together.
@@ -2562,6 +2562,8 @@
             // a local default the autopilot would not agree with.
             _frameBuilder.ArrivalRadiusMeters =
                 Data.CourseArrivalCircleMeters ?? 0.0;
+            // The course line dims while a Stop Navigation is pending.
+            _frameBuilder.CourseStopping = _activeRouteSync?.CourseStopPending ?? false;
             // Helm picks two COG sources independently: one for the
             // HUD numerical readout, one for the on-map COG vector
             // line. The vector source flows through the frame builder
@@ -3443,9 +3445,10 @@
         // the cleared course from the server's still-stale state. Let
         // ActiveRouteController drive the truth; dim the on-map elements
         // so the helm sees their tap landed.
-        _activeRouteSync?.MarkCourseStopPending();
-        if (_routeJs is not null)
-            await _routeJs.SetActiveRouteStoppingAsync(true);
+        if (_activeRouteSync is not null) await _activeRouteSync.MarkCourseStopPendingAsync();
+        // The course line's dim rides on the next frame; ask for it now
+        // rather than at the next delta.
+        HandleDataChangedThrottled();
         await InvokeAsync(StateHasChanged);
 
         if (savedLat is not null && savedLon is not null)

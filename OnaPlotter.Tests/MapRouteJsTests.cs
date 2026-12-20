@@ -78,10 +78,10 @@ public class MapRouteJsTests
         var sut = new MapRouteJs(fake);
         var coords = new[] { new[] { 54.5, 11.2 } };
 
-        await sut.SetActiveRouteAsync(coords, 2, "rid", "rname", 3.5);
+        await sut.SetActiveRouteAsync(coords, 2, "rid", "rname", 3.5, true);
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("setActiveRoute");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(5);
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(6);
         // First arg is the coords array passed as a single object so
         // the JS side reads it as one parameter, not flattened.
         await Assert.That(fake.Calls[0].args[0]).IsSameReferenceAs(coords);
@@ -89,6 +89,7 @@ public class MapRouteJsTests
         await Assert.That(fake.Calls[0].args[2]).IsEqualTo("rid");
         await Assert.That(fake.Calls[0].args[3]).IsEqualTo("rname");
         await Assert.That(fake.Calls[0].args[4]).IsEqualTo(3.5);
+        await Assert.That((bool)fake.Calls[0].args[5]!).IsTrue();
     }
 
     [Test]

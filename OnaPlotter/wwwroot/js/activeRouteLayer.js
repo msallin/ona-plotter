@@ -160,8 +160,9 @@ export function isOverlayHidden() { return activeOverlayHidden; }
 //
 // totalNm is the leg-by-leg route length computed C#-side
 // (RouteProgress.TotalDistanceMeters) and shown in the popup meta row.
-export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
-    lastSetArgs = { coords, wpIdx, routeId, routeName, totalNm };
+// `stopping` draws the route dimmed for a pending Stop Navigation.
+export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopping) {
+    lastSetArgs = { coords, wpIdx, routeId, routeName, totalNm, stopping: !!stopping };
     removeActiveRouteLayer();
     // Suppress redraw while the helm is editing the active route -
     // any in-flight SyncActiveRouteAsync that races the edit (e.g.
@@ -330,6 +331,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm) {
     });
     wpMarkers[idx] = nextWpMarker;
     applyNextWpTitle();
+    if (lastSetArgs.stopping) dimDrawnRoute(true);
 }
 
 // Tooltip HTML for waypoint i: its number ("WP n" on the next one),
@@ -438,8 +440,8 @@ function removeActiveRouteLayer() {
 // (Navigate Here without a route resource, or no course at all).
 export function refreshActiveRoute() {
     if (!lastSetArgs || activeOverlayHidden) return;
-    const { coords, wpIdx, routeId, routeName, totalNm } = lastSetArgs;
-    setActiveRoute(coords, wpIdx, routeId, routeName, totalNm);
+    const { coords, wpIdx, routeId, routeName, totalNm, stopping } = lastSetArgs;
+    setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopping);
 }
 
 // Toggle the "edit-active-route in progress" suppression flag. While
@@ -479,8 +481,15 @@ export function setActiveOverlayHidden(hidden) {
 // legs and dots are drawn dim to begin with). The invisible tap targets
 // (hit line, waypoint discs) are skipped so neither the dim nor the
 // restore paints them in. The pulse marker has no setStyle and is left
-// alone. Course-line dimming is delegated to the courseLineLayer.
+// alone. The course line's dim rides on the frame. C# decides the dim;
+// the last call's value is kept with the drawing's other arguments so a
+// redraw from the cache (palette change) comes up the same.
 export function setActiveRouteStoppingPolyline(stopping) {
+    if (lastSetArgs) lastSetArgs.stopping = !!stopping;
+    dimDrawnRoute(!!stopping);
+}
+
+function dimDrawnRoute(stopping) {
     if (!mapRef || !activeRouteLayer) return;
     activeRouteLayer.eachLayer(function (l) {
         const cls = l.options && l.options.className;
