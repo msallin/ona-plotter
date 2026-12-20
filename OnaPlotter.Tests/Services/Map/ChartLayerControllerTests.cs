@@ -929,6 +929,69 @@ public class ChartLayerControllerTests
         await Assert.That(js.OrderPushes).IsEmpty();
     }
 
+    /// <summary>Saved order a, b, c with a and c drawn: b sits in the
+    /// middle of the stack the helm set up.</summary>
+    private static async Task<(ChartLayerController ctrl, FakeOverlaysJs js)> MidOrderRig()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-c"], order: ["sk-a", "sk-b", "sk-c"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b"), Chart("sk-c")]);
+        js.OrderPushes.Clear();
+        return (ctrl, js);
+    }
+
+    [Test]
+    public async Task Chip_On_For_A_Mid_Order_Chart_Pushes_The_Saved_Order()
+    {
+        // JS stacks the new layer on top; the push puts b back under c.
+        var (ctrl, js) = await MidOrderRig();
+
+        await ctrl.ToggleAsync(Chart("sk-b"), true);
+
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
+        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
+            ["sk-a", "sk-b", "sk-c"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Tick_For_A_Mid_Order_Chart_Pushes_The_Saved_Order()
+    {
+        var (ctrl, js) = await MidOrderRig();
+
+        await ctrl.ToggleQuickBarAsync(Chart("sk-b"), true);
+
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
+        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
+            ["sk-a", "sk-b", "sk-c"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Enable_Batch_Pushes_The_Saved_Order_Once()
+    {
+        // First-run seeding: one push for the whole batch.
+        var (ctrl, js, _, _, _) = New();
+
+        await ctrl.EnableAsync(OfflineList());
+
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
+        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
+            BuiltInIds, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Enable_That_Draws_Nothing_Pushes_No_Order()
+    {
+        var (ctrl, js) = await MidOrderRig();
+        js.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        var noTiles = Chart("sk-d");
+        noTiles.TilemapUrl = null;
+
+        await ctrl.ToggleAsync(Chart("sk-b"), true);
+        await ctrl.EnableAsync([noTiles]);
+
+        await Assert.That(js.OrderPushes).IsEmpty();
+    }
+
     [Test]
     public async Task Restore_Order_Push_Failure_Toasts()
     {

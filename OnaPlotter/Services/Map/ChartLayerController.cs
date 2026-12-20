@@ -102,32 +102,21 @@ public sealed class ChartLayerController
     {
         var drawn = await DrawAsync(listed, IsSavedButNotDrawn);
         if (drawn.Count == 0) return;
-        await AdoptAsync(drawn);
-        // JS stacks every new layer on top, so charts restored after
-        // others (the server's, once it is up) would cover the built-ins
-        // whatever the helm's order says.
-        if (_disposed) return;
-        try
-        {
-            await _overlaysJs.SetChartLayerOrderAsync([.. _settings.ChartOrder]);
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            _toastError("stack", $"could not restore the draw order ({ex.Message})");
-        }
+        await SettleDrawnAsync(drawn);
     }
 
     /// <summary>
     /// Switches charts on and saves them: at most one write each of the
     /// enabled set, the draw order and the quick bar for the whole batch
-    /// (first-run seeding passes several). A chart whose layer JS
-    /// rejects is toasted and not saved.
+    /// (first-run seeding passes several), then re-applies the saved
+    /// draw order. A chart whose layer JS rejects is toasted and not
+    /// saved.
     /// </summary>
     public async Task EnableAsync(IEnumerable<SignalkChart> charts)
     {
         var drawn = await DrawAsync(charts, static _ => true);
         if (drawn.Count == 0) return;
-        await AdoptAsync(drawn);
+        await SettleDrawnAsync(drawn);
         // A chart saved but not drawn (its layer failed earlier) is
         // already in the saved set.
         if (drawn.TrueForAll(_settings.EnabledChartIds.Contains)) return;
@@ -259,13 +248,32 @@ public sealed class ChartLayerController
     }
 
     /// <summary>
-    /// Gives newly drawn charts a place in the draw order and the quick
-    /// bar, one write each for the whole batch. Appending puts a new
-    /// chart at the top of the draw stack (last .addTo wins) and gives
-    /// the reorder arrows something to move; the quick-bar chip lets
-    /// the helm hide an auto-enabled chart (first-run seeding, restore)
-    /// again.
+    /// Finishes a batch that drew charts (restore and every enable path
+    /// share it): gives the new charts a place in the draw order and the
+    /// quick bar, one write each for the whole batch, then pushes the
+    /// saved order to JS. Appending puts a chart never ordered before at
+    /// the top of the stack and gives the reorder arrows something to
+    /// move; the quick-bar chip lets the helm hide an auto-enabled chart
+    /// (first-run seeding, restore) again. The push is needed because JS
+    /// stacks every new layer on top: a chart re-enabled from the middle
+    /// of the order, or the server's charts restored after the
+    /// built-ins, would otherwise cover what the helm's order puts above
+    /// them.
     /// </summary>
+    private async Task SettleDrawnAsync(List<string> drawn)
+    {
+        await AdoptAsync(drawn);
+        if (_disposed) return;
+        try
+        {
+            await _overlaysJs.SetChartLayerOrderAsync([.. _settings.ChartOrder]);
+        }
+        catch (Microsoft.JSInterop.JSException ex)
+        {
+            _toastError("stack", $"could not restore the draw order ({ex.Message})");
+        }
+    }
+
     private async Task AdoptAsync(List<string> drawn)
     {
         var ordered = new HashSet<string>(_settings.ChartOrder, StringComparer.Ordinal);
