@@ -21,15 +21,49 @@ public static class ChartListMerge
     /// The list to hold once a fetch answered <paramref name="fetched"/>.
     /// Returns <paramref name="current"/> itself when nothing changes: a
     /// built-ins-only answer never replaces a list holding the server's
-    /// charts, and an answer with the same ids in the same order adds
-    /// nothing. Otherwise returns <paramref name="fetched"/>.
+    /// charts, and an answer carrying the same charts in the same order
+    /// (every field equal, see <see cref="SameChart"/>) adds nothing.
+    /// Otherwise returns <paramref name="fetched"/>, so a changed name,
+    /// tile URL, zoom range or bounds is never dropped.
     /// </summary>
     public static IReadOnlyList<SignalkChart> Apply(
         IReadOnlyList<SignalkChart> current, IReadOnlyList<SignalkChart> fetched)
     {
         if (HoldsServerCharts(current) && !HoldsServerCharts(fetched)) return current;
-        bool sameIds = current.Select(c => c.Identifier)
-            .SequenceEqual(fetched.Select(c => c.Identifier), StringComparer.Ordinal);
-        return sameIds ? current : fetched;
+        return current.SequenceEqual(fetched, ChartComparer.Instance) ? current : fetched;
+    }
+
+    /// <summary>
+    /// True when two descriptors are the same chart with the same data.
+    /// When adding a property to <see cref="SignalkChart"/>, compare it
+    /// here; <c>ChartListMergeTests</c> changes every public property in
+    /// turn and fails for one this misses.
+    /// </summary>
+    public static bool SameChart(SignalkChart a, SignalkChart b) =>
+        a.Identifier == b.Identifier
+        && a.Name == b.Name
+        && a.Description == b.Description
+        && a.Type == b.Type
+        && a.Format == b.Format
+        && a.TilemapUrl == b.TilemapUrl
+        && a.Url == b.Url
+        && a.MinZoom == b.MinZoom
+        && a.MaxZoom == b.MaxZoom
+        && (a.Bounds ?? []).SequenceEqual(b.Bounds ?? [])
+        && (a.Bounds is null) == (b.Bounds is null)
+        && a.AllowUpscale == b.AllowUpscale
+        && a.Attribution == b.Attribution
+        && a.IsTrustedAttribution == b.IsTrustedAttribution
+        && a.Opacity.Equals(b.Opacity);
+
+    private sealed class ChartComparer : IEqualityComparer<SignalkChart>
+    {
+        public static readonly ChartComparer Instance = new();
+
+        public bool Equals(SignalkChart? x, SignalkChart? y) =>
+            ReferenceEquals(x, y) || (x is not null && y is not null && SameChart(x, y));
+
+        // Only Equals is used (SequenceEqual); the id is a valid hash.
+        public int GetHashCode(SignalkChart obj) => StringComparer.Ordinal.GetHashCode(obj.Identifier);
     }
 }
