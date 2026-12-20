@@ -414,7 +414,10 @@ public sealed class ChartLayerController
             {
                 var target = Target(id);
                 // A retry for another target (the helm or the list changed
-                // it during the wait) starts with a fresh schedule.
+                // it during the wait) starts with a fresh schedule. A target
+                // that flips at every wait would retry for as long as it
+                // flips; each flip is a new list or a tap, so that is bounded
+                // by what the server and the helm do.
                 if (failures > 0 && !SameTarget(target, failedFor)) failures = 0;
                 bool adding = !_applied.ContainsKey(id);
                 string verb = adding ? "enable" : target is null ? "disable" : "update";
@@ -530,7 +533,7 @@ public sealed class ChartLayerController
         foreach (var group in _toasts.GroupBy(t => (t.Error, t.Message)))
         {
             var names = group.Select(t => t.Name).Distinct()
-                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
             string who = names.Count == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
             (group.Key.Error ? _toastError : _toastInfo)(who, group.Key.Message);
         }
@@ -580,13 +583,17 @@ public sealed class ChartLayerController
             chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
     }
 
-    /// <summary>Saves the draw order; it reaches JS only through
-    /// <see cref="PushOrderIfQuietAsync"/>.</summary>
+    /// <summary>Saves the draw order and offers it to JS through
+    /// <see cref="PushOrderIfQuietAsync"/>, which pushes only if it changes
+    /// the drawn stack and no loop or batch is still running (they push
+    /// when they end). Covers every save: a reorder, and order slots that
+    /// land after the layers' adds answered (seeding, slow storage).</summary>
     private async Task SaveOrderAsync(IEnumerable<string> order)
     {
         if (_disposed) return;
         await _settings.SetChartOrderAsync(order);
         OnChartOrderChanged?.Invoke();
+        await PushOrderIfQuietAsync();
     }
 
     /// <summary>
@@ -624,7 +631,6 @@ public sealed class ChartLayerController
         // Pushed to JS on the one order path (once no loop is running), so
         // z-index on each layer matches.
         await SaveOrderAsync(order);
-        await PushOrderIfQuietAsync();
     }
 
     /// <summary>

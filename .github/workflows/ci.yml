@@ -61,6 +61,10 @@ jobs:
       # the step above. A non-zero exit propagates a red CI.
       - name: Test (C# unit + bUnit component)
         run: dotnet run --project OnaPlotter.Tests --configuration Release --no-build
+        env:
+          # The chart-controller interleaving fuzz runs 200 seeds locally;
+          # CI runs 600 (a few seconds).
+          ONA_FUZZ_SEEDS: '600'
 
       # All JS unit tests: wwwroot/js interop modules (plus their
       # __tests__/*.test.mjs ES-module suites), the deploy/ plugin shim

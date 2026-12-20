@@ -307,6 +307,8 @@ dotnet test OnaPlotter.Tests/OnaPlotter.Tests.csproj   # same runner
 Add when the function under test has algebraic invariants
 (commutativity, monotonicity, bounded output range) that a hand-picked
 case set wouldn't catch. Seed the PRNG so failures reproduce.
+`ChartLayerControllerFuzzTests` runs 200 seeds locally and 600 in CI
+(`ONA_FUZZ_SEEDS`).
 
 ### 4. API contract tests
 

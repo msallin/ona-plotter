@@ -1644,6 +1644,46 @@ public class ChartLayerControllerTests
     }
 
     [Test]
+    public async Task Seeding_Pushes_The_Saved_Order_With_The_Seeded_Charts()
+    {
+        // First run with a server sea map: OSM, OpenSeaMap and the sea map
+        // are drawn at once (JS answers synchronously, inside the seed's
+        // batch), and their order slots are saved after. The order must
+        // still reach JS, or every seeded layer sits at the same z.
+        var (ctrl, js, settings, _, _) = New();
+        List<SignalkChart> listed = [.. BuiltInCharts.All, Chart("sk-sea", "Bahamas Sea Map")];
+        await ctrl.RestoreAsync(listed);
+
+        await ctrl.SeedDefaultsOnceAsync(listed);
+        await ctrl.WhenIdleAsync();
+
+        await Assert.That(js.OrderPushes[^1]).IsEquivalentTo(
+            settings.ChartOrder, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(js.OrderPushes[^1]).Contains("sk-sea");
+    }
+
+    [Test]
+    public async Task Seeding_With_Slow_Storage_Pushes_The_Saved_Order()
+    {
+        // The same with storage answering after the layers are in: the
+        // order slots land once every loop has finished.
+        var (ctrl, js, settings, _, _) = New();
+        List<SignalkChart> listed = [.. BuiltInCharts.All, Chart("sk-sea", "Bahamas Sea Map")];
+        await ctrl.RestoreAsync(listed);
+        var write = new TaskCompletionSource();
+        settings.NextEnabledWriteGate = write;
+
+        var seeding = ctrl.SeedDefaultsOnceAsync(listed);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "openseamap", "sk-sea"]);
+        write.SetResult();
+        await seeding;
+        await ctrl.WhenIdleAsync();
+
+        await Assert.That(js.OrderPushes[^1]).IsEquivalentTo(
+            ["osm", "openseamap", "sk-sea"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Seeding_Returns_Without_Waiting_For_Refused_Layers()
     {
         // The Map page awaits the seed in its bootstrap: a refused add,
