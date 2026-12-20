@@ -51,6 +51,7 @@
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
+@inject ILogger<OnaPlotter.Services.Map.ChartLayerController> ChartLayerLogger
 @inject ILogger<Map> Logger
 @inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
 @inject OnaPlotter.Services.Weather.WeatherForecastStore WeatherStore
@@ -1559,8 +1560,9 @@
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
         _charts = new OnaPlotter.Services.Map.ChartLayerController(
-            _overlaysJs, Settings, Settings, Time,
-            toastError: (chartName, msg) => Toasts.Error($"Chart {chartName}: {msg}"))
+            _overlaysJs, Settings, Settings, Time, ChartLayerLogger,
+            toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
+            toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"))
         {
             // Re-sort the page-side availableCharts list when the
             // controller mutates the persisted draw order. The

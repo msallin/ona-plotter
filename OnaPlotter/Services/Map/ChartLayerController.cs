@@ -63,8 +63,14 @@ public sealed class ChartLayerController
     private readonly IMapOverlaysJs _overlaysJs;
     private readonly IChartSettings _settings;
     private readonly IMapDisplaySettings _display;
+    /// <summary>Failure and notice toasts raised within this window are
+    /// shown as one per message, naming every chart.</summary>
+    internal static readonly TimeSpan ToastWindow = TimeSpan.FromMilliseconds(500);
+
     private readonly TimeProvider _time;
-    private readonly Action<string, string> _toastError;       // (chart name, message)
+    private readonly ILogger<ChartLayerController> _logger;
+    private readonly Action<string, string> _toastError;       // (chart names, message)
+    private readonly Action<string, string> _toastInfo;        // (chart names, message)
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposedToken;
 
@@ -82,8 +88,19 @@ public sealed class ChartLayerController
 
     // The reconciler.
     private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
-    private int _kicking;
+    /// <summary>True while a call's synchronous part runs (kicking loops,
+    /// whose first JS answers can arrive at once): the order is pushed
+    /// and toasts are shown once it ends, not per loop.</summary>
+    private bool _inBatch;
+    /// <summary>A layer was added since the last push (JS puts it on top).</summary>
     private bool _orderDirty;
+    /// <summary>The drawn charts in the order last pushed.</summary>
+    private List<string> _pushedStack = [];
+    private readonly List<(bool Error, string Name, string Message)> _toasts = [];
+    private bool _toastFlushPending;
+    /// <summary>Ids whose loop gave up and that aren't in line since
+    /// (tests).</summary>
+    private readonly HashSet<string> _gaveUp = new(StringComparer.Ordinal);
     private bool _haveList;
     private bool _disposed;
 
@@ -97,6 +114,9 @@ public sealed class ChartLayerController
     /// construction. Same binding rationale + caveat as
     /// <see cref="EnabledCharts"/>.</summary>
     public HashSet<string> QuickBarCharts => _quickBar;
+
+    /// <summary>Charts whose loop gave up and that aren't in line since.</summary>
+    internal IReadOnlySet<string> GaveUp => _gaveUp;
 
     /// <summary>Bumps on every change to <see cref="QuickBarCharts"/>, so
     /// a renderer can cache what it derives from the set.</summary>
@@ -113,13 +133,17 @@ public sealed class ChartLayerController
         IChartSettings settings,
         IMapDisplaySettings display,
         TimeProvider time,
-        Action<string, string> toastError)
+        ILogger<ChartLayerController> logger,
+        Action<string, string> toastError,
+        Action<string, string> toastInfo)
     {
         _overlaysJs = overlaysJs ?? throw new ArgumentNullException(nameof(overlaysJs));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _display = display ?? throw new ArgumentNullException(nameof(display));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
+        _toastInfo = toastInfo ?? throw new ArgumentNullException(nameof(toastInfo));
         _disposedToken = _disposeCts.Token;
         _wanted.UnionWith(_settings.EnabledChartIds);
         _quickBar.UnionWith(_settings.QuickBarChartIds);
@@ -153,11 +177,23 @@ public sealed class ChartLayerController
         var touched = new HashSet<string>(next.Keys, StringComparer.Ordinal);
         touched.UnionWith(_listed.Keys);
         touched.UnionWith(_applied.Keys);
-        _listed = next;
-        _haveList = true;
-        foreach (var id in _wanted)
-            if (_listed.ContainsKey(id)) Adopt(id);
-        return CommitAsync(touched);
+        InBatch(() =>
+        {
+            // A drawn chart the server stops offering comes off the map
+            // below; say so, or it would just vanish.
+            foreach (var (id, shown) in _applied)
+            {
+                if (next.ContainsKey(id) || !_wanted.Contains(id)) continue;
+                _logger.LogInformation("Chart {Id} is no longer in the server's chart list; hiding it until it is back", id);
+                Report(error: false, shown.Name, "no longer offered by the server; hidden until it is back");
+            }
+            _listed = next;
+            _haveList = true;
+            foreach (var id in _wanted)
+                if (_listed.ContainsKey(id)) Adopt(id);
+            Kick(touched);
+        });
+        return PersistAndSettleAsync(touched);
     }
 
     /// <summary>
@@ -200,7 +236,11 @@ public sealed class ChartLayerController
     /// helm's choice to switch every chart off (common with offline
     /// tiles), including an off made while the seed is still drawing. Not
     /// marked done without a list (none fetched yet) or once the page is
-    /// gone (nothing was saved), so a later visit seeds again.
+    /// gone (nothing was saved, or the choice was saved but not marked: the
+    /// next visit seeds the same charts again, which changes nothing).
+    /// It returns once the choice is saved and marked, without waiting
+    /// for the layers: a refused add retries for up to 14 s, which must
+    /// not hold up the Map page's bootstrap.
     /// <para>On a first boot with the server offline only the built-ins
     /// are listed, so no Signal K "seamap" chart is seeded: seeding is a
     /// one-time default, and enabling charts that turn up later would
@@ -209,12 +249,10 @@ public sealed class ChartLayerController
     public async Task SeedDefaultsOnceAsync(IReadOnlyList<SignalkChart> listed)
     {
         if (_settings.ChartsSeeded || _disposed || listed.Count == 0) return;
-        var ids = Want(listed.Where(IsSeedDefault));
-        Kick(ids);
+        InBatch(() => Kick(Want(listed.Where(IsSeedDefault))));
         await PersistAsync();
         if (_disposed) return;
         await _settings.MarkChartsSeededAsync();
-        await SettleAsync(ids);
     }
 
     /// <summary>The built-ins (matched by id: a server could also publish
@@ -227,7 +265,6 @@ public sealed class ChartLayerController
 
     private Task DisableAsync(SignalkChart chart)
     {
-        Know(chart);
         _wanted.Remove(chart.Identifier);
         return CommitAsync([chart.Identifier]);
     }
@@ -267,13 +304,34 @@ public sealed class ChartLayerController
         if (!_settings.ChartOrder.Contains(id)) _needOrderSlot.Add(id);
     }
 
-    /// <summary>Persists desired state, then lets the reconciler bring the
-    /// touched charts' layers in line and waits for it.</summary>
-    private async Task CommitAsync(IReadOnlyCollection<string> touched)
+    /// <summary>Kicks the touched charts' loops, persists desired state,
+    /// and waits for the layers to be in line.</summary>
+    private Task CommitAsync(IReadOnlyCollection<string> touched)
     {
-        Kick(touched);
+        InBatch(() => Kick(touched));
+        return PersistAndSettleAsync(touched);
+    }
+
+    private async Task PersistAndSettleAsync(IEnumerable<string> touched)
+    {
         await PersistAsync();
         await SettleAsync(touched);
+    }
+
+    /// <summary>Runs a call's synchronous part as one batch: one order
+    /// push and one round of toasts for everything it set off.</summary>
+    private void InBatch(Action body)
+    {
+        _inBatch = true;
+        try
+        {
+            body();
+        }
+        finally
+        {
+            _inBatch = false;
+            if (!_toastFlushPending) FlushToasts();
+        }
     }
 
     /// <summary>Writes whatever part of desired state differs from the
@@ -295,26 +353,18 @@ public sealed class ChartLayerController
 
     // --- The reconciler ---
 
-    /// <summary>Starts the loop of each id that has none. Loops that
-    /// finish at once (a JS call answering synchronously) don't push the
-    /// order while the batch is still being kicked: one push per batch.</summary>
+    /// <summary>Starts the loop of each id that has none. Called inside a
+    /// batch, so loops that finish at once (a JS call answering
+    /// synchronously) don't push the order one by one.</summary>
     private void Kick(IEnumerable<string> ids)
     {
-        _kicking++;
-        try
+        foreach (var id in ids)
         {
-            foreach (var id in ids)
-            {
-                if (_disposed || _loops.ContainsKey(id)) continue;
-                // A loop whose JS answers synchronously is already done
-                // (and has unregistered itself) when this returns.
-                var loop = ReconcileAsync(id);
-                if (!loop.IsCompleted) _loops[id] = loop;
-            }
-        }
-        finally
-        {
-            _kicking--;
+            if (_disposed || _loops.ContainsKey(id)) continue;
+            // A loop whose JS answers synchronously is already done (and
+            // has unregistered itself) when this returns.
+            var loop = ReconcileAsync(id);
+            if (!loop.IsCompleted) _loops[id] = loop;
         }
     }
 
@@ -356,11 +406,16 @@ public sealed class ChartLayerController
     private async Task ReconcileAsync(string id)
     {
         int failures = 0;
+        SignalkChart? failedFor = null;
+        _gaveUp.Remove(id);
         try
         {
             while (!_disposed && !InLine(id))
             {
                 var target = Target(id);
+                // A retry for another target (the helm or the list changed
+                // it during the wait) starts with a fresh schedule.
+                if (failures > 0 && !SameTarget(target, failedFor)) failures = 0;
                 bool adding = !_applied.ContainsKey(id);
                 string verb = adding ? "enable" : target is null ? "disable" : "update";
                 try
@@ -389,10 +444,15 @@ public sealed class ChartLayerController
                     var name = (target ?? _applied.GetValueOrDefault(id))?.Name ?? id;
                     if (failures == RetrySchedule.Count)
                     {
-                        _toastError(name, $"still could not {verb} after {failures + 1} tries ({ex.Message})");
+                        string hint = verb == "disable"
+                            ? "tap the chip to try again"
+                            : "tap the chip to try again, or untick it in Layers to stop";
+                        Report(error: true, name, $"still could not {verb} after {failures + 1} tries ({ex.Message}); {hint}");
+                        _gaveUp.Add(id);
                         break;
                     }
-                    if (failures == 0) _toastError(name, $"could not {verb} ({ex.Message})");
+                    if (failures == 0) Report(error: true, name, $"could not {verb} ({ex.Message})");
+                    failedFor = target;
                     await Task.Delay(RetrySchedule[failures++], _time, _disposedToken);
                 }
             }
@@ -408,14 +468,23 @@ public sealed class ChartLayerController
         await PushOrderIfQuietAsync();
     }
 
-    /// <summary>JS stacks every new layer on top, so once a batch has
-    /// added layers (a chart re-enabled from the middle of the order, the
-    /// server's charts after the built-ins) the saved order is pushed
-    /// again, once, when no loop is still running.</summary>
+    /// <summary>
+    /// The one path the draw order takes to JS, once no loop is running:
+    /// pushed when a layer was added since the last push (JS stacks every
+    /// new layer on top: a chart re-enabled from the middle of the order,
+    /// the server's charts after the built-ins) or when the saved order
+    /// now ranks the drawn charts differently (a reorder, or an order slot
+    /// saved only after the layer's add answered, storage being slower
+    /// than JS). The comparison is against what was pushed, so it holds
+    /// however the saves and the JS answers interleave.
+    /// </summary>
     private async Task PushOrderIfQuietAsync()
     {
-        if (!_orderDirty || _loops.Count > 0 || _kicking > 0 || _disposed) return;
+        if (_loops.Count > 0 || _inBatch || _disposed) return;
+        var stack = _settings.ChartOrder.Where(_applied.ContainsKey).ToList();
+        if (!_orderDirty && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
         _orderDirty = false;
+        _pushedStack = stack;
         try
         {
             await _overlaysJs.SetChartLayerOrderAsync([.. _settings.ChartOrder]);
@@ -424,6 +493,48 @@ public sealed class ChartLayerController
         {
             _toastError("stack", $"could not restore the draw order ({ex.Message})");
         }
+    }
+
+    private static bool SameTarget(SignalkChart? a, SignalkChart? b) =>
+        a is null ? b is null : b is not null && ChartListMerge.SameChart(a, b);
+
+    /// <summary>Queues a toast; a batch shows its own at its end, others
+    /// wait <see cref="ToastWindow"/> so a burst (every chart refused by a
+    /// JS regression, retries waking together) is one toast per message
+    /// naming every chart, not one per chart.</summary>
+    private void Report(bool error, string name, string message)
+    {
+        _toasts.Add((error, name, message));
+        if (_inBatch || _toastFlushPending) return;
+        _toastFlushPending = true;
+        _ = FlushToastsLaterAsync();
+    }
+
+    private async Task FlushToastsLaterAsync()
+    {
+        try
+        {
+            await Task.Delay(ToastWindow, _time, _disposedToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;   // The page is gone.
+        }
+        _toastFlushPending = false;
+        FlushToasts();
+    }
+
+    private void FlushToasts()
+    {
+        if (_disposed) return;
+        foreach (var group in _toasts.GroupBy(t => (t.Error, t.Message)))
+        {
+            var names = group.Select(t => t.Name).Distinct()
+                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+            string who = names.Count == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
+            (group.Key.Error ? _toastError : _toastInfo)(who, group.Key.Message);
+        }
+        _toasts.Clear();
     }
 
     /// <summary>Pushes one chart layer to JS; a JS refusal throws for the
@@ -469,6 +580,8 @@ public sealed class ChartLayerController
             chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
     }
 
+    /// <summary>Saves the draw order; it reaches JS only through
+    /// <see cref="PushOrderIfQuietAsync"/>.</summary>
     private async Task SaveOrderAsync(IEnumerable<string> order)
     {
         if (_disposed) return;
@@ -508,19 +621,10 @@ public sealed class ChartLayerController
         if (swapWith < 0 || swapWith >= order.Count) return;
         (order[idx], order[swapWith]) = (order[swapWith], order[idx]);
 
+        // Pushed to JS on the one order path (once no loop is running), so
+        // z-index on each layer matches.
         await SaveOrderAsync(order);
-
-        // Push the new draw order to JS so z-index on each layer
-        // matches. JS regressions are toasted so the helm sees a
-        // failure rather than a silently-wedged UI.
-        try
-        {
-            await _overlaysJs.SetChartLayerOrderAsync(order.ToArray());
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            _toastError(chart.Name, $"reorder failed ({ex.Message})");
-        }
+        await PushOrderIfQuietAsync();
     }
 
     /// <summary>
