@@ -49,8 +49,7 @@ public static class ChartListMerge
         && a.Url == b.Url
         && a.MinZoom == b.MinZoom
         && a.MaxZoom == b.MaxZoom
-        && (a.Bounds ?? []).SequenceEqual(b.Bounds ?? [])
-        && (a.Bounds is null) == (b.Bounds is null)
+        && (a.Bounds is null ? b.Bounds is null : b.Bounds is not null && a.Bounds.SequenceEqual(b.Bounds))
         && a.AllowUpscale == b.AllowUpscale
         && a.Attribution == b.Attribution
         && a.IsTrustedAttribution == b.IsTrustedAttribution
