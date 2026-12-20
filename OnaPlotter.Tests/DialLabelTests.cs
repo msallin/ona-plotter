@@ -281,4 +281,86 @@ public class DialLabelTests
     {
         await Assert.That(DialLabel.ShiftClearSideways((12.5, 40), "P", 11, bold: true, [])).IsEqualTo((12.5, 40.0));
     }
+
+    private static readonly DialLabel.Box View = new(0, 0, 500, 500);
+
+    private static bool Inside(DialLabel.Box b, DialLabel.Box v) =>
+        b.Left >= v.Left && b.Top >= v.Top && b.Right <= v.Right && b.Bottom <= v.Bottom;
+
+    private static double NearestRadius(DialLabel.Box b)
+    {
+        double dx = Math.Max(Math.Max(b.Left - Cx, Cx - b.Right), 0);
+        double dy = Math.Max(Math.Max(b.Top - Cy, Cy - b.Bottom), 0);
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    [Test]
+    public async Task PlaceOutside_WithNothingInTheWay_MatchesPlainPlacement()
+    {
+        var plain = DialLabel.Place(Cx, Cy, 130, 210, "TWD", 10, bold: true, inside: false);
+        var outside = DialLabel.PlaceOutside(Cx, Cy, 130, 210, "TWD", 10, bold: true, [], [], View, 197);
+
+        await Assert.That(outside).IsEqualTo(plain);
+    }
+
+    /// <summary>Three labels on one ray at the dial's right edge: the
+    /// outward stack would leave the view box, so the last one moves along
+    /// the ring instead; all stay inside, clear of each other and of the
+    /// ring.</summary>
+    [Test]
+    [Arguments(90.0)]
+    [Arguments(270.0)]
+    public async Task PlaceOutside_StackAtTheSide_StaysInsideTheViewBox(double deg)
+    {
+        var s = Placed(deg, 203, "S", 11, []);
+        var p = Placed(deg, 203, "P", 11, [s]);
+        var t = Placed(deg, 210, "TWD", 10, [s, p]);
+
+        foreach (var b in (DialLabel.Box[])[s, p, t])
+        {
+            await Assert.That(Inside(b, View)).IsTrue();
+            await Assert.That(NearestRadius(b)).IsGreaterThanOrEqualTo(197);
+        }
+        await Assert.That(p.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(t.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(t.Intersects(p, DialLabel.ClearanceGap)).IsFalse();
+    }
+
+    /// <summary>Three labels on the top ray, where the HDG pill sits: each
+    /// moves beside the pill and beside the labels before it.</summary>
+    [Test]
+    public async Task PlaceOutside_StackUnderThePill_LinesUpBesideIt()
+    {
+        var pill = new DialLabel.Box(207, 2, 293, 44);
+        var s = Placed(0, 203, "S", 11, [], pill);
+        var p = Placed(0, 203, "P", 11, [s], pill);
+        var t = Placed(0, 210, "TWD", 10, [s, p], pill);
+
+        foreach (var b in (DialLabel.Box[])[s, p, t])
+        {
+            await Assert.That(b.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
+            await Assert.That(Inside(b, View)).IsTrue();
+        }
+        await Assert.That(p.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(t.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(t.Intersects(p, DialLabel.ClearanceGap)).IsFalse();
+    }
+
+    [Test]
+    public async Task PlaceOutside_NothingFits_ReturnsTheTouchingPosition()
+    {
+        var tiny = new DialLabel.Box(0, 0, 10, 10);
+        var plain = DialLabel.Place(Cx, Cy, 45, 210, "TWD", 10, bold: true, inside: false);
+
+        await Assert.That(DialLabel.PlaceOutside(Cx, Cy, 45, 210, "TWD", 10, bold: true, [], [], tiny, 197))
+            .IsEqualTo(plain);
+    }
+
+    private static DialLabel.Box Placed(double deg, double edge, string text, double fontSize,
+        DialLabel.Box[] placed, DialLabel.Box? chrome = null)
+    {
+        DialLabel.Box[] fixedChrome = chrome is { } c ? [c] : [];
+        var (x, y) = DialLabel.PlaceOutside(Cx, Cy, deg, edge, text, fontSize, bold: true, fixedChrome, placed, View, 197);
+        return DialLabel.BoxAt(x, y, text, fontSize, bold: true);
+    }
 }

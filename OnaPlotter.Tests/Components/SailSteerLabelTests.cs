@@ -45,12 +45,12 @@ public class SailSteerLabelTests
     private static double Rad(double deg) => deg * Math.PI / 180.0;
 
     private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
-        double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0)
+        double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0, double? twdDeg = null)
     {
         var data = new NavigationData();
         if (headingDeg is double h) data.Apply("navigation.headingTrue", Rad(h));
-        double twdDeg = (((headingDeg ?? HeadingDeg) + twaDeg + twdOffsetDeg) % 360 + 360) % 360;
-        data.Apply("environment.wind.directionTrue", Rad(twdDeg));
+        double twd = twdDeg ?? (((headingDeg ?? HeadingDeg) + twaDeg + twdOffsetDeg) % 360 + 360) % 360;
+        data.Apply("environment.wind.directionTrue", Rad(twd));
         data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
         data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
         data.Apply("environment.wind.angleApparent", Rad(awaDeg));
@@ -213,6 +213,9 @@ public class SailSteerLabelTests
         var labels = LabelBoxes(cut);
         for (int i = 0; i < labels.Count; i++)
         {
+            var b = labels[i].Box;
+            if (b.Left < 0 || b.Top < 0 || b.Right > 500 || b.Bottom > 500)
+                failures.Add($"{scene}: {labels[i].Text} leaves the SVG");
             // The HDG text lives in the pill; every other label keeps out.
             if (!labels[i].Readout && labels[i].Box.Intersects(pill, 0))
                 failures.Add($"{scene}: {labels[i].Text} under the HDG pill");
@@ -250,6 +253,47 @@ public class SailSteerLabelTests
 
         await Assert.That(failures).IsEmpty();
         await Assert.That(checkedRenders).IsEqualTo(73);
+    }
+
+    /// <summary>With no heading the card shows north-up while TWD keeps
+    /// its compass bearing, so TWD and both layline labels can share any
+    /// ray, at the top under the HDG pill or at the dial's side where an
+    /// outward stack would leave the SVG. Every combination still keeps
+    /// every label clear and inside.</summary>
+    [Test]
+    [Arguments(180.0)]
+    [Arguments(90.0)]
+    [Arguments(45.0)]
+    [Arguments(0.0)]
+    [Arguments(-135.0)]
+    public async Task NoLabels_Overlap_WithNoHeading_AnyTwd(double twa)
+    {
+        var failures = new List<string>();
+        for (int twd = 0; twd < 360; twd += 15)
+        {
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, headingDeg: null, twa, twa * 0.9, twdDeg: twd);
+            failures.AddRange(Overlaps(cut, $"no HDG TWA {twa} TWD {twd}"));
+        }
+
+        await Assert.That(failures).IsEmpty();
+    }
+
+    /// <summary>Dead run with no heading: TWD 90 stacks S, P and TWD at the
+    /// dial's right edge, TWD 0 under the HDG pill, TWD 270 at the left
+    /// edge.</summary>
+    [Test]
+    [Arguments(90.0)]
+    [Arguments(0.0)]
+    [Arguments(270.0)]
+    public async Task DeadRun_NoHeading_StacksWithinTheSvg(double twd)
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, headingDeg: null, 180, 175, twdDeg: twd);
+
+        await Assert.That(Overlaps(cut, $"dead run TWD {twd}")).IsEmpty();
+        var outside = LabelBoxes(cut).Where(l => l.Text is "TWD" || (l.Text is "S" or "P" && !l.Readout)).ToList();
+        await Assert.That(outside.Count(l => l.Text != "TWD")).IsGreaterThanOrEqualTo(2);
     }
 
     /// <summary>A magnetic heading against a true TWD (the helm's
