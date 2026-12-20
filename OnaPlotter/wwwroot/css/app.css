@@ -5176,6 +5176,11 @@ html.night-mode-global body {
     .map-container .route-total-label {
         font-size: 0.6rem;
     }
+    /* "Total" instead of "Route total" (about 35 px), so the footer
+       keeps one line at 384 px with an overnight "ETA dd.MM HH:mm":
+       the card stays the 2x2 metrics plus one footer row. */
+    .map-container .route-total-label-long { display: none; }
+    .map-container .route-total-label-short { display: inline; }
     .route-panel .route-info-item-leg-time { display: none !important; }
 }
 /* Narrow map: the four route metrics take two columns (DTW | BRG over
@@ -5195,15 +5200,15 @@ html.night-mode-global body {
     .map-container .route-panel {
         width: calc(100cqi - 2 * var(--hud-edge));
     }
-    /* The footer wraps between its items (each stays whole: the row is
-       white-space: nowrap), so a long ETA ("ETA 22.12 00:42" once
-       arrival is on another day, on a 320 px phone) drops to a
-       second line instead of running under the chevron. Only here: on
+    /* Backstop where even the short footer is too wide (a 320 px
+       phone with an overnight ETA): it wraps between its items (each
+       stays whole: the row is white-space: nowrap), so the ETA drops to
+       a second line instead of running under the chevron. Only here: on
        a narrow map the card spans the map, while on a short, wide one
        its width follows the corner cards hudLayout.js measures, and a
-       footer that wraps in response feeds back into that measurement
-       (a ResizeObserver loop). There the card has the room for one
-       line. */
+       footer that wraps in response would feed back into that
+       measurement (the invariant in hudLayout.js's header). There the
+       card has the room for one line. */
     .map-container .route-total-row { flex-wrap: wrap; }
 }
 
@@ -6885,6 +6890,9 @@ html:fullscreen .chart-panel {
     font-size: 0.65rem;
     align-self: center;
 }
+/* "Route total" here, "Total" on a compact map (see the compact route
+   card). */
+.route-total-label-short { display: none; }
 .route-total-value {
     color: var(--sk-text);
 }

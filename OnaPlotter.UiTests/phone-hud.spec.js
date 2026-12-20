@@ -62,6 +62,7 @@ const SIZES = {
 
 // width < 720 or height <= 440 is the compact map tier (app.css).
 const CASES = [
+    { name: 'phone-320', width: 320, height: 568, touch: true, sizes: 'phone' },
     { name: 'phone-384', width: 384, height: 719, touch: true, sizes: 'phone' },
     { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light', sizes: 'phone' },
     { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true, sizes: 'big' },
@@ -142,6 +143,7 @@ function routeCardReport(page) {
             label: it.querySelector('.hud-label').textContent.trim(),
             visible: getComputedStyle(it).display !== 'none',
             box: box(it),
+            fits: it.scrollWidth <= it.clientWidth + 1,
             valueFont: getComputedStyle(it.querySelector('.hud-value')).fontSize,
         }));
         const total = card.querySelector('.route-total-row');
@@ -150,7 +152,7 @@ function routeCardReport(page) {
             compactCard: card.classList.contains('route-panel-compact'),
             row: { wrap: getComputedStyle(row).flexWrap, padLeft: getComputedStyle(row).paddingLeft },
             items,
-            footer: [...card.querySelectorAll('.route-total-row > span')].map(s => ({ label: s.textContent.trim(), box: box(s) })),
+            footer: [...card.querySelectorAll('.route-total-row > span')].map(s => ({ label: s.innerText.trim(), box: box(s) })),
             chevrons: [...card.querySelectorAll('.route-wp-step-btn')].map(box),
             total: total && { box: box(total), font: getComputedStyle(total).fontSize },
         };
@@ -213,6 +215,26 @@ for (const c of CASES) {
             if (rc.total) {
                 expect(rc.total.box.x >= rc.card.x - 0.5 && rc.total.box.r <= rc.card.r + 0.5, 'route total inside the card').toBe(true);
             }
+            // Every metric fits its cell (its content would otherwise spill
+            // into the next one while the boxes stay apart), and no two
+            // metrics or footer items overlap.
+            for (const i of visible) expect(i.fits, `${i.label} fits its cell`).toBe(true);
+            const boxes = [...visible, ...rc.footer];
+            for (let a = 0; a < boxes.length; a++) {
+                for (let b = a + 1; b < boxes.length; b++) {
+                    const p = boxes[a].box, q = boxes[b].box;
+                    const hit = p.r > q.x + 0.5 && p.x < q.r - 0.5 && p.b > q.y + 0.5 && p.y < q.b - 0.5;
+                    expect(hit, `${boxes[a].label} clear of ${boxes[b].label}`).toBe(false);
+                }
+            }
+            // The mock's route ETA is on another day ("ETA dd.MM HH:mm"),
+            // the longest footer. From 384 px it stays on one line ("Total"
+            // on a compact map); a 320 px phone wraps it.
+            const footerYs = rc.footer.map(f => f.box.y);
+            const footerSpread = Math.max(...footerYs) - Math.min(...footerYs);
+            expect(rc.footer.at(-1).label, 'overnight ETA').toMatch(/^ETA \d\d\.\d\d \d\d:\d\d$/);
+            if (c.width >= 384) expect(footerSpread, 'footer on one line').toBeLessThan(4);
+            else expect(footerSpread, 'footer wraps on a 320 px phone').toBeGreaterThan(8);
             const byLabel = Object.fromEntries(rc.items.map(i => [i.label, i]));
             expect(byLabel.XTE?.visible, 'XTE shown').toBe(true);
             if (compact) {
