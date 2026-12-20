@@ -43,13 +43,29 @@ function stubMap() {
 
 // A layer that records its style (options, then setStyle), its icon
 // (setIcon) and whether it is on the map; the rest of its API is inert.
+// Its element holds one <svg> stand-in, replaced (and disconnected) by
+// setIcon as Leaflet replaces the icon element.
 function recordedLayer(options) {
-    const layer = new Proxy({ options: { ...options }, icon: options?.icon, onMap: false }, {
+    const newSvg = () => ({ style: {}, isConnected: true });
+    const state = { options: { ...options }, icon: options?.icon, onMap: false, svg: newSvg() };
+    const element = { querySelector: (sel) => (sel === 'svg' ? state.svg : null) };
+    const layer = new Proxy(state, {
         get(target, key) {
             if (key === 'addTo') return () => { target.onMap = true; return layer; };
             if (key === 'setStyle') return (style) => { Object.assign(target.options, style); return layer; };
-            if (key === 'setIcon') return (icon) => { target.icon = icon; return layer; };
+            if (key === 'setIcon') {
+                return (icon) => {
+                    target.icon = icon;
+                    target.svg.isConnected = false;
+                    target.svg = newSvg();
+                    return layer;
+                };
+            }
+            if (key === 'getElement') return () => element;
             if (key in target) return target[key];
+            // Fields the renderer stashes on a layer (_lastLat, _rotSvg)
+            // start unset.
+            if (typeof key === 'string' && key.startsWith('_')) return undefined;
             return inert();
         },
     });
@@ -215,6 +231,25 @@ describe('applyFrame', () => {
             assert.equal(bearing.onMap, true, 'not torn down');
             assert.equal(bearing.options.color, '#ff9a6b');
             assert.deepEqual(drawnBy(() => mod.applyFrame(frame({ course }))), [], 'not redrawn');
+        });
+
+        it('re-applies the own-boat icon kind and its rotation', () => {
+            // Heading 1 rad (57.3 deg) when night mode flips: the rebuilt
+            // icon shows the same kind and heading at once, not at the
+            // next fix.
+            mod.applyFrame(underway());
+            const [boat] = markers;
+            const turned = `rotate(${(1 * 180) / Math.PI}deg)`;
+            assert.equal(boat.svg.style.transform, turned);
+            const before = boat.svg;
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.notEqual(boat.svg, before, 'icon element replaced');
+            assert.equal(boat._ownIconKind, 'heading');
+            assert.equal(boat._rotRad, 1);
+            assert.equal(boat.svg.style.transform, turned);
         });
 
         it('recolours the own boat, its COG vector and the vector tip', () => {
