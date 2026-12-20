@@ -16,6 +16,8 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
 {
     private const string Prefix = "ona.";
     private readonly IJSRuntime _js;
+    // keyValueStore.js, imported on first use (compare-and-remove only).
+    private IJSObjectReference? _module;
 
     public LocalStorageKeyValueStore(IJSRuntime js) => _js = js;
 
@@ -35,6 +37,19 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
     {
         try { await _js.InvokeVoidAsync("localStorage.removeItem", ct, Prefix + key); }
         catch (JSDisconnectedException) { }
+    }
+
+    /// <summary>One JS call reads, compares and removes, so another tab's
+    /// write can't land between the read and the remove (localStorage
+    /// calls run to completion on the page's thread).</summary>
+    public async Task<bool> RemoveIfEqualsAsync(string key, string expected, CancellationToken ct = default)
+    {
+        try
+        {
+            _module ??= await _js.InvokeAsync<IJSObjectReference>("import", ct, "./js/keyValueStore.js");
+            return await _module.InvokeAsync<bool>("removeIfEquals", ct, Prefix + key, expected);
+        }
+        catch (JSDisconnectedException) { return false; }
     }
 
     // Adapt ValueTask<string?> to Task<string?> for IKeyValueStore.

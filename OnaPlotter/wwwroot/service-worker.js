@@ -1351,7 +1351,8 @@
 //               one line with ellipsis (route-wp-point-next).
 // v148 -> v149: anchor dropped without a radius: pin labelled "Radius
 //               not set", placeholder ring hidden (anchorLayer.js);
-//               amber "Not armed" button and HUD card styles.
+//               amber "Not armed" button and HUD card styles;
+//               keyValueStore.js (one-step compare-and-remove).
 const CACHE_NAME = 'ona-plotter-v149';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which

@@ -107,12 +107,16 @@ test('radius set elsewhere closes a first-arm panel with a toast', async ({ page
     await page.goto('map');
     await waitForMapReady(page);
     await expect(page.locator(PANEL)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('ona.anchor.incompleteSince.v1'))).not.toBeNull();
 
     send([{ path: 'navigation.anchor.maxRadius', value: 40 }]);
     await expect(page.locator(PANEL)).toHaveCount(0);
     await expect(page.locator('.toast-message', { hasText: 'Alarm radius was set elsewhere - panel closed' })).toBeVisible();
     await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
     await expect(page.locator('.anchor-panel.anchor-incomplete')).toHaveCount(0);
+    // The drop stamp is cleared through the store's one-step
+    // compare-and-remove (keyValueStore.js).
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('ona.anchor.incompleteSince.v1'))).toBeNull();
 
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));

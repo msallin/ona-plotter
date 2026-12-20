@@ -346,6 +346,48 @@ public class AnchorIncompleteTrackerTests
         await Assert.That(await r.StoredAsync()).IsEqualTo(newer);
     }
 
+    [Test]
+    public async Task Ending_A_Gap_Uses_The_Stores_Compare_And_Remove()
+    {
+        // The removal is one store call with the exact text this tracker
+        // wrote, never a bare remove: the store compares and removes in one
+        // step so another tab's write in between survives.
+        var kv = new RecordingKv();
+        var client = new FakeSignalkClient();
+        var tracker = new AnchorIncompleteTracker(client, kv, new FakeTimeProvider(T0),
+            NullLogger<AnchorIncompleteTracker>.Instance);
+        await tracker.Loaded;
+        client.Data.ApplyAnchorPosition(Lat, Lon);
+        client.RaiseDataChanged();
+        string written = kv.Inner[AnchorIncompleteTracker.StorageKey];
+
+        client.Data.ClearAnchor();
+        client.RaiseDataChanged();
+
+        await Assert.That(kv.PlainRemoves).IsEqualTo(0);
+        await Assert.That(kv.ConditionalRemoves).IsEquivalentTo([written]);
+    }
+
+    private sealed class RecordingKv : OnaPlotter.Services.IKeyValueStore
+    {
+        public Dictionary<string, string> Inner { get; } = [];
+        public int PlainRemoves { get; private set; }
+        public List<string> ConditionalRemoves { get; } = [];
+        public Task<string?> GetAsync(string key, CancellationToken ct = default)
+            => Task.FromResult(Inner.TryGetValue(key, out var v) ? v : null);
+        public Task SetAsync(string key, string value, CancellationToken ct = default)
+        { Inner[key] = value; return Task.CompletedTask; }
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        { PlainRemoves++; Inner.Remove(key); return Task.CompletedTask; }
+        public Task<bool> RemoveIfEqualsAsync(string key, string expected, CancellationToken ct = default)
+        {
+            ConditionalRemoves.Add(expected);
+            bool match = Inner.TryGetValue(key, out var v) && v == expected;
+            if (match) Inner.Remove(key);
+            return Task.FromResult(match);
+        }
+    }
+
     /// <summary>KV whose first read waits for <see cref="Release"/>.</summary>
     private sealed class GatedKv(InMemoryKeyValueStore inner) : OnaPlotter.Services.IKeyValueStore
     {
