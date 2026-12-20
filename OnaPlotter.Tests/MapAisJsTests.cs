@@ -89,7 +89,7 @@ public class MapAisJsTests
         await Assert.That(v.TryGetProperty("static", out _)).IsFalse();
         await Assert.That(v.TryGetProperty("trail", out _)).IsFalse();
         await Assert.That(v.TryGetProperty("opacity", out _)).IsFalse();
-        await Assert.That(v.TryGetProperty("labelVisible", out _)).IsFalse();
+        await Assert.That(v.TryGetProperty("label", out _)).IsFalse();
         await Assert.That(v.TryGetProperty("cpaNm", out _)).IsFalse();
     }
 

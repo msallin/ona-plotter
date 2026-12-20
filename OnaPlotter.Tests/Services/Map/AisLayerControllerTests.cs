@@ -150,6 +150,45 @@ public class AisLayerControllerTests
     }
 
     [Test]
+    public async Task HarborMode_KeepsADriftingBeacon_LabelledAlways()
+    {
+        // An AIS-MOB beacon drifts at 0.1 kn off the marina: it reads as
+        // moored, like the hull on the pontoon beside it. Harbour mode
+        // hides the hull and keeps the beacon, labelled through it.
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:972123456", 47.0, 8.0, sog: 0.05);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.001, sog: 0.05, name: "Pontoon");
+
+        var settings = new FakeSettings { HarborMode = true };
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, settings, new MooredVesselTracker(), time);
+
+        await svc.PushAsync(new NavigationData());
+        time.Advance(TimeSpan.FromSeconds(75));      // past dwell
+        await svc.PushAsync(new NavigationData());
+
+        await Assert.That(js.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:111" });
+        var beacon = js.V(0).First(v => v.Context.EndsWith("972123456"));
+        await Assert.That(beacon.Label).IsEqualTo(AisLabel.Always);
+    }
+
+    [Test]
+    [Arguments("vessels.urn:mrn:imo:mmsi:970123456", AisLabel.Always)]   // SART
+    [Arguments("vessels.urn:mrn:imo:mmsi:972123456", AisLabel.Always)]   // AIS-MOB
+    [Arguments("vessels.urn:mrn:imo:mmsi:974123456", AisLabel.Always)]   // EPIRB
+    [Arguments("vessels.urn:mrn:imo:mmsi:211234567", AisLabel.Declutter)]
+    public async Task Label_BeaconAlways_OrdinaryVesselDeclutters(string context, AisLabel expected)
+    {
+        var store = new AisStore();
+        SeedVessel(store, context, 47.0, 8.0);
+        var js = new FakeAisJs();
+        await NewService(store, js, new FakeSettings()).PushAsync(new NavigationData());
+
+        await Assert.That(js.V(0)[0].Label).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task DisplayName_Transitions_From_Mmsi_To_Name_When_Name_Arrives()
     {
         // Helm-feedback: an AIS marker that initially shows the MMSI in
@@ -210,7 +249,7 @@ public class AisLayerControllerTests
         await Assert.That(entry.Static.Radar).IsFalse();
         await Assert.That(entry.CpaThreat).IsEqualTo("none");
         await Assert.That(entry.MarkerTone).IsEqualTo(AisTone.Ship);
-        await Assert.That(entry.LabelVisible).IsTrue();
+        await Assert.That(entry.Label).IsEqualTo(AisLabel.Declutter);
     }
 
     [Test]
@@ -1279,9 +1318,9 @@ public class AisLayerControllerTests
 
         var ghost = js.V(0).First(v => v.Context.EndsWith("111"));
         var buddy = js.V(0).First(v => v.Context.EndsWith("222"));
-        await Assert.That(ghost.LabelVisible).IsFalse();
+        await Assert.That(ghost.Label).IsEqualTo(AisLabel.Hidden);
         await Assert.That(ghost.Opacity).IsEqualTo("0.25");
-        await Assert.That(buddy.LabelVisible).IsTrue();
+        await Assert.That(buddy.Label).IsEqualTo(AisLabel.Declutter);
         await Assert.That(buddy.Opacity).IsNull();
     }
 
@@ -1303,7 +1342,7 @@ public class AisLayerControllerTests
         await svc.PushAsync(new NavigationData());
 
         await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1)[0].LabelVisible).IsFalse();
+        await Assert.That(js.V(1)[0].Label).IsEqualTo(AisLabel.Hidden);
     }
 
     [Test]

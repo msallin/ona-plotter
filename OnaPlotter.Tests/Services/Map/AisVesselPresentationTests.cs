@@ -92,32 +92,45 @@ public class AisVesselPresentationTests
         await Assert.That(AisVesselPresentation.VectorTone(radar, buddy)).IsEqualTo(expected);
     }
 
-    // - Label visibility -----------------------------------------
+    // - Label --------------------------------------------------------
 
     [Test]
-    public async Task LabelVisible_FreshNamedTarget()
+    public async Task Label_FreshNamedTarget_Declutters()
     {
-        await Assert.That(AisVesselPresentation.LabelVisible("Aurora", 10, 300, false, false)).IsTrue();
+        await Assert.That(AisVesselPresentation.Label("Aurora", 10, 300, false, false)).IsEqualTo(AisLabel.Declutter);
     }
 
     [Test]
-    public async Task LabelVisible_HiddenAtAndPastInactiveThreshold()
+    public async Task Label_HiddenAtAndPastInactiveThreshold()
     {
-        await Assert.That(AisVesselPresentation.LabelVisible("Aurora", 299.9, 300, false, false)).IsTrue();
-        await Assert.That(AisVesselPresentation.LabelVisible("Aurora", 300, 300, false, false)).IsFalse();
+        await Assert.That(AisVesselPresentation.Label("Aurora", 299.9, 300, false, false)).IsEqualTo(AisLabel.Declutter);
+        await Assert.That(AisVesselPresentation.Label("Aurora", 300, 300, false, false)).IsEqualTo(AisLabel.Hidden);
     }
 
     [Test]
-    public async Task LabelVisible_SartAndBuddyIgnoreStaleness()
+    public async Task Label_BuddyIgnoresStaleness_ButDeclutters()
     {
-        await Assert.That(AisVesselPresentation.LabelVisible("SART", 900, 300, true, false)).IsTrue();
-        await Assert.That(AisVesselPresentation.LabelVisible("★ Friend", 900, 300, false, true)).IsTrue();
+        await Assert.That(AisVesselPresentation.Label("★ Friend", 900, 300, false, true)).IsEqualTo(AisLabel.Declutter);
     }
 
     [Test]
-    public async Task LabelVisible_NoDisplayName_Never()
+    [Arguments(0.0)]
+    [Arguments(299.9)]
+    [Arguments(300.0)]
+    [Arguments(86_400.0)]
+    public async Task Label_Beacon_Always_HoweverOld(double ageSeconds)
     {
-        await Assert.That(AisVesselPresentation.LabelVisible(null, 0, 300, true, true)).IsFalse();
+        // A SART in a life raft, fresh or last heard a day ago: its name
+        // stays through harbour mode, labels off and the overview zoom.
+        await Assert.That(AisVesselPresentation.Label("970123456", ageSeconds, 300, true, false)).IsEqualTo(AisLabel.Always);
+        await Assert.That(AisVesselPresentation.Label("★ 972123456", ageSeconds, 300, true, true)).IsEqualTo(AisLabel.Always);
+    }
+
+    [Test]
+    public async Task Label_NoDisplayName_Hidden()
+    {
+        await Assert.That(AisVesselPresentation.Label(null, 0, 300, true, true)).IsEqualTo(AisLabel.Hidden);
+        await Assert.That(AisVesselPresentation.Label(null, 0, 300, false, false)).IsEqualTo(AisLabel.Hidden);
     }
 
     // - CPA overlay ----------------------------------------------

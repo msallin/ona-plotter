@@ -247,11 +247,13 @@ public sealed class AisLayerController
         FillPluginAlarms();
         var all = _aisStore.GetVessels();
         _evaluator.Cleanup(all);
-        // Harbor mode hides moored boats, but never one the plugin is
-        // alarming on: the banner would sound for a hull not drawn.
-        // (The local CPA rule raises nothing in Harbor mode.)
+        // Harbor mode hides moored boats, but never a distress beacon (a
+        // drifting SART reads as moored, and its position is the rescue)
+        // nor one the plugin is alarming on: the banner would sound for a
+        // hull not drawn. (The local CPA rule raises nothing in Harbor mode.)
         var visible = HarborAisFilter.Apply(all, _mooredTracker, _settings.HarborMode, nowUtc,
-            _pluginAlarms.Count == 0 ? null : v => _pluginAlarms.ContainsKey(v.Context));
+            v => AisSart.CategoryFromAny(v.Mmsi, v.Context) is not null
+                || _pluginAlarms.ContainsKey(v.Context));
 
         var next = _spare;
         next.Clear();
@@ -628,7 +630,7 @@ public sealed class AisLayerController
             // transmitters drop out briefly and still matter, and the
             // "where's my friend" workflow tolerates lateness.
             Opacity = sart || v.IsBuddy ? null : StalenessOpacity.Compute(ageSec, tick.InactiveSeconds),
-            LabelVisible = AisVesselPresentation.LabelVisible(
+            Label = AisVesselPresentation.Label(
                 displayName, ageSec, tick.InactiveSeconds, sart, v.IsBuddy),
             VectorEndLat = vec?.Lat,
             VectorEndLon = vec?.Lon,

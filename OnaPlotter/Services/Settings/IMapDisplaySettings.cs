@@ -86,7 +86,8 @@ public interface IMapDisplaySettings
     /// the map. Default true. <see cref="HarborMode"/> also suppresses
     /// labels while it's on; this flag is the persistent helm choice.
     /// Effective: labels render only when both are favourable
-    /// (<c>AisLabelsVisible AND !HarborMode</c>).</summary>
+    /// (<c>AisLabelsVisible AND !HarborMode</c>); a distress beacon's
+    /// label renders regardless.</summary>
     bool AisLabelsVisible { get; }
 
     /// <summary>RainViewer weather overlay opacity, 0.05..0.95

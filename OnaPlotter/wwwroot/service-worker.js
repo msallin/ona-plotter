@@ -1365,7 +1365,11 @@
 // v154 -> v155: the Stop Navigation dim restores each course-line part's
 //               own opacity and covers parts drawn while it holds
 //               (courseLineLayer.js refreshColors).
-const CACHE_NAME = 'ona-plotter-v155';
+// v155 -> v156: AIS payload `label` ("declutter" / "always") replaces
+//               `labelVisible`; distress beacons stay labelled through
+//               harbour mode, labels off and the overview zoom
+//               (aisLayer.js labelShown).
+const CACHE_NAME = 'ona-plotter-v156';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
