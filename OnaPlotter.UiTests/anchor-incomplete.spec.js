@@ -286,11 +286,19 @@ test('armed elsewhere during the move PUT: no radius is sent, the panel says so'
 test('radius PUT fails after a move: the toast says the radius is NOT set', async ({ page }) => {
     const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await controllableStream(page, [POSITION, PIN_FAR]);
+    const send = await controllableStream(page, [POSITION, PIN_FAR]);
+    let radiusPuts = 0;
+    let movedTo = null;
     await page.route(/navigation\/anchor\/(position|maxRadius)/, async route => {
         if (route.request().method() !== 'PUT') return route.continue();
-        if (/maxRadius/.test(route.request().url()))
-            return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' });
+        if (/maxRadius/.test(route.request().url())) {
+            radiusPuts++;
+            // The first radius fails, the retry goes through.
+            if (radiusPuts === 1)
+                return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' });
+            return route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
+        }
+        movedTo = JSON.parse(route.request().postData()).value;
         return route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
     });
 
@@ -301,5 +309,14 @@ test('radius PUT fails after a move: the toast says the radius is NOT set', asyn
     await expect(page.locator('.toast-message', { hasText: 'Anchor moved, but the alarm radius is NOT set' })).toBeVisible();
     // The panel stays for a retry.
     await expect(page.locator(PANEL)).toBeVisible();
+
+    // The server echoes our move; the retry must not read it as a move
+    // made elsewhere.
+    expect(movedTo).not.toBeNull();
+    send([{ path: 'navigation.anchor.position', value: movedTo }]);
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    expect(radiusPuts).toBe(2);
+    await expect(page.locator('.toast-message', { hasText: 'moved elsewhere' })).toHaveCount(0);
     await assertBlazorErrorNotVisible();
 });
