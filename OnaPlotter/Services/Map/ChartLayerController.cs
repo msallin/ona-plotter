@@ -32,7 +32,7 @@ namespace OnaPlotter.Services.Map;
 /// Threading: Blazor WASM is single-threaded; the controller assumes
 /// every public call runs on the renderer's synchronisation context.
 /// Calls may still interleave at their awaits (a tap while a restore
-/// is adding layers), which <see cref="DrawAsync"/> allows for.
+/// is adding layers), which <see cref="ConvergeAsync"/> allows for.
 /// </summary>
 public sealed class ChartLayerController
 {
@@ -43,8 +43,11 @@ public sealed class ChartLayerController
 
     private readonly HashSet<string> _enabled = new(StringComparer.Ordinal);
     private readonly HashSet<string> _quickBar = new(StringComparer.Ordinal);
-    /// <summary>Ids whose JS add is awaiting its answer.</summary>
-    private readonly HashSet<string> _adding = new(StringComparer.Ordinal);
+    /// <summary>Ids with a JS add or remove awaiting its answer, mapped
+    /// to the latest on / off the helm asked for meanwhile. The call in
+    /// flight owns the layer and brings it to that state when JS
+    /// answers (<see cref="ConvergeAsync"/>).</summary>
+    private readonly Dictionary<string, bool> _pending = new(StringComparer.Ordinal);
     private bool _disposed;
 
     /// <summary>Chart ids drawn on the map right now. Bound directly
@@ -100,7 +103,15 @@ public sealed class ChartLayerController
     /// </summary>
     public async Task RestoreAsync(IEnumerable<SignalkChart> listed)
     {
-        var drawn = await DrawAsync(listed, IsSavedButNotDrawn);
+        var drawn = new List<string>();
+        foreach (var chart in listed)
+        {
+            if (_disposed) break;
+            var id = chart.Identifier;
+            // A chart with a call in flight is that call's to finish.
+            if (!IsSavedButNotDrawn(id) || _pending.ContainsKey(id)) continue;
+            if (await ConvergeAsync(chart, on: true)) drawn.Add(id);
+        }
         if (drawn.Count == 0) return;
         await SettleDrawnAsync(drawn);
     }
@@ -110,17 +121,34 @@ public sealed class ChartLayerController
     /// enabled set, the draw order and the quick bar for the whole batch
     /// (first-run seeding passes several), then re-applies the saved
     /// draw order. A chart whose layer JS rejects is toasted and not
-    /// saved.
+    /// saved. A chart with a call in flight (a restore adding it, an off
+    /// still removing it) is saved now and left to that call, which
+    /// ends with the layer on; JS is not asked twice.
     /// </summary>
     public async Task EnableAsync(IEnumerable<SignalkChart> charts)
     {
-        var drawn = await DrawAsync(charts, static _ => true);
-        if (drawn.Count == 0) return;
-        await SettleDrawnAsync(drawn);
+        var drawn = new List<string>();
+        var chosen = new List<string>();
+        foreach (var chart in charts)
+        {
+            if (_disposed) break;
+            var id = chart.Identifier;
+            if (_pending.ContainsKey(id))
+            {
+                _pending[id] = true;
+                chosen.Add(id);
+                continue;
+            }
+            bool wasDrawn = _enabled.Contains(id);
+            if (!await ConvergeAsync(chart, on: true)) continue;
+            chosen.Add(id);
+            if (!wasDrawn) drawn.Add(id);
+        }
+        if (drawn.Count > 0) await SettleDrawnAsync(drawn);
         // A chart saved but not drawn (its layer failed earlier) is
         // already in the saved set.
-        if (drawn.TrueForAll(_settings.EnabledChartIds.Contains)) return;
-        await SaveEnabledAsync([.. _settings.EnabledChartIds.Union(drawn, StringComparer.Ordinal)]);
+        if (chosen.TrueForAll(_settings.EnabledChartIds.Contains)) return;
+        await SaveEnabledAsync([.. _settings.EnabledChartIds.Union(chosen, StringComparer.Ordinal)]);
     }
 
     /// <summary>
@@ -146,14 +174,12 @@ public sealed class ChartLayerController
         if (inQuickBar)
         {
             if (_quickBar.Add(id)) QuickBarVersion++;
-            if (!_enabled.Contains(id))
-                await EnableAsync([chart]);
+            await EnableAsync([chart]);
         }
         else
         {
             if (_quickBar.Remove(id)) QuickBarVersion++;
-            if (_enabled.Contains(id) || _settings.EnabledChartIds.Contains(id))
-                await DisableAsync(chart);
+            await DisableAsync(chart);
         }
         await SaveQuickBarAsync();
     }
@@ -162,30 +188,53 @@ public sealed class ChartLayerController
         _settings.EnabledChartIds.Contains(id) && !_enabled.Contains(id);
 
     /// <summary>
-    /// Adds the layer of every chart <paramref name="shouldDraw"/>
-    /// accepts and returns the ids this call drew. An id whose add is
-    /// already in flight (a restore and a tap, two restores) is left to
-    /// that call, so JS is asked once. The predicate is asked again
-    /// once the JS add returns: a tap that switched the chart off
-    /// meanwhile already removed the layer, so the chart is not counted.
+    /// Adds or removes the chart's layer until it matches the latest on /
+    /// off the helm asked for, one JS call at a time, and returns
+    /// whether the chart ends drawn. Callers start it only for a chart
+    /// without a call in flight; a tap meanwhile updates
+    /// <see cref="_pending"/> instead of calling JS itself, so a tick and
+    /// an untick within one JS round-trip (either order) end in the
+    /// state of the later tap. A JS refusal (toasted) stops it where it
+    /// is.
     /// </summary>
-    private async Task<List<string>> DrawAsync(IEnumerable<SignalkChart> charts, Func<string, bool> shouldDraw)
+    private async Task<bool> ConvergeAsync(SignalkChart chart, bool on)
     {
-        var drawn = new List<string>();
-        foreach (var chart in charts)
+        var id = chart.Identifier;
+        bool drawn = _enabled.Contains(id);
+        _pending[id] = on;
+        try
         {
-            if (_disposed) break;
-            var id = chart.Identifier;
-            if (_adding.Contains(id) || !shouldDraw(id)) continue;
-            bool added;
-            _adding.Add(id);
-            try { added = await AddLayerAsync(chart); }
-            finally { _adding.Remove(id); }
-            if (!added || !shouldDraw(id)) continue;
-            _enabled.Add(id);
-            drawn.Add(id);
+            while (_pending[id] != drawn)
+            {
+                bool target = _pending[id];
+                bool done = target ? await AddLayerAsync(chart) : await RemoveLayerAsync(chart);
+                if (!done) break;
+                drawn = target;
+            }
         }
+        finally
+        {
+            _pending.Remove(id);
+        }
+        if (drawn) _enabled.Add(id);
+        else _enabled.Remove(id);
         return drawn;
+    }
+
+    /// <summary>Takes one chart layer off the map. False when JS rejects
+    /// the call (toasted).</summary>
+    private async Task<bool> RemoveLayerAsync(SignalkChart chart)
+    {
+        try
+        {
+            await _overlaysJs.RemoveChartLayerAsync(chart.Identifier);
+            return true;
+        }
+        catch (Microsoft.JSInterop.JSException ex)
+        {
+            _toastError(chart.Name, $"could not disable ({ex.Message})");
+            return false;
+        }
     }
 
     /// <summary>Pushes one chart layer to JS. False when the chart has
@@ -292,18 +341,17 @@ public sealed class ChartLayerController
         }
     }
 
+    /// <summary>Switches a chart off and drops it from the saved set. With
+    /// a call in flight (the chart is still being added, say) the off is
+    /// handed to that call, which removes the layer once JS answers; the
+    /// saved set changes now either way. If JS refuses the remove
+    /// (toasted), the chart stays drawn and saved.</summary>
     private async Task DisableAsync(SignalkChart chart)
     {
-        try
-        {
-            await _overlaysJs.RemoveChartLayerAsync(chart.Identifier);
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            _toastError(chart.Name, $"could not disable ({ex.Message})");
+        if (_pending.ContainsKey(chart.Identifier))
+            _pending[chart.Identifier] = false;
+        else if (await ConvergeAsync(chart, on: false))
             return;
-        }
-        _enabled.Remove(chart.Identifier);
         var saved = new HashSet<string>(_settings.EnabledChartIds, StringComparer.Ordinal);
         if (saved.Remove(chart.Identifier))
             await SaveEnabledAsync(saved);
