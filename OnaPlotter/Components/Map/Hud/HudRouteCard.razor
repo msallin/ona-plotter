@@ -137,7 +137,9 @@
             @if (Snapshot.RouteDistanceRemaining is not null || Snapshot.RouteTimeToGo is not null)
             {
                 <div class="route-total-row">
-                    <span class="route-total-label">Route total</span>
+                    @* "Total" on a compact map (app.css), so the footer
+                       keeps one line with an overnight "ETA dd.MM HH:mm". *@
+                    <span class="route-total-label"><span class="route-total-label-long">Route total</span><span class="route-total-label-short">Total</span></span>
                     @{
                         // "passed / total" reads as progress at a glance; the
                         // helm cares about "how far have I come" + "how far
@@ -162,17 +164,12 @@
                     }
                     @if (Snapshot.RouteTimeToGo is not null)
                     {
-                        @* ETA only on the route-total row, no TTG:
-                           TTG is the variable-width
-                           value that sometimes pushes the row to wrap
-                           on a 390-wide phone viewport; ETA is a
-                           fixed-width "HH:MM" form that always fits
-                           alongside the passed/total nm pair. The
-                           per-leg TTG (above) covers the
-                           "how long until I turn" answer; the
-                           route-total ETA covers the "when do I
-                           arrive" answer, which is the one the
-                           helm wants here. *@
+                        @* ETA only on the route-total row, no TTG: the
+                           per-leg TTG (above) answers "how long until I
+                           turn", the route-total ETA "when do I arrive",
+                           which is the one the helm wants here. It reads
+                           "HH:mm", or "dd.MM HH:mm" for an arrival on
+                           another day. *@
                         <span class="route-total-value">ETA @Format.Eta(Snapshot.RouteTimeToGo, Time.GetLocalNow())</span>
                     }
                 </div>
