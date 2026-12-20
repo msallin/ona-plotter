@@ -11,6 +11,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Tests.Services.Resources;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Utilities.DialLabel;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -43,14 +44,16 @@ public class SailSteerLabelTests
 
     private static double Rad(double deg) => deg * Math.PI / 180.0;
 
-    private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg)
+    private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
+        double twaDeg = TwaDeg, double awaDeg = AwaDeg)
     {
         var data = new NavigationData();
         if (headingDeg is double h) data.Apply("navigation.headingTrue", Rad(h));
-        data.Apply("environment.wind.directionTrue", Rad(TwdDeg));
-        data.Apply("environment.wind.angleTrueWater", Rad(TwaDeg));
+        double twdDeg = ((headingDeg ?? HeadingDeg) + twaDeg + 360) % 360;
+        data.Apply("environment.wind.directionTrue", Rad(twdDeg));
+        data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
         data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
-        data.Apply("environment.wind.angleApparent", Rad(AwaDeg));
+        data.Apply("environment.wind.angleApparent", Rad(awaDeg));
 
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var signalk = new SignalkClient(
@@ -157,5 +160,75 @@ public class SailSteerLabelTests
         await Assert.That(AngleGap(ScreenDeg(Anchor(layline.Single(t => t.TextContent == "P"))), port)).IsLessThan(0.1);
         // The polar's upwind target puts two tgt labels on the dial.
         await Assert.That(cut.FindAll("svg.sailsteer-dial text").Count(t => t.TextContent == "tgt")).IsEqualTo(2);
+    }
+
+    private static readonly Box HdgPill = new(207, 2, 293, 44);
+
+    /// <summary>Boxes of the dial's sized labels (card, wind, layline, tgt;
+    /// the corner readouts and the HDG pill text size by CSS class), rebuilt
+    /// from their anchors with the placement's own width estimate.</summary>
+    private static List<(string Text, Box Box)> LabelBoxes(IRenderedComponent<SailSteer> cut) =>
+        cut.FindAll("svg.sailsteer-dial text")
+            .Where(t => t.HasAttribute("font-size") && t.TextContent != "?")
+            .Select(t =>
+            {
+                var (x, y) = Anchor(t);
+                double fs = double.Parse(t.GetAttribute("font-size")!, CultureInfo.InvariantCulture);
+                bool bold = int.Parse(t.GetAttribute("font-weight") ?? "400", CultureInfo.InvariantCulture) >= 600;
+                return (t.TextContent, BoxAt(x, y, t.TextContent, fs, bold));
+            })
+            .ToList();
+
+    /// <summary>
+    /// Sweeps the wind round the boat (TWA every 5°, apparent a little
+    /// forward of it as on a moving boat) at a spread of headings, with the
+    /// polar's targets showing: no two labels touch and no label sits under
+    /// the HDG pill. Covers the reported close-hauled case (AWD over "60"),
+    /// a close reach and a deep run where tgt meets AWD, beam reaches where
+    /// a layline label reaches the pill, and the dead run where TWD, S and
+    /// P share one angle.
+    /// </summary>
+    [Test]
+    public async Task NoLabels_Overlap_AnyPointOfSail()
+    {
+        var failures = new List<string>();
+        int checkedLabels = 0;
+        for (int twa = -180; twa <= 180; twa += 5)
+        {
+            double heading = (twa * 37 % 360 + 360) % 360;
+            double awa = twa * 0.9;
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, heading, twa, awa);
+            var boxes = LabelBoxes(cut);
+            checkedLabels += boxes.Count;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                if (boxes[i].Box.Intersects(HdgPill, 0))
+                    failures.Add($"HDG {heading} TWA {twa}: {boxes[i].Text} under the HDG pill");
+                for (int j = i + 1; j < boxes.Count; j++)
+                    if (boxes[i].Box.Intersects(boxes[j].Box, 0))
+                        failures.Add($"HDG {heading} TWA {twa}: {boxes[i].Text} meets {boxes[j].Text}");
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+        // 12 card labels plus TWD, AWD, S and P on every render.
+        await Assert.That(checkedLabels).IsGreaterThanOrEqualTo(73 * 16);
+    }
+
+    [Test]
+    [Arguments(-70.0, -63.0)]   // port close reach: port tgt at AWD's angle
+    [Arguments(170.0, 162.0)]   // starboard deep run: port tgt at AWD's angle
+    public async Task Tgt_StacksInwardOfAwd_WhereTheyMeet(double twa, double awa)
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg, twa, awa);
+
+        var boxes = LabelBoxes(cut);
+        var awd = boxes.Single(b => b.Text == "AWD").Box;
+        var tgts = boxes.Where(b => b.Text == "tgt").Select(b => b.Box).ToList();
+        await Assert.That(tgts.Count).IsEqualTo(2);
+        foreach (var tgt in tgts)
+            await Assert.That(tgt.Intersects(awd, 0)).IsFalse();
     }
 }

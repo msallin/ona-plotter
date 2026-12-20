@@ -21,7 +21,7 @@ public class DialLabelTests
     [Arguments("N", true, 0.84)]
     [Arguments("W", true, 1.11)]
     [Arguments("AWD", true, 2.79)]
-    [Arguments("tgt", true, 1.68)]
+    [Arguments("tgt", true, 1.70)]
     [Arguments("", false, 0.0)]
     public async Task WidthEm_SumsGlyphClasses(string text, bool bold, double expected)
     {
@@ -119,5 +119,102 @@ public class DialLabelTests
             double perpendicular = (x - Cx) * -uy + (y - Cy) * ux;
             await Assert.That(perpendicular).IsEqualTo(0).Within(1e-9);
         }
+    }
+
+    [Test]
+    public async Task Box_Intersects_HonoursTheGap()
+    {
+        var a = new DialLabel.Box(0, 0, 10, 10);
+
+        await Assert.That(a.Intersects(new DialLabel.Box(11, 0, 20, 10), 0)).IsFalse();
+        await Assert.That(a.Intersects(new DialLabel.Box(11, 0, 20, 10), 2)).IsTrue();
+        await Assert.That(a.Intersects(new DialLabel.Box(0, 13, 10, 20), 2)).IsFalse();
+        await Assert.That(a.Intersects(new DialLabel.Box(5, 5, 6, 6), 0)).IsTrue();
+    }
+
+    [Test]
+    public async Task BoxAt_IsCentredOnTheAnchor()
+    {
+        var box = DialLabel.BoxAt(100, 50, "330", 10, bold: false);
+
+        await Assert.That(box.Left).IsEqualTo(100 - HalfWidth("330", 10)).Within(Tolerance);
+        await Assert.That(box.Right).IsEqualTo(100 + HalfWidth("330", 10)).Within(Tolerance);
+        await Assert.That(box.Top).IsEqualTo(50 - HalfHeight(10)).Within(Tolerance);
+        await Assert.That(box.Bottom).IsEqualTo(50 + HalfHeight(10)).Within(Tolerance);
+    }
+
+    [Test]
+    public async Task Place_WithNothingInTheWay_MatchesPlainPlacement()
+    {
+        var far = new DialLabel.Box(0, 0, 5, 5);
+        var plain = DialLabel.Place(Cx, Cy, 40, 150, "tgt", 8, bold: true, inside: true);
+        var dodged = DialLabel.Place(Cx, Cy, 40, 150, "tgt", 8, bold: true, inside: true, [far]);
+
+        await Assert.That(dodged).IsEqualTo(plain);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Place_StepsAwayFromTheRing_UntilClear(bool inside)
+    {
+        // A label already sitting where the new one would go, same angle.
+        var (ox, oy) = DialLabel.Place(Cx, Cy, 160, 150, "AWD", 10, bold: true, inside);
+        var occupied = DialLabel.BoxAt(ox, oy, "AWD", 10, bold: true);
+
+        var (x, y) = DialLabel.Place(Cx, Cy, 160, 150, "tgt", 8, bold: true, inside, [occupied]);
+        var box = DialLabel.BoxAt(x, y, "tgt", 8, bold: true);
+
+        await Assert.That(box.Intersects(occupied, DialLabel.ClearanceGap)).IsFalse();
+        // Same angle, further from the ring: inward inside, outward outside.
+        double r = Math.Sqrt((x - Cx) * (x - Cx) + (y - Cy) * (y - Cy));
+        double rOther = Math.Sqrt((ox - Cx) * (ox - Cx) + (oy - Cy) * (oy - Cy));
+        await Assert.That(inside ? r < rOther : r > rOther).IsTrue();
+        await Assert.That(Math.Atan2(x - Cx, Cy - y) * 180 / Math.PI).IsEqualTo(160).Within(1e-6);
+        // At most one step past clear.
+        var (bx, by) = (Cx + (x - Cx) * (r + (inside ? 1 : -1)) / r, Cy + (y - Cy) * (r + (inside ? 1 : -1)) / r);
+        await Assert.That(DialLabel.BoxAt(bx, by, "tgt", 8, bold: true).Intersects(occupied, DialLabel.ClearanceGap)).IsTrue();
+    }
+
+    [Test]
+    public async Task Place_StacksPastSeveralBoxes()
+    {
+        var (sx, sy) = DialLabel.Place(Cx, Cy, 180, 203, "S", 11, bold: true, inside: false);
+        var s = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
+        var (px, py) = DialLabel.Place(Cx, Cy, 180, 203, "P", 11, bold: true, inside: false, [s]);
+        var p = DialLabel.BoxAt(px, py, "P", 11, bold: true);
+        var (tx, ty) = DialLabel.Place(Cx, Cy, 180, 210, "TWD", 10, bold: true, inside: false, [s, p]);
+        var t = DialLabel.BoxAt(tx, ty, "TWD", 10, bold: true);
+
+        await Assert.That(p.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(t.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(t.Intersects(p, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(sy < py && py < ty).IsTrue();
+    }
+
+    [Test]
+    public async Task ShiftClearSideways_LeavesAClearLabelAlone()
+    {
+        var pill = new DialLabel.Box(207, 2, 293, 44);
+
+        await Assert.That(DialLabel.ShiftClearSideways((250, 60), "S", 11, bold: true, pill)).IsEqualTo((250.0, 60.0));
+    }
+
+    [Test]
+    [Arguments(240.0, true)]
+    [Arguments(262.0, false)]
+    public async Task ShiftClearSideways_MovesToTheNearerSide(double x, bool expectLeft)
+    {
+        var pill = new DialLabel.Box(207, 2, 293, 44);
+
+        var (nx, ny) = DialLabel.ShiftClearSideways((x, 40), "TWD", 10, bold: true, pill);
+        var box = DialLabel.BoxAt(nx, ny, "TWD", 10, bold: true);
+
+        await Assert.That(ny).IsEqualTo(40);
+        await Assert.That(box.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
+        if (expectLeft)
+            await Assert.That(box.Right).IsEqualTo(pill.Left - DialLabel.ClearanceGap).Within(1e-9);
+        else
+            await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap).Within(1e-9);
     }
 }

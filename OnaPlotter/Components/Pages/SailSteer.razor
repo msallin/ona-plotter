@@ -36,6 +36,10 @@
             double headingDeg = HeadingDeg;
             // 0 - x, not -x: no heading stays +0 and prints "0.0".
             double cardRotationDeg = 0 - headingDeg;
+            // Placed first: the tgt labels dodge it.
+            (double X, double Y)? awdLabel = Data.WindAngleApparent is double awaRad
+                ? DialLabel.Place(Cx, Cy, awaRad * Format.RadToDeg, InnerLabelEdge, "AWD", 10, bold: true, inside: true)
+                : null;
         }
 
         @* === Corner data readouts (fixed, do not rotate) ===
@@ -157,7 +161,7 @@
             }
 
             @* === True Wind Direction arrow (polygon only; label
-                   lifted out below). Magenta filled triangle pointing
+                   drawn after the group). Magenta filled triangle pointing
                    inward from outside the ring - "wind is coming
                    FROM this direction". *@
             @if (Data.WindDirectionTrue is not null)
@@ -171,7 +175,7 @@
             }
 
             @* === Actual laylines (observed TWA, lines only; labels
-                   lifted out below). Solid stroke - this is what
+                   drawn after the group). Solid stroke - this is what
                    the boat IS doing right now. *@
             @if (Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null)
             {
@@ -193,7 +197,7 @@
             }
 
             @* === TARGET laylines (polar-optimal TWA, lines only;
-                   labels lifted out below). Dashed inner stroke -
+                   labels drawn after the group). Dashed inner stroke -
                    "this is where you SHOULD be sailing for best VMG".
                    When the actual layline (solid, outer) and target
                    layline (dashed, inner) coincide, you're on polar. *@
@@ -256,45 +260,58 @@
            so the HDG pill at the top of the SVG never meets "330" /
            "N" / "30", and so the cardinals share the inside of the
            rim with the AWD arrow and the tgt ticks. *@
-        @for (int deg = 0; deg < 360; deg += 30)
+        @foreach (var card in CardLabels)
         {
-            bool cardinal = deg % 90 == 0;
-            string label = deg switch { 0 => "N", 90 => "E", 180 => "S", 270 => "W", _ => deg.ToString() };
-            string cls = deg == 0
-                ? "sailsteer-cardinal-north"
-                : (cardinal ? "sailsteer-cardinal" : "sailsteer-cardinal-minor");
-            int fs = cardinal ? 13 : 10;
-            var (tx, ty) = CompassLabelPos(headingDeg, deg, CardLabelEdge, label, fs, bold: cardinal, inside: true);
-            @SvgTxtCls(tx, ty, label, cls, fs, cardinal ? "700" : "400")
+            var (tx, ty) = CompassLabelPos(headingDeg, card.Deg, CardLabelEdge, card.Text, card.FontSize, card.Bold, inside: true);
+            @SvgTxtCls(tx, ty, card.Text, card.Cls, card.FontSize, card.Bold ? "700" : "400")
         }
 
         @* === Wind and layline labels ===
            Same placement as the card labels, at the angle of the arrow
-           or tick they name. TWD clears its arrow's base, S / P clear
-           their layline ticks, and tgt sits inward of the card labels
-           so a target tick near a 30° mark never prints over its
-           number. *@
-        @if (Data.WindDirectionTrue is not null)
-        {
-            double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
-            var (lx, ly) = CompassLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, bold: true, inside: false);
-            @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
+           or tick they name. Outside the ring, S / P clear their
+           layline ticks and TWD its arrow's base; P stacks outward of
+           S and TWD outward of both where they meet (a dead run), and
+           a label that would sit half under the HDG pill moves beside
+           it. Inside, tgt sits inward of the card labels, so a target
+           tick near a 30° mark never prints over its number, and
+           stacks inward of AWD where the two meet. *@
+        @{
+            DialLabel.Box sBox = default, pBox = default;
+            bool laylines = Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null;
         }
-        @if (Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null)
+        @if (laylines)
         {
-            double twdD = Data.WindDirectionTrue.Value * Format.RadToDeg;
-            double twaD = Math.Abs(Data.WindAngleTrue.Value) * Format.RadToDeg;
+            double twdD = Data.WindDirectionTrue!.Value * Format.RadToDeg;
+            double twaD = Math.Abs(Data.WindAngleTrue!.Value) * Format.RadToDeg;
             double stbdDeg = twdD + 180 - twaD;
             double portDeg = twdD + 180 + twaD;
-            var (sx, sy) = CompassLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, bold: true, inside: false);
-            var (px, py) = CompassLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, bold: true, inside: false);
+            var (sx, sy) = DialLabel.ShiftClearSideways(
+                CompassLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, bold: true, inside: false),
+                "S", 11, bold: true, HdgPill);
+            sBox = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
+            var (px, py) = DialLabel.ShiftClearSideways(
+                CompassLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, bold: true, inside: false, [sBox]),
+                "P", 11, bold: true, HdgPill);
+            pBox = DialLabel.BoxAt(px, py, "P", 11, bold: true);
             @SvgTxt(sx, sy, "S", "var(--sev-ok)", 11, "700")
             @SvgTxt(px, py, "P", "var(--sev-danger)", 11, "700")
         }
+        @if (Data.WindDirectionTrue is not null)
+        {
+            double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
+            ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sBox, pBox] : [];
+            var (lx, ly) = DialLabel.ShiftClearSideways(
+                CompassLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, bold: true, inside: false, twdAvoid),
+                "TWD", 10, bold: true, HdgPill);
+            @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
+        }
         @if (TargetLayline is (double tStbd, double tPort))
         {
-            var (sx, sy) = CompassLabelPos(headingDeg, tStbd, InnerLabelEdge, "tgt", 8, bold: true, inside: true);
-            var (px, py) = CompassLabelPos(headingDeg, tPort, InnerLabelEdge, "tgt", 8, bold: true, inside: true);
+            ReadOnlySpan<DialLabel.Box> tgtAvoid = awdLabel is var (ax, ay)
+                ? [DialLabel.BoxAt(ax, ay, "AWD", 10, bold: true)]
+                : [];
+            var (sx, sy) = CompassLabelPos(headingDeg, tStbd, InnerLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
+            var (px, py) = CompassLabelPos(headingDeg, tPort, InnerLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
             @SvgTxt(sx, sy, "tgt", "var(--sev-ok)", 8, "600")
             @SvgTxt(px, py, "tgt", "var(--sev-danger)", 8, "600")
         }
@@ -318,7 +335,7 @@
                 <polygon points="250,@F(Cy - R + 22) 246,@F(Cy - R + 6) 254,@F(Cy - R + 6)"
                          class="sailsteer-awa-arrow" />
             </g>
-            var (awaLabelX, awaLabelY) = DialLabel.Place(Cx, Cy, awaDeg, InnerLabelEdge, "AWD", 10, bold: true, inside: true);
+            var (awaLabelX, awaLabelY) = awdLabel!.Value;
             @SvgTxt(awaLabelX, awaLabelY, "AWD", "var(--sev-warn)", 10, "700")
         }
 
@@ -338,21 +355,18 @@
         </g>
 
         @* === HDG pill (rendered LAST so it sits on TOP of the
-               rotating compass labels). Solid background - no
-               opacity, no see-through - so the "30" / "330" / "N"
-               cardinal that crashes through the same Y row at
-               heading != 0 gets fully masked. The pill sits at the
-               very top edge of the SVG; cardinals sit INSIDE the
-               ring above so this doesn't compete with them, but the
-               mask remains as a belt-and-braces guard against future
-               label-positioning tweaks.
+               dial). Solid background - no opacity, no see-through -
+               so nothing drawn under it shows through the heading.
+               The card labels sit inside the ring, well below it, and
+               the outside labels (TWD / S / P) move beside it rather
+               than under it.
                Pill height 42 + label baseline 14 + value baseline 36
                gives both text rows their own cap band with a 4 px
                breathing line in between; a shorter 34/16/32 stack
                collapses the 11px label's descender (~y=18) onto the
                22px value's cap-top (~y=10), painting "HDG" inside
                the digits. *@
-        <rect x="207" y="2" width="86" height="42" rx="6"
+        <rect x="@HdgPill.Left" y="@HdgPill.Top" width="@(HdgPill.Right - HdgPill.Left)" height="@(HdgPill.Bottom - HdgPill.Top)" rx="6"
               class="sailsteer-hdg-pill" />
         @Txt(250, 14, "HDG", "sailsteer-label")
         @Txt(250, 36, $"{Format.Degrees(Data.Heading)}°", Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
@@ -450,6 +464,24 @@
     /// 1.5 px round cap.</summary>
     private const double LaylineLabelEdge = R + 8;
 
+    /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
+    private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
+
+    private readonly record struct CardLabel(int Deg, string Text, string Cls, int FontSize, bool Bold);
+
+    /// <summary>N / E / S / W (bold, 13 px; north in the danger colour)
+    /// and the 30° numbers (10 px, muted).</summary>
+    private static readonly CardLabel[] CardLabels = [.. Enumerable.Range(0, 12).Select(i =>
+    {
+        int deg = i * 30;
+        bool cardinal = deg % 90 == 0;
+        string text = deg switch { 0 => "N", 90 => "E", 180 => "S", 270 => "W", _ => deg.ToString() };
+        string cls = deg == 0
+            ? "sailsteer-cardinal-north"
+            : (cardinal ? "sailsteer-cardinal" : "sailsteer-cardinal-minor");
+        return new CardLabel(deg, text, cls, cardinal ? 13 : 10, cardinal);
+    })];
+
     /// <summary>Conservative fallback half-width (degrees) for the
     /// no-go zone when the polar isn't loaded yet. ~35° matches a
     /// typical cruiser-racer's close-hauled angle; the helm can
@@ -482,6 +514,13 @@
     private static (double X, double Y) CompassLabelPos(double headingDeg, double compassDeg,
         double edgeRadius, string text, int fontSize, bool bold, bool inside) =>
         DialLabel.Place(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold, inside);
+
+    /// <summary>As <see cref="CompassLabelPos(double, double, double, string, int, bool, bool)"/>,
+    /// stepping along the radius away from the ring while the label meets
+    /// a box in <paramref name="avoid"/>.</summary>
+    private static (double X, double Y) CompassLabelPos(double headingDeg, double compassDeg,
+        double edgeRadius, string text, int fontSize, bool bold, bool inside, ReadOnlySpan<DialLabel.Box> avoid) =>
+        DialLabel.Place(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold, inside, avoid);
 
     /// <summary>
     /// No-go-zone half-width in degrees. Uses the polar's optimal
@@ -667,7 +706,7 @@
     private static MarkupString SvgTxt(double x, double y, string content, string fill, int fontSize, string fontWeight) =>
         new(SvgText.Element(x, y, content, styleFill: fill, fontSize: fontSize, fontWeight: fontWeight));
 
-    // Class-based variant used by the rotating compass cardinals so
+    // Class-based variant used by the compass card labels so
     // the fill colour follows the theme (--sk-text / --sk-text-muted /
     // --sev-danger for North) instead of being baked into the markup.
     private static MarkupString SvgTxtCls(double x, double y, string content, string cls, int fontSize, string fontWeight) =>
