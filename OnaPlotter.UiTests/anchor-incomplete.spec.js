@@ -5,6 +5,8 @@
 // No SignalK server needed.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
+// Manual, like the other feature specs: CI runs only smoke, actions and
+// fuzz, on Chromium and WebKit, and this spec has only been run on Chromium.
 
 import { test, expect } from '@playwright/test';
 import { collectErrors, stubSelfDelta, waitForMapReady } from './helpers.js';

@@ -616,7 +616,14 @@ Dropped-but-not-armed (pin, no radius) has one definition,
 read it. A null `maxRadius` delta nulls the radius only (a fresh
 subscription replays it after the pin mid-gap); the pin goes with a null
 position. `AnchorPanelReopenPolicy` reopens the Set-radius panel on the
-page-local first sighting of that state and remembers a dismissal per pin.
+page-local first sighting of that state and remembers a Close per pin for
+this Map page visit only (not persisted: coming back to the chart reopens
+it, a deliberate bias towards not forgetting step 2).
+Not covered: a re-drop without a raise from another client (plugin web UI,
+freeboard). The plugin's drop delta omits `maxRadius`, so the server keeps
+the previous radius while the plugin does no drag check, and every client,
+Ona included, reads "armed". Not detectable from SK paths (a Move keeps the
+radius legitimately); needs the plugin to send `maxRadius: null` on drop.
 ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
 `AnchorIncompleteTracker`, a singleton observing the client itself (the
 manager skips a disabled rule's Check) that persists the first sighting
