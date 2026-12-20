@@ -49,14 +49,33 @@ comes from REST: `SignalkConnectSeeding` starts the
 `Signalk*Seeder`s per connect. They fetch through `ResourceHttp` and log
 through category loggers from the `ILoggerFactory` `SignalkClient` takes.
 
+**Chart restore.** The saved `EnabledChartIds` is the only record of
+the helm's chart choice; `ChartLayerController.EnabledCharts` means
+"drawn now". Restoring never writes the enabled set, and only an
+explicit off (chip, Layers untick) removes an id, drawn or not. Never
+prune saved ids against a fetched list: `ChartApi` answers a server
+that is down, or a charts plugin still scanning its MBTiles (its list
+is empty until then, and signalk-server doesn't await a plugin's
+start), with the built-ins only, which looks the same as a deleted
+chart. `ChartCatalog` fetches on start and on each connect edge while
+only the built-ins are listed, then retries after 2, 5, 10, 20 and 30 s
+while `NeedsRefetch` holds (connected, built-ins only, a saved or
+quick-bar id names a server chart), so a boat without Signal K charts
+never polls; the schedule restarts on a connect edge and stops on a
+disconnect.
+
 **Services/Map/*** controllers wrap JS interop and own diff-and-push state
 (`AisLayerController`, `AtonLayerController`, `ActiveRouteController`,
 `ServerAnchorController`, `ServerTrackController`, `ChartLayerController`,
 ...). Pages call into them; controllers decide when JS actually needs an
-update. Stops pages from spamming interop on every render. Pure rules
+update. Stops pages from spamming interop on every render.
+`ChartCatalog` owns the Map page's chart list (fetch, connect-edge
+re-fetch, bounded retry; the page binds to its `Changed`). Pure rules
 sit beside them: `AisVesselPresentation` (name fallbacks, colour roles,
-label visibility) and `VesselListBuilder` (Layers-panel list, the CPA
-band from the same `CpaThreatEvaluator` as `CpaAlarmRule` and the chart).
+label visibility), `VesselListBuilder` (Layers-panel list, the CPA
+band from the same `CpaThreatEvaluator` as `CpaAlarmRule` and the chart)
+and `ChartListMerge` (which fetched chart list is kept: never the
+built-ins alone over the server's charts).
 
 **AIS delta protocol.** `AisLayerController` pushes `AisUpdatePayload`
 (`seq`, `baseSeq`, `vessels`, `removed`). The first push, and any push
