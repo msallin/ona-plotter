@@ -49,6 +49,23 @@ public class HudAnchorCardTests
     }
 
     [Test]
+    public async Task Distances_Have_Dimmed_Unit()
+    {
+        // "500" then a dimmed "m", like every other HUD value; from
+        // 1000 m the unit is nm.
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(currentRadius: 500, maxRadius: 1852, peakRadius: 24.6)));
+        var cells = cut.FindAll(".anchor-info-row > div")
+            .ToDictionary(c => c.QuerySelector(".hud-label")!.TextContent, c => c.QuerySelector(".hud-value")!);
+        await Assert.That(cells["Dist"].FirstChild!.TextContent).IsEqualTo("500");
+        await Assert.That(cells["Dist"].QuerySelector(".hud-unit")!.TextContent).IsEqualTo("m");
+        await Assert.That(cells["Peak"].FirstChild!.TextContent).IsEqualTo("25");
+        await Assert.That(cells["Radius"].FirstChild!.TextContent).IsEqualTo("1.00");
+        await Assert.That(cells["Radius"].QuerySelector(".hud-unit")!.TextContent).IsEqualTo("nm");
+    }
+
+    [Test]
     public async Task Dragging_AddsAnchorAlarmClass()
     {
         using var ctx = new Bunit.BunitContext();
