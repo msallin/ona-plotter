@@ -624,6 +624,14 @@ freeboard). The plugin's drop delta omits `maxRadius`, so the server keeps
 the previous radius while the plugin does no drag check, and every client,
 Ona included, reads "armed". Not detectable from SK paths (a Move keeps the
 radius legitimately); needs the plugin to send `maxRadius: null` on drop.
+A first-arm Set-radius panel (opened for an anchor without a radius)
+re-checks `AnchorFirstArmGuard` right before the move PUT and again before
+the radius PUT, and closes ("Alarm radius was set elsewhere") instead of
+overwriting another plotter's arm. Residual window: Signal K has no
+compare-and-set, so an arm landing between that check and the PUT still
+loses to ours. Drop / Set own the request (`anchorEditBusy`, cleared only
+by their handler); closing or suspending the panel never clears it, and a
+panel generation keeps a late completion off a replacement panel.
 ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
 `AnchorIncompleteTracker`, a singleton observing the client itself (the
 manager skips a disabled rule's Check) that persists the first sighting
