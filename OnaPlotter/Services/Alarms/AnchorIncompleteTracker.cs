@@ -66,6 +66,12 @@ public sealed class AnchorIncompleteTracker
     // Until the stored record has been read, nothing is written: a write
     // before the read would replace the earlier stamp with "now".
     private bool _loaded;
+    // A stamp was taken while the read was pending and not written yet.
+    private bool _unsaved;
+    // The record this tracker last wrote (or adopted): the only one it may
+    // remove. Same-origin tabs share the key, so another tab's newer drop
+    // must survive this tab ending an older gap.
+    private AnchorIncompleteRecord? _persisted;
     // When the socket last connected; null while disconnected.
     private DateTime? _connectedSinceUtc;
 
@@ -112,7 +118,7 @@ public sealed class AnchorIncompleteTracker
         double? lon = data.AnchorLongitude;
         bool armed = data.AnchorActive && !incomplete;
         AnchorIncompleteRecord? write = null;
-        bool remove = false;
+        AnchorIncompleteRecord? remove = null;
 
         lock (_lock)
         {
@@ -129,10 +135,12 @@ public sealed class AnchorIncompleteTracker
                     && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
                 if (_pin is not null || (_stored is not null && (armed || settledWithoutAnchor)))
                 {
+                    remove = _pin is not null ? _persisted : _stored;
                     _pin = null;
                     _since = null;
                     _stored = null;
-                    remove = _loaded;
+                    _persisted = null;
+                    _unsaved = false;
                 }
             }
             else
@@ -155,12 +163,48 @@ public sealed class AnchorIncompleteTracker
                     }
                     write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
                 }
-                if (!_loaded) write = null;
+                if (!_loaded)
+                {
+                    // Hold the write until the stored record has been read;
+                    // remember that the live stamp still needs saving.
+                    if (write is not null) _unsaved = true;
+                    write = null;
+                }
+                else if (write is null && _unsaved)
+                {
+                    write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
+                }
+                if (write is not null)
+                {
+                    _unsaved = false;
+                    _persisted = write;
+                }
             }
         }
 
-        if (remove) BackgroundKick.Run(() => _kv.RemoveAsync(StorageKey), _logger, "Clear anchor-not-armed stamp");
+        if (remove is { } r) BackgroundKick.Run(() => RemoveIfStillAsync(r), _logger, "Clear anchor-not-armed stamp");
         else if (write is { } w) Persist(w);
+    }
+
+    /// <summary>Removes the stored record only while it is still
+    /// <paramref name="expected"/>: another tab may have written a newer
+    /// drop under the same key since.</summary>
+    private async Task RemoveIfStillAsync(AnchorIncompleteRecord expected)
+    {
+        var json = await _kv.GetAsync(StorageKey).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(json)) return;
+        AnchorIncompleteRecord? current;
+        try
+        {
+            current = JsonSerializer.Deserialize(json, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
+        }
+        catch (JsonException)
+        {
+            // Unreadable: not ours to judge; the next drop overwrites it and
+            // a load ignores it.
+            return;
+        }
+        if (current == expected) await _kv.RemoveAsync(StorageKey).ConfigureAwait(false);
     }
 
     private async Task LoadAsync()
