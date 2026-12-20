@@ -51,6 +51,8 @@ public class ChartLayerControllerFuzzTests
 
         public Task Answer() => Answer(HoldRate);
 
+        public static void Check() => SingleThreadedExecutor.RequireOneThread();
+
         public Task AnswerStorage() => Answer(StorageHoldRate);
 
         private Task Answer(double rate)
@@ -84,6 +86,7 @@ public class ChartLayerControllerFuzzTests
 
         private Task Answer(Action effect, string what)
         {
+            Latency.Check();
             if (rng.NextDouble() < FailRate)
                 return Task.FromException(new Microsoft.JSInterop.JSException($"{what} refused"));
             effect();
@@ -96,8 +99,19 @@ public class ChartLayerControllerFuzzTests
 
         public Task RemoveChartLayerAsync(string id) => Answer(() => Layers.Remove(id), "remove");
 
+        /// <summary>True from a refused order push until one is taken: the
+        /// stack may lag the saved order meanwhile.</summary>
+        public bool PushRefused { get; private set; }
+
         public Task SetChartLayerOrderAsync(string[] orderedIds)
         {
+            Latency.Check();
+            if (rng.NextDouble() < FailRate)
+            {
+                PushRefused = true;
+                return Task.FromException(new Microsoft.JSInterop.JSException("order refused"));
+            }
+            PushRefused = false;
             LastPush = orderedIds;
             LastPushSeq = ++_seq;
             return Task.CompletedTask;
@@ -125,12 +139,12 @@ public class ChartLayerControllerFuzzTests
         public IReadOnlySet<string> EnabledChartIds => _enabled;
         public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
-        public IReadOnlyList<string> ChartOrder => _order;
+        public IReadOnlyList<string> ChartOrder { get { Latency.Check(); return _order; } }
         public Task MarkChartsSeededAsync() { ChartsSeeded = true; return latency.AnswerStorage(); }
-        public Task SetEnabledChartsAsync(IEnumerable<string> ids) { _enabled = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
+        public Task SetEnabledChartsAsync(IEnumerable<string> ids) { Latency.Check(); _enabled = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
         public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
-        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { _quickBar = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
-        public Task SetChartOrderAsync(IEnumerable<string> ids) { _order = ids.ToList(); return latency.AnswerStorage(); }
+        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { Latency.Check(); _quickBar = new(ids, StringComparer.Ordinal); return latency.AnswerStorage(); }
+        public Task SetChartOrderAsync(IEnumerable<string> ids) { Latency.Check(); _order = ids.ToList(); return latency.AnswerStorage(); }
     }
 
     /// <summary>The name a chart shows (and toasts) under; sk-d is a
@@ -212,7 +226,9 @@ public class ChartLayerControllerFuzzTests
                 quickBar.Add(chart.Identifier);
             }
             calls.Add(ctrl.SeedDefaultsOnceAsync(listed));
-            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted)
+            // (Not while a refused order push is unresolved: the stack may
+            // lag until the retry or the next save; the end checks it.)
+            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted && !js.PushRefused)
                 await AssertStackInSavedOrder(js, settings, ctrl);
         }
         for (int step = 0; step < StepsPerRun; step++)
@@ -251,7 +267,9 @@ public class ChartLayerControllerFuzzTests
             // Whenever nothing is in flight, the stack is in the saved
             // order: a layer added since the last push, or an order slot
             // saved after it, would show here at once.
-            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted)
+            // (Not while a refused order push is unresolved: the stack may
+            // lag until the retry or the next save; the end checks it.)
+            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted && !js.PushRefused)
                 await AssertStackInSavedOrder(js, settings, ctrl);
         }
 
