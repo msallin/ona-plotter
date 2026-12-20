@@ -276,6 +276,20 @@ public class MapControlsTests
     }
 
     [Test]
+    [Arguments(false, false, false)]
+    [Arguments(true, false, true)]
+    [Arguments(false, true, true)]
+    public async Task Bar_Marks_MenuOpen_While_A_Flyout_Is_Open(bool more, bool fab, bool expected)
+    {
+        // .menu-open lifts the bar (and so its flyout) above the edit
+        // strip, which shares the bar's z tier and comes later in the DOM.
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p.Add(x => x.MoreMenuOpen, more).Add(x => x.FabMenuOpen, fab));
+
+        await Assert.That(cut.Find(".map-controls").ClassList.Contains("menu-open")).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Add_Button_Marks_Active_While_RouteEditMode_Is_True()
     {
         // Route moved into the Add flyout, so the Add button itself is

@@ -1561,7 +1561,8 @@ h2 {
    bump the parent stack's z-index above --z-controls so the popped
    card can cover the bar + the route/anchor cards underneath. The
    helm reads it as "tap a corner -> details overlay everything;
-   tap again to collapse". */
+   tap again to collapse". An open More / Add flyout still draws over
+   it (.map-controls.menu-open). */
 .hud-stack:has(.hud-panel-expanded) {
     z-index: calc(var(--z-controls) + 5);
 }
@@ -2166,6 +2167,15 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        a small blur kernel rasterises faster on Pi 5's GPU when the
        bar repaints, and the visual lift is still clearly readable. */
     box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+}
+/* The bar's transform makes it a stacking context, so its More / Add
+   flyout can't rise above the bar's own tier. An open flyout is a
+   transient popover the helm just asked for: lift the whole bar over
+   the edit strip (same tier, later in the DOM) and the cards that sit
+   above the strip while editing (+20), still under popups and every
+   higher tier. */
+.map-controls.menu-open {
+    z-index: calc(var(--z-controls) + 30);
 }
 /* Light + high-contrast: bar flips to a white pill with slate icons
    so it reads as the same chrome family as the HUD cards + Layers
