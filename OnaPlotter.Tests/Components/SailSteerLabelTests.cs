@@ -254,14 +254,18 @@ public class SailSteerLabelTests
 
     /// <summary>A magnetic heading against a true TWD (the helm's
     /// PreferMagneticHeading) moves the wind labels off heading + TWA; the
-    /// labels still keep clear of each other and of the readouts.</summary>
+    /// labels still keep clear of each other and of the readouts. Besides
+    /// every 15° of TWA it samples the two TWAs that put TWD on screen at
+    /// ±40°, where it meets the top corner readouts.</summary>
     [Test]
     [Arguments(15.0)]
     [Arguments(-25.0)]
     public async Task NoLabels_Overlap_WithTwdOffFromHeadingPlusTwa(double twdOffsetDeg)
     {
         var failures = new List<string>();
-        for (int twa = -180; twa <= 180; twa += 15)
+        var twas = Enumerable.Range(0, 25).Select(i => -180.0 + i * 15)
+            .Concat([40 - twdOffsetDeg, -40 - twdOffsetDeg]);
+        foreach (double twa in twas)
         {
             double heading = (twa * 53 % 360 + 360) % 360;
             using var ctx = new BunitContext();

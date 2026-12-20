@@ -257,6 +257,26 @@ public class DialLabelTests
     }
 
     [Test]
+    public async Task ShiftClearSideways_ClearsASecondObstacle_MetOnlyAfterTheFirstShift()
+    {
+        // Two rows centred on one x, as in a corner readout: clearing the
+        // narrow row lands the label on the wide one, which moves it again.
+        var narrow = new DialLabel.Box(60, 76, 80, 84);
+        var wide = new DialLabel.Box(40, 86, 100, 94);
+
+        var (x, y) = DialLabel.ShiftClearSideways((82, 85), "TWD", 10, bold: true, [narrow, wide]);
+        var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
+
+        // Just past the narrow row, the label would still meet the wide one.
+        double halfWidth = HalfWidth("TWD", 10, bold: true);
+        var pastNarrow = DialLabel.BoxAt(narrow.Right + DialLabel.ClearanceGap + halfWidth, 85, "TWD", 10, bold: true);
+        await Assert.That(pastNarrow.Intersects(wide, DialLabel.ClearanceGap)).IsTrue();
+        await Assert.That(box.Left).IsEqualTo(wide.Right + DialLabel.ClearanceGap).Within(1e-9);
+        await Assert.That(box.Intersects(narrow, DialLabel.ClearanceGap)).IsFalse();
+        await Assert.That(box.Intersects(wide, DialLabel.ClearanceGap)).IsFalse();
+    }
+
+    [Test]
     public async Task ShiftClearSideways_NoObstacles_ReturnsTheAnchor()
     {
         await Assert.That(DialLabel.ShiftClearSideways((12.5, 40), "P", 11, bold: true, [])).IsEqualTo((12.5, 40.0));
