@@ -1372,7 +1372,9 @@
 // v156 -> v157: a palette or night-mode change recolours the own boat,
 //               its COG vector and tip, the current arrow and the
 //               laylines in place (laylineLayer.js refreshColors).
-const CACHE_NAME = 'ona-plotter-v157';
+// v157 -> v158: laylines draw on the first fix after they are toggled
+//               on or the true wind direction is known again.
+const CACHE_NAME = 'ona-plotter-v158';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -18,7 +18,8 @@ namespace OnaPlotter.Utilities;
 ///     <item><c>CourseLineDrawn</c> latches so a route teardown emits
 ///           a single clear-course frame rather than spamming them.</item>
 ///     <item><c>LaylinesSkip</c> counts ticks toward the next push,
-///           matching the "every Nth fix" throttle.</item>
+///           matching the "every Nth fix" throttle; the first frame
+///           that can draw laylines again pushes at once.</item>
 ///   </list>
 /// </para>
 /// <para>
@@ -77,6 +78,10 @@ public sealed class MapFrameBuilder
     public double? PrevLon { get; set; }
     public bool CourseLineDrawn { get; set; }
     public int LaylinesSkip { get; private set; }
+    // True while laylines can be drawn and a frame has pushed them; a
+    // frame that can't draw them clears it, so the next one that can
+    // pushes at once instead of on the Nth fix.
+    private bool _laylinesDrawn;
     /// <summary>UTC ticks of the last emitted track segment. 0 means
     /// no segment has been emitted yet. Internal-set so tests can
     /// pin the gate; production callers don't touch this.</summary>
@@ -204,19 +209,22 @@ public sealed class MapFrameBuilder
         }
 
         // Laylines throttled to every Nth fix. Skip counter persists
-        // across Build calls; resets on push. A frame between pushes
-        // carries none and leaves the drawn ones; a frame that can't draw
-        // them (hidden, true wind direction unknown, no fix) clears them,
-        // so the helm never steers by laylines from wind that isn't known.
+        // across Build calls; resets on push. The first frame that can
+        // draw them (toggled on, wind known again) pushes at once. A frame
+        // between pushes carries none and leaves the drawn ones; a frame
+        // that can't draw them (hidden, true wind direction unknown, no
+        // fix) clears them, so the helm never steers by laylines from
+        // wind that isn't known.
         FrameLaylines? laylines = null;
         bool clearLaylines = true;
         if (LaylinesVisible && data.WindDirectionTrue is not null
             && bLat is not null && bLon is not null)
         {
             clearLaylines = false;
-            if (++LaylinesSkip >= LaylinePushEveryNFixes)
+            if (!_laylinesDrawn || ++LaylinesSkip >= LaylinePushEveryNFixes)
             {
                 LaylinesSkip = 0;
+                _laylinesDrawn = true;
                 double twa = data.WindAngleTrue is not null
                     ? Math.Abs(data.WindAngleTrue.Value)
                     : 45.0 * Math.PI / 180.0;
@@ -226,6 +234,10 @@ public sealed class MapFrameBuilder
                     data.HasActiveCourse ? data.CourseNextPointLatitude : null,
                     data.HasActiveCourse ? data.CourseNextPointLongitude : null);
             }
+        }
+        else
+        {
+            _laylinesDrawn = false;
         }
 
         return new FramePayload(pos, track, course, clearCourse,

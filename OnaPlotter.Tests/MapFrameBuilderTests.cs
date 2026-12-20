@@ -209,27 +209,57 @@ public class MapFrameBuilderTests
     [Test]
     public async Task Laylines_Throttled_Every_Nth_Fix()
     {
-        // Default throttle: every 5th fix. Fix 5 is the first push.
+        // Default throttle: every 5th fix after the first, which pushes.
         var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 5 };
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
-        for (int i = 1; i <= 4; i++)
+        await Assert.That(b.Build(nav).Laylines).IsNotNull();
+        for (int round = 0; round < 2; round++)
         {
-            var f = b.Build(nav);
-            await Assert.That(f.Laylines).IsNull();
-            // Between pushes the drawn laylines stay.
-            await Assert.That(f.ClearLaylines).IsFalse();
+            for (int i = 1; i <= 4; i++)
+            {
+                var f = b.Build(nav);
+                await Assert.That(f.Laylines).IsNull();
+                // Between pushes the drawn laylines stay.
+                await Assert.That(f.ClearLaylines).IsFalse();
+            }
+            await Assert.That(b.Build(nav).Laylines).IsNotNull();
         }
-        var push = b.Build(nav);
-        await Assert.That(push.Laylines).IsNotNull();
-        // Counter resets; next 4 silent again.
-        for (int i = 1; i <= 4; i++)
-        {
-            var f = b.Build(nav);
-            await Assert.That(f.Laylines).IsNull();
-        }
-        var push2 = b.Build(nav);
-        await Assert.That(push2.Laylines).IsNotNull();
+    }
+
+    [Test]
+    public async Task Laylines_Pushed_On_The_First_Fix_After_Toggled_On()
+    {
+        // The helm ticks "Show laylines" mid-race: they appear on the
+        // next fix, not five fixes later.
+        var b = new MapFrameBuilder { LaylinesVisible = false, LaylinePushEveryNFixes = 5 };
+        var nav = NavAt(47.4, 8.5);
+        nav.Apply("environment.wind.directionTrue", 3.14);
+        b.Build(nav);
+        b.Build(nav);
+
+        b.LaylinesVisible = true;
+        await Assert.That(b.Build(nav).Laylines).IsNotNull();
+        await Assert.That(b.Build(nav).Laylines).IsNull();
+    }
+
+    [Test]
+    public async Task Laylines_Pushed_On_The_First_Fix_Once_Wind_Is_Known_Again()
+    {
+        // Laylines drawn, two frames in, then a snapshot without a true
+        // wind direction clears them; the next one with wind redraws at
+        // once.
+        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 5 };
+        var withWind = NavAt(47.4, 8.5);
+        withWind.Apply("environment.wind.directionTrue", 3.14);
+        await Assert.That(b.Build(withWind).Laylines).IsNotNull();
+        await Assert.That(b.Build(withWind).Laylines).IsNull();
+
+        await Assert.That(b.Build(NavAt(47.4, 8.5)).ClearLaylines).IsTrue();
+
+        var back = b.Build(withWind);
+        await Assert.That(back.Laylines).IsNotNull();
+        await Assert.That(back.ClearLaylines).IsFalse();
     }
 
     [Test]
