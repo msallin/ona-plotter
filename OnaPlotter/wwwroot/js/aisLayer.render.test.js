@@ -98,13 +98,16 @@ function labelOf(context) {
 
 let seq = 0;
 // One vessel as AisLayerController sends it; `label` omitted is hidden.
+// An object instead of a label string sets wire fields directly (an
+// older build's `labelVisible`).
 function vessel(context, label, withStatic) {
     const v = {
         context, lat: 54.0, lon: 11.0,
         markerTone: 'ship', vectorTone: 'ship', cpaThreat: 'none', cpaOverlay: 'none',
         lastAisSeen: '2026-01-01T12:00:00Z',
     };
-    if (label) v.label = label;
+    if (typeof label === 'object') Object.assign(v, label);
+    else if (label) v.label = label;
     if (withStatic) {
         v.static = { displayName: context.toUpperCase(), title: context, buddy: false, radar: false };
     }
@@ -198,5 +201,17 @@ describe('AIS labels through updateAisTargets', () => {
         assert.deepEqual([labelOf('beacon'), labelOf('ship')], ['BEACON', null]);
         mod.setAisLabelsVisible(true);
         assert.equal(labelOf('ship'), 'SHIP');
+    });
+
+    it('reads an older build\'s labelVisible as a decluttering label', () => {
+        // A cached WASM still sends labelVisible beside this module: its
+        // labels show and still yield to the declutter.
+        push(['old', { labelVisible: true }], ['oldGhost', { labelVisible: false }]);
+        assert.equal(labelOf('old'), 'OLD');
+        assert.equal(labelOf('oldGhost'), null);
+
+        mod.setHarborMode(true);
+        assert.equal(labelOf('old'), null);
+        mod.setHarborMode(false);
     });
 });

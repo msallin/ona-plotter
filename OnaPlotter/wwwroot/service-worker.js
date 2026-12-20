@@ -1390,7 +1390,10 @@
 // v163 -> v164: aisLayer.js labelShown takes positional arguments and
 //               follows C#'s label alone; the AIS labels row says
 //               distress beacons always show theirs.
-const CACHE_NAME = 'ona-plotter-v164';
+// v164 -> v165: aisLayer.js reads an older build's labelVisible as a
+//               decluttering label; a Navigate Here stop stays dimmed
+//               until the server clears the destination.
+const CACHE_NAME = 'ona-plotter-v165';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

@@ -105,7 +105,7 @@ public class HarborAisFilterTests
         var hull = V("vessels.urn:mrn:imo:mmsi:211234567", sogMs: 0.2);
         hull.Mmsi = "211234567";
         var tracker = new MooredVesselTracker();
-        var t0 = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var t0 = TestClock.FixedUtcNow;
 
         var first = HarborAisFilter.Apply(new[] { beacon, hull }, tracker, harbor: true, t0);
         var later = HarborAisFilter.Apply(new[] { beacon, hull }, tracker, harbor: true, t0.AddSeconds(61));
@@ -121,7 +121,7 @@ public class HarborAisFilterTests
         var beacon = V("vessels.urn:mrn:imo:mmsi:970123456", sogMs: 0.0, navState: "moored");
         var tracker = new MooredVesselTracker();
 
-        var kept = HarborAisFilter.Apply(new[] { beacon }, tracker, harbor: true, DateTime.UtcNow);
+        var kept = HarborAisFilter.Apply(new[] { beacon }, tracker, harbor: true, TestClock.FixedUtcNow);
 
         await Assert.That(kept.Count).IsEqualTo(1);
     }
