@@ -190,6 +190,12 @@
             null => null,
         };
 
+    /// <summary><c>navigation.anchor.maxRadius</c>: the radius, or that it
+    /// is not set while the pin is down without one (the plugin does no
+    /// drag check then); null (a dash) without an anchor.</summary>
+    internal static string? AnchorMaxRadiusValue(bool anchorIncomplete, double? maxRadius) =>
+        anchorIncomplete ? "not set - alarm not armed" : Metres(maxRadius, "F1");
+
     /// <summary><c>navigation.collisionAlerts.paused</c>: 1 -> "1 (paused)",
     /// 0 -> "0 (running)", unseen -> null.</summary>
     internal static string? PausedValue(int? paused) => paused switch
@@ -297,7 +303,7 @@
                         : null),
                 new("navigation.anchor.maxRadius", "Anchor-watch alarm circle size",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+ (PUT navigation.anchor.maxRadius)",
-                    GetValue: d => Metres(d.AnchorMaxRadius, "F1")),
+                    GetValue: d => AnchorMaxRadiusValue(d.AnchorIncomplete, d.AnchorMaxRadius)),
                 new("navigation.anchor.currentRadius", "Distance-from-anchor HUD, drag detection",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+",
                     GetValue: d => Metres(d.AnchorCurrentRadius, "F1")),
