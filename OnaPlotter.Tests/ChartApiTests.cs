@@ -81,6 +81,28 @@ public class ChartApiTests
     }
 
     [Test]
+    public async Task GetAllAsync_Drops_Server_Charts_With_A_Built_In_Id()
+    {
+        // A server chart claiming "osm" (by its identifier or, without
+        // one, its key) is not listed: the id names the built-in.
+        var body = """
+        {
+            "osm": { "name": "Server OSM", "tilemapUrl": "https://elsewhere/{z}/{x}/{y}" },
+            "x": { "identifier": "openseamap", "name": "Server seamarks", "tilemapUrl": "https://elsewhere2/{z}/{x}/{y}" },
+            "noaa": { "name": "NOAA", "tilemapUrl": "https://noaa/{z}/{x}/{y}" }
+        }
+        """;
+        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+
+        var charts = await api.GetAllAsync();
+
+        await Assert.That(charts.Select(c => c.Identifier)).IsEquivalentTo(
+            [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, "noaa"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(charts[0].GetTileUrl()).Contains("tile.openstreetmap.org");
+    }
+
+    [Test]
     public async Task GetAllAsync_Falls_Back_To_Dict_Key_For_Missing_Identifier()
     {
         // A lot of signalk-charts-provider installs omit the inner

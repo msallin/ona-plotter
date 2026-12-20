@@ -65,6 +65,15 @@ public sealed class ChartApi : IChartApi
         {
             if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
 
+            // "osm" and "openseamap" name the built-ins: a server chart
+            // under one of those ids would be listed twice and could pass
+            // for the basemap the helm switched on.
+            if (BuiltInCharts.IsBuiltIn(chart.Identifier))
+            {
+                _logger.LogWarning("Chart list: ignoring server chart {Id}, the id of a built-in chart", chart.Identifier);
+                continue;
+            }
+
             // Resolve relative tile URLs against the SignalK server origin.
             var tileUrl = chart.GetTileUrl();
             if (tileUrl is not null && tileUrl.StartsWith('/'))
