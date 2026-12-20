@@ -88,6 +88,7 @@ function frame(fields) {
         current: null,
         clearCurrent: false,
         laylines: null,
+        clearLaylines: false,
         ...fields,
     };
 }
@@ -113,5 +114,27 @@ describe('applyFrame', () => {
 
         mod.applyFrame(frame({ clearCurrent: true }));
         assert.equal(arrow.onMap, false, 'arrow removed');
+    });
+
+    it('a frame between layline pushes keeps the laylines', () => {
+        const laylines = drawnBy(() => mod.applyFrame(frame({
+            laylines: { lat: 54.0, lon: 11.0, twdRad: 0, twaRad: 0.8, wpLat: null, wpLon: null },
+        })));
+        assert.equal(laylines.length, 2, 'port and starboard drawn');
+
+        mod.applyFrame(frame({}));
+        assert.deepEqual(laylines.map(l => l.onMap), [true, true]);
+    });
+
+    it('clearLaylines removes the laylines an earlier frame drew', () => {
+        // The true wind direction is no longer known: the frame says no
+        // laylines belong on the chart.
+        const laylines = drawnBy(() => mod.applyFrame(frame({
+            laylines: { lat: 54.0, lon: 11.0, twdRad: 0, twaRad: 0.8, wpLat: 54.1, wpLon: 11.0 },
+        })));
+        assert.equal(laylines.length, 4, 'boat and waypoint pairs drawn');
+
+        mod.applyFrame(frame({ clearLaylines: true }));
+        assert.deepEqual(laylines.map(l => l.onMap), [false, false, false, false]);
     });
 });

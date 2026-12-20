@@ -1360,7 +1360,9 @@
 // v151 -> v152: Paths page warning rows (paths-row-warn).
 // v152 -> v153: applyFrame removes the current arrow on the frame's
 //               clearCurrent.
-const CACHE_NAME = 'ona-plotter-v153';
+// v153 -> v154: applyFrame removes the laylines on the frame's
+//               clearLaylines.
+const CACHE_NAME = 'ona-plotter-v154';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

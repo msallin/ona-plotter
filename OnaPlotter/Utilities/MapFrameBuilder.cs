@@ -204,25 +204,33 @@ public sealed class MapFrameBuilder
         }
 
         // Laylines throttled to every Nth fix. Skip counter persists
-        // across Build calls; resets on push.
+        // across Build calls; resets on push. A frame between pushes
+        // carries none and leaves the drawn ones; a frame that can't draw
+        // them (hidden, true wind direction unknown, no fix) clears them,
+        // so the helm never steers by laylines from wind that isn't known.
         FrameLaylines? laylines = null;
+        bool clearLaylines = true;
         if (LaylinesVisible && data.WindDirectionTrue is not null
-            && bLat is not null && bLon is not null
-            && ++LaylinesSkip >= LaylinePushEveryNFixes)
+            && bLat is not null && bLon is not null)
         {
-            LaylinesSkip = 0;
-            double twa = data.WindAngleTrue is not null
-                ? Math.Abs(data.WindAngleTrue.Value)
-                : 45.0 * Math.PI / 180.0;
-            laylines = new FrameLaylines(
-                bLat.Value, bLon.Value,
-                data.WindDirectionTrue.Value, twa,
-                data.HasActiveCourse ? data.CourseNextPointLatitude : null,
-                data.HasActiveCourse ? data.CourseNextPointLongitude : null);
+            clearLaylines = false;
+            if (++LaylinesSkip >= LaylinePushEveryNFixes)
+            {
+                LaylinesSkip = 0;
+                double twa = data.WindAngleTrue is not null
+                    ? Math.Abs(data.WindAngleTrue.Value)
+                    : 45.0 * Math.PI / 180.0;
+                laylines = new FrameLaylines(
+                    bLat.Value, bLon.Value,
+                    data.WindDirectionTrue.Value, twa,
+                    data.HasActiveCourse ? data.CourseNextPointLatitude : null,
+                    data.HasActiveCourse ? data.CourseNextPointLongitude : null);
+            }
         }
 
         return new FramePayload(pos, track, course, clearCourse,
-            current, ClearCurrent: current is null, laylines);
+            current, ClearCurrent: current is null,
+            laylines, clearLaylines);
     }
 }
 
@@ -241,7 +249,12 @@ public readonly record struct FramePayload(
     /// set / drift, drift at or below the cutoff, or no fix): JS removes
     /// the one drawn earlier.</summary>
     bool ClearCurrent,
-    FrameLaylines? Laylines);
+    /// <summary>Null on a frame that draws none; between throttled
+    /// pushes the drawn laylines stay.</summary>
+    FrameLaylines? Laylines,
+    /// <summary>True when no laylines belong on the chart (hidden, no
+    /// true wind direction, or no fix): JS removes the drawn ones.</summary>
+    bool ClearLaylines);
 
 public readonly record struct FramePos(
     double Lat, double Lon,

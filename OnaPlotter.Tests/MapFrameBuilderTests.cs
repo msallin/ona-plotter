@@ -36,6 +36,7 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Current).IsNull();
         await Assert.That(frame.ClearCurrent).IsTrue();
         await Assert.That(frame.Laylines).IsNull();
+        await Assert.That(frame.ClearLaylines).IsTrue();
     }
 
     [Test]
@@ -201,6 +202,7 @@ public class MapFrameBuilderTests
         {
             var f = b.Build(nav);
             await Assert.That(f.Laylines).IsNull();
+            await Assert.That(f.ClearLaylines).IsTrue();
         }
     }
 
@@ -215,6 +217,8 @@ public class MapFrameBuilderTests
         {
             var f = b.Build(nav);
             await Assert.That(f.Laylines).IsNull();
+            // Between pushes the drawn laylines stay.
+            await Assert.That(f.ClearLaylines).IsFalse();
         }
         var push = b.Build(nav);
         await Assert.That(push.Laylines).IsNotNull();
@@ -226,6 +230,24 @@ public class MapFrameBuilderTests
         }
         var push2 = b.Build(nav);
         await Assert.That(push2.Laylines).IsNotNull();
+    }
+
+    [Test]
+    public async Task Laylines_Cleared_When_True_Wind_Direction_Unknown()
+    {
+        // Beating to windward with laylines shown, then a snapshot without
+        // a true wind direction: the laylines drawn from the last known
+        // wind must go, not keep pointing the helm at stale tacks.
+        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
+        var withWind = NavAt(47.4, 8.5);
+        withWind.Apply("environment.wind.directionTrue", 3.14);
+        var drawn = b.Build(withWind);
+        await Assert.That(drawn.Laylines).IsNotNull();
+        await Assert.That(drawn.ClearLaylines).IsFalse();
+
+        var noWind = b.Build(NavAt(47.4, 8.5));
+        await Assert.That(noWind.Laylines).IsNull();
+        await Assert.That(noWind.ClearLaylines).IsTrue();
     }
 
     [Test]
