@@ -54,6 +54,7 @@ public partial class Map
         // Close the Layers panel so the chart is visible while editing,
         // as EditRegion does.
         chartPanelOpen = false;
+        await SuspendAnchorPanelForEditAsync();
         polygonEditMode = true;
         polygonEditName = "";
         polygonEditStats = "0 vertices";
@@ -100,6 +101,7 @@ public partial class Map
         if (polygonEditMode) await CancelPolygonEdit();
         // Close the Layers panel so the chart is visible while editing.
         chartPanelOpen = false;
+        await SuspendAnchorPanelForEditAsync();
         polygonEditMode = true;
         polygonEditName = region.Name ?? "";
         polygonEditStats = "0 vertices";

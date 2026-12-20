@@ -122,4 +122,35 @@ public class AnchorPanelReopenPolicyTests
         await Assert.That(Tick(p, incomplete: false)).IsFalse();
         await Assert.That(Tick(p)).IsTrue();
     }
+
+    [Test]
+    public async Task Rearm_Reopens_Once_The_Other_Edit_Ends()
+    {
+        // Panel auto-opened, then the helm starts a route edit: the page
+        // closes the panel and re-arms; it comes back after the edit.
+        var p = new AnchorPanelReopenPolicy();
+        await Assert.That(Tick(p)).IsTrue();
+        p.Rearm();
+        await Assert.That(Tick(p, otherEdit: true)).IsFalse();
+        await Assert.That(Tick(p)).IsTrue();
+        await Assert.That(Tick(p)).IsFalse();
+    }
+
+    [Test]
+    public async Task Rearm_Without_A_Not_Armed_Pin_Does_Nothing()
+    {
+        var p = new AnchorPanelReopenPolicy();
+        p.Rearm();
+        await Assert.That(Tick(p, incomplete: false)).IsFalse();
+    }
+
+    [Test]
+    public async Task Rearm_Still_Honours_A_Dismissal()
+    {
+        var p = new AnchorPanelReopenPolicy();
+        await Assert.That(Tick(p)).IsTrue();
+        p.MarkDismissed(Lat, Lon);
+        p.Rearm();
+        await Assert.That(Tick(p)).IsFalse();
+    }
 }
