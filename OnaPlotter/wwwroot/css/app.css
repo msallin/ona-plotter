@@ -5093,7 +5093,7 @@ html.night-mode-global body {
     /* Compact route card: DTW / BRG / XTE / VMG at reading size, the
        per-leg TTG / ETA hidden (the footer keeps the route total and
        the arrival ETA, which read steady across legs), prev / next
-       chevrons in 44 px gutters. XTE stays on every tier: on an active
+       chevrons in 52 px gutters. XTE stays on every tier: on an active
        route it is the number that says whether the boat is on the leg
        line, and the chart cannot show that precisely at phone zoom.
        On a narrow map the four metrics form a 2x2 grid (see the
@@ -5109,15 +5109,20 @@ html.night-mode-global body {
         max-width: 100%;
     }
     .map-container .route-panel { --hud-font-route: 0.85rem; }
-    /* Big HUD keeps its glance-size route values; the 2x2 grid has the
-       width for them. */
+    /* Big HUD keeps its glance-size route values and footer (the base
+       sizes); the 2x2 grid has the width for them. */
     .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
-    /* 44 px gutters = coarse-pointer chevron (36 px) + 4 px edge
-       offset + 4 px breathing; the wide-map 56 px is the base rule. */
+    .map-container.big-type .route-total-row { font-size: 0.75rem; gap: 10px; }
+    .map-container.big-type .route-total-label { font-size: 0.65rem; }
+    /* 52 px gutters: the chevron sits 4 px in, has a 2 px margin and is
+       44 px wide (HUD buttons take --hud-touch-min), so it ends 50 px
+       into the card; minus the card's 8 px padding that is 42 px, plus
+       10 px clear of the nearest metric. The wide-map 56 px is the base
+       rule. */
     .map-container .route-panel-compact .route-info-row,
     .map-container .route-panel-compact .route-total-row {
-        padding-left: 44px;
-        padding-right: 44px;
+        padding-left: 52px;
+        padding-right: 52px;
     }
     .map-container .route-info-row {
         flex-wrap: wrap;
@@ -5129,7 +5134,7 @@ html.night-mode-global body {
     }
     .map-container .route-total-row {
         font-size: 0.65rem;
-        gap: 6px;
+        gap: 2px 6px;
     }
     .map-container .route-total-label {
         font-size: 0.55rem;
@@ -5142,6 +5147,16 @@ html.night-mode-global body {
    min-width: 0. */
 @container map (max-width: 719px) {
     .map-container .route-info-item { flex: 1 1 40%; }
+    /* The footer wraps between its items (each stays whole: the row is
+       white-space: nowrap), so a long ETA ("ETA 22.12 00:42" once
+       arrival is on another day, or larger density type) drops to a
+       second line instead of running under the chevron. Only here: on
+       a narrow map the card spans the map, while on a short, wide one
+       its width follows the corner cards hudLayout.js measures, and a
+       footer that wraps in response feeds back into that measurement
+       (a ResizeObserver loop). There the card has the room for one
+       line. */
+    .map-container .route-total-row { flex-wrap: wrap; }
 }
 
 /* === Compact device ===
