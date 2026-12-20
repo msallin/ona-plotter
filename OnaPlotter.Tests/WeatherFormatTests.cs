@@ -68,7 +68,20 @@ public class WeatherFormatTests
     [Arguments(null, "")]
     public async Task GustClass_Bands(double? ms, string expected)
     {
-        await Assert.That(WeatherFormat.GustClass(ms)).IsEqualTo(expected);
+        // A light mean, so every gust here is shown.
+        await Assert.That(WeatherFormat.GustClass(ms, 5.0)).IsEqualTo(expected);
+        await Assert.That(WeatherFormat.GustClass(ms, null)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(18.0, 18.0)]   // 35 kn mean, 35 kn gust: no gust printed
+    [Arguments(25.0, 25.0)]   // gale-band mean and gust
+    [Arguments(24.0, 25.0)]   // gust below the mean
+    [Arguments(double.NaN, 5.0)]
+    public async Task GustClass_Empty_When_The_Gust_Is_Not_Printed(double gust, double wind)
+    {
+        await Assert.That(WeatherFormat.Gust(gust, wind)).IsEqualTo("");
+        await Assert.That(WeatherFormat.GustClass(gust, wind)).IsEqualTo("");
     }
 
     [Test]

@@ -55,22 +55,30 @@ public static class WeatherFormat
     /// (6.9, 6.2)  -> "g13"    (10.3, null) -> "g20"    (null, 7.2) -> ""
     /// </code>
     /// </summary>
-    public static string Gust(double? gustMs, double? windMs)
+    public static string Gust(double? gustMs, double? windMs) =>
+        IsShownGust(gustMs, windMs, out double gustKn)
+            ? "g" + gustKn.ToString("0", CultureInfo.InvariantCulture)
+            : "";
+
+    /// <summary>CSS class for a gust that <see cref="Gust"/> prints:
+    /// "wx-gale" from <see cref="GaleGustKn"/>, "wx-strong" from
+    /// <see cref="StrongGustKn"/>, else "". "" whenever the gust is not
+    /// printed, so an empty cell never carries a severity class.</summary>
+    public static string GustClass(double? gustMs, double? windMs)
     {
-        if (gustMs is not double g || !double.IsFinite(g)) return "";
-        double gustKn = Math.Round(g * Format.MsToKnots);
-        if (windMs is double w && double.IsFinite(w) && gustKn <= Math.Round(w * Format.MsToKnots)) return "";
-        return "g" + gustKn.ToString("0", CultureInfo.InvariantCulture);
+        if (!IsShownGust(gustMs, windMs, out _)) return "";
+        double kn = gustMs!.Value * Format.MsToKnots;
+        return kn >= GaleGustKn ? "wx-gale" : kn >= StrongGustKn ? "wx-strong" : "";
     }
 
-    /// <summary>CSS class for a gust: "wx-gale" from
-    /// <see cref="GaleGustKn"/>, "wx-strong" from <see cref="StrongGustKn"/>,
-    /// else "".</summary>
-    public static string GustClass(double? ms)
+    // The one rule both Gust and GustClass follow: finite, and above the
+    // mean once both are rounded to whole knots (no mean: shown).
+    private static bool IsShownGust(double? gustMs, double? windMs, out double gustKn)
     {
-        if (ms is not double v || !double.IsFinite(v)) return "";
-        double kn = v * Format.MsToKnots;
-        return kn >= GaleGustKn ? "wx-gale" : kn >= StrongGustKn ? "wx-strong" : "";
+        gustKn = 0;
+        if (gustMs is not double g || !double.IsFinite(g)) return false;
+        gustKn = Math.Round(g * Format.MsToKnots);
+        return !(windMs is double w && double.IsFinite(w) && gustKn <= Math.Round(w * Format.MsToKnots));
     }
 
     /// <summary>Hectopascal, whole: 101320 Pa -> "1013"; null -> "--".</summary>

@@ -151,7 +151,7 @@ public sealed record WeatherForecastView(
         WindKn: WeatherFormat.Knots(p.WindSpeedMs),
         WindFromDeg: Format.WholeDegrees(p.WindDirectionRad),
         Gust: WeatherFormat.Gust(p.GustMs, p.WindSpeedMs),
-        GustClass: WeatherFormat.GustClass(p.GustMs),
+        GustClass: WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs),
         Pressure: WeatherFormat.Pressure(p.PressurePa),
         Waves: WeatherFormat.Waves(p),
         Precip: WeatherFormat.Precip(p.PrecipitationM));
