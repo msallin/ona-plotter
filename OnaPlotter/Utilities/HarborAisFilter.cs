@@ -29,7 +29,7 @@ public static class HarborAisFilter
     ///   memory across long sessions.</description></item>
     ///   <item><description>Vessels classified moored (per the
     ///   tracker's nav.state + dwell rules) are dropped, except a
-    ///   distress beacon (<see cref="AisSart.IsDistressBeacon"/>: a
+    ///   distress beacon (<see cref="AisVessel.IsDistressBeacon"/>: a
     ///   drifting SART reads as moored, and its position is the rescue)
     ///   and what <paramref name="alwaysShow"/> keeps.</description></item>
     /// </list>
@@ -97,7 +97,7 @@ public static class HarborAisFilter
             // harbor mode. Mirror what Map.razor was doing inline.
             if (v.Latitude is null || v.Longitude is null) continue;
             if (tracker.IsMoored(v, now)
-                && !AisSart.IsDistressBeacon(v.Mmsi, v.Context)
+                && !v.IsDistressBeacon
                 && alwaysShow?.Invoke(v) != true) continue;
             kept.Add(v);
         }

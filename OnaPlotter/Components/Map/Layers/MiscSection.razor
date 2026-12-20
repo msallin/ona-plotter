@@ -69,13 +69,14 @@
     @* AIS vessel name labels. Independent of harbor mode (harbor mode
        also hides labels while it's on); turning this off keeps labels
        hidden across harbor-mode toggles for the helm who prefers a
-       cleaner chart. *@
+       cleaner chart. A distress beacon's label stays regardless
+       (AisVesselPresentation.Label). *@
     <label class="chart-item">
         <input type="checkbox" checked="@AisLabelsVisible"
                @onchange="(e) => OnToggleAisLabels.InvokeAsync((bool)(e.Value ?? false))" />
         <div class="chart-item-body">
             <div class="chart-name">AIS labels</div>
-            <div class="chart-desc">Vessel names next to each AIS marker. Off declutters dense areas.</div>
+            <div class="chart-desc">Vessel names next to each AIS marker. Off declutters dense areas. Distress beacons always show theirs.</div>
         </div>
     </label>
     @* Forecast at each upcoming waypoint of the active route, from the

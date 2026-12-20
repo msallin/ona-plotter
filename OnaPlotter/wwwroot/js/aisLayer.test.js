@@ -147,36 +147,37 @@ describe('isCollapsedDot', () => {
 // stays through every gate, an ordinary target's 'declutter' one
 // yields to each.
 describe('labelShown', () => {
-    const clear = { harborMode: false, labelsVisible: true, zoom: 12 };
+    // [harborMode, labelsVisible, zoom]
+    const clear = [false, true, 12];
     const gates = {
-        'harbour mode': { ...clear, harborMode: true },
-        'labels off': { ...clear, labelsVisible: false },
-        'zoom 11': { ...clear, zoom: 11 },
+        'harbour mode': [true, true, 12],
+        'labels off': [false, false, 12],
+        'zoom 11': [false, true, 11],
     };
 
     it('shows both with no gate closed', () => {
-        assert.equal(labelShown('always', clear), true);
-        assert.equal(labelShown('declutter', clear), true);
+        assert.equal(labelShown('always', ...clear), true);
+        assert.equal(labelShown('declutter', ...clear), true);
     });
 
     for (const [gate, state] of Object.entries(gates)) {
         it(`${gate} keeps a beacon's label`, () => {
-            assert.equal(labelShown('always', state), true);
+            assert.equal(labelShown('always', ...state), true);
         });
 
         it(`${gate} hides an ordinary vessel's label`, () => {
-            assert.equal(labelShown('declutter', state), false);
+            assert.equal(labelShown('declutter', ...state), false);
         });
     }
 
     it('keeps a beacon labelled with every gate closed', () => {
         // Moored in harbour mode, labels off, zoomed out to the bay:
         // the SART drifting past is still named.
-        assert.equal(labelShown('always', { harborMode: true, labelsVisible: false, zoom: 9 }), true);
+        assert.equal(labelShown('always', true, false, 9), true);
     });
 
     it('never shows a hidden label', () => {
-        assert.equal(labelShown(undefined, clear), false);
+        assert.equal(labelShown(undefined, ...clear), false);
     });
 });
 
