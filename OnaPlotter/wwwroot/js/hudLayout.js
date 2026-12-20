@@ -36,6 +36,14 @@
 //     map's width changes; both are observed.
 // This module only measures and publishes those sizes as custom
 // properties on .map-container; every layout decision stays in app.css.
+//
+// A resize publishes on the next animation frame, once per frame. The
+// published sizes resize observed elements (on a short, wide map the
+// centre stack narrows to the room the corner cards leave), and doing
+// that inside the ResizeObserver delivery resizes a shallower element
+// in the same frame, which the browser reports as "ResizeObserver loop
+// completed with undelivered notifications" (relayed as a client
+// error). A child added or removed still publishes at once.
 
 /**
  * Room a HUD stack takes above whatever sits on top of it.
@@ -118,6 +126,8 @@ const SIDE_STACKS = [
 
 let _observer = null;
 let _mutations = null;
+// Pending animation frame of a resize-triggered publish (0: none).
+let _frame = 0;
 
 /**
  * Start publishing the bottom stack heights (and the edit bar's, while
@@ -143,12 +153,19 @@ export function observeBottomStack(mapElement) {
     const sides = SIDE_STACKS
         .map(([sel, prop]) => ({ stack: container.querySelector?.(sel) ?? null, prop, cards: [] }))
         .filter(side => side.stack);
-    // Both observers call publish; it is a function declaration so the
+    // Both observers publish; publish is a function declaration so the
     // ResizeObserver can exist before publish starts (un)observing the bar.
-    const observer = new ResizeObserver(publish);
+    const observer = new ResizeObserver(schedulePublish);
     _observer = observer;
     // Control bar currently observed (Blazor may replace the element).
     let controlBar = null;
+    function schedulePublish() {
+        if (_frame) return;
+        _frame = requestAnimationFrame(() => {
+            _frame = 0;
+            publish();
+        });
+    }
     function publish() {
         // HUD gap, read off a stack (the edit bar has none of its own).
         const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap) || 0;
@@ -211,6 +228,10 @@ export function observeBottomStack(mapElement) {
 
 /** Stop observing; safe to call when nothing is attached. */
 export function detachBottomStack() {
+    if (_frame) {
+        cancelAnimationFrame(_frame);
+        _frame = 0;
+    }
     if (_observer) {
         _observer.disconnect();
         _observer = null;
