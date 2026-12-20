@@ -19,9 +19,11 @@ namespace OnaPlotter.Tests.Services.Map;
 public class ChartLayerControllerFuzzTests
 {
     /// <summary>200 seeds by default (about a second); CI runs 600 through
-    /// <c>ONA_FUZZ_SEEDS</c>. Keep the default range covering seeds
-    /// 0x0C4A_0055 and 0x0C4A_0077: slow-storage runs that catch an order
-    /// slot saved after its layer's add answered and never pushed.</summary>
+    /// <c>ONA_FUZZ_SEEDS</c>. The default range must keep runs that catch
+    /// an order slot saved but never pushed: slow-storage seeds where it
+    /// lands after its layer's add answered (0x0C4A_0055, 0x0C4A_0077), and
+    /// first-run seeds where seeding draws inside its batch and saves the
+    /// slots after (0x0C4A_003F, 0x0C4A_0042; see <see cref="RunAsync"/>).</summary>
     private static readonly int Runs =
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200;
     private const int StepsPerRun = 80;
@@ -144,8 +146,9 @@ public class ChartLayerControllerFuzzTests
 
     /// <summary>One run. Every fourth seed refuses most JS calls, so the
     /// retries run out and give-ups occur; every odd seed has slow
-    /// storage; every third seed starts as a first run and seeds the
-    /// default charts.</summary>
+    /// storage; every third seed is a first run: nothing saved, and the
+    /// defaults seeded once the first list's restore has finished, as on
+    /// the Map page, so nothing else pushes the order for the seed.</summary>
     private static async Task<RunResult> RunAsync(int seed)
     {
         var rng = new Random(seed);
@@ -155,9 +158,9 @@ public class ChartLayerControllerFuzzTests
         var errors = new List<(string Name, string Message)>();
 
         // The helm's choices, as the model sees them.
-        var wanted = new HashSet<string>(Some(rng, AllIds), StringComparer.Ordinal);
-        var quickBar = new HashSet<string>(wanted.Concat(Some(rng, AllIds)), StringComparer.Ordinal);
         bool firstRun = seed % 3 == 2;
+        var wanted = new HashSet<string>(firstRun ? [] : Some(rng, AllIds), StringComparer.Ordinal);
+        var quickBar = new HashSet<string>(firstRun ? [] : wanted.Concat(Some(rng, AllIds)), StringComparer.Ordinal);
         var settings = new SavedCharts(wanted, quickBar, latency) { ChartsSeeded = !firstRun };
         var ctrl = new ChartLayerController(js, settings, new FakeSettings(), time,
             NullLogger<ChartLayerController>.Instance, (n, m) => errors.Add((n, m)), (_, _) => { });
@@ -189,13 +192,21 @@ public class ChartLayerControllerFuzzTests
         TakeList();
         if (firstRun)
         {
-            // As the Map page does once the first list is in.
+            var firstRestore = calls[^1];
+            while (!firstRestore.IsCompleted && latency.Held.Count > 0)
+            {
+                latency.ReleaseOne(0);
+                await Task.Yield();
+            }
+            await firstRestore.WaitAsync(TimeSpan.FromSeconds(10));
             foreach (var chart in listed.Where(ChartLayerController.IsSeedDefault))
             {
                 wanted.Add(chart.Identifier);
                 quickBar.Add(chart.Identifier);
             }
             calls.Add(ctrl.SeedDefaultsOnceAsync(listed));
+            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted)
+                await AssertStackInSavedOrder(js, settings, ctrl);
         }
         for (int step = 0; step < StepsPerRun; step++)
         {
