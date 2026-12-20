@@ -1,6 +1,7 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Settings;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -48,6 +49,9 @@ public sealed class ChartLayerController
     /// flight owns the layer and brings it to that state when JS
     /// answers (<see cref="ConvergeAsync"/>).</summary>
     private readonly Dictionary<string, bool> _pending = new(StringComparer.Ordinal);
+    /// <summary>The descriptor each drawn layer was built from, so a
+    /// restore can tell when the server changed a drawn chart.</summary>
+    private readonly Dictionary<string, SignalkChart> _drawnFrom = new(StringComparer.Ordinal);
     private bool _disposed;
 
     /// <summary>Chart ids drawn on the map right now. Bound directly
@@ -93,28 +97,71 @@ public sealed class ChartLayerController
 
     /// <summary>
     /// Draws every saved chart that <paramref name="listed"/> carries
-    /// and isn't drawn yet, then re-applies the saved draw order. The
-    /// page calls it with each chart list it gets (on load, and again
-    /// when the server comes back); saved charts the list lacks stay
-    /// saved for a later call. Restoring doesn't change the helm's
-    /// choice, so the enabled set isn't written; the draw order and the
-    /// quick bar are written at most once each, for charts they didn't
-    /// hold yet.
+    /// and isn't drawn yet, rebuilds every drawn chart whose descriptor
+    /// changed (tile URL, bounds, zoom range, attribution, overlay role),
+    /// then re-applies the saved draw order. The page calls it with each
+    /// chart list it gets (on load, and again when the server comes
+    /// back); saved charts the list lacks stay saved for a later call.
+    /// Restoring doesn't change the helm's choice, so the enabled set
+    /// isn't written; the draw order and the quick bar are written at
+    /// most once each, for charts they didn't hold yet.
     /// </summary>
     public async Task RestoreAsync(IEnumerable<SignalkChart> listed)
     {
         var drawn = new List<string>();
+        bool rebuilt = false;
         foreach (var chart in listed)
         {
             if (_disposed) break;
             var id = chart.Identifier;
             // A chart with a call in flight is that call's to finish.
-            if (!IsSavedButNotDrawn(id) || _pending.ContainsKey(id)) continue;
-            if (await ConvergeAsync(chart, on: true)) drawn.Add(id);
+            if (_pending.ContainsKey(id)) continue;
+            if (_enabled.Contains(id))
+            {
+                // JS keys layers by id, so the old layer goes before the
+                // new one comes: a moment without this chart, never two.
+                if (_drawnFrom.TryGetValue(id, out var shown) && !ChartListMerge.SameChart(shown, chart))
+                    rebuilt |= (await ConvergeAsync(chart, on: true, rebuild: true)).Drawn;
+                continue;
+            }
+            if (!_settings.EnabledChartIds.Contains(id)) continue;
+            if ((await ConvergeAsync(chart, on: true)).Drawn) drawn.Add(id);
         }
-        if (drawn.Count == 0) return;
-        await SettleDrawnAsync(drawn);
+        if (drawn.Count > 0 || rebuilt) await SettleDrawnAsync(drawn);
     }
+
+    /// <summary>
+    /// First-run seeding: switches on the built-in OSM + OpenSeaMap pair
+    /// plus any server chart whose name reads as "seamap", so the map
+    /// isn't blank on a first visit, and marks the seeding done. Runs
+    /// once in a device's history: re-seeding whenever the saved set is
+    /// empty would undo the helm's choice to switch every chart off
+    /// (common with offline tiles). It isn't marked done while
+    /// <paramref name="listed"/> is empty (no list fetched yet), when
+    /// the page went away meanwhile (nothing was saved), or when no
+    /// default ended up saved (every layer failed), so a later visit
+    /// seeds again.
+    /// <para>On a first boot with the server offline only the built-ins
+    /// are listed, so no Signal K "seamap" chart is seeded: seeding is a
+    /// one-time default, and enabling charts that turn up later would
+    /// override whatever the helm picked meanwhile.</para>
+    /// </summary>
+    public async Task SeedDefaultsOnceAsync(IReadOnlyList<SignalkChart> listed)
+    {
+        if (_settings.ChartsSeeded || _disposed || listed.Count == 0) return;
+        var defaults = listed.Where(IsSeedDefault).ToList();
+        await EnableAsync(defaults);
+        if (_disposed || !defaults.Exists(c => _settings.EnabledChartIds.Contains(c.Identifier))) return;
+        await _settings.MarkChartsSeededAsync();
+    }
+
+    /// <summary>The built-ins (matched by id: a server could also publish
+    /// a chart named "OpenStreetMap") and any chart named like a sea
+    /// map.</summary>
+    public static bool IsSeedDefault(SignalkChart chart) =>
+        BuiltInCharts.IsBuiltIn(chart.Identifier)
+        || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
+        || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Switches charts on and saves them: at most one write each of the
@@ -141,7 +188,7 @@ public sealed class ChartLayerController
                 continue;
             }
             bool wasDrawn = _enabled.Contains(id);
-            if (!await ConvergeAsync(chart, on: true)) continue;
+            if (!(await ConvergeAsync(chart, on: true)).Drawn) continue;
             chosen.Add(id);
             if (!wasDrawn) drawn.Add(id);
         }
@@ -189,9 +236,6 @@ public sealed class ChartLayerController
         await SaveQuickBarAsync();
     }
 
-    private bool IsSavedButNotDrawn(string id) =>
-        _settings.EnabledChartIds.Contains(id) && !_enabled.Contains(id);
-
     /// <summary>Drawn, or a call in flight is bringing it on.</summary>
     private bool IsOnOrComingOn(string id) =>
         _enabled.Contains(id) || (_pending.TryGetValue(id, out bool on) && on);
@@ -206,21 +250,35 @@ public sealed class ChartLayerController
     /// state of the later tap. A JS refusal stops it where it is; it is
     /// toasted unless the helm has meanwhile asked for the state the
     /// layer is in anyway (an add failing after an untick is no news).
+    /// With <paramref name="rebuild"/>, a drawn layer is removed first and
+    /// added again from <paramref name="chart"/> (its descriptor changed).
+    /// Returns whether the chart ends drawn and the latest on / off the
+    /// helm asked for, which differ when JS refused.
     /// </summary>
-    private async Task<bool> ConvergeAsync(SignalkChart chart, bool on)
+    private async Task<Converged> ConvergeAsync(SignalkChart chart, bool on, bool rebuild = false)
     {
         var id = chart.Identifier;
         bool drawn = _enabled.Contains(id);
+        bool stale = rebuild && drawn;
+        bool wanted;
         _pending[id] = on;
         try
         {
-            while (_pending[id] != drawn)
+            while (stale || _pending[id] != drawn)
             {
-                bool target = _pending[id];
+                bool target = !stale && _pending[id];
                 try
                 {
-                    if (target) { if (!await AddLayerAsync(chart)) break; }
-                    else await _overlaysJs.RemoveChartLayerAsync(id);
+                    if (target)
+                    {
+                        if (!await AddLayerAsync(chart)) break;
+                        _drawnFrom[id] = chart;
+                    }
+                    else
+                    {
+                        await _overlaysJs.RemoveChartLayerAsync(id);
+                        _drawnFrom.Remove(id);
+                    }
                 }
                 catch (Microsoft.JSInterop.JSException ex)
                 {
@@ -228,21 +286,25 @@ public sealed class ChartLayerController
                     // layer type, etc.) must not bubble into Blazor's
                     // error UI and freeze the render pass. Toast, stay
                     // alive.
-                    if (_pending[id] != drawn)
-                        _toastError(chart.Name, $"could not {(target ? "enable" : "disable")} ({ex.Message})");
+                    if (stale || _pending[id] != drawn)
+                        _toastError(chart.Name, $"could not {(stale ? "update" : target ? "enable" : "disable")} ({ex.Message})");
                     break;
                 }
                 drawn = target;
+                stale = false;
             }
         }
         finally
         {
+            wanted = _pending[id];
             _pending.Remove(id);
         }
         if (drawn) _enabled.Add(id);
         else _enabled.Remove(id);
-        return drawn;
+        return new Converged(drawn, wanted);
     }
+
+    private readonly record struct Converged(bool Drawn, bool Wanted);
 
     /// <summary>Pushes one chart layer to JS. False when the chart has
     /// no tile URL; a JS refusal throws for <see cref="ConvergeAsync"/>
@@ -303,11 +365,18 @@ public sealed class ChartLayerController
     /// stacks every new layer on top: a chart re-enabled from the middle
     /// of the order, or the server's charts restored after the
     /// built-ins, would otherwise cover what the helm's order puts above
-    /// them.
+    /// them. Only charts still drawn or coming on are adopted: one the
+    /// helm switched off while the batch was still adding others keeps
+    /// its untick.
     /// </summary>
     private async Task SettleDrawnAsync(List<string> drawn)
     {
-        await AdoptAsync(drawn);
+        await AdoptAsync(drawn.FindAll(IsOnOrComingOn));
+        await PushSavedOrderAsync();
+    }
+
+    private async Task PushSavedOrderAsync()
+    {
         if (_disposed) return;
         try
         {
@@ -338,22 +407,31 @@ public sealed class ChartLayerController
             await SaveQuickBarAsync();
     }
 
-    /// <summary>Switches a chart off and drops it from the saved set. With
-    /// a call in flight (the chart is still being added, say) the off is
-    /// handed to that call, which removes the layer once JS answers; the
-    /// saved set changes now either way. The chart ends drawn when the
-    /// helm tapped it on again while the remove was out (that tap saved
-    /// it), or when JS refuses the remove (toasted); either way the
-    /// layer may have been re-added on top, so the saved order is pushed
-    /// again.</summary>
+    /// <summary>
+    /// Switches a chart off and drops it from the saved set. With a call
+    /// in flight (the chart is still being added, say) the off is handed
+    /// to that call, which removes the layer once JS answers; the saved
+    /// set changes now either way. If the helm tapped the chart on again
+    /// while the remove was out, that tap saved it and the re-added layer
+    /// sits on top, so the saved order is pushed. If JS refused the
+    /// remove (toasted), the off is still the helm's choice and is saved:
+    /// the layer stays drawn for now and is gone on the next reload; it
+    /// isn't adopted back into the quick bar. After a chip tap the chip
+    /// stays, so tapping it again retries the remove; after a Layers
+    /// untick there is no chip, and the retry is tick then untick.
+    /// </summary>
     private async Task DisableAsync(SignalkChart chart)
     {
         if (_pending.ContainsKey(chart.Identifier))
             _pending[chart.Identifier] = false;
-        else if (await ConvergeAsync(chart, on: false))
+        else
         {
-            await SettleDrawnAsync([chart.Identifier]);
-            return;
+            var result = await ConvergeAsync(chart, on: false);
+            if (result.Wanted)
+            {
+                if (result.Drawn) await PushSavedOrderAsync();
+                return;
+            }
         }
         var saved = new HashSet<string>(_settings.EnabledChartIds, StringComparer.Ordinal);
         if (saved.Remove(chart.Identifier))

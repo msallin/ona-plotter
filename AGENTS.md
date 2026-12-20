@@ -52,7 +52,9 @@ through category loggers from the `ILoggerFactory` `SignalkClient` takes.
 **Chart restore.** The saved `EnabledChartIds` is the only record of
 the helm's chart choice; `ChartLayerController.EnabledCharts` means
 "drawn now". Restoring never writes the enabled set, and only an
-explicit off (chip, Layers untick) removes an id, drawn or not. Never
+explicit off (chip, Layers untick) removes an id, drawn or not, and
+even when JS fails to take the layer down. A drawn chart whose
+descriptor changes is rebuilt from the new one. Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
 is empty until then, and signalk-server doesn't await a plugin's

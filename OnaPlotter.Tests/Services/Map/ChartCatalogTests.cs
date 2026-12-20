@@ -395,7 +395,7 @@ public class ChartCatalogTests
     }
 
     [Test]
-    public async Task Exhausted_Retries_Warn_Once_Then_Log_Information()
+    public async Task Exhausted_Retries_Warn_Once_Then_Log_Debug()
     {
         // A link that keeps dropping runs the schedule out on every
         // connect edge; only the first time is a warning.
@@ -408,7 +408,7 @@ public class ChartCatalogTests
         await RunOutTheScheduleAsync(rig, timersBefore: ChartCatalog.RetrySchedule.Count);
 
         await Assert.That(rig.Levels).IsEquivalentTo(
-            [LogLevel.Warning, LogLevel.Information], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            [LogLevel.Warning, LogLevel.Debug], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     /// <summary>Advances through every retry wait of the session in
