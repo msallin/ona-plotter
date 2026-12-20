@@ -32,6 +32,13 @@ public static class AisSart
         };
     }
 
+    /// <summary>True for a distress beacon (SART, AIS-MOB, EPIRB): the one
+    /// check behind every beacon rule on the chart (the label shown
+    /// always, harbour mode never hiding it, no rotation, full opacity).
+    /// Same lookup as <see cref="CategoryFromAny"/>.</summary>
+    public static bool IsDistressBeacon(string? mmsi, string context) =>
+        CategoryFromAny(mmsi, context) is not null;
+
     /// <summary>Looks up the category for an MMSI, falling back to
     /// extracting the MMSI from a SignalK <c>vessels.urn:mrn:imo:mmsi:NNN</c>
     /// context when the bare MMSI field isn't populated yet.

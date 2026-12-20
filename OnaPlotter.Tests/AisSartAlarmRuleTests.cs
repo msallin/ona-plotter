@@ -42,6 +42,18 @@ public class AisSartAlarmRuleTests
         await Assert.That(cat).IsEqualTo("MOB");
     }
 
+    [Test]
+    [Arguments("970123456", "vessels.urn:mrn:imo:mmsi:970123456", true)]   // SART
+    [Arguments("972987654", "vessels.urn:mrn:imo:mmsi:972987654", true)]   // AIS-MOB
+    [Arguments("974111222", "vessels.urn:mrn:imo:mmsi:974111222", true)]   // EPIRB
+    [Arguments(null, "vessels.urn:mrn:imo:mmsi:972111222", true)]          // MMSI not landed yet
+    [Arguments("211234567", "vessels.urn:mrn:imo:mmsi:211234567", false)]
+    [Arguments("971234567", "vessels.urn:mrn:imo:mmsi:971234567", false)]
+    [Arguments(null, "vessels.urn:mrn:imo:mmsi:211234567", false)]
+    [Arguments(null, "vessels.radar.target.12", false)]
+    public async Task IsDistressBeacon_MatchesCategory(string? mmsi, string context, bool expected)
+        => await Assert.That(AisSart.IsDistressBeacon(mmsi, context)).IsEqualTo(expected);
+
     // --- Alarm rule ----------------------------------------------------
 
     private static AisVessel MakeVessel(string context, string? mmsi, double? lat = null, double? lon = null)

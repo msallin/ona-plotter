@@ -247,13 +247,12 @@ public sealed class AisLayerController
         FillPluginAlarms();
         var all = _aisStore.GetVessels();
         _evaluator.Cleanup(all);
-        // Harbor mode hides moored boats, but never a distress beacon (a
-        // drifting SART reads as moored, and its position is the rescue)
-        // nor one the plugin is alarming on: the banner would sound for a
-        // hull not drawn. (The local CPA rule raises nothing in Harbor mode.)
+        // Harbor mode hides moored boats, but never a distress beacon
+        // (HarborAisFilter keeps those) nor one the plugin is alarming on:
+        // the banner would sound for a hull not drawn. (The local CPA rule
+        // raises nothing in Harbor mode.)
         var visible = HarborAisFilter.Apply(all, _mooredTracker, _settings.HarborMode, nowUtc,
-            v => AisSart.CategoryFromAny(v.Mmsi, v.Context) is not null
-                || _pluginAlarms.ContainsKey(v.Context));
+            _pluginAlarms.Count == 0 ? null : v => _pluginAlarms.ContainsKey(v.Context));
 
         var next = _spare;
         next.Clear();
@@ -578,7 +577,7 @@ public sealed class AisLayerController
         AisVesselPayload? prev)
     {
         bool radar = AisVesselPresentation.IsRadar(v);
-        bool sart = AisSart.CategoryFromAny(v.Mmsi, v.Context) is not null;
+        bool beacon = AisSart.IsDistressBeacon(v.Mmsi, v.Context);
         bool alarm = threat.Threat == Cpa.Threat.Alarm;
         double ageSec = (tick.NowUtc - v.LastAisSeen).TotalSeconds;
         string? displayName = AisVesselPresentation.DisplayName(v.Name, v.Mmsi, v.IsBuddy);
@@ -622,16 +621,16 @@ public sealed class AisLayerController
             Context = v.Context,
             Lat = vLat,
             Lon = vLon,
-            RotationRad = AisVesselPresentation.RotationRad(sart, v.CourseOverGround, v.Heading),
+            RotationRad = AisVesselPresentation.RotationRad(beacon, v.CourseOverGround, v.Heading),
             MarkerTone = AisVesselPresentation.MarkerTone(radar, v.IsBuddy, alarm),
             VectorTone = AisVesselPresentation.VectorTone(radar, v.IsBuddy),
-            Pulse = alarm && !sart,
+            Pulse = alarm && !beacon,
             // SART beacons and buddies keep full opacity: life-safety
             // transmitters drop out briefly and still matter, and the
             // "where's my friend" workflow tolerates lateness.
-            Opacity = sart || v.IsBuddy ? null : StalenessOpacity.Compute(ageSec, tick.InactiveSeconds),
+            Opacity = beacon || v.IsBuddy ? null : StalenessOpacity.Compute(ageSec, tick.InactiveSeconds),
             Label = AisVesselPresentation.Label(
-                displayName, ageSec, tick.InactiveSeconds, sart, v.IsBuddy),
+                displayName, ageSec, tick.InactiveSeconds, beacon, v.IsBuddy),
             VectorEndLat = vec?.Lat,
             VectorEndLon = vec?.Lon,
             CpaThreat = ThreatToWireString(threat.Threat),
