@@ -92,6 +92,18 @@ public sealed class MapFrameBuilder
     /// pin the gate; production callers don't touch this.</summary>
     public long LastTrackEmitTicks { get; set; }
 
+    /// <summary>
+    /// Forgets what the renderer was sent: the renderer starts empty (map
+    /// init) or dropped the laylines itself (layline toggle). The next
+    /// frame pushes laylines at once and no clear-course frame is owed.
+    /// </summary>
+    public void InvalidateRenderer()
+    {
+        _laylinesDrawn = false;
+        LaylinesSkip = 0;
+        CourseLineDrawn = false;
+    }
+
     /// <summary>Clock seam for the track-emit gate. Defaults to
     /// <see cref="TimeProvider.System"/> so callers don't have to
     /// thread a time source through; tests that care about the

@@ -1377,7 +1377,9 @@
 // v158 -> v159: the Stop Navigation dim is decided in C#: the frame's
 //               course.stopping drives the course line, setActiveRoute
 //               takes `stopping` and the route keeps it through a redraw.
-const CACHE_NAME = 'ona-plotter-v159';
+// v159 -> v160: a map init or a laylines toggle resets the frame
+//               builder (MapFrameBuilder.InvalidateRenderer).
+const CACHE_NAME = 'ona-plotter-v160';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

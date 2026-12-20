@@ -1619,6 +1619,9 @@
                 MaxZoom: ChartUpscale.MapMaxZoom,
                 SpeedPalette: SpeedColor.PaletteFor(Settings.NightMode)));
         mapInitialized = true;
+        // A fresh renderer holds nothing: every overlay is sent anew.
+        _frameBuilder.InvalidateRenderer();
+        _lastSentFrame = null;
 
         // Tell the JS side where the SignalK server lives so its
         // origin-bound URLs (flag images today; future direct hits
@@ -2911,6 +2914,8 @@
     private async Task OnToggleLaylinesPersist(bool enabled)
     {
         await Settings.SetLaylinesVisibleAsync(enabled);
+        // Off then on between two frames: the next frame must draw them.
+        _frameBuilder.InvalidateRenderer();
         if (!enabled && _controlsJs is not null)
             await _controlsJs.ClearLaylinesAsync();
     }
