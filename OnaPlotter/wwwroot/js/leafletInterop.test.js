@@ -1,10 +1,11 @@
-// Tests for applyFrame in leafletInterop.js: what the per-tick frame
-// from MapFrameBuilder leaves on the chart.
-// Run with: node --test OnaPlotter/wwwroot/js/leafletInterop.frame.test.js
+// Tests for leafletInterop.js: what the per-tick frame from
+// MapFrameBuilder and a palette change leave on the chart.
+// Run with: node --test OnaPlotter/wwwroot/js/leafletInterop.test.js
 //
 // initMap builds the whole chart (controls, panes, DOM listeners), so
 // Leaflet and the DOM are replaced by inert stand-ins and only the
-// polylines are recorded: each one knows whether it is on the map.
+// polylines, circle markers and markers are recorded: each one knows
+// its style, its icon and whether it is on the map.
 
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,34 +41,55 @@ function stubMap() {
     return m;
 }
 
-// A polyline that records its options and whether it is on the map;
-// the rest of its API is inert.
-function recordedPolyline(options) {
-    const line = new Proxy({ options, onMap: false }, {
+// A layer that records its style (options, then setStyle), its icon
+// (setIcon) and whether it is on the map; the rest of its API is inert.
+function recordedLayer(options) {
+    const layer = new Proxy({ options: { ...options }, icon: options?.icon, onMap: false }, {
         get(target, key) {
-            if (key === 'addTo') return () => { target.onMap = true; return line; };
+            if (key === 'addTo') return () => { target.onMap = true; return layer; };
+            if (key === 'setStyle') return (style) => { Object.assign(target.options, style); return layer; };
+            if (key === 'setIcon') return (icon) => { target.icon = icon; return layer; };
             if (key in target) return target[key];
             return inert();
         },
     });
-    return line;
+    return layer;
 }
 
 let polylines = [];
+let circleMarkers = [];
+let markers = [];
 let map = null;
+// The --map-* palette getComputedStyle answers with. readMapColors
+// keeps the last value for a name it can't read, so every test starts
+// from the day palette.
+const DAY = {
+    '--map-own': '#ec4899',
+    '--map-current': '#a78bfa',
+    '--map-anchor-ok': '#22c55e',
+    '--map-mob': '#ef4444',
+};
+let cssVars = DAY;
+
+function recording(list) {
+    return (latlngs, options) => {
+        const layer = recordedLayer(options);
+        list.push(layer);
+        return layer;
+    };
+}
 
 globalThis.L = inert();
 globalThis.L.map = () => map;
-globalThis.L.polyline = (latlngs, options) => {
-    const line = recordedPolyline(options);
-    polylines.push(line);
-    return line;
-};
+globalThis.L.polyline = (...args) => recording(polylines)(...args);
+globalThis.L.circleMarker = (...args) => recording(circleMarkers)(...args);
+globalThis.L.marker = (...args) => recording(markers)(...args);
+globalThis.L.divIcon = (options) => options;
 globalThis.document = inert();
 globalThis.window = inert();
 globalThis.ResizeObserver = inert();
 globalThis.MutationObserver = inert();
-globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+globalThis.getComputedStyle = () => ({ getPropertyValue: (name) => cssVars[name] ?? '' });
 
 const mod = await import('./leafletInterop.js');
 
@@ -97,6 +119,9 @@ describe('applyFrame', () => {
     // The chart with the boat on it, so a frame draws only what it adds.
     beforeEach(() => {
         polylines = [];
+        circleMarkers = [];
+        markers = [];
+        cssVars = DAY;
         map = stubMap();
         mod.initMap('mapDiv', 54.0, 11.0, 12, inert(), false, { speedPalette: [] });
         mod.applyFrame(frame({}));
@@ -136,5 +161,52 @@ describe('applyFrame', () => {
 
         mod.applyFrame(frame({ clearLaylines: true }));
         assert.deepEqual(laylines.map(l => l.onMap), [false, false, false, false]);
+    });
+
+    describe('refreshPalette', () => {
+        // Night mode swaps the --map-* palette for its red-shifted one.
+        const night = {
+            '--map-own': '#ff6f6f',
+            '--map-current': '#ffa07d',
+            '--map-anchor-ok': '#ff9a9a',
+            '--map-mob': '#ff4d4d',
+        };
+        const underway = () => frame({
+            pos: { lat: 54.0, lon: 11.0, headingRad: 1, cogRad: 1, sogMs: 3, headingTrueRad: 1 },
+            current: { lat: 54.0, lon: 11.0, setRad: 1.57, driftMs: 0.5 },
+            laylines: { lat: 54.0, lon: 11.0, twdRad: 0, twaRad: 0.8, wpLat: 54.1, wpLon: 11.0 },
+        });
+
+        it('recolours the current arrow and the laylines in place', () => {
+            const drawn = drawnBy(() => mod.applyFrame(underway()));
+            const arrow = drawn.find(l => l.options.dashArray === '4,3');
+            const laylines = drawn.filter(l => l !== arrow);
+            assert.equal(laylines.length, 4, 'boat and waypoint pairs drawn');
+            assert.equal(arrow.options.color, DAY['--map-current']);
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.equal(arrow.options.color, '#ffa07d');
+            assert.deepEqual(laylines.map(l => l.options.color),
+                ['#ff9a9a', '#ff4d4d', '#ff9a9a', '#ff4d4d']);
+            assert.ok([arrow, ...laylines].every(l => l.onMap), 'nothing torn down');
+        });
+
+        it('recolours the own boat, its COG vector and the vector tip', () => {
+            mod.applyFrame(underway());
+            const [boat] = markers;
+            const vector = polylines.find(l => l.options.dashArray === '6,4');
+            const [tip] = circleMarkers;
+            assert.match(boat.icon.html, /fill="#ec4899"/);
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.match(boat.icon.html, /fill="#ff6f6f"/);
+            assert.equal(vector.options.color, '#ff6f6f');
+            assert.equal(tip.options.color, '#ff6f6f');
+            assert.equal(tip.options.fillColor, '#ff6f6f');
+        });
     });
 });
