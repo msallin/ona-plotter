@@ -191,7 +191,14 @@ public sealed class ToastService : IToastService
     private void ScheduleAutoDismiss(Guid id, int durationSec)
     {
         // Scheduled on the injected clock (like the ExpiresAt stamps) so
-        // a fake clock drives the dismissal as well as the expiry.
+        // a fake clock drives the dismissal as well as the expiry. The
+        // continuation runs on the thread that completes the delay: the
+        // toast list is a plain List, and a thread-pool hop would let the
+        // removal race a reader of Active (a FakeTimeProvider.Advance
+        // completes the delay on the test's thread, so the dismissal is
+        // done before Advance returns). It matches the awaited
+        // Task.Delay(..., TimeProvider) sites, whose continuations already
+        // run inline on the completing thread; don't drop the options.
         _ = Task.Delay(TimeSpan.FromSeconds(durationSec), _time).ContinueWith(_ =>
         {
             // Swallow ObjectDisposedException explicitly: app shutdown
@@ -214,6 +221,6 @@ public sealed class ToastService : IToastService
                 OnChanged?.Invoke();
             }
             catch (ObjectDisposedException) { /* tear-down race */ }
-        }, TaskScheduler.Default);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }
