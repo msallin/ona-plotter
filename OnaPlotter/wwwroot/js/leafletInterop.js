@@ -63,7 +63,7 @@ let ownCogMinutes = 10;
 // the boat icon and active-route guidance. Default true; the C#
 // side pushes the helm-set value at init via setShipLinesVisible.
 // Laylines have their own independent toggle: the C# frame builder
-// sets frame.laylines to null when the helm hides them, so no
+// sets frame.clearLaylines when the helm hides them, so no
 // dedicated JS gate is needed for that layer. Bearing line + XTE
 // tick are NOT gated - they're navigation guidance.
 let shipLinesVisible = true;
@@ -958,7 +958,8 @@ export function refreshPalette() {
  *     clearCourse: bool,
  *     current: { lat, lon, setRad, driftMs } | null,
  *     clearCurrent: bool,
- *     laylines: { lat, lon, twdRad, twaRad, wpLat, wpLon } | null
+ *     laylines: { lat, lon, twdRad, twaRad, wpLat, wpLon } | null,
+ *     clearLaylines: bool
  *   }
  * Any null / missing field is a no-op on that subsystem. Individual
  * export functions (updatePosition etc.) stay exported so anything
@@ -1002,6 +1003,8 @@ export function applyFrame(frame) {
     if (frame.laylines) {
         const l = frame.laylines;
         laylineLayerMod.setLaylines(l.lat, l.lon, l.twdRad, l.twaRad, l.wpLat, l.wpLon);
+    } else if (frame.clearLaylines) {
+        laylineLayerMod.clearLaylines();
     }
 }
 
