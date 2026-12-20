@@ -68,6 +68,7 @@ const DAY = {
     '--map-current': '#a78bfa',
     '--map-anchor-ok': '#22c55e',
     '--map-mob': '#ef4444',
+    '--map-bearing': '#06b6d4',
 };
 let cssVars = DAY;
 
@@ -163,6 +164,15 @@ describe('applyFrame', () => {
         assert.deepEqual(laylines.map(l => l.onMap), [false, false, false, false]);
     });
 
+    it('a stopping frame draws the course line dimmed, and the next lifts it', () => {
+        const course = (stopping) => ({ wpLat: 54.5, wpLon: 11.5, arrivalRadiusMeters: 0, stopping });
+        const [bearing] = drawnBy(() => mod.applyFrame(frame({ course: course(true) })));
+        assert.equal(bearing.options.opacity, 0.3);
+
+        mod.applyFrame(frame({ course: course(false) }));
+        assert.equal(bearing.options.opacity, 0.7);
+    });
+
     describe('refreshPalette', () => {
         // Night mode swaps the --map-* palette for its red-shifted one.
         const night = {
@@ -170,6 +180,7 @@ describe('applyFrame', () => {
             '--map-current': '#ffa07d',
             '--map-anchor-ok': '#ff9a9a',
             '--map-mob': '#ff4d4d',
+            '--map-bearing': '#ff9a6b',
         };
         const underway = () => frame({
             pos: { lat: 54.0, lon: 11.0, headingRad: 1, cogRad: 1, sogMs: 3, headingTrueRad: 1 },
@@ -191,6 +202,19 @@ describe('applyFrame', () => {
             assert.deepEqual(laylines.map(l => l.options.color),
                 ['#ff9a9a', '#ff4d4d', '#ff9a9a', '#ff4d4d']);
             assert.ok([arrow, ...laylines].every(l => l.onMap), 'nothing torn down');
+        });
+
+        it('keeps the course line and recolours it in place', () => {
+            const course = { wpLat: 54.5, wpLon: 11.5, arrivalRadiusMeters: 0, stopping: false };
+            const [bearing] = drawnBy(() => mod.applyFrame(frame({ course })));
+            assert.equal(bearing.options.color, DAY['--map-bearing']);
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.equal(bearing.onMap, true, 'not torn down');
+            assert.equal(bearing.options.color, '#ff9a6b');
+            assert.deepEqual(drawnBy(() => mod.applyFrame(frame({ course }))), [], 'not redrawn');
         });
 
         it('recolours the own boat, its COG vector and the vector tip', () => {

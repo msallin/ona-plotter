@@ -1374,7 +1374,10 @@
 //               laylines in place (laylineLayer.js refreshColors).
 // v157 -> v158: laylines draw on the first fix after they are toggled
 //               on or the true wind direction is known again.
-const CACHE_NAME = 'ona-plotter-v158';
+// v158 -> v159: the Stop Navigation dim is decided in C#: the frame's
+//               course.stopping drives the course line, setActiveRoute
+//               takes `stopping` and the route keeps it through a redraw.
+const CACHE_NAME = 'ona-plotter-v159';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

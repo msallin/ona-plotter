@@ -969,7 +969,7 @@ function refreshOwnShipColors() {
  *   {
  *     pos: { lat, lon, headingRad, cogRad, sogMs } | null,
  *     track: [lat, lon, speedBucket, prevLat, prevLon] | null,
- *     course: { wpLat, wpLon, prevLat, prevLon, xte } | null,
+ *     course: { wpLat, wpLon, arrivalRadiusMeters, stopping } | null,
  *     clearCourse: bool,
  *     current: { lat, lon, setRad, driftMs } | null,
  *     clearCurrent: bool,
@@ -1004,7 +1004,7 @@ export function applyFrame(frame) {
         // setActiveOverlayHidden(true). Re-emerges when the C# side
         // calls setActiveOverlayHidden(false) on edit cancel / save.
         if (selfLat != null && selfLon != null && !activeRouteLayerMod.isOverlayHidden()) {
-            courseLineLayerMod.setCourseLine(selfLat, selfLon, c.wpLat, c.wpLon, c.arrivalRadiusMeters);
+            courseLineLayerMod.setCourseLine(selfLat, selfLon, c.wpLat, c.wpLon, c.arrivalRadiusMeters, c.stopping);
         }
     } else if (frame.clearCourse) {
         courseLineLayerMod.clearCourseLine();
@@ -1646,13 +1646,12 @@ export function clearServerTrack() {
 }
 
 
-// Stopping-state visual feedback spans both modules: dim the route
-// polyline AND the course-line elements together so the helm sees
-// their "Stop Navigation" tap landed without us prematurely tearing
-// the overlays down (the SK delta drives the real teardown).
+// Stopping-state visual feedback on the active route, so the helm sees
+// their "Stop Navigation" tap landed without us prematurely tearing the
+// overlay down (the SK delta drives the real teardown). The course line
+// dims from the frame's course.stopping.
 export function setActiveRouteStopping(stopping) {
     activeRouteLayerMod.setActiveRouteStoppingPolyline(stopping);
-    courseLineLayerMod.setStoppingDim(stopping);
 }
 
 

@@ -381,6 +381,50 @@ describe('waypoint hit targets', () => {
         for (const l of [...markers, ...polylines]) assert.deepEqual(l.styles, []);
     });
 
+    // The visible layers of the drawn route: legs and waypoint dots.
+    const visibleOf = (markers, polylines) => [
+        ...polylines.filter(p => p.options.className !== 'route-hit-line'),
+        ...markers.filter(m => m.options.radius === 3),
+    ];
+
+    it('a route drawn while a stop is pending comes up dimmed', async () => {
+        // C# redraws the route (leg advance) with the stop still pending.
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0, true);
+
+        const visible = visibleOf(markers, polylines);
+        assert.equal(visible.length, 4);
+        for (const l of visible) assert.equal(l.options.opacity, 0.3);
+    });
+
+    it('a palette change mid-dim keeps the route dimmed', async () => {
+        // Night mode flips while the stop waits for the server: the route
+        // is rebuilt in the new colours and stays dimmed.
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0, false);
+        mod.setActiveRouteStoppingPolyline(true);
+        const markerCount = markers.length, polylineCount = polylines.length;
+
+        mod.refreshActiveRoute();
+
+        const rebuilt = visibleOf(markers.slice(markerCount), polylines.slice(polylineCount));
+        assert.equal(rebuilt.length, 4, 'route rebuilt');
+        for (const l of rebuilt) assert.equal(l.options.opacity, 0.3);
+    });
+
+    it('a lifted dim stays lifted through a palette change', async () => {
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0, true);
+        mod.setActiveRouteStoppingPolyline(false);
+        const markerCount = markers.length, polylineCount = polylines.length;
+
+        mod.refreshActiveRoute();
+
+        const rebuilt = visibleOf(markers.slice(markerCount), polylines.slice(polylineCount));
+        assert.equal(rebuilt.length, 4, 'route rebuilt');
+        for (const l of rebuilt) assert.notEqual(l.options.opacity, 0.3);
+    });
+
     it('the hit discs have no stroke, so they reach exactly their radius', async () => {
         const { mod, markers } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
         mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0);

@@ -34,7 +34,8 @@ async function freshLayer() {
         const line = {
             opacity: options.opacity,
             setLatLngs: () => { calls.bearingSetLatLngs++; },
-            setStyle: (style) => { if ('opacity' in style) line.opacity = style.opacity; },
+            styleWrites: 0,
+            setStyle: (style) => { line.styleWrites++; if ('opacity' in style) line.opacity = style.opacity; },
             addTo: () => line,
         };
         created.bearing.push(line);
@@ -76,7 +77,7 @@ async function freshLayer() {
     mod.init(fakeMap, { colors: { bearing: '#000' } });
     // The part the helm sees now: the last one created.
     const drawn = (part) => created[part].at(-1);
-    return { mod, calls, drawn };
+    return { mod, calls, drawn, fakeMap };
 }
 
 describe('setCourseLine diff guards', () => {
@@ -218,8 +219,11 @@ describe('setCourseLine diff guards', () => {
     });
 });
 
-describe('setStoppingDim', () => {
+describe('stopping dim', () => {
+    // C# sets FrameCourseLine.stopping every frame while a Stop
+    // Navigation is pending; the layer draws what it says.
     const own = { bearing: 0.7, pulse: 1, ring: 0.55 };
+    const dimmed = { bearing: 0.3, pulse: 0.3, ring: 0.3 };
     const opacities = (drawn) => ({
         bearing: drawn('bearing').opacity,
         pulse: drawn('pulse').opacity,
@@ -230,14 +234,21 @@ describe('setStoppingDim', () => {
         // The server didn't confirm Stop Navigation: the course is
         // still live and must look like it again.
         const { mod, drawn } = await freshLayer();
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, false);
         assert.deepEqual(opacities(drawn), own);
 
-        mod.setStoppingDim(true);
-        assert.deepEqual(opacities(drawn), { bearing: 0.3, pulse: 0.3, ring: 0.3 });
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        assert.deepEqual(opacities(drawn), dimmed);
 
-        mod.setStoppingDim(false);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, false);
         assert.deepEqual(opacities(drawn), own);
+    });
+
+    it('a course line first drawn mid-stop comes up dimmed', async () => {
+        // The page (or renderer) starts while a stop is pending.
+        const { mod, drawn } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        assert.deepEqual(opacities(drawn), dimmed);
     });
 
     it('dims a part created while stopping', async () => {
@@ -245,45 +256,57 @@ describe('setStoppingDim', () => {
         // pulse back while the stop is pending.
         const { mod, drawn } = await freshLayer();
         mod.setCoursePulseSuppressed(true);
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 0);
-        mod.setStoppingDim(true);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 0, true);
 
         mod.setCoursePulseSuppressed(false);
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
-        assert.deepEqual(opacities(drawn), { bearing: 0.3, pulse: 0.3, ring: 0.3 });
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        assert.deepEqual(opacities(drawn), dimmed);
+    });
 
-        mod.setStoppingDim(false);
-        assert.deepEqual(opacities(drawn), own);
+    it('restyles only when the dim changes', async () => {
+        const { mod, drawn } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        const bearing = drawn('bearing');
+        const writes = bearing.styleWrites;
+
+        mod.setCourseLine(54.01, 11.0, 54.5, 11.5, 100, true);
+        mod.setCourseLine(54.02, 11.0, 54.5, 11.5, 100, true);
+        assert.equal(bearing.styleWrites, writes, 'no opacity write on an unchanged dim');
     });
 
     it('keeps the dim through a palette change', async () => {
         const { mod, drawn } = await freshLayer();
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
-        mod.setStoppingDim(true);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
         mod.refreshColors();
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
-        assert.deepEqual(opacities(drawn), { bearing: 0.3, pulse: 0.3, ring: 0.3 });
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        assert.deepEqual(opacities(drawn), dimmed);
     });
 
-    it('ends with the course line it dimmed', async () => {
-        // The server cleared the stopped course; the next course the
-        // helm starts is drawn at full strength.
+    it('a replaced course is drawn as C# says, cleared or not', async () => {
+        // The server cleared the stopped course and the helm starts a
+        // new one: C# no longer reports a pending stop.
         const { mod, drawn } = await freshLayer();
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
-        mod.setStoppingDim(true);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
         mod.clearCourseLine();
+        mod.setCourseLine(54.0, 11.0, 55.0, 12.0, 100, false);
+        assert.deepEqual(opacities(drawn), own);
 
-        mod.setCourseLine(54.0, 11.0, 55.0, 12.0, 100);
+        // Replaced without a clear in between: the frame's word wins.
+        mod.setCourseLine(54.0, 11.0, 56.0, 13.0, 100, true);
+        mod.setCourseLine(54.0, 11.0, 57.0, 14.0, 100, false);
         assert.deepEqual(opacities(drawn), own);
     });
 
-    it('has nothing to dim before a course line is drawn', async () => {
-        // Stop tapped with no course line on the chart (no fix yet):
-        // nothing clears it later, so it must not dim the next course.
-        const { mod, drawn } = await freshLayer();
-        mod.setStoppingDim(true);
+    it('dispose then init draws the next course line from the frame alone', async () => {
+        // The renderer restarts mid-stop: the first frame re-applies it.
+        const { mod, drawn, fakeMap } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        mod.dispose();
+        mod.init(fakeMap, { colors: { bearing: '#000' } });
 
-        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
+        assert.deepEqual(opacities(drawn), dimmed);
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, false);
         assert.deepEqual(opacities(drawn), own);
     });
 });

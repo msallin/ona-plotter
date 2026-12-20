@@ -125,6 +125,23 @@ public class MapFrameBuilderTests
     }
 
     [Test]
+    public async Task CourseLine_Stopping_Follows_The_Page_Every_Tick()
+    {
+        // Stop Navigation tapped: the course line is dimmed while the
+        // stop is pending, and drawn normally again once it isn't.
+        var b = new MapFrameBuilder();
+        var nav = NavAt(47.4, 8.5);
+        nav.ApplyCourseNextPointPosition(47.6, 8.7);
+        await Assert.That(b.Build(nav).Course!.Value.Stopping).IsFalse();
+
+        b.CourseStopping = true;
+        await Assert.That(b.Build(nav).Course!.Value.Stopping).IsTrue();
+
+        b.CourseStopping = false;
+        await Assert.That(b.Build(nav).Course!.Value.Stopping).IsFalse();
+    }
+
+    [Test]
     public async Task CourseLine_Cleared_On_Transition_To_NoCourse()
     {
         // Course-line-drawn latches so a teardown produces a single
