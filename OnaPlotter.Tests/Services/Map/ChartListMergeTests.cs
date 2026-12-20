@@ -69,7 +69,7 @@ public class ChartListMergeTests
     }
 
     [Test]
-    public async Task Apply_Same_Ids_Keeps_The_Current_List()
+    public async Task Apply_Same_Built_Ins_Keep_The_Current_List()
     {
         // A retry that answers built-ins again changes nothing, so the
         // catalog raises no Changed for it.
@@ -90,8 +90,87 @@ public class ChartListMergeTests
         await Assert.That(held).IsSameReferenceAs(fetched);
     }
 
+    /// <summary>A fully populated server chart, so every field has a
+    /// value a change can be told from.</summary>
+    private static SignalkChart FullChart() => new()
+    {
+        Identifier = "sk-bahamas",
+        Name = "Bahamas",
+        Description = "Explorer chart",
+        Type = "tilelayer",
+        Format = "png",
+        TilemapUrl = "http://pi:3000/charts/sk-bahamas/{z}/{x}/{y}",
+        Url = "http://pi:3000/charts/sk-bahamas",
+        MinZoom = 3,
+        MaxZoom = 16,
+        Bounds = [-80.0, 20.0, -72.0, 27.5],
+        AllowUpscale = true,
+        Attribution = "Explorer",
+        IsTrustedAttribution = false,
+        Opacity = 0.8,
+    };
+
+    private static readonly System.Reflection.PropertyInfo[] ChartProperties =
+        [.. typeof(SignalkChart).GetProperties().Where(p => p.CanWrite)];
+
+    public static IEnumerable<string> ChartPropertyNames() => ChartProperties.Select(p => p.Name);
+
+    /// <summary>A value of the property's type that differs from the
+    /// one <see cref="FullChart"/> sets.</summary>
+    private static object? Changed(System.Reflection.PropertyInfo p, object? old) => old switch
+    {
+        string s => s + " (new)",
+        int i => i + 1,
+        double d => d + 0.1,
+        bool b => !b,
+        double[] a => a.Select(x => x + 1).ToArray(),
+        null when p.PropertyType == typeof(string) => "set",
+        _ => throw new InvalidOperationException(
+            $"No changed value for {p.Name} ({p.PropertyType}); extend the test"),
+    };
+
     [Test]
-    public async Task Apply_Same_Ids_In_Another_Order_Replace_The_List()
+    public async Task Apply_Equal_Copy_Keeps_The_Current_List()
+    {
+        var current = WithServerFull();
+
+        var held = ChartListMerge.Apply(current, WithServerFull());
+
+        await Assert.That(held).IsSameReferenceAs(current);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ChartPropertyNames))]
+    public async Task Apply_A_Changed_Field_Replaces_The_List(string property)
+    {
+        // A server chart whose metadata changed (new tiles URL after a
+        // plugin update, rescanned bounds) must reach the page.
+        var current = WithServerFull();
+        var fetched = WithServerFull();
+        var prop = ChartProperties.Single(p => p.Name == property);
+        var chart = fetched[^1];
+        prop.SetValue(chart, Changed(prop, prop.GetValue(chart)));
+
+        var held = ChartListMerge.Apply(current, fetched);
+
+        await Assert.That(held).IsSameReferenceAs(fetched);
+    }
+
+    [Test]
+    public async Task SameChart_Bounds_Null_Differs_From_Empty()
+    {
+        var a = FullChart();
+        var b = FullChart();
+        a.Bounds = null;
+        b.Bounds = [];
+
+        await Assert.That(ChartListMerge.SameChart(a, b)).IsFalse();
+    }
+
+    private static List<SignalkChart> WithServerFull() => [.. BuiltInCharts.All, FullChart()];
+
+    [Test]
+    public async Task Apply_Same_Charts_In_Another_Order_Replace_The_List()
     {
         var fetched = WithServer("sk-b", "sk-a");
 

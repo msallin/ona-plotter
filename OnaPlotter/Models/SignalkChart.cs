@@ -5,6 +5,9 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// DTO for a chart resource from the SignalK charts API, describing a tile
 /// layer with its coverage bounds, zoom range, and tile URL template.
+/// When adding a property, compare it in
+/// <c>ChartListMerge.SameChart</c> too, or a re-fetched chart whose new
+/// field changed is taken for the one already listed.
 /// </summary>
 public sealed class SignalkChart
 {
