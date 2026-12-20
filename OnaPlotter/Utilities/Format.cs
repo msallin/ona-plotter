@@ -59,11 +59,21 @@ public static class Format
         return nm < 10 ? nm.ToString("F2") : nm.ToString("F1");
     }
 
-    /// <summary>Formats a distance in meters: meters under 1000, nautical miles above.</summary>
-    public static string MetersDual(double? m)
+    /// <summary>
+    /// A distance in meters, split into magnitude and unit so markup can
+    /// dim the unit (<c>.hud-unit</c>): whole meters under 1000, nautical
+    /// miles with two decimals from there. Null or non-finite -> "--" and
+    /// no unit.
+    /// <code>
+    /// 500 -> ("500", "m")    1852 -> ("1.00", "nm")    null -> ("--", "")
+    /// </code>
+    /// </summary>
+    public static DistanceText Distance(double? m)
     {
-        if (m is null) return "--";
-        return m.Value < 1000 ? $"{m.Value:F0}m" : $"{(m.Value / MetersPerNm):F2}nm";
+        if (m is not double v || !double.IsFinite(v)) return DistanceText.Missing;
+        return v < 1000
+            ? new DistanceText(v.ToString("F0", CultureInfo.InvariantCulture), "m")
+            : new DistanceText((v / MetersPerNm).ToString("F2", CultureInfo.InvariantCulture), "nm");
     }
 
     /// <summary>Formats a depth in meters, one decimal. Returns "--" for null.</summary>
@@ -108,23 +118,36 @@ public static class Format
                $"{Math.Abs(lon).ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}°{ew}";
     }
 
-    /// <summary>Formats XTE with port/starboard suffix. SignalK convention: positive = starboard.</summary>
-    public static string Xte(double? meters)
+    /// <summary>
+    /// Cross-track error as magnitude, unit and side, the side spelled
+    /// the way the HUD names sides elsewhere ("35° STBD"), so it can't be
+    /// read as South. Signal K convention: positive = starboard. No side
+    /// when the shown magnitude is zero; null or non-finite -> "--".
+    /// <code>
+    /// 296 -> ("296", "m", "STBD")    -50 -> ("50", "m", "PORT")
+    /// 1852 -> ("1.00", "nm", "STBD")    0.3 -> ("0", "m", "")
+    /// </code>
+    /// </summary>
+    public static XteText Xte(double? meters)
     {
-        if (meters is null) return "--";
-        double abs = Math.Abs(meters.Value);
-        string side = meters > 0 ? " S" : meters < 0 ? " P" : "";
-        return abs < 1000 ? $"{abs:F0}m{side}" : $"{(abs / MetersPerNm):F2}nm{side}";
+        if (meters is not double v || !double.IsFinite(v)) return XteText.Missing;
+        var d = Distance(Math.Abs(v));
+        string side = d.Magnitude == "0" ? "" : v > 0 ? "STBD" : "PORT";
+        return new XteText(d.Magnitude, d.Unit, side);
     }
 
-    /// <summary>XTE severity class name for CSS color coding.</summary>
-    public static string XteClass(double? meters) => meters switch
-    {
-        null => "",
-        var x when Math.Abs(x.Value) < 50 => "xte-ok",
-        var x when Math.Abs(x.Value) < 200 => "xte-warn",
-        _ => "xte-danger"
-    };
+    /// <summary>XTE severity class name for CSS colour coding, from the
+    /// bands <see cref="OnaPlotter.Utilities.Xte.Classify"/> owns (the map's
+    /// XTE tick uses the same). "" for null or non-finite.</summary>
+    public static string XteClass(double? meters) =>
+        meters is double v && double.IsFinite(v)
+            ? OnaPlotter.Utilities.Xte.Classify(v) switch
+            {
+                OnaPlotter.Utilities.Xte.Severity.OnLine => "xte-ok",
+                OnaPlotter.Utilities.Xte.Severity.Drifting => "xte-warn",
+                _ => "xte-danger",
+            }
+            : "";
 
     /// <summary>Depth severity class name for CSS color coding.</summary>
     public static string DepthClass(double? depth) => depth switch
@@ -203,4 +226,29 @@ public static class Format
     /// from producing <c>05.06.2024</c>.</summary>
     public static string DateTimeLocalInput(DateTime t) =>
         t.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+}
+
+/// <summary>A formatted distance: magnitude and unit apart, so markup can
+/// dim the unit. <see cref="ToString"/> gives the plain-text form
+/// ("500 m", "1.00 nm", "--").</summary>
+public readonly record struct DistanceText(string Magnitude, string Unit)
+{
+    /// <summary>No distance: "--", no unit.</summary>
+    public static readonly DistanceText Missing = new("--", "");
+
+    public override string ToString() => Unit.Length == 0 ? Magnitude : Magnitude + " " + Unit;
+}
+
+/// <summary>A formatted cross-track error: magnitude, unit and side
+/// ("STBD" / "PORT" / ""). <see cref="ToString"/> gives the plain-text
+/// form ("296 m STBD", "0 m", "--").</summary>
+public readonly record struct XteText(string Magnitude, string Unit, string Side)
+{
+    /// <summary>No XTE: "--", no unit, no side.</summary>
+    public static readonly XteText Missing = new("--", "", "");
+
+    public override string ToString() =>
+        Unit.Length == 0 ? Magnitude
+        : Side.Length == 0 ? Magnitude + " " + Unit
+        : Magnitude + " " + Unit + " " + Side;
 }

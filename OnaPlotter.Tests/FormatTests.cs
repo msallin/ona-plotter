@@ -95,16 +95,26 @@ public class FormatTests
     }
 
     [Test]
-    public async Task MetersDual_Under1000_Meters()
+    [Arguments(0.0, "0", "m")]
+    [Arguments(500.0, "500", "m")]
+    [Arguments(999.4, "999", "m")]
+    [Arguments(1000.0, "0.54", "nm")]
+    [Arguments(1852.0, "1.00", "nm")]
+    [Arguments(18520.0, "10.00", "nm")]
+    public async Task Distance_MetersUnder1000_NmFrom1000(double m, string magnitude, string unit)
     {
-        await Assert.That(Format.MetersDual(500.0)).IsEqualTo("500m");
+        await Assert.That(Format.Distance(m)).IsEqualTo(new DistanceText(magnitude, unit));
+        await Assert.That(Format.Distance(m).ToString()).IsEqualTo(magnitude + " " + unit);
     }
 
     [Test]
-    public async Task MetersDual_Over1000_Nm()
+    [Arguments(null)]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    public async Task Distance_Missing_DashesNoUnit(double? m)
     {
-        // 1852m = 1.00nm
-        await Assert.That(Format.MetersDual(1852.0)).IsEqualTo("1.00nm");
+        await Assert.That(Format.Distance(m)).IsEqualTo(DistanceText.Missing);
+        await Assert.That(Format.Distance(m).ToString()).IsEqualTo("--");
     }
 
     [Test]
@@ -128,41 +138,53 @@ public class FormatTests
     }
 
     [Test]
-    public async Task Xte_Starboard_HasSSuffix()
+    [Arguments(296.0, "296", "m", "STBD", "296 m STBD")]
+    [Arguments(100.0, "100", "m", "STBD", "100 m STBD")]
+    [Arguments(-50.0, "50", "m", "PORT", "50 m PORT")]
+    [Arguments(1852.0, "1.00", "nm", "STBD", "1.00 nm STBD")]
+    [Arguments(-3704.0, "2.00", "nm", "PORT", "2.00 nm PORT")]
+    [Arguments(0.0, "0", "m", "", "0 m")]
+    [Arguments(0.3, "0", "m", "", "0 m")]
+    [Arguments(-0.3, "0", "m", "", "0 m")]
+    public async Task Xte_MagnitudeUnitSide(double m, string magnitude, string unit, string side, string text)
     {
-        // 100m to starboard
-        await Assert.That(Format.Xte(100.0)).IsEqualTo("100m S");
+        // The report read "296m S": no space, undimmed unit, and an "S"
+        // that reads as South. Sides are spelled like the HUD's angles.
+        var xte = Format.Xte(m);
+        await Assert.That(xte).IsEqualTo(new XteText(magnitude, unit, side));
+        await Assert.That(xte.ToString()).IsEqualTo(text);
     }
 
     [Test]
-    public async Task Xte_Port_HasPSuffix()
+    [Arguments(null)]
+    [Arguments(double.NaN)]
+    [Arguments(double.NegativeInfinity)]
+    public async Task Xte_Missing_Dashes(double? m)
     {
-        await Assert.That(Format.Xte(-50.0)).IsEqualTo("50m P");
+        await Assert.That(Format.Xte(m)).IsEqualTo(XteText.Missing);
+        await Assert.That(Format.Xte(m).ToString()).IsEqualTo("--");
     }
 
     [Test]
-    public async Task Xte_Large_Nm()
+    [Arguments(0.0, "xte-ok")]
+    [Arguments(49.9, "xte-ok")]
+    [Arguments(-49.9, "xte-ok")]
+    [Arguments(50.0, "xte-warn")]
+    [Arguments(-100.0, "xte-warn")]
+    [Arguments(199.9, "xte-warn")]
+    [Arguments(200.0, "xte-danger")]
+    [Arguments(-500.0, "xte-danger")]
+    public async Task XteClass_Bands(double m, string expected)
     {
-        // 1852m = 1.00nm
-        await Assert.That(Format.Xte(1852.0)).IsEqualTo("1.00nm S");
+        await Assert.That(Format.XteClass(m)).IsEqualTo(expected);
     }
 
     [Test]
-    public async Task XteClass_Under50_Ok()
+    [Arguments(null)]
+    [Arguments(double.NaN)]
+    public async Task XteClass_Missing_Empty(double? m)
     {
-        await Assert.That(Format.XteClass(30)).IsEqualTo("xte-ok");
-    }
-
-    [Test]
-    public async Task XteClass_50to200_Warn()
-    {
-        await Assert.That(Format.XteClass(-100)).IsEqualTo("xte-warn");
-    }
-
-    [Test]
-    public async Task XteClass_Over200_Danger()
-    {
-        await Assert.That(Format.XteClass(500)).IsEqualTo("xte-danger");
+        await Assert.That(Format.XteClass(m)).IsEqualTo("");
     }
 
     [Test]
