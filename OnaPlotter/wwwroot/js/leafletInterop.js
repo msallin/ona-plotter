@@ -952,6 +952,8 @@ export function refreshPalette() {
     // diff caches compare positions only, so they are recoloured in place.
     courseLineLayerMod.refreshColors();
     laylineLayerMod.refreshColors();
+    anchorLayerMod.refreshColors();
+    measureLayerMod.refreshColors();
     refreshOwnShipColors();
     // Re-issue the cached active-route call so the polyline + WP
     // dots pick up the new bearing hue. Idempotent + no-op when no

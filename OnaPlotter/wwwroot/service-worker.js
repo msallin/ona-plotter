@@ -1382,7 +1382,10 @@
 // v160 -> v161: own-boat icons built in one place (buildOwnIcons); a
 //               palette change re-applies the icon kind and rotation;
 //               marker rotation cached in radians.
-const CACHE_NAME = 'ona-plotter-v161';
+// v161 -> v162: a palette change recolours the anchor (pin, watch
+//               circle, boat-to-anchor line, swing trail) and the
+//               measure line in place.
+const CACHE_NAME = 'ona-plotter-v162';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
