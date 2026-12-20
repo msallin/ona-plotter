@@ -13,7 +13,9 @@ namespace OnaPlotter.Services.Alarms;
 /// Keeps coming back until the radius is set or the anchor raised; the
 /// rule's Settings switch turns it off. Independent of the plugin's own
 /// one-shot Incomplete Anchor Alarm (which can be configured off); the
-/// drop time comes from <see cref="AnchorIncompleteTracker"/>.</para>
+/// drop time comes from <see cref="AnchorIncompleteTracker"/>.
+/// <see cref="ServerNotificationsAlarmRule"/> hides the plugin's alarm
+/// only once this one is at least as severe.</para>
 /// </summary>
 public sealed class AnchorIncompleteAlarmRule : IAlarmRule
 {
@@ -37,7 +39,7 @@ public sealed class AnchorIncompleteAlarmRule : IAlarmRule
 
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
-        if (!IsFiring(ctx, out var elapsed, out double minutes)) return null;
+        if (!IsDue(ctx, out var elapsed, out double minutes)) return null;
         var severity = elapsed.TotalMinutes >= 2 * minutes ? AlarmSeverity.Danger : AlarmSeverity.Warn;
         return new AlarmInfo(
             RuleId: Id,
@@ -48,14 +50,7 @@ public sealed class AnchorIncompleteAlarmRule : IAlarmRule
             TimeToEventMinutes: 0);
     }
 
-    /// <summary>True while this rule's alarm is due: anchor dropped without
-    /// a radius for at least the configured window. Ignores whether the
-    /// rule is switched off; callers check that. Shared with
-    /// <see cref="ServerNotificationsAlarmRule"/>, which hides the plugin's
-    /// own incomplete alarm only while this one is showing.</summary>
-    public bool IsFiring(AlarmEvaluationContext ctx) => IsFiring(ctx, out _, out _);
-
-    private bool IsFiring(AlarmEvaluationContext ctx, out TimeSpan elapsed, out double minutes)
+    private bool IsDue(AlarmEvaluationContext ctx, out TimeSpan elapsed, out double minutes)
     {
         elapsed = TimeSpan.Zero;
         minutes = ctx.Settings.AnchorIncompleteAlarmMinutes;

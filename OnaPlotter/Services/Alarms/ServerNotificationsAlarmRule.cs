@@ -44,9 +44,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     internal const string PluginIncompleteAnchorMessage = "The anchoring process has not been completed";
 
     /// <param name="anchorIncomplete">This plotter's ANCHOR NOT ARMED
-    /// rule. While it is switched on and showing, the plugin's own
-    /// Incomplete Anchor Alarm is hidden so the helm gets one banner for
-    /// one problem. Null (tests, or the rule not registered) shows the
+    /// rule. While it is switched on and due at the same or a higher
+    /// severity, the plugin's own Incomplete Anchor Alarm is hidden so
+    /// the helm gets one banner for one problem. Null (tests, or the rule not registered) shows the
     /// plugin's banner as is.</param>
     public ServerNotificationsAlarmRule(ServerNotificationStore store,
         INotificationsApi api,
@@ -87,12 +87,20 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// a side-channel ClearByKey.</summary>
     public bool AutoClear => true;
 
+    /// <summary>True when this plotter's ANCHOR NOT ARMED alarm says what
+    /// the plugin's Incomplete Anchor Alarm says, at least as loudly. The
+    /// plugin raises it as <c>alarm</c> (Danger); hiding it behind a local
+    /// Warn would turn a red banner into an amber one, so the hand-over
+    /// waits until the local alarm has escalated. "Due" is the rule's
+    /// view, not the banner stack's: a dismiss of the local banner (30 s
+    /// cooldown) does not bring the plugin's back.</summary>
     private bool ShadowedByLocalAnchorIncomplete(ServerNotification n, AlarmEvaluationContext ctx) =>
         _anchorIncomplete is not null
         && n.Path == PluginAnchorAlarmPath
         && n.Message == PluginIncompleteAnchorMessage
         && !AlarmRuleId.AnchorIncomplete.IsDisabledIn(ctx.Settings.DisabledAlarmRules)
-        && _anchorIncomplete.IsFiring(ctx);
+        && _anchorIncomplete.Check(ctx) is { } local
+        && local.Severity >= n.Severity;
 
     /// <summary>Single-output Check is unused for this rule - the
     /// store can have several notifications armed at once. Returning

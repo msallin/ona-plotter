@@ -851,7 +851,8 @@ public class ServerNotificationsAlarmRuleTests
     /// <summary>Anchor dropped without a radius <paramref name="minutesAgo"/>
     /// minutes ago; the plugin's incomplete alarm is in the store.</summary>
     private static (ServerNotificationsAlarmRule Rule, AlarmEvaluationContext Ctx, FakeSettings Settings) IncompleteRig(
-        double minutesAgo, string message = ServerNotificationsAlarmRule.PluginIncompleteAnchorMessage)
+        double minutesAgo, string message = ServerNotificationsAlarmRule.PluginIncompleteAnchorMessage,
+        string state = "alarm")
     {
         var t0 = new DateTimeOffset(2026, 12, 20, 18, 0, 0, TimeSpan.Zero);
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(t0);
@@ -863,7 +864,7 @@ public class ServerNotificationsAlarmRuleTests
         var local = new AnchorIncompleteAlarmRule(tracker);
 
         var store = new ServerNotificationStore();
-        store.Apply(ServerNotificationsAlarmRule.PluginAnchorAlarmPath, "alarm", message);
+        store.Apply(ServerNotificationsAlarmRule.PluginAnchorAlarmPath, state, message);
         var rule = new ServerNotificationsAlarmRule(store, NoopApi(), NoopPublishedAlarmTracker.Instance,
             TestNotificationMonitor.Create(), local);
         var settings = new FakeSettings();
@@ -873,10 +874,30 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task PluginIncompleteAlarm_Hidden_While_Local_Rule_Shows()
+    public async Task PluginIncompleteAlarm_Hidden_Once_Local_Rule_Is_Danger()
     {
-        // Ona's ANCHOR NOT ARMED already says it: one banner for one problem.
-        var (rule, ctx, _) = IncompleteRig(minutesAgo: 12);
+        // Ona's ANCHOR NOT ARMED (5 min window, Danger at 10) already says
+        // it as loudly: one banner for one problem.
+        var (rule, ctx, _) = IncompleteRig(minutesAgo: 10);
+        await Assert.That(rule.CheckMany(ctx).Count()).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(6.0)]
+    [Arguments(9.9)]
+    public async Task PluginIncompleteAlarm_Kept_While_Local_Rule_Is_Only_Warn(double minutesAgo)
+    {
+        // Plugin window set below Ona's 2x window (e.g. 3 min): its red
+        // alarm must not turn into Ona's amber Warn between 5 and 10 min.
+        var (rule, ctx, _) = IncompleteRig(minutesAgo);
+        await Assert.That(rule.CheckMany(ctx).Single().Severity).IsEqualTo(AlarmSeverity.Danger);
+    }
+
+    [Test]
+    public async Task PluginIncompleteWarn_Hidden_By_Local_Warn()
+    {
+        // Equal severity is enough for the hand-over.
+        var (rule, ctx, _) = IncompleteRig(minutesAgo: 6, state: "warn");
         await Assert.That(rule.CheckMany(ctx).Count()).IsEqualTo(0);
     }
 

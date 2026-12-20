@@ -123,15 +123,6 @@ public class AnchorIncompleteAlarmRuleTests
     }
 
     [Test]
-    public async Task IsFiring_Tracks_Check()
-    {
-        var r = new Rig();
-        r.Drop();
-        await Assert.That(r.Rule.IsFiring(r.CtxAfter(4))).IsFalse();
-        await Assert.That(r.Rule.IsFiring(r.CtxAfter(6))).IsTrue();
-    }
-
-    [Test]
     public async Task Does_Not_Publish()
     {
         // The plugin owns notifications.navigation.anchor.
