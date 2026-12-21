@@ -80,7 +80,8 @@ let _lastRadiusLineKey = null;
 // Set). `anchorMoveHandle` is the L.marker carrying the drag (a plain
 // L.circleMarker has no built-in dragging, so we overlay a real marker
 // rather than swap the pin out). `anchorMovedLatLng` holds the latest
-// dragged position for C# to read on commit; null when move mode is off.
+// dragged position for C# to read on commit; null when move mode is off
+// or nothing was dragged since the pin was last placed.
 let anchorMoveHandle = null;
 let anchorMovedLatLng = null;
 // Leaflet stacks markers by screen y plus zIndexOffset. The highest
@@ -297,25 +298,39 @@ export function updateAnchorRadius(radiusM) {
 
 // Reposition the pin, watch circle and radius line to a new anchor
 // position without tearing the overlay down (clearAnchor + setAnchor
-// would drop the swing trail and flash the layer). Used for the
-// manual-move revert path (helm cancels) and is the natural seam for
-// a future server-position re-sync. No-op when no anchor is drawn.
+// would drop the swing trail and flash the layer). Used for a server
+// move and the manual-move revert path (helm cancels). No-op when no
+// anchor is drawn.
+//
+// In move mode the handle follows and the drag is dropped: the pin now
+// sits where the server watches, so the next Set sends nothing unless
+// the helm drags again. It never sends the spot dragged before the
+// server moved the anchor, and the order of a cancel's two calls
+// doesn't matter.
 export function setAnchorPosition(lat, lon) {
     if (!mapRef || !anchorMarker) return;
+    placeAnchorOverlay(lat, lon);
+    if (anchorMoveHandle) {
+        anchorMoveHandle.setLatLng([lat, lon]);
+        anchorMovedLatLng = null;
+    }
+}
+
+function placeAnchorOverlay(lat, lon) {
     anchorMarker.setLatLng([lat, lon]);
     if (anchorCircle) anchorCircle.setLatLng([lat, lon]);
     const r = anchorCircle ? anchorCircle.getRadius() : 0;
     redrawAnchorRadiusOverlay(lat, lon, r);
-    if (anchorMoveHandle) anchorMoveHandle.setLatLng([lat, lon]);
 }
 
 // Toggle manual-move mode. When enabled, overlay a draggable handle
 // on the pin; dragging it moves the pin + circle + radius line live so
 // the helm sees where the anchor will land before committing. The
 // dragged position is stashed in `anchorMovedLatLng` for C# to read on
-// Set. When disabled, the handle is removed and the stash cleared;
-// callers that disable WITHOUT committing should call setAnchorPosition
-// first to snap the visuals back to the server position.
+// Set; it stays null until the first drag. When disabled, the handle is
+// removed and the stash cleared; callers that disable WITHOUT committing
+// also call setAnchorPosition to snap the visuals back to the server
+// position.
 //
 // Idempotent: re-enabling while already on is a no-op; disabling when
 // off falls through cleanly.
@@ -324,7 +339,7 @@ export function setAnchorMoveMode(enable) {
     if (enable) {
         if (anchorMoveHandle || !anchorMarker) return;
         const ll = anchorMarker.getLatLng();
-        anchorMovedLatLng = { lat: ll.lat, lon: ll.lng };
+        anchorMovedLatLng = null;
         anchorMoveHandle = L.marker(ll, {
             draggable: true,
             keyboard: false,
@@ -342,7 +357,7 @@ export function setAnchorMoveMode(enable) {
         anchorMoveHandle.on('drag', (e) => {
             const p = e.target.getLatLng();
             anchorMovedLatLng = { lat: p.lat, lon: p.lng };
-            setAnchorPosition(p.lat, p.lng);
+            placeAnchorOverlay(p.lat, p.lng);
         });
     } else {
         if (anchorMoveHandle) { mapRef.removeLayer(anchorMoveHandle); anchorMoveHandle = null; }
@@ -351,8 +366,9 @@ export function setAnchorMoveMode(enable) {
 }
 
 // Latest dragged position during move mode as {lat, lon}, or null when
-// move mode is off / nothing has been dragged. C# reads this on Set to
-// decide whether to PUT a new navigation.anchor.position.
+// move mode is off or nothing was dragged since the pin was last placed
+// (move mode on, or a server move). C# reads this on Set to decide
+// whether to PUT a new navigation.anchor.position.
 export function getAnchorMovedLatLng() {
     return anchorMovedLatLng;
 }

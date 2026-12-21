@@ -789,10 +789,18 @@ at gaps longer than `OwnTrackRecorder.MaxTrailGap`.
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).
 SetMaxRadius = `PUT navigation.anchor.maxRadius {value: N}`. Raise =
 `PUT navigation.anchor.position {value: null}`. Panel uses pick-then-Set
-with on-map preview: chip taps fire `OnPreviewRadius` (visual only via
-`MapAnchorJs.UpdateAnchorRadiusAsync`); Set fires `OnSetRadius` (the PUT).
-`_anchorPreviewActive` tracks "preview pushed but not committed" so
-cancel paths can revert the on-map ring to server MaxRadius.
+with on-map preview: chip taps fire `OnPreviewRadius` (visual only, held
+by `ServerAnchorController.PreviewRadiusAsync`, so a preview that beats
+the anchor's first draw shows with it); Set fires `OnSetRadius` (the PUT).
+Set and every close end the preview with `EndPreviewAsync`, which redraws
+the server's anchor even when nothing changed: the diff state alone can't
+see a preview, and a server answering with the radius it already had
+would leave the preview drawn. A committed move calls `InvalidateDrawn`
+for the same reason. A live preview stays on top of a radius changed
+elsewhere (the ring shows what Set would send; the Adjust panel toasts the
+change), never on top of an arm or re-drop (those close the panel). While
+Move is open a server move moves the handle and drops the drag, so Set
+sends no stale spot; opening a panel cancels a move in progress.
 Dropped-but-not-armed (pin, no radius) has one definition,
 `NavigationData.AnchorIncomplete`; button, HUD card, chart and alarm all
 read it. A null `maxRadius` delta nulls the radius only (a fresh

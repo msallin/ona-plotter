@@ -296,6 +296,43 @@ export async function stubSelfDelta(page, values) {
     });
 }
 
+/** Replaces the SignalK stream with one a test can drive: `initial`
+ * (path/value pairs) goes out once the app connects, and the returned
+ * `send(values)` pushes later self deltas (another plotter dropping or
+ * moving the anchor). The own fix repeats every second, like a live
+ * GPS: a source's first reading only counts once the next one confirms
+ * it, and the Auto anchor radius ignores a fix that isn't live. The
+ * last `navigation.position` sent is the one that repeats; a stream
+ * without one repeats nothing. */
+export async function controllableStream(page, initial) {
+    let socket = null;
+    let fix = null;
+    const pending = [];
+    const frame = values => {
+        const own = values.findLast(v => v.path === 'navigation.position');
+        if (own) fix = own;
+        return JSON.stringify({
+            context: 'vessels.self',
+            updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values }],
+        });
+    };
+    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
+        socket = ws;
+        ws.onMessage(() => { /* ignore subscribe messages */ });
+        const start = setTimeout(() => {
+            ws.send(frame(initial));
+            for (const v of pending.splice(0)) ws.send(frame(v));
+        }, 100);
+        const repeat = setInterval(() => { if (fix) ws.send(frame([fix])); }, 1000);
+        ws.onClose(() => {
+            clearTimeout(start);
+            clearInterval(repeat);
+            if (socket === ws) socket = null;
+        });
+    });
+    return values => (socket ? socket.send(frame(values)) : pending.push(values));
+}
+
 /** The active route `mockActiveRoute` serves: five waypoints off Ferrol,
  * heading for the second (pointIndex 1). */
 export const ACTIVE_ROUTE = {

@@ -10,6 +10,15 @@ namespace OnaPlotter.Services.Map;
 /// drawn yet, position and radius unchanged, watchdog not yet armed) and runs the
 /// raise-confirmation watchdog.
 ///
+/// <para>It also owns the Set-radius panel's ring preview, so that what
+/// is drawn and what the diff state believes is drawn never part: a
+/// preview the diff can't see would otherwise stay on the chart when the
+/// server answers a Set with the radius it already had. The rule is that
+/// the ring shows the server's radius except while a preview is live
+/// (then it shows what the panel's Set would send), and every way out of
+/// a preview (revert, Set) redraws the server's anchor whether or not it
+/// changed.</para>
+///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the JS module reference is available; per-tick syncs come
 /// from <c>HandleDataChanged</c>; raised manually via
@@ -54,6 +63,15 @@ public sealed class ServerAnchorController
     /// changes - the JS-side `setAnchorIncomplete` is idempotent
     /// but free is free.</summary>
     private bool _incompletePushed;
+    /// <summary>Radius the page is previewing on the ring (a chip tap or
+    /// Auto), or null. Held while no anchor is drawn, so an Auto preview
+    /// that beats the first draw of a just-dropped anchor is shown with
+    /// it.</summary>
+    private double? _previewRadius;
+    /// <summary>Set by <see cref="InvalidateDrawn"/>: the next sync
+    /// pushes position, radius and the incomplete look even if they
+    /// match what was pushed last.</summary>
+    private bool _redraw;
 
     /// <summary>Visible state for the page: read-only view of whether
     /// the last sync left a server-anchor visualisation on the map.
@@ -96,6 +114,40 @@ public sealed class ServerAnchorController
     public void CancelRaisePending() => _raisePendingUtc = null;
 
     /// <summary>
+    /// Shows <paramref name="radiusMeters"/> on the ring as a preview (no
+    /// PUT) until <see cref="EndPreviewAsync"/> or a raise. Drawn at once
+    /// when the anchor is on the chart, else with the anchor's first draw;
+    /// it stays on top of a server radius change, and is dropped when the
+    /// anchor is armed or re-dropped.
+    /// </summary>
+    public async Task PreviewRadiusAsync(double radiusMeters)
+    {
+        _previewRadius = radiusMeters;
+        if (_serverAnchorDrawn) await _anchorJs.UpdateAnchorRadiusAsync(radiusMeters);
+    }
+
+    /// <summary>
+    /// Ends a live preview (the panel closed, or its Set went through)
+    /// and redraws the server's anchor from <paramref name="data"/> now,
+    /// even if nothing changed server-side. No-op without a preview.
+    /// </summary>
+    public async Task EndPreviewAsync(NavigationData data)
+    {
+        if (_previewRadius is null) return;
+        _previewRadius = null;
+        InvalidateDrawn();
+        await SyncAsync(data);
+    }
+
+    /// <summary>
+    /// Makes the next <see cref="SyncAsync"/> push the anchor's position,
+    /// radius and incomplete look even if they match what it pushed last.
+    /// For a change the page drew itself (a committed drag) that the
+    /// server may answer with the values it already had.
+    /// </summary>
+    public void InvalidateDrawn() => _redraw = true;
+
+    /// <summary>
     /// Per-tick sync: draws the server anchor when it first appears,
     /// pushes radius updates, runs the raise-confirmation watchdog,
     /// and tears the visualisation down when the server clears the
@@ -117,6 +169,11 @@ public sealed class ServerAnchorController
             // AnchorActive guarantees both coordinates are set.
             double lat = data.AnchorLatitude!.Value;
             double lon = data.AnchorLongitude!.Value;
+            // A redraw re-pushes the server's state over whatever the page
+            // drew itself.
+            bool redraw = _redraw;
+            _redraw = false;
+            bool showPreview;
             if (!_serverAnchorDrawn)
             {
                 // Server anchor just appeared - draw it on the map.
@@ -126,6 +183,7 @@ public sealed class ServerAnchorController
                 _lastPushedRadius = radius;
                 _lastPushedLat = lat;
                 _lastPushedLon = lon;
+                showPreview = true;
             }
             else
             {
@@ -133,13 +191,22 @@ public sealed class ServerAnchorController
                 // commit, another plotter, plugin re-drop). Reposition in
                 // place so the swing trail survives; the ring the helm
                 // watches must sit on the server's anchor, not the old one.
-                if (lat != _lastPushedLat || lon != _lastPushedLon)
+                if (redraw || lat != _lastPushedLat || lon != _lastPushedLon)
                 {
                     await _anchorJs.SetAnchorPositionAsync(lat, lon);
                     _lastPushedLat = lat;
                     _lastPushedLon = lon;
                 }
-                if (Math.Abs(radius - _lastPushedRadius) > 0.1)
+                // Armed or re-dropped meanwhile: the preview was picked for
+                // the old state and goes for good (the page closes its
+                // panel), and the server radius is pushed even if it equals
+                // the last one, as a preview may be drawn over it. Otherwise
+                // a preview would take the armed look of a watch the server
+                // isn't keeping.
+                bool armingChanged = incomplete != _incompletePushed;
+                if (armingChanged) _previewRadius = null;
+                bool radiusPushed = redraw || armingChanged || Math.Abs(radius - _lastPushedRadius) > 0.1;
+                if (radiusPushed)
                 {
                     // Only update JS if radius actually changed - the JS
                     // layer recomputes the watch ring on every update and
@@ -147,16 +214,25 @@ public sealed class ServerAnchorController
                     await _anchorJs.UpdateAnchorRadiusAsync(radius);
                     _lastPushedRadius = radius;
                 }
+
+                // Diff the incomplete state separately. The JS toggle
+                // is idempotent but the per-tick churn is wasteful, and
+                // diffing makes the wire log easier to read. A redraw
+                // re-pushes "incomplete" because that is what hides an
+                // amber preview ring again; re-pushing "armed" would only
+                // restyle the ring and undo a pending raise's dimmed look.
+                if (armingChanged || (redraw && incomplete))
+                {
+                    await _anchorJs.SetAnchorIncompleteAsync(incomplete);
+                    _incompletePushed = incomplete;
+                }
+                // A live preview goes back on top of a pushed radius, so the
+                // ring keeps showing what the open panel's Set would send.
+                showPreview = radiusPushed;
             }
 
-            // Diff the incomplete state separately. The JS toggle
-            // is idempotent but the per-tick churn is wasteful, and
-            // diffing makes the wire log easier to read.
-            if (incomplete != _incompletePushed)
-            {
-                await _anchorJs.SetAnchorIncompleteAsync(incomplete);
-                _incompletePushed = incomplete;
-            }
+            if (showPreview && _previewRadius is double preview)
+                await _anchorJs.UpdateAnchorRadiusAsync(preview);
 
             // Watchdog: if the helm tapped raise and Data.AnchorActive
             // is STILL true beyond the timeout, surface a warning and
@@ -193,6 +269,14 @@ public sealed class ServerAnchorController
             _serverAnchorDrawn = false;
             _raisePendingUtc = null;
             _incompletePushed = false;
+            // A preview belongs to the pin it was picked for.
+            _previewRadius = null;
+            _redraw = false;
+        }
+        else
+        {
+            // Nothing drawn and nothing to draw: the redraw is moot.
+            _redraw = false;
         }
     }
 }

@@ -22,14 +22,16 @@ public class ServerAnchorControllerTests
         public List<bool> Raisings { get; } = [];
         public List<double> RadiusUpdates { get; } = [];
         public List<bool> Incompletes { get; } = [];
-        /// <summary>Radius and incomplete pushes in call order, so a test
-        /// can pin that the radius lands before the incomplete flag clears.</summary>
+        /// <summary>Draw, position, radius and incomplete pushes in call
+        /// order, so a test can pin e.g. that the radius lands before the
+        /// incomplete flag clears.</summary>
         public List<string> Ordered { get; } = [];
 
         public Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete)
         {
             Drops.Add((lat, lon, radiusMeters));
             DropIncompletes.Add(incomplete);
+            Ordered.Add($"draw:{radiusMeters}:{incomplete}");
             return Task.CompletedTask;
         }
 
@@ -59,10 +61,8 @@ public class ServerAnchorControllerTests
             return Task.CompletedTask;
         }
 
-        // Manual-move surface: ServerAnchorController doesn't call these
-        // (move is driven from the page, not the per-tick sync), but
-        // the fake must satisfy the interface. Captured anyway so a
-        // future sync that DID touch them would be visible here.
+        // Move mode is driven from the page, not the per-tick sync; the
+        // controller only repositions the drawn anchor.
         public List<bool> MoveModes { get; } = [];
         public List<(double lat, double lon)> PositionSets { get; } = [];
         public AnchorLatLng? MovedLatLng { get; set; }
@@ -76,6 +76,7 @@ public class ServerAnchorControllerTests
         public Task SetAnchorPositionAsync(double lat, double lon)
         {
             PositionSets.Add((lat, lon));
+            Ordered.Add($"position:{lat}:{lon}");
             return Task.CompletedTask;
         }
 
@@ -209,6 +210,7 @@ public class ServerAnchorControllerTests
         data.ApplyAnchorPosition(54.5, 11.2);
         await sync.SyncAsync(data);
 
+        js.Ordered.Clear();
         data.Apply("navigation.anchor.maxRadius", 45.0);
         await sync.SyncAsync(data);
 
@@ -347,5 +349,313 @@ public class ServerAnchorControllerTests
         await sync.SyncAsync(new NavigationData());
 
         await Assert.That(warnings).IsEmpty();
+    }
+
+    // --- Page previews and redraws -----------------------------------
+
+    private static NavigationData Incomplete(double lat, double lon)
+    {
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(lat, lon);
+        return data;
+    }
+
+    private static readonly double Placeholder = ServerAnchorController.PlaceholderRadiusMeters;
+
+    [Test]
+    public async Task Preview_On_A_Drawn_Anchor_Resizes_The_Ring_At_Once()
+    {
+        var (sync, js, _, _) = NewSync();
+        await sync.SyncAsync(WithAnchor(54.5, 11.2, 40));
+
+        await sync.PreviewRadiusAsync(75);
+
+        await Assert.That(js.RadiusUpdates).IsEquivalentTo([75.0]);
+    }
+
+    [Test]
+    public async Task Preview_Before_The_Anchor_Is_Drawn_Lands_With_The_Draw()
+    {
+        // The Set-radius panel's Auto preview can reach the page before
+        // the throttled tick has drawn the just-dropped anchor. It is
+        // held and shown once the anchor is on the chart.
+        var (sync, js, _, _) = NewSync();
+        await sync.PreviewRadiusAsync(42);
+        await Assert.That(js.RadiusUpdates).IsEmpty();
+
+        await sync.SyncAsync(Incomplete(54.5, 11.2));
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"draw:{Placeholder}:True,radius:42");
+    }
+
+    [Test]
+    public async Task Preview_Is_Shown_Once_Not_On_Every_Tick()
+    {
+        var (sync, js, _, _) = NewSync();
+        await sync.PreviewRadiusAsync(42);
+        var data = Incomplete(54.5, 11.2);
+        await sync.SyncAsync(data);
+        await sync.SyncAsync(data);
+
+        await Assert.That(js.RadiusUpdates).IsEquivalentTo([42.0]);
+    }
+
+    [Test]
+    public async Task Raise_Drops_The_Preview()
+    {
+        // A preview belongs to the pin it was picked for: the next drop
+        // must not show it.
+        var (sync, js, _, _) = NewSync();
+        await sync.SyncAsync(Incomplete(54.5, 11.2));
+        await sync.PreviewRadiusAsync(42);
+        await sync.SyncAsync(new NavigationData());
+
+        js.Ordered.Clear();
+        await sync.SyncAsync(Incomplete(54.6, 11.3));
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"draw:{Placeholder}:True");
+    }
+
+    [Test]
+    public async Task End_Preview_Redraws_The_Server_Radius_Even_When_It_Did_Not_Change()
+    {
+        // Helm previews 75 m and taps Set, but the server keeps 40 m (it
+        // answered with the radius it already had). Nothing changed
+        // server-side, so a plain diff would push nothing and leave the
+        // 75 m preview on the chart while the server watches 40 m.
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(75);
+
+        js.Ordered.Clear();
+        await sync.EndPreviewAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
+
+        // Ended: a later redraw doesn't bring it back.
+        js.Ordered.Clear();
+        sync.InvalidateDrawn();
+        await sync.SyncAsync(data);
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
+    }
+
+    [Test]
+    public async Task End_Preview_On_An_Incomplete_Anchor_Hides_The_Ring_Again()
+    {
+        // No radius on the server: the amber preview ring goes and the
+        // pin keeps the "Radius not set" look.
+        var (sync, js, _, _) = NewSync();
+        var data = Incomplete(54.5, 11.2);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(42);
+
+        js.Ordered.Clear();
+        await sync.EndPreviewAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered))
+            .IsEqualTo($"position:54.5:11.2,radius:{Placeholder},incomplete:True");
+    }
+
+    [Test]
+    public async Task End_Preview_Without_A_Preview_Pushes_Nothing()
+    {
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+
+        js.Ordered.Clear();
+        await sync.EndPreviewAsync(data);
+
+        await Assert.That(js.Ordered).IsEmpty();
+    }
+
+    [Test]
+    public async Task End_Preview_Of_A_Never_Drawn_Anchor_Pushes_Nothing()
+    {
+        // Preview held for an anchor that never arrived; the panel closes.
+        var (sync, js, _, _) = NewSync();
+        await sync.PreviewRadiusAsync(42);
+
+        await sync.EndPreviewAsync(new NavigationData());
+        await Assert.That(js.Ordered).IsEmpty();
+
+        // Ended: the anchor's first draw shows no preview.
+        await sync.SyncAsync(Incomplete(54.5, 11.2));
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"draw:{Placeholder}:True");
+    }
+
+    [Test]
+    public async Task Invalidate_Redraws_The_Server_Position_On_The_Next_Sync()
+    {
+        // The helm dragged the pin and the move PUT went through, but
+        // the server kept the old position. The pin must go back to
+        // where the server watches, although no position changed.
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+
+        js.Ordered.Clear();
+        sync.InvalidateDrawn();
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
+    }
+
+    [Test]
+    public async Task Invalidate_Redraws_Once()
+    {
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+        sync.InvalidateDrawn();
+        await sync.SyncAsync(data);
+
+        js.Ordered.Clear();
+        await sync.SyncAsync(data);
+
+        await Assert.That(js.Ordered).IsEmpty();
+    }
+
+    [Test]
+    public async Task Redraw_Keeps_A_Live_Preview_On_Top()
+    {
+        // Move committed, radius PUT failed: the panel stays open with
+        // its pick. The redraw puts the server state back, then the
+        // helm's preview over it.
+        var (sync, js, _, _) = NewSync();
+        var data = Incomplete(54.5, 11.2);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(42);
+
+        js.Ordered.Clear();
+        sync.InvalidateDrawn();
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered))
+            .IsEqualTo($"position:54.5:11.2,radius:{Placeholder},incomplete:True,radius:42");
+    }
+
+    [Test]
+    public async Task Redraw_Of_An_Armed_Anchor_Leaves_The_Raising_Look_Alone()
+    {
+        // Re-pushing "armed" would restyle the ring and undo the dimmed
+        // look of a raise still waiting for the server.
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+        sync.MarkRaisePending();
+
+        sync.InvalidateDrawn();
+        await sync.SyncAsync(data);
+
+        await Assert.That(js.Incompletes).IsEmpty();
+        await Assert.That(js.Raisings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Invalidate_Before_The_Anchor_Is_Drawn_Only_Draws_It()
+    {
+        var (sync, js, _, _) = NewSync();
+        sync.InvalidateDrawn();
+
+        await sync.SyncAsync(WithAnchor(54.5, 11.2, 40));
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("draw:40:False");
+    }
+
+    [Test]
+    public async Task Server_Radius_Change_On_An_Armed_Anchor_Keeps_The_Preview_On_Top()
+    {
+        // An Adjust panel is previewing 75 m when another plotter changes
+        // the radius from 40 to 50 m. The panel stays open with 75 m
+        // picked, so the ring keeps showing the 75 m its Set would send
+        // (the page tells the helm about the change).
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(75);
+
+        js.Ordered.Clear();
+        data.Apply("navigation.anchor.maxRadius", 50.0);
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:50,radius:75");
+    }
+
+    [Test]
+    public async Task Radius_Cleared_While_Previewing_Hides_The_Ring()
+    {
+        // Re-dropped elsewhere (one delta, the radius goes): the pin is
+        // "Radius not set" and no preview is drawn; the page closes the
+        // panel.
+        var (sync, js, _, _) = NewSync();
+        var data = WithAnchor(54.5, 11.2, 40);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(75);
+
+        js.Ordered.Clear();
+        data.ClearAnchorRadius();
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"radius:{Placeholder},incomplete:True");
+    }
+
+    [Test]
+    public async Task Armed_Elsewhere_While_Previewing_Shows_The_Server_Radius()
+    {
+        // Another plotter arms the anchor while this one previews: the
+        // ring shows what the server now watches, and the armed look is
+        // pushed after the radius so no preview stays drawn as armed.
+        var (sync, js, _, _) = NewSync();
+        var data = Incomplete(54.5, 11.2);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(42);
+
+        js.Ordered.Clear();
+        data.Apply("navigation.anchor.maxRadius", 50.0);
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:50,incomplete:False");
+    }
+
+    [Test]
+    public async Task Armed_Elsewhere_At_The_Placeholder_Radius_Still_Replaces_The_Preview()
+    {
+        // The preview ring is drawn over the 30 m placeholder. Armed
+        // elsewhere at exactly 30 m: no radius changed, but the ring must
+        // be put back to 30 m before it takes the armed look.
+        var (sync, js, _, _) = NewSync();
+        var data = Incomplete(54.5, 11.2);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(42);
+
+        js.Ordered.Clear();
+        data.Apply("navigation.anchor.maxRadius", Placeholder);
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"radius:{Placeholder},incomplete:False");
+    }
+
+    [Test]
+    public async Task Armed_Elsewhere_Drops_The_Preview_For_Good()
+    {
+        // While our own panel can't close (a PUT in flight), the anchor
+        // is armed elsewhere and then changed again: the stale preview
+        // must not come back over the armed ring.
+        var (sync, js, _, _) = NewSync();
+        var data = Incomplete(54.5, 11.2);
+        await sync.SyncAsync(data);
+        await sync.PreviewRadiusAsync(42);
+        data.Apply("navigation.anchor.maxRadius", 50.0);
+        await sync.SyncAsync(data);
+
+        js.Ordered.Clear();
+        data.Apply("navigation.anchor.maxRadius", 60.0);
+        await sync.SyncAsync(data);
+        sync.InvalidateDrawn();
+        await sync.SyncAsync(data);
+
+        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:60,position:54.5:11.2,radius:60");
     }
 }

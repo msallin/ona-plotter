@@ -52,18 +52,21 @@ public interface IMapAnchorJs
     /// pin + watch circle + radius line live (visual preview only -
     /// the PUT happens via <c>IAnchorAlarmApi.SetPositionAsync</c>
     /// when the helm commits). When disabled, the handle is removed;
-    /// callers that disable without committing should first call
+    /// callers that disable without committing also call
     /// <see cref="SetAnchorPositionAsync"/> to snap the visuals back
     /// to the server position.</summary>
     Task SetAnchorMoveModeAsync(bool enable);
 
     /// <summary>Reposition the pin, watch circle and radius line to a
-    /// new anchor position without tearing the overlay down (used by
-    /// the move-cancel revert path so the swing trail survives).</summary>
+    /// new anchor position without tearing the overlay down, so the
+    /// swing trail survives (a server move, the move-cancel revert). In
+    /// move mode the handle follows and the drag is dropped, so Set sends
+    /// no position until the helm drags again.</summary>
     Task SetAnchorPositionAsync(double lat, double lon);
 
     /// <summary>Read the latest dragged position while move mode is
-    /// active, or null when move mode is off / nothing was dragged.
+    /// active, or null when move mode is off / nothing was dragged since
+    /// the pin was last placed.
     /// The page reads this on Set to decide whether the position
     /// actually moved before committing a PUT.</summary>
     Task<AnchorLatLng?> GetAnchorMovedLatLngAsync();

@@ -24,7 +24,8 @@ function stubLayer(latlng, opts) {
         bindTooltip(text, o) { layer.tooltip = { text, ...o }; return layer; },
         unbindTooltip() { layer.tooltip = null; return layer; },
         getTooltip() { return layer.tooltip; },
-        on() {},
+        handlers: {},
+        on(event, fn) { layer.handlers[event] = fn; return layer; },
     };
     return layer;
 }
@@ -203,6 +204,75 @@ describe('anchor move handle', () => {
         assert.equal(handle().style.draggable, true);
         assert.equal(handle().style.zIndexOffset, mod.MOVE_HANDLE_Z_OFFSET);
         assert.ok(mod.MOVE_HANDLE_Z_OFFSET > 2000);
+    });
+
+    // Drags the handle to `ll` the way Leaflet does: the handle moves,
+    // then its 'drag' event fires.
+    function drag(handle, ll) {
+        handle.setLatLng(ll);
+        handle.handlers.drag({ target: handle });
+    }
+
+    it('a drag moves the pin and stashes the dragged spot for Set', async () => {
+        const { mod, handle, marker, circle } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorMoveMode(true);
+        // Nothing dragged yet: Set sends no position.
+        assert.equal(mod.getAnchorMovedLatLng(), null);
+        drag(handle(), OUTSIDE);
+        assert.deepEqual(mod.getAnchorMovedLatLng(), { lat: OUTSIDE[0], lon: OUTSIDE[1] });
+        assert.deepEqual(marker().getLatLng(), { lat: OUTSIDE[0], lng: OUTSIDE[1] });
+        assert.deepEqual(circle().getLatLng(), { lat: OUTSIDE[0], lng: OUTSIDE[1] });
+    });
+
+    it('a server move during move mode drops the drag: Set sends no stale spot', async () => {
+        // Another plotter moves the anchor while this one has Move open.
+        // The pin and handle jump to the server position; a Set must not
+        // send the spot dragged before, or it would put the old anchor
+        // back.
+        const { mod, handle } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorMoveMode(true);
+        drag(handle(), INSIDE);
+        mod.setAnchorPosition(...OUTSIDE);
+        assert.deepEqual(handle().getLatLng(), { lat: OUTSIDE[0], lng: OUTSIDE[1] });
+        assert.equal(mod.getAnchorMovedLatLng(), null);
+        // A drag after it is sent as usual.
+        drag(handle(), ANCHOR);
+        assert.deepEqual(mod.getAnchorMovedLatLng(), { lat: ANCHOR[0], lon: ANCHOR[1] });
+    });
+
+    it('a server move with Move open but no drag leaves nothing to send', async () => {
+        const { mod } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorMoveMode(true);
+        mod.setAnchorPosition(...OUTSIDE);
+        assert.equal(mod.getAnchorMovedLatLng(), null);
+    });
+
+    for (const order of ['mode off first', 'snap back first']) {
+        it(`cancel (${order}) leaves nothing to send and the pin on the server spot`, async () => {
+            const { mod, handle, marker } = await freshLayer();
+            mod.setAnchor(...ANCHOR, 30);
+            mod.setAnchorMoveMode(true);
+            drag(handle(), OUTSIDE);
+            if (order === 'mode off first') {
+                mod.setAnchorMoveMode(false);
+                mod.setAnchorPosition(...ANCHOR);
+            } else {
+                mod.setAnchorPosition(...ANCHOR);
+                mod.setAnchorMoveMode(false);
+            }
+            assert.equal(mod.getAnchorMovedLatLng(), null);
+            assert.deepEqual(marker().getLatLng(), { lat: ANCHOR[0], lng: ANCHOR[1] });
+        });
+    }
+
+    it('a server move outside move mode stashes nothing', async () => {
+        const { mod } = await freshLayer();
+        mod.setAnchor(...ANCHOR, 30);
+        mod.setAnchorPosition(...OUTSIDE);
+        assert.equal(mod.getAnchorMovedLatLng(), null);
     });
 });
 

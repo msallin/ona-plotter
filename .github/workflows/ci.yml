@@ -180,7 +180,7 @@ jobs:
       # path crashes after N random clicks" regressions the local
       # 10-min fuzz exercises. Seed is fixed so a failure reproduces on
       # a dev machine with the same input.
-      - name: Playwright smoke + actions + phone HUD + short fuzz
+      - name: Playwright smoke + actions + phone HUD + anchor + short fuzz
         working-directory: OnaPlotter.UiTests
         env:
           BASE_URL: http://localhost:5282/
@@ -196,7 +196,9 @@ jobs:
         # smoke first for the quickest failure signal, fuzz last since
         # it's the slowest. phone-hud.spec.js mocks Signal K entirely
         # (Chromium only) and guards the compact-map HUD layout.
-        run: npx playwright test smoke.spec.js actions.spec.js phone-hud.spec.js fuzz.spec.js --reporter=list
+        # anchor-incomplete.spec.js stubs the Signal K stream and pins the
+        # anchor panel flows (not armed, Move, previews, Set).
+        run: npx playwright test smoke.spec.js actions.spec.js phone-hud.spec.js anchor-incomplete.spec.js fuzz.spec.js --reporter=list
 
       # The list reporter writes no HTML report; the per-test trace,
       # screenshot, video and error-context.md land in test-results/.
