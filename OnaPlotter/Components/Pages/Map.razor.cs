@@ -95,7 +95,7 @@ public partial class Map
 
             // Clone keeps every other field (MOB flags, alarm id,
             // feature) so the redraw renders the same marker variant.
-            var updated = existing.WithText(name, description);
+            var updated = stored.WithText(name, description);
             loadedWaypoints = loadedWaypoints.Select(w => w.Id == editingId ? updated : w).ToList();
             if (_resources is not null) await _resources.RedrawWaypointAsync(updated);
             Toasts.Success($"Saved waypoint '{name}'");
@@ -315,7 +315,7 @@ public partial class Map
             catch (Exception ex) { Toasts.LogException(ex, $"Save note '{title}'"); return; }
             if (!ru.Success) { Toasts.Error($"Save note '{title}' failed: {ru.Error ?? "server rejected"}"); return; }
 
-            var updated = existing.WithText(title, description);
+            var updated = stored.WithText(title, description);
             loadedNotes = loadedNotes.Select(x => x.Id == editingId ? updated : x).ToList();
             // Redraw honours the hidden-notes layer.
             if (_resources is not null) await _resources.RedrawNoteAsync(updated);

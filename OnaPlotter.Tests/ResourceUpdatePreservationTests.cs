@@ -370,13 +370,13 @@ public class ResourceUpdatePreservationTests
     [Test]
     public async Task Route_Edit_KeepsEachPointsOwnFields()
     {
-        // The editor carries each point's stored entry along (here: the
-        // points as loaded, the second one's description cleared).
+        // Plain name / description meta, as a restored draft carries it:
+        // the stored entries are found by position, on the version saved
+        // over. The second point's description is cleared.
         var (api, server, route) = await LoadRoute();
-        var meta = route.Feature!.Properties!.PointMeta!;
 
         await api.UpdateAsync(route, "Passage", [[47.0, 8.0], [48.0, 9.0]],
-            [meta[0], meta[1]! with { Description = null }], route.Description);
+            [new RoutePointMeta("A", null), new RoutePointMeta("B", null)], route.Description);
 
         var entries = server.Put.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
         await Assert.That(entries[0].GetProperty("href").GetString()).IsEqualTo("/resources/waypoints/a");
@@ -384,6 +384,21 @@ public class ResourceUpdatePreservationTests
         await Assert.That(entries[0].GetProperty("name").GetString()).IsEqualTo("A");
         await Assert.That(entries[1].GetProperty("name").GetString()).IsEqualTo("B");
         await Assert.That(entries[1].TryGetProperty("description", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Route_MovedPoint_DropsItsStoredEntry()
+    {
+        // A waypoint reference for the old spot would be wrong at the new one.
+        var (api, server, route) = await LoadRoute();
+
+        await api.UpdateAsync(route, "Passage", [[47.2, 8.2], [48.0, 9.0]],
+            [new RoutePointMeta("A", null), new RoutePointMeta("B", "old")], route.Description);
+
+        var entries = server.Put.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
+        await Assert.That(entries[0].TryGetProperty("href", out _)).IsFalse();
+        await Assert.That(entries[0].GetProperty("name").GetString()).IsEqualTo("A");
+        await Assert.That(entries[1].GetProperty("description").GetString()).IsEqualTo("old");
     }
 
     [Test]

@@ -71,22 +71,57 @@ public sealed class RouteApi : IRouteApi
         // second copy on every save. The edit goes over the stored
         // route so the PUT keeps the fields it does not write.
         if (string.IsNullOrEmpty(route.Id)) return Task.FromResult(ApiResult.Fail("route id required"));
-        var body = ResourceBodyMerge.Merge(route, BuildRouteBody(name, coordsLatLon, pointMeta, description));
+        // Points and point entries of the same stored version the edit
+        // goes over, so the envelope and the points never disagree.
+        var storedCoords = route.Feature?.Geometry?.Coordinates ?? default;
+        var storedPoints = storedCoords.ToLeafletLineString();
+        var body = ResourceBodyMerge.Merge(route, BuildRouteBody(name, coordsLatLon, pointMeta, description,
+            StoredPointEntries(storedCoords, storedPoints, route.Feature?.Properties?.CoordinatesMeta, coordsLatLon)));
         // The body leaves the top-level copy out when there is no
         // description; over a stored one that would keep the old text.
         if (string.IsNullOrWhiteSpace(description)) body.Remove("description");
         if (coordsLatLon.Length < 2) body.Remove("distance");
         // start / end name the waypoints the route runs between (spec
         // hrefs); once an end point moved they name the wrong place.
-        var stored = route.Feature?.Geometry?.Coordinates is { ValueKind: JsonValueKind.Array } c
-            ? c.ToLeafletLineString()
-            : [];
-        if (coordsLatLon.Length == 0 || stored.Length == 0 || !SamePoint(stored[0], coordsLatLon[0]))
+        if (coordsLatLon.Length == 0 || storedPoints.Length == 0 || !SamePoint(storedPoints[0], coordsLatLon[0]))
             body.Remove("start");
-        if (coordsLatLon.Length == 0 || stored.Length == 0 || !SamePoint(stored[^1], coordsLatLon[^1]))
+        if (coordsLatLon.Length == 0 || storedPoints.Length == 0 || !SamePoint(storedPoints[^1], coordsLatLon[^1]))
             body.Remove("end");
         var url = _baseUrl.Combine(SignalKUrls.Route(route.Id));
         return ResourceHttp.PutAsync(_http, url, body, ct);
+    }
+
+    /// <summary>Each edited point's coordinatesMeta entry as the stored
+    /// route holds it, found by position: a point still where a stored
+    /// point is keeps that point's entry (its href, other clients' keys);
+    /// a moved or added point has none, since a waypoint reference for the
+    /// old spot would now be wrong. By position rather than by the
+    /// editor's point mapping, so a restored draft and a route another
+    /// client changed meanwhile both line up with the stored version.
+    /// A route that passes one spot twice gives both visits the first
+    /// visit's entry (the same spot, so the same waypoint).
+    /// <code>
+    /// stored [A(8,47), B(9,48)], edited [(8,47), (8.5,47.5), (9,48)] -> [A, null, B]
+    /// </code></summary>
+    private static JsonElement?[]? StoredPointEntries(JsonElement storedCoords, double[][] storedPoints,
+        JsonElement? storedMeta, double[][] edited)
+    {
+        if (storedMeta is not { ValueKind: JsonValueKind.Array } meta || storedPoints.Length == 0) return null;
+        var kept = storedCoords.ReadableLineStringIndices();
+        var byPosition = new Dictionary<(double, double), JsonElement>(storedPoints.Length);
+        int metaLength = meta.GetArrayLength();
+        for (int i = 0; i < storedPoints.Length && i < kept.Length; i++)
+        {
+            if (kept[i] < metaLength)
+                byPosition.TryAdd((storedPoints[i][0], storedPoints[i][1]), meta[kept[i]]);
+        }
+        var entries = new JsonElement?[edited.Length];
+        for (int i = 0; i < edited.Length; i++)
+        {
+            if (edited[i].Length >= 2 && byPosition.TryGetValue((edited[i][0], edited[i][1]), out var entry))
+                entries[i] = entry;
+        }
+        return entries;
     }
 
     // Leaflet [lat, lon] pairs; exact, since an unmoved point comes back
@@ -100,7 +135,8 @@ public sealed class RouteApi : IRouteApi
     // --- shared body shape + transport helpers ----------------------
 
     private static object BuildRouteBody(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta, string? description) =>
+        IReadOnlyList<RoutePointMeta?>? pointMeta, string? description,
+        IReadOnlyList<JsonElement?>? storedEntries = null) =>
         GeoJsonBuilder.RouteFeatureBody(
             name,
             GeoJsonBuilder.LineString(coordsLatLon),
@@ -116,5 +152,6 @@ public sealed class RouteApi : IRouteApi
                 ? OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsLatLon)
                 : (double?)null,
             description: description,
-            pointMeta: pointMeta);
+            pointMeta: pointMeta,
+            storedEntries: storedEntries);
 }
