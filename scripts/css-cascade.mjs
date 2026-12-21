@@ -15,7 +15,11 @@
 // in OnaPlotter.UiTests/phone-hud.spec.js cover those. Later rules inside
 // another max-width / max-height tier are not candidates either: a
 // tablet `@media (max-width: 1023px)` rule that also matches a phone and
-// beats a compact override goes unreported (none exists today).
+// beats a compact override goes unreported (none exists today). A
+// rescuing rule's ancestor coverage is compared as a set of classes, so
+// a rescuer with the override's ancestors in another order (`.q .p .x`
+// for `.p .q .x`) is accepted although it matches other elements (none
+// exists today).
 //
 // Example finding:
 //   @container map (max-width: 719px) { .route-info-row { flex-wrap: wrap } }   (line 10, 0,1,0)
@@ -150,28 +154,42 @@ function splitSelectors(prelude) {
 
 /**
  * Selector specificity [ids, classes/attributes/pseudo-classes, types].
- * :is / :not / :has count their most specific argument, :where nothing.
+ * :is / :not / :has count their most specific argument, :where nothing;
+ * each function's argument is scored within that function, so whatever
+ * sits inside a :where() counts nothing either.
  * <code>
  * ".map-container .route-info-row" -> [0, 2, 0]
  * "div.collision-quiet-chip"       -> [0, 1, 1]
  * ".a:not(.b, #c)"                 -> [1, 1, 0]
+ * ".a:where(:not(.b))"             -> [0, 1, 0]
  * </code>
  * @param {string} selector
  * @returns {[number, number, number]}
  */
 export function specificity(selector) {
     let a = 0, b = 0, c = 0;
-    let s = selector;
-    // Innermost functional pseudo-classes first, so nesting resolves.
-    for (;;) {
-        const m = s.match(/:(is|not|has|matches|where)\(([^()]*)\)/);
-        if (!m) break;
+    // Outermost functional pseudo-classes, each with its balanced
+    // argument: scored recursively, then cut out of what is counted below.
+    let s = '';
+    const fn = /:(is|not|has|matches|where)\(/g;
+    let at = 0;
+    for (let m; (m = fn.exec(selector)) !== null;) {
+        if (m.index < at) continue;
+        const open = m.index + m[0].length;
+        let close = open;
+        for (let depth = 1; close < selector.length; close++) {
+            if (selector[close] === '(') depth++;
+            else if (selector[close] === ')' && --depth === 0) break;
+        }
+        s += selector.slice(at, m.index) + ' ';
         if (m[1] !== 'where') {
-            const best = splitSelectors(m[2]).map(specificity).sort(compareSpecificity).pop() ?? [0, 0, 0];
+            const best = splitSelectors(selector.slice(open, close)).map(specificity).sort(compareSpecificity).pop() ?? [0, 0, 0];
             a += best[0]; b += best[1]; c += best[2];
         }
-        s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length);
+        at = close + 1;
+        fn.lastIndex = at;
     }
+    s += selector.slice(at);
     s = s.replace(/\[[^\]]*\]/g, () => { b++; return ' '; });
     s = s.replace(/#[-\w]+/g, () => { a++; return ' '; });
     s = s.replace(/\.[-\w]+/g, () => { b++; return ' '; });
@@ -200,6 +218,25 @@ const SHORTHANDS = {
     border: ['border-width', 'border-style', 'border-color'],
 };
 
+/**
+ * The declaration that sets `prop` in a rule's declaration list: the
+ * last !important one that overlaps it, else the last one (shorthands
+ * included). Null when the rule doesn't set it.
+ * <code>
+ * color: red; color: blue                 -> blue
+ * color: blue !important; color: red      -> blue !important
+ * padding: 4px; padding-left: 2px  (padding-left) -> padding-left: 2px
+ * </code>
+ */
+export function winningDeclaration(decls, prop) {
+    let win = null;
+    for (const d of decls) {
+        if (!propertiesOverlap(d.prop, prop)) continue;
+        if (win === null || d.important || !win.important) win = d;
+    }
+    return win;
+}
+
 /** True when setting `p` and `q` can override one another. */
 export function propertiesOverlap(p, q) {
     return p === q || (SHORTHANDS[p]?.includes(q) ?? false) || (SHORTHANDS[q]?.includes(p) ?? false);
@@ -211,6 +248,34 @@ const isSizeOverrideContext = ctx => /^@(media|container)\b/.test(ctx) && /max-(
 const isMinSizeContext = ctx => /^@(media|container)\b/.test(ctx) && /min-(width|height)/.test(ctx);
 
 const classesOf = compound => [...compound.matchAll(/\.([-\w]+)/g)].map(m => m[1]);
+
+/**
+ * Splits a selector into its ancestor part and its last compound at the
+ * last top-level combinator (outside parentheses and brackets).
+ * <code>
+ * ".map-container.big-type > .x.collapsed" -> [".map-container.big-type >", ".x.collapsed"]
+ * ".x:not(.a .b)"                          -> ["", ".x:not(.a .b)"]
+ * </code>
+ */
+function splitLastCompound(selector) {
+    const sel = selector.trim();
+    let depth = 0;
+    for (let i = sel.length - 1; i >= 0; i--) {
+        const ch = sel[i];
+        if (ch === ')' || ch === ']') depth++;
+        else if (ch === '(' || ch === '[') depth--;
+        else if (depth === 0 && /[\s>+~]/.test(ch)) {
+            return [sel.slice(0, i + 1).trim(), sel.slice(i + 1)];
+        }
+    }
+    return ['', sel];
+}
+
+/** The simple selectors of a selector part, combinators dropped:
+ * ".a.b > div[x]:not(.c)" -> [".a", ".b", "div", "[x]", ":not(.c)"]. */
+function simpleSelectors(part) {
+    return [...part.matchAll(/::?[-\w]+(\((?:[^()]|\([^()]*\))*\))?|\.[-\w]+|#[-\w]+|\[[^\]]*\]|\*|[a-zA-Z][-\w]*/g)].map(m => m[0]);
+}
 /**
  * The compound a declaration lands on: functional pseudo-classes (and
  * what they wrap) stripped, the last part after a combinator.
@@ -282,16 +347,36 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
     // wherever the override applies: each of its conditional contexts is
     // one of the override's (same block, or an enclosing one), so a
     // tablet-only rule never rescues a phone override.
+    // Its own conditions must hold too wherever the override and the
+    // later rule both match: every simple selector of the rescuer's last
+    // compound is in one of theirs, and every one of its ancestor
+    // requirements is one of theirs (a `.map-container.big-type` rescuer
+    // does not cover `.map-container .x` outside Big HUD). An ancestor
+    // part with a child or sibling combinator counts only when it is the
+    // override's or the later rule's own; anything not established keeps
+    // the finding.
     const sameClasses = (a, b) => a.length === b.length && a.every(c => b.includes(c));
+    const covers = (t, o, r) => {
+        const [tAnc, tLast] = splitLastCompound(t.selector);
+        const [oAnc, oLast] = splitLastCompound(o.selector);
+        const [rAnc, rLast] = splitLastCompound(r.selector);
+        const lastAllowed = new Set([...simpleSelectors(oLast), ...simpleSelectors(rLast)]);
+        if (!simpleSelectors(tLast).every(x => lastAllowed.has(x))) return false;
+        if (/[>+~]/.test(tAnc)) return tAnc === oAnc || tAnc === rAnc;
+        const ancAllowed = new Set([...simpleSelectors(oAnc), ...simpleSelectors(rAnc)]);
+        return simpleSelectors(tAnc).every(x => ancAllowed.has(x));
+    };
     const rescued = (o, r, rd, prop) => {
         const rInfo = info.get(r);
         for (const [p, list] of tierByProp) {
             if (!propertiesOverlap(p, prop)) continue;
-            for (const { rule: t, decl: td } of list) {
+            for (const { rule: t } of list) {
                 const tInfo = info.get(t);
                 if (!t.context.every(c => o.context.includes(c))) continue;
                 if (!sameClasses(rInfo.classes, tInfo.classes)) continue;
                 if (rInfo.classes.length === 0 && tInfo.last !== rInfo.last) continue;
+                if (!covers(t, o, r)) continue;
+                const td = winningDeclaration(t.decls, prop);
                 if (rd.important && !td.important) continue;
                 if (td.important && !rd.important) return true;
                 const cmp = compareSpecificity(tInfo.spec, rInfo.spec);
@@ -312,7 +397,7 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
             if (d.prop.startsWith('--')) continue;
             for (const r of ordered) {
                 if (allow(r, o, d.prop)) continue;
-                const rd = r.decls.find(x => propertiesOverlap(x.prop, d.prop));
+                const rd = winningDeclaration(r.decls, d.prop);
                 if (!rd || rd.value === d.value) continue;
                 const higherOrEqual = compareSpecificity(info.get(r).spec, oSpec) >= 0;
                 const wins = d.important ? rd.important && higherOrEqual : rd.important || higherOrEqual;
