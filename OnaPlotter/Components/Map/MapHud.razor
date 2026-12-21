@@ -583,10 +583,7 @@
        the chart's true grid against a magnetic compass can read both
        in one card.
      * Drift: signed COG-HDG delta, rough leeway / set indicator.
-     * XTE: cross-track error from the active leg line. Lives here
-       (not on the SOG card) because it's a heading-relative number -
-       reading it next to HDG and Drift gives a single "am I tracking
-       the leg?" scan.
+       (XTE lives on the route card, next to DTW / BRG.)
      * AP block: state + target (true and/or magnetic, mode-aware) +
        heading error + rudder, when the autopilot is publishing.
    Gated by ShowDefaultHud (the autopilot / radar / race cards above
@@ -652,7 +649,7 @@
             <div class="hud-extra">
                 @* Row order goes from "what is the boat doing"
                    (alternate heading reference) -> "how is it tracking
-                   the chart" (Drift, XTE) -> "what is the autopilot
+                   the chart" (Drift) -> "what is the autopilot
                    trying to make it do" (state, targets, error, rudder).
                    Helm scan path: confirm direction, confirm position
                    relative to leg, confirm pilot is healthy. *@
@@ -697,7 +694,7 @@
                     {
                         <div class="hud-extra-row" title="Target apparent wind angle">
                             <span class="hud-extra-k">AP TWA</span>
-                            <span class="hud-extra-v">@FormatTwa(twa)<span class="hud-unit">&deg;</span></span>
+                            <span class="hud-extra-v">@FormatTwa(twa)&deg;</span>
                         </div>
                     }
                     else
@@ -725,19 +722,16 @@
                     {
                         <div class="hud-extra-row" title="Target heading minus current heading (shortest way round)">
                             <span class="hud-extra-k">HDG err</span>
-                            <span class="hud-extra-v">@(err > 0 ? "+" : "")@err<span class="hud-unit">&deg;</span></span>
+                            <span class="hud-extra-v">@(err > 0 ? "+" : "")@err&deg;</span>
                         </div>
                     }
                     @if (Data.RudderAngle is double rud)
                     {
                         <div class="hud-extra-row" title="Rudder angle, negative = port">
                             <span class="hud-extra-k">Rudder</span>
-                            @* Bare &deg; (no .hud-unit wrapper) matches the
-                               Drift / HDG err style: same colour + size as the
-                               digit, no inline left-margin gap. The wrapper
-                               here was rendering "+4.0 °" with a small gray
-                               degree sign while the rest of the column showed
-                               "0°" tight. *@
+                            @* Bare &deg; like every angle in the HUD
+                               (DirectionValue, Drift, HDG err, AP TWA):
+                               same colour and size as the digit, no gap. *@
                             <span class="hud-extra-v">@FormatRudder(rud)&deg;</span>
                         </div>
                     }
@@ -1044,10 +1038,11 @@
     [Parameter] public bool ExpandAllHud { get; set; }
 
     /// <summary>True when the helm has Big HUD (Settings - "Big type")
-    /// enabled. Forwarded to HudRouteCard so the route-card layout
-    /// drops fields that are too dense for the small landscape iPad
-    /// layout (XTE numeric, route name, prev/next labels) and adds
-    /// them back when the helm wants cockpit-glance reach.</summary>
+    /// enabled. Forwarded to HudRouteCard, whose small layout drops the
+    /// route name, the WP-progress chip and the next-waypoint forecast
+    /// for the small landscape iPad and adds them back when the helm
+    /// wants cockpit-glance reach (the metrics, XTE included, are the
+    /// same in both).</summary>
     [Parameter] public bool BigType { get; set; }
 
     /// <summary>Helm's "Show tide" toggle. AND-s with the data

@@ -116,6 +116,44 @@ public class MapHudTests
         await Assert.That(cut.Find(".hud-stack-tr .hud-panel").ClassList).Contains("hud-panel-expanded");
     }
 
+    private static AngleSharp.Dom.IElement HdgExtraValue(IRenderedComponent<MapHud> cut, string key) =>
+        cut.FindAll(".hud-stack-br .hud-extra .hud-extra-row")
+            .Single(r => r.QuerySelector(".hud-extra-k")!.TextContent.Trim() == key)
+            .QuerySelector(".hud-extra-v")!;
+
+    [Test]
+    public async Task HeadingError_Degree_Sign_Inline_At_Value_Size()
+    {
+        // Every HUD angle carries its degree sign at value size (the
+        // DirectionValue form, Drift, rudder): no dimmed unit span.
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.ApplyString("steering.autopilot.state", "auto");
+        data.Apply("steering.autopilot.target.headingTrue", 110.0 * System.Math.PI / 180);
+        data.Apply("navigation.headingTrue", 100.0 * System.Math.PI / 180);
+        var cut = Render(ctx, data);
+        cut.Find(".hud-stack-br .hud-panel").Click();
+
+        var err = HdgExtraValue(cut, "HDG err");
+        await Assert.That(err.TextContent.Trim()).IsEqualTo("+10°");
+        await Assert.That(err.QuerySelector(".hud-unit")).IsNull();
+    }
+
+    [Test]
+    public async Task AutopilotWindTarget_Degree_Sign_Inline_At_Value_Size()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.ApplyString("steering.autopilot.state", "wind");
+        data.Apply("steering.autopilot.target.windAngleApparent", 40.0 * System.Math.PI / 180);
+        var cut = Render(ctx, data);
+        cut.Find(".hud-stack-br .hud-panel").Click();
+
+        var twa = HdgExtraValue(cut, "AP TWA");
+        await Assert.That(twa.TextContent.Trim()).EndsWith("°");
+        await Assert.That(twa.QuerySelector(".hud-unit")).IsNull();
+    }
+
     [Test]
     public async Task WindLabel_Names_Dial_And_Number()
     {
