@@ -5224,11 +5224,12 @@ html.night-mode-global body {
 }
 /* Narrow and short (a phone in landscape under 720 px): the route card
    gets the room between the bottom corners, and the Wx card is the
-   widest of them. Its summary wraps to two lines there ("14 kn 45° g20 ·"
-   over "↘ 1012 hPa"; WeatherFormat joins each reading with no-break
-   spaces, so it breaks only between readings) within 10.5rem, so the
-   route card keeps room for two metrics per line instead of stacking
-   into the chip band. The "Wx" name keeps its width. */
+   widest of them. Its summary wraps to two lines there within 10.5rem
+   ("14 kn 45° g20 ·" over "↘ 1012 hPa": each reading is joined with
+   no-break spaces, and so is the "·" to the wind, so the line breaks
+   only after the "·"), and the route card keeps room for two metrics
+   per line instead of stacking into the chip band. The "Wx" name keeps
+   its width. */
 @container map (max-width: 719px) and (max-height: 440px) {
     /* max-content first: the corner stack's own cap is far narrower,
        and a card whose text may wrap would shrink to it. */

@@ -327,7 +327,24 @@ for (const c of CASES) {
 
             // --- Weather summary ------------------------------------
             expect((await page.locator('.hud-wx-summary').innerText()).trim(), 'weather summary')
-                .toMatch(/^\d+\u00a0kn\u00a0\d+°T(\u00a0g\d+)? · ([↗↘→]\u00a0)?\d+\u00a0hPa$/);
+                .toMatch(/^\d+\u00a0kn\u00a0\d+°T(\u00a0g\d+)?\u00a0· ([↗↘→]\u00a0)?\d+\u00a0hPa$/);
+            // On a short phone the summary wraps after the "·": the dot
+            // trails the wind's line and the pressure's line starts with
+            // its tendency arrow.
+            if (compact && isNarrow(c)) {
+                const lines = await page.locator('.hud-wx-summary').evaluate(el => {
+                    const text = el.firstChild;
+                    const top = i => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect().top; };
+                    const s = text.textContent;
+                    return { first: top(0), dot: top(s.indexOf('·')), arrow: top(s.search(/[↗↘→]/)) };
+                });
+                if (c.height <= 440) {
+                    expect(Math.abs(lines.dot - lines.first), '"·" ends the wind line').toBeLessThan(2);
+                    expect(lines.arrow, 'tendency arrow starts the next line').toBeGreaterThan(lines.dot + 4);
+                } else {
+                    expect(Math.abs(lines.arrow - lines.first), 'one-line summary').toBeLessThan(2);
+                }
+            }
 
             // --- Chips ----------------------------------------------
             const moreSize = compact ? await harborOnViaMore(page) : null;
