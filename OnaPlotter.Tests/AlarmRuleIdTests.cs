@@ -28,6 +28,7 @@ public class AlarmRuleIdTests
     [Arguments(AlarmRuleId.CollisionAlerts, "CPA SERVER")]
     [Arguments(AlarmRuleId.Weather, "WEATHER")]
     [Arguments(AlarmRuleId.AnchorIncomplete, "ANCHOR NOT ARMED")]
+    [Arguments(AlarmRuleId.DepthLost, "DEPTH LOST")]
     public async Task PersistedKey_MatchesStoredSettingsValue(AlarmRuleId id, string stored)
     {
         await Assert.That(id.PersistedKey()).IsEqualTo(stored);
@@ -126,6 +127,7 @@ public class AlarmRuleIdTests
             new WaypointApproachAlarmRule(),
             new AisSartAlarmRule(),
             new PositionLostAlarmRule(new FakeSignalkClient()),
+            new DepthLostAlarmRule(new FakeSignalkClient()),
             new CollisionAlertsAlarmRule(new ServerNotificationStore(), NoopNotificationsApi.Instance,
                 TestNotificationMonitor.Create()),
         ];

@@ -4126,9 +4126,12 @@
                 // marker until a fix exists.
                 double? lat = Data.Latitude;
                 double? lon = Data.Longitude;
-                if (lat is null || lon is null)
+                // No fix, or a stale one (the mark goes where the boat
+                // last was): say so, so the helm doesn't search the
+                // wrong water.
+                if (OnaPlotter.Services.Mob.MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
                 {
-                    Toasts.Warning("MOB raised without a GPS fix - use VHF and handheld");
+                    Toasts.Warning(fixWarning);
                 }
                 // Local-first via MobService: the synthetic enters
                 // the alarm pipeline immediately and a paired waypoint

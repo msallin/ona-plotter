@@ -19,6 +19,8 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 ///   match the capabilities). The canvas is cleared.</item>
 ///   <item><c>noHeading</c>: NO HDG (danger ink). Spokes arrive but can't
 ///   be placed north-up. The canvas is cleared.</item>
+///   <item><c>noFix</c>: NO FIX (danger ink, the NO HDG style). Spokes
+///   arrive but nothing says where the boat is. The canvas is cleared.</item>
 ///   <item><c>connecting</c>, <c>live</c>, unknown or none: the status
 ///   chip (TRANSMIT, STANDBY, ...). A first connect is brief; the manager
 ///   keeps a reconnect after a dead stream as stale / closed.</item>
@@ -34,6 +36,11 @@ public static class RadarStreamChip
         "NO HDG", "nohdg",
         "No radar picture: the overlay needs a true heading "
         + "(navigation.headingTrue, or headingMagnetic + magneticVariation)");
+
+    private static readonly RadarChipInfo NoFix = new(
+        "NO FIX", "nohdg",
+        "No radar picture: the overlay needs a live own position (the GPS fix is stale) "
+        + "or an antenna position on the spokes");
 
     /// <summary>The chip to show for a radar with power
     /// <paramref name="status"/> (null while unknown): its stream chip
@@ -65,6 +72,7 @@ public static class RadarStreamChip
     {
         SpokeStreamState.Stale or SpokeStreamState.Closed => NoData,
         SpokeStreamState.NoHeading => NoHeading,
+        SpokeStreamState.NoFix => NoFix,
         _ => null,
     };
 

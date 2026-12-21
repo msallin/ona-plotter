@@ -84,18 +84,25 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public RollingDirectionSeries CogTrue { get; }
     public RollingDirectionSeries CogMagnetic { get; }
 
+    /// <summary>The live data the convenience means are gated on; null in
+    /// the test seam without one (means then never gate).</summary>
+    private readonly NavigationData? _live;
+
     public NavigationAverages(ISignalkClient client, TimeProvider time)
-        : this(time)
+        : this(time, (client ?? throw new ArgumentNullException(nameof(client))).Data)
     {
-        _client = client ?? throw new ArgumentNullException(nameof(client));
+        _client = client;
         _client.OnDataChanged += HandleDataChanged;
     }
 
     /// <summary>Test seam: buffers and sampling without a SignalK
-    /// subscription; tests drive <see cref="SampleForTest"/>.</summary>
-    internal NavigationAverages(TimeProvider? time)
+    /// subscription; tests drive <see cref="SampleForTest"/>. With
+    /// <paramref name="live"/> the convenience means gate on it as in
+    /// production.</summary>
+    internal NavigationAverages(TimeProvider? time, NavigationData? live = null)
     {
         _time = time ?? TimeProvider.System;
+        _live = live;
 
         // Wind: 1440 min (24 h) retention - covers the Wind page's
         // longest unified history window. Same retention for AWA so
@@ -128,17 +135,30 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     internal void SampleForTest(NavigationData data) => Sample(data);
 
     // ---- Convenience props -------------------------------------
+    // Each mean stands in for a live reading (`Avg.SogMean30Sec ??
+    // Data.SpeedOverGround`), so it exists only while that reading is
+    // live: a dead sensor's last 30 s of samples (or a history seed)
+    // must not keep the HUD showing a number. The buffers themselves
+    // keep their history for the charts.
 
-    public double? TwsMean1Min => Tws.Mean(TimeSpan.FromMinutes(1));
-    public double? TwsMean10Min => Tws.Mean(TimeSpan.FromMinutes(10));
-    public double? AwsMean1Min => Aws.Mean(TimeSpan.FromMinutes(1));
-    public double? AwsMean10Min => Aws.Mean(TimeSpan.FromMinutes(10));
-    public double? SogMean30Sec => Sog.Mean(TimeSpan.FromSeconds(30));
-    public double? VmgMean1Min => Vmg.Mean(TimeSpan.FromMinutes(1));
-    public double? CogTrueMean30Sec => CogTrue.Mean(TimeSpan.FromSeconds(30));
-    public double? CogMagneticMean30Sec => CogMagnetic.Mean(TimeSpan.FromSeconds(30));
-    public double? AwaMean30Sec => Awa.Mean(TimeSpan.FromSeconds(30));
-    public double? TwaMean30Sec => Twa.Mean(TimeSpan.FromSeconds(30));
+    public double? TwsMean1Min => WhileLive(_live?.WindSpeedTrue, Tws, TimeSpan.FromMinutes(1));
+    public double? TwsMean10Min => WhileLive(_live?.WindSpeedTrue, Tws, TimeSpan.FromMinutes(10));
+    public double? AwsMean1Min => WhileLive(_live?.WindSpeedApparent, Aws, TimeSpan.FromMinutes(1));
+    public double? AwsMean10Min => WhileLive(_live?.WindSpeedApparent, Aws, TimeSpan.FromMinutes(10));
+    public double? SogMean30Sec => WhileLive(_live?.SpeedOverGround, Sog, TimeSpan.FromSeconds(30));
+    public double? CogTrueMean30Sec => WhileLive(_live?.CourseOverGroundTrue, CogTrue, TimeSpan.FromSeconds(30));
+    public double? CogMagneticMean30Sec => WhileLive(_live?.CourseOverGroundMagnetic, CogMagnetic, TimeSpan.FromSeconds(30));
+    public double? AwaMean30Sec => WhileLive(_live?.WindAngleApparent, Awa, TimeSpan.FromSeconds(30));
+    public double? TwaMean30Sec => WhileLive(_live?.WindAngleTrue, Twa, TimeSpan.FromSeconds(30));
+
+    /// <summary>The mean over <paramref name="window"/> while the reading
+    /// it smooths is live (<paramref name="live"/> non-null); always the
+    /// mean without live data to gate on.</summary>
+    private double? WhileLive(double? live, RollingScalarSeries series, TimeSpan window) =>
+        _live is null || live is not null ? series.Mean(window) : null;
+
+    private double? WhileLive(double? live, RollingDirectionSeries series, TimeSpan window) =>
+        _live is null || live is not null ? series.Mean(window) : null;
 
     // ---- Sampling pipeline -------------------------------------
 

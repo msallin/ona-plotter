@@ -93,14 +93,14 @@
         @* Top-left: TWA + TWS cluster. TWA shows port / stbd
            prefix so a quick glance disambiguates which side the
            wind is on. *@
-        @Txt(ReadoutLeftX, TopLabelY, "TWA", "sailsteer-label")
+        @Txt(ReadoutLeftX, TopLabelY, TwStale ? "No live TW" : "TWA", LabelCls(TwStale))
         @Txt(ReadoutLeftX, TopValueY, twaText, Vcls(Data.WindAngleTrue))
         @Txt(ReadoutLeftX, TopSpeedY, twsText, Vcls(Data.WindSpeedTrue))
         @Txt(ReadoutLeftX, TopUnitY, "TWS knots", "sailsteer-unit")
 
         @* Top-right: AWA + AWS cluster. Same port / stbd convention
            on AWA so the helm pattern-matches the two clusters. *@
-        @Txt(ReadoutRightX, TopLabelY, "AWA", "sailsteer-label")
+        @Txt(ReadoutRightX, TopLabelY, AwStale ? "No live AW" : "AWA", LabelCls(AwStale))
         @Txt(ReadoutRightX, TopValueY, awaText, Vcls(Data.WindAngleApparent))
         @Txt(ReadoutRightX, TopSpeedY, awsText, Vcls(Data.WindSpeedApparent))
         @Txt(ReadoutRightX, TopUnitY, "AWS knots", "sailsteer-unit")
@@ -108,14 +108,14 @@
         @* Bottom-left: SOG with unit. The unit subscript matches the
            TWS / AWS clusters so the helm doesn't have to remember
            which readouts include units and which don't. *@
-        @Txt(ReadoutLeftX, BottomLabelY, "SOG", "sailsteer-label")
+        @Txt(ReadoutLeftX, BottomLabelY, SogStale ? "No live SOG" : "SOG", LabelCls(SogStale))
         @Txt(ReadoutLeftX, BottomValueY, sogText, Vcls(Data.SpeedOverGround))
         @Txt(ReadoutLeftX, BottomUnitY, "knots", "sailsteer-unit")
 
         @* Bottom-right: COG in the helm's reference, with the T / M and
            the unit line of the value actually shown (the preferred path
            may be missing). *@
-        @Txt(ReadoutRightX, BottomLabelY, "COG", "sailsteer-label")
+        @Txt(ReadoutRightX, BottomLabelY, CogStale ? "No live COG" : "COG", LabelCls(CogStale))
         @Txt(ReadoutRightX, BottomValueY, cogText, Vcls(Data.CourseOverGround))
         @Txt(ReadoutRightX, BottomUnitY, ReferenceWord(Data.CourseOverGroundReading), "sailsteer-unit")
 
@@ -429,7 +429,7 @@
                the digits. *@
         <rect x="@HdgPill.Left" y="@HdgPill.Top" width="@(HdgPill.Right - HdgPill.Left)" height="@(HdgPill.Bottom - HdgPill.Top)" rx="6"
               class="sailsteer-hdg-pill" />
-        @Txt(250, 14, "HDG", "sailsteer-label")
+        @Txt(250, 14, Data.IsHeadingStale ? "No live HDG" : "HDG", LabelCls(Data.IsHeadingStale))
         @Txt(250, 36, Directions.Text(Data.HeadingReading), Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
         @if (RoseHeadingRad is null)
         {
@@ -854,6 +854,17 @@
     }
 
     private static string F(double v) => v.ToString("F1");
+
+    // A corner whose reading isn't live names it ("No live TW") in the
+    // warning ink: the value beside it already reads "--", the label says
+    // the sensor went silent rather than the boat lacking it.
+    private bool TwStale => Data.IsStale(InstrumentChannel.WindAngleTrue) || Data.IsStale(InstrumentChannel.WindSpeedTrue);
+    private bool AwStale => Data.IsStale(InstrumentChannel.WindAngleApparent) || Data.IsStale(InstrumentChannel.WindSpeedApparent);
+    private bool SogStale => Data.IsStale(InstrumentChannel.SpeedOverGround);
+    private bool CogStale => Data.CourseOverGround is null
+        && (Data.IsStale(InstrumentChannel.CourseOverGroundTrue) || Data.IsStale(InstrumentChannel.CourseOverGroundMagnetic));
+
+    private static string LabelCls(bool stale) => stale ? "sailsteer-label sailsteer-label-stale" : "sailsteer-label";
 
     private static string Vcls(double? v) =>
         v is null ? "sailsteer-value sailsteer-value-muted" : "sailsteer-value";

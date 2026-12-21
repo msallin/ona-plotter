@@ -52,16 +52,26 @@ public sealed class WindShiftAlarmRule : IAlarmRule
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         var twdRad = ctx.Data.WindDirectionTrue;
-        if (twdRad is null) return null;
+        if (twdRad is null)
+        {
+            // No live TWD: the reference from before the gap says nothing
+            // about the wind after it, so a shift is measured afresh.
+            _anchorDeg = null;
+            _anchorAt = DateTime.MinValue;
+            return null;
+        }
 
         // Light-wind gate. Only enforced when the user opted in (>0 kn).
         // A missing TWS path (never seen in this session) bypasses -
         // installs that don't publish TWS shouldn't silently lose all
-        // wind-shift alarms. A null after we've seen TWS go live is
-        // treated as below-threshold: the SK plugin emits null when it
-        // can't derive TWS (no SOG, becalmed), which is exactly the
-        // condition the gate is meant to suppress.
+        // wind-shift alarms. A null the server published after TWS was
+        // live is treated as below-threshold: the SK plugin emits null
+        // when it can't derive TWS (no SOG, becalmed), which is exactly
+        // the condition the gate is meant to suppress. A TWS that merely
+        // went silent (stale) says nothing about the wind, so it bypasses
+        // like a missing one.
         var minTwsKn = ctx.Settings.WindShiftMinTrueWindSpeed;
+        bool twsWithdrawn = ctx.Data.IsWithdrawn(InstrumentChannel.WindSpeedTrue);
         if (ctx.Data.WindSpeedTrue is double twsMsLive)
         {
             _anyTwsSeen = true;
@@ -76,7 +86,7 @@ public sealed class WindShiftAlarmRule : IAlarmRule
                 }
             }
         }
-        else if (minTwsKn > 0 && _anyTwsSeen)
+        else if (minTwsKn > 0 && _anyTwsSeen && twsWithdrawn)
         {
             // TWS path is publishing nulls AFTER having been live -
             // treat as below-threshold so the helm doesn't get a

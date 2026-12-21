@@ -2001,6 +2001,20 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     text-decoration-color: rgba(var(--sev-danger-rgb), 0.5);
 }
 
+/* "last fix, not live" beside a stale position in the own-boat popup. */
+.popup-stale {
+    color: var(--sev-danger);
+    font-weight: 600;
+}
+
+/* A stale reading on a page outside the chart (Dashboard): the value is
+   dashes or, for the position, struck through like the HUD's. */
+.dash-stale {
+    opacity: 0.55;
+    text-decoration: line-through;
+    text-decoration-color: rgba(var(--sev-danger-rgb), 0.5);
+}
+
 .hud-unit {
     font-size: 0.75rem;
     /* Theme-aware via --hud-ink-stale: dimmer than label, holds AA on
@@ -10433,6 +10447,11 @@ div.rotation-fallback-chip { cursor: default; }
     fill: var(--sk-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
+}
+/* "No live TW": the corner's sensor went silent. */
+.sailsteer-label-stale {
+    fill: var(--sev-warn);
+    font-weight: 600;
 }
 
 .sailsteer-value {

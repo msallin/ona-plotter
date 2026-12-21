@@ -73,7 +73,7 @@ public sealed class VesselListBuilder
         Quantise(own.Latitude, 2000), Quantise(own.Longitude, 2000),
         Quantise(own.CourseOverGroundTrueResolved, 180.0 / Math.PI),
         own.CourseOverGroundIsApproximate,
-        Quantise(own.SpeedOverGround, 10),
+        Quantise(own.SpeedOverGroundLastKnown, 10),
         own.AnchorActive, own.AnchorMaxRadius,
         settings.CpaZoneSet, AisLayerController.LocalCpaOff(own, settings), snoozeVersion,
         settings.OwnVesselType,
@@ -92,9 +92,9 @@ public sealed class VesselListBuilder
         double? ownLat = own.Latitude, ownLon = own.Longitude;
         // True-north COG for COLREGS: AIS COG is true, so the own side must
         // be too; never the uncorrected magnetic approximation the alarm
-        // band may use.
-        double? ownCog = own.CourseOverGroundTrueStrict;
-        double? ownSog = own.SpeedOverGround;
+        // band may use. Last known through a short GPS gap, as the alarm.
+        double? ownCog = own.CourseOverGroundTrueStrictLastKnown;
+        double? ownSog = own.SpeedOverGroundLastKnown;
         var cpaOwn = CpaOwnState.From(own, settings.CpaZoneSet);
         bool localOff = AisLayerController.LocalCpaOff(own, settings);
         var ownType = settings.OwnVesselType == "sail" ? Colregs.VesselType.Sail : Colregs.VesselType.Power;

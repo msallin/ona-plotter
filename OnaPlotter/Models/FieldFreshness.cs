@@ -1,25 +1,27 @@
 namespace OnaPlotter.Models;
 
 /// <summary>
-/// Freshness category for a safety-critical sensor field. Consumers
-/// (HUD cards, alarm rules) decide how to render / gate on the
-/// category rather than each reimplementing the timeout thresholds.
+/// Freshness category of the depth card
+/// (<see cref="NavigationData.DepthFreshness"/>), from the depth
+/// channels' state (<see cref="InstrumentReadings"/>). The card renders
+/// the category rather than reimplementing the thresholds.
 /// </summary>
 public enum FieldFreshness
 {
-    /// <summary>Never received. HUD should render "—", not zero / last-known.</summary>
+    /// <summary>Never received. The card renders "--", no chip.</summary>
     Missing,
 
-    /// <summary>Recently updated (&lt; 10 s). Render as normal.</summary>
+    /// <summary>Live (younger than <see cref="InstrumentFreshness.DepthStaleAfter"/>).
+    /// Render as normal.</summary>
     Live,
 
-    /// <summary>Updated within the last 30 s but not recently. HUD should
-    /// badge "stale" so the helmsman knows the sensor is lagging or
-    /// reporting slowly.</summary>
+    /// <summary>Not live but not yet lost: the value reads "--" with the
+    /// "No live depth" chip; SHALLOW still rides the gap on the last
+    /// known depth.</summary>
     Stale,
 
-    /// <summary>Not updated in 30 s or more. HUD should grey out the
-    /// value (or drop it) to signal the sensor is almost certainly
-    /// dead or disconnected.</summary>
+    /// <summary>Every published depth is lost
+    /// (<see cref="InstrumentFreshness.LostAfter"/>): the "Depth lost"
+    /// chip, and DEPTH LOST in the alarm banner while SHALLOW is armed.</summary>
     Dead,
 }

@@ -36,12 +36,30 @@ public class SignalkSelfDeltaRoutingTests
         public int DataChanged;
         public NavigationData Data => Client.Data;
 
-        /// <summary>One self value; <paramref name="source"/> becomes the
-        /// update's <c>$source</c> (none when null).</summary>
-        public void Self(string path, string valueJson, string? source = null) =>
+        /// <summary>One self value stamped with the clock's time, as a live
+        /// server stamps each reading; <paramref name="source"/> becomes
+        /// the update's <c>$source</c> (none when null). Each call is a
+        /// new reading: the stamp moves on by a millisecond when the
+        /// clock didn't.</summary>
+        public void Self(string path, string valueJson, string? source = null)
+        {
+            var stamp = Time.GetUtcNow().UtcDateTime;
+            if (stamp <= _lastStamp) stamp = _lastStamp.AddMilliseconds(1);
+            _lastStamp = stamp;
+            SelfAt(stamp, path, valueJson, source);
+        }
+
+        private DateTime _lastStamp;
+
+        /// <summary>One self value with an explicit update timestamp (a
+        /// replay carries an old one).</summary>
+        public void SelfAt(DateTime stamp, string path, string valueJson, string? source = null)
+        {
+            string ts = stamp.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
             Client.ProcessMessage(source is null
-                ? $$"""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}"""
-                : $$"""{"context":"vessels.self","updates":[{"$source":"{{source}}","timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}""");
+                ? $$"""{"context":"vessels.self","updates":[{"timestamp":"{{ts}}","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}"""
+                : $$"""{"context":"vessels.self","updates":[{"$source":"{{source}}","timestamp":"{{ts}}","values":[{"path":"{{path}}","value":{{valueJson}}}]}]}""");
+        }
 
         public void SelfNoValue(string path) =>
             Client.ProcessMessage(
@@ -131,6 +149,68 @@ public class SignalkSelfDeltaRoutingTests
         r.Time.Advance(TimeSpan.FromSeconds(10));
         r.Self("some.unknown.path", "1");
         await Assert.That(r.Track.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Track_NotSampled_WhileTheFixIsStale()
+    {
+        // GPS dead, log still talking: the trail gets a gap, not a run of
+        // points parked at the last fix.
+        var r = NewRig();
+        r.Self("navigation.position", """{"latitude":1,"longitude":2}""");
+        r.Time.Advance(InstrumentFreshness.PositionStaleAfter);
+        await Assert.That(r.Data.IsPositionStale).IsTrue();
+
+        r.Self("navigation.speedThroughWater", "2.0");
+        await Assert.That(r.Track.Count).IsEqualTo(1);
+    }
+
+    // --- instrument freshness --------------------------------------------
+
+    [Test]
+    public async Task NullInstrumentValue_WithdrawsIt_AndFires()
+    {
+        // signalk-derived-data publishes null true wind when it loses an
+        // input: the last direction must not stay on screen.
+        var r = NewRig();
+        r.Self("environment.wind.directionTrue", "3.1");
+        r.Self("environment.wind.directionTrue", "null");
+
+        await Assert.That(r.Data.WindDirectionTrue).IsNull();
+        await Assert.That(r.Data.IsStale(InstrumentChannel.WindDirectionTrue)).IsTrue();
+        await Assert.That(r.DataChanged).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task NullPosition_AfterAFix_MarksItStale_KeepingTheLastFix()
+    {
+        var r = NewRig();
+        r.Self("navigation.position", """{"latitude":59.91,"longitude":10.75}""");
+        r.Self("navigation.position", "null");
+
+        await Assert.That(r.Data.IsPositionStale).IsTrue();
+        await Assert.That(r.Data.Latitude).IsEqualTo(59.91);
+        await Assert.That(r.DataChanged).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ResubscribeReplay_DoesNotRevive_ADeadCompass()
+    {
+        // The compass died; the Wi-Fi drops and the server replays its
+        // cached heading (same update timestamp) on the new subscription.
+        // The chart must keep the heading stale.
+        var r = NewRig();
+        var sent = TestClock.FixedUtcNow;
+        r.SelfAt(sent, "navigation.headingTrue", "1.2");
+        r.Time.Advance(InstrumentFreshness.HeadingStaleAfter);
+        await Assert.That(r.Data.HeadingTrue).IsNull();
+
+        r.SelfAt(sent, "navigation.headingTrue", "1.2");
+        await Assert.That(r.Data.HeadingTrue).IsNull();
+
+        // A live reading carries the next timestamp and restores it.
+        r.SelfAt(sent.AddSeconds(6), "navigation.headingTrue", "1.2");
+        await Assert.That(r.Data.HeadingTrue).IsEqualTo(1.2);
     }
 
     // --- callsign -------------------------------------------------------
@@ -451,7 +531,7 @@ public class SignalkSelfDeltaRoutingTests
         // (mapped onto the client clock) instead of the arrival time.
         var r = NewRig();
         r.Time.Advance(TimeSpan.FromMinutes(10));
-        r.Self("radars.nav0231A.controls.power", "2");
+        r.SelfAt(TestClock.FixedUtcNow, "radars.nav0231A.controls.power", "2");
 
         await Assert.That(r.Radar.Entries["nav0231A"].StatusUtc).IsEqualTo(TestClock.FixedUtcNow);
         await Assert.That(r.Radar.Covers("nav0231A")).IsTrue();
@@ -657,7 +737,7 @@ public class SignalkSelfDeltaRoutingTests
         // A replayed cached heartbeat keeps its real age.
         var r = NewRig();
         r.Time.Advance(TimeSpan.FromSeconds(3));
-        r.Self("navigation.collisionAlerts.status", """{"evaluating":true,"preset":"coastal","quiet":null}""");
+        r.SelfAt(TestClock.FixedUtcNow, "navigation.collisionAlerts.status", """{"evaluating":true,"preset":"coastal","quiet":null}""");
 
         await Assert.That(r.Data.CollisionAlertsStatus).IsEqualTo(new CollisionAlertsStatus(
             true, CollisionAlertsPreset.Coastal, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));

@@ -59,6 +59,9 @@
 //     heading we lack); else the spoke is not painted, the picture is
 //     cleared and the overlay reports `noHeading`. A magnetic heading,
 //     COG or 0 would rotate every echo off its charted object.
+//   * Placing it needs a position: the spokes' antenna fix, else own
+//     boat (none while C# reports the fix stale). Without either the
+//     canvas leaves the chart and the overlay reports `noFix`.
 //   * Pixel bytes are looked up in a Uint8ClampedArray of length 256
 //     (one RGBA quad per byte value), built once from the legend.
 //     Every normal return paints its legend colour; the helm's clutter
@@ -69,7 +72,7 @@
 //   * A picture never outlives its data: a socket close, a page
 //     pause, or 5 s without a spoke on an open socket clears the
 //     canvas. Each overlay reports its stream state (connecting, live,
-//     stale, closed, noHeading; dropped when a failing map takes it
+//     stale, closed, noHeading, noFix; dropped when a failing map takes it
 //     down) to C# through cfg.host.
 //   * Each socket counts frames, accepted and refused spokes and the
 //     last refusal reason (integers, reset per socket, no per-frame
@@ -1037,8 +1040,16 @@ class RadarOverlay {
         }
         if (!accepted) return;
         this.lastSpokeAt = performance.now();
-        if (painted) {
-            this._updateAntenna(antennaLat, antennaLon);
+        if (painted) this._updateAntenna(antennaLat, antennaLon);
+        if (painted && !this._anchor()) {
+            // Spokes paint, but neither the spokes nor a live own fix say
+            // where the boat is (C# sends no position while the fix is
+            // stale): the canvas stays off the chart (_detach) and the
+            // overlay reports noFix, as it reports noHeading. The picture
+            // is relative to the antenna, so it keeps painting and comes
+            // back placed on the next fix.
+            this._setState('noFix');
+        } else if (painted) {
             this._setState('live');
         } else if (this.state !== 'noHeading') {
             // Spokes arrive but none can be placed north-up. Whatever
@@ -1093,7 +1104,7 @@ class RadarOverlay {
      * reports nothing: C# stopped it. The host may already be disposed
      * (page navigating away); that failure is of no interest here.
      *
-     * @param {'connecting'|'live'|'stale'|'closed'|'noHeading'|'dropped'} state
+     * @param {'connecting'|'live'|'stale'|'closed'|'noHeading'|'noFix'|'dropped'} state
      */
     _setState(state) {
         if (this.destroyed || this.state === state) return;

@@ -102,7 +102,7 @@
     <div class="card card-hero">
         <div class="card-body wind-hero" aria-label="Live wind">
             <div class="wind-hero-header">
-                <div class="wind-hero-eyebrow">@(heroMode == "true" ? "True wind" : "Apparent wind")</div>
+                <div class="wind-hero-eyebrow">@(heroMode == "true" ? "True wind" : "Apparent wind") @HeroBadge</div>
             </div>
             <div class="wind-hero-readouts">
                 <div class="wind-hero-primary">
@@ -134,6 +134,17 @@
                 double gustWarnAt = Math.Max(2, mean * 0.4);
                 double varWarnAt  = Math.Max(2.5, mean * 0.3);
                 <div class="wind-badges">
+                    @* The chips summarise the buffered window; with the
+                       sensor silent they describe the past, not the wind
+                       now, so they say so. *@
+                    @if (!HeroSpeedLive)
+                    {
+                        <span class="instrument-badge instrument-badge-warn"
+                              title="No live @speedSourceLabel: these figures are history from before the sensor went silent">
+                            <span class="instrument-badge-label">History</span>
+                            no live @speedSourceLabel
+                        </span>
+                    }
                     <span class="instrument-badge @(gust > gustWarnAt ? "instrument-badge-warn" : "")"
                           title="Peak @speedSourceLabel above mean over the last @windowLabel">
                         <span class="instrument-badge-label">Gust</span>
@@ -424,6 +435,10 @@
                             <span class="wind-shift-label">@trend &middot; TWD over last @ShiftRateWindowMin min</span>
                         }
                     }
+                    else if (SignalkClient.Data.IsStale(InstrumentChannel.WindDirectionTrue))
+                    {
+                        <span class="wind-shift-empty">No live TWD - shift detection paused</span>
+                    }
                     else
                     {
                         <span class="wind-shift-empty">Awaiting samples for shift detection</span>
@@ -680,10 +695,26 @@
     /// buffer; the unwrap + linear regression live in
     /// <see cref="OnaPlotter.Utilities.RollingDirectionSeries.ShiftRateDegPerMin"/>
     /// so the math is unit-tested and reusable from a future tactical
-    /// HUD chip.
+    /// HUD chip. Only while TWD is live: a slope over the last samples
+    /// before the sensor went silent would report a shift that is no
+    /// longer happening as if it were.
     /// </summary>
-    private double? ShiftRate =>
-        Avg.Twd.ShiftRateDegPerMin(TimeSpan.FromMinutes(ShiftRateWindowMin), warmupRatio: 0);
+    private double? ShiftRate => SignalkClient.Data.WindDirectionTrue is null
+        ? null
+        : Avg.Twd.ShiftRateDegPerMin(TimeSpan.FromMinutes(ShiftRateWindowMin), warmupRatio: 0);
+
+    /// <summary>The hero's wind speed (TWS or AWS, per <see cref="heroMode"/>)
+    /// is live.</summary>
+    private bool HeroSpeedLive => (heroMode == "true"
+        ? SignalkClient.Data.WindSpeedTrue
+        : SignalkClient.Data.WindSpeedApparent) is not null;
+
+    /// <summary>The hero card's "No live X" chip.</summary>
+    private MarkupString? HeroBadge => heroMode == "true"
+        ? StaleBadges.For(SignalkClient.Data, InstrumentChannel.WindSpeedTrue)
+            ?? StaleBadges.For(SignalkClient.Data, InstrumentChannel.WindDirectionTrue)
+        : StaleBadges.For(SignalkClient.Data, InstrumentChannel.WindSpeedApparent)
+            ?? StaleBadges.For(SignalkClient.Data, InstrumentChannel.WindAngleApparent);
 
     /// <summary>Hero speed display in knots, formatted to 1 decimal,
     /// or "--" when the chosen wind reference (apparent / true) lacks

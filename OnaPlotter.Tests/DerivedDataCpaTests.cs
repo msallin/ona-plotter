@@ -83,7 +83,11 @@ public class DerivedDataCpaTests
 
         private void KeepFixesFresh()
         {
+            // A live GPS: fix and motion; a motion silent for 30 s would
+            // stop CPA (POSITION LOST).
             Own.ApplyPosition(25.0, -77.0);
+            Own.Apply("navigation.courseOverGroundTrue", 0.0);
+            Own.Apply("navigation.speedOverGround", 5.0);
             Ais.Apply(Alpha, "navigation.position", JsonSerializer.SerializeToElement(new { latitude = 25.0054, longitude = -77.0 }));
             Ais.Apply(Bravo, "navigation.position", JsonSerializer.SerializeToElement(new { latitude = 25.0054, longitude = -76.994 }));
         }

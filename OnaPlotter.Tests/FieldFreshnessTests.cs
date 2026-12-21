@@ -3,10 +3,10 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the timestamp-stamping behaviour on NavigationData plus the
-/// Live / Stale / Dead categorisation that HUDs consume. A deterministic
-/// Func<DateTime> clock is injected so we can assert ages without
-/// sleeping in tests.
+/// Pins the depth card's Live / Stale / Dead categorisation
+/// (<see cref="NavigationData.DepthFreshness"/>) on the depth channels'
+/// freshness, plus the wall-clock fix time POSITION LOST prints. A
+/// deterministic clock drives both the wall clock and the monotonic one.
 /// </summary>
 public class FieldFreshnessTests
 {
@@ -22,13 +22,11 @@ public class FieldFreshnessTests
         return (new NavigationData(new DelegateTimeProvider(clock.Get)), clock);
     }
 
-    [Test]
-    public async Task DepthApply_StampsUpdatedUtc()
+    private static FieldFreshness After(NavigationData nav, FakeClock clock, TimeSpan age)
     {
-        var (nav, clock) = Make();
-        nav.Apply("environment.depth.belowTransducer", 5.2);
-        await Assert.That(nav.Depth).IsEqualTo(5.2);
-        await Assert.That(nav.DepthUpdatedUtc).IsEqualTo(clock.Now);
+        clock.Now += age;
+        nav.RefreshFreshness();
+        return nav.DepthFreshness;
     }
 
     [Test]
@@ -40,99 +38,99 @@ public class FieldFreshnessTests
     }
 
     [Test]
-    public async Task AnchorRadiusApply_StampsUpdatedUtc()
-    {
-        var (nav, clock) = Make();
-        nav.Apply("navigation.anchor.currentRadius", 22.0);
-        await Assert.That(nav.AnchorRadiusUpdatedUtc).IsEqualTo(clock.Now);
-    }
-
-    [Test]
-    public async Task FreshnessOf_Missing_WhenNeverSet()
+    public async Task Depth_Missing_WhenNeverSet()
     {
         var (nav, _) = Make();
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Missing);
+        await Assert.That(nav.DepthFreshness).IsEqualTo(FieldFreshness.Missing);
     }
 
     [Test]
-    public async Task FreshnessOf_Live_Below10s()
+    public async Task Depth_Live_Below10s()
     {
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddSeconds(5);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(5))).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(nav.Depth).IsEqualTo(5.0);
     }
 
     [Test]
-    public async Task FreshnessOf_Stale_Between10sAnd30s()
+    public async Task Depth_Stale_Between10sAnd30s_ReadsNull_ButStillFeedsShallow()
     {
+        // The card shows dashes; SHALLOW rides the gap on the last known
+        // depth until it is lost.
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddSeconds(15);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Stale);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(15))).IsEqualTo(FieldFreshness.Stale);
+        await Assert.That(nav.Depth).IsNull();
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(5.0);
+        await Assert.That(nav.IsDepthLost).IsFalse();
     }
 
     [Test]
-    public async Task FreshnessOf_Dead_OnceOver30s()
+    public async Task Depth_Dead_OnceOver30s_AndLost()
     {
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddSeconds(45);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Dead);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(45))).IsEqualTo(FieldFreshness.Dead);
+        await Assert.That(nav.FreshGroundingDepth).IsNull();
+        await Assert.That(nav.IsDepthLost).IsTrue();
     }
 
     [Test]
-    public async Task NewApply_RefreshesTimestamp()
+    public async Task NewApply_RefreshesDepth()
     {
-        // The moment a new value lands, freshness resets.
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddSeconds(45);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Dead);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(45))).IsEqualTo(FieldFreshness.Dead);
 
         nav.Apply("environment.depth.belowTransducer", 5.3);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(nav.DepthFreshness).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(nav.IsDepthLost).IsFalse();
     }
 
     [Test]
-    public async Task FreshnessOf_AtExactly10s_IsStale()
+    public async Task Depth_AtExactly10s_IsStale_JustBefore_IsLive()
     {
-        // The Live -> Stale boundary uses strict less-than (age < 10s),
-        // so age == 10s flips to Stale. Pin this so a tweak to the
-        // threshold to "<=" can't silently keep the HUD reading "Live"
-        // for a sensor that's a tick past the freshness budget.
         var (nav, clock) = Make();
-        nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddSeconds(10);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Stale);
+        nav.Apply("environment.depth.belowKeel", 5.0);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(10) - TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(After(nav, clock, TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Stale);
     }
 
     [Test]
-    public async Task FreshnessOf_JustBefore10s_IsLive()
+    public async Task Depth_AtExactly30s_IsDead_JustBefore_IsStale()
     {
-        // The other side of the same boundary - 9.999 s is still live.
         var (nav, clock) = Make();
-        nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddMilliseconds(9999);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Live);
+        nav.Apply("environment.depth.belowKeel", 5.0);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(30) - TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Stale);
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(5.0);
+        await Assert.That(After(nav, clock, TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Dead);
+        await Assert.That(nav.FreshGroundingDepth).IsNull();
     }
 
     [Test]
-    public async Task FreshnessOf_AtExactly30s_IsDead()
+    public async Task DeadKeel_FallsBackToALiveTransducer_ForTheCardAndShallow()
     {
-        // Stale -> Dead boundary, strict less-than: 30 s flips to Dead.
+        // A dead keel feed isn't masked, and doesn't mask a live one.
         var (nav, clock) = Make();
-        nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddSeconds(30);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Dead);
+        nav.Apply("environment.depth.belowKeel", 3.0);
+        clock.Now += TimeSpan.FromSeconds(40);
+        nav.Apply("environment.depth.belowTransducer", 4.0);
+        nav.RefreshFreshness();
+
+        await Assert.That(nav.DepthBelowKeel).IsNull();
+        await Assert.That(nav.Depth).IsEqualTo(4.0);
+        await Assert.That(nav.DepthFreshness).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(4.0);
     }
 
     [Test]
-    public async Task FreshnessOf_JustBefore30s_IsStale()
+    public async Task NullDepth_WithdrawsIt()
     {
-        var (nav, clock) = Make();
-        nav.Apply("environment.depth.belowTransducer", 5.0);
-        clock.Now = clock.Now.AddMilliseconds(29999);
-        await Assert.That(nav.FreshnessOf(nav.DepthUpdatedUtc)).IsEqualTo(FieldFreshness.Stale);
+        var (nav, _) = Make();
+        nav.Apply("environment.depth.belowKeel", 3.0);
+        nav.Apply("environment.depth.belowKeel", DeltaValue.Null);
+        await Assert.That(nav.DepthBelowKeel).IsNull();
+        await Assert.That(nav.DepthFreshness).IsEqualTo(FieldFreshness.Stale);
     }
 }

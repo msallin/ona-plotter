@@ -42,7 +42,6 @@ public class MapHudTests
         public double? AwsMean1Min => null;
         public double? AwsMean10Min => null;
         public double? SogMean30Sec => null;
-        public double? VmgMean1Min => null;
         public double? CogTrueMean30Sec => null;
         public double? CogMagneticMean30Sec => null;
         public double? AwaMean30Sec => null;
@@ -320,6 +319,164 @@ public class MapHudTests
         await Assert.That(cut.FindAll(".depth-warn-glyph").Count).IsEqualTo(1);
     }
 
+    // --- Instrument staleness ---
+    // A dead sensor's number turns to dashes with a "stale" badge; a stale
+    // fix stays readable but struck through; a silent compass dims the
+    // needle. A fresh reading restores the live HUD.
+
+    private static (NavigationData Data, Microsoft.Extensions.Time.Testing.FakeTimeProvider Time) LiveBoat()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.ApplyPosition(54.0, 11.0);
+        data.Apply("navigation.speedOverGround", 3.0);
+        data.Apply("navigation.courseOverGroundTrue", 0.8);
+        data.Apply("navigation.headingTrue", 0.7);
+        data.Apply("environment.wind.angleApparent", 0.6);
+        data.Apply("environment.wind.speedApparent", 7.0);
+        data.Apply("environment.wind.angleTrueWater", 0.9);
+        data.Apply("environment.wind.speedTrue", 6.0);
+        data.Apply("environment.wind.directionTrue", 1.6);
+        data.Apply("environment.current.setTrue", 1.57);
+        data.Apply("environment.current.drift", 0.5);
+        return (data, time);
+    }
+
+    private static void Age(NavigationData data, Microsoft.Extensions.Time.Testing.FakeTimeProvider time, TimeSpan by)
+    {
+        time.Advance(by);
+        data.RefreshFreshness();
+    }
+
+    [Test]
+    public async Task LiveInstruments_ShowNoStaleBadge()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        var cut = Render(ctx, data, time);
+        await Assert.That(cut.FindAll(".hud-stale-badge").Count).IsEqualTo(0);
+        await Assert.That(cut.Find(".hud-position").ClassList.Contains("hud-value-dead")).IsFalse();
+    }
+
+    [Test]
+    public async Task DeadWindSensor_ShowsDashesAndStale_NotItsLastNumbers()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        Age(data, time, OnaPlotter.Models.InstrumentFreshness.WindStaleAfter);
+        data.ApplyPosition(54.0, 11.0001);
+        data.Apply("navigation.speedOverGround", 3.0);
+        data.Apply("navigation.headingTrue", 0.7);
+        var cut = Render(ctx, data, time);
+        cut.Find(".hud-stack-tr .hud-panel").Click();
+
+        var wind = cut.Find(".hud-stack-tr .hud-panel");
+        await Assert.That(wind.QuerySelector(".hud-label")!.TextContent).Contains("No live");
+        await Assert.That(wind.TextContent).DoesNotContain("13.6");   // 7 m/s AWS in kn
+        foreach (var row in wind.QuerySelectorAll(".hud-extra-row").Where(r => !r.TextContent.Contains("Bft")))
+            await Assert.That(row.QuerySelector(".hud-extra-v")!.TextContent).Contains("--");
+        // The dial draws no arrow for a stale wind.
+        await Assert.That(wind.QuerySelectorAll(".wind-dial polygon").Length).IsEqualTo(0);
+
+        // The sensor comes back.
+        data.Apply("environment.wind.speedApparent", 7.0);
+        data.Apply("environment.wind.angleApparent", 0.6);
+        data.Apply("environment.wind.speedTrue", 6.0);
+        data.Apply("environment.wind.angleTrueWater", 0.9);
+        data.Apply("environment.wind.directionTrue", 1.6);
+        cut.Render();
+        await Assert.That(cut.Find(".hud-stack-tr .hud-label").TextContent).DoesNotContain("No live");
+        await Assert.That(cut.Find(".hud-stack-tr .hud-panel").TextContent).Contains("13.6");
+    }
+
+    [Test]
+    public async Task DeadGps_StrikesThroughTheLastFix_AndDashesSogCog()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
+        var cut = Render(ctx, data, time);
+
+        var tl = cut.Find(".hud-stack-tl .hud-panel");
+        await Assert.That(tl.QuerySelectorAll(".hud-stale-badge").Length).IsEqualTo(3);   // SOG, COG, position
+        await Assert.That(cut.Find(".hud-position").ClassList).Contains("hud-value-dead");
+        await Assert.That(cut.Find(".hud-position").TextContent).Contains("54");
+        await Assert.That(tl.QuerySelector(".hud-primary")!.TextContent).Contains("--");
+
+        data.ApplyPosition(54.0, 11.0001);
+        data.Apply("navigation.speedOverGround", 3.0);
+        data.Apply("navigation.courseOverGroundTrue", 0.8);
+        cut.Render();
+        await Assert.That(cut.Find(".hud-stack-tl .hud-panel").QuerySelectorAll(".hud-stale-badge").Length).IsEqualTo(0);
+        await Assert.That(cut.Find(".hud-position").ClassList.Contains("hud-value-dead")).IsFalse();
+    }
+
+    [Test]
+    public async Task SilentCompass_DimsTheNeedle_AndBadgesHdg()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        Age(data, time, OnaPlotter.Models.InstrumentFreshness.HeadingStaleAfter);
+        var cut = Render(ctx, data, time);
+
+        var hdgLabel = cut.FindAll(".hud-label").First(l => l.TextContent.StartsWith("HDG"));
+        await Assert.That(hdgLabel.TextContent).Contains("No live");
+        await Assert.That(cut.Find(".compass-dial").ClassList).Contains("hud-value-dead");
+
+        data.Apply("navigation.headingTrue", 0.7);
+        cut.Render();
+        await Assert.That(cut.Find(".compass-dial").ClassList.Contains("hud-value-dead")).IsFalse();
+    }
+
+    [Test]
+    public async Task StaleCurrent_ShowsDashesAndStale()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        Age(data, time, OnaPlotter.Models.InstrumentFreshness.CurrentStaleAfter);
+        var cut = Render(ctx, data, time);
+        cut.Find(".hud-stack-bl .hud-panel").Click();
+
+        var row = cut.FindAll(".hud-stack-bl .hud-extra-row").First(r => r.TextContent.Contains("Current"));
+        await Assert.That(row.TextContent).Contains("--");
+        await Assert.That(row.TextContent).Contains("No live");
+    }
+
+    [Test]
+    public async Task WindDial_DrawsNoArrow_ForASpeedWithoutALiveAngle()
+    {
+        // TWS still comes, TWA was withdrawn: an arrow at 0 deg would show
+        // a head wind nobody measured. The apparent arrow stays.
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        data.Apply("environment.wind.angleTrueWater", OnaPlotter.Models.DeltaValue.Null);
+        var cut = Render(ctx, data, time);
+        await Assert.That(cut.FindAll(".wind-dial g").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task StaleFix_RepaintsTheHud_ThoughNoValueChanged()
+    {
+        // The last fix stays the same number; only the stale mask in the
+        // snapshot can tell the HUD to strike it through.
+        var (data, time) = LiveBoat();
+        var live = new HudLiveInputs(null, false, null, 0, false, null);
+        var avg = new NavigationAverages(time, data);
+        var before = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
+        Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
+        data.Apply("navigation.speedOverGround", 3.0);
+        data.Apply("navigation.courseOverGroundTrue", 0.8);
+        data.Apply("navigation.headingTrue", 0.7);
+        data.Apply("environment.wind.angleApparent", 0.6);
+        data.Apply("environment.wind.speedApparent", 7.0);
+        data.Apply("environment.wind.angleTrueWater", 0.9);
+        data.Apply("environment.wind.speedTrue", 6.0);
+        data.Apply("environment.wind.directionTrue", 1.6);
+        var after = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
+        await Assert.That(after).IsNotEqualTo(before);
+        await Assert.That(after with { StaleInstruments = before.StaleInstruments }).IsEqualTo(before);
+    }
+
     // --- Depth staleness ---
 
     [Test]
@@ -335,10 +492,11 @@ public class MapHudTests
         var data = new NavigationData(new DelegateTimeProvider(clock.Get));
         data.Apply("environment.depth.belowTransducer", 3.2);
         clock.Now = now.AddSeconds(20);
+        data.RefreshFreshness();
         var cut = Render(ctx, data);
 
         var depthLabel = cut.Find(".hud-stack-bl .hud-label").TextContent;
-        await Assert.That(depthLabel).Contains("stale");
+        await Assert.That(depthLabel).Contains("No live depth");
     }
 
     [Test]
@@ -350,10 +508,11 @@ public class MapHudTests
         var data = new NavigationData(new DelegateTimeProvider(clock.Get));
         data.Apply("environment.depth.belowTransducer", 3.2);
         clock.Now = now.AddSeconds(60);
+        data.RefreshFreshness();
         var cut = Render(ctx, data);
 
         var depthLabel = cut.Find(".hud-stack-bl .hud-label").TextContent;
-        await Assert.That(depthLabel).Contains("dead");
+        await Assert.That(depthLabel).Contains("Depth lost");
     }
 
     private sealed class ClockHolder
@@ -660,6 +819,7 @@ public class MapHudTests
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
 
         time.Advance(TimeSpan.FromSeconds(31));
+        data.RefreshFreshness();
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
 
         await Assert.That(cut.FindAll(".hud-dead-badge").Count).IsEqualTo(1);
@@ -872,6 +1032,7 @@ public class MapHudTests
         data.Apply("navigation.speedOverGround", 2.5);
         data.Apply("environment.depth.belowTransducer", 4.0);
         time.Advance(TimeSpan.FromSeconds(31));
+        data.RefreshFreshness();
 
         var cut = Render(ctx, data, time, editing: true);
 

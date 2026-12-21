@@ -25,7 +25,9 @@ public sealed record HudLiveInputs(
 /// GPS SOG jitter at rest) doesn't. Every value MapHud or its child cards
 /// read belongs in here, including the time-derived ones (depth
 /// freshness badge, tide countdown, ETA); a missing field is a HUD that
-/// silently stops updating.
+/// silently stops updating. <see cref="StaleInstruments"/> carries the
+/// stale badges: a stale fix keeps its (last) position, so only the mask
+/// tells the HUD to strike it through.
 /// </summary>
 public readonly record struct HudSnapshot(
     HudSnapshot.MotionPart Motion,
@@ -35,6 +37,7 @@ public readonly record struct HudSnapshot(
     HudSnapshot.AnchorPart Anchor,
     HudSnapshot.AutopilotPart Autopilot,
     HudSnapshot.LivePart Live,
+    long StaleInstruments,
     long MinuteBucket)
 {
     public readonly record struct MotionPart(
@@ -113,7 +116,7 @@ public readonly record struct HudSnapshot(
                 Q(data.WindDirectionTrue, 2)),
             new DepthPart(
                 Q(data.DepthBelowKeel, 1), Q(data.Depth, 1),
-                data.FreshnessOf(data.DepthUpdatedUtc), Q(data.DraftFromSignalK, 1),
+                data.DepthFreshness, Q(data.DraftFromSignalK, 1),
                 Q(data.TideHeightNow, 1), Q(data.TideHeightHigh, 1), Q(data.TideHeightLow, 1),
                 Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),
                 // The text the HUD shows, so "10 km" -> "11 km" repaints
@@ -143,6 +146,7 @@ public readonly record struct HudSnapshot(
                 Q(live.LastHeading?.Rad, 2), live.LastHeading?.Reference, live.AnchorDragging, Q(live.DepthTrendMetersPerMinute, 1),
                 Q(live.WaypointArrivalRadiusMeters, 0), live.CourseStopping,
                 Q(live.ActiveRouteDistanceTotal, 0)),
+            data.StaleInstruments,
             minute);
     }
 }

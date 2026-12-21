@@ -114,6 +114,14 @@ public static class SkPaths
             public const string DirectionTrue = "environment.wind.directionTrue";
         }
 
+        public static class Current
+        {
+            /// <summary>True direction the current flows TO (radians).</summary>
+            public const string SetTrue = "environment.current.setTrue";
+            /// <summary>Current speed (m/s).</summary>
+            public const string Drift = "environment.current.drift";
+        }
+
         public static class Depth
         {
             /// <summary>Depth of water under the transducer (m). The
@@ -124,6 +132,10 @@ public static class SkPaths
             /// History API consumes this so the trip-detail panel +
             /// the on-map polyline hover can show recorded depth.</summary>
             public const string BelowTransducer = "environment.depth.belowTransducer";
+            /// <summary>Metres from the keel bottom to the seabed.</summary>
+            public const string BelowKeel = "environment.depth.belowKeel";
+            /// <summary>Metres from the waterline to the seabed.</summary>
+            public const string BelowSurface = "environment.depth.belowSurface";
         }
 
         public static class Tide

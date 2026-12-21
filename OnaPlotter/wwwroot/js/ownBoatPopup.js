@@ -24,8 +24,11 @@ export function buildSelfPopupHtml(data, ownMmsi, ownCallsign, flagUrl) {
     const sog = data.sogMs != null ? (data.sogMs * MS_TO_KNOTS).toFixed(1) : '--';
     const cog = data.readout?.cog ?? '--\u00b0';
     const hdg = data.readout?.heading ?? '--\u00b0';
+    // C#'s positionStale: the fix is the last known one, not live. Say
+    // so beside it, so nobody reads it onto the VHF as the boat's
+    // position now.
     const pos = (lat != null && lon != null)
-        ? `${lat.toFixed(5)}, ${lon.toFixed(5)}`
+        ? `${lat.toFixed(5)}, ${lon.toFixed(5)}` + (data.positionStale ? ' <span class="popup-stale">(last fix, not live)</span>' : '')
         : '--';
     // Country flag from the signalk-flags plugin when the own MMSI is
     // known; hidden on error (plugin not installed).

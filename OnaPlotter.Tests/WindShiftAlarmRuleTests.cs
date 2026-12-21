@@ -199,10 +199,12 @@ public class WindShiftAlarmRuleTests
         var t0 = DateTime.UtcNow;
         // Tick 1: TWS=8 kn live; rule anchors at 90 deg.
         rule.Check(Ctx(NavWithTwd(90, twsKn: 8.0), t0, minTws: 3));
-        // Tick 2: TWS goes null (SK plugin can't derive); TWD jumps
-        // 60 deg from heading noise. Without the null-TWS gate this
+        // Tick 2: the plugin publishes TWS=null (can't derive); TWD
+        // jumps 60 deg from heading noise. Without the null-TWS gate this
         // would fire a "60 deg shift" alarm; the gate suppresses it.
-        var alarm = rule.Check(Ctx(NavWithTwd(150), t0.AddMinutes(5), minTws: 3));
+        var withdrawn = NavWithTwd(150, twsKn: 8.0);
+        withdrawn.Apply("environment.wind.speedTrue", DeltaValue.Null);
+        var alarm = rule.Check(Ctx(withdrawn, t0.AddMinutes(5), minTws: 3));
         await Assert.That(alarm).IsNull();
 
         // Tick 3: real wind returns at 8 kn, but the anchor was
@@ -264,5 +266,41 @@ public class WindShiftAlarmRuleTests
         // post-becalm anchor, well below threshold, no alarm.
         var second = rule.Check(Ctx(NavWithTwd(285, twsKn: 8.0), t0.AddMinutes(45), minTws: 3));
         await Assert.That(second).IsNull();
+    }
+
+    [Test]
+    public async Task Stale_Tws_IsNotBecalmed_TheGateIsBypassed()
+    {
+        // The TWS source went silent (stale, not a published null): that
+        // says nothing about the wind, so a real shift on a live TWD still
+        // alarms instead of being taken for light air.
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var nav = new NavigationData(clock);
+        nav.Apply("environment.wind.directionTrue", 90 * DegToRad);
+        nav.Apply("environment.wind.speedTrue", 8.0 * KnotsToMs);
+        var rule = new WindShiftAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.Check(Ctx(nav, t0, minTws: 3));
+
+        clock.Advance(InstrumentFreshness.WindStaleAfter);
+        nav.Apply("environment.wind.directionTrue", 150 * DegToRad);
+        nav.RefreshFreshness();
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        var alarm = rule.Check(Ctx(nav, t0.AddMinutes(5), minTws: 3));
+        await Assert.That(alarm).IsNotNull();
+    }
+
+    [Test]
+    public async Task Stale_Twd_ResetsTheReference()
+    {
+        // TWD went silent for a while: the direction from before the gap
+        // is no reference for the wind after it.
+        var rule = new WindShiftAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.Check(Ctx(NavWithTwd(90), t0));
+        await Assert.That(rule.Check(Ctx(new NavigationData(), t0.AddMinutes(2)))).IsNull();
+        // Back 60 deg off: a fresh reference, no alarm against the old one.
+        await Assert.That(rule.Check(Ctx(NavWithTwd(150), t0.AddMinutes(5)))).IsNull();
+        await Assert.That(rule.Check(Ctx(NavWithTwd(151), t0.AddMinutes(10)))).IsNull();
     }
 }

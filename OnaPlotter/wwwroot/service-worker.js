@@ -1418,7 +1418,14 @@
 //               pruned. appsettings*.json network-first in its own cache;
 //               Signal K server paths pass through uncached; every
 //               same-origin {z}/{x}/{y} tile is cached.
-const CACHE_NAME = 'ona-plotter-v169';
+// v169 -> v170: instrument readings go stale per path (wind, heading,
+//               COG / SOG, STW, current, depth, anchor distance), with a
+//               provisional first reading per $source after a subscribe;
+//               the frame's positionStale dims the boat, gives the radar
+//               no position (noFix) and marks the popup; "No live X"
+//               chips on the HUD, Dashboard, SailSteer and the wind page;
+//               DEPTH LOST.
+const CACHE_NAME = 'ona-plotter-v170';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
