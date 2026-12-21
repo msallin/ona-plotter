@@ -36,15 +36,16 @@ public readonly record struct CpaOwnState(
         if (data.Latitude is not double lat || data.Longitude is not double lon) return null;
         // Pinned: an anchor is down and own ship isn't making way.
         bool pinned = data.AnchorActive
-            && !(data.SpeedOverGround is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
+            && !(data.SpeedOverGroundLastKnown is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
         bool anchored = pinned && !data.AnchorIncomplete;
         // True-north COG: AIS target COG is true, so own COG must be too
         // regardless of the helm's magnetic display preference. The alarm
         // alone may use the uncorrected magnetic COG as an approximation
         // (CourseOverGroundIsApproximate): a warning off by the variation
-        // beats none. Nothing is drawn or classified from it.
+        // beats none. Nothing is drawn or classified from it. Both ride a
+        // short GPS gap on the last known motion, until it is lost.
         double? cog = data.CourseOverGroundTrueResolved;
-        double? sog = data.SpeedOverGround;
+        double? sog = data.SpeedOverGroundLastKnown;
         // A pin without a radius (backing down) keeps a measured motion,
         // but a missing SOG / COG there still counts as stopped, as at
         // anchor, so CPA keeps evaluating during the gap.

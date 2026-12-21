@@ -59,6 +59,10 @@ public enum AlarmRuleId
     /// radius is set. Evaluated on this plotter by
     /// <c>AnchorIncompleteAlarmRule</c>, so the helm can switch it off.</summary>
     AnchorIncomplete,
+    /// <summary>The sounder went silent while SHALLOW is armed:
+    /// <c>DepthLostAlarmRule</c>, so a dead sounder doesn't leave the
+    /// grounding alarm quietly blind.</summary>
+    DepthLost,
 }
 
 /// <summary>Persistence mapping for <see cref="AlarmRuleId"/>.</summary>
@@ -87,6 +91,7 @@ public static class AlarmRuleIds
         AlarmRuleId.OtherServerCpa => null,
         AlarmRuleId.Weather => "WEATHER",
         AlarmRuleId.AnchorIncomplete => "ANCHOR NOT ARMED",
+        AlarmRuleId.DepthLost => "DEPTH LOST",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unmapped AlarmRuleId"),
     };
 

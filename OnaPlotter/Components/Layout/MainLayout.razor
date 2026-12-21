@@ -815,6 +815,9 @@
     [JSInvokable]
     public void OnTabVisible()
     {
+        // Back from the background (or an iOS sleep): no instrument
+        // reading from before counts as live until fresh data arrives.
+        SignalkClient.OnResumed();
         _ = LoginPoller.RefreshAsync();
     }
 

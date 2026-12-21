@@ -155,7 +155,7 @@ public sealed class AisLayerController
             && ownship.Latitude == _lastOwnLat
             && ownship.Longitude == _lastOwnLon
             && ownship.CourseOverGroundTrueResolved == _lastOwnCog
-            && ownship.SpeedOverGround == _lastOwnSog
+            && ownship.SpeedOverGroundLastKnown == _lastOwnSog
             && harbor == _lastHarborMode
             && localCpaOff == _lastLocalCpaOff
             && ownship.AnchorActive == _lastAnchorActive
@@ -187,7 +187,7 @@ public sealed class AisLayerController
             _lastOwnLat = ownship.Latitude;
             _lastOwnLon = ownship.Longitude;
             _lastOwnCog = ownship.CourseOverGroundTrueResolved;
-            _lastOwnSog = ownship.SpeedOverGround;
+            _lastOwnSog = ownship.SpeedOverGroundLastKnown;
             _lastHarborMode = harbor;
             _lastLocalCpaOff = localCpaOff;
             _lastAnchorActive = ownship.AnchorActive;
@@ -420,12 +420,12 @@ public sealed class AisLayerController
         => snoozed && threat == Cpa.Threat.Alarm ? Cpa.Threat.Warn : threat;
 
     /// <summary>True while <see cref="CpaAlarmRule"/> raises nothing: Harbor
-    /// mode, the CPA switch off, or own position lost. The chip then shows
+    /// mode, the CPA switch off, or own fix or motion lost. The chip then shows
     /// no local band, as the banner shows no local alarm.</summary>
     internal static bool LocalCpaOff(NavigationData own, IAppSettings settings)
         => settings.HarborMode
             || AlarmRuleId.Cpa.IsDisabledIn(settings.DisabledAlarmRules)
-            || own.IsPositionFixLost;
+            || own.IsFixOrMotionLost;
 
     private bool LocalCpaOff(NavigationData own) => LocalCpaOff(own, _settings);
 
@@ -501,11 +501,13 @@ public sealed class AisLayerController
         // COLREGS must be too, whatever the HUD displays. Strict: without a
         // true (or corrected) COG there is no own context, so no own CPA
         // point is drawn and no COLREGS label given; the alarm band still
-        // comes from CpaOwnState's approximate course.
-        double? ownCog = ownship.CourseOverGroundTrueStrict;
+        // comes from CpaOwnState's approximate course. Last known through
+        // a short GPS gap, as the alarm.
+        double? ownCog = ownship.CourseOverGroundTrueStrictLastKnown;
+        double? ownSog = ownship.SpeedOverGroundLastKnown;
         var snap = Cpa.PrecomputeOwn(
             ownship.Latitude ?? double.NaN, ownship.Longitude ?? double.NaN,
-            ownCog, ownship.SpeedOverGround);
+            ownCog, ownSog);
         if (snap is null) return null;
         var ownType = ownVesselType == "sail"
             ? Colregs.VesselType.Sail
@@ -513,7 +515,7 @@ public sealed class AisLayerController
         return new OwnContext(
             snap.Value,
             ownship.Latitude!.Value, ownship.Longitude!.Value,
-            ownCog!.Value, ownship.SpeedOverGround!.Value,
+            ownCog!.Value, ownSog!.Value,
             ownType);
     }
 

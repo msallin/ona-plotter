@@ -710,7 +710,7 @@ heading (`NavigationData.HeadingTrueResolved`: true, else magnetic +
 variation, never COG or 0); per spoke the opt-in wire bearing, else angle
 + heading, else the wire bearing, else the spoke is not painted. JS
 reports `OnSpokeStreamState` (`connecting`, `live`, `stale`, `closed`,
-`noHeading`, `dropped`); 5 s without spokes, a socket close or a page
+`noHeading`, `noFix`, `dropped`); 5 s without spokes, a socket close or a page
 pause clears the canvas. A socket that stays silent for 30 s (accepted,
 or stuck in its handshake) is replaced at once, never backed off; a
 socket the server closes backs off, except a 1008 after spokes arrived
@@ -723,8 +723,49 @@ The NO DATA / NO HDG chips come from
 `RadarStreamChip` only, so the HUD card and Layers agree; one
 replaces the status chip (one pill per radar). Weak returns
 show unless the helm sets "Hide weak radar returns"
-(`radarClutterFilter.v1`). Heading inputs carry no freshness yet: a dead
-compass leaves the last heading in use.
+(`radarClutterFilter.v1`). A heading silent for 5 s reads null
+(instrument freshness below), so a dead compass shows NO HDG; a stale
+own fix sends the radar no position, so it shows NO FIX unless the
+spokes carry their own antenna position.
+
+**Instrument readings go stale per path.** Position, SOG, COG (true /
+magnetic), heading (true / magnetic), the five wind paths, current set /
+drift, depth (keel / transducer / surface) and the anchor distance
+(`currentRadius`; `maxRadius` is a setting and never ages) are
+`InstrumentChannel`s with a threshold each (`InstrumentFreshness`:
+position / COG / SOG, wind, depth and anchor distance 10 s, heading 5 s,
+current 30 s; every channel is lost at 30 s). State lives in
+`InstrumentReadings`. Not live (stale, withdrawn by a null delta, not
+heard since the tab resumed, or not yet confirmed) means the
+`NavigationData` getter reads null, so every display and the smoothed
+means (`NavigationAverages` gates each mean on its live reading, and
+only samples live readings) show dashes and a "No live X" chip
+(`StaleBadges`, one table for HUD, Dashboard, SailSteer and the wind
+page) instead of a dead sensor's last value. `Latitude` / `Longitude`
+stay readable (the last fix, `IsPositionStale`: dimmed boat, struck
+position, nothing drawn from it, no track across the gap). Alarms ride a
+short gap on last-known values and hand over at 30 s: CPA reads
+`SpeedOverGroundLastKnown` / `CourseOverGroundTrueResolved` (`...StrictLastKnown` for geometry and COLREGS) until
+`IsFixOrMotionLost` (POSITION LOST: fix or SOG / COG), SHALLOW reads
+`FreshGroundingDepth` until DEPTH LOST, the drag check reads
+`AnchorCurrentRadiusLastKnown`. Course-up / head-up without a live angle
+shows north up (`ChartRotation`: "heading stale" / "position stale" chip from `FrameRotation`'s C#-only flags), never the last angle. The stale and lost
+sets are state, changed only by a reading, a withdrawal,
+`RefreshFreshness` (run every 250 ms by `InstrumentFreshnessWatch` in
+`SignalkClient`, which answers a change with `OnDataChanged`) or
+`Resume` (`MainLayout.OnTabVisible`: iOS may have suspended the tab and
+its monotonic clock, so everything is aged by the missed wall-clock time
+and stale until fresh); a render never sees a value turn null mid-way.
+The clock is arrival time on the monotonic `TimeProvider` timestamp. The
+Signal K update `timestamp` is never a clock (hello offset, RTC-less Pi
+drift and tablet clock steps are the size of the thresholds); per
+channel and `$source` it only tells readings apart: equal or older from
+the same source is a replay and ignored, and after each subscribe
+(`BeginSubscription`, before the tiers are sent) a source's first
+reading is provisional, held (and shown stale) but live only once the
+same source sends a newer one, so neither a reconnect nor a cold start
+revives a dead sensor from the server's cache. A reading without a
+timestamp is live at once.
 
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).

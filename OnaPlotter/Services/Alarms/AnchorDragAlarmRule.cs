@@ -58,30 +58,21 @@ public sealed class AnchorDragAlarmRule : IAlarmRule
     {
         var data = ctx.Data;
         if (!data.AnchorActive) { _alarmed = false; return null; }
+        // The last known distance rides through a short GPS gap; once it
+        // is lost (InstrumentFreshness.LostAfter) a frozen currentRadius
+        // neither raises nor clears a drag: raising off stale data would
+        // be a false positive, clearing would hide a real drag that
+        // coincided with the dropout. POSITION LOST covers the GPS, the
+        // connection chip the server, and the HUD marks the reading stale.
+        // _alarmed stays: a banner up before the dropout stays up until
+        // the manager evicts it.
         if (data.AnchorMaxRadius is not double max
-            || data.AnchorCurrentRadius is not double cur)
+            || data.AnchorCurrentRadiusLastKnown is not double cur)
         {
-            // Server anchor active but radius fields haven't arrived yet
-            // (startup race). Stay quiet; on next tick the delta lands.
+            // Also the startup race: radius fields not here yet.
             return null;
         }
         if (!double.IsFinite(max) || !double.IsFinite(cur)) return null;
-
-        // Don't trust a frozen currentRadius: if the anchor-alarm plugin
-        // stopped publishing (server crashed, network dropped, GPS died)
-        // the last seen value sits on the model forever. Raising a drag
-        // alarm off stale data would be a false positive; staying silent
-        // off stale data would mask a real drag that coincided with the
-        // dropout. The lesser evil is to not alarm on stale data and
-        // rely on the connection-status indicator to flag the drop.
-        // The HUD separately surfaces the staleness so the helm knows.
-        if (data.FreshnessOf(data.AnchorRadiusUpdatedUtc) == FieldFreshness.Dead)
-        {
-            // Don't clear _alarmed; if we were alarmed before the dropout,
-            // the last banner stays up (AutoClear=true on the manager
-            // will decide to evict once we return null a few times).
-            return null;
-        }
 
         double upper = max + HysteresisMeters;
         double lower = max - HysteresisMeters;

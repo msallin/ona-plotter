@@ -48,10 +48,12 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <summary>
     /// Default SignalK subscription period for our standard paths:
     /// position / speed / heading / wind / depth / course / autopilot /
-    /// tide. 1000 ms with <c>policy: "ideal"</c> caps per-path updates
-    /// at 1 Hz on the server side, coalescing the 10+ Hz firehose a
-    /// well-instrumented N2K bus produces. Cuts websocket bytes and
-    /// downstream Blazor renders without any client-side throttling.
+    /// tide, sent with <c>policy: "ideal"</c>. signalk-server applies a
+    /// period only to <c>fixed</c> rows, so these rows carry every change
+    /// at the source's own rate (up to the 10 Hz of a busy N2K bus); the
+    /// pages throttle their own renders (the chart's RenderThrottle) and
+    /// the instrument freshness thresholds count in source rates
+    /// (<see cref="InstrumentFreshness"/>).
     /// </summary>
     public const int StandardSubscriptionPeriodMs = 1_000;
 
@@ -187,8 +189,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         "steering.rudderAngle",
         "steering.autopilot.rudderAngle",
         // Tidal current: drift + set, used for the map arrow overlay.
-        "environment.current.setTrue",
-        "environment.current.drift",
+        Utilities.SkPaths.Environment.Current.SetTrue,
+        Utilities.SkPaths.Environment.Current.Drift,
     ];
 
     /// <summary>vessels.self @ 100 ms with policy=instant. The standard
@@ -528,6 +530,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private readonly SignalkDeltaDispatcher _dispatcher;
     private readonly SignalkConnectSeeding _seeding;
     private readonly HeadingPreferenceSync _headingPreference;
+    private readonly InstrumentFreshnessWatch _freshness;
     private CancellationTokenSource? _cts;
     private Task? _receiveLoop;
     private ClientWebSocket? _ws;
@@ -566,6 +569,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             onDataChanged: RaiseDataChanged,
             loggerFactory);
         _headingPreference = new HeadingPreferenceSync(settings, data, RaiseDataChanged);
+        _freshness = new InstrumentFreshnessWatch(data, time, RaiseFreshnessChanged);
 
         // The WS URL is resolved per connect attempt against
         // _baseUrl.StreamUri() so a runtime origin change (helm flips
@@ -586,6 +590,32 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     }
 
     private void RaiseDataChanged() => OnDataChanged?.Invoke();
+
+    /// <summary>The page became visible again. iOS may have suspended it
+    /// (and its monotonic clock) for any length of time: every instrument
+    /// reads stale until fresh data arrives, aged by the missed time
+    /// (<see cref="NavigationData.Resume"/>), and the views and alarms
+    /// hear of it at once.</summary>
+    public void OnResumed()
+    {
+        _data.Resume();
+        RaiseFreshnessChanged();
+    }
+
+    /// <summary>An instrument turned stale: a data change like any delta.
+    /// Runs on the watch's timer, so a throwing subscriber is logged here
+    /// rather than taking the timer down, as on the receive path.</summary>
+    private void RaiseFreshnessChanged()
+    {
+        try
+        {
+            OnDataChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error notifying an instrument freshness change");
+        }
+    }
 
     /// <summary>
     /// Starts the websocket receive loop. Called from ConnectionBootstrap.
@@ -646,7 +676,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 // preserved on the wire so the /raw debug viewer sees a
                 // stable shape across reconnects. RawStream's extra
                 // paths are runtime-discovered, not a shipped set, so
-                // they stay outside the Tiers registry.
+                // they stay outside the Tiers registry. The server answers
+                // each subscribe with its cached values, so every source's
+                // first reading from here on is provisional.
+                _data.BeginSubscription();
                 foreach (var tier in Tiers)
                 {
                     if (tier.Paths.Count == 0) continue;
@@ -1007,6 +1040,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // Symmetric unsubscribe so a settings stub shared across several
         // clients in tests doesn't accumulate handlers.
         _headingPreference.Dispose();
+        _freshness.Dispose();
         _baseUrl.OnBaseUrlChanged -= HandleBaseUrlChanged;
         if (_tokens is not null)
         {

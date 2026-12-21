@@ -826,8 +826,21 @@
             <div class="card-body">
                 <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
                 <small class="text-muted d-block mt-1">
-                    Fires when the GPS fix stops updating for 30 s while connected.
-                    CPA and hazard alarms pause until the fix returns.
+                    Fires when the GPS fix, or its SOG / COG, stops updating for 30 s while connected.
+                    CPA and hazard alarms pause until it returns.
+                </small>
+            </div>
+        </div>
+    </div>
+
+    @* DEPTH LOST *@
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
+                <small class="text-muted d-block mt-1">
+                    Fires when the sounder stops updating for 30 s while SHALLOW is armed.
+                    SHALLOW can't warn until depth returns.
                 </small>
             </div>
         </div>

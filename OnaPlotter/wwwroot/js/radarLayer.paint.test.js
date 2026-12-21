@@ -735,6 +735,30 @@ test('an undefined heading counts as no heading', () => {
     assert.equal(o.rec.state, 'noHeading');
 });
 
+// --- Position policy -----------------------------------------------------
+
+test('without a live own fix or an antenna position the overlay reports noFix, and recovers', () => {
+    // C# sends no position while the own fix is stale: a picture placed
+    // where the boat was would put the echoes in the wrong water.
+    radar.setBoatState(null, null, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.equal(host.states.at(-1), `${o.radarId}:noFix`);
+
+    radar.setBoatState(10, 20, 0);
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'noFix', 'live']);
+});
+
+test('the spokes\' own antenna position places the picture without an own fix', () => {
+    radar.setBoatState(null, null, 0);
+    const host = fakeHost();
+    const o = start({ host });
+    send({ angle: 16, range: 1000, lat: 10, lon: 20, data: cells(16, { 15: 4 }) });
+    assert.equal(host.states.at(-1), `${o.radarId}:live`);
+});
+
 test('without own heading the wire bearing places the spoke', () => {
     // The server knows a true heading the plotter lacks.
     radar.setBoatState(10, 20, null);

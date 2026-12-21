@@ -22,6 +22,7 @@ internal static class TestRuleIds
         "ANCHOR DRAG" => AlarmRuleId.AnchorDrag,
         "ANCHOR TIDE" => AlarmRuleId.AnchorTide,
         "ANCHOR NOT ARMED" => AlarmRuleId.AnchorIncomplete,
+        "DEPTH LOST" => AlarmRuleId.DepthLost,
         "A" or "FAR" => AlarmRuleId.AnchorDrag,
         "B" or "NEAR" => AlarmRuleId.AnchorTide,
         "C" or "LATCH" => AlarmRuleId.Deadman,

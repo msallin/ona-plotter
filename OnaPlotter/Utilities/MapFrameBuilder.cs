@@ -40,6 +40,10 @@ public sealed class MapFrameBuilder
     // on weak clients, so every 5th fix is enough.
     public int LaylinePushEveryNFixes { get; init; } = 5;
 
+    /// <summary>TWA the laylines assume on a boat that never publishes
+    /// one: a typical close-hauled angle.</summary>
+    public const double DefaultTwaRad = 45.0 * Math.PI / 180.0;
+
     // Track-segment emission cadence. Matches SignalkClient's 5 s
     // TrackBuffer sample interval so the JS-side trackLayer (capped
     // at 1000 polyline segments) gets the same ~83 min visible
@@ -144,20 +148,31 @@ public sealed class MapFrameBuilder
         double? bLat = data.Latitude;
         double? bLon = data.Longitude;
 
+        // A stale fix keeps the boat at its last position, marked stale,
+        // and nothing that starts from it is drawn: no COG vector, track
+        // segment, course line, current arrow or laylines.
+        bool positionStale = data.IsPositionStale;
         FramePos? pos = (bLat is not null && bLon is not null)
             ? new FramePos(
                 bLat.Value, bLon.Value,
-                IconTrueRad: ShipOrientationResolver.ResolveTrue(
-                    sources.Icon, data, sources.CogTrueMean, sources.CogMagneticMean),
-                CogTrueRad: CogSourceResolver.ResolveTrue(
+                // A stale fix draws nothing that starts from it: the icon
+                // keeps a live compass but no COG, and there is no vector.
+                IconTrueRad: positionStale
+                    ? ChartRotation.HeadUpTrueRad(data)
+                    : ShipOrientationResolver.ResolveTrue(
+                        sources.Icon, data, sources.CogTrueMean, sources.CogMagneticMean),
+                CogTrueRad: positionStale ? null : CogSourceResolver.ResolveTrue(
                     sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
-                SogMs: sources.SogMean ?? data.SpeedOverGround,
+                SogMs: positionStale ? null : sources.SogMean ?? data.SpeedOverGround,
                 HeadingTrueRad: ChartRotation.HeadUpTrueRad(data),
                 Readout: new FrameReadout(
                     Heading: Directions.Text(data.HeadingReading),
-                    Cog: Directions.Text(CogSourceResolver.ResolveReading(
-                        sources.Readout, data, sources.CogTrueMean, sources.CogMagneticMean))))
+                    // A stale fix shows no COG, as the vector.
+                    Cog: Directions.Text(positionStale ? null : CogSourceResolver.ResolveReading(
+                        sources.Readout, data, sources.CogTrueMean, sources.CogMagneticMean))),
+                PositionStale: positionStale)
             : null;
+        bool fix = pos is not null && !positionStale;
 
         // Track segment: [lat, lon, speedBucket, prevLat, prevLon]. The
         // bucket indexes SpeedColor.BucketPalette on the JS side. Emitted
@@ -174,14 +189,14 @@ public sealed class MapFrameBuilder
         long intervalTicks = (long)TrackEmitIntervalMs * TimeSpan.TicksPerMillisecond;
         bool gatePassed = LastTrackEmitTicks == 0
             || (nowTicks - LastTrackEmitTicks) >= intervalTicks;
-        if (bLat is not null && bLon is not null
+        if (fix
             && PrevLat is not null && PrevLon is not null
             && gatePassed
             && !SuppressLocalTrack)
         {
             track = new[]
             {
-                bLat.Value, bLon.Value,
+                bLat!.Value, bLon!.Value,
                 SpeedBuckets.Bucket(data.SpeedOverGround),
                 PrevLat.Value, PrevLon.Value
             };
@@ -189,12 +204,19 @@ public sealed class MapFrameBuilder
             PrevLon = bLon;
             LastTrackEmitTicks = nowTicks;
         }
-        else if (PrevLat is null && PrevLon is null
-                 && bLat is not null && bLon is not null)
+        else if (positionStale)
         {
-            // First fix after boot: seed Prev so the next gate-passed
-            // tick has an endpoint to draw from. No segment emitted
-            // (one point isn't a line).
+            // GPS outage: the trail breaks here. The first fresh fix
+            // after it seeds a new start instead of a straight segment
+            // across a gap the boat didn't sail in a straight line.
+            PrevLat = null;
+            PrevLon = null;
+        }
+        else if (PrevLat is null && PrevLon is null && fix)
+        {
+            // First fresh fix after boot or an outage: seed Prev so the
+            // next gate-passed tick has an endpoint to draw from. No
+            // segment emitted (one point isn't a line).
             PrevLat = bLat;
             PrevLon = bLon;
         }
@@ -213,7 +235,7 @@ public sealed class MapFrameBuilder
         bool clearCourse = false;
         var wpLat = data.CourseNextPointLatitude;
         var wpLon = data.CourseNextPointLongitude;
-        if (wpLat is not null && wpLon is not null && bLat is not null && bLon is not null)
+        if (wpLat is not null && wpLon is not null && fix)
         {
             course = new FrameCourseLine(
                 wpLat.Value, wpLon.Value,
@@ -229,40 +251,37 @@ public sealed class MapFrameBuilder
         // Tidal current arrow. Gated on drift cutoff so a resting
         // boat in a river doesn't draw a random 0.01 kn indicator.
         // Every frame decides the arrow, so a frame without one clears
-        // whatever an earlier frame drew.
+        // whatever an earlier frame drew (a stale set / drift included).
         FrameCurrentArrow? current = null;
-        if (data.CurrentSet is not null && data.CurrentDrift is not null
-            && data.CurrentDrift > MinCurrentDriftMs
-            && bLat is not null && bLon is not null)
+        if (fix && data.CurrentSet is double set && data.CurrentDrift is double drift
+            && drift > MinCurrentDriftMs)
         {
-            current = new FrameCurrentArrow(
-                bLat.Value, bLon.Value,
-                data.CurrentSet.Value, data.CurrentDrift.Value);
+            current = new FrameCurrentArrow(bLat!.Value, bLon!.Value, set, drift);
         }
 
         // Laylines throttled to every Nth fix. Skip counter persists
         // across Build calls; resets on push. The first frame that can
         // draw them (toggled on, wind known again) pushes at once. A frame
         // between pushes carries none and leaves the drawn ones; a frame
-        // that can't draw them (hidden, true wind direction unknown, no
-        // fix) clears them, so the helm never steers by laylines from
-        // wind that isn't known.
+        // that can't draw them (hidden, true wind direction or angle not
+        // live, no fresh fix) clears them, so the helm never steers by
+        // laylines from wind that isn't known. A boat that never published
+        // TWA gets the 45 deg default; one whose TWA went stale gets none.
         FrameLaylines? laylines = null;
         bool clearLaylines = true;
-        if (LaylinesVisible && data.WindDirectionTrue is not null
-            && bLat is not null && bLon is not null)
+        double? twaLive = data.WindAngleTrue;
+        bool twaUsable = twaLive is not null || !data.HasReading(InstrumentChannel.WindAngleTrue);
+        if (LaylinesVisible && fix && twaUsable && data.WindDirectionTrue is double twd)
         {
             clearLaylines = false;
             if (!_laylinesDrawn || ++LaylinesSkip >= LaylinePushEveryNFixes)
             {
                 LaylinesSkip = 0;
                 _laylinesDrawn = true;
-                double twa = data.WindAngleTrue is not null
-                    ? Math.Abs(data.WindAngleTrue.Value)
-                    : 45.0 * Math.PI / 180.0;
+                double twa = twaLive is double t ? Math.Abs(t) : DefaultTwaRad;
                 laylines = new FrameLaylines(
-                    bLat.Value, bLon.Value,
-                    data.WindDirectionTrue.Value, twa,
+                    bLat!.Value, bLon!.Value,
+                    twd, twa,
                     data.HasActiveCourse ? data.CourseNextPointLatitude : null,
                     data.HasActiveCourse ? data.CourseNextPointLongitude : null);
             }
@@ -272,11 +291,14 @@ public sealed class MapFrameBuilder
             _laylinesDrawn = false;
         }
 
-        // Built with or without a fix: head-up needs only a heading.
+        // Built with or without a fix: head-up needs only a heading. A
+        // stale fix gives course-up no angle (its COG is the GPS's too).
         var rotation = new FrameRotation(
             HeadUpRad: ChartRotation.HeadUpTrueRad(data),
-            CourseUpRad: CogSourceResolver.ResolveTrue(
-                sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean));
+            CourseUpRad: positionStale ? null : CogSourceResolver.ResolveTrue(
+                sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
+            HeadingStale: data.IsHeadingStale,
+            PositionStale: positionStale);
 
         return new FramePayload(pos, track, course, clearCourse,
             current, ClearCurrent: current is null,
@@ -303,16 +325,17 @@ public readonly record struct FramePayload(
     bool ClearCourse,
     FrameCurrentArrow? Current,
     /// <summary>True when no current arrow belongs on the chart (no
-    /// set / drift, drift at or below the cutoff, or no fix): JS removes
-    /// the one drawn earlier. Omitted on the wire when false.</summary>
+    /// set / drift or a stale one, drift at or below the cutoff, no fresh
+    /// fix): JS removes the one drawn earlier. Omitted on the wire when
+    /// false.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool ClearCurrent,
     /// <summary>Null on a frame that draws none; between throttled
     /// pushes the drawn laylines stay.</summary>
     FrameLaylines? Laylines,
     /// <summary>True when no laylines belong on the chart (hidden, no
-    /// true wind direction, or no fix): JS removes the drawn ones.
-    /// Omitted on the wire when false.</summary>
+    /// true wind direction or a stale one, no fresh fix): JS removes the
+    /// drawn ones. Omitted on the wire when false.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool ClearLaylines,
     ShownReferenceWire BearingRef,
@@ -342,7 +365,13 @@ public readonly record struct FramePos(
     double? CogTrueRad,
     double? SogMs,
     double? HeadingTrueRad,
-    FrameReadout Readout);
+    FrameReadout Readout,
+    /// <summary>The fix is stale (<see cref="NavigationData.IsPositionStale"/>):
+    /// JS dims the boat at its last position, gives the radar no position
+    /// (NO FIX) and marks the popup; COG / SOG are null so no vector is
+    /// drawn from it. Omitted on the wire when false.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool PositionStale = false);
 
 /// <summary>
 /// Own-boat popup text, in the reference the helm reads: heading per

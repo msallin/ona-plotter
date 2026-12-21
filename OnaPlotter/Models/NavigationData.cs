@@ -21,7 +21,9 @@ public sealed class NavigationData
     /// </summary>
     public int CourseRevision => Volatile.Read(ref _courseRevision);
 
-    public double? SpeedOverGround { get; private set; }
+    /// <summary>Speed over ground in m/s; null unless live
+    /// (<see cref="InstrumentChannel.SpeedOverGround"/>).</summary>
+    public double? SpeedOverGround => Live(InstrumentChannel.SpeedOverGround);
     /// <summary>Speed through water in m/s (from
     /// <c>navigation.speedThroughWater</c>, NMEA VHW / PGN 128259).
     /// Independent of SOG: STW reflects what a paddlewheel / sonic-log
@@ -29,73 +31,87 @@ public sealed class NavigationData
     /// alongside SOG in the top-left HUD card. Null on servers without
     /// a water-speed transducer.</summary>
     public double? SpeedThroughWater { get; private set; }
+    /// <summary>Last fix, stale or not (<see cref="IsPositionStale"/>):
+    /// the chart keeps the boat there, marked stale, and MOB or a radio
+    /// call still have a position.</summary>
     public double? Latitude { get; private set; }
     public double? Longitude { get; private set; }
     /// <summary>Reading from <c>environment.depth.belowTransducer</c>
-    /// (metres from the transducer to the seabed). Kept alongside
-    /// <see cref="DepthBelowKeel"/> so consumers that need water-column
-    /// depth (e.g. anchor-radius heuristic) still have it available
-    /// even on installs that publish belowKeel as well.</summary>
-    public double? Depth { get; private set; }
+    /// (metres from the transducer to the seabed); null unless live.
+    /// Kept alongside <see cref="DepthBelowKeel"/> so consumers that need
+    /// water-column depth (e.g. anchor-radius heuristic) still have it
+    /// available even on installs that publish belowKeel as well.</summary>
+    public double? Depth => Live(InstrumentChannel.DepthBelowTransducer);
 
     /// <summary>Reading from <c>environment.depth.belowKeel</c>
-    /// (metres from the keel bottom to the seabed). The helm-relevant
-    /// "how much water under the boat" number. Null when the bus
-    /// doesn't publish it; consumers fall back to <see cref="Depth"/>.
-    /// Used directly by the HUD when present and by
-    /// <c>AnchorTideAlarmRule</c> for the clean LW-clearance math
-    /// (no draft / transducer-offset bookkeeping required).</summary>
-    public double? DepthBelowKeel { get; private set; }
+    /// (metres from the keel bottom to the seabed); null unless live. The
+    /// helm-relevant "how much water under the boat" number. Consumers
+    /// fall back to <see cref="Depth"/>. Used directly by the HUD when
+    /// present and by <c>AnchorTideAlarmRule</c> for the clean
+    /// LW-clearance math (no draft / transducer-offset bookkeeping
+    /// required).</summary>
+    public double? DepthBelowKeel => Live(InstrumentChannel.DepthBelowKeel);
 
     /// <summary>Reading from <c>environment.depth.belowSurface</c>
-    /// (metres from the waterline to the seabed). The least conservative
-    /// depth for grounding decisions (it includes the draft), so it is
-    /// only used when neither keel nor transducer depth is available.</summary>
-    public double? DepthBelowSurface { get; private set; }
-
-    /// <summary>Per-source freshness stamps for the depth readings, so a
-    /// dead keel feed isn't masked by a live transducer feed (or vice
-    /// versa). <see cref="DepthUpdatedUtc"/> remains the "any depth"
-    /// stamp the HUD badges.</summary>
-    public DateTime? DepthBelowKeelUpdatedUtc { get; private set; }
-    public DateTime? DepthBelowTransducerUpdatedUtc { get; private set; }
-    public DateTime? DepthBelowSurfaceUpdatedUtc { get; private set; }
+    /// (metres from the waterline to the seabed); null unless live. The
+    /// least conservative depth for grounding decisions (it includes the
+    /// draft), so it is only used when neither keel nor transducer depth
+    /// is available.</summary>
+    public double? DepthBelowSurface => Live(InstrumentChannel.DepthBelowSurface);
 
     /// <summary>
-    /// Water depth for grounding decisions: the first non-dead reading
-    /// in order below-keel, below-transducer, below-surface (most to least
-    /// conservative), or null when every published source is
-    /// <see cref="FieldFreshness.Dead"/> or missing. A frozen sounder must
-    /// not keep feeding a shallow-water alarm its last value.
+    /// Water depth for grounding decisions: the first last-known reading
+    /// (<see cref="InstrumentReadings.LastKnown"/>, younger than
+    /// <see cref="InstrumentFreshness.LostAfter"/>) in order below-keel,
+    /// below-transducer, below-surface (most to least conservative), or
+    /// null. SHALLOW rides through a sounder's short gaps on it, and a
+    /// frozen sounder stops feeding it once lost (<see cref="IsDepthLost"/>).
     /// </summary>
-    public double? FreshGroundingDepth
+    public double? FreshGroundingDepth =>
+        _instruments.LastKnown(InstrumentChannel.DepthBelowKeel)
+        ?? _instruments.LastKnown(InstrumentChannel.DepthBelowTransducer)
+        ?? _instruments.LastKnown(InstrumentChannel.DepthBelowSurface);
+
+    /// <summary>
+    /// Depth readings were published, but none is younger than
+    /// <see cref="InstrumentFreshness.LostAfter"/>: the sounder is gone
+    /// and SHALLOW has nothing to judge (DEPTH LOST).
+    /// </summary>
+    public bool IsDepthLost =>
+        _instruments.IsHeld(InstrumentChannel.DepthBelowKeel)
+            | _instruments.IsHeld(InstrumentChannel.DepthBelowTransducer)
+            | _instruments.IsHeld(InstrumentChannel.DepthBelowSurface)
+        && FreshGroundingDepth is null;
+
+    /// <summary>The depth card's freshness: <see cref="FieldFreshness.Live"/>
+    /// while the shown depth (keel, else transducer) is live,
+    /// <see cref="FieldFreshness.Dead"/> once every published depth is
+    /// lost, <see cref="FieldFreshness.Stale"/> in between and
+    /// <see cref="FieldFreshness.Missing"/> without any depth.</summary>
+    public FieldFreshness DepthFreshness
     {
         get
         {
-            if (DepthBelowKeel is double k && FreshnessOf(DepthBelowKeelUpdatedUtc) != FieldFreshness.Dead) return k;
-            if (Depth is double t && FreshnessOf(DepthBelowTransducerUpdatedUtc) != FieldFreshness.Dead) return t;
-            if (DepthBelowSurface is double s && FreshnessOf(DepthBelowSurfaceUpdatedUtc) != FieldFreshness.Dead) return s;
-            return null;
+            if (DepthBelowKeel is not null || Depth is not null) return FieldFreshness.Live;
+            if ((_instruments.LostMask & InstrumentFreshness.DepthBits) != 0 && IsDepthLost) return FieldFreshness.Dead;
+            bool held = _instruments.IsHeld(InstrumentChannel.DepthBelowKeel)
+                || _instruments.IsHeld(InstrumentChannel.DepthBelowTransducer)
+                || _instruments.IsHeld(InstrumentChannel.DepthBelowSurface);
+            return held ? FieldFreshness.Stale : FieldFreshness.Missing;
         }
     }
 
-    // --- Per-field freshness timestamps ---
-    // Safety-critical fields carry a UTC update time so HUDs can badge
-    // "stale" / "Xs ago" rather than showing a frozen sensor value
-    // indefinitely. Covers the "depth sensor dies, HUD reads 3.2m
-    // forever" and "GPS loss while anchored" scenarios.
-    //
-    // Only safety-critical fields are instrumented; adding new ones
-    // is a two-line change (timestamp field + setter assignment). A
-    // blanket per-field dictionary would be more uniform but costs
-    // allocation per tick; this explicit set is zero-alloc in the hot
-    // path.
-    public DateTime? DepthUpdatedUtc { get; private set; }
+    /// <summary>Wall-clock time of the last position fix, for display
+    /// ("last fix 12:03"). Freshness decisions use the monotonic clock
+    /// behind <see cref="IsStale"/> and <see cref="IsPositionFixLost"/>.</summary>
     public DateTime? PositionUpdatedUtc { get; private set; }
-    public DateTime? AnchorRadiusUpdatedUtc { get; private set; }
 
     /// <summary>Clock used for *UpdatedUtc stamps and freshness.</summary>
     private readonly TimeProvider _time;
+
+    /// <summary>Freshness of every <see cref="InstrumentChannel"/>.
+    /// Mutated under <see cref="_lock"/>.</summary>
+    private readonly InstrumentReadings _instruments;
 
     /// <summary>System clock. DI and clock-sensitive tests use
     /// <see cref="NavigationData(TimeProvider)"/>.</summary>
@@ -104,6 +120,7 @@ public sealed class NavigationData
     public NavigationData(TimeProvider time)
     {
         _time = time;
+        _instruments = new InstrumentReadings(time);
     }
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
@@ -116,27 +133,181 @@ public sealed class NavigationData
     // every second.
     private bool _variationRejectionLogged;
 
-    /// <summary>
-    /// Returns a freshness category for a timestamped field. Lets the
-    /// HUD render "live" / "stale" / "dead" without each card reinventing
-    /// the thresholds.
-    /// </summary>
-    /// <summary>
-    /// True when a position fix was received but has not been refreshed
-    /// for 30 s or more (<see cref="FieldFreshness.Dead"/>). Position, SOG
-    /// and COG then describe where the boat was, not where it is, so
-    /// geometry-based alarms (CPA, hazard regions) must not run on them.
-    /// </summary>
-    public bool IsPositionFixLost => FreshnessOf(PositionUpdatedUtc) == FieldFreshness.Dead;
+    // --- Instrument freshness ---
+    // InstrumentReadings holds the state; see it for the rules (live,
+    // provisional, stale, lost, replay, resume).
 
-    public FieldFreshness FreshnessOf(DateTime? updatedUtc)
+    /// <summary>Stale channels in the low 32 bits, lost ones in the high
+    /// 32 (<see cref="InstrumentFreshness.Bit"/>). Equal values mean the
+    /// same channels are stale and lost, so the HUD snapshot and the
+    /// freshness watch compare it to tell a change.</summary>
+    public long StaleInstruments =>
+        (uint)_instruments.StaleMask | (long)_instruments.LostMask << 32;
+
+    /// <summary>
+    /// True when <paramref name="channel"/> is held but older than its
+    /// <see cref="InstrumentFreshness.StaleAfter"/> (as of the last
+    /// <see cref="RefreshFreshness"/>), withdrawn, or not heard since the
+    /// device resumed. False for a channel never received (missing), a
+    /// live one, and one held but still waiting for its first live
+    /// reading (it reads null without the stale marking until its
+    /// threshold passes).
+    /// </summary>
+    public bool IsStale(InstrumentChannel channel) => _instruments.IsStale(channel);
+
+    /// <summary>True while <paramref name="channel"/>'s getter has a value.</summary>
+    public bool IsLive(InstrumentChannel channel) => _instruments.IsLive(channel);
+
+    /// <summary>The server published null for <paramref name="channel"/>
+    /// since its last live reading (a sensor reporting "not available",
+    /// derived data that lost an input), as opposed to going silent.</summary>
+    public bool IsWithdrawn(InstrumentChannel channel) => _instruments.IsWithdrawn(channel);
+
+    /// <summary>A reading of <paramref name="channel"/> was ever held (live,
+    /// stale or provisional), as opposed to a boat without the sensor.</summary>
+    public bool HasReading(InstrumentChannel channel) => _instruments.IsHeld(channel);
+
+    /// <summary>The fix is not live (stale, withdrawn or not yet
+    /// confirmed after a subscribe): the chart keeps the boat at
+    /// <see cref="Latitude"/> / <see cref="Longitude"/>, marked stale, and
+    /// draws nothing that starts from it.</summary>
+    public bool IsPositionStale =>
+        _instruments.IsHeld(InstrumentChannel.Position) && !_instruments.IsLive(InstrumentChannel.Position);
+
+    /// <summary>No live heading, but one was received: the compass went
+    /// silent, was withdrawn, or isn't confirmed yet. Distinguishes that
+    /// from a boat without a compass, which never shows the stale
+    /// marking.</summary>
+    public bool IsHeadingStale => Heading is null
+        && (_instruments.IsHeld(InstrumentChannel.HeadingTrue)
+            || _instruments.IsHeld(InstrumentChannel.HeadingMagnetic));
+
+    /// <summary>
+    /// Re-evaluates every channel against its thresholds. Returns true
+    /// when the stale or lost set changed, so the caller can tell the
+    /// views (and the alarms, at the 30 s lost edge).
+    /// </summary>
+    public bool RefreshFreshness()
     {
-        if (updatedUtc is null) return FieldFreshness.Missing;
-        var age = UtcNow() - updatedUtc.Value;
-        if (age < TimeSpan.FromSeconds(10)) return FieldFreshness.Live;
-        if (age < TimeSpan.FromSeconds(30)) return FieldFreshness.Stale;
-        return FieldFreshness.Dead;
+        lock (_lock) return _instruments.Refresh();
     }
+
+    /// <summary>The client sent a new subscription: the server replays its
+    /// cache, so each source's next reading is provisional
+    /// (<see cref="ReadingKind.Provisional"/>).</summary>
+    public void BeginSubscription()
+    {
+        lock (_lock) _instruments.BeginSubscription();
+    }
+
+    /// <summary>The page became visible again (iOS may have suspended it):
+    /// every reading is stale until fresh data arrives, aged by the time
+    /// the monotonic clock missed (<see cref="InstrumentReadings.Resume"/>).</summary>
+    public void Resume()
+    {
+        lock (_lock) _instruments.Resume();
+    }
+
+    /// <summary>The live reading of <paramref name="channel"/>, null when
+    /// it is not live.</summary>
+    private double? Live(InstrumentChannel channel) => _instruments.Live(channel);
+
+    /// <summary>Records a reading of a number channel (caller holds the
+    /// lock). A provisional reading only fills a channel that has no live
+    /// value, so a cached replay never replaces a live one. Returns what
+    /// the reading was.</summary>
+    private ReadingKind Read(InstrumentChannel channel, double value, long sourceTicks, string? source)
+    {
+        bool wasLive = _instruments.IsLive(channel);
+        var kind = _instruments.Record(channel, sourceTicks, source);
+        if (kind == ReadingKind.Live || (kind == ReadingKind.Provisional && !wasLive))
+            _instruments.Set(channel, value);
+        return kind;
+    }
+
+    /// <summary>The instrument channel a Signal K path feeds, or null. Used
+    /// for null values only (<see cref="Withdraw"/>); numbers take the
+    /// matching <see cref="Apply"/> case, so a delta goes through one
+    /// switch.</summary>
+    private static InstrumentChannel? ChannelOf(string path) => path switch
+    {
+        OnaPlotter.Utilities.SkPaths.Navigation.Position => InstrumentChannel.Position,
+        OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround => InstrumentChannel.SpeedOverGround,
+        OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue => InstrumentChannel.CourseOverGroundTrue,
+        OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundMagnetic => InstrumentChannel.CourseOverGroundMagnetic,
+        OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue => InstrumentChannel.HeadingTrue,
+        OnaPlotter.Utilities.SkPaths.Navigation.HeadingMagnetic => InstrumentChannel.HeadingMagnetic,
+        OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent => InstrumentChannel.WindAngleApparent,
+        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent => InstrumentChannel.WindSpeedApparent,
+        OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater => InstrumentChannel.WindAngleTrue,
+        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue => InstrumentChannel.WindSpeedTrue,
+        OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue => InstrumentChannel.WindDirectionTrue,
+        OnaPlotter.Utilities.SkPaths.Environment.Current.SetTrue => InstrumentChannel.CurrentSet,
+        OnaPlotter.Utilities.SkPaths.Environment.Current.Drift => InstrumentChannel.CurrentDrift,
+        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowKeel => InstrumentChannel.DepthBelowKeel,
+        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer => InstrumentChannel.DepthBelowTransducer,
+        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowSurface => InstrumentChannel.DepthBelowSurface,
+        OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius => InstrumentChannel.AnchorCurrentRadius,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The server published null on <paramref name="path"/>: the source
+    /// has no value (sensor reports "not available", a derived value lost
+    /// an input). The channel reads stale at once; its last reading keeps
+    /// its age, so <see cref="IsPositionFixLost"/> still counts from the
+    /// last real fix. Returns true when the channel turned stale.
+    /// </summary>
+    public bool Withdraw(string path)
+    {
+        if (ChannelOf(path) is not { } channel) return false;
+        lock (_lock) return _instruments.Withdraw(channel);
+    }
+
+    /// <summary>
+    /// True when a fix is held but its last live reading (or, never
+    /// confirmed, its arrival) is <see cref="InstrumentFreshness.LostAfter"/>
+    /// (30 s) old or more, on the monotonic clock and read live. Position,
+    /// SOG and COG then describe where the boat was, not where it is, so
+    /// geometry-based alarms (CPA, hazard regions) must not run on them.
+    /// A replayed or withdrawn fix doesn't restart the count.
+    /// </summary>
+    public bool IsPositionFixLost => _instruments.IsLost(InstrumentChannel.Position);
+
+    /// <summary>
+    /// Own motion is lost while the fix may still be live: SOG is lost, or
+    /// every COG is lost (or withdrawn and lost) while the last known SOG
+    /// says the boat moves. CPA then has no own motion to project
+    /// (<see cref="SpeedOverGroundLastKnown"/>,
+    /// <see cref="CourseOverGroundTrueResolved"/> read null), and POSITION
+    /// LOST says so instead of the collision alarm going silent. A boat at
+    /// rest whose GPS sends no track (RMC with an empty course) is not
+    /// lost: CPA counts it as stopped.
+    /// </summary>
+    public bool IsMotionLost
+    {
+        get
+        {
+            if (_instruments.IsLost(InstrumentChannel.SpeedOverGround)) return true;
+            bool cogHeld = _instruments.IsHeld(InstrumentChannel.CourseOverGroundTrue)
+                || _instruments.IsHeld(InstrumentChannel.CourseOverGroundMagnetic);
+            if (!cogHeld || CourseOverGroundTrueResolved is not null) return false;
+            return SpeedOverGroundLastKnown is double sog && sog >= OnaPlotter.Utilities.Cpa.StationaryMs;
+        }
+    }
+
+    /// <summary>The fix or the own motion is lost: CPA stops (the chip and
+    /// the vessel list show no local band) and POSITION LOST shows.</summary>
+    public bool IsFixOrMotionLost => IsPositionFixLost || IsMotionLost;
+
+    /// <summary>The anchor plugin's measured distance to the anchor
+    /// (<c>navigation.anchor.currentRadius</c>); null unless live.</summary>
+    public double? AnchorCurrentRadius => Live(InstrumentChannel.AnchorCurrentRadius);
+
+    /// <summary>Last known <see cref="AnchorCurrentRadius"/> while younger
+    /// than <see cref="InstrumentFreshness.LostAfter"/>: the drag check
+    /// rides through a short GPS gap on it and stops on a frozen one.</summary>
+    public double? AnchorCurrentRadiusLastKnown => _instruments.LastKnown(InstrumentChannel.AnchorCurrentRadius);
 
     // --- Heading / COG: true + magnetic variants ---
     // Servers vary in which heading/COG path they publish. Fluxgate
@@ -147,17 +318,21 @@ public sealed class NavigationData
     // shows up. Falling back to the other side when the preferred one
     // is null keeps the HUD from going blank on a mis-configured server.
 
-    /// <summary>Raw <c>navigation.headingTrue</c> value (radians, 0..2π).</summary>
-    public double? HeadingTrue { get; private set; }
+    /// <summary>Raw <c>navigation.headingTrue</c> value (radians, 0..2π);
+    /// null once stale.</summary>
+    public double? HeadingTrue => Live(InstrumentChannel.HeadingTrue);
 
-    /// <summary>Raw <c>navigation.headingMagnetic</c> value (radians, 0..2π).</summary>
-    public double? HeadingMagnetic { get; private set; }
+    /// <summary>Raw <c>navigation.headingMagnetic</c> value (radians, 0..2π);
+    /// null once stale.</summary>
+    public double? HeadingMagnetic => Live(InstrumentChannel.HeadingMagnetic);
 
-    /// <summary>Raw <c>navigation.courseOverGroundTrue</c> value (radians, 0..2π).</summary>
-    public double? CourseOverGroundTrue { get; private set; }
+    /// <summary>Raw <c>navigation.courseOverGroundTrue</c> value (radians, 0..2π);
+    /// null once stale.</summary>
+    public double? CourseOverGroundTrue => Live(InstrumentChannel.CourseOverGroundTrue);
 
-    /// <summary>Raw <c>navigation.courseOverGroundMagnetic</c> value (radians, 0..2π).</summary>
-    public double? CourseOverGroundMagnetic { get; private set; }
+    /// <summary>Raw <c>navigation.courseOverGroundMagnetic</c> value (radians, 0..2π);
+    /// null once stale.</summary>
+    public double? CourseOverGroundMagnetic => Live(InstrumentChannel.CourseOverGroundMagnetic);
 
     /// <summary>When true, <see cref="Heading"/> resolves to
     /// <see cref="HeadingMagnetic"/> first with <see cref="HeadingTrue"/>
@@ -242,34 +417,68 @@ public sealed class NavigationData
     public double? MagneticVariation { get; private set; }
 
     /// <summary>True-north course over ground in radians (0..2π) for
-    /// anything drawn or classified against true north: the own CPA
-    /// point, COLREGS, the SailSteer course line, the recorded track.
-    /// <see cref="CourseOverGroundTrue"/>, else
+    /// anything drawn against true north from the live course: the
+    /// SailSteer course line (<c>ChartRotation.CourseTrueRad</c>).
+    /// Live <see cref="CourseOverGroundTrue"/>, else live
     /// <see cref="CourseOverGroundMagnetic"/> + <see cref="MagneticVariation"/>;
     /// null otherwise, never the uncorrected magnetic value.</summary>
     public double? CourseOverGroundTrueStrict =>
         CourseOverGroundTrue
         ?? (CourseOverGroundMagnetic is double m ? MagneticToTrue(m) : null);
 
-    /// <summary>Course for the CPA ALARM only: <see cref="CourseOverGroundTrueStrict"/>,
-    /// else the uncorrected <see cref="CourseOverGroundMagnetic"/> as an
-    /// approximation (<see cref="CourseOverGroundIsApproximate"/>): off by
-    /// the local variation, but a slightly wrong course still raises a
-    /// collision warning where no course raises none. Nothing is drawn or
-    /// classified from the approximation. Null when no COG is published.</summary>
+    /// <summary>
+    /// <see cref="CourseOverGroundTrueStrict"/> for the CPA family's
+    /// geometry and COLREGS (the own CPA point, the vessel list, the
+    /// COLREGS suffix), riding a short GPS gap on the last known course
+    /// like <see cref="Latitude"/>, but only while younger than
+    /// <see cref="InstrumentFreshness.LostAfter"/>; then
+    /// <see cref="IsMotionLost"/> hands over to POSITION LOST. A live
+    /// reading beats a last-known one; never the uncorrected magnetic value.
+    /// <list type="number">
+    /// <item>Live COG true.</item>
+    /// <item>Live COG magnetic + <see cref="MagneticVariation"/>.</item>
+    /// <item>Last-known COG true.</item>
+    /// <item>Last-known COG magnetic + <see cref="MagneticVariation"/>.</item>
+    /// </list>
+    /// </summary>
+    public double? CourseOverGroundTrueStrictLastKnown
+    {
+        get
+        {
+            if (CourseOverGroundTrueStrict is double live) return live;
+            if (_instruments.LastKnown(InstrumentChannel.CourseOverGroundTrue) is double t) return t;
+            return _instruments.LastKnown(InstrumentChannel.CourseOverGroundMagnetic) is double m ? MagneticToTrue(m) : null;
+        }
+    }
+
+    /// <summary>Course for the CPA ALARM only:
+    /// <see cref="CourseOverGroundTrueStrictLastKnown"/>, else the last
+    /// known uncorrected magnetic COG as an approximation
+    /// (<see cref="CourseOverGroundIsApproximate"/>): off by the local
+    /// variation, but a slightly wrong course still raises a collision
+    /// warning where no course raises none. Nothing is drawn or classified
+    /// from the approximation. Null when no COG is known.</summary>
     public double? CourseOverGroundTrueResolved =>
-        CourseOverGroundTrueStrict ?? CourseOverGroundMagnetic;
+        CourseOverGroundTrueStrictLastKnown ?? _instruments.LastKnown(InstrumentChannel.CourseOverGroundMagnetic);
 
     /// <summary>True when <see cref="CourseOverGroundTrueResolved"/> is the
     /// uncorrected magnetic COG (no true COG, no variation).</summary>
     public bool CourseOverGroundIsApproximate =>
-        CourseOverGroundTrueStrict is null && CourseOverGroundMagnetic is not null;
+        CourseOverGroundTrueStrictLastKnown is null
+        && _instruments.LastKnown(InstrumentChannel.CourseOverGroundMagnetic) is not null;
 
-    public double? WindAngleApparent { get; private set; }
-    public double? WindSpeedApparent { get; private set; }
-    public double? WindAngleTrue { get; private set; }       // TWA (radians, -PI to PI relative to bow)
-    public double? WindSpeedTrue { get; private set; }       // TWS (m/s)
-    public double? WindDirectionTrue { get; private set; }   // TWD (radians, 0 to 2PI from north)
+    /// <summary>Last known speed over ground in m/s while younger than
+    /// <see cref="InstrumentFreshness.LostAfter"/>: the CPA family's
+    /// companion to <see cref="CourseOverGroundTrueResolved"/>.
+    /// Everything else reads <see cref="SpeedOverGround"/>.</summary>
+    public double? SpeedOverGroundLastKnown => _instruments.LastKnown(InstrumentChannel.SpeedOverGround);
+
+    // Wind readings, each null once stale.
+    public double? WindAngleApparent => Live(InstrumentChannel.WindAngleApparent);  // AWA (radians, -PI to PI relative to bow)
+    public double? WindSpeedApparent => Live(InstrumentChannel.WindSpeedApparent);  // AWS (m/s)
+    public double? WindAngleTrue => Live(InstrumentChannel.WindAngleTrue);          // TWA (radians, -PI to PI relative to bow)
+    public double? WindSpeedTrue => Live(InstrumentChannel.WindSpeedTrue);          // TWS (m/s)
+    public double? WindDirectionTrue => Live(InstrumentChannel.WindDirectionTrue);  // TWD (radians, 0 to 2PI from north)
     /// <summary>UTC timestamp of the most recent SignalK delta the
     /// client received. Updated regardless of which path(s) the delta
     /// carried, so it answers "when did we last hear from the server?"
@@ -281,7 +490,6 @@ public sealed class NavigationData
     public double? AnchorLatitude { get; private set; }
     public double? AnchorLongitude { get; private set; }
     public double? AnchorMaxRadius { get; private set; }
-    public double? AnchorCurrentRadius { get; private set; }
     /// <summary>The largest <see cref="AnchorCurrentRadius"/> observed
     /// since the anchor was dropped this session. Helm reads it as
     /// "we drifted to X m at peak; the alarm threshold is Y m" without
@@ -501,8 +709,9 @@ public sealed class NavigationData
     public double? RudderAngle { get; private set; }
 
     // Tidal current
-    public double? CurrentSet { get; private set; }   // Direction current flows TO (radians)
-    public double? CurrentDrift { get; private set; }  // Speed of current (m/s)
+    // Null once stale.
+    public double? CurrentSet => Live(InstrumentChannel.CurrentSet);      // Direction current flows TO (radians)
+    public double? CurrentDrift => Live(InstrumentChannel.CurrentDrift);  // Speed of current (m/s)
 
     // Tide height + next high/low (published by plugins like mxtide /
     // signalk-tides-api). Heights are metres above chart datum; times
@@ -541,38 +750,81 @@ public sealed class NavigationData
 
     /// <summary>
     /// Applies a single SignalK path/value pair to the navigation state.
-    /// Returns true if the value was recognized and applied.
+    /// Returns true if the value was recognized and applied. A null on an
+    /// <see cref="InstrumentChannel"/> path withdraws it
+    /// (<see cref="Withdraw"/>).
     /// </summary>
-    public bool Apply(string path, DeltaValue rawValue)
+    /// <param name="sourceTicks">Ticks of the Signal K update's
+    /// <c>timestamp</c> (server clock), 0 when it carried none. Tells a
+    /// cache replay, an older reading or a provisional one from a live one
+    /// (<see cref="InstrumentReadings.Record"/>); never used as a clock.</param>
+    /// <param name="source">The update's <c>$source</c>; replays are told
+    /// apart per source.</param>
+    public bool Apply(string path, DeltaValue rawValue, long sourceTicks = 0, string? source = null)
     {
         if (!rawValue.TryGetNumber(out var number))
-            return false;
+            return rawValue.IsNull && Withdraw(path);
         double? value = number;
 
         lock (_lock)
         {
             // A new number / bool / string path needs a property above, a case
             // here and a subscription in SignalkClient.Tiers; see
-            // SelfDeltaHandler for the other shapes.
+            // SelfDeltaHandler for the other shapes. An instrument path that
+            // goes stale is an InstrumentChannel: a Read case here plus its
+            // ChannelOf entry for nulls.
             switch (path)
             {
                 case OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround:
-                    SpeedOverGround = value;
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater:
-                    SpeedThroughWater = value;
+                    Read(InstrumentChannel.SpeedOverGround, number, sourceTicks, source);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue:
-                    CourseOverGroundTrue = value;
+                    Read(InstrumentChannel.CourseOverGroundTrue, number, sourceTicks, source);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundMagnetic:
-                    CourseOverGroundMagnetic = value;
+                    Read(InstrumentChannel.CourseOverGroundMagnetic, number, sourceTicks, source);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue:
-                    HeadingTrue = value;
+                    Read(InstrumentChannel.HeadingTrue, number, sourceTicks, source);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.HeadingMagnetic:
-                    HeadingMagnetic = value;
+                    Read(InstrumentChannel.HeadingMagnetic, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent:
+                    Read(InstrumentChannel.WindAngleApparent, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent:
+                    Read(InstrumentChannel.WindSpeedApparent, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater:
+                    Read(InstrumentChannel.WindAngleTrue, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue:
+                    Read(InstrumentChannel.WindSpeedTrue, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue:
+                    Read(InstrumentChannel.WindDirectionTrue, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Current.SetTrue:
+                    Read(InstrumentChannel.CurrentSet, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Current.Drift:
+                    Read(InstrumentChannel.CurrentDrift, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowKeel:
+                    Read(InstrumentChannel.DepthBelowKeel, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer:
+                    Read(InstrumentChannel.DepthBelowTransducer, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowSurface:
+                    Read(InstrumentChannel.DepthBelowSurface, number, sourceTicks, source);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Position:
+                    // A bare number on navigation.position is malformed.
+                    return false;
+                case OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater:
+                    SpeedThroughWater = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.CollisionAlerts.Paused:
                     // 0 / 1 on the wire; anything non-zero counts as
@@ -602,23 +854,6 @@ public sealed class NavigationData
                     }
                     MagneticVariation = value;
                     break;
-                case "environment.depth.belowTransducer":
-                    Depth = value;
-                    DepthUpdatedUtc = DepthBelowTransducerUpdatedUtc = UtcNow();
-                    break;
-                case "environment.depth.belowSurface":
-                    DepthBelowSurface = value;
-                    DepthUpdatedUtc = DepthBelowSurfaceUpdatedUtc = UtcNow();
-                    break;
-                case "environment.depth.belowKeel":
-                    DepthBelowKeel = value;
-                    // belowKeel updates also refresh the freshness
-                    // timestamp the HUD reads. Otherwise a tab where
-                    // the helm has only belowKeel (no belowTransducer
-                    // on the bus) would show a fresh number badged
-                    // "stale" because DepthUpdatedUtc never advanced.
-                    DepthUpdatedUtc = DepthBelowKeelUpdatedUtc = UtcNow();
-                    break;
                 case "design.draft.current":
                     // Current is the "as-loaded" draft figure; we prefer
                     // it over maximum when both are published.
@@ -630,36 +865,20 @@ public sealed class NavigationData
                     // publish both and .current is the live reading.
                     DraftFromSignalK ??= value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent:
-                    WindAngleApparent = value;
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent:
-                    WindSpeedApparent = value;
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater:
-                    WindAngleTrue = value;
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue:
-                    WindSpeedTrue = value;
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue:
-                    WindDirectionTrue = value;
-                    break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.MaxRadius:
                     AnchorMaxRadius = value;
-                    AnchorRadiusUpdatedUtc = UtcNow();
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius:
-                    AnchorCurrentRadius = value;
-                    AnchorRadiusUpdatedUtc = UtcNow();
                     // Track the peak observed distance so the helm can
                     // tell at a glance "we drifted to N m at the worst,
                     // alarm is M m" without watching the live value
                     // tick up and down. Monotonic until ClearAnchor()
-                    // resets it on the next anchor drop.
-                    if (AnchorPeakRadius is null || value > AnchorPeakRadius.Value)
+                    // resets it on the next anchor drop. Live readings
+                    // only: a cached replay is no measurement.
+                    if (Read(InstrumentChannel.AnchorCurrentRadius, number, sourceTicks, source) == ReadingKind.Live
+                        && (AnchorPeakRadius is null || number > AnchorPeakRadius.Value))
                     {
-                        AnchorPeakRadius = value;
+                        AnchorPeakRadius = number;
                     }
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.BearingTrue:
@@ -716,12 +935,6 @@ public sealed class NavigationData
                     // the SignalK spec path for the actual rudder position.
                     RudderAngle ??= value;
                     break;
-                case "environment.current.setTrue":
-                    CurrentSet = value;
-                    break;
-                case "environment.current.drift":
-                    CurrentDrift = value;
-                    break;
                 case "environment.tide.heightNow":
                     TideHeightNow = value;
                     break;
@@ -770,15 +983,25 @@ public sealed class NavigationData
     }
 
     /// <summary>
-    /// Applies a position update (latitude/longitude).
+    /// Applies a position update (latitude/longitude). The coordinates
+    /// stay readable once stale (the last fix); see
+    /// <see cref="IsPositionStale"/>.
     /// </summary>
-    public void ApplyPosition(double latitude, double longitude)
+    /// <param name="sourceTicks">As for <see cref="Apply"/>.</param>
+    /// <param name="source">As for <see cref="Apply"/>.</param>
+    public void ApplyPosition(double latitude, double longitude, long sourceTicks = 0, string? source = null)
     {
         lock (_lock)
         {
+            bool wasLive = _instruments.IsLive(InstrumentChannel.Position);
+            bool wasHeld = _instruments.IsHeld(InstrumentChannel.Position);
+            var kind = _instruments.Record(InstrumentChannel.Position, sourceTicks, source);
+            if (kind == ReadingKind.Replay || (kind == ReadingKind.Provisional && wasLive)) return;
             Latitude = latitude;
             Longitude = longitude;
-            PositionUpdatedUtc = UtcNow();
+            // The display time follows the clock the fix ages on: a live
+            // fix, or the arrival of the first (provisional) one.
+            if (kind == ReadingKind.Live || !wasHeld) PositionUpdatedUtc = UtcNow();
         }
     }
 
@@ -818,7 +1041,7 @@ public sealed class NavigationData
             if (isReDrop)
             {
                 AnchorPeakRadius = null;
-                AnchorCurrentRadius = null;
+                _instruments.Forget(InstrumentChannel.AnchorCurrentRadius);
             }
         }
     }
@@ -896,7 +1119,6 @@ public sealed class NavigationData
         lock (_lock)
         {
             AnchorMaxRadius = null;
-            AnchorRadiusUpdatedUtc = UtcNow();
         }
     }
 
@@ -907,7 +1129,7 @@ public sealed class NavigationData
             AnchorLatitude = null;
             AnchorLongitude = null;
             AnchorMaxRadius = null;
-            AnchorCurrentRadius = null;
+            _instruments.Forget(InstrumentChannel.AnchorCurrentRadius);
             // Peak resets so the next anchor drop starts from zero -
             // helm doesn't want yesterday's peak greeting them on
             // tonight's arrival.
@@ -922,15 +1144,6 @@ public sealed class NavigationData
             AnchorApparentBearing = null;
             AnchorRodeLength = null;
             AnchorDistanceFromBow = null;
-            // Clear the freshness stamp too. Without this, a raise
-            // followed by a fresh drop reports Live freshness the
-            // moment the new position lands but BEFORE any radius
-            // delta arrives - the HUD's staleness badge would
-            // therefore show a Live anchor with null max/current
-            // radius, masking the "Missing" state. The next radius
-            // delta will set this stamp; until then it should be
-            // null so FreshnessOf reads as Missing.
-            AnchorRadiusUpdatedUtc = null;
         }
     }
 

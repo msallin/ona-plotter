@@ -71,8 +71,10 @@ public class CollisionAlertsPipelineTests
         public IReadOnlyList<AlarmInfo> Evaluate()
         {
             Time.Advance(TimeSpan.FromSeconds(2));
-            // Keep both fixes fresh, as the live feed would.
+            // Keep both fixes (and own motion) fresh, as the live feed would.
             Own.ApplyPosition(25.0, -77.0);
+            Own.Apply("navigation.courseOverGroundTrue", 0.0);
+            Own.Apply("navigation.speedOverGround", 5.0);
             Ais.Apply(Context, "navigation.position", JsonSerializer.SerializeToElement(new { latitude = 25.0054, longitude = -77.0 }));
             Manager.Evaluate(Own, Ais.GetVessels());
             return Manager.AllActiveAlarms;

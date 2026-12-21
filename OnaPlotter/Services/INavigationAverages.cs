@@ -54,8 +54,6 @@ public interface INavigationAverages
     double? AwsMean10Min { get; }
     /// <summary>30-second mean SOG (m/s) - wave-noise smoothing.</summary>
     double? SogMean30Sec { get; }
-    /// <summary>60-second mean VMG (m/s) - gust-bounce smoothing.</summary>
-    double? VmgMean1Min { get; }
     /// <summary>30-second circular mean of <c>navigation.courseOverGroundTrue</c>
     /// in radians. Independent of the helm's true-vs-magnetic pick
     /// so the helm's CogReadoutSource / OwnCogVectorSource can mix

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -35,8 +36,18 @@ public enum ChartRotationFallback
 /// </summary>
 /// <param name="HeadUpRad"><see cref="ChartRotation.HeadUpTrueRad"/>.</param>
 /// <param name="CourseUpRad">The own COG vector's true angle, so the
-/// vector points straight up in course-up.</param>
-public readonly record struct FrameRotation(double? HeadUpRad, double? CourseUpRad);
+/// vector points straight up in course-up; null while the fix is stale.</param>
+/// <param name="HeadingStale">The compass went silent
+/// (<see cref="NavigationData.IsHeadingStale"/>), as opposed to a boat
+/// without a true heading. C# only: it words the chip.</param>
+/// <param name="PositionStale">The fix is stale
+/// (<see cref="NavigationData.IsPositionStale"/>). C# only: it words the
+/// chip.</param>
+public readonly record struct FrameRotation(
+    double? HeadUpRad,
+    double? CourseUpRad,
+    [property: JsonIgnore] bool HeadingStale = false,
+    [property: JsonIgnore] bool PositionStale = false);
 
 /// <summary>
 /// The rule for a course-up / head-up chart that has no true angle to
@@ -81,7 +92,9 @@ public static class ChartRotation
         (orientation, rotation) switch
         {
             (_, null) => ChartRotationFallback.None,
+            ("head", { HeadUpRad: null, HeadingStale: true }) => ChartRotationFallback.HeadingStale,
             ("head", { HeadUpRad: null }) => ChartRotationFallback.NoTrueHeading,
+            ("course", { CourseUpRad: null, PositionStale: true }) => ChartRotationFallback.PositionStale,
             ("course", { CourseUpRad: null }) => ChartRotationFallback.NoTrueCourse,
             _ => ChartRotationFallback.None,
         };

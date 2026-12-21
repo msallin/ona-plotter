@@ -34,13 +34,26 @@ public sealed class PositionLostAlarmRule : IAlarmRule
     {
         if (!_client.IsConnected) return null;
         var data = ctx.Data;
-        if (!data.IsPositionFixLost || data.PositionUpdatedUtc is not { } lastFix) return null;
-
-        int seconds = (int)(ctx.Now - lastFix).TotalSeconds;
+        string message;
+        if (data.IsPositionFixLost && data.PositionUpdatedUtc is { } lastFix)
+        {
+            int seconds = (int)(ctx.Now - lastFix).TotalSeconds;
+            message = $"No GPS fix for {seconds} s - CPA and hazard alarms paused";
+        }
+        else if (data.IsMotionLost)
+        {
+            // The fix still comes, but SOG / COG went silent: CPA has no own
+            // motion to project and would otherwise stop without a word.
+            message = "No SOG / COG for 30 s or more - CPA alarm paused";
+        }
+        else
+        {
+            return null;
+        }
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"No GPS fix for {seconds} s - CPA and hazard alarms paused",
+            Message: message,
             Severity: AlarmSeverity.Warn,
             // TTI=0: the condition is current, not pending.
             TimeToEventMinutes: 0);

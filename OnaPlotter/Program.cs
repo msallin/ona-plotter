@@ -131,6 +131,7 @@ builder.Services.AddSingleton<IAlarmRule, CollisionAlertsAlarmRule>();
 builder.Services.AddSingleton<DeadmanTracker>();
 builder.Services.AddSingleton<IAlarmRule, DeadmanAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, PositionLostAlarmRule>();
+builder.Services.AddSingleton<IAlarmRule, DepthLostAlarmRule>();
 // Warnings from the server's weather provider (WeatherPoller fills the store).
 builder.Services.AddSingleton<IAlarmRule, WeatherWarningAlarmRule>();
 builder.Services.AddSingleton<IAlarmManager, AlarmManager>();

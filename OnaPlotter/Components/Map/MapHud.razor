@@ -30,25 +30,25 @@
 @if (ShowSafetyStrip)
 {
     var stripDepth = Data.DepthBelowKeel ?? Data.Depth;
-    var stripDepthFreshness = Data.FreshnessOf(Data.DepthUpdatedUtc);
+    var stripDepthFreshness = Data.DepthFreshness;
     <div class="hud-panel hud-card hud-safety-strip" role="group" aria-label="Depth and speed over ground">
         <div class="hud-safety-cell">
             <div class="hud-label">
                 Depth
                 @if (stripDepthFreshness == FieldFreshness.Stale)
                 {
-                    <span class="hud-stale-badge" title="Depth not updated in >10s">stale</span>
+                    <span class="hud-stale-badge" title="No live depth for 10 s or more: the last value is not shown">No live depth</span>
                 }
                 else if (stripDepthFreshness == FieldFreshness.Dead)
                 {
-                    <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for >30s - do not rely on this reading">dead</span>
+                    <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for 30 s or more: SHALLOW can't warn (DEPTH LOST)">Depth lost</span>
                 }
             </div>
             @* Fixed Format.DepthClass bands, not DepthAlarmThreshold: the depth alarm itself is the MainLayout banner. *@
             <div class="hud-value hud-safety-depth @Format.DepthClass(stripDepth) @(stripDepthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Format.Depth(stripDepth)<span class="hud-unit">m</span>@if (Format.IsShallow(stripDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }</div>
         </div>
         <div class="hud-safety-cell">
-            <div class="hud-label">SOG</div>
+            <div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
             <div class="hud-value hud-safety-sog">@Format.Speed(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">kn</span></div>
         </div>
     </div>
@@ -70,7 +70,7 @@
          @onclick='() => ToggleExpanded(CornerTopLeft)' @onclick:stopPropagation
          @onkeydown='e => OnHudKeyDown(e, CornerTopLeft)'
          title="Click for more detail">
-        <div class="hud-label">SOG</div>
+        <div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
         @* Smoothed value (30 s mean, wave-noise filter) is the
            primary readout once the buffer warms up; live SOG falls
            back during the 15 s warmup window. The dual "live (avg)"
@@ -81,7 +81,7 @@
              title="@(Avg.SogMean30Sec is not null ? "30s mean SOG" : "Live SOG (smoothed value pending)")">
             @Format.Speed(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">kn</span>
         </div>
-        <div class="hud-label" style="margin-top:4px;">COG</div>
+        <div class="hud-label" style="margin-top:4px;">COG @StaleBadges.Cog(Data, _cog?.Rad)</div>
         <div class="hud-value"
              title="@CogReadoutTooltip">
             <DirectionValue Reading="_cog" />
@@ -90,7 +90,13 @@
            would keep the card narrow but cramps SOG/COG - the wider
            single-line position lets the hero numbers above breathe.
            Expanded view adds the DMS-formatted row underneath. *@
-        <div class="hud-position">@NauticalFormat.FormatPosition(Data.Latitude, Data.Longitude)</div>
+        @* A stale fix stays readable (a radio call, MOB) but struck
+           through and badged, never as a live position. *@
+        <div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@NauticalFormat.FormatPosition(Data.Latitude, Data.Longitude)</div>
+        @if (Data.IsPositionStale)
+        {
+            <div class="hud-label">@StaleBadges.Position(Data)</div>
+        }
         @if (IsExpanded(CornerTopLeft))
         {
             <div class="hud-extra">
@@ -140,7 +146,7 @@
            shows apparent wind speed (smoothed); TWA / TWS appear in
            the expanded view for the helm who wants the precise
            true-wind numbers. *@
-        <div class="hud-label" title="Apparent + True wind: AW arrow (blue) is what you feel; TW arrow (green) is what a stationary observer would measure. The angle between them is the lift/header.">AW/TW</div>
+        <div class="hud-label" title="Apparent + True wind: AW arrow (blue) is what you feel; TW arrow (green) is what a stationary observer would measure. The angle between them is the lift/header.">AW/TW @StaleBadges.AnyWind(Data)</div>
         @* Same dial radius as the HDG compass (r=24 in a -26..26 viewBox)
            so the two dials read as a matched pair across the right column. *@
         <svg width="52" height="52" viewBox="-26 -26 52 52" class="wind-dial"
@@ -157,14 +163,16 @@
             <line x1="-24" y1="0" x2="-20" y2="0" class="hud-dial-tick-minor" stroke-width="1"/>
             <line x1="20" y1="0"  x2="24" y2="0"  class="hud-dial-tick-minor" stroke-width="1"/>
             @* True wind first so apparent overlays it. Both arrows scaled
-               to match the HDG needle proportions. *@
-            @if (Data.WindSpeedTrue is not null)
+               to match the HDG needle proportions. An arrow needs a live
+               angle as well as a live speed: without the angle it would
+               point at the bow, a head wind nobody measured. *@
+            @if (Data.WindSpeedTrue is not null && Data.WindAngleTrue is not null)
             {
                 <g style="transform: rotate(@TrueWindAngleDegStr);">
                     <polygon points="0,-20 4,-7 0,-11 -4,-7" fill="#22c55e" opacity="0.85"/>
                 </g>
             }
-            @if (Data.WindSpeedApparent is not null)
+            @if (Data.WindSpeedApparent is not null && Data.WindAngleApparent is not null)
             {
                 <g style="transform: rotate(@WindAngleDegStr);">
                     <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#3b82f6"/>
@@ -177,7 +185,7 @@
            number; the gust / mean pair is a candidate for big-screen
            mode where there's room. The expanded view spells out
            AWA + TWS + TWA + TWD numerically. *@
-        @if (Data.WindSpeedApparent is not null)
+        @if (Data.WindSpeedApparent is not null || Stale(InstrumentChannel.WindSpeedApparent))
         {
             <div class="hud-value"
                  title="@(Avg.AwsMean1Min is not null ? "1 min mean AWS" : "Live AWS (smoothed value pending)")">
@@ -193,35 +201,35 @@
                    it out. The two-letter prefix is too compact to
                    spell out inline without breaking the column-aligned
                    readout, so the title attribute carries it. *@
-                @if (SignedAwa is string awa)
+                @if (SignedAwa is not null || Stale(InstrumentChannel.WindAngleApparent))
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k" title="Apparent Wind Angle: angle off the bow (P/S) of the wind you feel underway.">AWA</span>
-                        <span class="hud-extra-v">@awa</span>
+                        <span class="hud-extra-v">@(SignedAwa ?? "--")</span>
                     </div>
                 }
-                @if (Data.WindSpeedApparent is not null)
+                @if (Data.WindSpeedApparent is not null || Stale(InstrumentChannel.WindSpeedApparent))
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k" title="Apparent Wind Speed: wind you feel underway (vector sum of true wind + boat motion).">AWS</span>
                         <span class="hud-extra-v">@Format.Speed(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">kn</span></span>
                     </div>
                 }
-                @if (SignedTwa is string twa)
+                @if (SignedTwa is not null || Stale(InstrumentChannel.WindAngleTrue))
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k" title="True Wind Angle: angle off the bow (P/S) of the wind a stationary observer would measure.">TWA</span>
-                        <span class="hud-extra-v">@twa</span>
+                        <span class="hud-extra-v">@(SignedTwa ?? "--")</span>
                     </div>
                 }
-                @if (Data.WindSpeedTrue is not null)
+                @if (Data.WindSpeedTrue is not null || Stale(InstrumentChannel.WindSpeedTrue))
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k" title="True Wind Speed: wind speed independent of boat motion.">TWS</span>
                         <span class="hud-extra-v">@Format.Speed(Avg.TwsMean1Min ?? Data.WindSpeedTrue)<span class="hud-unit">kn</span></span>
                     </div>
                 }
-                @if (Data.WindDirectionTrue is not null)
+                @if (Data.WindDirectionTrue is not null || Stale(InstrumentChannel.WindDirectionTrue))
                 {
                     <div class="hud-extra-row" title="True wind direction (compass, from)">
                         <span class="hud-extra-k" title="True Wind Direction: compass bearing the true wind is coming FROM.">TWD</span>
@@ -263,15 +271,15 @@
         <div class="hud-label">
             Depth
             @{
-                var depthFreshness = Data.FreshnessOf(Data.DepthUpdatedUtc);
+                var depthFreshness = Data.DepthFreshness;
             }
             @if (depthFreshness == FieldFreshness.Stale)
             {
-                <span class="hud-stale-badge" title="Depth not updated in >10s">stale</span>
+                <span class="hud-stale-badge" title="No live depth for 10 s or more: the last value is not shown">No live depth</span>
             }
             else if (depthFreshness == FieldFreshness.Dead)
             {
-                <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for >30s - do not rely on this reading">dead</span>
+                <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for 30 s or more: SHALLOW can't warn (DEPTH LOST)">Depth lost</span>
             }
         </div>
         @* Match HDG / COG sizing (plain .hud-value) instead of the
@@ -358,7 +366,14 @@
                         <span class="hud-extra-v">@stationDistance</span>
                     </div>
                 }
-                @if (Data.CurrentDrift is double drift && Data.CurrentSet is double set)
+                @if (StaleBadges.AnyCurrent(Data) is { } currentBadge)
+                {
+                    <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
+                        <span class="hud-extra-k">Current</span>
+                        <span class="hud-extra-v">--@currentBadge</span>
+                    </div>
+                }
+                else if (Data.CurrentDrift is double drift && Data.CurrentSet is double set)
                 {
                     <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
                         <span class="hud-extra-k">Current</span>
@@ -594,8 +609,10 @@
          @onclick='() => ToggleExpanded(CornerBottomRight)' @onclick:stopPropagation
          @onkeydown='e => OnHudKeyDown(e, CornerBottomRight)'
          title="Click for more detail">
-        <div class="hud-label">HDG</div>
-        <svg width="52" height="52" viewBox="-26 -26 52 52" class="compass-dial">
+        <div class="hud-label">HDG @StaleBadges.AnyHeading(Data)</div>
+        @* A silent compass dims the needle: it holds the last heading
+           so the helm sees where it pointed, not a live reading. *@
+        <svg width="52" height="52" viewBox="-26 -26 52 52" class="compass-dial @(Data.IsHeadingStale ? "hud-value-dead" : "")">
             <circle cx="0" cy="0" r="24" fill="none" class="hud-dial-rim" stroke-width="1"/>
             @SvgTextCls(0, -18, "N", "hud-dial-cardinal-major", 7)
             @SvgTextCls(18, 0, "E", "hud-dial-cardinal-minor", 7)
@@ -1151,6 +1168,11 @@
             : (value >= 0 ? "E" : "W");
         return $"{deg}\u00B0{min:D2}\u2032{sec:F1}\u2033 {hemisphere}";
     }
+
+    // A stale reading reads null (NavigationData), so its number already
+    // shows "--"; its row stays, and StaleBadges says why: the sensor
+    // went silent, as opposed to a boat that has no such sensor.
+    private bool Stale(InstrumentChannel channel) => Data.IsStale(channel);
 
     // Apparent + true wind angles shown as "35\u00B0 STBD" / "90\u00B0 PORT".
     // SignalK publishes the angle in radians relative to bow

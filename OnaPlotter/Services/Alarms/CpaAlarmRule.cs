@@ -124,9 +124,9 @@ public sealed class CpaAlarmRule : IAlarmRule
         if (ctx.Settings.HarborMode) yield break;
 
         var data = ctx.Data;
-        // A frozen own fix would compare live targets against where the
-        // boat was; POSITION LOST tells the helm instead.
-        if (data.IsPositionFixLost) yield break;
+        // A frozen own fix (or own motion) would compare live targets
+        // against where the boat was; POSITION LOST tells the helm instead.
+        if (data.IsFixOrMotionLost) yield break;
         if (CpaOwnState.From(data, ctx.Settings.CpaZoneSet) is not { } own) yield break;
 
         // Drop state for vessels that have left AIS range so the

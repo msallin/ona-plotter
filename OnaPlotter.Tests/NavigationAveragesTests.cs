@@ -126,7 +126,7 @@ public class NavigationAveragesTests
         h.Nav.Apply("navigation.course.calcValues.velocityMadeGood", 5.0);
         h.Sample();
 
-        await Assert.That(h.Avg.VmgMean1Min).IsEqualTo(4.0);
+        await Assert.That(h.Avg.Vmg.Mean(TimeSpan.FromMinutes(1))).IsEqualTo(4.0);
     }
 
     [Test]

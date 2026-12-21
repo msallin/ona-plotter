@@ -28,11 +28,13 @@ internal sealed class OwnTrackRecorder
     }
 
     /// <summary>Called after a self delta changed
-    /// <see cref="NavigationData"/>. Records a point when there is a fix
-    /// and at least <see cref="SampleInterval"/> passed since the last
-    /// one.</summary>
+    /// <see cref="NavigationData"/>. Records a point when there is a fresh
+    /// fix and at least <see cref="SampleInterval"/> passed since the last
+    /// one. A stale fix records nothing: a dead GPS must leave a gap in
+    /// the trail, not a run of points parked at its last position.</summary>
     public void OnSelfDataChanged()
     {
+        if (_data.IsPositionStale) return;
         if (_data.Latitude is not double lat || _data.Longitude is not double lon) return;
 
         var now = _time.GetUtcNow();

@@ -397,6 +397,18 @@ function showOwnIcon(marker, kind) {
     if (kind !== OWN_ICON_RING) rotateMarker(marker, marker._rotRad);
 }
 
+// Dims the own boat while its fix is stale (C#'s positionStale), faded
+// like a stale AIS target so it doesn't read as live. Leaflet keeps the
+// opacity across setIcon; the cache keeps a tick from restyling it when
+// nothing changed.
+const STALE_BOAT_OPACITY = 0.35;
+
+export function markBoatStale(marker, stale) {
+    if (marker._onaStale === stale) return;
+    marker.setOpacity(stale ? STALE_BOAT_OPACITY : 1);
+    marker._onaStale = stale;
+}
+
 function rotateMarker(marker, rad) {
     if (rad == null) return;
     // Cache the inner <svg> + last-applied angle on the marker to avoid
@@ -996,7 +1008,8 @@ let lastRotation = null;
  * `frame` shape (all fields optional where noted):
  *   {
  *     pos: { lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad,
- *            readout: { heading, cog } } | null,
+ *            readout: { heading, cog },
+ *            positionStale: true (omitted when false) } | null,
  *     track: [lat, lon, speedBucket, prevLat, prevLon] | null,
  *     course: { wpLat, wpLon, arrivalRadiusMeters, stopping } | null,
  *     clearCourse: bool,
@@ -1007,6 +1020,8 @@ let lastRotation = null;
  *     bearingRef: { suffix, offsetDeg },
  *     rotation: { headUpRad, courseUpRad }
  *   }
+ * C# decides staleness (MapFrameBuilder); the flags only say what to
+ * draw.
  * Any null / missing field is a no-op on that subsystem. Individual
  * export functions (updatePosition etc.) stay exported so anything
  * outside the per-tick hot path can still call them directly.
@@ -1022,7 +1037,8 @@ export function applyFrame(frame) {
     try {
         if (frame.pos) {
             const p = frame.pos;
-            updatePosition(p.lat, p.lon, p.iconTrueRad, p.cogTrueRad, p.sogMs, p.headingTrueRad, p.readout);
+            updatePosition(p.lat, p.lon, p.iconTrueRad, p.cogTrueRad, p.sogMs, p.headingTrueRad, p.readout,
+                p.positionStale);
         }
         frameStepSucceeded('pos');
     } catch (e) { frameStepFailed('pos', e); }
@@ -1128,7 +1144,10 @@ export function setShipLinesVisible(enabled) {
 // radar. Course-up / head-up turn by the frame's `rotation` instead, so
 // they don't need a fix. `readout` is the popup text in the helm's
 // reference ({ heading: '100°M', cog: '95°T' }); nothing is drawn from it.
-export function updatePosition(lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad, readout) {
+// `positionStale` (C#'s IsPositionStale) dims the boat at its last fix,
+// gives the radar no position and marks the popup.
+export function updatePosition(lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad, readout,
+    positionStale = false) {
     if (!map || !boatMarker) return;
 
     // Push own-boat state into any active radar overlay so its
@@ -1138,12 +1157,18 @@ export function updatePosition(lat, lon, iconTrueRad, cogTrueRad, sogMs, heading
     // variation): the icon angle may be smoothed or COG, and either
     // paints echoes beside their charted objects. With null the
     // overlay paints only spokes that carry a wire bearing; a frame
-    // with none of those clears it and reports noHeading.
-    setRadarBoatState(lat, lon, headingTrueRad ?? null);
+    // with none of those clears it and reports noHeading. A stale fix
+    // gives it no position: it shows NO FIX rather than a picture placed
+    // where the boat was.
+    setRadarBoatState(positionStale ? null : lat, positionStale ? null : lon, headingTrueRad ?? null);
 
     // Stash the latest snapshot on the marker so popupopen can render
     // fresh numbers without a closed-over stale copy.
-    boatMarker._onaSelfData = { lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad, readout };
+    boatMarker._onaSelfData = {
+        lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad, readout,
+        positionStale: !!positionStale,
+    };
+    markBoatStale(boatMarker, !!positionStale);
 
     // Boat marker position. Skip the DOM transform write when lat/lon
     // are unchanged - Leaflet's setLatLng re-projects + writes a

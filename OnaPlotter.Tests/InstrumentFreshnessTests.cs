@@ -1,0 +1,764 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Signalk;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Per-path freshness in <see cref="NavigationData"/> (state in
+/// <see cref="InstrumentReadings"/>): every <see cref="InstrumentChannel"/>
+/// goes stale exactly at its threshold and is lost at 30 s, reads null once
+/// stale, comes back on the next live reading, is withdrawn by a null,
+/// ignores the server's cache replay per source, stays provisional after a
+/// subscribe until a second reading confirms it, is aged on resume, and
+/// nothing on the delta path allocates.
+/// </summary>
+public class InstrumentFreshnessTests
+{
+    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
+
+    /// <summary>One reading of <paramref name="channel"/>.</summary>
+    private static void Feed(NavigationData nav, InstrumentChannel channel, double value,
+        long sourceTicks = 0, string? source = null)
+    {
+        if (channel == InstrumentChannel.Position)
+            nav.ApplyPosition(54.0 + value / 1000, 11.0, sourceTicks, source);
+        else
+            nav.Apply(PathOf(channel), value, sourceTicks, source);
+    }
+
+    /// <summary>The live reading the getters expose; position reads its
+    /// latitude only while live.</summary>
+    private static double? Fresh(NavigationData nav, InstrumentChannel channel) => channel switch
+    {
+        InstrumentChannel.Position => nav.IsPositionStale ? null : nav.Latitude,
+        InstrumentChannel.SpeedOverGround => nav.SpeedOverGround,
+        InstrumentChannel.CourseOverGroundTrue => nav.CourseOverGroundTrue,
+        InstrumentChannel.CourseOverGroundMagnetic => nav.CourseOverGroundMagnetic,
+        InstrumentChannel.HeadingTrue => nav.HeadingTrue,
+        InstrumentChannel.HeadingMagnetic => nav.HeadingMagnetic,
+        InstrumentChannel.WindAngleApparent => nav.WindAngleApparent,
+        InstrumentChannel.WindSpeedApparent => nav.WindSpeedApparent,
+        InstrumentChannel.WindAngleTrue => nav.WindAngleTrue,
+        InstrumentChannel.WindSpeedTrue => nav.WindSpeedTrue,
+        InstrumentChannel.WindDirectionTrue => nav.WindDirectionTrue,
+        InstrumentChannel.CurrentSet => nav.CurrentSet,
+        InstrumentChannel.CurrentDrift => nav.CurrentDrift,
+        InstrumentChannel.DepthBelowKeel => nav.DepthBelowKeel,
+        InstrumentChannel.DepthBelowTransducer => nav.Depth,
+        InstrumentChannel.DepthBelowSurface => nav.DepthBelowSurface,
+        InstrumentChannel.AnchorCurrentRadius => nav.AnchorCurrentRadius,
+        _ => throw new ArgumentOutOfRangeException(nameof(channel)),
+    };
+
+    private static string PathOf(InstrumentChannel channel) => channel switch
+    {
+        InstrumentChannel.Position => SkPaths.Navigation.Position,
+        InstrumentChannel.SpeedOverGround => SkPaths.Navigation.SpeedOverGround,
+        InstrumentChannel.CourseOverGroundTrue => SkPaths.Navigation.CourseOverGroundTrue,
+        InstrumentChannel.CourseOverGroundMagnetic => SkPaths.Navigation.CourseOverGroundMagnetic,
+        InstrumentChannel.HeadingTrue => SkPaths.Navigation.HeadingTrue,
+        InstrumentChannel.HeadingMagnetic => SkPaths.Navigation.HeadingMagnetic,
+        InstrumentChannel.WindAngleApparent => SkPaths.Environment.Wind.AngleApparent,
+        InstrumentChannel.WindSpeedApparent => SkPaths.Environment.Wind.SpeedApparent,
+        InstrumentChannel.WindAngleTrue => SkPaths.Environment.Wind.AngleTrueWater,
+        InstrumentChannel.WindSpeedTrue => SkPaths.Environment.Wind.SpeedTrue,
+        InstrumentChannel.WindDirectionTrue => SkPaths.Environment.Wind.DirectionTrue,
+        InstrumentChannel.CurrentSet => SkPaths.Environment.Current.SetTrue,
+        InstrumentChannel.CurrentDrift => SkPaths.Environment.Current.Drift,
+        InstrumentChannel.DepthBelowKeel => SkPaths.Environment.Depth.BelowKeel,
+        InstrumentChannel.DepthBelowTransducer => SkPaths.Environment.Depth.BelowTransducer,
+        InstrumentChannel.DepthBelowSurface => SkPaths.Environment.Depth.BelowSurface,
+        InstrumentChannel.AnchorCurrentRadius => SkPaths.Navigation.Anchor.CurrentRadius,
+        _ => throw new ArgumentOutOfRangeException(nameof(channel)),
+    };
+
+    private static int StaleBits(NavigationData nav) => (int)(nav.StaleInstruments & 0xFFFFFFFF);
+
+    private static int LostBits(NavigationData nav) => (int)(nav.StaleInstruments >> 32);
+
+    // --- thresholds -------------------------------------------------------
+
+    [Test]
+    public async Task EveryChannel_HasAPositiveThreshold_ItsOwnBit_APath_AndAGetter()
+    {
+        // A channel added without a threshold, a path or a getter throws
+        // here; one past the 32nd would share a bit with another.
+        int seen = 0;
+        foreach (var c in Enum.GetValues<InstrumentChannel>())
+        {
+            await Assert.That(InstrumentFreshness.StaleAfter(c)).IsGreaterThan(TimeSpan.Zero);
+            await Assert.That(InstrumentFreshness.StaleAfter(c)).IsLessThanOrEqualTo(InstrumentFreshness.LostAfter);
+            int bit = InstrumentFreshness.Bit(c);
+            await Assert.That(seen & bit).IsEqualTo(0);
+            seen |= bit;
+
+            // Number path applies, null path withdraws.
+            var nav = new NavigationData(NewClock());
+            Feed(nav, c, 1.5);
+            await Assert.That(Fresh(nav, c)).IsNotNull();
+            await Assert.That(nav.Withdraw(PathOf(c))).IsTrue();
+            await Assert.That(Fresh(nav, c)).IsNull();
+        }
+        await Assert.That(InstrumentFreshness.ChannelCount).IsLessThanOrEqualTo(32);
+    }
+
+    [Test]
+    [Arguments(InstrumentChannel.Position, 10)]
+    [Arguments(InstrumentChannel.SpeedOverGround, 10)]
+    [Arguments(InstrumentChannel.CourseOverGroundTrue, 10)]
+    [Arguments(InstrumentChannel.CourseOverGroundMagnetic, 10)]
+    [Arguments(InstrumentChannel.HeadingTrue, 5)]
+    [Arguments(InstrumentChannel.HeadingMagnetic, 5)]
+    [Arguments(InstrumentChannel.WindAngleApparent, 10)]
+    [Arguments(InstrumentChannel.WindSpeedApparent, 10)]
+    [Arguments(InstrumentChannel.WindAngleTrue, 10)]
+    [Arguments(InstrumentChannel.WindSpeedTrue, 10)]
+    [Arguments(InstrumentChannel.WindDirectionTrue, 10)]
+    [Arguments(InstrumentChannel.CurrentSet, 30)]
+    [Arguments(InstrumentChannel.CurrentDrift, 30)]
+    [Arguments(InstrumentChannel.DepthBelowKeel, 10)]
+    [Arguments(InstrumentChannel.DepthBelowTransducer, 10)]
+    [Arguments(InstrumentChannel.DepthBelowSurface, 10)]
+    [Arguments(InstrumentChannel.AnchorCurrentRadius, 10)]
+    public async Task Channel_GoesStale_ExactlyAtItsThreshold(InstrumentChannel channel, int seconds)
+    {
+        // The table the helm relies on: position / COG / SOG, wind, depth
+        // and anchor distance 10 s, heading 5 s, current 30 s. One tick
+        // before the threshold the reading is live; at it, it is gone.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        Feed(nav, channel, 1.5);
+        await Assert.That(InstrumentFreshness.StaleAfter(channel)).IsEqualTo(TimeSpan.FromSeconds(seconds));
+
+        clock.Advance(TimeSpan.FromSeconds(seconds) - TimeSpan.FromTicks(1));
+        await Assert.That(nav.RefreshFreshness()).IsFalse();
+        await Assert.That(nav.IsStale(channel)).IsFalse();
+        await Assert.That(Fresh(nav, channel)).IsNotNull();
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        await Assert.That(nav.RefreshFreshness()).IsTrue();
+        await Assert.That(nav.IsStale(channel)).IsTrue();
+        await Assert.That(Fresh(nav, channel)).IsNull();
+        await Assert.That(StaleBits(nav)).IsEqualTo(InstrumentFreshness.Bit(channel));
+    }
+
+    [Test]
+    [Arguments(InstrumentChannel.Position)]
+    [Arguments(InstrumentChannel.SpeedOverGround)]
+    [Arguments(InstrumentChannel.DepthBelowKeel)]
+    [Arguments(InstrumentChannel.AnchorCurrentRadius)]
+    public async Task Channel_IsLost_ExactlyAt30s_AndTheRefreshSaysSo(InstrumentChannel channel)
+    {
+        // The 30 s edge where the alarms hand over (POSITION LOST, DEPTH
+        // LOST): read live, and announced by the refresh so the watch
+        // re-evaluates the alarms at that moment.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        Feed(nav, channel, 1.5);
+        clock.Advance(InstrumentFreshness.LostAfter - TimeSpan.FromTicks(1));
+        nav.RefreshFreshness();
+        await Assert.That(LostBits(nav)).IsEqualTo(0);
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        await Assert.That(nav.RefreshFreshness()).IsTrue();
+        await Assert.That(LostBits(nav)).IsEqualTo(InstrumentFreshness.Bit(channel));
+    }
+
+    [Test]
+    [Arguments(InstrumentChannel.Position)]
+    [Arguments(InstrumentChannel.HeadingTrue)]
+    [Arguments(InstrumentChannel.WindDirectionTrue)]
+    [Arguments(InstrumentChannel.CurrentDrift)]
+    [Arguments(InstrumentChannel.DepthBelowTransducer)]
+    public async Task FreshReading_RestoresAStaleChannel_AtOnce(InstrumentChannel channel)
+    {
+        // The sensor comes back: its next reading is live without waiting
+        // for the watch, and the watch then has nothing to report.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        Feed(nav, channel, 1.5);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsStale(channel)).IsTrue();
+
+        Feed(nav, channel, 2.5);
+        await Assert.That(nav.IsStale(channel)).IsFalse();
+        await Assert.That(Fresh(nav, channel)).IsNotNull();
+        await Assert.That(nav.RefreshFreshness()).IsFalse();
+    }
+
+    [Test]
+    public async Task NeverReceived_IsMissing_NotStale()
+    {
+        // A boat without a wind sensor: no reading, so nothing to mark
+        // stale however long it runs.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        clock.Advance(TimeSpan.FromHours(1));
+        await Assert.That(nav.RefreshFreshness()).IsFalse();
+        await Assert.That(nav.StaleInstruments).IsEqualTo(0L);
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        await Assert.That(nav.HasReading(InstrumentChannel.WindSpeedTrue)).IsFalse();
+        await Assert.That(nav.IsHeadingStale).IsFalse();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        await Assert.That(nav.IsMotionLost).IsFalse();
+        await Assert.That(nav.IsDepthLost).IsFalse();
+    }
+
+    [Test]
+    public async Task Staleness_ChangesOnlyOnRefresh_NeverBetweenReads()
+    {
+        // A render reads a value twice (null check, then use); the clock
+        // passing the threshold in between must not turn it null.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Wind.DirectionTrue, 1.0);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(nav.WindDirectionTrue).IsEqualTo(1.0);
+        nav.RefreshFreshness();
+        await Assert.That(nav.WindDirectionTrue).IsNull();
+    }
+
+    [Test]
+    public async Task StaleChannels_AreIndependent()
+    {
+        // Compass dies, wind keeps coming: only heading goes.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0);
+        clock.Advance(TimeSpan.FromSeconds(4));
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.2);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        nav.RefreshFreshness();
+
+        await Assert.That(nav.HeadingTrue).IsNull();
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(6.2);
+        await Assert.That(StaleBits(nav)).IsEqualTo(InstrumentFreshness.Bit(InstrumentChannel.HeadingTrue));
+    }
+
+    // --- position ---------------------------------------------------------
+
+    [Test]
+    public async Task StalePosition_KeepsTheLastFix_Readable()
+    {
+        // The chart keeps the boat at its last fix (marked stale), and MOB
+        // or a radio call still have a position to use.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.1, 11.2);
+        clock.Advance(InstrumentFreshness.PositionStaleAfter);
+        nav.RefreshFreshness();
+
+        await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.Latitude).IsEqualTo(54.1);
+        await Assert.That(nav.Longitude).IsEqualTo(11.2);
+    }
+
+    [Test]
+    public async Task IsPositionFixLost_FollowsTheMonotonicClock_NotTheWallClock()
+    {
+        // The tablet's clock steps an hour (NTP, a time-zone glitch): the
+        // fix is one second old and must not read lost.
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.1, 11.2);
+        clock.Wall += TimeSpan.FromHours(1);
+        clock.Monotonic += TimeSpan.FromSeconds(1);
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        await Assert.That(nav.IsPositionStale).IsFalse();
+    }
+
+    // --- withdrawal (null deltas) -----------------------------------------
+
+    [Test]
+    public async Task Null_WithdrawsAReading_AtOnce()
+    {
+        // derived-data publishes null when it loses an input; the
+        // reading must not outlive it.
+        var nav = new NavigationData(NewClock());
+        nav.Apply(SkPaths.Environment.Wind.DirectionTrue, 1.0);
+
+        await Assert.That(nav.Apply(SkPaths.Environment.Wind.DirectionTrue, DeltaValue.Null)).IsTrue();
+        await Assert.That(nav.WindDirectionTrue).IsNull();
+        await Assert.That(nav.IsStale(InstrumentChannel.WindDirectionTrue)).IsTrue();
+        await Assert.That(nav.IsWithdrawn(InstrumentChannel.WindDirectionTrue)).IsTrue();
+        // A second null changes nothing more.
+        await Assert.That(nav.Withdraw(SkPaths.Environment.Wind.DirectionTrue)).IsFalse();
+
+        nav.Apply(SkPaths.Environment.Wind.DirectionTrue, 1.1);
+        await Assert.That(nav.WindDirectionTrue).IsEqualTo(1.1);
+        await Assert.That(nav.IsWithdrawn(InstrumentChannel.WindDirectionTrue)).IsFalse();
+    }
+
+    [Test]
+    public async Task Withdraw_IgnoresUnknownPaths_AndChannelsNeverReceived()
+    {
+        var nav = new NavigationData(NewClock());
+        await Assert.That(nav.Withdraw("environment.water.temperature")).IsFalse();
+        await Assert.That(nav.Withdraw(SkPaths.Navigation.HeadingTrue)).IsFalse();
+        await Assert.That(nav.StaleInstruments).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task WithdrawnPosition_IsStale_ButFixLostStillCountsFromTheLastFix()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.1, 11.2);
+        clock.Advance(TimeSpan.FromSeconds(20));
+        await Assert.That(nav.Withdraw(SkPaths.Navigation.Position)).IsTrue();
+        await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+
+        // A refresh keeps the withdrawal.
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsPositionStale).IsTrue();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+    }
+
+    // --- cache replay -----------------------------------------------------
+
+    [Test]
+    public async Task ReplayedReading_KeepsItsAge()
+    {
+        // The GPS died 8 s ago; the Wi-Fi blips and the server replays its
+        // cached fix (same update timestamp) on resubscribe. It must still
+        // go stale 10 s after the real fix, and POSITION LOST must not
+        // clear 30 s after it.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        long ts = TestClock.FixedUtcNow.Ticks;
+        nav.ApplyPosition(54.1, 11.2, ts, "gps");
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, ts, "gps");
+        var fixUtc = nav.PositionUpdatedUtc;
+
+        clock.Advance(TimeSpan.FromSeconds(8));
+        nav.BeginSubscription();
+        nav.ApplyPosition(54.1, 11.2, ts, "gps");
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, ts, "gps");
+        clock.Advance(TimeSpan.FromSeconds(2));
+        nav.RefreshFreshness();
+
+        await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.SpeedOverGround).IsNull();
+        await Assert.That(nav.PositionUpdatedUtc).IsEqualTo(fixUtc);
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+        nav.ApplyPosition(54.1, 11.2, ts, "gps");
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+    }
+
+    [Test]
+    public async Task OlderReading_FromTheSameSource_IsIgnored()
+    {
+        // A delayed or replayed older update never overwrites a newer one.
+        var nav = new NavigationData(NewClock());
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.2, 200, "compass");
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 0.4, 100, "compass");
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
+        // Same timestamp, another value: still a replay.
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 0.5, 200, "compass");
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
+    }
+
+    [Test]
+    [Arguments(1.0, 1L, 1.0, 2L)]   // same value, next update timestamp: a moored boat's steady reading
+    [Arguments(1.0, 0L, 1.0, 0L)]   // no timestamps on the wire
+    public async Task NewReadings_AreNotTakenForReplays(double first, long firstTicks, double second, long secondTicks)
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.HeadingTrue, first, firstTicks, "compass");
+        clock.Advance(TimeSpan.FromSeconds(4));
+        nav.Apply(SkPaths.Navigation.HeadingTrue, second, secondTicks, "compass");
+        clock.Advance(TimeSpan.FromSeconds(4));
+        nav.RefreshFreshness();
+        await Assert.That(nav.HeadingTrue).IsEqualTo(second);
+    }
+
+    [Test]
+    public async Task TwoSources_OneDead_ItsReplayDoesNotRefreshTheChannel()
+    {
+        // Two GPS on one path. The backup died; after a reconnect the
+        // server replays both cached values. The dead one's replay must
+        // not count as live (the live one's next reading does).
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, 100, "gps.backup");
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.1, 150, "gps.main");
+        clock.Advance(TimeSpan.FromSeconds(9));
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.2, 950, "gps.main");
+
+        // gps.main dies too; the reconnect replays both caches.
+        clock.Advance(TimeSpan.FromSeconds(9));
+        nav.BeginSubscription();
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, 100, "gps.backup");
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.2, 950, "gps.main");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        nav.RefreshFreshness();
+        await Assert.That(nav.SpeedOverGround).IsNull();
+    }
+
+    // --- provisional readings after a subscribe ------------------------------
+
+    [Test]
+    public async Task ColdStart_AnHourOldReplay_StaysStale()
+    {
+        // App start: the server replays an hour-old cached TWS from a dead
+        // sensor. It is never live, so it never reaches the HUD, the means
+        // or the wind history, and it reads stale once its threshold
+        // passed since arrival.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.BeginSubscription();
+        long hourOld = TestClock.FixedUtcNow.AddHours(-1).Ticks;
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 12.0, hourOld, "n2k.wind");
+        nav.RefreshFreshness();
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        await Assert.That(nav.IsStale(InstrumentChannel.WindSpeedTrue)).IsFalse();
+
+        clock.Advance(InstrumentFreshness.WindStaleAfter);
+        nav.RefreshFreshness();
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        await Assert.That(nav.IsStale(InstrumentChannel.WindSpeedTrue)).IsTrue();
+    }
+
+    [Test]
+    public async Task ColdStart_ALiveSensor_GoesLiveOnItsSecondReading()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.BeginSubscription();
+        long t = TestClock.FixedUtcNow.Ticks;
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 12.0, t, "n2k.wind");
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        clock.Advance(TimeSpan.FromMilliseconds(100));
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 12.2, t + TimeSpan.TicksPerSecond / 10, "n2k.wind");
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(12.2);
+    }
+
+    [Test]
+    public async Task ColdStart_DeadGps_ShowsTheLastFix_AndIsLostAfter30s()
+    {
+        // The cached fix of a dead GPS: drawn (stale) where the boat last
+        // was, never live, and POSITION LOST 30 s after it arrived.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.BeginSubscription();
+        nav.ApplyPosition(54.1, 11.2, TestClock.FixedUtcNow.AddMinutes(-20).Ticks, "gps");
+        await Assert.That(nav.Latitude).IsEqualTo(54.1);
+        await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        clock.Advance(InstrumentFreshness.LostAfter);
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+    }
+
+    [Test]
+    public async Task Reconnect_ALiveChannel_StaysLive_ThroughItsFirstReading()
+    {
+        // A Wi-Fi blip on a healthy boat: the replayed (or first live)
+        // reading after the resubscribe doesn't blank a channel that is
+        // still within its threshold, and doesn't replace its value.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        long t = TestClock.FixedUtcNow.Ticks;
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0, t, "compass");
+        clock.Advance(TimeSpan.FromSeconds(2));
+        nav.BeginSubscription();
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.1, t + 2 * TimeSpan.TicksPerSecond, "compass");
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.0);
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.2, t + 3 * TimeSpan.TicksPerSecond, "compass");
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
+    }
+
+    // --- resume from sleep --------------------------------------------------
+
+    [Test]
+    public async Task Resume_MarksEveryReadingStale_AndAgesItByTheSleep()
+    {
+        // iOS suspends the tab for ten minutes, monotonic clock included.
+        // On wake nothing from before reads live, and the fix reads lost.
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.1, 11.2);
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
+        nav.RefreshFreshness();
+
+        clock.Wall += TimeSpan.FromMinutes(10);
+        clock.Monotonic += TimeSpan.FromSeconds(1);
+        nav.Resume();
+        await Assert.That(nav.HeadingTrue).IsNull();
+        await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.1);
+        nav.ApplyPosition(54.1, 11.2);
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.1);
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+    }
+
+    [Test]
+    public async Task Resume_AfterAShortTabSwitch_StillWaitsForFreshData()
+    {
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0);
+        nav.RefreshFreshness();
+        clock.Wall += TimeSpan.FromSeconds(2);
+        clock.Monotonic += TimeSpan.FromSeconds(2);
+        nav.Resume();
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+    }
+
+    // --- heading ------------------------------------------------------------
+
+    [Test]
+    public async Task StaleHeading_FallsBackToTheFreshReference_OrReadsStale()
+    {
+        // Two compasses: the true-heading source dies, the fluxgate keeps
+        // going. Heading falls back to magnetic; only when both are gone
+        // is the heading stale. The radar loses its true heading as soon
+        // as true heading and variation can't produce one.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
+        nav.Apply(SkPaths.Navigation.HeadingMagnetic, 0.9);
+        clock.Advance(InstrumentFreshness.HeadingStaleAfter);
+        nav.Apply(SkPaths.Navigation.HeadingMagnetic, 0.95);
+        nav.RefreshFreshness();
+
+        await Assert.That(nav.Heading).IsEqualTo(0.95);
+        await Assert.That(nav.IsHeadingStale).IsFalse();
+        await Assert.That(nav.HeadingTrueResolved).IsNull();
+
+        clock.Advance(InstrumentFreshness.HeadingStaleAfter);
+        nav.RefreshFreshness();
+        await Assert.That(nav.Heading).IsNull();
+        await Assert.That(nav.IsHeadingStale).IsTrue();
+    }
+
+    // --- CPA family ----------------------------------------------------------
+
+    [Test]
+    public async Task LastKnownMotion_RidesAShortGap_ThenIsLost()
+    {
+        // CPA keeps judging on the last own motion through a short GPS gap,
+        // then the motion is lost on its own age and POSITION LOST takes
+        // over, even while the fix itself keeps coming.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, 0.8);
+        for (int i = 0; i < 29; i++) { clock.Advance(TimeSpan.FromSeconds(1)); nav.ApplyPosition(54.0, 11.0 + i * 1e-5); }
+        nav.RefreshFreshness();
+        await Assert.That(nav.SpeedOverGround).IsNull();
+        await Assert.That(nav.SpeedOverGroundLastKnown).IsEqualTo(3.0);
+        await Assert.That(nav.CourseOverGroundTrueResolved).IsEqualTo(0.8);
+        await Assert.That(nav.IsMotionLost).IsFalse();
+
+        for (int i = 0; i < 600; i++) { clock.Advance(TimeSpan.FromSeconds(1)); nav.ApplyPosition(54.0, 11.0 + i * 1e-5); }
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        await Assert.That(nav.SpeedOverGroundLastKnown).IsNull();
+        await Assert.That(nav.CourseOverGroundTrueResolved).IsNull();
+        await Assert.That(nav.IsMotionLost).IsTrue();
+        await Assert.That(nav.IsFixOrMotionLost).IsTrue();
+    }
+
+    [Test]
+    public async Task CogLost_AtRest_IsNotMotionLost()
+    {
+        // Moored: the GPS sends SOG 0.1 kn and an empty track (RMC). No
+        // course is no failure; CPA counts the boat as stopped.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, 0.8);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, DeltaValue.Null);
+        for (int i = 0; i < 40; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            nav.Apply(SkPaths.Navigation.SpeedOverGround, 0.05);
+        }
+        await Assert.That(nav.IsMotionLost).IsFalse();
+
+        // Under way with the COG lost, CPA has nothing to project.
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0);
+        await Assert.That(nav.IsMotionLost).IsTrue();
+    }
+
+    [Test]
+    public async Task CogTrue_StaleTrue_LosesToALiveMagneticPlusVariation()
+    {
+        // The true COG source is stale (but not yet lost); a live magnetic
+        // COG with variation describes the boat now and wins.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply("navigation.magneticVariation", 0.1);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, 2.0);
+        clock.Advance(InstrumentFreshness.PositionStaleAfter);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundMagnetic, 1.0);
+        nav.RefreshFreshness();
+        await Assert.That(Math.Abs(nav.CourseOverGroundTrueResolved!.Value - 1.1)).IsLessThan(1e-12);
+    }
+
+    [Test]
+    public async Task CogTrue_FallbackOrder_LastKnownTrueBeforeLastKnownMagnetic()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, 2.0);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundMagnetic, 1.0);
+        clock.Advance(InstrumentFreshness.PositionStaleAfter);
+        nav.RefreshFreshness();
+        // Both stale, no variation: last-known true beats last-known magnetic.
+        await Assert.That(nav.CourseOverGroundTrueResolved).IsEqualTo(2.0);
+        // Live magnetic without variation: still behind last-known true.
+        nav.Apply(SkPaths.Navigation.CourseOverGroundMagnetic, 1.0);
+        await Assert.That(nav.CourseOverGroundTrueResolved).IsEqualTo(2.0);
+    }
+
+    // --- depth ---------------------------------------------------------------
+
+    [Test]
+    public async Task Depth_LastKnownFeedsShallow_UntilLost_ThenDepthLost()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 2.0);
+        clock.Advance(TimeSpan.FromSeconds(20));
+        nav.RefreshFreshness();
+        await Assert.That(nav.DepthBelowKeel).IsNull();
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(2.0);
+        await Assert.That(nav.IsDepthLost).IsFalse();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await Assert.That(nav.FreshGroundingDepth).IsNull();
+        await Assert.That(nav.IsDepthLost).IsTrue();
+    }
+
+    // --- anchor ---------------------------------------------------------------
+
+    [Test]
+    public async Task AnchorRadius_LastKnown_UntilLost_AndARaiseForgetsIt()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 12.0);
+        clock.Advance(TimeSpan.FromSeconds(15));
+        nav.RefreshFreshness();
+        await Assert.That(nav.AnchorCurrentRadius).IsNull();
+        await Assert.That(nav.AnchorCurrentRadiusLastKnown).IsEqualTo(12.0);
+        clock.Advance(TimeSpan.FromSeconds(15));
+        await Assert.That(nav.AnchorCurrentRadiusLastKnown).IsNull();
+
+        nav.ClearAnchor();
+        await Assert.That(nav.HasReading(InstrumentChannel.AnchorCurrentRadius)).IsFalse();
+    }
+
+    [Test]
+    public async Task AnchorPeak_IgnoresAProvisionalReplay()
+    {
+        // A replayed cached distance from before is no measurement of
+        // tonight's swing.
+        var nav = new NavigationData(NewClock());
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 8.0);
+        nav.BeginSubscription();
+        nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 40.0, 5, "anchoralarm");
+        await Assert.That(nav.AnchorPeakRadius).IsEqualTo(8.0);
+    }
+
+    // --- allocations -------------------------------------------------------
+
+    [Test]
+    public async Task DeltaPath_AllocatesNothing()
+    {
+        // Wind, heading and position arrive many times a second for the
+        // whole voyage: stamping, replay detection, withdrawal, the
+        // refresh and the getters must not feed the WASM garbage collector.
+        // SplitClock: FakeTimeProvider.Advance allocates by itself.
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.BeginSubscription();
+        var paths = Enum.GetValues<InstrumentChannel>()
+            .Where(c => c != InstrumentChannel.Position)
+            .Select(PathOf).ToArray();
+        string[] sources = ["n2k.1", "n2k.2", "derived-data"];
+
+        int n = 0;
+        Action step = () =>
+        {
+            long ts = 1 + n / 2;                        // every other value replays
+            string source = sources[n % sources.Length];
+            foreach (var path in paths)
+                nav.Apply(path, 0.5 + n % 3, ts, source);
+            nav.ApplyPosition(54.0, 11.0 + n % 3, ts, source);
+            nav.Withdraw(SkPaths.Environment.Current.Drift);
+            clock.Monotonic += TimeSpan.FromSeconds(3);
+            nav.RefreshFreshness();
+            double sum = nav.HeadingTrue ?? 0;
+            sum += nav.WindDirectionTrue ?? 0;
+            sum += nav.FreshGroundingDepth ?? 0;
+            sum += nav.CourseOverGroundTrueResolved ?? 0;
+            sum += nav.CourseOverGroundTrueStrictLastKnown ?? 0;
+            sum += nav.IsStale(InstrumentChannel.Position) ? 1 : 0;
+            sum += nav.StaleInstruments;
+            sum += nav.IsFixOrMotionLost ? 1 : 0;
+            sum += nav.IsDepthLost ? 1 : 0;
+            Sink = sum;                                 // keeps the reads; KeepAlive would box
+            n++;
+        };
+
+        await Assert.That(Allocations.MinOf(step, iterations: 1000)).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task SelfDeltaHandler_InstrumentDelta_AllocatesNothing()
+    {
+        // The handler itself, from a parsed delta to NavigationData: the
+        // update timestamp is parsed per update, values are routed.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        var handler = new SelfDeltaHandler(nav, new AisDeltaHandler(new AisStore(clock)),
+            new RadarControlDeltaHandler(new RadarStateStore(clock)),
+            new ServerNotificationDeltaHandler(new ServerNotificationStore()), NullLogger.Instance);
+        var delta = System.Text.Json.JsonSerializer.Deserialize<SignalkDelta>("""
+            {"context":"vessels.self","updates":[{"$source":"n2k.115","timestamp":"2025-01-01T12:00:00.123Z","values":[
+              {"path":"navigation.position","value":{"latitude":54.1,"longitude":11.2}},
+              {"path":"navigation.headingTrue","value":1.2},
+              {"path":"environment.wind.directionTrue","value":3.1},
+              {"path":"environment.depth.belowKeel","value":4.5},
+              {"path":"environment.current.drift","value":null}]}]}
+            """)!;
+
+        Action step = () => handler.Apply(delta);
+        await Assert.That(Allocations.MinOf(step, iterations: 1000)).IsEqualTo(0L);
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
+    }
+
+    /// <summary>Holds what the allocation test read, so the reads stay.</summary>
+    private static double Sink;
+
+    /// <summary>A clock whose wall time and monotonic time move
+    /// independently, as on a tablet whose clock is stepped or suspended.</summary>
+    private sealed class SplitClock : TimeProvider
+    {
+        public DateTime Wall = TestClock.FixedUtcNow;
+        public TimeSpan Monotonic = TimeSpan.FromHours(1);
+        public override DateTimeOffset GetUtcNow() => new(Wall);
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Monotonic.Ticks;
+    }
+}

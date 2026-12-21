@@ -63,6 +63,9 @@ public static class SpokeStreamState
     /// <summary>Spokes arriving but none can be placed north-up: no
     /// true heading and no wire bearing.</summary>
     public const string NoHeading = "noHeading";
+    /// <summary>Spokes arriving but nothing says where to place them: no
+    /// antenna position on the spokes and no live own fix.</summary>
+    public const string NoFix = "noFix";
     /// <summary>The JS layer dropped the overlay on its own (its map
     /// failed). Never recorded as a state: the manager forgets the
     /// overlay and reopens it on an immediate auto pass.</summary>

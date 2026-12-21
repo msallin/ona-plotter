@@ -94,6 +94,12 @@ internal sealed class SelfDeltaHandler
     /// when it carried no timestamp.</summary>
     private DateTime? _observedUtc;
 
+    /// <summary>Ticks of the update's own timestamp (server clock), 0 when
+    /// it carried none. With <see cref="_source"/> it tells a cache replay
+    /// or a provisional reading from a live one
+    /// (<see cref="InstrumentReadings.Record"/>); it never ages anything.</summary>
+    private long _sourceTicks;
+
     /// <summary><c>$source</c> of the update being applied; null when it
     /// carried none.</summary>
     private string? _source;
@@ -110,8 +116,9 @@ internal sealed class SelfDeltaHandler
             // Handlers that age a value read the update's own timestamp
             // (e.g. "2025-01-01T12:00:00.000Z"), mapped onto the client
             // clock; null falls back to arrival time.
-            _observedUtc = _radar.ToClientClock(
-                SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts) ? ts : null);
+            bool hasTimestamp = SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts);
+            _observedUtc = _radar.ToClientClock(hasTimestamp ? ts : null);
+            _sourceTicks = hasTimestamp ? ts.Ticks : 0;
             _source = update.Source;
 
             foreach (var val in update.Values)
@@ -157,7 +164,8 @@ internal sealed class SelfDeltaHandler
         // String-valued paths (route href, autopilot state, ...).
         if (value.TryGetString(out var s) && _data.ApplyString(path, s)) return true;
 
-        return _data.Apply(path, value);
+        // Numbers, and nulls that withdraw an instrument reading.
+        return _data.Apply(path, value, _sourceTicks, _source);
     }
 
     private Outcome OnCallsign(DeltaValue value)
@@ -167,11 +175,13 @@ internal sealed class SelfDeltaHandler
         return Outcome.Handled;
     }
 
+    // A null position falls through to NavigationData.Apply, which
+    // withdraws the fix.
     private Outcome OnPosition(DeltaValue value)
     {
         if (!value.IsObject) return Outcome.NotHandled;
         if (!value.TryGetLatLon(out var lat, out var lon)) return Outcome.Handled;
-        _data.ApplyPosition(lat, lon);
+        _data.ApplyPosition(lat, lon, _sourceTicks, _source);
         return Outcome.Changed;
     }
 

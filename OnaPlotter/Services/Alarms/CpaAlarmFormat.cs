@@ -45,8 +45,8 @@ internal static class CpaAlarmFormat
         // True-north COG: AIS target COG is true, so own COG must be too;
         // no "who gives way" from an uncorrected magnetic course.
         if (data.Latitude is not { } ownLat || data.Longitude is not { } ownLon
-            || data.CourseOverGroundTrueStrict is not { } ownCog
-            || data.SpeedOverGround is not { } ownSog
+            || data.CourseOverGroundTrueStrictLastKnown is not { } ownCog
+            || data.SpeedOverGroundLastKnown is not { } ownSog
             || target.CourseOverGround is not { } tgtCog
             || target.SpeedOverGround is not { } tgtSog)
             return "";
