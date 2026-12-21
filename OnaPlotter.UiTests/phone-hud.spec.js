@@ -62,12 +62,18 @@ const SIZES = {
 
 // width < 720 or height <= 440 is the compact map tier (app.css).
 const CASES = [
-    { name: 'phone-320', width: 320, height: 568, touch: true, sizes: 'phone' },
+    { name: 'phone-320', width: 320, height: 568, touch: true, sizes: 'phone', footerWraps: true },
     { name: 'phone-384', width: 384, height: 719, touch: true, sizes: 'phone' },
     { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light', sizes: 'phone' },
     { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true, sizes: 'big' },
     { name: 'phone-412', width: 412, height: 915, touch: true, sizes: 'phone' },
     { name: 'phone-landscape', width: 844, height: 390, touch: true, sizes: 'phone' },
+    // Narrow AND short maps (phones in landscape under 720 px): the
+    // route card sits between the bottom corner cards (the Wx card is
+    // bottom right), so its room is what those leave, not the map width.
+    { name: 'phone-se-landscape', width: 568, height: 320, touch: true, sizes: 'phone', footerWraps: true },
+    { name: 'phone-640-landscape', width: 640, height: 360, touch: true, sizes: 'phone' },
+    { name: 'phone-667-landscape', width: 667, height: 375, touch: true, sizes: 'phone' },
     { name: 'ipad-landscape', width: 1194, height: 834, touch: true, sizes: 'ipad' },
     { name: 'desktop', width: 1440, height: 900, touch: false, sizes: 'desktop' },
 ];
@@ -94,6 +100,11 @@ async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } 
         if (big) localStorage.setItem('ona.bigType.v1', 'true');
         if (disabled) localStorage.setItem('ona.disabledAlarmRules.v1', disabled);
     }, { theme: themeOf(c), big: !!c.big, disabled: disabledAlarmRules });
+    // Hermetic: any Signal K request the mocks below do not answer fails,
+    // as without a server. A live server (CI's dev stack, a local one)
+    // would otherwise add AIS targets, notifications and server-side
+    // settings. Routes registered later take precedence.
+    await page.route(/\/signalk\//, route => route.abort());
     await mockActiveRoute(page, { extraValues });
     await mockWeather(page);
     await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
@@ -120,6 +131,30 @@ async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } 
     // light cases silently collapse into one rendering.
     const light = await page.evaluate(() => document.documentElement.classList.contains('theme-effective-light'));
     expect(light, `${themeOf(c)} theme applied`).toBe(themeOf(c) === 'light');
+}
+
+/**
+ * No chart overlay overlaps another, card by card (layout-matrix.spec.js
+ * checks the stacks, and has no narrow-and-short map): on a short phone
+ * the Wx card above HDG can be wider than the room beside the bar, and
+ * the route card shares the height with the chip band.
+ */
+async function expectNoOverlayOverlaps(page) {
+    const overlays = await page.evaluate(() => {
+        const sel = '.chart-quick-bar, .hud-stack-tl > .hud-card, .hud-stack-tr > .hud-card, .hud-stack-bl > .hud-card, '
+            + '.hud-stack-br > .hud-card, .route-panel, .map-controls';
+        return [...document.querySelectorAll(sel)].filter(el => el.offsetParent !== null).map(el => {
+            const r = el.getBoundingClientRect();
+            return { name: el.className.split(' ').slice(0, 3).join('.'), x: r.left, y: r.top, r: r.right, b: r.bottom };
+        }).filter(o => o.r > o.x && o.b > o.y);
+    });
+    for (let a = 0; a < overlays.length; a++) {
+        for (let b = a + 1; b < overlays.length; b++) {
+            const p = overlays[a], q = overlays[b];
+            const hit = p.r > q.x + 0.5 && p.x < q.r - 0.5 && p.b > q.y + 0.5 && p.y < q.b - 0.5;
+            expect(hit, `${p.name} clear of ${q.name}`).toBe(false);
+        }
+    }
 }
 
 /** Opens More, reads the first row's size, turns Harbor mode on (which
@@ -197,6 +232,9 @@ for (const c of CASES) {
             // --- HUD sizes ------------------------------------------
             expect(await hudSizes(page), `${c.sizes} HUD sizes`).toEqual(SIZES[c.sizes]);
 
+            // --- No chart overlay overlaps another -------------------
+            await expectNoOverlayOverlaps(page);
+
             // --- Route card -----------------------------------------
             const rc = await routeCardReport(page);
             const visible = rc.items.filter(i => i.visible);
@@ -228,13 +266,18 @@ for (const c of CASES) {
                 }
             }
             // The mock's route ETA is on another day ("ETA dd.MM HH:mm"),
-            // the longest footer. From 384 px it stays on one line ("Total"
-            // on a compact map); a 320 px phone wraps it.
+            // the longest footer. It stays on one line ("Total" on a compact
+            // map) except where the card is narrower than that (a 320 px
+            // phone, the room between the corners at 568x320), where it
+            // wraps.
             const footerYs = rc.footer.map(f => f.box.y);
             const footerSpread = Math.max(...footerYs) - Math.min(...footerYs);
             expect(rc.footer.at(-1).label, 'overnight ETA').toMatch(/^ETA \d\d\.\d\d \d\d:\d\d$/);
-            if (c.width >= 384) expect(footerSpread, 'footer on one line').toBeLessThan(4);
-            else expect(footerSpread, 'footer wraps on a 320 px phone').toBeGreaterThan(8);
+            if (c.footerWraps) expect(footerSpread, 'footer wraps').toBeGreaterThan(8);
+            else expect(footerSpread, 'footer on one line').toBeLessThan(4);
+            // "Total" on a compact map; Big HUD (the card's full width) and
+            // the wide tiers keep "Route total".
+            expect(rc.footer[0].label, 'footer label').toBe(compact && !c.big ? 'TOTAL' : 'ROUTE TOTAL');
             const byLabel = Object.fromEntries(rc.items.map(i => [i.label, i]));
             expect(byLabel.XTE?.visible, 'XTE shown').toBe(true);
             if (compact) {
@@ -243,9 +286,17 @@ for (const c of CASES) {
                 expect(byLabel.TTG.visible, 'per-leg TTG hidden').toBe(false);
                 expect(byLabel.ETA.visible, 'per-leg ETA hidden').toBe(false);
                 if (isNarrow(c)) {
-                    expect(Math.abs(byLabel.DTW.box.x - byLabel.XTE.box.x), 'DTW over XTE').toBeLessThan(1);
-                    expect(Math.abs(byLabel.BRG.box.x - byLabel.VMG.box.x), 'BRG over VMG').toBeLessThan(1);
-                    expect(byLabel.XTE.box.y, 'XTE on the second row').toBeGreaterThan(byLabel.DTW.box.y);
+                    expect(byLabel.XTE.box.y, 'XTE below DTW').toBeGreaterThan(byLabel.DTW.box.y);
+                    // Two exact columns where the cells are a grid (narrow,
+                    // tall maps). On a short map they are flex cells in the
+                    // corners' room, which follows the Wx card's width: a
+                    // metric wider than half the row moves its column by that
+                    // excess, and a tight room stacks them; fit, overlap and
+                    // chevron clearance (above) are what hold there.
+                    if (c.height > 440) {
+                        expect(Math.abs(byLabel.DTW.box.x - byLabel.XTE.box.x), 'DTW over XTE').toBeLessThan(1);
+                        expect(Math.abs(byLabel.BRG.box.x - byLabel.VMG.box.x), 'BRG over VMG').toBeLessThan(1);
+                    }
                 }
             } else {
                 expect(rc.row.wrap, 'wide row stays on one line').toBe('nowrap');
@@ -276,7 +327,7 @@ for (const c of CASES) {
 
             // --- Weather summary ------------------------------------
             expect((await page.locator('.hud-wx-summary').innerText()).trim(), 'weather summary')
-                .toMatch(/^\d+ kn \d+°T( g\d+)? · ([↗↘→] )?\d+ hPa$/);
+                .toMatch(/^\d+\u00a0kn\u00a0\d+°T(\u00a0g\d+)? · ([↗↘→]\u00a0)?\d+\u00a0hPa$/);
 
             // --- Chips ----------------------------------------------
             const moreSize = compact ? await harborOnViaMore(page) : null;
