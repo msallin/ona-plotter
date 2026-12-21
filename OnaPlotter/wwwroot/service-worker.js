@@ -1431,7 +1431,10 @@
 //               later than first seen; a stamp over a minute ahead is not
 //               believed); a malformed createdAt no longer drops the
 //               resource list.
-const CACHE_NAME = 'ona-plotter-v171';
+// v171 -> v172: anchorLayer: a server move while Move is open drops the
+//               drag, and the drag stash stays empty until the first drag,
+//               so Set never sends a spot the chart no longer shows.
+const CACHE_NAME = 'ona-plotter-v172';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

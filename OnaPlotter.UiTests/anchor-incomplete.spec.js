@@ -2,34 +2,13 @@
 // forgot step 2 must not see a working anchor watch. A stubbed stream
 // gives the boat a position and an anchor pin with no maxRadius, the
 // state a reload during the gap between Drop and Set radius lands in.
-// No SignalK server needed.
+// The later tests cover moving and adjusting an armed anchor. No
+// SignalK server needed; CI runs it on Chromium and WebKit.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
-// Manual, like the other feature specs: CI runs only smoke, actions and
-// fuzz, on Chromium and WebKit, and this spec has only been run on Chromium.
 
 import { test, expect } from '@playwright/test';
-import { collectErrors, stubSelfDelta, waitForMapReady } from './helpers.js';
-
-/** Like stubSelfDelta, but returns `send(values)` so a test can push
- * later deltas (another plotter dropping or arming the anchor). */
-async function controllableStream(page, initial) {
-    let socket = null;
-    const pending = [];
-    const frame = values => JSON.stringify({
-        context: 'vessels.self',
-        updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values }],
-    });
-    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
-        socket = ws;
-        ws.onMessage(() => { /* ignore subscribe messages */ });
-        setTimeout(() => {
-            ws.send(frame(initial));
-            for (const v of pending.splice(0)) ws.send(frame(v));
-        }, 100);
-    });
-    return values => (socket ? socket.send(frame(values)) : pending.push(values));
-}
+import { collectErrors, controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const POSITION = { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } };
 const PIN = { path: 'navigation.anchor.position', value: { latitude: 43.2001, longitude: -7.6 } };
@@ -237,6 +216,8 @@ test('an Adjust panel on an armed anchor stays open when the radius changes else
     const radiusCell = page.locator('.anchor-info-row > div', { has: page.locator('.hud-label', { hasText: /^Radius$/ }) });
     await expect(radiusCell.locator('.hud-value')).toContainText('50');
     await expect(page.locator(PANEL)).toBeVisible();
+    // The open panel covers the card: the change is said in a toast.
+    await expect(page.locator('.toast-message', { hasText: 'Alarm radius changed elsewhere to 50 m' })).toBeVisible();
 
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
@@ -375,4 +356,154 @@ test('radius PUT fails after a move: the toast says the radius is NOT set', asyn
     expect(radiusPuts).toBe(2);
     await expect(page.locator('.toast-message', { hasText: 'moved elsewhere' })).toHaveCount(0);
     await assertBlazorErrorNotVisible();
+});
+
+const ARMED_40 = { path: 'navigation.anchor.maxRadius', value: 40 };
+const OK_PUT = { status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' };
+
+/** Answers every anchor PUT with success and records it as
+ * `{ path, value }`; the stream never echoes it, as a server that
+ * keeps its old value would. */
+async function recordAnchorPuts(page) {
+    const puts = [];
+    await page.route(/navigation\/anchor\/(position|maxRadius)/, route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        const path = /maxRadius/.test(route.request().url()) ? 'maxRadius' : 'position';
+        puts.push({ path, value: JSON.parse(route.request().postData()).value });
+        return route.fulfill(OK_PUT);
+    });
+    return puts;
+}
+
+/** Makes the app take this browser for a fast client, so the chart
+ * draws SVG paths a test can measure. A runner with 4 cores or fewer
+ * reads as Pi-class and the chart draws on one canvas instead. */
+async function forceSvgChart(page) {
+    await page.addInitScript(() =>
+        Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => 8 }));
+}
+
+/** On-screen diameter (px) of the anchor's watch ring: the only dashed
+ * circle drawn with the 0.06 fill. Needs forceSvgChart. */
+async function ringDiameter(page) {
+    return page.evaluate(() => {
+        const ring = [...document.querySelectorAll('path.leaflet-interactive')]
+            .find(el => el.getAttribute('fill-opacity') === '0.06' && el.getAttribute('stroke-dasharray') === '6,4');
+        return ring ? ring.getBBox().width : null;
+    });
+}
+
+/** Open the Set-radius panel of an armed anchor from its HUD card. */
+async function adjustAnchor(page) {
+    await page.locator('.anchor-panel.anchor-panel-tappable').click();
+    await expect(page.locator(PANEL)).toBeVisible();
+}
+
+test('a server move while Move is open is what Set keeps: no PUT of the old spot', async ({ page }) => {
+    // Another plotter moves the anchor while this one has Move open and
+    // has dragged the pin. The pin and handle jump to the server's new
+    // position; Set must not put the dragged (now stale) spot back.
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
+    const puts = await recordAnchorPuts(page);
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await adjustAnchor(page);
+    await dragAnchor(page);
+
+    const handle = page.locator('.anchor-move-handle');
+    const dragged = await handle.boundingBox();
+    send([{ path: 'navigation.anchor.position', value: { latitude: 43.2015, longitude: -7.6003 } }]);
+    // The handle jumps to the server's new position.
+    await expect.poll(async () => {
+        const b = await handle.boundingBox();
+        return Math.hypot(b.x - dragged.x, b.y - dragged.y);
+    }).toBeGreaterThan(10);
+
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    expect(puts.filter(p => p.path === 'position')).toEqual([]);
+    expect(puts.filter(p => p.path === 'maxRadius')).toHaveLength(1);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('Adjust during a move drops the handle and the drag: Set sends no position', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
+    const puts = await recordAnchorPuts(page);
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await adjustAnchor(page);
+    await dragAnchor(page);
+
+    // The HUD card's Adjust reopens the panel mid-move. The open panel
+    // covers the card, but it stays a focusable button.
+    await page.locator('.anchor-panel.anchor-panel-tappable').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator(PANEL)).toBeVisible();
+    await expect(page.locator('.anchor-move-handle')).toHaveCount(0);
+    await expect(page.locator(PANEL + ' .anchor-edit-move')).toHaveAttribute('aria-pressed', 'false');
+
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    expect(puts.filter(p => p.path === 'position')).toEqual([]);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('a Set the server answers with its old radius leaves the server radius drawn', async ({ page }) => {
+    // Helm previews 75 m and taps Set; the PUT succeeds but the server
+    // keeps 40 m. The ring must show the 40 m the server watches, not
+    // the 75 m preview.
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await forceSvgChart(page);
+    await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
+    const puts = await recordAnchorPuts(page);
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await expect.poll(() => ringDiameter(page)).toBeGreaterThan(0);
+    const server = await ringDiameter(page);
+
+    await adjustAnchor(page);
+    await page.locator(PANEL + ' .anchor-edit-chips button', { hasText: /^75/ }).click();
+    await expect.poll(() => ringDiameter(page)).toBeGreaterThan(server * 1.5);
+
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    expect(puts).toEqual([{ path: 'maxRadius', value: 75 }]);
+    await expect.poll(() => ringDiameter(page)).toBeCloseTo(server, 0);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('an Adjust panel closes when the radius is cleared elsewhere, the first-arm panel follows', async ({ page }) => {
+    // A re-drop or a cleared radius elsewhere: the Adjust panel's Set
+    // would arm the new pin with a pick the chart no longer shows.
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await adjustAnchor(page);
+
+    send([{ path: 'navigation.anchor.maxRadius', value: null }]);
+    await expect(page.locator('.toast-message', { hasText: 'Alarm radius was cleared elsewhere - panel closed' })).toBeVisible();
+    await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'incomplete');
+    // The not-armed reminder reopens the panel for step 2.
+    await expect(page.locator(PANEL + ' .anchor-edit-set')).toBeVisible();
+    await expect(page.locator(PANEL + ' button', { hasText: 'Close' })).toBeVisible();
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
