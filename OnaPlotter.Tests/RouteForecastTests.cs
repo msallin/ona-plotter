@@ -182,6 +182,7 @@ public class RouteForecastTests
     {
         await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 7.2, GustMs: 10.3, WaveHeightM: 1))).IsEqualTo("14 kn g20");
         await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 7.2))).IsEqualTo("14 kn");
+        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 6.2, GustMs: 6.2))).IsEqualTo("12 kn");
         await Assert.That(RouteForecast.ShortLabelFor(null)).IsNull();
     }
 

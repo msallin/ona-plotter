@@ -196,7 +196,7 @@ public static class RouteForecast
     public static string? ShortLabelFor(WeatherPoint? point)
     {
         if (point is null) return null;
-        string gust = WeatherFormat.Gust(point.GustMs);
+        string gust = WeatherFormat.Gust(point.GustMs, point.WindSpeedMs);
         return gust.Length > 0 ? $"{WeatherFormat.Knots(point.WindSpeedMs)} kn {gust}" : $"{WeatherFormat.Knots(point.WindSpeedMs)} kn";
     }
 

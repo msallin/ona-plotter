@@ -41,6 +41,17 @@ public class RouteForecastTableTests
     }
 
     [Test]
+    public async Task GustEqualToTheMean_EmptyGustCell()
+    {
+        using var ctx = new BunitContext();
+        var point = new WeatherPoint(Now.AddHours(2), WindSpeedMs: 6.2, WindDirectionRad: Math.PI, GustMs: 6.2);
+
+        var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, false, ""));
+
+        await Assert.That(cut.Find(".wx-gust").TextContent.Trim()).IsEqualTo("");
+    }
+
+    [Test]
     public async Task NoEta_AndBeyondTheForecast()
     {
         using var ctx = new BunitContext();
