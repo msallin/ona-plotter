@@ -55,7 +55,7 @@ public class HudWeatherCardTests
         store.ApplyForecast(Forecast());
         cut.Render();
 
-        await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo("14 kn · → 1013 hPa");
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo("14\u00A0kn · →\u00A01013\u00A0hPa");
         await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
         await Assert.That(cut.Find(".hud-wx-card").GetAttribute("aria-expanded")).IsEqualTo("false");
     }
@@ -107,17 +107,17 @@ public class HudWeatherCardTests
 
         cut.WaitForAssertion(() =>
         {
-            if (cut.Find(".hud-wx-summary").TextContent != "14 kn · → 1013 hPa")
+            if (cut.Find(".hud-wx-summary").TextContent != "14\u00A0kn · →\u00A01013\u00A0hPa")
                 throw new InvalidOperationException("not re-rendered");
         }, TimeSpan.FromSeconds(10));
 
         store.ApplyForecast(Forecast(windMs: 15));
         cut.WaitForAssertion(() =>
         {
-            if (!cut.Find(".hud-wx-summary").TextContent.StartsWith("29 kn", StringComparison.Ordinal))
+            if (!cut.Find(".hud-wx-summary").TextContent.StartsWith("29\u00A0kn", StringComparison.Ordinal))
                 throw new InvalidOperationException("not re-rendered");
         }, TimeSpan.FromSeconds(10));
-        await Assert.That(cut.Find(".hud-wx-summary").TextContent).StartsWith("29 kn");
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).StartsWith("29\u00A0kn");
     }
 
     [Test]

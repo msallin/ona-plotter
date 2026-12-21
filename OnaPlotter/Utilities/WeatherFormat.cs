@@ -117,8 +117,15 @@ public static class WeatherFormat
         return mm < 0.05 ? "" : mm.ToString("0.0", CultureInfo.InvariantCulture) + " mm";
     }
 
+    // Joins the parts of one reading in a summary ("14 kn 230° g20",
+    // "↘ 1013 hPa"): a line may break between readings (around " · "),
+    // never inside one, so a number never parts from its unit or a
+    // tendency arrow from its pressure when the HUD lets the summary wrap.
+    private const string Nbsp = "\u00A0";
+
     /// <summary>
-    /// One-line wind: speed, direction it blows FROM, gust.
+    /// One-line wind: speed, direction it blows FROM, gust, joined by
+    /// no-break spaces.
     /// <code>
     /// (7.2 m/s, 230 deg, gust 10.3 m/s) -> "14 kn 230°T g20"
     /// (7.2 m/s, no direction, no gust)  -> "14 kn"
@@ -130,15 +137,16 @@ public static class WeatherFormat
         string dir = Directions.AsTrue(p.WindDirectionRad) is { } d ? Directions.Text(d) : "";
         string gust = Gust(p.GustMs, p.WindSpeedMs);
         return string.Concat([
-            Knots(p.WindSpeedMs), " kn",
-            dir.Length > 0 ? " " : "", dir,
-            gust.Length > 0 ? " " : "", gust]);
+            Knots(p.WindSpeedMs), Nbsp, "kn",
+            dir.Length > 0 ? Nbsp : "", dir,
+            gust.Length > 0 ? Nbsp : "", gust]);
     }
 
     /// <summary>
     /// Pressure in hPa led by its tendency arrow, the way the depth trend
     /// reads (arrow, then the number it qualifies), so a summary never
-    /// ends in an arrow that looks like "open". "" without a pressure.
+    /// ends in an arrow that looks like "open"; joined by no-break spaces.
+    /// "" without a pressure.
     /// <code>
     /// (101300, Falling) -> "↘ 1013 hPa"    (101900, Steady) -> "→ 1019 hPa"
     /// (101300, null)    -> "1013 hPa"      (null, _) -> ""
@@ -149,8 +157,8 @@ public static class WeatherFormat
         if (pa is not double v || !double.IsFinite(v)) return "";
         string glyph = TendencyGlyph(tendency);
         return glyph.Length > 0
-            ? string.Concat(glyph, " ", Pressure(v), " hPa")
-            : Pressure(v) + " hPa";
+            ? string.Concat(glyph, Nbsp, Pressure(v), Nbsp, "hPa")
+            : Pressure(v) + Nbsp + "hPa";
     }
 
     /// <summary>Arrow for a pressure tendency: rising "↗", falling "↘",
