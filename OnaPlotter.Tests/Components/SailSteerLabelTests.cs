@@ -44,9 +44,9 @@ public class SailSteerLabelTests
 
     private static double Rad(double deg) => deg * Math.PI / 180.0;
 
-    /// <summary>Renders the page with heading, true and apparent wind and
-    /// the polar loaded, so the tgt labels show.
-    /// <paramref name="staleInstruments"/> lets every reading go past its
+    /// <summary>Renders the page with heading, true and apparent wind,
+    /// 5 kn SOG and the polar loaded, so the VMG meter and the tgt labels
+    /// show. <paramref name="staleInstruments"/> lets every reading go past its
     /// stale threshold (but not lost), so the readout labels read "No live
     /// ...".</summary>
     private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
@@ -61,6 +61,7 @@ public class SailSteerLabelTests
         data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
         data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
         data.Apply("environment.wind.angleApparent", Rad(awaDeg));
+        data.Apply("navigation.speedOverGround", 5 / Format.MsToKnots);
         if (staleInstruments)
         {
             time.Advance(InstrumentFreshness.WindStaleAfter + TimeSpan.FromSeconds(1));
@@ -181,6 +182,16 @@ public class SailSteerLabelTests
         return new Box(N("x"), N("y"), N("x") + N("width"), N("y") + N("height"));
     }
 
+    /// <summary>The VMG meter's box as the page draws it, or null while
+    /// the meter is hidden.</summary>
+    private static Box? Vmg(IRenderedComponent<SailSteer> cut)
+    {
+        var fo = cut.FindAll("svg.sailsteer-dial foreignObject").SingleOrDefault();
+        if (fo is null) return null;
+        double N(string name) => double.Parse(fo.GetAttribute(name)!, CultureInfo.InvariantCulture);
+        return new Box(N("x"), N("y"), N("x") + N("width"), N("y") + N("height"));
+    }
+
     /// <summary>Metrics app.css gives each class-sized readout text: font
     /// size, weight 600 and up (a stale label is 600), letter-spacing in
     /// ems.</summary>
@@ -223,12 +234,15 @@ public class SailSteerLabelTests
     {
         var failures = new List<string>();
         var pill = Pill(cut);
+        var vmg = Vmg(cut);
         var labels = LabelBoxes(cut);
         for (int i = 0; i < labels.Count; i++)
         {
             var b = labels[i].Box;
             if (b.Left < 0 || b.Top < 0 || b.Right > 500 || b.Bottom > 500)
                 failures.Add($"{scene}: {labels[i].Text} leaves the SVG");
+            if (vmg is { } meter && b.Intersects(meter, 0))
+                failures.Add($"{scene}: {labels[i].Text} on the VMG meter");
             // The HDG text lives in the pill; every other label keeps out.
             if (!labels[i].Readout && labels[i].Box.Intersects(pill, 0))
                 failures.Add($"{scene}: {labels[i].Text} under the HDG pill");
@@ -246,9 +260,9 @@ public class SailSteerLabelTests
     /// readouts alike) and no ring label sits under the HDG pill. Covers the
     /// reported close-hauled case (AWD over "60"), TWD beside the "TWS
     /// knots" / "AWS knots" rows in the upwind groove, broad reaches and the
-    /// deep run where a downwind tgt meets AWD, beam reaches where a layline label
-    /// reaches the pill, and the dead run where TWD, S and P share one
-    /// angle.
+    /// deep run where a downwind tgt meets AWD, beam reaches where a layline
+    /// label reaches the pill, deep runs whose S / P / TWD stack nears the
+    /// VMG meter, and the dead run where TWD, S and P share one angle.
     /// </summary>
     [Test]
     public async Task NoLabels_Overlap_AnyPointOfSail()
@@ -427,5 +441,22 @@ public class SailSteerLabelTests
 
         await Assert.That(sawStaleLabel).IsTrue();
         await Assert.That(failures).IsEmpty();
+    }
+
+    [Test]
+    public async Task VmgMeter_SitsUnderTheRing_BetweenTheBottomReadouts()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg);
+
+        var vmg = Vmg(cut);
+        await Assert.That(vmg).IsNotNull();
+        var box = vmg!.Value;
+        await Assert.That(box.Left >= 0 && box.Right <= 500 && box.Bottom <= 500).IsTrue();
+        // Below the lowest ring mark, the TWD arrow's base.
+        await Assert.That(box.Top).IsGreaterThanOrEqualTo(Cy + SailSteer.TwdArrowOuterR + ClearanceGap);
+        // Clear of the SOG / COG readouts beside it.
+        foreach (var readout in LabelBoxes(cut).Where(l => l.Readout))
+            await Assert.That(box.Intersects(readout.Box, ClearanceGap)).IsFalse();
     }
 }

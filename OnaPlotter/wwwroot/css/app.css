@@ -10293,13 +10293,13 @@ div.rotation-fallback-chip { cursor: default; }
     width: min(100%, calc(var(--content-height) - 2rem));
 }
 
-/* SailSteer VMG bar sits under the SOG readout at the right edge of
-   the dial. Container is a foreignObject inside the SVG so the meter
-   can use the shared .perf-meter CSS without reimplementing in SVG
-   primitives. Narrow (90 px) so it fits beside the readouts without
-   pushing into the compass ring. */
+/* SailSteer VMG meter: bottom centre of the dial, under the ring
+   between the SOG and COG readouts. Container is a foreignObject inside
+   the SVG so the meter can use the shared .perf-meter CSS without
+   reimplementing it in SVG primitives; the foreignObject sets the size
+   (SailSteer.VmgBox) and the bar fills it. */
 .sailsteer-vmg-bar {
-    width: 90px;
+    width: 100%;
 }
 .sailsteer-vmg-bar-label {
     display: flex;

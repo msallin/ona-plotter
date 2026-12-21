@@ -60,9 +60,13 @@
             // In the helm's reference with the T / M of the value shown.
             string cogText = Directions.Text(Data.CourseOverGroundReading);
             // Fixed chrome the outside labels (TWD / S / P) move beside
-            // rather than print over: the HDG pill and every corner row.
+            // rather than print over: the HDG pill, the VMG meter's box
+            // and every corner row. The meter sits below every stack the
+            // labels form today; its box is held whether or not the meter
+            // shows, so a label never moves when the polar loads.
             ReadOnlySpan<DialLabel.Box> chrome =
             [
+                VmgBox,
                 // The north-up notice sits under the pill while it shows.
                 RoseHeadingRad is null ? HdgPillWithNotice : HdgPill,
                 ReadoutBox(ReadoutLeftX, TopLabelY, twLabel, LabelRow(TwStale)),
@@ -91,7 +95,7 @@
              Top-right : AWA over AWS (apparent wind, side-by-side cluster)
              Bottom-left : SOG (boat speed over ground) + unit subscript
              Bottom-right: COG (track over ground) + unit subscript
-           VMG-perf-bar lives mid-right, beside the compass ring.
+             Bottom-center: VMG meter (under the ring, mirroring the pill)
            HDG is prominent at the top because heading is the primary
            steering reference and the eye-shift from compass to HDG
            is shorter at the top than at a bottom corner. *@
@@ -126,14 +130,15 @@
         @Txt(ReadoutRightX, BottomUnitY, cogUnit, "sailsteer-unit")
 
         @* === VMG-to-target performance bar ===
-           Mid-right, sitting between the AWA/AWS cluster and the
-           bottom COG readout. Shows current VMG vs polar-target as
-           a horizontal fill: green when on-polar (within 5%), amber
-           otherwise. Inline HTML via foreignObject so the shared
-           .perf-meter CSS applies; keeps the SVG pure for the dial. *@
+           Bottom centre, under the ring between the SOG and COG
+           readouts: the one free spot outside the ring, clear of every
+           ring mark. Shows current VMG vs polar-target as a horizontal
+           fill: green when on-polar (within 5%), amber otherwise.
+           Inline HTML via foreignObject so the shared .perf-meter CSS
+           applies; keeps the SVG pure for the dial. *@
         @if (VmgMeter is (double actual, double target, bool onPolar))
         {
-            <foreignObject x="410" y="232" width="80" height="36">
+            <foreignObject x="@VmgBox.Left" y="@VmgBox.Top" width="@(VmgBox.Right - VmgBox.Left)" height="@(VmgBox.Bottom - VmgBox.Top)">
                 <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
                      title="VMG vs polar target">
                     <div class="sailsteer-vmg-bar-label">
@@ -553,6 +558,12 @@
     /// <summary>Outside labels keep this far from the centre: clear of the
     /// outer ring's 2 px stroke.</summary>
     private const double OutsideLabelMinRadius = R + 2;
+
+    /// <summary>VMG meter at the bottom centre, under the ring: clear of
+    /// the TWD arrow's base (R + 12) and of every dead-run stack of S / P
+    /// / TWD with a heading (lowest at y 470.7), between the SOG and COG
+    /// readouts.</summary>
+    internal static readonly DialLabel.Box VmgBox = new(205, 473, 295, 498);
 
     /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
     private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
