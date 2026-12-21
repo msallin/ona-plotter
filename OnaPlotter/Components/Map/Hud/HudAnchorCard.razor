@@ -53,8 +53,9 @@ else if (Snapshot.Visible)
                 @if (NormaliseBearingDeg(Snapshot.BearingTrue) is int deg)
                 {
                     @* SVG transform rotation is clockwise from up,
-                       which matches a true-north bearing reading. *@
-                    <span class="anchor-bearing" title="@($"Bearing back to anchor: {deg}° true")">
+                       which matches a true-north bearing; the number
+                       beside it reads in the helm's reference. *@
+                    <span class="anchor-bearing" title="@($"Bearing back to anchor: {Snapshot.Shown.Text(Snapshot.BearingTrue)}")">
                         <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
                             <circle cx="0" cy="0" r="10" fill="none"
                                     class="hud-dial-rim" stroke-width="1"/>
@@ -62,7 +63,7 @@ else if (Snapshot.Visible)
                                 <polygon points="0,-9 3,1 0,-2 -3,1" fill="#f59e0b"/>
                             </g>
                         </svg>
-                        <span class="anchor-bearing-value">@deg<span class="hud-unit">°</span></span>
+                        <span class="anchor-bearing-value"><DirectionValue Reading="Snapshot.Shown.Show(Snapshot.BearingTrue)" /></span>
                     </span>
                 }
                 @if (Snapshot.Dragging)
@@ -169,5 +170,9 @@ else if (Snapshot.Visible)
         // Anchor dropped without an alarm radius
         // (NavigationData.AnchorIncomplete): the card renders the amber
         // "alarm NOT active - set radius" variant instead of the watch.
-        bool Incomplete = false);
+        bool Incomplete = false,
+        // The helm's course reference the bearing's number is printed
+        // in (the needle stays true: the dial is true north); default is
+        // true north.
+        OnaPlotter.Utilities.ShownReference Shown = default);
 }

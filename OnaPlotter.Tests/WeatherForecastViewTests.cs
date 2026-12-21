@@ -45,7 +45,7 @@ public class WeatherForecastViewTests
         await Assert.That(view.Footer).IsEqualTo("OpenMeteo · 12:00");
         await Assert.That(view.Message).IsNull();
         // Falling 3 hPa over three hours.
-        await Assert.That(view.Summary).IsEqualTo("14 kn 180° g35 · 1013↘");
+        await Assert.That(view.Summary).IsEqualTo("14 kn 180°T g35 · 1013↘");
     }
 
     [Test]

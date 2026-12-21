@@ -95,6 +95,9 @@ public sealed class AisLayerController
     private int _lastNotificationsVersion = -1;
     private int _lastSnoozeVersion = -1;
     private CollisionAlertsQuiet _lastQuiet;
+    // The popups' T / M and offset: a preference flip or the first
+    // variation changes every popup's text without any AIS delta.
+    private ShownReference _lastShown;
     private bool _lastAnchorActive;
     private double? _lastAnchorMaxRadius;
     private double _lastInactiveMinutes = double.NaN;
@@ -145,6 +148,7 @@ public sealed class AisLayerController
         // A snooze set from the banner or the popup drops the chip at once.
         int snoozeVersion = _snoozes.SnoozeVersion;
         var quiet = _collisionSource.Quiet;
+        var shown = ownship.ShownReference;
         var nowUtc = _time.GetUtcNow().UtcDateTime;
         if (!_needsFull
             && storeVersion == _lastPushedVersion
@@ -160,6 +164,7 @@ public sealed class AisLayerController
             && notificationsVersion == _lastNotificationsVersion
             && snoozeVersion == _lastSnoozeVersion
             && quiet == _lastQuiet
+            && shown == _lastShown
             && (nowUtc - _lastPushedAtUtc) < MaxSkipInterval)
         {
             return;
@@ -191,6 +196,7 @@ public sealed class AisLayerController
             _lastNotificationsVersion = notificationsVersion;
             _lastSnoozeVersion = snoozeVersion;
             _lastQuiet = quiet;
+            _lastShown = shown;
             _lastPushedAtUtc = nowUtc;
         }
         catch (Exception ex)
@@ -232,10 +238,12 @@ public sealed class AisLayerController
     /// <summary>Per-tick inputs that are the same for every vessel.</summary>
     /// <param name="CpaOwn">Own state for <see cref="ICpaThreatEvaluator"/>
     /// (the same one the alarm rule builds), null without an own fix.</param>
+    /// <param name="Shown">The reference the popup's COG / HDG / BRG are
+    /// printed in (the helm's course reference).</param>
     private readonly record struct TickContext(
         OwnContext? Own, CpaOwnState? CpaOwn, double? OwnLat, double? OwnLon, DateTime NowUtc,
         double CogVectorMinutes, double InactiveSeconds,
-        bool LocalCpaOff);
+        bool LocalCpaOff, ShownReference Shown);
 
     /// <summary>Builds this tick's state, diffs it against
     /// <see cref="_sent"/> (unless <paramref name="full"/>), and sends.
@@ -452,7 +460,8 @@ public sealed class AisLayerController
             NowUtc: nowUtc,
             CogVectorMinutes: _settings.AisCogVectorMinutes,
             InactiveSeconds: _settings.AisInactiveMinutes * 60.0,
-            LocalCpaOff: LocalCpaOff(ownship));
+            LocalCpaOff: LocalCpaOff(ownship),
+            Shown: ownship.ShownReference);
     }
 
     /// <summary>Returns true with the unwrapped finite lat/lon when the
@@ -488,9 +497,12 @@ public sealed class AisLayerController
 
     private static OwnContext? TryBuildOwnContext(NavigationData ownship, string ownVesselType)
     {
-        // True-north COG: AIS target COG is true, so the own side of the
-        // CPA / COLREGS geometry must be too, whatever the HUD displays.
-        double? ownCog = ownship.CourseOverGroundTrueResolved;
+        // True-north COG: AIS target COG is true, so the own CPA point and
+        // COLREGS must be too, whatever the HUD displays. Strict: without a
+        // true (or corrected) COG there is no own context, so no own CPA
+        // point is drawn and no COLREGS label given; the alarm band still
+        // comes from CpaOwnState's approximate course.
+        double? ownCog = ownship.CourseOverGroundTrueStrict;
         var snap = Cpa.PrecomputeOwn(
             ownship.Latitude ?? double.NaN, ownship.Longitude ?? double.NaN,
             ownCog, ownship.SpeedOverGround);
@@ -608,12 +620,12 @@ public sealed class AisLayerController
 
         var colregs = threat.Colregs is { Category: not Colregs.Category.Indeterminate } r ? r : (Colregs.Result?)null;
 
-        double? rangeNm = null, bearingDeg = null;
+        double? rangeNm = null, bearingRad = null;
         if (tick.OwnLat is double oLat && tick.OwnLon is double oLon)
         {
             rangeNm = AisVesselPresentation.Round(
                 GeoMath.HaversineMeters(oLat, oLon, vLat, vLon) / Format.MetersPerNm, 2);
-            bearingDeg = AisVesselPresentation.Round(GeoMath.BearingDeg(oLat, oLon, vLat, vLon), 0) % 360.0;
+            bearingRad = GeoMath.BearingDeg(oLat, oLon, vLat, vLon) * GeoMath.DegToRad;
         }
 
         return new AisVesselPayload
@@ -647,10 +659,12 @@ public sealed class AisLayerController
             Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None && threat.SnoozedUntil is null,
             SnoozedUntil = threat.SnoozedUntil?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             SogKn = AisVesselPresentation.Round(v.SpeedOverGround * Format.MsToKnots, 1),
-            CogDeg = AisVesselPresentation.WholeDegrees(v.CourseOverGround),
-            HeadingDeg = AisVesselPresentation.WholeDegrees(v.Heading),
+            // AIS courses and the bearing are true; printed in the helm's
+            // course reference with its T / M (Directions).
+            CogText = tick.Shown.Text(v.CourseOverGround),
+            HeadingText = tick.Shown.Text(v.Heading),
             RangeNm = rangeNm,
-            BearingDeg = bearingDeg,
+            BearingText = bearingRad is null ? null : tick.Shown.Text(bearingRad),
             // Formatted once per new AIS report rather than per vessel per
             // push; the wire text has whole-second precision.
             LastAisSeen = prev is not null && prev.LastAisSeenTicks == v.LastAisSeen.Ticks

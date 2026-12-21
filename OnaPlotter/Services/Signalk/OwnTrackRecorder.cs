@@ -45,8 +45,10 @@ internal sealed class OwnTrackRecorder
             lat,
             lon,
             _data.SpeedOverGround,
-            _data.CourseOverGround,
-            _data.Heading,
+            // Recorded true north whatever the helm reads: the History
+            // page draws and GPX exports (<course>, degrees true) this.
+            OnaPlotter.Utilities.ChartRotation.CourseTrueRad(_data),
+            OnaPlotter.Utilities.ChartRotation.HeadUpTrueRad(_data),
             _data.WindAngleApparent,
             _data.WindSpeedApparent,
             _data.WindAngleTrue,

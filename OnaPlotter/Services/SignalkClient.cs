@@ -556,6 +556,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         var logger = loggerFactory.CreateLogger<SignalkClient>();
         _logger = logger;
         _data = data;
+        _data.Logger = loggerFactory.CreateLogger<NavigationData>();
         _baseUrl = baseUrl;
         _time = time;
         _dispatcher = new SignalkDeltaDispatcher(data, track, ais, atons, serverNotifs, radarState, time, logger);

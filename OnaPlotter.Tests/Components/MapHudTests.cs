@@ -35,7 +35,6 @@ public class MapHudTests
         public RollingDirectionSeries Twa { get; } = new(TimeSpan.FromMinutes(5));
         public RollingScalarSeries Sog { get; } = new(TimeSpan.FromMinutes(5));
         public RollingScalarSeries Vmg { get; } = new(TimeSpan.FromMinutes(5));
-        public RollingDirectionSeries Cog { get; } = new(TimeSpan.FromMinutes(5));
         public RollingDirectionSeries CogTrue { get; } = new(TimeSpan.FromMinutes(5));
         public RollingDirectionSeries CogMagnetic { get; } = new(TimeSpan.FromMinutes(5));
         public double? TwsMean1Min => null;
@@ -44,7 +43,6 @@ public class MapHudTests
         public double? AwsMean10Min => null;
         public double? SogMean30Sec => null;
         public double? VmgMean1Min => null;
-        public double? CogMean30Sec => null;
         public double? CogTrueMean30Sec => null;
         public double? CogMagneticMean30Sec => null;
         public double? AwaMean30Sec => null;
@@ -590,7 +588,7 @@ public class MapHudTests
     // - RefreshAsync (page-independent repaint) -----------------------
 
     private static HudLiveInputs Live(double? heading = null) => new(
-        LastHeadingRad: heading, AnchorDragging: false, DepthTrendMetersPerMinute: null,
+        LastHeading: heading is double h ? new DirectionReading(h, NorthReference.True) : null, AnchorDragging: false, DepthTrendMetersPerMinute: null,
         WaypointArrivalRadiusMeters: 0, CourseStopping: false, ActiveRouteDistanceTotal: null);
 
     [Test]

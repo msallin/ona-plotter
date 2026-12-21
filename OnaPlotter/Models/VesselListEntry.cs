@@ -12,7 +12,9 @@ public sealed record VesselListEntry(
     double? CpaNm,
     double? TcpaMin,
     double? DistanceNm,
-    double? BearingDeg,
+    /// <summary>Bearing from own ship in the helm's course reference
+    /// (<see cref="NavigationData.ShowTrue"/>); null without an own fix.</summary>
+    DirectionReading? Bearing,
     double? SogKn,
     string? ShipType,
     bool IsBuddy,

@@ -694,8 +694,9 @@
 
     /// <summary>Hero angle display. In apparent mode shows AWA in
     /// 0..360 (0 = dead ahead). In true mode shows TWD (compass
-    /// bearing the wind is coming FROM). Both rounded to whole
-    /// degrees with the degree glyph; "--" when missing.</summary>
+    /// bearing the wind is coming FROM, true, labelled T). Both rounded
+    /// to whole degrees 0..359 like every direction (359.6 reads 0, not
+    /// 360); "--" when missing.</summary>
     private string HeroAngleDisplay
     {
         get
@@ -703,14 +704,12 @@
             if (heroMode == "true")
             {
                 if (currentTrueWind is null) return "--";
-                double twdDeg = (currentTrueWind.Value.TwdRad * 180 / Math.PI + 360) % 360;
-                return twdDeg.ToString("F0") + "°";
+                return Directions.Text(Directions.AsTrue(currentTrueWind.Value.TwdRad));
             }
             else
             {
                 if (currentWind is null) return "--";
-                double awaDeg = (currentWind.Value.Angle * 180 / Math.PI + 360) % 360;
-                return awaDeg.ToString("F0") + "°";
+                return Format.Degrees(currentWind.Value.Angle) + "°";
             }
         }
     }

@@ -40,8 +40,6 @@ public interface INavigationAverages
     RollingScalarSeries Sog { get; }
     /// <summary>VMG to next waypoint (m/s) - 5 min retention.</summary>
     RollingScalarSeries Vmg { get; }
-    /// <summary>Course over ground (radians) - 5 min retention.</summary>
-    RollingDirectionSeries Cog { get; }
 
     // ---- Convenience properties (canonical HUD windows) --------
 
@@ -58,13 +56,6 @@ public interface INavigationAverages
     double? SogMean30Sec { get; }
     /// <summary>60-second mean VMG (m/s) - gust-bounce smoothing.</summary>
     double? VmgMean1Min { get; }
-    /// <summary>30-second circular mean COG (radians, [-π, +π]).
-    /// Null when SOG has been below the stationary threshold for
-    /// the entire window (direction is meaningless when not moving).
-    /// Resolves true vs magnetic the same way
-    /// <see cref="OnaPlotter.Models.NavigationData.CourseOverGround"/>
-    /// does (driven by <c>PreferMagneticCourse</c>).</summary>
-    double? CogMean30Sec { get; }
     /// <summary>30-second circular mean of <c>navigation.courseOverGroundTrue</c>
     /// in radians. Independent of the helm's true-vs-magnetic pick
     /// so the helm's CogReadoutSource / OwnCogVectorSource can mix

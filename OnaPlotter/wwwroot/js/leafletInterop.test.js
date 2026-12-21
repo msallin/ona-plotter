@@ -126,10 +126,20 @@ function drawnBy(fn) {
     return polylines.slice(before);
 }
 
+// The own-boat part of a frame (MapFrameBuilder's FramePos): true-north
+// angles, plus the popup readout.
+function pos(fields) {
+    return {
+        lat: 54.0, lon: 11.0, iconTrueRad: 0, cogTrueRad: 0, sogMs: 0, headingTrueRad: 0,
+        readout: { heading: '0\u00b0T', cog: '0\u00b0T' },
+        ...fields,
+    };
+}
+
 // A frame as Blazor serialises MapFrameBuilder's FramePayload.
 function frame(fields) {
     return {
-        pos: { lat: 54.0, lon: 11.0, headingRad: 0, cogRad: 0, sogMs: 0, headingTrueRad: 0 },
+        pos: pos({}),
         track: null,
         course: null,
         clearCourse: false,
@@ -137,6 +147,8 @@ function frame(fields) {
         clearCurrent: false,
         laylines: null,
         clearLaylines: false,
+        bearingRef: { suffix: 'T', offsetDeg: 0 },
+        rotation: { headUpRad: 0, courseUpRad: 0 },
         ...fields,
     };
 }
@@ -181,7 +193,7 @@ describe('applyFrame', () => {
         console.error = (...args) => logged.push(args);
         try {
             const moved = (lat) => frame({
-                pos: { lat, lon: 11.0, headingRad: 0, cogRad: 0, sogMs: 0, headingTrueRad: 0 },
+                pos: pos({ lat }),
                 clearCurrent: true,
             });
             mod.applyFrame(moved(54.001));
@@ -238,7 +250,7 @@ describe('applyFrame', () => {
             '--map-measure': '#ffb3b3',
         };
         const underway = () => frame({
-            pos: { lat: 54.0, lon: 11.0, headingRad: 1, cogRad: 1, sogMs: 3, headingTrueRad: 1 },
+            pos: pos({ iconTrueRad: 1, cogTrueRad: 1, sogMs: 3, headingTrueRad: 1 }),
             current: { lat: 54.0, lon: 11.0, setRad: 1.57, driftMs: 0.5 },
             laylines: { lat: 54.0, lon: 11.0, twdRad: 0, twaRad: 0.8, wpLat: 54.1, wpLon: 11.0 },
         });
@@ -320,6 +332,37 @@ describe('applyFrame', () => {
             assert.equal(boat._ownIconKind, 'heading');
             assert.equal(boat._rotRad, 1);
             assert.equal(boat.svg.style.transform, turned);
+        });
+
+        it('keeps the ring through a palette change, recoloured and unrotated', () => {
+            // No true heading or COG (magnetic without a variation): the
+            // boat is a ring. Twilight flips night mode; the rebuilt icon
+            // must still be the ring, in the night colour, not an
+            // unturned chevron reading 000.
+            mod.applyFrame(frame({ pos: pos({ iconTrueRad: null, cogTrueRad: null }) }));
+            const [boat] = markers;
+            assert.equal(boat._ownIconKind, 'ring');
+            assert.match(boat.icon.className, /own-boat-no-heading/);
+            assert.match(boat.icon.html, /stroke="#ec4899"/);
+            const before = boat.svg;
+
+            cssVars = night;
+            mod.refreshPalette();
+
+            assert.notEqual(boat.svg, before, 'icon element replaced');
+            assert.equal(boat._ownIconKind, 'ring');
+            assert.match(boat.icon.className, /own-boat-no-heading/);
+            assert.match(boat.icon.html, /stroke="#ff6f6f"/);
+            assert.equal(boat.svg.style.transform, undefined, 'the ring is never rotated');
+        });
+
+        it('turns the ring into the chevron at the heading once a true angle arrives', () => {
+            mod.applyFrame(frame({ pos: pos({ iconTrueRad: null }) }));
+            const [boat] = markers;
+            assert.equal(boat._ownIconKind, 'ring');
+            mod.applyFrame(frame({ pos: pos({ iconTrueRad: Math.PI / 2 }) }));
+            assert.equal(boat._ownIconKind, 'heading');
+            assert.equal(boat.svg.style.transform, 'rotate(90deg)');
         });
 
         it('recolours the own boat, its COG vector and the vector tip', () => {

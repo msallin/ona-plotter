@@ -19,7 +19,11 @@ public sealed record TrackPoint(
     double Latitude,
     double Longitude,
     double? SpeedOverGround,
+    /// <summary>True north (radians); null without a true or corrected
+    /// COG.</summary>
     double? CourseOverGround,
+    /// <summary>True north (radians); null without a true or corrected
+    /// heading.</summary>
     double? Heading,
     double? WindAngleApparent,
     double? WindSpeedApparent,

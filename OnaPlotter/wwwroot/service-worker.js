@@ -1393,7 +1393,14 @@
 // v164 -> v165: aisLayer.js reads an older build's labelVisible as a
 //               decluttering label; a Navigate Here stop stays dimmed
 //               until the server clears the destination.
-const CACHE_NAME = 'ona-plotter-v165';
+// v165 -> v166: chart draws and turns by true north: applyFrame pos
+//               { iconTrueRad, cogTrueRad, headingTrueRad, readout },
+//               frame rotation { headUpRad, courseUpRad } and bearingRef;
+//               RotationFallbackChip; own-boat ring (OWN_ICON_RING);
+//               DirectionValue T / M readouts; AIS popup cogText /
+//               headingText / bearingText; directionLabel.js; SailSteer
+//               north-up state; forecast / TWD labels carry T.
+const CACHE_NAME = 'ona-plotter-v166';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

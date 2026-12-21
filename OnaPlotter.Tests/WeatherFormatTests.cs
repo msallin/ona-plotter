@@ -98,7 +98,7 @@ public class WeatherFormatTests
         var t = TestClock.FixedUtcNow;
         double sw = 230 * Math.PI / 180;
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: sw, GustMs: 10.3)))
-            .IsEqualTo("14 kn 230° g20");
+            .IsEqualTo("14 kn 230°T g20");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2))).IsEqualTo("14 kn");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t))).IsEqualTo("-- kn");
     }

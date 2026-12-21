@@ -81,6 +81,113 @@ public class NavigationDataTests
     }
 
     [Test]
+    [Arguments(350.0, 15.0, 5.0)]     // east variation across north
+    [Arguments(10.0, -15.0, 355.0)]   // west variation across north
+    [Arguments(100.0, 0.0, 100.0)]    // zero variation
+    [Arguments(720.0, 10.0, 10.0)]    // an out-of-range input still lands in 0..2π
+    public async Task MagneticToTrue_AddsVariation_WrapsInto0To2Pi(double magDeg, double varDeg, double expectedDeg)
+    {
+        var nav = new NavigationData();
+        nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(varDeg * Math.PI / 180));
+        var r = nav.MagneticToTrue(magDeg * Math.PI / 180)!.Value;
+        await Assert.That(r * 180 / Math.PI).IsEqualTo(expectedDeg).Within(1e-9);
+        await Assert.That(r).IsGreaterThanOrEqualTo(0.0);
+        await Assert.That(r).IsLessThan(2 * Math.PI);
+    }
+
+    [Test]
+    public async Task MagneticToTrue_NoVariation_IsNull()
+    {
+        // No guess: a magnetic direction drawn as true is off by the
+        // local variation.
+        await Assert.That(new NavigationData().MagneticToTrue(1.0)).IsNull();
+    }
+
+    [Test]
+    public async Task MagneticToTrue_LastVariationHolds()
+    {
+        // Variation is published rarely, and a non-finite one is dropped;
+        // the last good value keeps correcting.
+        var nav = new NavigationData();
+        nav.Apply("navigation.magneticVariation", 0.1);
+        nav.Apply("navigation.magneticVariation", double.NaN);
+        await Assert.That(nav.MagneticToTrue(1.0)!.Value).IsEqualTo(1.1).Within(1e-12);
+    }
+
+    [Test]
+    [Arguments(false, true, true, 1.0, NorthReference.True)]
+    [Arguments(true, true, true, 2.0, NorthReference.Magnetic)]
+    [Arguments(true, true, false, 1.0, NorthReference.True)]      // preferred missing: the other one, labelled as such
+    [Arguments(false, false, true, 2.0, NorthReference.Magnetic)]
+    public async Task HeadingReading_FollowsThePreference_WithTheReferenceShown(
+        bool preferMagnetic, bool hasTrue, bool hasMagnetic, double expectedRad, NorthReference expectedRef)
+    {
+        var nav = new NavigationData { PreferMagneticHeading = preferMagnetic };
+        if (hasTrue) nav.Apply("navigation.headingTrue", JsonSerializer.SerializeToElement(1.0));
+        if (hasMagnetic) nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(2.0));
+        await Assert.That(nav.HeadingReading).IsEqualTo(new DirectionReading(expectedRad, expectedRef));
+        await Assert.That(nav.Heading).IsEqualTo(expectedRad);
+    }
+
+    [Test]
+    [Arguments(false, true, true, 1.0, NorthReference.True)]
+    [Arguments(true, true, true, 2.0, NorthReference.Magnetic)]
+    [Arguments(true, true, false, 1.0, NorthReference.True)]
+    [Arguments(false, false, true, 2.0, NorthReference.Magnetic)]
+    public async Task CourseOverGroundReading_FollowsThePreference_WithTheReferenceShown(
+        bool preferMagnetic, bool hasTrue, bool hasMagnetic, double expectedRad, NorthReference expectedRef)
+    {
+        var nav = new NavigationData { PreferMagneticCourse = preferMagnetic };
+        if (hasTrue) nav.Apply("navigation.courseOverGroundTrue", 1.0);
+        if (hasMagnetic) nav.Apply("navigation.courseOverGroundMagnetic", 2.0);
+        await Assert.That(nav.CourseOverGroundReading).IsEqualTo(new DirectionReading(expectedRad, expectedRef));
+        await Assert.That(nav.CourseOverGround).IsEqualTo(expectedRad);
+    }
+
+    [Test]
+    [Arguments(false, true, true, 1.0, NorthReference.True)]
+    [Arguments(true, true, true, 2.0, NorthReference.Magnetic)]
+    [Arguments(true, true, false, 1.0, NorthReference.True)]
+    [Arguments(false, false, true, 2.0, NorthReference.Magnetic)]
+    public async Task AutopilotTargetHeadingReading_FollowsTheHeadingPreference(
+        bool preferMagnetic, bool hasTrue, bool hasMagnetic, double expectedRad, NorthReference expectedRef)
+    {
+        var nav = new NavigationData { PreferMagneticHeading = preferMagnetic };
+        if (hasTrue) nav.Apply("steering.autopilot.target.headingTrue", 1.0);
+        if (hasMagnetic) nav.Apply("steering.autopilot.target.headingMagnetic", 2.0);
+        await Assert.That(nav.AutopilotTargetHeadingReading).IsEqualTo(new DirectionReading(expectedRad, expectedRef));
+    }
+
+    [Test]
+    public async Task ShowTrue_UsesTheCoursePreferenceAndVariation()
+    {
+        var nav = new NavigationData { PreferMagneticCourse = true };
+        await Assert.That(nav.ShowTrue(1.0)).IsEqualTo(new DirectionReading(1.0, NorthReference.True));
+        nav.Apply("navigation.magneticVariation", 0.1);
+        // Variation quantised to 0.01 deg (Directions.ShownReference).
+        await Assert.That(nav.ShowTrue(1.0)!.Value.Rad).IsEqualTo(0.9).Within(1e-4);
+        await Assert.That(nav.ShowTrue(1.0)!.Value.Reference).IsEqualTo(NorthReference.Magnetic);
+        await Assert.That(nav.CourseOverGroundReading).IsNull();
+    }
+
+    [Test]
+    public async Task HeadingReading_NoHeading_IsNull()
+    {
+        var nav = new NavigationData { PreferMagneticHeading = true };
+        await Assert.That(nav.HeadingReading).IsNull();
+        await Assert.That(nav.Heading).IsNull();
+    }
+
+    [Test]
+    public async Task DirectionReading_Suffix_IsTOrM()
+    {
+        await Assert.That(new DirectionReading(0, NorthReference.True).Suffix).IsEqualTo("T");
+        await Assert.That(new DirectionReading(0, NorthReference.Magnetic).Suffix).IsEqualTo("M");
+        await Assert.That(() => new DirectionReading(0, (NorthReference)9).Suffix)
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task HeadingTrueResolved_VariationAlone_IsNull()
     {
         var nav = new NavigationData();

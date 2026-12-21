@@ -8,6 +8,7 @@ import {
     clientToContainerPoint, containerPointToLayoutPoint, overscanFor,
     attachRotation, detachRotation, setRotation, setOverscanEnabled,
     getOverscan, fitPadding, toLayoutPoint, viewportSize, unrotatedLayer,
+    orientationDeg,
 } from './mapRotation.js';
 
 const near = (actual, expected, eps = 1e-9) =>
@@ -68,6 +69,44 @@ describe('rotateVector', () => {
     it('preserves length', () => {
         const v = rotateVector(3, 4, 37);
         near(Math.hypot(v.x, v.y), 5);
+    });
+});
+
+describe('orientationDeg', () => {
+    // The frame's rotation (C# FrameRotation), true north, with or without a fix.
+    const fix = { courseUpRad: Math.PI, headUpRad: Math.PI / 2 };
+
+    it('head-up turns by the frame rotation head-up angle', () => {
+        near(orientationDeg('head', fix), 90);
+    });
+
+    it('course-up turns by the true COG', () => {
+        near(orientationDeg('course', fix), 180);
+    });
+
+    it('north up is 0 whatever the fix carries', () => {
+        assert.equal(orientationDeg('north', fix), 0);
+    });
+
+    it('a missing true angle is north up, never the last angle', () => {
+        // Magnetic heading without a variation: C# sends no true heading.
+        assert.equal(orientationDeg('head', { ...fix, headUpRad: null }), 0);
+        assert.equal(orientationDeg('course', { ...fix, courseUpRad: undefined }), 0);
+        assert.equal(orientationDeg('head', undefined), 0);
+        assert.equal(orientationDeg('course', {}), 0);
+    });
+
+    it('a heading of exactly north is a heading, not a missing one', () => {
+        assert.equal(orientationDeg('head', { headUpRad: 0 }), 0);
+        near(orientationDeg('head', { headUpRad: 2 * Math.PI - 1e-9 }), 360, 1e-6);
+    });
+
+    it('ignores a non-finite angle', () => {
+        assert.equal(orientationDeg('head', { headUpRad: NaN }), 0);
+    });
+
+    it('an unknown mode turns nothing', () => {
+        assert.equal(orientationDeg('sideways', fix), 0);
     });
 });
 

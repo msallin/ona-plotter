@@ -442,10 +442,13 @@
                 </select>
                 <small class="text-muted d-block mt-1">
                     Drives the on-map COG vector (the line extending forward
-                    from the boat icon). Independent of the readout source so
-                    a helm doing close-quarter manoeuvres can pick a realtime
-                    variant for the chart vector while keeping the HUD readout
-                    smoothed.
+                    from the boat icon) and course-up. Independent of the
+                    readout source so a helm doing close-quarter manoeuvres
+                    can pick a realtime variant for the chart vector while
+                    keeping the HUD readout smoothed. The chart is true north:
+                    a magnetic COG is drawn corrected by
+                    <code>navigation.magneticVariation</code>, and not drawn
+                    without it.
                 </small>
             </div>
         </div>
@@ -468,7 +471,10 @@
                     on the chart. Heading is the on-boat sensor; COG is the
                     ground track derived from GPS. Falls back through the
                     other three fields when the picked source isn't published.
-                    Default <em>Heading (True)</em>.
+                    The chart is true north: a magnetic field is drawn
+                    corrected by <code>navigation.magneticVariation</code>,
+                    and skipped without it. Head-up always turns by the true
+                    heading. Default <em>Heading (True)</em>.
                 </small>
             </div>
         </div>

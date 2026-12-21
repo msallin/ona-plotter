@@ -86,7 +86,7 @@
                 <div class="card-body text-center">
                     <h6 class="card-subtitle mb-1 text-muted">HDG</h6>
                     <p class="card-text metric-xl">
-                        @Format.Degrees(Data.Heading)<span class="dash-unit">&deg;</span>
+                        <DirectionValue Reading="Data.HeadingReading" UnitClass="dash-unit" />
                     </p>
                 </div>
             </div>
@@ -211,7 +211,7 @@
         <div class="card">
             <div class="card-body text-center">
                 <h6 class="card-subtitle mb-1 text-muted">HDG</h6>
-                <p class="card-text display-6">@Format.Degrees(Data.Heading)<span class="dash-unit">&deg;</span></p>
+                <p class="card-text display-6"><DirectionValue Reading="Data.HeadingReading" UnitClass="dash-unit" /></p>
             </div>
         </div>
     </div>
@@ -219,7 +219,7 @@
         <div class="card">
             <div class="card-body text-center">
                 <h6 class="card-subtitle mb-1 text-muted">COG</h6>
-                <p class="card-text display-6">@Format.Degrees(Data.CourseOverGround)<span class="dash-unit">&deg;</span></p>
+                <p class="card-text display-6"><DirectionValue Reading="Data.CourseOverGroundReading" UnitClass="dash-unit" /></p>
             </div>
         </div>
     </div>
@@ -234,7 +234,7 @@
                    from?" reactions). *@
                 <h6 class="card-subtitle mb-1 text-muted"
                     title="True wind direction (the bearing the wind is coming FROM)">TWD</h6>
-                <p class="card-text display-6">@Format.Degrees(Data.WindDirectionTrue)<span class="dash-unit">&deg;</span></p>
+                <p class="card-text display-6"><DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" UnitClass="dash-unit" /></p>
             </div>
         </div>
     </div>
@@ -388,7 +388,7 @@
             <div class="card">
                 <div class="card-body text-center">
                     <h6 class="card-subtitle mb-1 text-muted">BRG</h6>
-                    <p class="card-text display-6">@Format.Degrees(Data.CourseNextPointBearing)<span class="dash-unit">&deg;</span></p>
+                    <p class="card-text display-6"><DirectionValue Reading="Data.ShowTrue(Data.CourseNextPointBearing)" UnitClass="dash-unit" /></p>
                 </div>
             </div>
         </div>
@@ -597,7 +597,11 @@
     /// value the markup reads belongs in here; a missing one is a card
     /// that silently stops updating.</summary>
     private readonly record struct DashboardSnapshot(
-        long SogKn, long Cog, long Hdg, long DisplayDepth,
+        long SogKn, long Cog, long Hdg,
+        // T / M of the shown heading and COG: the number can stay while
+        // the reference behind it changes.
+        string? CogRef, string? HdgRef, OnaPlotter.Utilities.ShownReference Shown,
+        long DisplayDepth,
         long Awa, long AwsKn, long Twa, long TwsKn, long Twd,
         long LatMinutes, long LonMinutes,
         long VmgKn, long Xte, long Distance, long Brg, long Ttg,
@@ -615,6 +619,7 @@
         static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
         return new DashboardSnapshot(
             Kn(d.SpeedOverGround), Q(d.CourseOverGround, 2), Q(d.Heading, 2),
+            d.CourseOverGroundReading?.Suffix, d.HeadingReading?.Suffix, d.ShownReference,
             Q(d.DepthBelowKeel ?? d.Depth, 1),
             Q(d.WindAngleApparent, 2), Kn(d.WindSpeedApparent),
             Q(d.WindAngleTrue, 2), Kn(d.WindSpeedTrue), Q(d.WindDirectionTrue, 2),

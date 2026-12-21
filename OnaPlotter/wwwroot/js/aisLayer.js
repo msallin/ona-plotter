@@ -706,10 +706,12 @@ export function buildAisPopupHtml(rec) {
           cpaHtml +
           colregsHtml +
           `<tr><td>SOG</td><td>${fixed(v.sogKn, 1)} kn</td></tr>` +
-          `<tr><td>COG</td><td>${fixed(v.cogDeg, 0)}&deg;</td></tr>` +
-          `<tr><td>HDG</td><td>${fixed(v.headingDeg, 0)}&deg;</td></tr>` +
+          // C#'s text in the helm's course reference, T / M included
+          // (Directions); no bearing without an own fix.
+          `<tr><td>COG</td><td>${esc(v.cogText ?? '--°')}</td></tr>` +
+          `<tr><td>HDG</td><td>${esc(v.headingText ?? '--°')}</td></tr>` +
           `<tr><td>Dist</td><td>${fixed(v.rangeNm, 2)} nm</td></tr>` +
-          `<tr><td>BRG</td><td>${fixed(v.bearingDeg, 0)}&deg;</td></tr>` +
+          `<tr><td>BRG</td><td>${esc(v.bearingText ?? '--°')}</td></tr>` +
           lastAisHtml +
         `</table>` +
         linksHtml +

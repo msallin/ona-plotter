@@ -145,6 +145,47 @@ anything on screen use `viewportSize()`, `toLayoutPoint()` and
 `fitPadding()`, not `map.getSize()` or raw container points.
 `historyMapLayer.js` renders the History page's separate map.
 
+**The chart is true north.** So is AIS. `MapFrameBuilder` resolves every
+own-boat angle that draws or turns something to true
+(`FramePos.IconTrueRad`, `CogTrueRad`, `HeadingTrueRad`): a magnetic
+value is corrected with `magneticVariation` (`NavigationData.MagneticToTrue`)
+and skipped without one, never drawn uncorrected. Head-up turns by the
+true heading, course-up by the own COG vector's true angle; a mode
+without its angle shows north up with `RotationFallbackChip`, never the
+last angle, and an own boat without one is a ring, not an arrow
+(`OWN_ICON_RING` in `buildOwnIcons`, never rotated).
+`PreferMagnetic*` and the COG readout source change readouts
+only (`FramePos.Readout`, labelled with the T / M of the value shown).
+`Utilities/Directions` is the one place that converts, compares and
+labels true / magnetic: a readout's suffix comes from its
+`DirectionReading` (`NavigationData.HeadingReading`,
+`CourseOverGroundReading`, `CogSourceResolver.ResolveReading`), never
+from the preference flag, and Razor prints it through `DirectionValue`.
+Two directions are compared only in one reference
+(`Directions.SignedDifference`; null without a variation). Bearings
+and courses the app knows in true (BRG, AIS COG / HDG / BRG, vessel
+list, anchor bearing, measure tool, MOB line) are printed in the
+helm's course reference by `NavigationData.ShownReference`: magnetic
+(true minus variation) only when the helm prefers magnetic and a
+variation is known, else true, always with T / M. JS labels drawn
+from chart geometry take that reference from the frame
+(`bearingRef`) through `directionLabel.js`; never pick one in JS.
+Wind direction and current set stay true (`Directions.AsTrue`, T),
+forecasts included. `Directions.Text` is table-driven and
+allocation-free (`"0°T".."359°M"`); `ShownReference` quantises the
+variation to 0.01° so float noise is not a new reference.
+Anything heading-up turns by `ChartRotation.HeadUpTrueRad` (chart
+head-up, radar, the SailSteer rose); a true-north picture drawn from
+the raw COG paths uses `ChartRotation.CourseTrueRad`. The frame's
+`FrameRotation` is sent with or without a fix (head-up needs only a
+heading); a new north-up cause is a `ChartRotationFallback` value
+worded in `RotationFallbackChip`. Own COG against AIS: geometry and
+COLREGS take `NavigationData.CourseOverGroundTrueStrict`; only the CPA
+alarm band may use the uncorrected magnetic COG
+(`CourseOverGroundTrueResolved`, `CourseOverGroundIsApproximate`).
+`magneticVariation` beyond ±π is refused (degrees on the wire). The own
+track records true (`OwnTrackRecorder`), so GPX `<course>` is true.
+
 **Release bundle.** `dotnet publish -c Release` (needs `npm ci` for
 esbuild) minifies JS / CSS, bundles `leafletInterop.js` and its imports
 into one hashed module (`scripts/bundle-interop.mjs`), stamps

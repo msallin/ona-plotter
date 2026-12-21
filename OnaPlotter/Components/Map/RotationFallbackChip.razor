@@ -1,0 +1,51 @@
+@* Map chip saying a course-up / head-up chart is showing north up
+   because there is no true angle to turn it by (ChartRotation). The
+   orientation switch lives in the More menu, out of sight: without the
+   chip a helm in head-up reads a north-up chart as bow-up. *@
+
+@using OnaPlotter.Utilities
+
+@if (Fallback != ChartRotationFallback.None)
+{
+    <div class="harbor-chip rotation-fallback-chip" role="status" title="@Tooltip(Fallback)">
+        <span class="harbor-chip-label">North up</span>
+        <span class="harbor-chip-detail">@Detail(Fallback)</span>
+    </div>
+}
+
+@code {
+    /// <summary>Why the chart is north up; nothing renders for
+    /// <see cref="ChartRotationFallback.None"/>.</summary>
+    [Parameter] public ChartRotationFallback Fallback { get; set; }
+
+    /// <summary>Second word group on the chip.</summary>
+    internal static string Detail(ChartRotationFallback fallback) => fallback switch
+    {
+        ChartRotationFallback.NoTrueHeading => "no true heading",
+        ChartRotationFallback.NoTrueCourse => "no true COG",
+        ChartRotationFallback.HeadingStale => "heading stale",
+        ChartRotationFallback.PositionStale => "position stale",
+        ChartRotationFallback.None => "",
+        _ => throw new ArgumentOutOfRangeException(nameof(fallback), fallback, null),
+    };
+
+    /// <summary>What is missing and what would fix it.</summary>
+    internal static string Tooltip(ChartRotationFallback fallback) => fallback switch
+    {
+        ChartRotationFallback.NoTrueHeading =>
+            "Head-up needs a true heading: navigation.headingTrue, or navigation.headingMagnetic "
+            + "with navigation.magneticVariation. The chart shows north up until one arrives.",
+        ChartRotationFallback.NoTrueCourse =>
+            "Course-up needs a true COG: navigation.courseOverGroundTrue, or "
+            + "navigation.courseOverGroundMagnetic with navigation.magneticVariation. "
+            + "The chart shows north up until one arrives.",
+        ChartRotationFallback.HeadingStale =>
+            "Head-up needs a live heading: the true heading has stopped updating. "
+            + "The chart shows north up until it updates again.",
+        ChartRotationFallback.PositionStale =>
+            "Course-up needs a live position fix for its COG: the fix is stale. "
+            + "The chart shows north up until it is fresh again.",
+        ChartRotationFallback.None => "",
+        _ => throw new ArgumentOutOfRangeException(nameof(fallback), fallback, null),
+    };
+}

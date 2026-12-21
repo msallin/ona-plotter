@@ -38,7 +38,7 @@ public sealed record WeatherForecastRow(
 /// the card stays a pure template and the decisions are unit-tested.
 /// </summary>
 /// <param name="Summary">One line for a collapsed card: the first row's
-/// wind and the pressure with its tendency, e.g. "14 kn 230° g20 · 1013↘".
+/// wind and the pressure with its tendency, e.g. "14 kn 230°T g20 · 1013↘".
 /// Null without rows.</param>
 /// <param name="Message">State text for a card without rows, or the
 /// "offline" note above held rows; null when there is nothing to say.</param>
@@ -156,7 +156,7 @@ public sealed record WeatherForecastView(
         Waves: WeatherFormat.Waves(p),
         Precip: WeatherFormat.Precip(p.PrecipitationM));
 
-    // "14 kn 230° g20 · 1013↘"; the pressure part is dropped without pressure.
+    // "14 kn 230°T g20 · 1013↘"; the pressure part is dropped without pressure.
     private static string SummaryLine(WeatherPoint first, IReadOnlyList<WeatherPoint> all)
     {
         string wind = WeatherFormat.WindSummary(first);

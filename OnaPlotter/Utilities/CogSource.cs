@@ -10,7 +10,8 @@ namespace OnaPlotter.Utilities;
 ///       primary read (<c>navigation.courseOverGroundTrue</c> vs
 ///       <c>navigation.courseOverGroundMagnetic</c>).</item>
 ///     <item><b>Smoothed vs Realtime</b> - the smoothed variant
-///       reads from <see cref="INavigationAverages.CogMean30Sec"/>
+///       reads from <see cref="INavigationAverages.CogTrueMean30Sec"/> /
+///       <see cref="INavigationAverages.CogMagneticMean30Sec"/>
 ///       (30s rolling mean, weighted by motion) so the value stops
 ///       twitching with every wave; realtime reads the raw delta
 ///       so a sudden slewing turn shows immediately.</item>
@@ -87,7 +88,9 @@ public static class CogSourceResolver
     /// <summary>
     /// Resolve the COG angle (radians) using the helm's pick, with
     /// a deterministic fallback chain. Returns null when none of the
-    /// candidate fields are published.
+    /// candidate fields are published. A readout value: magnetic when
+    /// the chain lands on a magnetic step; see <see cref="ResolveReading"/>
+    /// for the reference and <see cref="ResolveTrue"/> for geometry.
     /// </summary>
     /// <param name="source">Helm-picked source.</param>
     /// <param name="data">Live navigation snapshot (for raw fields).</param>
@@ -103,64 +106,80 @@ public static class CogSourceResolver
         NavigationData data,
         double? smoothedTrue,
         double? smoothedMagnetic)
-    {
-        double? Pick(CogSource s) => s switch
-        {
-            CogSource.TrueSmoothed => smoothedTrue ?? data.CourseOverGroundTrue,
-            CogSource.TrueRealtime => data.CourseOverGroundTrue,
-            CogSource.MagneticSmoothed => smoothedMagnetic ?? data.CourseOverGroundMagnetic,
-            CogSource.MagneticRealtime => data.CourseOverGroundMagnetic,
-            _ => null,
-        };
+        => ResolveReading(source, data, smoothedTrue, smoothedMagnetic)?.Rad;
 
+    /// <summary>
+    /// <see cref="Resolve"/> with the north the value is measured from,
+    /// for a readout that prints its reference: a magnetic pick on a
+    /// server without magnetic COG falls back to the true one, and the
+    /// label has to follow.
+    /// </summary>
+    public static DirectionReading? ResolveReading(
+        CogSource source,
+        NavigationData data,
+        double? smoothedTrue,
+        double? smoothedMagnetic)
+    {
         foreach (var step in FallbackChain(source))
         {
-            if (Pick(step) is double v) return v;
+            if (Pick(step, data, smoothedTrue, smoothedMagnetic) is double v)
+                return new DirectionReading(v, IsMagnetic(step) ? NorthReference.Magnetic : NorthReference.True);
         }
         return null;
     }
+
+    /// <summary>
+    /// The COG in radians from TRUE north, for anything drawn on the
+    /// chart (the own COG vector, course-up). Same pick and fallback
+    /// chain as <see cref="Resolve"/>, but a magnetic step is turned to
+    /// true with the published variation
+    /// (<see cref="NavigationData.MagneticToTrue"/>) and skipped without
+    /// one: an uncorrected magnetic course on the true-north chart is off
+    /// by the local variation.
+    /// <code>
+    /// pick MagneticSmoothed, magnetic mean 100°, variation -5° (west) -> 95°
+    /// pick MagneticSmoothed, magnetic only, no variation              -> null
+    /// </code>
+    /// </summary>
+    public static double? ResolveTrue(
+        CogSource source,
+        NavigationData data,
+        double? smoothedTrue,
+        double? smoothedMagnetic)
+    {
+        foreach (var step in FallbackChain(source))
+        {
+            if (Pick(step, data, smoothedTrue, smoothedMagnetic) is not double v) continue;
+            if (!IsMagnetic(step)) return v;
+            if (data.MagneticToTrue(v) is double t) return t;
+        }
+        return null;
+    }
+
+    private static double? Pick(
+        CogSource s, NavigationData data, double? smoothedTrue, double? smoothedMagnetic) => s switch
+    {
+        CogSource.TrueSmoothed => smoothedTrue ?? data.CourseOverGroundTrue,
+        CogSource.TrueRealtime => data.CourseOverGroundTrue,
+        CogSource.MagneticSmoothed => smoothedMagnetic ?? data.CourseOverGroundMagnetic,
+        CogSource.MagneticRealtime => data.CourseOverGroundMagnetic,
+        _ => throw new ArgumentOutOfRangeException(nameof(s), s, null),
+    };
 
     /// <summary>Pick order: helm choice -&gt; same axis other variant
     /// (smoothed flips to realtime / true flips to magnetic) -&gt;
     /// remaining slots. Encodes "stay close to the helm's intent"
     /// for boats that only publish one SK path.</summary>
-    private static IEnumerable<CogSource> FallbackChain(CogSource pick) =>
-        pick switch
-        {
-            CogSource.TrueSmoothed =>
-            [
-                CogSource.TrueSmoothed,
-                CogSource.TrueRealtime,
-                CogSource.MagneticSmoothed,
-                CogSource.MagneticRealtime,
-            ],
-            CogSource.TrueRealtime =>
-            [
-                CogSource.TrueRealtime,
-                CogSource.TrueSmoothed,
-                CogSource.MagneticRealtime,
-                CogSource.MagneticSmoothed,
-            ],
-            CogSource.MagneticSmoothed =>
-            [
-                CogSource.MagneticSmoothed,
-                CogSource.MagneticRealtime,
-                CogSource.TrueSmoothed,
-                CogSource.TrueRealtime,
-            ],
-            CogSource.MagneticRealtime =>
-            [
-                CogSource.MagneticRealtime,
-                CogSource.MagneticSmoothed,
-                CogSource.TrueRealtime,
-                CogSource.TrueSmoothed,
-            ],
-            _ =>
-            [
-                CogSource.TrueSmoothed,
-                CogSource.TrueRealtime,
-                CogSource.MagneticSmoothed,
-                CogSource.MagneticRealtime,
-            ],
-        };
+    private static CogSource[] FallbackChain(CogSource pick) =>
+        (int)pick is >= 0 and < 4 ? Chains[(int)pick] : Chains[0];
+
+    // Indexed by CogSource; built once, so resolving a COG every frame and
+    // every render allocates nothing. A new enum value needs a row here.
+    private static readonly CogSource[][] Chains =
+    [
+        [CogSource.TrueSmoothed, CogSource.TrueRealtime, CogSource.MagneticSmoothed, CogSource.MagneticRealtime],
+        [CogSource.TrueRealtime, CogSource.TrueSmoothed, CogSource.MagneticRealtime, CogSource.MagneticSmoothed],
+        [CogSource.MagneticSmoothed, CogSource.MagneticRealtime, CogSource.TrueSmoothed, CogSource.TrueRealtime],
+        [CogSource.MagneticRealtime, CogSource.MagneticSmoothed, CogSource.TrueRealtime, CogSource.TrueSmoothed],
+    ];
 }

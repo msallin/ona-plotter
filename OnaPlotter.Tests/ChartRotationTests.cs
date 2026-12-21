@@ -1,0 +1,101 @@
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Pins when a course-up / head-up chart shows north up for want of a
+/// true angle (<see cref="ChartRotation.FallbackFor"/>); the page shows a
+/// chip for every verdict but <see cref="ChartRotationFallback.None"/>.
+/// </summary>
+public class ChartRotationTests
+{
+    private static FrameRotation Rot(double? headUp, double? courseUp) => new(headUp, courseUp);
+
+    [Test]
+    [Arguments("head", null, 1.0, ChartRotationFallback.NoTrueHeading)]
+    [Arguments("head", 1.0, null, ChartRotationFallback.None)]
+    [Arguments("head", 0.0, null, ChartRotationFallback.None)]          // north is a heading, not a missing one
+    [Arguments("course", 1.0, null, ChartRotationFallback.NoTrueCourse)]
+    [Arguments("course", null, 1.0, ChartRotationFallback.None)]
+    [Arguments("course", null, 0.0, ChartRotationFallback.None)]
+    [Arguments("north", null, null, ChartRotationFallback.None)]        // north up was asked for
+    [Arguments("garbage", null, null, ChartRotationFallback.None)]      // unknown mode turns nothing
+    public async Task FallbackFor_ModeNeedsItsOwnTrueAngle(
+        string mode, double? headingTrue, double? cogTrue, ChartRotationFallback expected)
+    {
+        await Assert.That(ChartRotation.FallbackFor(mode, Rot(headingTrue, cogTrue))).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("head")]
+    [Arguments("course")]
+    [Arguments("north")]
+    public async Task FallbackFor_NoFrameYet_IsNone(string mode)
+    {
+        await Assert.That(ChartRotation.FallbackFor(mode, null)).IsEqualTo(ChartRotationFallback.None);
+    }
+
+    [Test]
+    public async Task Frame_LostFixWithLiveHeading_StillTurnsHeadUp()
+    {
+        // Head-up needs a heading, not a position: the GPS drops out, the
+        // compass keeps the bow up and no chip appears.
+        var nav = new OnaPlotter.Models.NavigationData();
+        nav.Apply("navigation.headingTrue", 1.0);
+        nav.Apply("navigation.courseOverGroundTrue", 1.1);
+        var frame = new MapFrameBuilder().Build(nav);
+        await Assert.That(frame.Pos).IsNull();
+        await Assert.That(frame.Rotation).IsEqualTo(new FrameRotation(1.0, 1.1));
+        await Assert.That(ChartRotation.FallbackFor("head", frame.Rotation)).IsEqualTo(ChartRotationFallback.None);
+    }
+
+    [Test]
+    public async Task Frame_NoHeadingNoFix_HeadUpFallsBack()
+    {
+        var frame = new MapFrameBuilder().Build(new OnaPlotter.Models.NavigationData());
+        await Assert.That(ChartRotation.FallbackFor("head", frame.Rotation)).IsEqualTo(ChartRotationFallback.NoTrueHeading);
+        await Assert.That(ChartRotation.FallbackFor("course", frame.Rotation)).IsEqualTo(ChartRotationFallback.NoTrueCourse);
+    }
+
+    [Test]
+    public async Task FallbackFor_MagneticOnlyBoatWithoutVariation_HeadUpFallsBack()
+    {
+        // Real-world: fluxgate compass, no variation on the bus, GPS COG
+        // true. Head-up has nothing true to turn by; course-up does.
+        var nav = new OnaPlotter.Models.NavigationData();
+        nav.ApplyPosition(47.4, 8.5);
+        nav.Apply("navigation.headingMagnetic", 1.0);
+        nav.Apply("navigation.courseOverGroundTrue", 1.1);
+        var rotation = new MapFrameBuilder().Build(nav).Rotation;
+        await Assert.That(ChartRotation.FallbackFor("head", rotation)).IsEqualTo(ChartRotationFallback.NoTrueHeading);
+        await Assert.That(ChartRotation.FallbackFor("course", rotation)).IsEqualTo(ChartRotationFallback.None);
+    }
+
+    [Test]
+    public async Task HeadUpTrueRad_IsTheTrueHeadingNeverCogOrZero()
+    {
+        var nav = new OnaPlotter.Models.NavigationData();
+        await Assert.That(ChartRotation.HeadUpTrueRad(nav)).IsNull();
+        nav.Apply("navigation.courseOverGroundTrue", 1.0);
+        await Assert.That(ChartRotation.HeadUpTrueRad(nav)).IsNull();
+        nav.Apply("navigation.headingMagnetic", 1.0);
+        await Assert.That(ChartRotation.HeadUpTrueRad(nav)).IsNull();
+        nav.Apply("navigation.magneticVariation", 0.2);
+        await Assert.That(ChartRotation.HeadUpTrueRad(nav)!.Value).IsEqualTo(1.2).Within(1e-12);
+        nav.Apply("navigation.headingTrue", 0.5);
+        await Assert.That(ChartRotation.HeadUpTrueRad(nav)).IsEqualTo(0.5);
+    }
+
+    [Test]
+    public async Task CourseTrueRad_IsTrueOrCorrectedNeverUncorrectedMagnetic()
+    {
+        var nav = new OnaPlotter.Models.NavigationData();
+        await Assert.That(ChartRotation.CourseTrueRad(nav)).IsNull();
+        nav.Apply("navigation.courseOverGroundMagnetic", 1.0);
+        await Assert.That(ChartRotation.CourseTrueRad(nav)).IsNull();
+        nav.Apply("navigation.magneticVariation", 0.2);
+        await Assert.That(ChartRotation.CourseTrueRad(nav)!.Value).IsEqualTo(1.2).Within(1e-12);
+        nav.Apply("navigation.courseOverGroundTrue", 0.5);
+        await Assert.That(ChartRotation.CourseTrueRad(nav)).IsEqualTo(0.5);
+    }
+}

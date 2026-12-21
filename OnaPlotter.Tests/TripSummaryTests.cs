@@ -127,7 +127,7 @@ public class TripSummaryTests
         var text = TripSummary.Build("Trip", s);
 
         await Assert.That(text).Contains("TWS: avg 15.0 kn, max 20.0 kn");
-        await Assert.That(text).Contains("Avg TWD: 270°");
+        await Assert.That(text).Contains("Avg TWD: 270°T");
         await Assert.That(text).Contains("AWS: avg 17.5 kn, max 23.3 kn");
     }
 

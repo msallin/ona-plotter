@@ -31,8 +31,11 @@
     }
     <svg class="sailsteer-dial" viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg">
         @{
-            // Read once per render: the card rotation and every
-            // compass-frame label position derive from it.
+            // Read once per render: the card rotation, every compass-frame
+            // label position, the lubber line, the hull and the north-up
+            // notice derive from it. True north only, the chart's head-up
+            // rule (ChartRotation.HeadUpTrueRad).
+            RoseHeadingRad = ChartRotation.HeadUpTrueRad(Data);
             double headingDeg = HeadingDeg;
             // 0 - x, not -x: no heading stays +0 and prints "0.0".
             double cardRotationDeg = 0 - headingDeg;
@@ -48,12 +51,14 @@
             string awaText = FormatWindAngle(Data.WindAngleApparent);
             string awsText = Format.Speed(Data.WindSpeedApparent);
             string sogText = Format.Speed(Data.SpeedOverGround);
-            string cogText = $"{Format.Degrees(Data.CourseOverGround)}°";
+            // In the helm's reference with the T / M of the value shown.
+            string cogText = Directions.Text(Data.CourseOverGroundReading);
             // Fixed chrome the outside labels (TWD / S / P) move beside
             // rather than print over: the HDG pill and every corner row.
             ReadOnlySpan<DialLabel.Box> chrome =
             [
-                HdgPill,
+                // The north-up notice sits under the pill while it shows.
+                RoseHeadingRad is null ? HdgPillWithNotice : HdgPill,
                 ReadoutBox(ReadoutLeftX, TopLabelY, "TWA", ReadoutRow.Label),
                 ReadoutBox(ReadoutLeftX, TopValueY, twaText, ReadoutRow.Value),
                 ReadoutBox(ReadoutLeftX, TopSpeedY, twsText, ReadoutRow.Value),
@@ -107,11 +112,12 @@
         @Txt(ReadoutLeftX, BottomValueY, sogText, Vcls(Data.SpeedOverGround))
         @Txt(ReadoutLeftX, BottomUnitY, "knots", "sailsteer-unit")
 
-        @* Bottom-right: COG with unit (degrees true; SK publishes
-           navigation.courseOverGroundTrue by default). *@
+        @* Bottom-right: COG in the helm's reference, with the T / M and
+           the unit line of the value actually shown (the preferred path
+           may be missing). *@
         @Txt(ReadoutRightX, BottomLabelY, "COG", "sailsteer-label")
         @Txt(ReadoutRightX, BottomValueY, cogText, Vcls(Data.CourseOverGround))
-        @Txt(ReadoutRightX, BottomUnitY, "true", "sailsteer-unit")
+        @Txt(ReadoutRightX, BottomUnitY, ReferenceWord(Data.CourseOverGroundReading), "sailsteer-unit")
 
         @* === VMG-to-target performance bar ===
            Mid-right, sitting between the AWA/AWS cluster and the
@@ -136,9 +142,14 @@
             </foreignObject>
         }
 
-        @* === Lubber line (fixed, always points up = ship's heading reference). === *@
-        <line x1="250" y1="250" x2="250" y2="56"
-              style="stroke: var(--sev-danger);" stroke-width="2.5" opacity="0.85" />
+        @* === Lubber line (fixed, always points up = ship's heading reference).
+               Only while the rose is heading-up: on the north-up fallback
+               a line pointing up would read as a heading of north. === *@
+        @if (RoseHeadingRad is not null)
+        {
+            <line x1="250" y1="250" x2="250" y2="56"
+                  style="stroke: var(--sev-danger);" stroke-width="2.5" opacity="0.85" />
+        }
 
         @* === Rotating compass group ===
            Geometry only - ticks, no-go arcs, TWD polygon, layline
@@ -247,15 +258,17 @@
                 </g>
             }
 
-            @* === COG line (dashed amber). === *@
-            @if (Data.CourseOverGround is not null)
+            @* === COG line (dashed amber). Drawn on the true-north rose, so
+                   it takes a true COG (ChartRotation.CourseTrueRad), never
+                   the readout's magnetic number. === *@
+            @if (ChartRotation.CourseTrueRad(Data) is double cogTrue)
             {
                 double cogLen = 150;
                 bool cogHasSpeed = Data.SpeedOverGround is not null;
                 if (cogHasSpeed)
                     cogLen = Math.Min(Math.Max(Data.SpeedOverGround!.Value * Format.MsToKnots * 15, 40), 160);
-                double cogX = Cx + Math.Sin(Data.CourseOverGround.Value) * cogLen;
-                double cogY = Cy - Math.Cos(Data.CourseOverGround.Value) * cogLen;
+                double cogX = Cx + Math.Sin(cogTrue) * cogLen;
+                double cogY = Cy - Math.Cos(cogTrue) * cogLen;
                 string cogStroke = cogHasSpeed ? "var(--sev-warn)" : "var(--sk-text-muted)";
                 <g>
                     <title>Course over ground (your actual track, length scaled by speed)</title>
@@ -380,12 +393,27 @@
            thickness up so it reads at small viewport sizes
            (iPad portrait). Fill / stroke route through CSS classes
            so the silhouette flips with theme tokens. *@
-        <g transform="translate(250, 250)">
-            <title>Your vessel (always points up; the compass rotates underneath)</title>
-            <path d="M 0 -24 Q 9 -8 10 4 L 9 18 L 0 16 L -9 18 L -10 4 Q -9 -8 0 -24 Z"
-                  class="sailsteer-boat-fill sailsteer-boat-stroke"
-                  stroke-width="1.4" stroke-linejoin="round" />
-        </g>
+        @if (RoseHeadingRad is not null)
+        {
+            <g transform="translate(250, 250)">
+                <title>Your vessel (always points up; the compass rotates underneath)</title>
+                <path d="M 0 -24 Q 9 -8 10 4 L 9 18 L 0 16 L -9 18 L -10 4 Q -9 -8 0 -24 Z"
+                      class="sailsteer-boat-fill sailsteer-boat-stroke"
+                      stroke-width="1.4" stroke-linejoin="round" />
+            </g>
+        }
+        else
+        {
+            @* No true heading: the rose is north up, so a hull pointing
+               up would claim a heading of north. A ring has no bow, as
+               on the chart, and the line under the HDG pill says why. *@
+            <g transform="translate(250, 250)" class="sailsteer-no-heading">
+                <title>Your vessel (no true heading: the compass shows north up)</title>
+                <circle cx="0" cy="0" r="12" fill="none"
+                        class="sailsteer-boat-stroke" stroke-width="3" />
+                <circle cx="0" cy="0" r="3" class="sailsteer-boat-fill" />
+            </g>
+        }
 
         @* === HDG pill (rendered LAST so it sits on TOP of the
                dial). Solid background - no opacity, no see-through -
@@ -402,7 +430,13 @@
         <rect x="@HdgPill.Left" y="@HdgPill.Top" width="@(HdgPill.Right - HdgPill.Left)" height="@(HdgPill.Bottom - HdgPill.Top)" rx="6"
               class="sailsteer-hdg-pill" />
         @Txt(250, 14, "HDG", "sailsteer-label")
-        @Txt(250, 36, $"{Format.Degrees(Data.Heading)}°", Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
+        @Txt(250, 36, Directions.Text(Data.HeadingReading), Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
+        @if (RoseHeadingRad is null)
+        {
+            @* The chart's wording (RotationFallbackChip) for the same
+               state: heading-up without a true heading shows north up. *@
+            @Txt(250, NorthUpNoticeY, NorthUpNotice, "sailsteer-north-up")
+        }
 
         @* === Help button (rendered LAST too, after the pill so a
                theoretical pill-overlap doesn't swallow taps). Tap
@@ -517,6 +551,18 @@
     /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
     private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
 
+    // The pill plus the north-up notice under it (.sailsteer-north-up,
+    // 12 px bold), kept clear by the outside labels while it shows.
+    private static DialLabel.Box HdgPillWithNotice
+    {
+        get
+        {
+            var notice = DialLabel.BoxOnBaseline(250, NorthUpNoticeY, NorthUpNotice, 12, bold: true);
+            return new(Math.Min(HdgPill.Left, notice.Left), HdgPill.Top,
+                Math.Max(HdgPill.Right, notice.Right), Math.Max(HdgPill.Bottom, notice.Bottom));
+        }
+    }
+
     // Corner readouts: centre x of each column and the text baselines
     // of each row (top: label, angle, speed, unit; bottom: label, value,
     // unit).
@@ -581,9 +627,33 @@
 
     private void ToggleHelpMode() => helpMode = !helpMode;
 
-    /// <summary>Heading in degrees, 0 while none is published (the card
-    /// then shows north-up).</summary>
-    private double HeadingDeg => Data.Heading is double h ? h * Format.RadToDeg : 0;
+    /// <summary>
+    /// The true heading the rose turns by, the chart's head-up rule
+    /// (<see cref="ChartRotation.HeadUpTrueRad"/>), set once per render:
+    /// the rose, true wind, the laylines and the waypoint bearing are all
+    /// true north, so a magnetic heading would turn every one of them off
+    /// by the variation. Null: north up, no lubber line, a ring for the
+    /// boat, and <see cref="NorthUpNotice"/>.
+    /// </summary>
+    private double? RoseHeadingRad { get; set; }
+
+    /// <summary>The rose's true heading in degrees, 0 (north up) without
+    /// one.</summary>
+    private double HeadingDeg => (RoseHeadingRad ?? 0) * Format.RadToDeg;
+
+    /// <summary>"North up · no true heading", the chart chip's words.</summary>
+    internal static readonly string NorthUpNotice =
+        $"North up \u00b7 {OnaPlotter.Components.Map.RotationFallbackChip.Detail(ChartRotationFallback.NoTrueHeading)}";
+
+    private const double NorthUpNoticeY = 60;
+
+    /// <summary>The unit line under a readout: which north it is in.</summary>
+    internal static string ReferenceWord(OnaPlotter.Models.DirectionReading? reading) => reading?.Reference switch
+    {
+        OnaPlotter.Models.NorthReference.True => "true",
+        OnaPlotter.Models.NorthReference.Magnetic => "magnetic",
+        _ => "",
+    };
 
     /// <summary>
     /// Screen position for an upright label naming a compass-frame angle

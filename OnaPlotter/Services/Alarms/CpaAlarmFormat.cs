@@ -42,9 +42,10 @@ internal static class CpaAlarmFormat
         double targetLatitude, double targetLongitude)
     {
         var data = ctx.Data;
-        // True-north COG: AIS target COG is true, so own COG must be too.
+        // True-north COG: AIS target COG is true, so own COG must be too;
+        // no "who gives way" from an uncorrected magnetic course.
         if (data.Latitude is not { } ownLat || data.Longitude is not { } ownLon
-            || data.CourseOverGroundTrueResolved is not { } ownCog
+            || data.CourseOverGroundTrueStrict is not { } ownCog
             || data.SpeedOverGround is not { } ownSog
             || target.CourseOverGround is not { } tgtCog
             || target.SpeedOverGround is not { } tgtSog)

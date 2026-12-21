@@ -40,6 +40,25 @@ describe('own-boat popup', () => {
         assert.ok(html.includes('4.9 kn'));
     });
 
+    it('prints the C# readout with its reference', () => {
+        // Helm on magnetic: the popup reads magnetic while the icon is
+        // drawn true.
+        const html = buildSelfPopupHtml(
+            { iconTrueRad: 1.92, readout: { heading: '100\u00b0M', cog: '95\u00b0T' } }, null, null, () => 'f.png');
+        assert.ok(html.includes('<td>HDG</td><td>100\u00b0M</td>'));
+        assert.ok(html.includes('<td>COG</td><td>95\u00b0T</td>'));
+    });
+
+    it('dashes the readout before the first frame', () => {
+        const html = buildSelfPopupHtml({}, null, null, () => 'f.png');
+        assert.ok(html.includes('<td>HDG</td><td>--\u00b0</td>'));
+        assert.ok(html.includes('<td>COG</td><td>--\u00b0</td>'));
+    });
+
+    it('escapes the readout text', () => {
+        assertInert(buildSelfPopupHtml({ readout: { heading: PAYLOAD, cog: PAYLOAD } }, null, null, () => 'f.png'));
+    });
+
     it('omits identity rows while unknown', () => {
         const html = buildSelfPopupHtml({}, null, null, () => 'f.png');
         assert.ok(!html.includes('MMSI'));
@@ -76,6 +95,24 @@ describe('AIS popup', () => {
             s: { title: 'X', name: ATTR_PAYLOAD, mmsi: '' },
         };
         assertInert(buildAisPopupHtml(rec));
+    });
+
+    it('prints C#\'s COG / HDG / BRG text with its reference, escaped', () => {
+        const v = {
+            context: 'vessels.urn:mrn:imo:mmsi:211234567', lastAisSeen: '2026-05-17T11:42:13Z',
+            cogText: '170°M', headingText: '--°', bearingText: '350°M',
+        };
+        const html = buildAisPopupHtml({ v, s: { title: 'A', name: 'A', mmsi: '' } });
+        assert.ok(html.includes('<td>COG</td><td>170°M</td>'));
+        assert.ok(html.includes('<td>HDG</td><td>--°</td>'));
+        assert.ok(html.includes('<td>BRG</td><td>350°M</td>'));
+        assertInert(buildAisPopupHtml({ v: { ...v, cogText: PAYLOAD, bearingText: PAYLOAD }, s: { title: 'A', name: 'A', mmsi: '' } }));
+    });
+
+    it('dashes BRG without an own fix', () => {
+        const v = { context: 'vessels.urn:mrn:imo:mmsi:211234567', lastAisSeen: '2026-05-17T11:42:13Z' };
+        const html = buildAisPopupHtml({ v, s: { title: 'A', name: 'A', mmsi: '' } });
+        assert.ok(html.includes('<td>BRG</td><td>--°</td>'));
     });
 });
 
