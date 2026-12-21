@@ -20,9 +20,13 @@
 #     ghcr.io/msallin/ona-plotter:<version>
 
 ARG DOTNET_VERSION=11.0
+# The exact SDK global.json pins (rollForward: disable). The floating
+# sdk:11.0 tag moves on with every SDK release, and any SDK other than
+# the pinned one refuses to build the solution.
+ARG DOTNET_SDK_VERSION=11.0.100
 
 # -------- Build stage --------
-FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION}-resolute AS build
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_SDK_VERSION}-resolute AS build
 
 # NativeAOT needs clang + zlib1g-dev; nodejs + npm run the esbuild
 # minify/bundle targets in OnaPlotter.csproj; python3 is required by
@@ -41,15 +45,18 @@ RUN npm ci --omit=optional
 
 # .NET restore next, again as its own layer. Copying just the
 # project files (not sources) lets a code change reuse the restored
-# package cache.
+# package cache. Both projects import OnaPlotter.PublishAssets.targets,
+# so it has to be there for the restore to evaluate them.
 COPY OnaPlotter.slnx global.json ./
-COPY OnaPlotter/OnaPlotter.csproj OnaPlotter/
+COPY OnaPlotter/OnaPlotter.csproj OnaPlotter/OnaPlotter.PublishAssets.targets OnaPlotter/
 COPY OnaPlotter.Server/OnaPlotter.Server.csproj OnaPlotter.Server/
 RUN dotnet workload install wasm-tools \
  && dotnet restore OnaPlotter.Server/OnaPlotter.Server.csproj
 
 # Source. Order keeps the layer cache: only this and later layers
 # rebuild on a source change.
+# scripts/ holds the Node helpers the Release publish pipeline runs.
+COPY scripts/ scripts/
 COPY OnaPlotter/ OnaPlotter/
 COPY OnaPlotter.Server/ OnaPlotter.Server/
 
@@ -60,10 +67,17 @@ COPY OnaPlotter.Server/ OnaPlotter.Server/
 #   2. OnaPlotter.Server (the Kestrel host) - IL to native code
 #      for the container arch, single-file self-contained.
 # Both projects' AOT settings already gate on Configuration=Release,
-# so this is the only switch needed.
+# so this is the only switch needed. The client's post-publish pipeline
+# (minify, interop bundle, service worker precache list + CACHE_NAME)
+# runs from OnaPlotter.PublishAssets.targets, imported by the Server
+# project.
 RUN dotnet publish OnaPlotter.Server/OnaPlotter.Server.csproj \
     -c Release \
     -o /app/publish
+
+# Fail the image unless the worker is stamped and precaches the runtime:
+# an unstamped worker cannot boot offline after an update.
+RUN node scripts/stamp-cache-name.mjs --verify /app/publish/wwwroot/service-worker.js
 
 # -------- Runtime stage --------
 FROM mcr.microsoft.com/dotnet/runtime-deps:${DOTNET_VERSION}-resolute-chiseled

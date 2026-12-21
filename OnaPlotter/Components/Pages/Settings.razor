@@ -21,6 +21,7 @@
 @inject OnaPlotter.Services.Auth.ITokenStore Tokens
 @inject TimeProvider Time
 @inject ILogger<Settings> Logger
+@inject OnaPlotter.Services.AppUpdateService AppUpdates
 
 <PageTitle>Settings</PageTitle>
 
@@ -43,6 +44,8 @@
     <span class="build-stamp" title="Build identifier; useful when checking whether the browser loaded the latest bundle">
         build <code>@OnaPlotter.BuildInfo.CommitHash</code>
         <span class="build-stamp-time">@OnaPlotter.BuildInfo.BuildUtc UTC</span>
+        <OnaPlotter.Components.Layout.StoragePersistenceNote Persistence="AppUpdates.StoragePersistence"
+                                                             InstallFailure="@AppUpdates.InstallFailure" />
     </span>
 </div>
 

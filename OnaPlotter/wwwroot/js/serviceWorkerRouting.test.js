@@ -1,153 +1,732 @@
-// Tests for service-worker.js request routing (routeFor).
-// The worker is a classic script, so it is evaluated in a vm context with
-// just enough of the ServiceWorkerGlobalScope stubbed for top-level code.
+// Tests for service-worker.js: request routing (routeFor), the build
+// cache's install, how the worker answers each route, and the tile cache
+// trim. The worker is a classic script, evaluated in a vm context by
+// __tests__/serviceWorkerHarness.mjs with an in-memory CacheStorage.
 // Run with: node --test OnaPlotter/wwwroot/js/serviceWorkerRouting.test.js
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { SW_SOURCE, loadWorker, newBrowser, dispatch, fetchEvent } from './__tests__/serviceWorkerHarness.mjs';
 
-function loadWorker(scope) {
-    const src = readFileSync(fileURLToPath(new URL('../service-worker.js', import.meta.url)), 'utf8');
-    const listeners = {};
-    const context = {
-        URL,
-        self: {
-            registration: { scope },
-            location: new URL('service-worker.js', scope),
-            addEventListener: (type, fn) => { listeners[type] = fn; },
-        },
-    };
-    vm.createContext(context);
-    vm.runInContext(src, context);
-    return {
-        routeFor: context.routeFor, scopePath: new URL(scope).pathname, listeners, context,
-    };
+const SUB = 'http://boat.local:3000/signalk-onaplotter/';
+const ROOT = 'http://localhost:5282/';
+
+// A published build's list, as the Release publish writes it.
+const PUBLISHED = [
+    '_framework/blazor.webassembly.js', '_framework/dotnet.js',
+    '_framework/dotnet.native.l9w6gmu0b1.wasm', '_framework/OnaPlotter.fs8ygj2sr2.wasm',
+    'js/errorRelayBoot.js', 'js/historyMapLayer.js', 'js/leafletInterop.js', 'js/leafletInterop.5QWJ3KXR.js',
+];
+
+/** The worker's own CACHE_NAME for a published build. */
+const cacheNameOf = (w) => w.constant('CACHE_NAME');
+
+/** A host that serves `build` (a label) for every in-scope file. */
+const urlOf = (request) => (typeof request === 'string' ? request : request.url);
+const host = (build) => async (request) => new Response(`${build}:${new URL(urlOf(request)).pathname}`);
+
+/** A published worker whose install of `build` has completed. */
+async function installed(build = 'N', options = {}) {
+    const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host(build), ...options });
+    await dispatch(w, 'install');
+    return w;
 }
 
-const sub = loadWorker('http://boat.local:3000/signalk-onaplotter/');
-const root = loadWorker('http://localhost:5282/');
-
 describe('routeFor under the SignalK webapp subpath', () => {
-    const r = (p) => sub.routeFor(p, sub.scopePath);
+    const w = loadWorker(SUB);
+    const r = (p, mode) => w.routeFor(p, w.scopePath, mode);
 
-    it('keeps js/ and css/ network-first', () => {
-        assert.equal(r('/signalk-onaplotter/js/leafletInterop.js'), 'network-first');
-        assert.equal(r('/signalk-onaplotter/js/platform/viewport.js'), 'network-first');
-        assert.equal(r('/signalk-onaplotter/css/app.css'), 'network-first');
+    it('sends every file of the webapp to the build cache', () => {
+        for (const p of ['js/leafletInterop.js', 'js/leafletInterop.5QWJ3KXR.js', 'css/app.css',
+                         '_framework/dotnet.js', '_framework/blazor.webassembly.js',
+                         '_framework/dotnet.native.l9w6gmu0b1.wasm', 'OnaPlotter.styles.css',
+                         'index.html', '', 'favicon.svg', 'lib/leaflet/dist/leaflet.css']) {
+            assert.equal(r(`/signalk-onaplotter/${p}`), 'build', p);
+        }
     });
 
-    it('treats the scope root and html documents as network-first', () => {
-        assert.equal(r('/signalk-onaplotter/'), 'network-first');
-        assert.equal(r('/signalk-onaplotter/index.html'), 'network-first');
+    it('keeps the deployment\'s configuration out of the build', () => {
+        assert.equal(r('/signalk-onaplotter/appsettings.json'), 'config');
+        assert.equal(r('/signalk-onaplotter/appsettings.Production.json'), 'config');
+        assert.equal(r('/signalk-onaplotter/js/appsettings.json'), 'build', 'only at the scope root');
     });
 
-    it('serves fingerprinted _framework files as immutable', () => {
-        assert.equal(r('/signalk-onaplotter/_framework/dotnet.native.l9w6gmu0b1.wasm'), 'immutable');
-        assert.equal(r('/signalk-onaplotter/_framework/System.Private.CoreLib.x7k2p0q9ab.wasm'), 'immutable');
-        assert.equal(r('/signalk-onaplotter/_framework/dotnet.0a1b2c3d4e.js'), 'immutable');
-    });
-
-    it('serves the hashed Release interop bundle as immutable', () => {
-        assert.equal(r('/signalk-onaplotter/js/leafletInterop.5QWJ3KXR.js'), 'immutable');
-        // The stable re-export stays network-first so a deploy lands.
-        assert.equal(r('/signalk-onaplotter/js/leafletInterop.js'), 'network-first');
-        assert.equal(r('/signalk-onaplotter/js/platform/viewport.js'), 'network-first');
-    });
-
-    it('serves unfingerprinted _framework loaders network-first', () => {
-        // The loader names the .NET build to boot; a cached one after an
-        // update would run the new js/ against the previous build's C#.
-        assert.equal(r('/signalk-onaplotter/_framework/blazor.webassembly.js'), 'network-first');
-        assert.equal(r('/signalk-onaplotter/_framework/blazor.boot.json'), 'network-first');
-        assert.equal(r('/signalk-onaplotter/_framework/Microsoft.AspNetCore.Components.wasm'), 'network-first');
+    it('routes page loads anywhere under the scope to the build\'s document', () => {
+        assert.equal(r('/signalk-onaplotter/map', 'navigate'), 'navigate');
+        assert.equal(r('/signalk-onaplotter/settings/display', 'navigate'), 'navigate');
+        assert.equal(r('/signalk-onaplotter/', 'navigate'), 'navigate');
+        assert.equal(r('/signalk-onaplotter/map', 'cors'), 'build');
     });
 
     it('routes SignalK API and chart tiles by absolute path', () => {
-        assert.equal(r('/signalk/v1/api/vessels/self'), 'signalk');
-        assert.equal(r('/signalk'), 'signalk');
+        assert.equal(r('/signalk/v1/api/vessels/self'), 'passthrough');
+        assert.equal(r('/signalk'), 'passthrough');
         assert.equal(r('/signalk/chart-tiles/noaa/12/1/2.png'), 'tiles');
     });
 
-    it('does not mistake the webapp prefix for the SignalK API', () => {
-        assert.notEqual(r('/signalk-onaplotter/favicon.svg'), 'signalk');
-        assert.equal(r('/signalk-onaplotter/favicon.svg'), 'app-shell');
+    it('caches every chart provider\'s tiles, wherever it mounts them', () => {
+        // Templates from the server's chart list end in {z}/{x}/{y}.
+        for (const p of ['/signalk/chart-tiles/noaa/12/1/2.png',
+                         '/signalk/v2/api/resources/charts/osm/5/16/10',
+                         '/signalk/v1/api/resources/charts/osm/5/16/10.png',
+                         '/plugins/signalk-charts-provider-simple/osm/5/16/10.png',
+                         '/plugins/charts/seamarks/14/8530/5917.pbf',
+                         '/plugins/x/tiles/3/2/1.jpeg']) {
+            assert.equal(r(p), 'tiles', p);
+        }
+        // Server endpoints that are not tiles keep passing through.
+        for (const p of ['/plugins/anchoralarm/dropAnchor', '/signalk/v1/api/vessels/self',
+                         '/signalk/v2/api/resources/charts', '/plugins/x/5/16', '/plugins/x/a/16/10.png',
+                         '/signalk/v2/api/resources/charts/osm/5/16/10.html']) {
+            assert.equal(r(p), 'passthrough', p);
+        }
+        // A tile-shaped path of the webapp itself stays in the build.
+        assert.equal(r('/signalk-onaplotter/js/1/2/3.png'), 'build');
     });
 
-    it('does not treat another webapp\'s js/ as ours', () => {
-        assert.equal(r('/other-app/js/main.js'), 'app-shell');
+    it('never answers the server\'s own endpoints from a cache', () => {
+        // An offline login-status probe must fail, so the app shows it
+        // does not know, instead of reporting the last login it saw.
+        assert.equal(r('/skServer/loginStatus'), 'passthrough');
+        assert.equal(r('/skServer'), 'passthrough');
+        assert.equal(r('/plugins/anchoralarm/dropAnchor'), 'passthrough');
+        assert.equal(r('/admin/'), 'passthrough');
+        assert.equal(r('/admin/', 'navigate'), 'passthrough');
+        // The server root and other webapps are not part of the webapp.
+        assert.equal(r('/'), 'passthrough');
+        assert.equal(r('/other-app/js/main.js'), 'passthrough');
+        assert.equal(r('/other-app/', 'navigate'), 'passthrough');
+    });
+
+    it('does not mistake the webapp prefix for the SignalK API', () => {
+        assert.equal(r('/signalk-onaplotter/favicon.svg'), 'build');
+        assert.equal(r('/skServerX/a.js'), 'passthrough', 'outside the scope, not a server path');
+    });
+
+    it('matches what the AGENTS.md cache-stickiness footgun says', () => {
+        // The footgun is where contributors learn how the worker serves
+        // the app; every _framework/ loader it names must route to the
+        // build cache, and it must not name files the publish lacks.
+        const agents = readFileSync(fileURLToPath(new URL('../../../AGENTS.md', import.meta.url)), 'utf8');
+        const footgun = agents.match(/\*\*Service-worker cache stickiness\.\*\*[\s\S]*?\n\n/)?.[0];
+        assert.ok(footgun, 'footgun paragraph present');
+        assert.doesNotMatch(footgun, /blazor\.boot\.json/);
+        const loaders = [...footgun.matchAll(/`_framework\/([\w.]+\.js)`/g)].map((m) => m[1]);
+        assert.deepEqual(loaders, ['blazor.webassembly.js', 'dotnet.js']);
+        for (const name of loaders) assert.equal(r(`/signalk-onaplotter/_framework/${name}`), 'build', name);
     });
 });
 
 describe('routeFor at the root scope', () => {
-    const r = (p) => root.routeFor(p, root.scopePath);
+    const w = loadWorker(ROOT);
+    const r = (p, mode) => w.routeFor(p, w.scopePath, mode);
 
     it('matches the standalone layout', () => {
-        assert.equal(r('/'), 'network-first');
-        assert.equal(r('/js/leafletInterop.js'), 'network-first');
-        assert.equal(r('/css/app.css'), 'network-first');
-        assert.equal(r('/_framework/dotnet.native.l9w6gmu0b1.wasm'), 'immutable');
-        assert.equal(r('/icon-192.png'), 'app-shell');
+        assert.equal(r('/'), 'build');
+        assert.equal(r('/js/leafletInterop.js'), 'build');
+        assert.equal(r('/appsettings.json'), 'config');
+        assert.equal(r('/map', 'navigate'), 'navigate');
+    });
+
+    it('leaves the Signal K server\'s paths alone even though they are in scope', () => {
+        // Behind a reverse proxy that serves Signal K and the image on one
+        // origin, the root scope covers the server's paths too.
+        assert.equal(r('/skServer/loginStatus'), 'passthrough');
+        assert.equal(r('/signalk/v1/api/vessels/self'), 'passthrough');
+        assert.equal(r('/plugins/anchoralarm/dropAnchor'), 'passthrough');
+        assert.equal(r('/admin/'), 'passthrough');
+        assert.equal(r('/skServer/loginStatus', 'navigate'), 'passthrough');
+        assert.equal(r('/signalk-onaplotter-not-a-server-path.css'), 'build');
     });
 });
 
-describe('service worker wiring', () => {
-    it('registers install, activate and fetch handlers', () => {
-        assert.equal(typeof sub.listeners.install, 'function');
-        assert.equal(typeof sub.listeners.activate, 'function');
-        assert.equal(typeof sub.listeners.fetch, 'function');
-    });
-});
-
-describe('navigations', () => {
-    it('route client routes under the subpath to the index fallback', () => {
-        // A reload on the chart page must not hit the app-shell cache
-        // (never precached: blank 504 offline, stale index after deploy).
-        const r = (p) => sub.routeFor(p, sub.scopePath, 'navigate');
-        assert.equal(r('/signalk-onaplotter/map'), 'navigate');
-        assert.equal(r('/signalk-onaplotter/settings/display'), 'navigate');
-        assert.equal(r('/signalk-onaplotter/'), 'navigate');
+describe('install', () => {
+    it('precaches the shell and every published asset into CACHE_NAME', async () => {
+        const w = await installed();
+        const name = cacheNameOf(w);
+        for (const p of ['', 'css/app.css', 'css/bootstrap/bootstrap.min.css', 'fonts/InterVariable.woff2',
+                         'lib/leaflet/dist/leaflet.js', 'OnaPlotter.styles.css', ...PUBLISHED]) {
+            assert.equal(await w.caches.text(name, `${SUB}${p}`), `N:/signalk-onaplotter/${p}`, p);
+        }
     });
 
-    it('route root-scope client routes the same way', () => {
-        assert.equal(root.routeFor('/map', root.scopePath, 'navigate'), 'navigate');
+    it('keeps the configuration in its own cache, not the build\'s', async () => {
+        const w = await installed();
+        assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`),
+            'N:/signalk-onaplotter/appsettings.json');
+        assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}appsettings.json`), undefined);
     });
 
-    it('leave navigations outside the scope alone', () => {
-        assert.equal(sub.routeFor('/admin/', sub.scopePath, 'navigate'), 'app-shell');
-        assert.equal(sub.routeFor('/signalk/v1/api/', sub.scopePath, 'navigate'), 'signalk');
+    it('fetches each file once', async () => {
+        const w = await installed();
+        const urls = w.fetchCalls.map((c) => c.url);
+        assert.equal(new Set(urls).size, urls.length);
     });
 
-    it('keep subresource routing unchanged', () => {
-        assert.equal(sub.routeFor('/signalk-onaplotter/map', sub.scopePath, 'cors'), 'app-shell');
-        assert.equal(sub.routeFor('/signalk-onaplotter/js/a.js', sub.scopePath, 'cors'), 'network-first');
+    it('fetches past the HTTP cache\'s heuristics', async () => {
+        // A host without Cache-Control lets the browser call an old copy
+        // fresh; the install must still get this build's files.
+        const w = await installed();
+        assert.deepEqual([...new Set(w.fetchCalls.map((c) => c.cache))], ['no-cache']);
     });
-});
 
-describe('fetch handler', () => {
-    function dispatch(path, mode = 'cors') {
-        let responded = false;
-        sub.listeners.fetch({
-            request: { url: `http://boat.local:3000${path}`, method: 'GET', mode },
-            respondWith: () => { responded = true; },
+    it('copies fingerprinted files an older build holds and fetches the rest', async () => {
+        // A deploy changes the app assembly and the bundle; the rest of
+        // the runtime is already on the device under the same names.
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host('N1') });
+        await w.caches.seed('ona-plotter-older', {
+            [`${SUB}_framework/dotnet.native.l9w6gmu0b1.wasm`]: 'old runtime',
+            [`${SUB}_framework/dotnet.js`]: 'old loader',
+            [`${SUB}js/leafletInterop.js`]: 'old re-export',
         });
-        return responded;
+        await dispatch(w, 'install');
+        const name = cacheNameOf(w);
+        assert.equal(await w.caches.text(name, `${SUB}_framework/dotnet.native.l9w6gmu0b1.wasm`), 'old runtime');
+        assert.ok(!w.fetchCalls.some((c) => c.url.endsWith('dotnet.native.l9w6gmu0b1.wasm')));
+        // Stable names may hold other bytes now: always fetched.
+        assert.equal(await w.caches.text(name, `${SUB}_framework/dotnet.js`), 'N1:/signalk-onaplotter/_framework/dotnet.js');
+        assert.equal(await w.caches.text(name, `${SUB}js/leafletInterop.js`), 'N1:/signalk-onaplotter/js/leafletInterop.js');
+    });
+
+    it('deletes the partial cache and fails when a file cannot be fetched', async () => {
+        // The previous worker and its complete cache stay in charge; the
+        // next navigation retries the install from scratch.
+        const w = loadWorker(SUB, {
+            publishedAssets: PUBLISHED,
+            fetch: async (request) => (request.url.endsWith('dotnet.js')
+                ? new Response('', { status: 404 }) : new Response('x')),
+        });
+        await w.caches.seed('ona-plotter-previous', { [SUB]: 'previous index' });
+        await assert.rejects(dispatch(w, 'install'));
+        assert.equal(await w.caches.has(cacheNameOf(w)), false);
+        assert.equal(await w.caches.text('ona-plotter-previous', SUB), 'previous index');
+    });
+
+    it('deletes the partial cache and fails when storage is full', async () => {
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host('N') });
+        w.caches.failPut = (cache, url) => {
+            if (url.endsWith('.wasm')) throw new DOMException('quota', 'QuotaExceededError');
+        };
+        await assert.rejects(dispatch(w, 'install'), { name: 'QuotaExceededError' });
+        assert.equal(await w.caches.has(cacheNameOf(w)), false);
+    });
+
+    it('caches nothing for a Debug build', async () => {
+        // dotnet run serves sources that change on every save.
+        const w = loadWorker(SUB, { fetch: host('dev') });
+        await dispatch(w, 'install');
+        assert.deepEqual(await w.caches.keys(), []);
+    });
+
+    it('ships an empty list in source for the publish to fill', () => {
+        // stamp-cache-name.mjs needs exactly this one-line declaration.
+        assert.equal(SW_SOURCE.match(/^const PUBLISHED_ASSETS = \[.*\];$/gm)?.length, 1);
+        assert.match(SW_SOURCE, /^const PUBLISHED_ASSETS = \[\];$/m);
+    });
+
+    it('precaches every same-origin asset index.html loads', async () => {
+        // A render-blocking stylesheet or boot script the install skips
+        // is missing on the first offline boot after an update. Entries
+        // under the publish-listed directories are covered in Release.
+        const { PRECACHED_DIRS } = await import('../../../scripts/stamp-cache-name.mjs');
+        const html = readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8');
+        // <link rel="stylesheet" href="css/app.css" /> -> "css/app.css"
+        // <script src="_framework/blazor.webassembly.js"> -> "_framework/blazor.webassembly.js"
+        const refs = [...html.matchAll(/<(?:link|script)\b[^>]*\s(?:href|src)="([^"]+)"/g)]
+            .map((m) => m[1])
+            .filter((ref) => !/^[a-z]+:|^\/\//i.test(ref));
+        assert.ok(refs.includes('OnaPlotter.styles.css') && refs.includes('_framework/blazor.webassembly.js'),
+            `parsed ${refs}`);
+        const w = await installed();
+        const name = cacheNameOf(w);
+        for (const ref of refs) {
+            const covered = await w.caches.text(name, `${SUB}${ref}`) !== undefined
+                || PRECACHED_DIRS.some((dir) => ref.startsWith(`${dir}/`));
+            assert.ok(covered, `${ref} is loaded by index.html but not precached`);
+        }
+    });
+});
+
+describe('serving a published build', () => {
+    it('answers the build\'s files from CACHE_NAME even when the host has newer ones', async () => {
+        // The interrupted update: build N is installed, the host already
+        // serves N+1. Fetching N+1's dotnet.js next to N's assemblies is
+        // what booted a mixed build; the worker never asks the host.
+        const w = await installed('N');
+        w.fetchImpl = host('N+1');
+        w.fetchCalls.length = 0;
+        for (const p of ['_framework/dotnet.js', '_framework/blazor.webassembly.js', 'js/leafletInterop.js']) {
+            const res = await fetchEvent(w, p);
+            assert.equal(await res.text(), `N:/signalk-onaplotter/${p}`, p);
+        }
+        assert.equal(await (await fetchEvent(w, 'map', { mode: 'navigate' })).text(), 'N:/signalk-onaplotter/');
+        assert.deepEqual(w.fetchCalls, []);
+    });
+
+    it('still boots the installed build offline after an interrupted update', async () => {
+        const w = await installed('N');
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal(await (await fetchEvent(w, 'map', { mode: 'navigate' })).text(), 'N:/signalk-onaplotter/');
+        for (const p of PUBLISHED) {
+            assert.equal(await (await fetchEvent(w, p)).text(), `N:/signalk-onaplotter/${p}`, p);
+        }
+    });
+
+    it('never writes CACHE_NAME at runtime', async () => {
+        // Only the install fills a build's cache, so it holds one build.
+        const w = await installed('N');
+        const installWrites = w.caches.writes.filter((x) => x.cache === cacheNameOf(w)).length;
+        w.fetchImpl = host('N+1');
+        await fetchEvent(w, 'map', { mode: 'navigate' });
+        await fetchEvent(w, '_framework/dotnet.js');
+        await fetchEvent(w, 'js/version.g.js?_=1');
+        await fetchEvent(w, 'appsettings.json');
+        assert.equal(w.caches.writes.filter((x) => x.cache === cacheNameOf(w)).length, installWrites);
+    });
+
+    it('fetches a file the build does not list from the host, uncached', async () => {
+        // UpdateChecker polls js/version.g.js with a query string to see
+        // the host's build; it must reach the host.
+        const w = await installed('N');
+        w.fetchImpl = host('N+1');
+        const res = await fetchEvent(w, 'js/version.g.js?_=1');
+        assert.equal(await res.text(), 'N+1:/signalk-onaplotter/js/version.g.js');
+        assert.equal(await w.caches.match(`${SUB}js/version.g.js?_=1`), undefined);
+    });
+
+    it('answers a file it cannot fetch with a 504', async () => {
+        const w = await installed('N');
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal((await fetchEvent(w, 'js/version.g.js?_=1')).status, 504);
+    });
+
+    it('reads the configuration from the host when online and keeps a copy', async () => {
+        const w = await installed('N');
+        w.fetchImpl = async () => new Response('{"SignalK":{"ServerUrl":"auto"}}');
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"SignalK":{"ServerUrl":"auto"}}');
+        assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`),
+            '{"SignalK":{"ServerUrl":"auto"}}');
+    });
+
+    it('answers the configuration from its cache offline', async () => {
+        const w = await installed('N');
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), 'N:/signalk-onaplotter/appsettings.json');
+    });
+
+    it('stops asking a dead host for a while after one failure', async () => {
+        // A boot on a dead host waits out one timeout, not one per request.
+        const w = await installed('N');
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        w.fetchCalls.length = 0;
+        await fetchEvent(w, 'appsettings.json');
+        await fetchEvent(w, 'appsettings.Production.json');
+        await fetchEvent(w, 'js/version.g.js?_=1');
+        assert.equal(w.fetchCalls.length, 1);
+    });
+
+    it('times out a host that stalls after the headers', async () => {
+        // The timer runs until the last byte of the body.
+        const w = await installed('N');
+        w.fetchImpl = async (request, init) => ({
+            status: 200, statusText: 'OK', headers: new Headers(),
+            arrayBuffer: () => new Promise((_, reject) => init.signal.addEventListener('abort',
+                () => reject(new DOMException('aborted', 'AbortError')))),
+        });
+        const pending = fetchEvent(w, 'appsettings.json');
+        await new Promise((resolve) => setImmediate(resolve));
+        w.fireTimers();
+        assert.equal(await (await pending).text(), 'N:/signalk-onaplotter/appsettings.json');
+    });
+
+    it('keeps a plugin-served chart tile for offline use', async () => {
+        const w = await installed('N');
+        const url = '/plugins/signalk-charts-provider-simple/osm/5/16/10.png';
+        assert.equal(await (await fetchEvent(w, url)).text(), `N:${url}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal(await (await fetchEvent(w, url)).text(), `N:${url}`);
+        assert.equal(await w.caches.text('ona-plotter-tiles-v1', `http://boat.local:3000${url}`), `N:${url}`);
+    });
+
+    it('leaves the Signal K server\'s paths and other webapps to the browser', async () => {
+        const w = await installed('N');
+        for (const url of ['/signalk/v1/api/vessels/self', '/skServer/loginStatus',
+                           '/plugins/anchoralarm/dropAnchor', '/other-app/js/main.js']) {
+            assert.equal(await fetchEvent(w, url), null, url);
+        }
+    });
+});
+
+describe('updates', () => {
+    const META = `${SUB}__builds__`;
+
+    /** Build `build`'s worker on the shared browser, serving `label`. */
+    function worker(browser, build, label = build) {
+        return loadWorker(SUB, { publishedAssets: PUBLISHED, build, fetch: host(label), browser });
     }
 
-    it('does not intercept SignalK API requests', () => {
-        assert.equal(dispatch('/signalk/v1/api/vessels/self'), false);
+    /** A worker that installed and activated: the browser's active build. */
+    async function active(browser, build, label = build) {
+        const w = worker(browser, build, label);
+        await dispatch(w, 'install');
+        await dispatch(w, 'activate');
+        return w;
+    }
+
+    /** A worker that installed (registration.installing meanwhile) and
+     *  now waits behind the active one. */
+    async function waiting(browser, build, label = build) {
+        const w = worker(browser, build, label);
+        browser.registration.installing = { state: 'installing' };
+        await dispatch(w, 'install');
+        browser.registration.installing = null;
+        browser.registration.waiting = { state: 'installed' };
+        return w;
+    }
+
+    /** A host serving build `label` whose service-worker.js carries
+     *  CACHE_NAME `ona-plotter-<workerBuild>`. */
+    const hostOf = (label, workerBuild) => async (request) => (urlOf(request).endsWith('/service-worker.js')
+        ? new Response(`const CACHE_NAME = 'ona-plotter-${workerBuild}';`)
+        : host(label)(request));
+
+    /** Opens window `id` under worker w: a navigation it answers; the
+     *  window shows up in clients.matchAll() once its document loaded. */
+    async function openWindow(w, id) {
+        const doc = await fetchEvent(w, 'map', { mode: 'navigate', resultingClientId: id });
+        w.browser.windows.push(id);
+        return doc.text();
+    }
+
+    const closeWindow = (browser, id) => browser.windows.splice(browser.windows.indexOf(id), 1);
+    const later = (browser, ms) => { browser.clock.now += ms; };
+    const has = (w, build) => w.caches.has(`ona-plotter-${build}`);
+    async function meta(w) {
+        const stored = await w.caches.match(META, { cacheName: 'ona-plotter-meta-v1' });
+        return stored ? stored.json() : null;
+    }
+
+    it('installs without taking over', async () => {
+        // The new build waits for the next launch or the helm's tap.
+        const w = await installed('N+1');
+        assert.equal(w.skipWaitingCalls, 0);
     });
 
-    it('intercepts navigations and shell assets', () => {
-        sub.context.fetch = () => new Promise(() => {});
-        sub.context.caches = { match: async () => undefined, open: async () => ({}) };
-        sub.context.setTimeout = () => 0;
-        sub.context.clearTimeout = () => {};
-        sub.context.AbortController = AbortController;
-        assert.equal(dispatch('/signalk-onaplotter/map', 'navigate'), true);
-        assert.equal(dispatch('/signalk-onaplotter/js/leafletInterop.js'), true);
+    it('takes over when the page asks for it', async () => {
+        // The "Update ready" chip posts SKIP_WAITING.
+        const w = await installed('N+1');
+        await dispatch(w, 'message', { data: { type: 'SKIP_WAITING' } });
+        assert.equal(w.skipWaitingCalls, 1);
+        await dispatch(w, 'message', { data: { type: 'something-else' } });
+        assert.equal(w.skipWaitingCalls, 1);
+    });
+
+    it('does not claim open windows on activate', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        assert.equal(n.claimCalls, 0);
+    });
+
+    it('never deletes the waiting build\'s cache when the active one prunes', async () => {
+        // N is active, N+1 waits; the helm reloads instead of tapping the
+        // chip. N's prune must leave N+1 alone, or N+1 takes over at the
+        // next launch with no cache and the app 504s offline.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await openWindow(n, 'tab1');
+        const n1 = await waiting(browser, 'n1');
+        closeWindow(browser, 'tab1');
+        later(browser, 61_000);
+        assert.equal(await openWindow(n, 'tab2'), 'n:/signalk-onaplotter/', 'the reload still runs N');
+        assert.equal(await has(n, 'n'), true);
+        assert.equal(await has(n, 'n1'), true);
+
+        // Next launch: every window closed, N+1 takes over and prunes N.
+        closeWindow(browser, 'tab2');
+        later(browser, 61_000);
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), false);
+        assert.equal(await has(n1, 'n1'), true);
+
+        // ...and boots offline.
+        n1.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal(await openWindow(n1, 'tab3'), 'n1:/signalk-onaplotter/');
+        for (const p of PUBLISHED) {
+            // N+1's own copy (a fingerprinted file copied over from N).
+            const own = await n1.caches.text('ona-plotter-n1', `${SUB}${p}`);
+            assert.ok(own, p);
+            assert.equal(await (await fetchEvent(n1, p, { clientId: 'tab3' })).text(), own, p);
+        }
+    });
+
+    it('keeps a just-opened window\'s record though clients.matchAll() does not list it yet', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await fetchEvent(n, 'map', { mode: 'navigate', resultingClientId: 'tab1' });
+        assert.deepEqual((await meta(n)).windows, [['tab1', { build: 'ona-plotter-n', recordedAt: browser.clock.now }]]);
+
+        // N+1 takes over (the helm tapped "Update ready" in another
+        // window) before tab1 shows up: N stays for tab1.
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), true);
+
+        // A window never listed for over a minute is gone.
+        later(browser, 61_000);
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), false);
+        assert.deepEqual((await meta(n1)).windows, []);
+    });
+
+    it('serves an open window from the build it loaded, a new window from the new build', async () => {
+        // Another tab took the update; this one keeps its build intact.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await openWindow(n, 'old-tab');
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        await dispatch(n1, 'message', { data: { type: 'SKIP_WAITING' } });
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), true, 'kept while old-tab runs it');
+        const old = await fetchEvent(n1, 'js/leafletInterop.js', { clientId: 'old-tab' });
+        assert.equal(await old.text(), 'n:/signalk-onaplotter/js/leafletInterop.js');
+        assert.equal(await openWindow(n1, 'new-tab'), 'n1:/signalk-onaplotter/');
+        const fresh = await fetchEvent(n1, 'js/leafletInterop.js', { clientId: 'new-tab' });
+        assert.equal(await fresh.text(), 'n1:/signalk-onaplotter/js/leafletInterop.js');
+        assert.deepEqual((await meta(n1)).windows.map(([id, rec]) => [id, rec.build]),
+            [['old-tab', 'ona-plotter-n'], ['new-tab', 'ona-plotter-n1']]);
+    });
+
+    it('deletes the old build\'s cache once its last window has closed', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await openWindow(n, 'old-tab');
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        closeWindow(browser, 'old-tab');
+        later(browser, 61_000);
+        await openWindow(n1, 'new-tab');
+        assert.equal(await has(n1, 'n'), false);
+        assert.equal(await has(n1, 'n1'), true);
+        assert.equal(await n1.caches.has('ona-plotter-config-v1'), true);
+        assert.equal(await n1.caches.has('ona-plotter-meta-v1'), true);
+        assert.deepEqual((await meta(n1)).activated, ['ona-plotter-n1']);
+    });
+
+    it('keeps every old cache while a window of unknown build is open', async () => {
+        // A window opened under a worker that kept no record may run any
+        // older build.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        browser.windows.push('unknown-tab');
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), true);
+        assert.equal(n.claimCalls, 0);
+    });
+
+    it('does not let another webapp\'s window hold old caches', async () => {
+        // Same origin, outside the scope: the Signal K admin UI.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        const n1 = await waiting(browser, 'n1');
+        n1.context.self.clients.matchAll = async () => [{ id: 'admin', type: 'window', url: 'http://boat.local:3000/admin/' }];
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n, 'n'), false);
+    });
+
+    it('drops a cache no worker recorded only on activate with no newer worker pending', async () => {
+        // A worker that kept no record left ona-plotter-v156 behind. A
+        // waiting or installing build's cache is unrecorded too, so it goes
+        // only while neither exists, and never on a page load.
+        const browser = newBrowser();
+        await browser.caches.seed('ona-plotter-v156', { [SUB]: 'legacy' });
+        const n = await active(browser, 'n');
+        assert.equal(await has(n, 'v156'), false);
+
+        await browser.caches.seed('ona-plotter-v156', { [SUB]: 'legacy' });
+        await openWindow(n, 'tab1');
+        assert.equal(await has(n, 'v156'), true, 'not on a page load');
+        closeWindow(browser, 'tab1');
+        browser.registration.installing = { state: 'installing' };
+        await dispatch(n, 'activate');
+        assert.equal(await has(n, 'v156'), true, 'not while a newer worker installs');
+        browser.registration.installing = null;
+        await dispatch(n, 'activate');
+        assert.equal(await has(n, 'v156'), false);
+    });
+
+    it('precaches the build again when a page load finds its cache evicted', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        n.fetchImpl = hostOf('n', 'n');
+        await browser.caches.delete('ona-plotter-n');
+        await openWindow(n, 'tab1');
+        assert.equal(await n.caches.text('ona-plotter-n', `${SUB}_framework/dotnet.js`), 'n:/signalk-onaplotter/_framework/dotnet.js');
+    });
+
+    it('does not repair from a host that serves another build', async () => {
+        // Its files are N+1's: the repair would mix two builds.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        n.fetchImpl = hostOf('n1', 'n1');
+        n.fetchCalls.length = 0;
+        await browser.caches.delete('ona-plotter-n');
+        await openWindow(n, 'tab1');
+        assert.equal(await has(n, 'n'), false);
+        assert.equal(n.fetchCalls.filter((c) => c.url.includes('_framework/')).length, 0, 'no download');
+    });
+
+    it('does not repair while a newer worker installs or waits', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        n.fetchImpl = hostOf('n', 'n');
+        await browser.caches.delete('ona-plotter-n');
+        browser.registration.waiting = { state: 'installed' };
+        await openWindow(n, 'tab1');
+        assert.equal(await has(n, 'n'), false);
+    });
+
+    it('tries the repair once per worker, not on every page load', async () => {
+        // Storage still full or the host gone: no download per reload.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        n.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        await browser.caches.delete('ona-plotter-n');
+        await openWindow(n, 'tab1');
+        n.fetchImpl = hostOf('n', 'n');
+        n.fetchCalls.length = 0;
+        later(browser, 61_000);
+        await openWindow(n, 'tab2');
+        assert.equal(n.fetchCalls.filter((c) => c.url.endsWith('/service-worker.js')).length, 0);
+        assert.equal(await has(n, 'n'), false);
+    });
+
+    it('records both windows of two page loads that overlap', async () => {
+        // Restoring two tabs: neither load's prune may drop the other's record.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await Promise.all([
+            fetchEvent(n, 'map', { mode: 'navigate', resultingClientId: 'tab1' }),
+            fetchEvent(n, 'map', { mode: 'navigate', resultingClientId: 'tab2' }),
+        ]);
+        assert.deepEqual((await meta(n)).windows.map(([id]) => id).sort(), ['tab1', 'tab2']);
+    });
+
+    it('keeps a rolled-back build\'s cache while its worker waits', async () => {
+        // N, then N+1 activated; a window still runs N. The host rolls back
+        // to N: N's worker installs again (same CACHE_NAME) and waits. When
+        // the old window closes, N+1's prune must not delete N's cache.
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await openWindow(n, 'old-tab');
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), true);
+        await waiting(browser, 'n');
+        closeWindow(browser, 'old-tab');
+        later(browser, 61_000);
+        await openWindow(n1, 'tab2');
+        assert.equal(await has(n1, 'n'), true, 'the waiting build\'s cache');
+        assert.deepEqual((await meta(n1)).activated, ['ona-plotter-n1']);
+    });
+
+    it('keeps a cache an open window runs when reinstalling its build fails', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await openWindow(n, 'tab1');
+        const again = worker(browser, 'n');
+        again.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        await assert.rejects(dispatch(again, 'install'));
+        assert.equal(await has(n, 'n'), true);
+    });
+
+    it('leaves other webapps\' caches on the origin alone', async () => {
+        const browser = newBrowser();
+        await browser.caches.seed('workbox-precache-v2-other', { 'http://boat.local:3000/other/': 'x' });
+        await active(browser, 'n');
+        assert.equal(await browser.caches.has('workbox-precache-v2-other'), true);
+    });
+
+    it('tells open windows why an install failed', async () => {
+        // The Settings note shows it (storage full, or a dropped link).
+        const browser = newBrowser();
+        browser.windows.push('tab1');
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, build: 'n1', fetch: host('n1'), browser });
+        browser.caches.failPut = (cache, url) => {
+            if (url.endsWith('.wasm')) throw new DOMException('quota', 'QuotaExceededError');
+        };
+        await assert.rejects(dispatch(w, 'install'), { name: 'QuotaExceededError' });
+        // JSON: the message object comes from the worker's realm.
+        assert.equal(JSON.stringify(browser.messages),
+            JSON.stringify([{ to: 'tab1', message: { type: 'INSTALL_FAILED', reason: 'QuotaExceededError' } }]));
+    });
+});
+
+describe('responses the worker stores and passes on', () => {
+    it('fetches a fingerprinted file an older build holds only as an error', async () => {
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host('N1') });
+        const runtime = `${SUB}_framework/dotnet.native.l9w6gmu0b1.wasm`;
+        (await w.caches.open('ona-plotter-older')).entries.set(runtime, new Response('gone', { status: 404 }));
+        await dispatch(w, 'install');
+        assert.equal(await w.caches.text(cacheNameOf(w), runtime), 'N1:/signalk-onaplotter/_framework/dotnet.native.l9w6gmu0b1.wasm');
+    });
+
+    it('stores a redirected response as a plain one, which a navigation can use', async () => {
+        const w = loadWorker(SUB, {
+            publishedAssets: PUBLISHED,
+            fetch: async (request) => {
+                const response = new Response(`N:${new URL(request.url).pathname}`);
+                Object.defineProperty(response, 'redirected', { value: true });
+                return response;
+            },
+        });
+        await dispatch(w, 'install');
+        const stored = (await w.caches.open(cacheNameOf(w))).entries.get(SUB);
+        assert.equal(stored.redirected, false);
+        assert.equal(await stored.clone().text(), 'N:/signalk-onaplotter/');
+    });
+
+    it('passes a navigation the build cannot answer to the host unchanged', async () => {
+        // The browser follows a redirect itself (opaqueredirect).
+        const w = await installed('N');
+        await w.caches.delete(cacheNameOf(w));
+        const redirect = { type: 'opaqueredirect', status: 0 };
+        w.fetchImpl = async () => redirect;
+        const doc = await fetchEvent(w, 'map', { mode: 'navigate' });
+        assert.equal(doc, redirect);
+        const navigation = w.fetchCalls.find((c) => c.url.endsWith('/map'));
+        assert.equal(navigation.init, undefined, 'the request as the browser made it');
+    });
+
+    it('does not count a redirect as a dead host', async () => {
+        const w = await installed('N');
+        w.fetchImpl = async () => ({ type: 'opaqueredirect', status: 0 });
+        assert.equal((await fetchEvent(w, 'js/version.g.js?_=1')).type, 'opaqueredirect');
+        w.fetchImpl = host('N');
+        w.fetchCalls.length = 0;
+        await fetchEvent(w, 'appsettings.json');
+        assert.equal(w.fetchCalls.length, 1);
+    });
+});
+
+describe('serving a Debug build', () => {
+    it('leaves the app\'s files to the network and still caches chart tiles', async () => {
+        const w = loadWorker(SUB, { fetch: host('dev') });
+        assert.equal(await fetchEvent(w, 'js/leafletInterop.js'), null);
+        assert.equal(await fetchEvent(w, 'map', { mode: 'navigate' }), null);
+        assert.equal(await fetchEvent(w, 'appsettings.json'), null);
+        const tile = await fetchEvent(w, '/signalk/chart-tiles/noaa/12/1/2.png');
+        assert.equal(await tile.text(), 'dev:/signalk/chart-tiles/noaa/12/1/2.png');
     });
 });
 
@@ -165,7 +744,7 @@ describe('tile cache trim', () => {
     }
 
     it('enumerates once to seed the count, then only past the cap', async () => {
-        const w = loadWorker('http://localhost:5282/');
+        const w = loadWorker(ROOT);
         const cache = fakeCache(10);
         cache.put('a');
         await w.context.maybeTrimTileCache(cache);
@@ -178,8 +757,8 @@ describe('tile cache trim', () => {
     });
 
     it('evicts the oldest down to the low-water mark when over the cap', async () => {
-        const w = loadWorker('http://localhost:5282/');
-        const max = w.context.TILE_CACHE_MAX_ENTRIES ?? 5000;
+        const w = loadWorker(ROOT);
+        const max = w.constant('TILE_CACHE_MAX_ENTRIES');
         const cache = fakeCache(max);
         cache.put('new');
         await w.context.maybeTrimTileCache(cache);
@@ -191,21 +770,5 @@ describe('tile cache trim', () => {
             await w.context.maybeTrimTileCache(cache);
         }
         assert.equal(cache.enumerations, walks);
-    });
-});
-
-describe('install', () => {
-    it('precaches the render-blocking stylesheets and the HUD font', async () => {
-        const w = loadWorker('http://boat.local:3000/signalk-onaplotter/');
-        let urls = null;
-        w.context.caches = { open: async () => ({ addAll: async (u) => { urls = u; } }) };
-        w.context.self.skipWaiting = () => {};
-        let done;
-        w.listeners.install({ waitUntil: (p) => { done = p; } });
-        await done;
-        for (const path of ['', 'css/app.css', 'css/bootstrap/bootstrap.min.css',
-                            'fonts/InterVariable.woff2', 'lib/leaflet/dist/leaflet.js']) {
-            assert.ok(urls.includes(`http://boat.local:3000/signalk-onaplotter/${path}`), path);
-        }
     });
 });

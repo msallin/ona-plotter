@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
 
@@ -54,8 +55,15 @@ public sealed class AuthApi : IAuthApi
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(ProbeTimeout);
 
+        // Live server state: never answered from the browser's HTTP cache
+        // (the service worker passes /skServer/ through as well), so an
+        // offline probe fails and yields "unknown" instead of the last
+        // login the browser saw.
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.SetBrowserRequestCache(BrowserRequestCache.NoStore);
+
         HttpResponseMessage response;
-        try { response = await _http.GetAsync(url, cts.Token); }
+        try { response = await _http.SendAsync(request, cts.Token); }
         catch (HttpRequestException ex)
         {
             // Network error: log so a 3 a.m. "the chip just won't

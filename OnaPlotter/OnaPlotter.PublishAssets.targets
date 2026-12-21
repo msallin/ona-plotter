@@ -1,0 +1,152 @@
+<Project>
+
+  <!-- Release post-publish pipeline for the Blazor client's static files
+       in $(PublishDir)wwwroot: minify js/ and css/, bundle the interop
+       graph, write the service worker's precache list and CACHE_NAME,
+       and regenerate the .br / .gz siblings.
+
+       Imported by both projects that publish the client:
+         OnaPlotter.csproj         - the SignalK webapp and Pages bundle
+         OnaPlotter.Server.csproj  - the Docker image; publishing the host
+                                     copies the client's wwwroot but never
+                                     runs the client's own Publish target
+       so each runs these targets after ITS Publish, on its own publish
+       folder. Paths to sources and scripts are relative to this file,
+       never to the importing project.
+
+       When adding a step: give it the Release condition and hook it into
+       the AfterTargets / DependsOnTargets chain below; both publishes
+       pick it up. -->
+
+  <!-- Empty $(PublishDir)wwwroot before the SDK copies this build into it.
+       A publish into a folder used before would otherwise keep files this
+       build dropped (an older build's fingerprinted assemblies, a deleted
+       module): the precache list would name them and the deploy would
+       ship them. Refuses to empty the source wwwroot (a publish folder
+       pointed at the project). -->
+  <Target Name="CleanPublishedWwwroot"
+          BeforeTargets="PrepareForPublish"
+          Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_OnaPublishedWwwroot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', 'wwwroot'))</_OnaPublishedWwwroot>
+      <_OnaSourceWwwroot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'wwwroot'))</_OnaSourceWwwroot>
+      <_OnaProjectWwwroot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'wwwroot'))</_OnaProjectWwwroot>
+    </PropertyGroup>
+    <Error Text="PublishDir resolves to a source wwwroot ($(_OnaPublishedWwwroot)); publish into a separate folder."
+           Condition="'$(_OnaPublishedWwwroot)' == '$(_OnaSourceWwwroot)' Or '$(_OnaPublishedWwwroot)' == '$(_OnaProjectWwwroot)'" />
+    <RemoveDir Directories="$(_OnaPublishedWwwroot)" />
+  </Target>
+
+  <!-- Minify the hand-written JS interop layer on Release publish.
+       Blazor's _framework JS is already minified by Microsoft; this
+       covers wwwroot/js where the Leaflet glue, AIS layer, error
+       relay etc. live (~25 files, mostly hand-formatted for
+       readability). esbuild produces identical-but-compact output
+       in one invocation: no source-map by default, no path changes
+       (the interop graph is bundled separately below) - the same files Blazor expects to import live
+       at the same paths, just smaller. ~30 to 40 percent size cut,
+       brotli stacks on top.
+
+       Requires `node_modules/esbuild` to exist - run `npm ci`
+       (or `npm install`) from the repo root once before the first
+       Release publish. CI's publish workflow does this in its npm
+       step; locally the deploy.ps1 wrapper / `dotnet publish` user
+       has to remember it. The CheckEsbuildPresent guard below
+       surfaces a clear error instead of a cryptic npx failure. -->
+  <Target Name="CheckEsbuildPresent" BeforeTargets="MinifyPublishedJs;BundleInteropModules;MinifyPublishedCss"
+          Condition="'$(Configuration)' == 'Release'">
+    <Error Text="esbuild not found in node_modules. Run 'npm ci' from the repo root before publishing in Release."
+           Condition="!Exists('$(MSBuildThisFileDirectory)..\node_modules\esbuild\package.json')" />
+  </Target>
+
+  <Target Name="MinifyPublishedJs"
+          AfterTargets="Publish"
+          Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_JsToMinify Include="$(PublishDir)wwwroot\js\**\*.js" />
+    </ItemGroup>
+    <Message Text="esbuild: minifying wwwroot/js in $(PublishDir)" Importance="high" />
+    <Exec Command="npx --no-install esbuild --minify --allow-overwrite --outdir=&quot;$(PublishDir)wwwroot/js&quot; --outbase=&quot;$(PublishDir)wwwroot/js&quot; @(_JsToMinify->'&quot;%(FullPath)&quot;', ' ')"
+          WorkingDirectory="$(MSBuildThisFileDirectory)../"
+          Condition="'@(_JsToMinify)' != ''" />
+  </Target>
+
+  <!-- Bundle leafletInterop.js and its static imports into one hashed
+       module (js/leafletInterop.<HASH>.js) and turn the published
+       leafletInterop.js into a one-line re-export of it, so a cold boot
+       loads two scripts instead of ~30 through the service worker's
+       network-first race. The bundle's name changes with its content,
+       so the service worker serves it cache-first as immutable. Built
+       from the source tree; C# keeps importing ./js/leafletInterop.js
+       in both configurations (Debug serves the unbundled modules). -->
+  <Target Name="BundleInteropModules"
+          AfterTargets="MinifyPublishedJs"
+          Condition="'$(Configuration)' == 'Release'">
+    <Exec Command="node &quot;$(MSBuildThisFileDirectory)../scripts/bundle-interop.mjs&quot; &quot;$(MSBuildThisFileDirectory)wwwroot/js&quot; &quot;$(PublishDir)wwwroot/js&quot;"
+          WorkingDirectory="$(MSBuildThisFileDirectory)../" />
+  </Target>
+
+  <!-- Same esbuild pass for the stylesheets: app.css is hand-formatted
+       and heavily commented (~370 KB raw, ~135 KB minified). Paths stay
+       put, so index.html and the service worker need no change. -->
+  <Target Name="MinifyPublishedCss"
+          AfterTargets="MinifyPublishedJs"
+          Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_CssToMinify Include="$(PublishDir)wwwroot\css\**\*.css" />
+    </ItemGroup>
+    <Message Text="esbuild: minifying wwwroot/css in $(PublishDir)" Importance="high" />
+    <Exec Command="npx --no-install esbuild --minify --allow-overwrite --outdir=&quot;$(PublishDir)wwwroot/css&quot; --outbase=&quot;$(PublishDir)wwwroot/css&quot; @(_CssToMinify->'&quot;%(FullPath)&quot;', ' ')"
+          WorkingDirectory="$(MSBuildThisFileDirectory)../"
+          Condition="'@(_CssToMinify)' != ''" />
+  </Target>
+
+  <!-- Write the precache list (every published _framework/ file and
+       js/ module, hashed bundles included) into the published
+       service-worker.js and stamp its CACHE_NAME from the precached
+       contents, so a new build invalidates the browser's installed SW
+       cache and the new cache holds everything an offline boot loads.
+       Source carries an empty PUBLISHED_ASSETS and a hand-bumped
+       placeholder (const CACHE_NAME = 'ona-plotter-vNNN'); this target
+       rewrites both in the publish output only, leaving the source
+       clean. Depends on the minify and bundle steps so the list and
+       the stamp see the bytes the helm actually downloads. The stamp
+       fails the build rather than fall back to a name not derived from
+       the contents. -->
+  <Target Name="StampPublishedServiceWorker"
+          AfterTargets="MinifyPublishedJs"
+          DependsOnTargets="BundleInteropModules;MinifyPublishedCss"
+          Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_SwPath>$(PublishDir)wwwroot\service-worker.js</_SwPath>
+    </PropertyGroup>
+    <Exec Command="node &quot;$(MSBuildThisFileDirectory)../scripts/stamp-cache-name.mjs&quot; &quot;$(_SwPath)&quot;"
+          Condition="Exists('$(_SwPath)')" />
+  </Target>
+
+  <!-- The SDK writes .br / .gz siblings for every static asset BEFORE the
+       three targets above rewrite js/, css/ and service-worker.js, so
+       those siblings hold the unminified, unstamped bytes. Delete them:
+       a server that negotiates encodings would otherwise hand returning
+       helms the old CACHE_NAME and never invalidate their cache. -->
+  <Target Name="DropStalePrecompressedSiblings"
+          AfterTargets="StampPublishedServiceWorker"
+          Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_StaleCompressed Include="$(PublishDir)wwwroot\js\**\*.js.br;$(PublishDir)wwwroot\js\**\*.js.gz" />
+      <_StaleCompressed Include="$(PublishDir)wwwroot\css\**\*.css.br;$(PublishDir)wwwroot\css\**\*.css.gz" />
+      <_StaleCompressed Include="$(PublishDir)wwwroot\service-worker.js.br;$(PublishDir)wwwroot\service-worker.js.gz" />
+    </ItemGroup>
+    <Delete Files="@(_StaleCompressed)" />
+  </Target>
+
+  <!-- Regenerate .br / .gz siblings for js/, css/ and lib/ from the final
+       (minified, bundled) bytes. deploy/index.js serves them to clients
+       that accept the encoding; _framework/ keeps the SDK's siblings. -->
+  <Target Name="PrecompressPublishedAssets"
+          AfterTargets="DropStalePrecompressedSiblings"
+          Condition="'$(Configuration)' == 'Release'">
+    <Exec Command="node &quot;$(MSBuildThisFileDirectory)../scripts/precompress.mjs&quot; &quot;$(PublishDir)wwwroot/js&quot; &quot;$(PublishDir)wwwroot/css&quot; &quot;$(PublishDir)wwwroot/lib&quot;" />
+  </Target>
+
+</Project>

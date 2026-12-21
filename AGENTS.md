@@ -188,10 +188,18 @@ track records true (`OwnTrackRecorder`), so GPX `<course>` is true.
 
 **Release bundle.** `dotnet publish -c Release` (needs `npm ci` for
 esbuild) minifies JS / CSS, bundles `leafletInterop.js` and its imports
-into one hashed module (`scripts/bundle-interop.mjs`), stamps
-`CACHE_NAME` with the git hash, deletes the SDK's now-stale `.br` /
+into one hashed module (`scripts/bundle-interop.mjs`), writes every
+published `_framework/` file and `js/` module into the service worker's
+`PUBLISHED_ASSETS` precache list and stamps `CACHE_NAME` from those
+contents (`scripts/stamp-cache-name.mjs`; a new bundle or module under
+`js/` is precached with no list to edit), deletes the SDK's now-stale `.br` /
 `.gz` siblings and regenerates them (`scripts/precompress.mjs`) for
-`deploy/index.js` to serve. Debug serves the unbundled modules.
+`deploy/index.js` to serve. Debug serves the unbundled modules. The
+steps live in `OnaPlotter/OnaPlotter.PublishAssets.targets`, imported by
+both `OnaPlotter.csproj` and `OnaPlotter.Server.csproj`: the Docker image
+publishes the Server, which never runs the client's Publish target, and
+its build fails unless `stamp-cache-name.mjs --verify` accepts the
+published worker.
 
 **App Store package.** `deploy/` is the npm package root:
 `deploy/package.json` is the published manifest (staging stamps the
@@ -509,13 +517,42 @@ Never mention AI.
 
 ## Footguns
 
-**Service-worker cache stickiness.** `/_framework/*.wasm` and
-`blazor.boot.json` go through cache-first. Component-shape change without
-bumping `CACHE_NAME` in `OnaPlotter/wwwroot/service-worker.js` =
-render-time crash for any returning helm
-(`Object of type ... does not have a property matching the name 'X'`).
-The version-history block in service-worker.js is the canonical
-changelog; add a one-line entry per bump.
+**Service-worker cache stickiness.** A Release worker serves its own
+build, and only that build, from `CACHE_NAME`: the document, the loaders
+(`_framework/blazor.webassembly.js` and `_framework/dotnet.js`, which
+embeds the boot config), `js/`, `css/`, the scoped `OnaPlotter.styles.css`
+and the rest of the shell come cache-first, and only that build's install
+ever writes the cache. A deploy reaches the page when the new build's
+worker takes over, never file by file, so a page cannot pair old
+components with new C# (`Object of type ... does not have a property
+matching the name 'X'`). The new worker never takes over by itself (no
+`skipWaiting`, no `clients.claim`): it waits for the next launch, or for
+the helm to tap the topbar "Update ready" chip (`UpdateChip`,
+`AppUpdateService`, `js/platform/swUpdate.js`), which reloads that window
+only. Each `UpdateChecker` tick re-checks for a waiting worker and, while
+the host has a new build and none waits, asks the browser to fetch it
+again (a failed install is retried, after "storage full" only at the next
+launch; the Settings build stamp shows the last failure). Never reload unattended at the helm. Each window is served
+from the build it loaded (the worker records it per window; a window
+recorded under a minute ago counts as open, since `clients.matchAll()`
+lists it only once loaded). Only caches of builds that activated are ever
+pruned, so the active worker never deletes a waiting build's cache;
+an install takes its build off that list until it activates again (a
+rollback), unrecorded `ona-plotter-*` caches go on `activate` with no newer
+worker pending, and a page load re-precaches an evicted build once, only
+while the host still serves that build. A page restored from the
+back/forward cache keeps running its build, but while it was frozen
+`clients.matchAll()` did not list it, so its record and build cache may
+be gone and its later imports come from the active build; reaching that
+state takes leaving the app for another page and coming back with Back. `appsettings*.json` belongs to the deployment,
+not the build: network-first in its own cache. A Release publish stamps
+`CACHE_NAME` from the precached contents; Debug (`dotnet run`) caches
+nothing but chart tiles. Still bump the source `CACHE_NAME` in
+`OnaPlotter/wwwroot/service-worker.js` when the worker's behaviour
+changes: the version-history block there is the canonical changelog; add
+a one-line entry per bump. A Release publish empties `$(PublishDir)wwwroot`
+before copying the build, and the stamp still fails if an earlier
+publish's fingerprinted files turn up there.
 
 **Resource payload shape.**
 `{ name, feature: { type, geometry, properties: {...} } }`. `properties`
