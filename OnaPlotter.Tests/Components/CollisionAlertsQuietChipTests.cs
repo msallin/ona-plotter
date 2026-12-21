@@ -63,6 +63,21 @@ public class CollisionAlertsQuietChipTests
     }
 
     [Test]
+    [Arguments(CollisionAlertsQuiet.Paused, false, false, false)]
+    [Arguments(CollisionAlertsQuiet.Paused, false, true, true)]
+    [Arguments(CollisionAlertsQuiet.Region, true, false, false)]
+    [Arguments(CollisionAlertsQuiet.Region, true, true, true)]
+    public async Task CpaOffClass_MarksBothAlarmsOff(CollisionAlertsQuiet quiet, bool harbor, bool cpaOff, bool marked)
+    {
+        // With the server quiet and the local CPA alarm switched off no
+        // alarm judges any boat; the class keeps that second line on a
+        // compact map (app.css), for the button and the status variant.
+        using var ctx = new BunitContext();
+        var (cut, _, _) = Render(ctx, quiet, harbor: harbor, cpaOff: cpaOff);
+        await Assert.That(cut.Find(".collision-quiet-chip").ClassList.Contains("collision-quiet-cpa-off")).IsEqualTo(marked);
+    }
+
+    [Test]
     public async Task Paused_TapConfirmed_Resumes()
     {
         using var ctx = new BunitContext();
