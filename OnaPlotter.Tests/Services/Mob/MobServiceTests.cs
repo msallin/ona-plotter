@@ -2288,6 +2288,92 @@ public class MobServiceTests
     }
 
     // ------------------------------------------------------------
+    // Raise time on the paired waypoint
+    // ------------------------------------------------------------
+    //
+    // Every plotter's chart counts the MOB's elapsed time from the pin's
+    // createdAt, so every write of the pin carries the instant the helm
+    // pressed MOB, however late it gets through.
+
+    [Test]
+    public async Task Offline_Waypoint_Retry_Carries_The_Raise_Time()
+    {
+        // Helm presses MOB with no link; the pin gets through 10 minutes
+        // later. Its createdAt must still be the press, or every chart
+        // would read T+0s ten minutes into the search.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            var raisedUtc = f.Clock.GetUtcNow().UtcDateTime;
+            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            f.Api.SuspendRaise = true;
+
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromMinutes(10));
+            await WaitUntilAsync(
+                () => f.Service.GetPendingForTest(localId) is { WaypointPostPending: false },
+                "waypoint retry to land");
+
+            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(2);
+            foreach (var put in waypoints.PutCalls)
+                await Assert.That(put.CreatedAt).IsEqualTo(raisedUtc);
+            await Assert.That(f.Service.GetPendingForTest(localId)!.RaisedAtUtc).IsEqualTo(raisedUtc);
+        }
+    }
+
+    [Test]
+    public async Task Reload_Replayed_Waypoint_Put_Carries_The_Persisted_Raise_Time()
+    {
+        // The app is reloaded 30 minutes after an offline raise whose pin
+        // never got through: the replayed PUT carries the raise time
+        // saved with the raise, not the reload time.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            var saved = "[{\"LocalId\":\"replay-id\","
+                      + "\"Message\":\"MOB\","
+                      + "\"Latitude\":47.5,\"Longitude\":8.5,"
+                      + "\"AttemptCount\":0,"
+                      + "\"WaypointId\":\"wp-replay\",\"WaypointName\":\"MOB: 13:30:00\","
+                      + "\"WaypointPostPending\":true,"
+                      + "\"RaisedAtUtc\":\"2026-05-03T11:30:00Z\"}]";
+            await f.Kv.SetAsync("mob.pendingRaise.v1", saved);
+            f.Api.SuspendRaise = true;
+
+            await f.Service.InitializeAsync();
+            await WaitUntilAsync(() => waypoints.PutCalls.Count >= 1, "replayed waypoint PUT");
+
+            await Assert.That(waypoints.PutCalls[0].Id).IsEqualTo("wp-replay");
+            await Assert.That(waypoints.PutCalls[0].CreatedAt)
+                .IsEqualTo(new DateTime(2026, 5, 3, 11, 30, 0, DateTimeKind.Utc));
+        }
+    }
+
+    [Test]
+    public async Task Clear_Deactivate_Put_Keeps_The_Raise_Time()
+    {
+        // A cleared MOB stays on the chart as history; clearing it
+        // 25 minutes in must not restamp when it happened.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            var raisedUtc = f.Clock.GetUtcNow().UtcDateTime;
+            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            await WaitForWaypointCreateAsync(waypoints, target: 1);
+            await AwaitRaiseLoopAsync(f.Service, localId);
+            f.Clock.Advance(TimeSpan.FromMinutes(25));
+
+            await f.Service.ClearAsync(localId);
+            if (f.Service.GetClearLoopForTest(localId) is { } clearLoop)
+                await clearLoop.WaitAsync(LoopSafetyTimeout);
+
+            var deactivate = waypoints.PutCalls[^1];
+            await Assert.That(deactivate.IsActive).IsFalse();
+            await Assert.That(deactivate.CreatedAt).IsEqualTo(raisedUtc);
+        }
+    }
+
+    // ------------------------------------------------------------
     // Test fakes
     // ------------------------------------------------------------
 
@@ -2685,7 +2771,8 @@ public class MobServiceTests
         // toast / retry tests.
         public sealed record PutCall(
             string Id, string Name, double Latitude, double Longitude,
-            string? Description, bool? IsMob, bool? IsActive, string? MobAlarmId);
+            string? Description, bool? IsMob, bool? IsActive, string? MobAlarmId,
+            DateTime? CreatedAt = null);
         public List<PutCall> PutCalls { get; } = [];
 
         /// <summary>When set, deactivate PUTs (isActive=false) are neither
@@ -2699,9 +2786,9 @@ public class MobServiceTests
         public async Task<ApiResult> PutWithIdAsync(
             string id, string name, double lat, double lon,
             string? description, bool? isMob, bool? isActive, string? mobAlarmId,
-            CancellationToken ct = default)
+            DateTime? createdAt, CancellationToken ct = default)
         {
-            PutCalls.Add(new PutCall(id, name, lat, lon, description, isMob, isActive, mobAlarmId));
+            PutCalls.Add(new PutCall(id, name, lat, lon, description, isMob, isActive, mobAlarmId, createdAt));
             // Mirror onto CreateCalls too so the existing
             // composition tests (which assert "MobService called
             // create with isMob=true" via CreateCalls) keep working

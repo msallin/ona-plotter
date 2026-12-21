@@ -25,14 +25,18 @@ public sealed class SignalkWaypoint
     [JsonIgnore]
     public string? Description { get; set; }
 
-    /// <summary>UTC instant the waypoint was first PUT to the server.
-    /// Same custom-field approach as <see cref="SignalkNote.CreatedAt"/>:
-    /// the SK Waypoint schema doesn't include this; we ride along on
-    /// the resource body and rely on resources-fs preserving the
-    /// field on round-trip. Waypoints created by other clients won't
-    /// carry it - the popup renders a dash for those rather than a
-    /// fake "now".</summary>
+    /// <summary>UTC instant the waypoint was created; for a MOB pin, the
+    /// raise time the elapsed counter runs from. The Signal K Waypoint
+    /// schema has no such field. OnaPlotter writes it at the top level of
+    /// the resource body (resources-fs keeps unknown fields); other
+    /// clients put it in the schema's free-form
+    /// <c>feature.properties</c>, which
+    /// <see cref="SignalkWaypointExtensions.LiftFromFeatureProperties"/>
+    /// falls back to. Null when neither carries a valid ISO-8601 instant:
+    /// the popup renders a dash rather than a fake "now", and a malformed
+    /// value never fails the waypoint (<see cref="OnaPlotter.Utilities.SignalkTimestampJsonConverter"/>).</summary>
     [JsonPropertyName("createdAt")]
+    [JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     public DateTime? CreatedAt { get; set; }
 
     // Convenience properties extracted from GeoJSON Point coordinates.
@@ -87,7 +91,7 @@ public sealed class SignalkWaypoint
 /// <see cref="GeoJsonProperties"/> only needs one edit here.</summary>
 public static class SignalkWaypointExtensions
 {
-    /// <summary>Lift description + MOB metadata out of
+    /// <summary>Lift description, creation time + MOB metadata out of
     /// <see cref="GeoJsonFeature.Properties"/> onto the flat
     /// <see cref="SignalkWaypoint"/> projection fields. Treats an
     /// empty description as null so the popup-Edit textarea shows
@@ -102,6 +106,10 @@ public static class SignalkWaypointExtensions
         // surfaces instead of an empty input.
         var desc = props?.Description;
         wp.Description = string.IsNullOrEmpty(desc) ? null : desc;
+        // Top level first: OnaPlotter's own field, which an edit keeps;
+        // feature.properties.createdAt is where other clients put it.
+        // Example: { "feature": { "properties": { "createdAt": "2025-01-01T12:00:00Z" } } }
+        wp.CreatedAt ??= props?.CreatedAt;
         wp.IsMob = props?.IsMob == true;
         wp.IsMobActive = props?.IsMobActive == true;
         wp.MobAlarmId = props?.MobAlarmId;

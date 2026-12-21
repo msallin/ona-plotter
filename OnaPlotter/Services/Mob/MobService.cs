@@ -57,7 +57,7 @@ public sealed class MobService : IMobService, IDisposable
 {
     private const string StorageKey = "mob.pendingRaise.v1";
     private const string ClearStorageKey = "mob.pendingClear.v1";
-    private const string MobPathPrefix = "notifications.mob.";
+    internal const string MobPathPrefix = "notifications.mob.";
 
     /// <summary>Default banner copy when the helm doesn't pass an
     /// explicit message. Single source of truth - Map.razor passes
@@ -288,12 +288,14 @@ public sealed class MobService : IMobService, IDisposable
 
         // Track + persist the pending raise so a reload mid-retry
         // resumes where it left off.
+        var raisedAtUtc = _time.GetUtcNow().UtcDateTime;
         var raise = new PendingRaise(
             LocalId: localId,
             Message: msg,
             Latitude: latitude,
             Longitude: longitude,
-            AttemptCount: 0);
+            AttemptCount: 0,
+            RaisedAtUtc: raisedAtUtc);
         var live = new LivePending(raise, new CancellationTokenSource());
         _pending[localId] = live;
         await PersistPendingAsync(ct);
@@ -311,7 +313,7 @@ public sealed class MobService : IMobService, IDisposable
         // is available (the waypoint needs lat/lon).
         if (latitude is double mobLat && longitude is double mobLon)
         {
-            StartWaypointCreate(localId, mobLat, mobLon);
+            StartWaypointCreate(localId, mobLat, mobLon, raisedAtUtc);
         }
 
         // Background retry. The CTS is the loop's exit signal
@@ -345,7 +347,8 @@ public sealed class MobService : IMobService, IDisposable
     /// <paramref name="create"/> before the first PUT, so a clear can
     /// deactivate it even after the pending raise that also holds its id
     /// was retired.</para></summary>
-    private async Task<SignalkWaypoint?> CreateMobWaypointAsync(string localId, double lat, double lon, LiveWaypointCreate create)
+    private async Task<SignalkWaypoint?> CreateMobWaypointAsync(string localId, double lat, double lon,
+        DateTime raisedAtUtc, LiveWaypointCreate create)
     {
         var ct = create.Cts.Token;
 
@@ -369,12 +372,11 @@ public sealed class MobService : IMobService, IDisposable
         {
             waypointId = Guid.NewGuid().ToString();
             // Local time (helm clock) so the helm reads "MOB: 14:32:07"
-            // matching their watch. Routed via TimeProvider.GetLocalNow()
-            // so unit tests can pin a non-UTC offset; .DateTime gives
-            // the wall-clock face at the offset (not reinterpreted via
-            // the system clock).
-            name = FormattableString.Invariant(
-                $"MOB: {_time.GetLocalNow().DateTime:HH:mm:ss}");
+            // matching their watch, from the same instant as createdAt so
+            // the name and the chart label's "MOB HH:MM:SS" agree. The
+            // TimeProvider's zone lets unit tests pin a non-UTC offset.
+            var raisedLocal = TimeZoneInfo.ConvertTimeFromUtc(raisedAtUtc, _time.LocalTimeZone);
+            name = FormattableString.Invariant($"MOB: {raisedLocal:HH:mm:ss}");
         }
 
         // Stamp the id + WaypointPostPending on the pending raise
@@ -408,7 +410,9 @@ public sealed class MobService : IMobService, IDisposable
             Description = null,
             Latitude = lat,
             Longitude = lon,
-            CreatedAt = _time.GetUtcNow().UtcDateTime,
+            // The raise time, not now: a replay after a reload, and every
+            // retry below, carry the instant the helm pressed MOB.
+            CreatedAt = raisedAtUtc,
             IsMob = true,
             IsMobActive = true,
             MobAlarmId = localId,
@@ -463,7 +467,8 @@ public sealed class MobService : IMobService, IDisposable
                 // deactivates afterwards. The HTTP client timeout bounds it.
                 result = await _waypoints.PutWithIdAsync(
                     waypointId, name, lat, lon, description: null,
-                    isMob: true, isActive: true, mobAlarmId: localId).ConfigureAwait(false);
+                    isMob: true, isActive: true, mobAlarmId: localId,
+                    createdAt: raisedAtUtc).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -514,14 +519,15 @@ public sealed class MobService : IMobService, IDisposable
     /// <paramref name="serverId"/> is the raise's server id when already
     /// known (a reload replaying a raise whose POST landed), so a clear
     /// by that id can find the create.</summary>
-    private void StartWaypointCreate(string localId, double lat, double lon, string? serverId = null)
+    private void StartWaypointCreate(string localId, double lat, double lon, DateTime raisedAtUtc,
+        string? serverId = null)
     {
         // Callers check after their awaits; this is the backstop, since
         // a create registered after Dispose would never be cancelled.
         if (_disposed) return;
         var create = new LiveWaypointCreate { ServerId = serverId };
         _waypointCreates[localId] = create;
-        create.Task = CreateMobWaypointAsync(localId, lat, lon, create);
+        create.Task = CreateMobWaypointAsync(localId, lat, lon, raisedAtUtc, create);
     }
 
     /// <summary>Ends the waypoint create of a MOB that is over: cancels a
@@ -1044,7 +1050,10 @@ public sealed class MobService : IMobService, IDisposable
             if (p.WaypointPostPending
                 && p.Latitude is double rLat && p.Longitude is double rLon)
             {
-                StartWaypointCreate(p.LocalId, rLat, rLon, p.ServerId);
+                // A record without RaisedAtUtc (written by an older
+                // build): the replay time is the best left.
+                StartWaypointCreate(p.LocalId, rLat, rLon,
+                    p.RaisedAtUtc ?? _time.GetUtcNow().UtcDateTime, p.ServerId);
             }
             live.Loop = Task.Run(() => RunRaiseLoopAsync(p, live.Cts.Token));
         }
@@ -1654,6 +1663,8 @@ public sealed class MobService : IMobService, IDisposable
                             // Keep the server id a settled rewrite just wrote
                             // rather than reverting to the snapshot's localId.
                             mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
+                            // The pin keeps its raise time as history.
+                            createdAt: pending.WaypointCreatedAt,
                             ct: ct).ConfigureAwait(false);
                     }
                 }
@@ -1929,6 +1940,11 @@ public sealed class MobService : IMobService, IDisposable
 /// <summary>Persistable pending-raise record. Survives a page
 /// reload via localStorage so an offline emit can resume retry on
 /// the next session.
+/// <para><see cref="RaisedAtUtc"/> is the instant the helm pressed MOB.
+/// The paired waypoint carries it as <c>createdAt</c> on every PUT, a
+/// replay after a reload included, so the elapsed time on every
+/// plotter runs from the raise and not from when the PUT got
+/// through.</para>
 /// <para><see cref="WaypointId"/> is the SignalK resource id of the
 /// MOB waypoint <c>MobService.RaiseAsync</c> creates alongside the
 /// notification. Stored here so <c>ClearAsync</c> can flip the
@@ -1952,7 +1968,8 @@ public sealed record PendingRaise(
     string? WaypointId = null,
     bool ClearRequested = false,
     bool WaypointPostPending = false,
-    string? WaypointName = null);
+    string? WaypointName = null,
+    DateTime? RaisedAtUtc = null);
 
 /// <summary>Persistable pending-clear record. Mirror of <see cref="PendingRaise"/>
 /// for the helm-cleared side: when an offline (or otherwise failed) clear

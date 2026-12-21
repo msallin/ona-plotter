@@ -89,6 +89,17 @@ public sealed class GeoJsonProperties
     [JsonPropertyName("mobAlarmId")]
     public string? MobAlarmId { get; set; }
 
+    /// <summary>Creation time as another client writes it, in the
+    /// schema's free-form properties block. Read for every resource
+    /// sharing this block, lifted only for waypoints. OnaPlotter writes
+    /// its own at the resource's top level
+    /// (<see cref="SignalkWaypoint.CreatedAt"/>); this is the fallback.
+    /// Null for a missing or malformed value.</summary>
+    [JsonPropertyName("createdAt")]
+    [JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? CreatedAt { get; set; }
+
     /// <summary>Route-only: the raw <c>coordinatesMeta</c> array, one
     /// entry per LineString point. Kept as a <see cref="System.Text.Json.JsonElement"/>
     /// so a peer client's malformed entry cannot fail deserialisation of

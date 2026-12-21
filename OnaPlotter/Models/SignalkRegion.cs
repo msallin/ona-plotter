@@ -38,6 +38,7 @@ public sealed class SignalkRegion
     /// import) or created before this field was introduced; the popup
     /// shows a dash for those rather than a synthetic "now".</summary>
     [JsonPropertyName("createdAt")]
+    [JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     public DateTime? CreatedAt { get; set; }
 
     /// <summary>Centre latitude in decimal degrees. Set for regions

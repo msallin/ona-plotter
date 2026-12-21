@@ -174,6 +174,8 @@ builder.Services.AddSingleton<ResolvedPositionStore>();
 builder.Services.AddSingleton<IWaypointReader>(
     sp => sp.GetRequiredService<ResourceStore>());
 builder.Services.AddSingleton<IMobService, MobService>();
+// App-wide so a MOB without a raise stamp keeps its first-seen time across page switches.
+builder.Services.AddSingleton<MobRaiseTime>();
 
 builder.Services.AddSingleton<IAutopilotApi, AutopilotApi>();
 // Optional: signalk-anchoralarm-plugin. Endpoint 404s when the plugin

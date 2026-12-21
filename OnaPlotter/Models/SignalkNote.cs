@@ -42,6 +42,7 @@ public sealed class SignalkNote
     /// won't have this populated; the popup renders a dash for those
     /// rather than a fake "now".</summary>
     [JsonPropertyName("createdAt")]
+    [JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     public DateTime? CreatedAt { get; set; }
 
     /// <summary>Copy with a new title and description; every other field

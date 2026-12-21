@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Mob;
 
 namespace OnaPlotter.Services.Map;
 
@@ -17,6 +18,7 @@ namespace OnaPlotter.Services.Map;
 public sealed class MapResourceController
 {
     private readonly IMapResourceJs _resourceJs;
+    private readonly MobRaiseTime _mobRaiseTime;
     private bool _notesVisible = true;
     private bool _regionsVisible = true;
 
@@ -27,9 +29,10 @@ public sealed class MapResourceController
     /// <summary>Whether the regions layer is currently shown.</summary>
     public bool RegionsVisible => _regionsVisible;
 
-    public MapResourceController(IMapResourceJs resourceJs)
+    public MapResourceController(IMapResourceJs resourceJs, MobRaiseTime mobRaiseTime)
     {
         _resourceJs = resourceJs ?? throw new ArgumentNullException(nameof(resourceJs));
+        _mobRaiseTime = mobRaiseTime ?? throw new ArgumentNullException(nameof(mobRaiseTime));
     }
 
     /// <summary>
@@ -60,8 +63,7 @@ public sealed class MapResourceController
             if (wp.Latitude is double lat && wp.Longitude is double lon)
             {
                 await _resourceJs.AddWaypointMarkerAsync(
-                    wp.Id, lat, lon, wp.Name,
-                    wp.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+                    wp.Id, lat, lon, wp.Name, WaypointTimeIso(wp),
                     wp.IsMob, wp.IsMobActive);
             }
         }
@@ -97,6 +99,17 @@ public sealed class MapResourceController
             ? 0
             : OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(rings[0]);
 
+    /// <summary>The time a waypoint marker shows: an active MOB's raise
+    /// time, which its elapsed counter runs from (never null, see
+    /// <see cref="MobRaiseTime"/>), else the waypoint's creation time
+    /// (null renders a dash).</summary>
+    private string? WaypointTimeIso(SignalkWaypoint wp)
+    {
+        if (wp.IsMob && wp.IsMobActive) return FormatCreatedAt(_mobRaiseTime.Resolve(wp));
+        if (wp.IsMob) _mobRaiseTime.Forget(wp.Id);
+        return FormatCreatedAt(wp.CreatedAt);
+    }
+
     private static string? FormatCreatedAt(DateTime? createdAt) =>
         createdAt is DateTime t
             ? t.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture)
@@ -122,8 +135,7 @@ public sealed class MapResourceController
         if (wp.Latitude is not double lat || wp.Longitude is not double lon) return;
         await _resourceJs.RemoveWaypointMarkerAsync(wp.Id);
         await _resourceJs.AddWaypointMarkerAsync(
-            wp.Id, lat, lon, wp.Name,
-            wp.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+            wp.Id, lat, lon, wp.Name, WaypointTimeIso(wp),
             // MOB metadata: drives the JS-side pulsing red icon
             // when isMob && isActive, plain red icon when isMob &&
             // !isActive (cleared MOB - persistent history), regular
@@ -161,7 +173,11 @@ public sealed class MapResourceController
     }
 
     /// <summary>Drop a waypoint marker after a store-side delete.</summary>
-    public Task DropWaypointAsync(string id) => _resourceJs.RemoveWaypointMarkerAsync(id);
+    public Task DropWaypointAsync(string id)
+    {
+        _mobRaiseTime.Forget(id);
+        return _resourceJs.RemoveWaypointMarkerAsync(id);
+    }
 
     /// <summary>Drop a note marker after a store-side delete.</summary>
     public Task DropNoteAsync(string id) => _resourceJs.RemoveNoteMarkerAsync(id);

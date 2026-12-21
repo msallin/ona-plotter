@@ -61,7 +61,7 @@ internal sealed class FakeWaypointApi : IWaypointApi
         => Task.FromResult(ApiResult.Ok);
     public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
         string? description, bool? isMob, bool? isActive, string? mobAlarmId,
-        CancellationToken ct = default)
+        DateTime? createdAt, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
 }
 

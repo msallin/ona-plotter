@@ -79,6 +79,32 @@ public class MobNotificationDeserializationTest
         await Assert.That(dto.Position).IsNotNull();
         await Assert.That(dto.Position!.Latitude).IsEqualTo(25.536005);
         await Assert.That(dto.Position.Longitude).IsEqualTo(-76.76157666666667);
-        await Assert.That(dto.CreatedAt).IsNotNull();
+        await Assert.That(dto.CreatedAt)
+            .IsEqualTo(new DateTime(2026, 5, 3, 23, 13, 16, 126, DateTimeKind.Utc));
+        await Assert.That(dto.CreatedAt!.Value.Kind).IsEqualTo(DateTimeKind.Utc);
+    }
+
+    [Test]
+    public async Task MalformedCreatedAt_ReadsAsNull_AndKeepsTheMobInTheList()
+    {
+        // A notification handler that writes its own createdAt in another
+        // shape must not cost the list: this is the reload recovery path,
+        // and losing it drops a live MOB's banner and chart pin.
+        const string json = """
+        {
+          "a": { "path": "notifications.mob.a",
+                 "value": { "state": "emergency", "id": "a", "message": "MOB", "createdAt": 1735732800000 } },
+          "b": { "path": "notifications.mob.b",
+                 "value": { "state": "emergency", "id": "b", "message": "MOB", "createdAt": "just now" } }
+        }
+        """;
+
+        var dict = JsonSerializer.Deserialize<Dictionary<string, ServerNotificationEnvelope>>(json, s_options);
+
+        await Assert.That(dict!.Count).IsEqualTo(2);
+        await Assert.That(dict["a"].Value!.State).IsEqualTo("emergency");
+        await Assert.That(dict["a"].Value!.CreatedAt).IsNull();
+        await Assert.That(dict["b"].Value!.Id).IsEqualTo("b");
+        await Assert.That(dict["b"].Value!.CreatedAt).IsNull();
     }
 }
