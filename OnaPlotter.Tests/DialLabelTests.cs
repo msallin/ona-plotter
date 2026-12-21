@@ -213,9 +213,9 @@ public class DialLabelTests
         await Assert.That(ny).IsEqualTo(40);
         await Assert.That(box.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
         if (expectLeft)
-            await Assert.That(box.Right).IsEqualTo(pill.Left - DialLabel.ClearanceGap).Within(1e-9);
+            await Assert.That(box.Right).IsEqualTo(pill.Left - DialLabel.ClearanceGap - DialLabel.ShiftMargin).Within(1e-9);
         else
-            await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap).Within(1e-9);
+            await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
     }
 
     [Test]
@@ -252,7 +252,7 @@ public class DialLabelTests
         var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
 
         await Assert.That(y).IsEqualTo(85);
-        await Assert.That(box.Left).IsEqualTo(row.Right + DialLabel.ClearanceGap).Within(1e-9);
+        await Assert.That(box.Left).IsEqualTo(row.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
         await Assert.That(box.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
     }
 
@@ -271,7 +271,7 @@ public class DialLabelTests
         double halfWidth = HalfWidth("TWD", 10, bold: true);
         var pastNarrow = DialLabel.BoxAt(narrow.Right + DialLabel.ClearanceGap + halfWidth, 85, "TWD", 10, bold: true);
         await Assert.That(pastNarrow.Intersects(wide, DialLabel.ClearanceGap)).IsTrue();
-        await Assert.That(box.Left).IsEqualTo(wide.Right + DialLabel.ClearanceGap).Within(1e-9);
+        await Assert.That(box.Left).IsEqualTo(wide.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
         await Assert.That(box.Intersects(narrow, DialLabel.ClearanceGap)).IsFalse();
         await Assert.That(box.Intersects(wide, DialLabel.ClearanceGap)).IsFalse();
     }
@@ -410,5 +410,28 @@ public class DialLabelTests
         DialLabel.Box[] fixedChrome = chrome is { } c ? [c] : [];
         var (x, y) = DialLabel.PlaceOutside(Cx, Cy, deg, edge, text, fontSize, bold: true, fixedChrome, placed, View, 197);
         return DialLabel.BoxAt(x, y, text, fontSize, bold: true);
+    }
+
+    /// <summary>A label shifted beside an obstacle whose edge has no exact
+    /// binary form (118.6) is accepted at once: the shift leaves it a
+    /// sub-pixel margin past the gap, so the clearance check, which adds
+    /// the gap to that edge again, never rounds the clear candidate into a
+    /// hit and sends the search further out along the ray.</summary>
+    [Test]
+    public async Task PlaceOutside_AcceptsASidewaysShift_PastAnUnrepresentableEdge()
+    {
+        // TWD at 10 px, bottom left of the dial, meeting a readout row to
+        // its left; the ring bound is lowered so only the row decides.
+        var row = new DialLabel.Box(60, 415, 118.6, 425);
+        var (baseX, baseY) = DialLabel.Place(Cx, Cy, 220, 210, "TWD", 10, bold: true, inside: false);
+        await Assert.That(DialLabel.BoxAt(baseX, baseY, "TWD", 10, bold: true).Intersects(row, DialLabel.ClearanceGap)).IsTrue();
+
+        var (x, y) = DialLabel.PlaceOutside(Cx, Cy, 220, 210, "TWD", 10, bold: true, [row], [], View, 150);
+        var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
+
+        // Step 0: same height as the touching position, moved sideways only.
+        await Assert.That(y).IsEqualTo(baseY);
+        await Assert.That(box.Left - (row.Right + DialLabel.ClearanceGap)).IsBetween(0, DialLabel.ShiftMargin + 1e-9);
+        await Assert.That(box.Intersects(row, DialLabel.ClearanceGap)).IsFalse();
     }
 }

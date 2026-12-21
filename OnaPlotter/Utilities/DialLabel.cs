@@ -34,6 +34,14 @@ public static class DialLabel
     /// <summary>Space kept between a dodging label and what it dodges.</summary>
     public const double ClearanceGap = 2;
 
+    /// <summary>Extra space a sideways shift leaves past
+    /// <see cref="ClearanceGap"/>, far below a pixel. The shift puts the box
+    /// edge at the obstacle's edge plus the gap, and the clearance check adds
+    /// the gap to the obstacle's edge again; where that sum has no exact
+    /// binary form the two can round apart, and a clear candidate would read
+    /// as a hit.</summary>
+    internal const double ShiftMargin = 0.01;
+
     /// <summary>A label steps this far along its radius per try while it
     /// dodges another label.</summary>
     private const double DodgeStep = 1;
@@ -122,8 +130,8 @@ public static class DialLabel
             var box = new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
             if (!box.Intersects(obstacle, ClearanceGap)) continue;
             x = x < (obstacle.Left + obstacle.Right) / 2
-                ? obstacle.Left - ClearanceGap - halfWidth
-                : obstacle.Right + ClearanceGap + halfWidth;
+                ? obstacle.Left - ClearanceGap - ShiftMargin - halfWidth
+                : obstacle.Right + ClearanceGap + ShiftMargin + halfWidth;
         }
         return x;
     }
