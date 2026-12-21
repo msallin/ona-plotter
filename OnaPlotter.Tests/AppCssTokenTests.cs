@@ -127,4 +127,28 @@ public class AppCssTokenTests
         foreach (string s in systemSelectors)
             await Assert.That(s).Contains(".theme-effective-light");
     }
+
+    /// <summary>SailSteer's label halo is a stroke in the page colour
+    /// painted under the glyphs, with round joins and caps, so a mark
+    /// crossing a label is cut back without square artefacts on small
+    /// text.</summary>
+    [Test]
+    public async Task SailSteerHalo_StrokesThePageColourUnderTheGlyphs()
+    {
+        string? css = ReadCss();
+        if (css is null) return;
+
+        string? body = RuleBody(css, ".sailsteer-halo", out string selector);
+        await Assert.That(body).IsNotNull();
+        await Assert.That(selector.Trim()).IsEqualTo(".sailsteer-halo");
+        string[] declarations = [.. body!.Split(';').Select(d => d.Trim()).Where(d => d.Length > 0)];
+        await Assert.That(declarations).IsEquivalentTo(
+        [
+            "paint-order: stroke",
+            "stroke: var(--sk-bg)",
+            "stroke-width: 3px",
+            "stroke-linejoin: round",
+            "stroke-linecap: round",
+        ]);
+    }
 }

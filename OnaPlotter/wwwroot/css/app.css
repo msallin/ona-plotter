@@ -10311,6 +10311,20 @@ div.rotation-fallback-chip { cursor: default; }
     margin-bottom: 2px;
 }
 
+/* Halo on the in-dial labels (card numbers and cardinals, AWD, tgt):
+   a stroke in the page colour painted under the glyphs (paint-order,
+   Safari 11+, Chrome 35+, Firefox 60+) cuts back any tick, marker or
+   line that crosses a label, so the label reads cleanly while the mark
+   stays visible either side. Not on text drawn on another fill (the HDG
+   pill), where a page-coloured stroke would show. */
+.sailsteer-halo {
+    paint-order: stroke;
+    stroke: var(--sk-bg);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
 .sailsteer-compass {
     /* No transform transition - same per-tick tween problem as the
        map HUD's .wind-dial / .compass-rose above. */
