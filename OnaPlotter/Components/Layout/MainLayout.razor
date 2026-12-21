@@ -10,6 +10,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.UpdateChecker Updates
+@inject OnaPlotter.Services.AppUpdateService AppUpdates
 @inject OnaPlotter.Services.Signalk.StaleDataMonitor StaleMonitor
 @inject OnaPlotter.Services.Auth.LoginStatusPoller LoginPoller
 @inject OnaPlotter.Services.Api.ISignalKBaseUrl SkBaseUrl
@@ -133,26 +134,14 @@
                 }
             </button>
 
-            @* Update-available chip. The UpdateChecker singleton polls
-               js/version.g.js every 5 min and flips a latch when the
-               server's hash differs from the bundle the helm is
-               running. Reload uses NavigationManager.forceLoad so the
-               browser re-fetches index.html + _framework/* with the
-               cache-bypass headers the SK webapp host sets on those
-               paths - helm gets the new bundle in one tap. Sticky
-               latch: even if a later poll happens to match (rolling
-               deploy / CDN race), the helm has already SEEN the
-               prompt so we don't take it back. *@
-            @if (Updates.IsUpdateAvailable)
-            {
-                <button class="update-available-chip"
-                        @onclick="ReloadForUpdate"
-                        title="A new OnaPlotter bundle is on the server. Tap to reload."
-                        aria-label="Update available - reload">
-                    <span aria-hidden="true">↻</span>
-                    <span class="topbar-chip-label">Update available</span>
-                </button>
-            }
+            @* Update chip: "Update ready" once the next build's service
+               worker waits (AppUpdateService), or "Update available"
+               when the host has a new build and no worker serves the
+               page (UpdateChecker). See UpdateChip for the rule. *@
+            <UpdateChip WorkerUpdateReady="AppUpdates.UpdateReady"
+                        HostUpdateAvailable="Updates.IsUpdateAvailable"
+                        HasServiceWorker="AppUpdates.HasServiceWorker"
+                        OnApply="ApplyUpdateAsync" />
 
             @* Not-logged-in chip. LoginStatusPoller probes
                IAuthApi.GetLoginStatusAsync at app start and on a
@@ -711,6 +700,8 @@
         // Sticky: once the chip shows, a later poll that matches keeps it
         // up because the helm has already SEEN the prompt.
         Updates.OnChanged += Rerender;
+        Updates.OnChecked += PollAppUpdate;
+        AppUpdates.OnChanged += Rerender;
         MapChrome.Changed += Rerender;
         // Re-render when the route changes so the topbar zoom
         // buttons appear/disappear based on IsMapRoute.
@@ -734,12 +725,24 @@
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>Force-reload the page so the browser fetches the
-    /// fresh index.html + WASM bundle. NavigationManager.NavigateTo
-    /// with forceLoad=true triggers a full document load; combined
-    /// with the SK webapp host's cache headers on those paths, the
-    /// helm gets the new bundle in one tap.</summary>
-    private void ReloadForUpdate() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    /// <summary>Every UpdateChecker tick: under a service worker a new
+    /// host build only reaches the page through its worker, so the check
+    /// asks the browser to fetch that worker (again, after a failed
+    /// install) and re-checks for one already waiting; the chip appears
+    /// once a build waits.</summary>
+    private void PollAppUpdate()
+    {
+        if (AppUpdates.HasServiceWorker) _ = AppUpdates.PollAsync(Updates.IsUpdateAvailable);
+    }
+
+    /// <summary>The helm tapped the update chip: hand over to the waiting
+    /// build (the page reloads once it has taken over), or reload so the
+    /// browser fetches the host's build when no worker serves the page.</summary>
+    private async Task ApplyUpdateAsync()
+    {
+        if (await AppUpdates.ApplyUpdateAsync()) return;
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
 
     private void ShowCpaModelNotice()
         => CpaModelNotice.ShowIfPending(Settings, Toasts, () => Nav.NavigateTo("settings"));
@@ -1025,7 +1028,7 @@
     /// need its width.</summary>
     private int StatusChipCount =>
         (SignalkClient.IsConnected ? 0 : 1)
-        + (Updates.IsUpdateAvailable ? 1 : 0)
+        + (UpdateChip.IsVisible(AppUpdates.UpdateReady, Updates.IsUpdateAvailable, AppUpdates.HasServiceWorker) ? 1 : 0)
         + (_loginStatus is { ShouldShowLoginWarning: true } ? 1 : 0);
 
     /// <summary>Sidebar state the DOM last rendered with; null until the
@@ -1302,6 +1305,11 @@
                 {
                     Logger.LogHandledError("[layout] alarm banner height hook failed", ex);
                 }
+                // Update chip: watch for the next build's worker. Last,
+                // because nothing on the helm's screen depends on it.
+                await AppUpdates.StartAsync();
+                PollAppUpdate();
+                StateHasChanged();
             }
             catch (JSDisconnectedException) { return; }
 
@@ -1542,6 +1550,8 @@
         Alarms.OnAlarmChanged -= HandleAlarmChanged;
         Alarms.OnAlarmsChanged -= Rerender;
         Updates.OnChanged -= Rerender;
+        Updates.OnChecked -= PollAppUpdate;
+        AppUpdates.OnChanged -= Rerender;
         MapChrome.Changed -= Rerender;
         Nav.LocationChanged -= HandleLocationChanged;
         if (snoozeCountdownTimer is not null) await snoozeCountdownTimer.DisposeAsync();

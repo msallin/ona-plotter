@@ -87,7 +87,7 @@ export default [
     },
     {
         // Test files get the same rules but Node-runner globals.
-        files: ['OnaPlotter/wwwroot/js/**/*.test.js'],
+        files: ['OnaPlotter/wwwroot/js/**/*.test.js', 'OnaPlotter/wwwroot/js/__tests__/**/*.mjs'],
         languageOptions: {
             globals: {
                 ...globals.node,

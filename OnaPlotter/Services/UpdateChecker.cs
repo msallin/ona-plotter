@@ -62,6 +62,11 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     /// re-render the chip.</summary>
     public event Action? OnChanged;
 
+    /// <summary>Fires after every check, whatever it found (also offline),
+    /// so the service worker's update state is re-checked on the same
+    /// cadence (<see cref="AppUpdateService.PollAsync"/>).</summary>
+    public event Action? OnChecked;
+
     private readonly TimeProvider _time;
 
     public UpdateChecker(HttpClient http, TimeProvider time)
@@ -99,6 +104,18 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     public async Task CheckAsync()
     {
         if (_disposed) return;
+        try
+        {
+            await CheckHostAsync();
+        }
+        finally
+        {
+            OnChecked?.Invoke();
+        }
+    }
+
+    private async Task CheckHostAsync()
+    {
         try
         {
             // Cache-buster query param. Browser caches version.g.js

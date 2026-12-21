@@ -87,6 +87,7 @@ builder.Services.AddSingleton<ShareService>();
 builder.Services.AddSingleton<IConfirmationService, ConfirmationService>();
 builder.Services.AddSingleton<IPolarService, PolarService>();
 builder.Services.AddSingleton<UpdateChecker>();
+builder.Services.AddSingleton<AppUpdateService>();
 // Page-state caches so History / Stats keep their range and data across navigation.
 builder.Services.AddSingleton<StatsPageState>();
 builder.Services.AddSingleton<HistoryPageState>();

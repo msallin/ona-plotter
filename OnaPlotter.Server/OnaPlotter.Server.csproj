@@ -39,4 +39,13 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.*-*" />
   </ItemGroup>
 
+  <!-- Publishing this host copies the client's wwwroot into
+       $(PublishDir)wwwroot but never runs the client's Publish target,
+       so the client's Release pipeline (minify, interop bundle, service
+       worker precache list + CACHE_NAME, precompress) runs here, after
+       this project's Publish. Without it the image ships the unstamped
+       worker, which precaches no runtime and cannot boot offline after
+       an update. -->
+  <Import Project="..\OnaPlotter\OnaPlotter.PublishAssets.targets" />
+
 </Project>

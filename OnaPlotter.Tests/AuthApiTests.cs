@@ -52,6 +52,20 @@ public class AuthApiTests
     }
 
     [Test]
+    public async Task LoginStatus_Probe_Bypasses_The_Browser_Http_Cache()
+    {
+        // Auth state comes from the network: a cached answer offline
+        // would report the last login instead of "unknown".
+        HttpRequestMessage? seen = null;
+        await Api("""{"status":"loggedIn"}""", onRequest: req => seen = req).GetLoginStatusAsync();
+
+        var key = new HttpRequestOptionsKey<IDictionary<string, object>>("WebAssemblyFetchOptions");
+        await Assert.That(seen).IsNotNull();
+        await Assert.That(seen!.Options.TryGetValue(key, out var fetchOptions)).IsTrue();
+        await Assert.That(fetchOptions!["cache"]).IsEqualTo("no-store");
+    }
+
+    [Test]
     public async Task LoggedIn_Hides_Banner()
     {
         // Logged-in session: status flips, readOnlyAccess goes false,

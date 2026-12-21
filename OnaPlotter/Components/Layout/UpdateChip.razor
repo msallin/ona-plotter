@@ -1,0 +1,37 @@
+@* Topbar update chip. Under a service worker the page always runs the
+   build its worker installed, so a reload alone loads the same build:
+   the chip shows "Update ready" only once the next build's worker is
+   installed and waiting (AppUpdateService), and a tap lets it take over
+   and reloads into it. Without a service worker (unsupported browser)
+   a reload fetches the host's build, so UpdateChecker's "the host has a
+   new build" is enough and the chip reads "Update available". Nothing
+   reloads without a tap. *@
+@if (IsVisible(WorkerUpdateReady, HostUpdateAvailable, HasServiceWorker))
+{
+    <button class="update-available-chip"
+            @onclick="OnApply"
+            title="@(WorkerUpdateReady ? "A new OnaPlotter version is downloaded. Tap to reload into it." : "A new OnaPlotter bundle is on the server. Tap to reload.")"
+            aria-label="@(WorkerUpdateReady ? "Update ready - reload" : "Update available - reload")">
+        <span aria-hidden="true">↻</span>
+        <span class="topbar-chip-label">@(WorkerUpdateReady ? "Update ready" : "Update available")</span>
+    </button>
+}
+
+@code {
+    /// <summary>A new build's worker is installed and waiting.</summary>
+    [Parameter] public bool WorkerUpdateReady { get; set; }
+
+    /// <summary>The host serves a build other than the running one
+    /// (<see cref="OnaPlotter.Services.UpdateChecker"/>).</summary>
+    [Parameter] public bool HostUpdateAvailable { get; set; }
+
+    /// <summary>The page runs under a service worker.</summary>
+    [Parameter] public bool HasServiceWorker { get; set; }
+
+    [Parameter] public EventCallback OnApply { get; set; }
+
+    /// <summary>Whether the chip shows; the layout counts it among the
+    /// topbar's status chips with the same rule.</summary>
+    public static bool IsVisible(bool workerUpdateReady, bool hostUpdateAvailable, bool hasServiceWorker) =>
+        workerUpdateReady || (hostUpdateAvailable && !hasServiceWorker);
+}

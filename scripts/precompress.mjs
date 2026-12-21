@@ -14,9 +14,9 @@
 // (or removed if left over), so the server falls back to identity.
 
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, join } from 'node:path';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
-import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from './cliEntry.mjs';
 
 /** Extensions worth compressing; images and fonts are already compressed. */
 export const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.html', '.map']);
@@ -56,7 +56,7 @@ export function precompressDir(dir) {
     return written;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
     const dirs = process.argv.slice(2);
     if (dirs.length === 0) {
         console.error('usage: precompress.mjs <dir> [<dir> ...]');

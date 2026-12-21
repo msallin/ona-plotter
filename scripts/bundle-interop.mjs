@@ -23,8 +23,8 @@
 
 import { build } from 'esbuild';
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, join } from 'node:path';
+import { isEntryPoint } from './cliEntry.mjs';
 
 const ENTRY = 'leafletInterop.js';
 
@@ -58,7 +58,7 @@ export async function bundleInterop(srcJsDir, outJsDir) {
     return bundle;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
     const [, , srcJsDir, outJsDir] = process.argv;
     if (!srcJsDir || !outJsDir) {
         console.error('usage: bundle-interop.mjs <source-js-dir> <published-js-dir>');

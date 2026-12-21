@@ -1,0 +1,45 @@
+@using OnaPlotter.Services
+@* Diagnostic next to the Settings build stamp: whether the browser keeps
+   the offline caches (the build the app boots from without a link, the
+   chart tiles) when the device runs short of space. Best-effort storage
+   can be evicted, after which the next offline launch has nothing to
+   boot. Hidden until the answer is known. Below it, the last failed
+   install of a new build, if any. *@
+@if (Persistence != StoragePersistence.Unknown)
+{
+    <span class="storage-persistence" title="@Title">offline cache @Label</span>
+}
+@if (InstallFailure is not null)
+{
+    <span class="storage-persistence install-failure" title="@FailureTitle">@FailureLabel</span>
+}
+
+@code {
+    [Parameter] public StoragePersistence Persistence { get; set; }
+
+    /// <summary>Why the last install of a new build failed, as the
+    /// worker reported it; null when none did.</summary>
+    [Parameter] public string? InstallFailure { get; set; }
+
+    private bool StorageFull => InstallFailure == "QuotaExceededError";
+
+    private string FailureLabel => StorageFull ? "update failed: storage full" : "update failed to download";
+
+    private string FailureTitle => StorageFull
+        ? "The new version did not fit in the browser's storage; the app keeps running the installed one. Free space (or clear old site data); it is retried at the next launch."
+        : "The new version could not be downloaded completely; the app keeps running the installed one and retries on the next check.";
+
+    private string Label => Persistence switch
+    {
+        StoragePersistence.Persistent => "kept",
+        StoragePersistence.BestEffort => "may be cleared",
+        _ => "browser default",
+    };
+
+    private string Title => Persistence switch
+    {
+        StoragePersistence.Persistent => "The browser keeps the offline copy of the app and the chart tiles when space runs low.",
+        StoragePersistence.BestEffort => "The browser may clear the offline copy of the app and the chart tiles when space runs low; installing the app to the home screen usually lets it keep them.",
+        _ => "This browser does not say whether it keeps the offline copy of the app when space runs low.",
+    };
+}

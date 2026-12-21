@@ -1,0 +1,8 @@
+# Host build outputs must not reach the image's build stage: COPY
+# OnaPlotter/ would otherwise lay the host's obj/ (restore state, stale
+# Release intermediates) over the container's own restore.
+**/bin/
+**/obj/
+**/node_modules/
+deploy/publish/
+deploy/staging/
