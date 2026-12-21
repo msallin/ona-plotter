@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using System.Text.Json;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Utilities;
 
@@ -395,8 +396,8 @@ public class RegionApiTests
             new[] { 47.41, 8.51 },
             new[] { 47.42, 8.50 },
         };
-        var setOn = await api.UpdatePolygonAsync("rgn-1", "Reefs", "", vertices, isHazard: true);
-        var setOff = await api.UpdatePolygonAsync("rgn-1", "Reefs", "", vertices, isHazard: false);
+        var setOn = await api.UpdatePolygonAsync(new SignalkRegion { Id = "rgn-1" }, "Reefs", "", vertices, isHazard: true);
+        var setOff = await api.UpdatePolygonAsync(new SignalkRegion { Id = "rgn-1" }, "Reefs", "", vertices, isHazard: false);
 
         await Assert.That(setOn.Success).IsTrue();
         await Assert.That(setOff.Success).IsTrue();

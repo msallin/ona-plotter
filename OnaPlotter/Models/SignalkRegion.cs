@@ -9,8 +9,13 @@ namespace OnaPlotter.Models;
 /// encoded as 32-vertex polygon approximations so consumers don't have
 /// to special-case them.
 /// </summary>
-public sealed class SignalkRegion
+public sealed class SignalkRegion : IStoredResource
 {
+    /// <summary>The resource as the server sent it (see
+    /// <see cref="IStoredResource"/>).</summary>
+    [JsonIgnore]
+    public System.Text.Json.JsonElement? Stored { get; set; }
+
     [JsonIgnore]
     public string Id { get; set; } = "";
 

@@ -630,7 +630,11 @@ public partial class Map
             {
                 if (existingId is not null)
                 {
-                    var r = await RouteApi.UpdateAsync(existingId, name, coords, pointMeta, description);
+                    // Over the route as the server holds it, so the PUT
+                    // keeps what the edit does not write; a route gone
+                    // from the store (deleted elsewhere) saves as edited.
+                    var stored = ResourceStore.GetRoute(existingId) ?? new SignalkRoute { Id = existingId };
+                    var r = await RouteApi.UpdateAsync(stored, name, coords, pointMeta, description);
                     ok = r.Success;
                     if (!ok) errMsg = r.Error;
                     if (ok) newRouteId = existingId;

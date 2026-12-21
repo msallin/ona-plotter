@@ -30,17 +30,20 @@ public interface IWaypointApi
     Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Rewrites an existing waypoint in place. Keeps the same id +
-    /// position; overwrites <paramref name="name"/> and
-    /// <paramref name="description"/>. SignalK v2 accepts a PUT with
-    /// the full resource body at the waypoint's URL.
+    /// Rewrites an existing waypoint in place: <paramref name="name"/> and
+    /// <paramref name="description"/> (null or empty clears it) replace
+    /// the stored ones, every other field of <paramref name="waypoint"/>
+    /// as the server sent it is written back (Signal K's PUT replaces the
+    /// whole resource). A rename passes the waypoint's own
+    /// <see cref="SignalkWaypoint.Description"/>.
     /// </summary>
-    Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string name, string? description = null, CancellationToken ct = default);
+    Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string name, string? description, CancellationToken ct = default);
 
-    /// <summary>Update overload that also writes MOB metadata. Used
-    /// by <c>MobService.ClearAsync</c> to flip <c>isActive: false</c>
-    /// without deleting the waypoint - the helm gets a persistent
-    /// MOB history that survives reload + reconnect.</summary>
+    /// <summary>Update overload that also writes MOB metadata (a null flag
+    /// keeps the stored one). Used by <c>MobService.ClearAsync</c> to
+    /// flip <c>isActive: false</c> without deleting the waypoint - the
+    /// helm gets a persistent MOB history that survives reload +
+    /// reconnect.</summary>
     Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string name, string? description,
         bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default);
 

@@ -32,7 +32,7 @@ internal sealed class FakeRouteApi : IRouteApi
     public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
         => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+    public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
@@ -54,11 +54,16 @@ internal sealed class FakeWaypointApi : IWaypointApi
         => Task.FromResult(ApiResult<string>.Ok(""));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
-    public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string newName, string? newDescription = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
+    /// <summary>Every update as the caller sent it.</summary>
+    public List<(SignalkWaypoint Waypoint, string Name, string? Description)> Updates { get; } = [];
+    public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string newName, string? newDescription, CancellationToken ct = default)
+        => UpdateAsync(wp, newName, newDescription, null, null, null, ct);
     public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string newName, string? newDescription,
         bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
+    {
+        Updates.Add((wp, newName, newDescription));
+        return Task.FromResult(ApiResult.Ok);
+    }
     public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
         string? description, bool? isMob, bool? isActive, string? mobAlarmId,
         DateTime? createdAt, CancellationToken ct = default)
@@ -74,8 +79,13 @@ internal sealed class FakeNoteApi : INoteApi
         => Task.FromResult(ApiResult<string>.Ok(""));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
+    /// <summary>Every update as the caller sent it.</summary>
+    public List<(SignalkNote Note, string Title, string? Description)> Updates { get; } = [];
     public Task<ApiResult> UpdateAsync(SignalkNote n, string newTitle, string? newDescription = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
+    {
+        Updates.Add((n, newTitle, newDescription));
+        return Task.FromResult(ApiResult.Ok);
+    }
 }
 
 internal sealed class FakeRegionApi : IRegionApi
@@ -87,10 +97,8 @@ internal sealed class FakeRegionApi : IRegionApi
         => Task.FromResult(ApiResult<string>.Ok(""));
     public Task<ApiResult<string>> CreatePolygonAsync(string name, string description, double[][] vertices, bool isHazard = false, CancellationToken ct = default)
         => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult> UpdatePolygonAsync(string id, string name, string description, double[][] vertices,
-        bool isHazard = false, DateTime? createdAt = null,
-        double? centerLat = null, double? centerLon = null, double? radiusMeters = null,
-        CancellationToken ct = default)
+    public Task<ApiResult> UpdatePolygonAsync(SignalkRegion region, string name, string description, double[][] vertices,
+            bool isHazard = false, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
@@ -110,7 +118,7 @@ internal sealed class ThrowingRouteApi : IRouteApi
     public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
         => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+    public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)

@@ -26,29 +26,11 @@ public sealed class RegionApi : IRegionApi
         _logger = logger;
     }
 
-    public async Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
-    {
-        var dict = await ResourceHttp.GetDictAsync<SignalkRegion>(
-            _http, _baseUrl.Combine(SignalKUrls.RegionsPath), _logger, ct);
-        if (dict is null) return [];
-
-        var regions = new List<SignalkRegion>(dict.Count);
-        foreach (var (key, region) in dict)
-        {
-            try
-            {
-                if (ResourceNormalizer.Region(key, region) is { } normalized)
-                    regions.Add(normalized);
-            }
-            catch (InvalidDataException ex)
-            {
-                // A region with a bad vertex is dropped whole, never drawn
-                // distorted; the rest of the load is unaffected.
-                _logger.LogWarning(ex, "[regions] dropping region '{Id}': {Reason}", key, ex.Message);
-            }
-        }
-        return regions;
-    }
+    // A region with a bad vertex is dropped whole (InvalidDataException
+    // from the normaliser), never drawn distorted; the rest still load.
+    public Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default) =>
+        ResourceHttp.GetResourcesAsync<SignalkRegion>(
+            _http, _baseUrl.Combine(SignalKUrls.RegionsPath), _logger, ResourceNormalizer.Region, ct);
 
     public Task<ApiResult<string>> CreateCircleAsync(string name, string description,
         double lat, double lon, double radiusMeters,
@@ -92,31 +74,52 @@ public sealed class RegionApi : IRegionApi
     /// Edit button so tweaks replace the original instead of spawning
     /// a second region on save.
     /// <para>The resources-fs provider does FULL replacement on PUT, so the
-    /// caller passes the original <paramref name="createdAt"/> + any
-    /// circle metadata it has so those fields survive the round-trip.
-    /// Pass null for both if the original region didn't carry them
-    /// (legacy / imported regions); the UI falls back to a dash and
-    /// the polygon-centroid coords accordingly.</para></summary>
-    public Task<ApiResult> UpdatePolygonAsync(string id, string name, string description,
+    /// edit goes over the stored <paramref name="region"/>: its createdAt,
+    /// circle metadata (until the vertices move) and every field the edit
+    /// does not write survive the round-trip. A region without them (legacy / imported) gets
+    /// none; the UI falls back to a dash and the polygon-centroid coords
+    /// accordingly.</para></summary>
+    public Task<ApiResult> UpdatePolygonAsync(SignalkRegion region, string name, string description,
         double[][] vertices,
         bool isHazard = false,
-        DateTime? createdAt = null,
-        double? centerLat = null, double? centerLon = null, double? radiusMeters = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(id))
+        if (string.IsNullOrEmpty(region.Id))
             return Task.FromResult(ApiResult.Fail("region id required"));
         var ring = BuildClosedRingFromLeaflet(vertices, out var err);
         if (ring is null) return Task.FromResult(ApiResult.Fail(err!));
-        var body = GeoJsonBuilder.RegionFeatureBody(
-            name,
-            GeoJsonBuilder.Polygon(ring),
-            description,
-            isHazard,
-            createdAt: createdAt,
-            centerLat: centerLat, centerLon: centerLon, radiusMeters: radiusMeters);
-        var url = _baseUrl.Combine(SignalKUrls.Region(id));
+        // createdAt and the circle metadata are left to the stored region.
+        var edit = GeoJsonBuilder.RegionFeatureBody(name, GeoJsonBuilder.Polygon(ring), description, isHazard);
+        var body = ResourceBodyMerge.Merge(region, edit);
+        // A circle whose vertices were moved is a freeform polygon now:
+        // its centre / radius would describe a shape that is gone.
+        if (!SameOuterRing(region, vertices))
+        {
+            body.Remove("centerLat");
+            body.Remove("centerLon");
+            body.Remove("radiusMeters");
+        }
+        var url = _baseUrl.Combine(SignalKUrls.Region(region.Id));
         return ResourceHttp.PutAsync(_http, url, body, ct);
+    }
+
+    /// <summary>True when <paramref name="vertices"/> (Leaflet order, open
+    /// ring, as the editor returns them) are the region's first outer ring
+    /// unchanged. Exact compare: an untouched vertex comes back as the
+    /// same doubles it was loaded with.
+    /// <c>stored [[a],[b],[c],[a]] vs [[a],[b],[c]] -> true</c></summary>
+    internal static bool SameOuterRing(SignalkRegion region, double[][] vertices)
+    {
+        if (region.OuterRings.Count == 0) return false;
+        var ring = region.OuterRings[0];
+        int n = ring.Length;
+        if (n > 1 && ring[0].AsSpan().SequenceEqual(ring[^1])) n--;
+        if (n != vertices.Length) return false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!ring[i].AsSpan().SequenceEqual(vertices[i])) return false;
+        }
+        return true;
     }
 
     /// <summary>Validates a Leaflet-order vertex array and returns a

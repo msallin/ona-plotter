@@ -29,11 +29,43 @@ internal static class ResourceHttp
     /// them all). Setting PropertyNameCaseInsensitive once here
     /// covers every GetDict caller without per-DTO attribute
     /// churn; existing [JsonPropertyName] attributes still take
-    /// priority where they exist.</summary>
-    private static readonly JsonSerializerOptions s_jsonOptions = new()
+    /// priority where they exist. The WebSocket resource deltas read
+    /// with the same options, so a resource parses alike on both
+    /// paths.</summary>
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
     };
+
+    /// <summary>
+    /// GETs a SignalK resource collection (<c>{ id: resource }</c>) and
+    /// reads each entry with <see cref="ResourceNormalizer.Read{T}"/>
+    /// (which keeps its JSON) and <paramref name="normalize"/>. An entry
+    /// that cannot be read is dropped with a warning and the rest load:
+    /// one client's malformed resource must not hide the others. Empty on
+    /// any failure of the request itself, as <see cref="GetDictAsync{T}"/>.
+    /// </summary>
+    public static async Task<List<T>> GetResourcesAsync<T>(
+        HttpClient http, string url, ILogger logger, Func<string, T, T?> normalize,
+        CancellationToken ct = default) where T : class, Models.IStoredResource
+    {
+        var dict = await GetDictAsync<JsonElement>(http, url, logger, ct);
+        if (dict is null) return [];
+        var resources = new List<T>(dict.Count);
+        foreach (var (id, value) in dict)
+        {
+            try
+            {
+                if (ResourceNormalizer.Read<T>(value) is { } read && normalize(id, read) is { } normalized)
+                    resources.Add(normalized);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                logger.LogWarning(ex, "[resources] dropping '{Id}' from {Url}: {Reason}", id, url, ex.Message);
+            }
+        }
+        return resources;
+    }
 
     /// <summary>
     /// GETs a SignalK resource collection and deserialises the
@@ -76,7 +108,7 @@ internal static class ResourceHttp
         return GetCoreAsync(http, url, logger,
             static async (content, opts, token) =>
                 await content.ReadFromJsonAsync<T>(opts, token),
-            options ?? s_jsonOptions, ct);
+            options ?? JsonOptions, ct);
     }
 
     /// <summary>

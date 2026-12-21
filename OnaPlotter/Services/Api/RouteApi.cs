@@ -24,20 +24,9 @@ public sealed class RouteApi : IRouteApi
         _logger = logger;
     }
 
-    public async Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
-    {
-        var dict = await ResourceHttp.GetDictAsync<SignalkRoute>(
-            _http, _baseUrl.Combine(SignalKUrls.RoutesPath), _logger, ct);
-        if (dict is null) return [];
-
-        var routes = new List<SignalkRoute>(dict.Count);
-        foreach (var (key, route) in dict)
-        {
-            if (ResourceNormalizer.Route(key, route) is { } normalized)
-                routes.Add(normalized);
-        }
-        return routes;
-    }
+    public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) =>
+        ResourceHttp.GetResourcesAsync<SignalkRoute>(
+            _http, _baseUrl.Combine(SignalKUrls.RoutesPath), _logger, ResourceNormalizer.Route, ct);
 
     public async Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
         => (await GetGeometryAsync(href, ct))?.Coords;
@@ -73,18 +62,37 @@ public sealed class RouteApi : IRouteApi
         return ResourceHttp.PostCreateAsync(_http, url, body, ct);
     }
 
-    public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+    public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
     {
         // PUT /resources/routes/{id} -> rewrite in place. Used when
         // the edit session was started from an existing route so the
         // helm's tweaks replace the original rather than spawning a
-        // second copy on every save.
-        if (string.IsNullOrEmpty(id)) return Task.FromResult(ApiResult.Fail("route id required"));
-        var body = BuildRouteBody(name, coordsLatLon, pointMeta, description);
-        var url = _baseUrl.Combine(SignalKUrls.Route(id));
+        // second copy on every save. The edit goes over the stored
+        // route so the PUT keeps the fields it does not write.
+        if (string.IsNullOrEmpty(route.Id)) return Task.FromResult(ApiResult.Fail("route id required"));
+        var body = ResourceBodyMerge.Merge(route, BuildRouteBody(name, coordsLatLon, pointMeta, description));
+        // The body leaves the top-level copy out when there is no
+        // description; over a stored one that would keep the old text.
+        if (string.IsNullOrWhiteSpace(description)) body.Remove("description");
+        if (coordsLatLon.Length < 2) body.Remove("distance");
+        // start / end name the waypoints the route runs between (spec
+        // hrefs); once an end point moved they name the wrong place.
+        var stored = route.Feature?.Geometry?.Coordinates is { ValueKind: JsonValueKind.Array } c
+            ? c.ToLeafletLineString()
+            : [];
+        if (coordsLatLon.Length == 0 || stored.Length == 0 || !SamePoint(stored[0], coordsLatLon[0]))
+            body.Remove("start");
+        if (coordsLatLon.Length == 0 || stored.Length == 0 || !SamePoint(stored[^1], coordsLatLon[^1]))
+            body.Remove("end");
+        var url = _baseUrl.Combine(SignalKUrls.Route(route.Id));
         return ResourceHttp.PutAsync(_http, url, body, ct);
     }
+
+    // Leaflet [lat, lon] pairs; exact, since an unmoved point comes back
+    // from the editor as the same doubles it was loaded with.
+    private static bool SamePoint(double[] a, double[] b) =>
+        a.Length >= 2 && b.Length >= 2 && a[0] == b[0] && a[1] == b[1];
 
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), ct);

@@ -46,7 +46,8 @@ internal static class ResourceContentEquality
             && a.Name == b.Name
             && a.Description == b.Description
             && a.Distance == b.Distance
-            && FeatureEquals(a.Feature, b.Feature);
+            && FeatureEquals(a.Feature, b.Feature)
+            && StoredEquals(a.Stored, b.Stored);
     }
 
     public static bool WaypointEquals(SignalkWaypoint a, SignalkWaypoint b)
@@ -61,7 +62,8 @@ internal static class ResourceContentEquality
             && a.IsMob == b.IsMob
             && a.IsMobActive == b.IsMobActive
             && a.MobAlarmId == b.MobAlarmId
-            && FeatureEquals(a.Feature, b.Feature);
+            && FeatureEquals(a.Feature, b.Feature)
+            && StoredEquals(a.Stored, b.Stored);
     }
 
     public static bool NoteEquals(SignalkNote a, SignalkNote b)
@@ -73,7 +75,8 @@ internal static class ResourceContentEquality
             && a.MimeType == b.MimeType
             && a.Url == b.Url
             && a.CreatedAt == b.CreatedAt
-            && PositionEquals(a.Position, b.Position);
+            && PositionEquals(a.Position, b.Position)
+            && StoredEquals(a.Stored, b.Stored);
     }
 
     public static bool RegionEquals(SignalkRegion a, SignalkRegion b)
@@ -88,7 +91,8 @@ internal static class ResourceContentEquality
             && a.CenterLon == b.CenterLon
             && a.RadiusMeters == b.RadiusMeters
             && FeatureEquals(a.Feature, b.Feature)
-            && OuterRingsEqual(a.OuterRings, b.OuterRings);
+            && OuterRingsEqual(a.OuterRings, b.OuterRings)
+            && StoredEquals(a.Stored, b.Stored);
     }
 
     private static bool FeatureEquals(GeoJsonFeature? a, GeoJsonFeature? b)
@@ -118,6 +122,7 @@ internal static class ResourceContentEquality
             && a.IsMob == b.IsMob
             && a.IsMobActive == b.IsMobActive
             && a.MobAlarmId == b.MobAlarmId
+            && a.CreatedAt == b.CreatedAt
             && CoordinatesMetaEquals(a.CoordinatesMeta, b.CoordinatesMeta);
     }
 
@@ -135,6 +140,31 @@ internal static class ResourceContentEquality
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
         return a.Latitude == b.Latitude && a.Longitude == b.Longitude;
+    }
+
+    // The resource as the server sent it: every field, including the
+    // ones the models do not map. An edit writes it back to the server,
+    // so a cache that missed another client's change to one would undo
+    // it. The server's timestamp / $source stamps are no change (the REST
+    // read carries them, a delta may not). DeepEquals compares by
+    // content, without allocating.
+    private static bool StoredEquals(JsonElement? a, JsonElement? b)
+    {
+        if (a is not { } x || b is not { } y) return a is null && b is null;
+        if (x.ValueKind != JsonValueKind.Object || y.ValueKind != JsonValueKind.Object)
+            return JsonElement.DeepEquals(x, y);
+        int unmatched = 0;
+        foreach (var p in x.EnumerateObject())
+        {
+            if (OnaPlotter.Services.Api.ResourceBodyMerge.IsServerStamp(p.Name)) continue;
+            if (!y.TryGetProperty(p.Name, out var other) || !JsonElement.DeepEquals(p.Value, other)) return false;
+            unmatched++;
+        }
+        foreach (var p in y.EnumerateObject())
+        {
+            if (!OnaPlotter.Services.Api.ResourceBodyMerge.IsServerStamp(p.Name)) unmatched--;
+        }
+        return unmatched == 0;
     }
 
     /// <summary>Compares two <see cref="JsonElement"/> values by their

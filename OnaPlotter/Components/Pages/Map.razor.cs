@@ -84,8 +84,12 @@ public partial class Map
             var existing = loadedWaypoints.FirstOrDefault(w => w.Id == editingId);
             if (existing is null) { Toasts.Warning("Waypoint not found"); return; }
 
+            // Over the waypoint as the server holds it now, so the PUT
+            // keeps what the edit does not write (another client may
+            // have changed it while the dialog was open).
+            var stored = ResourceStore.GetWaypoint(editingId) ?? existing;
             ApiResult ru;
-            try { ru = await WaypointApi.UpdateAsync(existing, name, description); }
+            try { ru = await WaypointApi.UpdateAsync(stored, name, description); }
             catch (Exception ex) { Toasts.LogException(ex, $"Save waypoint '{name}'"); return; }
             if (!ru.Success) { Toasts.Error($"Save waypoint '{name}' failed: {ru.Error ?? "server rejected"}"); return; }
 
@@ -214,14 +218,12 @@ public partial class Map
     {
         var wp = loadedWaypoints.FirstOrDefault(w => w.Id == id);
         if (wp is null) { Toasts.Warning("Waypoint not found"); return Task.CompletedTask; }
-        // MOB waypoints are immutable: editing rewrites feature.properties
-        // through the simpler 4-arg UpdateAsync overload, which silently
-        // strips isMob/isActive/mobAlarmId. That breaks cross-plotter
-        // correlation AND the chart icon. Preserving the metadata on
-        // every edit path was an option but invites a future regression
-        // every time someone touches the Edit flow; refusing is the
-        // safer contract. The popup hides the Edit button on MOB
-        // waypoints but the JSInvokable is the trust boundary.
+        // MOB waypoints are immutable: the pin stays as raised, the
+        // record every plotter correlates with the MOB alarm (an edit
+        // keeps isMob/isActive/mobAlarmId, but a renamed or re-described
+        // MOB pin no longer reads as the event it marks). The popup hides
+        // the Edit button on MOB waypoints but the JSInvokable is the
+        // trust boundary.
         if (wp.IsMob)
         {
             Toasts.Warning($"MOB waypoint '{wp.Name ?? id}' cannot be edited (correlation preserved)");
@@ -306,8 +308,10 @@ public partial class Map
             var existing = loadedNotes.FirstOrDefault(n => n.Id == editingId);
             if (existing is null) { Toasts.Warning("Note not found"); return; }
 
+            // Over the note as the server holds it now (see SaveWaypoint).
+            var stored = ResourceStore.GetNote(editingId) ?? existing;
             ApiResult ru;
-            try { ru = await NoteApi.UpdateAsync(existing, title, description); }
+            try { ru = await NoteApi.UpdateAsync(stored, title, description); }
             catch (Exception ex) { Toasts.LogException(ex, $"Save note '{title}'"); return; }
             if (!ru.Success) { Toasts.Error($"Save note '{title}' failed: {ru.Error ?? "server rejected"}"); return; }
 

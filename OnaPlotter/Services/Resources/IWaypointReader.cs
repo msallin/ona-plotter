@@ -33,8 +33,9 @@ public interface IWaypointReader
     /// immediately. Used by <c>MobService.RaiseAsync</c> to make the
     /// MOB chart pin visible even before (or when) the server-side
     /// PUT lands; when the eventual WS echo arrives it goes through
-    /// the normal delta path, which content-equality dedups against
-    /// the locally-applied entry.
+    /// the normal delta path and replaces the locally-applied entry
+    /// (one Changed: the echo carries the server's stored JSON, which
+    /// the local copy lacks).
     /// <para>Idempotent on <c>wp.Id</c>: a second call with the same
     /// id and identical content is a dedup no-op; a call with the
     /// same id but different content overwrites and fires Changed

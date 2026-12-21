@@ -915,6 +915,10 @@ public sealed class MobService : IMobService, IDisposable
         IsMobActive = false,
         MobAlarmId = src.MobAlarmId,
         Feature = src.Feature,
+        TopLevelDescription = src.TopLevelDescription,
+        // The server's JSON, so the deactivate PUT over this copy keeps
+        // what other plotters added to the pin.
+        Stored = src.Stored,
     };
 
     /// <summary>Queue (or upsert) a pending-clear entry and spawn the
@@ -1654,8 +1658,22 @@ public sealed class MobService : IMobService, IDisposable
                             mobAlarmId: serverCopy.MobAlarmId,
                             ct: ct).ConfigureAwait(false);
                     }
+                    else if (_resources.GetWaypoint(pending.WaypointId) is
+                             { Stored: not null, Latitude: not null, Longitude: not null } cached)
+                    {
+                        // The pin as the server last sent it: the full-
+                        // replacement PUT keeps what other plotters added
+                        // to it (a description, their own fields).
+                        result = await _waypoints.UpdateAsync(
+                            cached, cached.Name ?? pending.WaypointName ?? "", cached.Description,
+                            isMob: true, isActive: false,
+                            mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
+                            ct: ct).ConfigureAwait(false);
+                    }
                     else
                     {
+                        // Never seen from the server: rebuild it from the
+                        // snapshot, which holds all it can carry.
                         result = await _waypoints.PutWithIdAsync(
                             pending.WaypointId, pending.WaypointName ?? "", lat, lon,
                             description: null,

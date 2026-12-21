@@ -128,7 +128,7 @@ public class ActiveRouteControllerTests
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(ApiResult.Ok);
 
-        public Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+        public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default) =>
             Task.FromResult(ApiResult.Ok);
     }

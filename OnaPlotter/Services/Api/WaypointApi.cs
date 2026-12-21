@@ -24,28 +24,25 @@ public sealed class WaypointApi : IWaypointApi
         _logger = logger;
     }
 
-    public async Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
-    {
-        var dict = await ResourceHttp.GetDictAsync<SignalkWaypoint>(
-            _http, _baseUrl.Combine(SignalKUrls.WaypointsPath), _logger, ct);
-        if (dict is null) return [];
-
-        var waypoints = new List<SignalkWaypoint>(dict.Count);
-        foreach (var (key, wp) in dict)
-        {
-            waypoints.Add(ResourceNormalizer.Waypoint(key, wp));
-        }
-        return waypoints;
-    }
+    public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) =>
+        ResourceHttp.GetResourcesAsync<SignalkWaypoint>(
+            _http, _baseUrl.Combine(SignalKUrls.WaypointsPath), _logger, ResourceNormalizer.Waypoint, ct);
 
     public async Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(id)) return ApiResult<SignalkWaypoint>.Fail("waypoint id required");
-        var result = await ResourceHttp.GetJsonAsync<SignalkWaypoint>(
+        var result = await ResourceHttp.GetJsonAsync<System.Text.Json.JsonElement>(
             _http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), _logger, ct);
-        if (!result.Success) return result;
-        if (result.Value is null) return ApiResult<SignalkWaypoint>.Fail("empty waypoint body");
-        return ApiResult<SignalkWaypoint>.Ok(ResourceNormalizer.Waypoint(id, result.Value));
+        if (!result.Success) return ApiResult<SignalkWaypoint>.Fail(result.Error ?? "waypoint read failed", result.StatusCode);
+        SignalkWaypoint? wp;
+        try { wp = ResourceNormalizer.Read<SignalkWaypoint>(result.Value); }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _logger.LogWarning(ex, "[waypoints] malformed waypoint '{Id}'", id);
+            return ApiResult<SignalkWaypoint>.Fail("malformed waypoint body");
+        }
+        if (wp is null) return ApiResult<SignalkWaypoint>.Fail("empty waypoint body");
+        return ApiResult<SignalkWaypoint>.Ok(ResourceNormalizer.Waypoint(id, wp));
     }
 
     public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon,
@@ -82,28 +79,31 @@ public sealed class WaypointApi : IWaypointApi
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), ct);
 
-    public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string name, string? description = null, CancellationToken ct = default)
+    public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string name, string? description, CancellationToken ct = default)
         => UpdateAsync(wp, name, description, null, null, null, ct);
 
-    /// <summary>Update overload that also writes MOB metadata. Pass
-    /// the existing waypoint's flags through verbatim when editing
-    /// a non-MOB waypoint (the simpler overload above does this);
-    /// pass <c>isActive: false</c> from <c>MobService.ClearAsync</c>
-    /// to deactivate without deleting.</summary>
+    /// <summary>Update overload that also writes MOB metadata; a null
+    /// flag keeps the stored one (the text-only overload above passes
+    /// none). <c>MobService</c> passes <c>isActive: false</c> to
+    /// deactivate without deleting.</summary>
     public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string name, string? description,
         bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(wp.Id)) return Task.FromResult(ApiResult.Fail("waypoint id required"));
         if (wp.Latitude is not double lat || wp.Longitude is not double lon)
             return Task.FromResult(ApiResult.Fail("waypoint position required"));
-        // Same envelope as Create; PUT at the waypoint's id URL is
-        // the v2 resources-api in-place update verb. CreatedAt
-        // round-trips from the existing waypoint so an Edit doesn't
-        // reset the "first pinned" timestamp.
-        var body = GeoJsonBuilder.FeatureBody(
-            name, GeoJsonBuilder.Point(lat, lon), description,
-            createdAt: wp.CreatedAt,
+        // Same envelope as Create, over the stored waypoint, so the PUT
+        // keeps every field it does not write: createdAt (an edit doesn't
+        // reset "first pinned"), a null MOB flag's stored value, and the
+        // geometry as stored (an elevation, a bbox), since an edit never
+        // moves the pin. Only a waypoint without a geometry gets the point.
+        var edit = GeoJsonBuilder.FeatureBody(
+            name, wp.Feature?.Geometry is null ? GeoJsonBuilder.Point(lat, lon) : null, description,
             isMob: isMob, isActive: isActive, mobAlarmId: mobAlarmId);
+        var body = ResourceBodyMerge.Merge(wp, edit);
+        // The spec's top-level copy, which other clients read: kept in
+        // step so the waypoint never shows two descriptions.
+        body["description"] = description ?? "";
         var url = _baseUrl.Combine(SignalKUrls.Waypoint(wp.Id));
         return ResourceHttp.PutAsync(_http, url, body, ct);
     }

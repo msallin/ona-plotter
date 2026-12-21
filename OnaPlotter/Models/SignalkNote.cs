@@ -10,8 +10,13 @@ namespace OnaPlotter.Models;
 /// for the authoritative Note shape used by the default resources-fs
 /// provider and other SignalK clients.
 /// </summary>
-public sealed class SignalkNote
+public sealed class SignalkNote : IStoredResource
 {
+    /// <summary>The resource as the server sent it (see
+    /// <see cref="IStoredResource"/>).</summary>
+    [JsonIgnore]
+    public System.Text.Json.JsonElement? Stored { get; set; }
+
     /// <summary>Server-assigned resource ID. Only set on notes loaded from
     /// the server; ignored in POST payloads.</summary>
     [JsonIgnore]

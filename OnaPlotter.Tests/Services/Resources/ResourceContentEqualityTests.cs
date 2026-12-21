@@ -193,6 +193,102 @@ public class ResourceContentEqualityTests
         await Assert.That(ResourceContentEquality.RegionEquals(a, b)).IsTrue();
     }
 
+    // --- The stored JSON ---------------------------------------------
+    //
+    // An edit writes the cached copy's stored JSON back to the server, so
+    // a cache that missed another client's change to any field (one the
+    // models do not map included) would undo it.
+
+    private static T Parse<T>(string json) where T : class, IStoredResource =>
+        OnaPlotter.Tests.ResourceBodyMergeTests.Read<T>(json);
+
+    [Test]
+    public async Task WaypointEquals_UnknownFieldChange_AtEveryLevel_Returns_False()
+    {
+        const string Base = """
+            { "name": "A", "type": "PoI", "feature": { "type": "Feature", "id": "f",
+              "geometry": { "type": "Point", "coordinates": [8, 47], "bbox": [8, 47, 8, 47] },
+              "properties": { "skIcon": "anchor", "createdAt": "2025-01-01T12:00:00Z" } } }
+            """;
+        var a = Parse<SignalkWaypoint>(Base);
+        await Assert.That(ResourceContentEquality.WaypointEquals(a, Parse<SignalkWaypoint>(Base))).IsTrue();
+        foreach (var (from, to) in new[]
+        {
+            ("\"PoI\"", "\"Race Mark\""),
+            ("\"id\": \"f\"", "\"id\": \"g\""),
+            ("[8, 47, 8, 47]", "[8, 47, 9, 48]"),
+            ("\"anchor\"", "\"buoy\""),
+            ("2025-01-01T12:00:00Z", "2025-01-02T12:00:00Z"),
+        })
+        {
+            var b = Parse<SignalkWaypoint>(Base.Replace(from, to));
+            await Assert.That(ResourceContentEquality.WaypointEquals(a, b)).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task WaypointEquals_PropertiesDescriptionChange_Returns_False()
+    {
+        // The top-level copy wins the lift, so the projection alone would
+        // not see the properties copy change.
+        var a = Parse<SignalkWaypoint>("""{ "description": "x", "feature": { "properties": { "description": "ona" } } }""");
+        var b = Parse<SignalkWaypoint>("""{ "description": "x", "feature": { "properties": { "description": "other" } } }""");
+        await Assert.That(ResourceContentEquality.WaypointEquals(a, b)).IsFalse();
+    }
+
+    [Test]
+    public async Task ServerStampsOnly_AreNoChange()
+    {
+        // The REST read carries timestamp / $source, a delta may not: a
+        // reconcile of a delta-fed copy must not redraw every resource.
+        var rest = Parse<SignalkRoute>("""{ "name": "R", "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" }""");
+        var delta = Parse<SignalkRoute>("""{ "name": "R" }""");
+        await Assert.That(ResourceContentEquality.RouteEquals(rest, delta)).IsTrue();
+        await Assert.That(ResourceContentEquality.RouteEquals(delta, rest)).IsTrue();
+    }
+
+    [Test]
+    public async Task StoredJson_PresentOnOneSideOnly_Returns_False()
+    {
+        // The pin the app applied locally vs the server's echo: the cache
+        // takes the echo, which carries the stored JSON an edit needs.
+        var local = new SignalkRoute { Name = "R" };
+        var echo = Parse<SignalkRoute>("""{ "name": "R" }""");
+        await Assert.That(ResourceContentEquality.RouteEquals(local, echo)).IsFalse();
+    }
+
+    [Test]
+    public async Task UnknownFieldAddedOrRemoved_Returns_False()
+    {
+        var plain = Parse<SignalkRoute>("""{ "name": "R" }""");
+        var extra = Parse<SignalkRoute>("""{ "name": "R", "start": "/resources/waypoints/a" }""");
+        await Assert.That(ResourceContentEquality.RouteEquals(plain, extra)).IsFalse();
+        await Assert.That(ResourceContentEquality.RouteEquals(extra, plain)).IsFalse();
+    }
+
+    [Test]
+    public async Task NoteAndRegion_UnknownFieldChange_Returns_False()
+    {
+        var n1 = Parse<SignalkNote>("""{ "title": "T", "position": { "latitude": 1, "longitude": 2, "altitude": 3 }, "properties": { "r": 1 } }""");
+        var n2 = Parse<SignalkNote>("""{ "title": "T", "position": { "latitude": 1, "longitude": 2, "altitude": 4 }, "properties": { "r": 1 } }""");
+        var n3 = Parse<SignalkNote>("""{ "title": "T", "position": { "latitude": 1, "longitude": 2, "altitude": 3 }, "properties": { "r": 2 } }""");
+        await Assert.That(ResourceContentEquality.NoteEquals(n1, n2)).IsFalse();
+        await Assert.That(ResourceContentEquality.NoteEquals(n1, n3)).IsFalse();
+
+        var g1 = Parse<SignalkRegion>("""{ "name": "G", "source": "survey" }""");
+        var g2 = Parse<SignalkRegion>("""{ "name": "G", "source": "chart" }""");
+        await Assert.That(ResourceContentEquality.RegionEquals(g1, g2)).IsFalse();
+    }
+
+    [Test]
+    public async Task StoredJson_SameContent_DifferentSpacing_Returns_True()
+    {
+        // A reconnect replay of an unchanged resource must stay quiet.
+        var a = Parse<SignalkRoute>("""{ "name": "R", "start": { "a": [1, 2] } }""");
+        var b = Parse<SignalkRoute>("""{"name":"R","start":{"a":[1,2]}}""");
+        await Assert.That(ResourceContentEquality.RouteEquals(a, b)).IsTrue();
+    }
+
     // --- Helpers -----------------------------------------------------
 
     private static SignalkRoute MakeRoute(
