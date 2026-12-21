@@ -120,6 +120,9 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
     await expect(page.locator('.route-panel')).toBeVisible({ timeout: 40_000 });
     await expect(page.locator('.route-info-item', { hasText: 'XTE' })).toBeVisible();
     await expect(page.locator('.hud-wx-summary')).toContainText('hPa', { timeout: 25_000 });
+    // A source's first reading is provisional until the next delta
+    // confirms it (NavigationData): wait for the wind number.
+    await expect(page.locator('.hud-stack-tr .hud-card .hud-value')).toBeVisible();
     // The chips draw on the chart page's next render after the settings
     // load; opening and closing Layers provides one.
     const layers = page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'Layers' }) });

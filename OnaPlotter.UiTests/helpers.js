@@ -309,11 +309,12 @@ export const ACTIVE_ROUTE = {
  * the route resource, and a self stream carrying own-ship data plus the
  * course provider's calcValues (DTW 8.95 nm, BRG 101°, XTE 296 m to
  * starboard, VMG 6.0 kn, route ETA a day ahead), the shape of a phone
- * report. Every other
- * resources / vessels request answers `{}`. The delta repeats every 3 s
- * so no reading goes stale during a test. `extraValues` (path/value
- * pairs) ride along in the same delta; `omitPaths` leaves paths out. Register `mockWeather` and any
- * more specific `page.route` after this, so they win.
+ * report. Every other resources / vessels request answers `{}`.
+ * The delta repeats every second, like a live instrument: a source's
+ * first reading only counts once the next one confirms it, and none goes
+ * stale during a test. `extraValues` (path/value pairs) ride along in the
+ * same delta; `omitPaths` leaves paths out. Register `mockWeather` and
+ * any more specific `page.route` after this, so they win.
  */
 export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] } = {}) {
     const { id, name, coordinates } = ACTIVE_ROUTE;
@@ -366,7 +367,7 @@ export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] }
         ws.onMessage(() => { /* ignore subscribe messages */ });
         const send = () => { try { ws.send(delta()); } catch { /* socket closed */ } };
         setTimeout(send, 200);
-        const timer = setInterval(send, 3000);
+        const timer = setInterval(send, 1000);
         ws.onClose(() => clearInterval(timer));
     });
 }
