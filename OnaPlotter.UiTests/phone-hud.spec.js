@@ -13,6 +13,10 @@
 //     -> every metric inside the card and at least 8 px clear of a
 //        chevron; compact styles (wrap, 52 px gutters); 2x2 grid on a
 //        narrow map; XTE on every tier.
+//   - Corner cards covering a quarter of the chart -> phone HUD type and
+//     padding (17.6 px values, 10.4 px labels and units, 6 / 10 px
+//     padding), scaled by the density class; Big HUD keeps its larger
+//     sizes; tablet and desktop sizes unchanged.
 //   - "Overview, TCL2405, Arc" cut mid-letter -> chips are not flex
 //     containers and a long name ends in an ellipsis; Harbor's label is
 //     whole; the Collision Alerts quiet chip ellipsizes its headline.
@@ -32,15 +36,50 @@ import { collectErrors, mockActiveRoute, mockWeather } from './helpers.js';
 
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
+// Computed sizes per variant. Phone values are fixed rem times the
+// density scale (1, compact 0.92, helm console 1.15), so they hold at any phone height. The
+// iPad / desktop rows are what those tiers render without this batch's
+// phone change and must stay byte for byte.
+const PHONE = {
+    value: '17.6px', primary: '17.6px', label: '10.4px', unit: '10.4px', pad: '6px 10px', wx: '12.8px',
+    route: '13.6px', routeLabel: '9.6px', routeUnit: '10.4px', total: '10.4px', totalLabel: '9.6px',
+};
+const SIZES = {
+    phone: PHONE,
+    compactDensity: {
+        value: '16.192px', primary: '16.192px', label: '9.568px', unit: '9.568px', pad: '5.52px 9.2px', wx: '11.776px',
+        route: '12.512px', routeLabel: '8.832px', routeUnit: '9.568px', total: '9.568px', totalLabel: '8.832px',
+    },
+    helmDensity: {
+        value: '20.24px', primary: '20.24px', label: '11.96px', unit: '11.96px', pad: '6.9px 11.5px', wx: '14.72px',
+        route: '15.64px', routeLabel: '11.04px', routeUnit: '11.96px', total: '11.96px', totalLabel: '11.04px',
+    },
+    big: {
+        value: '35.2px', primary: '54.4px', label: '16px', unit: '12px', pad: '10px 16px', wx: '14.4px',
+        route: '17.6px', routeLabel: '16px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
+    },
+    ipad: {
+        value: '19.2px', primary: '28.8px', label: '10.008px', unit: '12px', pad: '10px 16px', wx: '14.4px',
+        route: '17.6px', routeLabel: '11.2px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
+    },
+    desktop: {
+        value: '19.2px', primary: '28.8px', label: '10.8px', unit: '12px', pad: '5px 8px', wx: '14.4px',
+        route: '17.6px', routeLabel: '12px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
+    },
+};
+
 // width < 720 or height <= 440 is the compact map tier (app.css).
 const CASES = [
-    { name: 'phone-384', width: 384, height: 719, touch: true },
-    { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light' },
-    { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true },
-    { name: 'phone-412', width: 412, height: 915, touch: true },
-    { name: 'phone-landscape', width: 844, height: 390, touch: true },
-    { name: 'ipad-landscape', width: 1194, height: 834, touch: true },
-    { name: 'desktop', width: 1440, height: 900, touch: false },
+    { name: 'phone-384', width: 384, height: 719, touch: true, sizes: 'phone' },
+    { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light', sizes: 'phone' },
+    { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true, sizes: 'big' },
+    { name: 'phone-384-compact-density', width: 384, height: 719, touch: true, density: 'density-compact', sizes: 'compactDensity' },
+    { name: 'phone-384-helm-density', width: 384, height: 719, touch: true, density: 'density-helm-console', sizes: 'helmDensity' },
+    { name: 'phone-412', width: 412, height: 915, touch: true, sizes: 'phone' },
+    { name: 'phone-landscape', width: 844, height: 390, touch: true, sizes: 'phone' },
+    { name: 'phone-landscape-helm-density', width: 844, height: 390, touch: true, density: 'density-helm-console', sizes: 'helmDensity' },
+    { name: 'ipad-landscape', width: 1194, height: 834, touch: true, sizes: 'ipad' },
+    { name: 'desktop', width: 1440, height: 900, touch: false, sizes: 'desktop' },
 ];
 
 const isCompact = c => c.width < 720 || c.height <= 440;
@@ -87,6 +126,9 @@ async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } 
     await layers.click();
     await expect(page.locator('.chart-panel')).toHaveCount(0);
     await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toBeVisible();
+    // The density classes are a hook on the map container (no setting
+    // writes them yet); add one the way hud-layout.spec.js does.
+    if (c.density) await page.evaluate(cls => document.querySelector('.map-container').classList.add(cls), c.density);
     // The theme must really be the one the case names, or the dark and
     // light cases silently collapse into one rendering.
     const light = await page.evaluate(() => document.documentElement.classList.contains('theme-effective-light'));
@@ -129,6 +171,26 @@ function routeCardReport(page) {
     });
 }
 
+/** Computed HUD sizes, keyed like SIZES. */
+function hudSizes(page) {
+    return page.evaluate(() => {
+        const cs = sel => { const el = document.querySelector(sel); return el ? getComputedStyle(el) : null; };
+        return {
+            value: cs('.hud-stack-tr .hud-card .hud-value').fontSize,
+            primary: cs('.hud-stack-tl .hud-card .hud-value.hud-primary').fontSize,
+            label: cs('.hud-stack-tr .hud-card .hud-label').fontSize,
+            unit: cs('.hud-stack-tr .hud-card .hud-unit').fontSize,
+            pad: cs('.hud-stack-tl .hud-card').padding,
+            wx: cs('.hud-wx-summary').fontSize,
+            route: cs('.route-panel .route-value').fontSize,
+            routeLabel: cs('.route-panel .route-info-item .hud-label').fontSize,
+            routeUnit: cs('.route-panel .route-value .hud-unit').fontSize,
+            total: cs('.route-panel .route-total-row').fontSize,
+            totalLabel: cs('.route-panel .route-total-label').fontSize,
+        };
+    });
+}
+
 for (const c of CASES) {
     test.describe(`phone HUD [${c.name}]`, () => {
         test.use({
@@ -138,11 +200,14 @@ for (const c of CASES) {
             colorScheme: themeOf(c),
         });
 
-        test('route card, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
+        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
             test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
             const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
             await openMap(page, c);
             const compact = isCompact(c);
+
+            // --- HUD sizes ------------------------------------------
+            expect(await hudSizes(page), `${c.sizes} HUD sizes`).toEqual(SIZES[c.sizes]);
 
             // --- Route card -----------------------------------------
             const rc = await routeCardReport(page);
@@ -167,11 +232,6 @@ for (const c of CASES) {
             if (compact) {
                 expect(rc.row.wrap, 'compact row wraps').toBe('wrap');
                 expect(rc.row.padLeft, 'compact gutters').toBe(rc.compactCard ? '52px' : '0px');
-                for (const l of ['DTW', 'BRG', 'XTE', 'VMG']) {
-                    expect(byLabel[l].valueFont, `${l} value size`).toBe(c.big ? '17.6px' : '13.6px');
-                }
-                // Big HUD keeps the base footer size.
-                expect(rc.total.font, 'route total size').toBe(c.big ? '12px' : '10.4px');
                 expect(byLabel.TTG.visible, 'per-leg TTG hidden').toBe(false);
                 expect(byLabel.ETA.visible, 'per-leg ETA hidden').toBe(false);
                 if (isNarrow(c)) {
@@ -182,10 +242,10 @@ for (const c of CASES) {
             } else {
                 expect(rc.row.wrap, 'wide row stays on one line').toBe('nowrap');
                 expect(rc.row.padLeft, 'wide gutters').toBe(rc.compactCard ? '56px' : '0px');
-                for (const i of visible) expect(i.valueFont, `${i.label} value size`).toBe('17.6px');
                 expect(visible.length, 'six metrics').toBe(6);
                 for (const i of visible) expect(Math.abs(i.box.y - visible[0].box.y), `${i.label} on the metric row`).toBeLessThan(1);
             }
+            for (const i of visible) expect(i.valueFont, `${i.label} value size`).toBe(SIZES[c.sizes].route);
 
             // --- XTE: magnitude, dimmed unit and side ---------------
             const xte = page.locator('.route-info-item', { hasText: 'XTE' }).locator('.hud-value');

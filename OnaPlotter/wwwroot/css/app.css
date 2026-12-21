@@ -356,6 +356,9 @@
     /* Route / anchor card values (.route-value); the compact map tier
        redefines it on .route-panel. */
     --hud-font-route:   1.1rem;
+    /* Multiplier the compact map tier applies to its fixed HUD sizes, so
+       the density classes below still step phone type down / up. */
+    --hud-density-scale: 1;
     --hud-tnum: tabular-nums slashed-zero;
 
     /* Colour encoding - monochrome by default, colour IS alarm. */
@@ -402,6 +405,7 @@
     --hud-font-label:   clamp(0.6rem, 1.3dvh, 0.7rem);
     --hud-font-value:   clamp(0.9rem, 2.6dvh, 1.2rem);
     --hud-font-primary: clamp(1.2rem, 3.6dvh, 1.8rem);
+    --hud-density-scale: 0.92;
 }
 .density-helm-console {
     --hud-edge: 16px;
@@ -412,6 +416,7 @@
     --hud-font-label:   clamp(0.85rem, 1.6vw, 1rem);
     --hud-font-value:   clamp(1.6rem,  3vw,   2.4rem);
     --hud-font-primary: clamp(2.4rem,  4.5vw, 4rem);
+    --hud-density-scale: 1.15;
 }
 
 /* === Night mode token overrides ===
@@ -4982,9 +4987,20 @@ html.night-mode-global body {
         --map-tier: compact;
         --ctrl-bar-height: var(--ctrl-bar-height-compact);
         --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
-        --hud-font-value:   clamp(1.1rem, 3.2cqb, 1.4rem);
-        --hud-font-primary: clamp(1.4rem, 4.2cqb, 2.2rem);
-        --hud-font-label:   0.75rem;
+        /* Phone HUD type: fixed sizes times the density scale (1 by
+           default, 0.92 compact, 1.15 helm console), so the user's
+           density still steps type within this tier. Values stay the
+           dominant reading at arm's length (17.6 px by default); the
+           cards shrink with them. Big HUD keeps its own larger sizes
+           (the .big-type rules later in the file outrank these, and
+           the padding / unit / summary rules below skip it). */
+        --hud-font-value:   calc(1.1rem * var(--hud-density-scale));
+        --hud-font-primary: calc(1.3rem * var(--hud-density-scale));
+        --hud-font-label:   calc(0.65rem * var(--hud-density-scale));
+    }
+    .map-container:not(.big-type) > * {
+        --hud-card-pad-x: calc(10px * var(--hud-density-scale));
+        --hud-card-pad-y: calc(6px * var(--hud-density-scale));
     }
     .map-controls {
         max-width: calc(100% - 2 * var(--hud-edge));
@@ -5039,6 +5055,9 @@ html.night-mode-global body {
        tablet); only the CONTENT is trimmed:
        - dials hidden (wind + compass) - text only
        - .hud-primary downgraded to .hud-value so SOG/depth match COG
+       - padding from the tier tokens (the coarse-pointer 10 / 16 px
+         and the narrow-stack container rules would keep phone cards
+         desktop-sized)
        - wind: dial hidden, so the label reads AWS (the value is AWS)
        - depth: just DEPTH + value - alarm threshold, tide row, warning
          glyph, depth trend all hidden
@@ -5055,12 +5074,34 @@ html.night-mode-global body {
        just the .hud-primary downgrade) ensures the helm sees a
        balanced four-corner readout regardless of which class
        a particular value carries on a given page. */
-    .hud-stack-tl .hud-value,
-    .hud-stack-tr .hud-value,
-    .hud-stack-bl .hud-value,
-    .hud-stack-br .hud-value {
+    /* Prefixed: the narrow-stack `@container hud` rules
+       (.hud-card .hud-value.hud-primary, .hud-card .hud-label) would
+       otherwise keep SOG at 1.8rem and set the labels. */
+    .map-container .hud-stack-tl .hud-value,
+    .map-container .hud-stack-tr .hud-value,
+    .map-container .hud-stack-bl .hud-value,
+    .map-container .hud-stack-br .hud-value {
         font-size: var(--hud-font-value);
         font-weight: 500;
+    }
+    .map-container .hud-card .hud-label {
+        font-size: var(--hud-font-label);
+    }
+    .map-container:not(.big-type) .hud-panel {
+        padding: var(--hud-card-pad-y) var(--hud-card-pad-x);
+    }
+    .map-container:not(.big-type) .hud-wx-summary {
+        font-size: calc(0.8rem * var(--hud-density-scale));
+    }
+    /* The collapsed Wx card keeps its 44 px touch height on smaller
+       type and padding: centre its one title row in it. */
+    .map-container .hud-wx-card:not(.hud-panel-expanded) {
+        display: flex;
+        align-items: center;
+    }
+    /* Anchor Dist / Peak / Radius read at the corner-value size. */
+    .map-container:not(.big-type) .anchor-panel {
+        --hud-font-route: var(--hud-font-value);
     }
     /* Compact-by-default on phone, but the helm can still tap to
        expand the depth card and reveal the same rows the desktop
@@ -5089,6 +5130,9 @@ html.night-mode-global body {
         font-size: 0.75rem;
         margin-left: 0.15em;
     }
+    .map-container:not(.big-type) .hud-unit {
+        font-size: calc(0.65rem * var(--hud-density-scale));
+    }
 
     /* Compact route card: DTW / BRG / XTE / VMG at reading size, the
        per-leg TTG / ETA hidden (the footer keeps the route total and
@@ -5108,7 +5152,7 @@ html.night-mode-global body {
            capped to the map), so 100cqi would be the stack, not the map. */
         max-width: 100%;
     }
-    .map-container .route-panel { --hud-font-route: 0.85rem; }
+    .map-container .route-panel { --hud-font-route: calc(0.85rem * var(--hud-density-scale)); }
     /* Big HUD keeps its glance-size route values and footer (the base
        sizes); the 2x2 grid has the width for them. */
     .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
@@ -5129,15 +5173,15 @@ html.night-mode-global body {
         gap: 4px 10px;
     }
     .map-container .route-info-item .hud-label {
-        font-size: 0.6rem;
+        font-size: calc(0.6rem * var(--hud-density-scale));
         opacity: 0.7;
     }
     .map-container .route-total-row {
-        font-size: 0.65rem;
+        font-size: calc(0.65rem * var(--hud-density-scale));
         gap: 2px 6px;
     }
     .map-container .route-total-label {
-        font-size: 0.55rem;
+        font-size: calc(0.6rem * var(--hud-density-scale));
     }
     .route-panel .route-info-item-leg-time { display: none !important; }
 }
