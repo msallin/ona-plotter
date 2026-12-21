@@ -99,4 +99,31 @@ public static class TrackPolylineGrouping
         }
         return runs.ToArray();
     }
+
+    /// <summary>
+    /// <see cref="BucketRuns"/> over a track-buffer snapshot, broken where
+    /// two consecutive points are more than <paramref name="maxGap"/>
+    /// apart in time: a GPS outage leaves a gap in the trail instead of a
+    /// straight segment across water the boat didn't sail in a line.
+    /// <code>
+    /// 12:00:00, 12:00:05, 12:05:00, 12:05:05 with maxGap 15 s
+    ///   -> runs over [12:00:00, 12:00:05] and [12:05:00, 12:05:05]
+    /// </code>
+    /// </summary>
+    public static TrackPolylineRun[] BucketRunsSplitAtGaps(
+        IReadOnlyList<OnaPlotter.Models.TrackPoint> points, TimeSpan maxGap)
+    {
+        var runs = new List<TrackPolylineRun>();
+        int start = 0;
+        for (int i = 1; i <= points.Count; i++)
+        {
+            if (i < points.Count && points[i].Timestamp - points[i - 1].Timestamp <= maxGap) continue;
+            var span = new double[i - start][];
+            for (int k = start; k < i; k++)
+                span[k - start] = [points[k].Latitude, points[k].Longitude, points[k].SpeedOverGround ?? 0];
+            runs.AddRange(BucketRuns(span));
+            start = i;
+        }
+        return runs.ToArray();
+    }
 }

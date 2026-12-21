@@ -105,6 +105,7 @@ public static class StaleBadges
             or InstrumentChannel.DepthBelowTransducer
             or InstrumentChannel.DepthBelowSurface => ("depth", "depth"),
         InstrumentChannel.AnchorCurrentRadius => ("distance", "anchor distance"),
+        InstrumentChannel.SpeedThroughWater => ("STW", "speed through water"),
         _ => throw new ArgumentOutOfRangeException(nameof(c), c, "No badge label for this channel"),
     };
 }

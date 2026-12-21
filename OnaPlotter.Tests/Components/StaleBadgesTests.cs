@@ -101,6 +101,7 @@ public class StaleBadgesTests
         InstrumentChannel.DepthBelowTransducer => "environment.depth.belowTransducer",
         InstrumentChannel.DepthBelowSurface => "environment.depth.belowSurface",
         InstrumentChannel.AnchorCurrentRadius => "navigation.anchor.currentRadius",
+        InstrumentChannel.SpeedThroughWater => "navigation.speedThroughWater",
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
