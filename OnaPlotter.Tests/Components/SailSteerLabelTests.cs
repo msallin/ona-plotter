@@ -46,12 +46,15 @@ public class SailSteerLabelTests
 
     /// <summary>Renders the page with heading, true and apparent wind,
     /// 5 kn SOG and the polar loaded, so the VMG meter and the tgt labels
-    /// show. <paramref name="staleInstruments"/> lets every reading go
-    /// past its stale threshold (but not lost), so the readout labels
-    /// read "No live ...".</summary>
+    /// show. <paramref name="staleReadouts"/> lets the readout-only
+    /// channels go past their stale threshold (TWS, AWS, SOG, COG: the
+    /// corner readouts read "No live TW / AW / SOG / COG") while the
+    /// direction and angle channels the wind labels are drawn from (TWD,
+    /// TWA, AWA, heading) stay live. tgt and the VMG meter need a live TWS,
+    /// so they are not drawn then.</summary>
     private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
         double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0, double? twdDeg = null,
-        bool staleInstruments = false)
+        bool staleReadouts = false)
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var data = new NavigationData(time);
@@ -62,9 +65,16 @@ public class SailSteerLabelTests
         data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
         data.Apply("environment.wind.angleApparent", Rad(awaDeg));
         data.Apply("navigation.speedOverGround", 5 / Format.MsToKnots);
-        if (staleInstruments)
+        if (staleReadouts)
         {
+            data.Apply("environment.wind.speedApparent", 10 / Format.MsToKnots);
+            data.Apply("navigation.courseOverGroundTrue", Rad(110));
             time.Advance(InstrumentFreshness.WindStaleAfter + TimeSpan.FromSeconds(1));
+            // Newer readings keep the label channels live.
+            if (headingDeg is double hh) data.Apply("navigation.headingTrue", Rad(hh));
+            data.Apply("environment.wind.directionTrue", Rad(twd));
+            data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
+            data.Apply("environment.wind.angleApparent", Rad(awaDeg));
             data.RefreshFreshness();
         }
 
@@ -567,24 +577,56 @@ public class SailSteerLabelTests
         await Assert.That(Cy - tipY - SailSteer.AwdLabelEdge).IsEqualTo(9).Within(0.06);
     }
 
-    /// <summary>Instruments past their stale threshold: the readout labels
-    /// read "No live ..." in bold, wider than "TWA" / "SOG", and the wind
-    /// labels still keep clear of them as the wind goes round.</summary>
+    /// <summary>The readout-only channels past their stale threshold, the
+    /// wind labels' channels live: the corner readouts read "No live ..."
+    /// (bold, upper case, wider than "TWA" / "SOG") beside TWD, S, P and
+    /// AWD, and every label keeps clear of them as the wind goes round.</summary>
     [Test]
     public async Task NoLabels_Overlap_WithStaleReadouts()
     {
         var failures = new List<string>();
-        bool sawStaleLabel = false;
-        for (int twa = -180; twa <= 180; twa += 10)
+        for (int twa = -180; twa <= 180; twa += 5)
         {
             double heading = (twa * 37 % 360 + 360) % 360;
             using var ctx = new BunitContext();
-            var cut = await RenderAsync(ctx, heading, twa, twa * 0.9, staleInstruments: true);
-            sawStaleLabel |= cut.FindAll("text.sailsteer-label-stale").Any(t => t.TextContent.StartsWith("No live", StringComparison.Ordinal));
+            var cut = await RenderAsync(ctx, heading, twa, twa * 0.9, staleReadouts: true);
+            var texts = cut.FindAll("svg.sailsteer-dial text").Select(t => t.TextContent).ToList();
+            foreach (string stale in (string[])["No live TW", "No live AW", "No live SOG", "No live COG"])
+                await Assert.That(texts).Contains(stale);
+            await Assert.That(texts).Contains("TWD");
+            await Assert.That(texts).Contains("AWD");
+            await Assert.That(cut.FindAll("svg.sailsteer-dial text")
+                .Count(t => t.TextContent is "S" or "P" && !t.HasAttribute("class"))).IsEqualTo(2);
             failures.AddRange(Overlaps(cut, $"stale HDG {heading} TWA {twa}"));
         }
 
-        await Assert.That(sawStaleLabel).IsTrue();
         await Assert.That(failures).IsEmpty();
+    }
+
+    /// <summary>Every mark that crosses the card band (the AWD arrow, the
+    /// rotating group's ticks, markers and lines) is drawn before the card
+    /// labels, so the labels and their halo paint over it: the AWD arrow
+    /// polygon precedes every card label, and no line or polygon follows
+    /// the first one.</summary>
+    [Test]
+    [Arguments(0.0, 0.0)]       // HDG 0, AWA 0: the arrow lies under "N"
+    [Arguments(85.0, -26.0)]
+    public async Task MarksCrossingTheCardBand_AreDrawnBeforeTheCardLabels(double heading, double awa)
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, heading, TwaDeg, awa);
+
+        var all = cut.Find("svg.sailsteer-dial").QuerySelectorAll("*").ToList();
+        int arrow = all.FindIndex(e => e.LocalName == "polygon" && e.ClassList.Contains("sailsteer-awa-arrow"));
+        var cardIndices = all.Select((e, i) => (e, i))
+            .Where(x => x.e.LocalName == "text" && x.e.ClassName?.StartsWith("sailsteer-cardinal") == true)
+            .Select(x => x.i).ToList();
+        await Assert.That(arrow).IsGreaterThanOrEqualTo(0);
+        await Assert.That(cardIndices.Count).IsEqualTo(12);
+        await Assert.That(arrow).IsLessThan(cardIndices.Min());
+        var marksAfter = all.Skip(cardIndices.Min())
+            .Where(e => e.LocalName is "line" or "polygon")
+            .Select(e => e.OuterHtml).ToList();
+        await Assert.That(marksAfter).IsEmpty();
     }
 }

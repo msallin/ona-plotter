@@ -326,6 +326,29 @@
 
         </g>
 
+        @* === Apparent Wind Direction arrow ===
+           AWA is boat-relative: the boat is always at screen-up so
+           AWA degrees from screen-up puts the arrow exactly where
+           the wind feels like it's coming from. Drawn OUTSIDE the
+           rotating compass group; the rotation here only turns the
+           polygon to its angle. Distinct from the magenta TWD
+           triangle: amber + thinner so the helm pattern-matches
+           "magenta outer = true, amber inner = relative". The arrow
+           reaches in across the card labels to just above its label
+           (drawn with the wind labels below), so it is drawn before
+           the card labels: they paint over it, and their halo cuts it
+           back around the glyphs. Every mark that crosses the card
+           band (this arrow and the rotating group's ticks, marker and
+           lines) comes before the labels. *@
+        @if (awaDeg is double awaArrowDeg)
+        {
+            <g transform="rotate(@F(awaArrowDeg), 250, 250)">
+                <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
+                <polygon points="250,@F(Cy - AwdArrowTipR) @F(Cx - AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR) @F(Cx + AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR)"
+                         class="sailsteer-awa-arrow" />
+            </g>
+        }
+
         @* === Compass card labels (N / E / S / W and every 30°) ===
            Screen-upright, at the screen position of their compass
            angle, just inside the inner ring. They sit inside the ring
@@ -396,26 +419,12 @@
             @SvgTxtHalo(px, py, "tgt", "var(--sev-danger)", 8, "600")
         }
 
-        @* === Apparent Wind Direction indicator ===
-           AWA is boat-relative: the boat is always at screen-up so
-           AWA degrees from screen-up puts the arrow exactly where
-           the wind feels like it's coming from. Drawn OUTSIDE the
-           rotating compass group; the inner rotation is just for
-           the polygon tip orientation. The label is computed at the
-           same screen position WITHOUT rotation so it reads
-           upright. Distinct from the magenta TWD triangle: amber +
-           thinner so the helm pattern-matches "magenta outer = true,
-           amber inner = relative". The arrow reaches in across the card
-           labels (their halo keeps a number it crosses readable) to just
-           above its label, which sits inward of the card labels at one
-           radius. *@
-        @if (awaDeg is double awaArrowDeg && awdLabel is (double awaLabelX, double awaLabelY))
+        @* === AWD label ===
+           Upright at the arrow's angle (the arrow is drawn before the
+           card labels, above), inward of the card labels at one
+           radius, just under the arrow's tip. *@
+        @if (awdLabel is (double awaLabelX, double awaLabelY))
         {
-            <g transform="rotate(@F(awaArrowDeg), 250, 250)">
-                <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
-                <polygon points="250,@F(Cy - AwdArrowTipR) @F(Cx - AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR) @F(Cx + AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR)"
-                         class="sailsteer-awa-arrow" />
-            </g>
             @SvgTxtHalo(awaLabelX, awaLabelY, "AWD", "var(--sev-warn)", 10, "700")
         }
 
