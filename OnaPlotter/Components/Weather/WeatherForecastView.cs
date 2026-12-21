@@ -157,11 +157,14 @@ public sealed record WeatherForecastView(
         Precip: WeatherFormat.Precip(p.PrecipitationM));
 
     // "14 kn 230°T g20 · ↘ 1013 hPa"; the pressure part is dropped without
-    // pressure.
+    // pressure. A no-break space before the "·": where the HUD lets the
+    // summary wrap (a short phone), the line can only break after it, so
+    // the dot trails the wind ("14 kn 230°T g20 ·" over "↘ 1013 hPa") and
+    // each line starts with a reading, the arrow first on the pressure's.
     private static string SummaryLine(WeatherPoint first, IReadOnlyList<WeatherPoint> all)
     {
         string wind = WeatherFormat.WindSummary(first);
         if (first.PressurePa is not double pa || !double.IsFinite(pa)) return wind;
-        return $"{wind} · {WeatherFormat.PressureSummary(pa, WeatherFormat.Tendency(all, first.TimeUtc))}";
+        return $"{wind}\u00A0· {WeatherFormat.PressureSummary(pa, WeatherFormat.Tendency(all, first.TimeUtc))}";
     }
 }
