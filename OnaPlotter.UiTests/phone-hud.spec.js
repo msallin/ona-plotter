@@ -84,8 +84,8 @@ const themeOf = c => c.theme ?? 'dark';
 
 /** Seeds settings for a case (theme, Big HUD, charts, disabled alarm
  * rules) and opens the map with the mocked route, weather and chart. */
-async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } = {}) {
-    await page.addInitScript(({ theme, big, disabled }) => {
+async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlarmRules = null, orientation = null } = {}) {
+    await page.addInitScript(({ theme, big, disabled, orientation }) => {
         localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
         localStorage.setItem('ona.hints.mapLongPress.v1.dismissed', '1');
         localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
@@ -99,13 +99,14 @@ async function openMap(page, c, { extraValues = [], disabledAlarmRules = null } 
         localStorage.setItem('ona.theme.v1', theme);
         if (big) localStorage.setItem('ona.bigType.v1', 'true');
         if (disabled) localStorage.setItem('ona.disabledAlarmRules.v1', disabled);
-    }, { theme: themeOf(c), big: !!c.big, disabled: disabledAlarmRules });
+        if (orientation) localStorage.setItem('ona.mapOrientation.v1', orientation);
+    }, { theme: themeOf(c), big: !!c.big, disabled: disabledAlarmRules, orientation });
     // Hermetic: any Signal K request the mocks below do not answer fails,
     // as without a server. A live server (CI's dev stack, a local one)
     // would otherwise add AIS targets, notifications and server-side
     // settings. Routes registered later take precedence.
     await page.route(/\/signalk\//, route => route.abort());
-    await mockActiveRoute(page, { extraValues });
+    await mockActiveRoute(page, { extraValues, omitPaths });
     await mockWeather(page);
     await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
         status: 200,
@@ -319,6 +320,10 @@ for (const c of CASES) {
             for (const [name, loc, deg] of [['COG', cog, 101], ['HDG', hdg, 77], ['BRG', brg, 101]]) {
                 expect(squash(await loc.innerText()), `${name} reads ${deg}°T`).toBe(`${deg}°T`);
                 await expect(loc.locator('.hud-unit'), `${name} reference dimmed`).toHaveText('T');
+                // DirectionValue's T / M takes the tier's unit size like
+                // every other unit ("kn", "m") on its card.
+                const unitSize = await loc.locator('.hud-unit').evaluate(el => getComputedStyle(el).fontSize);
+                expect(unitSize, `${name} reference size`).toBe(SIZES[c.sizes][name === 'BRG' ? 'routeUnit' : 'unit']);
             }
 
             // --- Wind label -----------------------------------------
@@ -452,6 +457,38 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
             expect(s.shown, `${s.cls} shown`).toBe(true);
             expect(s.overflows, `${s.cls} whole`).toBe(false);
         }
+    });
+});
+
+// Head-up without a true heading shows north up and says so with the
+// rotation fallback chip, which wears the Harbor chip's frame: on a
+// 384 px phone its "North up" label stays whole, the detail may
+// ellipsize, and it takes the compact chip size in a 44 px box.
+test.describe('rotation fallback chip [phone-384]', () => {
+    const phone = CASES.find(c => c.name === 'phone-384');
+    test.use({ viewport: { width: phone.width, height: phone.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+
+    test('label whole, compact chip size, 44 px box', async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+        await openMap(page, phone, { orientation: 'head', omitPaths: ['navigation.headingTrue'] });
+        const chip = page.locator('.chart-quick-bar > .rotation-fallback-chip');
+        await expect(chip).toBeVisible();
+        const r = await chip.evaluate(el => {
+            const label = el.querySelector(':scope > .harbor-chip-label');
+            const detail = el.querySelector(':scope > .harbor-chip-detail');
+            const cs = getComputedStyle(el);
+            return {
+                labelWhole: label.scrollWidth <= label.clientWidth + 1,
+                detailWhole: detail.scrollWidth <= detail.clientWidth + 1,
+                detailOverflow: getComputedStyle(detail).textOverflow,
+                font: cs.fontSize, padding: cs.padding, height: el.getBoundingClientRect().height,
+            };
+        });
+        expect(r.labelWhole, 'NORTH UP whole').toBe(true);
+        if (!r.detailWhole) expect(r.detailOverflow, 'detail ends in an ellipsis').toBe('ellipsis');
+        expect([r.font, r.padding], 'compact chip type and padding').toEqual(['12px', '10px']);
+        expect(r.height, 'chip 44 px tall').toBeGreaterThanOrEqual(44);
+        await expectNoOverlayOverlaps(page);
     });
 });
 

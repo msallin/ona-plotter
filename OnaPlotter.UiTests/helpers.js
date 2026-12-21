@@ -312,10 +312,10 @@ export const ACTIVE_ROUTE = {
  * report. Every other
  * resources / vessels request answers `{}`. The delta repeats every 3 s
  * so no reading goes stale during a test. `extraValues` (path/value
- * pairs) ride along in the same delta. Register `mockWeather` and any
+ * pairs) ride along in the same delta; `omitPaths` leaves paths out. Register `mockWeather` and any
  * more specific `page.route` after this, so they win.
  */
-export async function mockActiveRoute(page, { extraValues = [] } = {}) {
+export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] } = {}) {
     const { id, name, coordinates } = ACTIVE_ROUTE;
     const href = `/resources/routes/${id}`;
     const next = { latitude: coordinates[1][1], longitude: coordinates[1][0] };
@@ -360,7 +360,7 @@ export async function mockActiveRoute(page, { extraValues = [] } = {}) {
             { path: 'navigation.course.activeRoute.pointIndex', value: 1 },
             { path: 'navigation.course.activeRoute.pointTotal', value: coordinates.length },
             ...extraValues,
-        ] }],
+        ].filter(v => !omitPaths.includes(v.path)) }],
     });
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
         ws.onMessage(() => { /* ignore subscribe messages */ });
