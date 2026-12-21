@@ -10,20 +10,32 @@ namespace OnaPlotter.Services.Js;
 /// module. Centralises the JSDisconnected / ObjectDisposed swallow
 /// so call sites don't each re-implement it. After
 /// <see cref="MarkDisposed"/> every method becomes a silent no-op.
+/// A JSException is logged and swallowed, except from the six
+/// display-settings pushes (COG vectors, radar and distance rings,
+/// radar bearing options): their one caller,
+/// <see cref="OnaPlotter.Services.Map.MapDisplaySettingsController"/>,
+/// must know a push failed so it sends the value again.
 /// </summary>
 public sealed class MapControlsJs : IMapControlsJs
 {
     private readonly SafeJsModule _js;
+    // Same module; a JSException propagates (see the class summary).
+    private readonly SafeJsModule _displaySettingsJs;
     private readonly ILogger _logger;
     private readonly RepeatedFailureFilter _reported = new();
 
     public MapControlsJs(IJSObjectReference module, ILogger logger)
     {
         _js = new SafeJsModule(module, LogJsException, _reported.Recovered);
+        _displaySettingsJs = new SafeJsModule(module);
         _logger = logger;
     }
 
-    public void MarkDisposed() => _js.MarkDisposed();
+    public void MarkDisposed()
+    {
+        _js.MarkDisposed();
+        _displaySettingsJs.MarkDisposed();
+    }
 
     public Task SetSignalKBaseUrlAsync(string url)
         => _js.InvokeVoidAsync("setSignalKBaseUrl", url);
@@ -41,19 +53,19 @@ public sealed class MapControlsJs : IMapControlsJs
         => _js.InvokeVoidAsync("setShipLinesVisible", enabled);
 
     public Task SetRadarRangeRingsAsync(bool enabled, int count)
-        => _js.InvokeVoidAsync("setRadarRangeRings", enabled, count);
+        => _displaySettingsJs.InvokeVoidAsync("setRadarRangeRings", enabled, count);
 
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count)
-        => _js.InvokeVoidAsync("setDistanceRings", enabled, baseNm, count);
+        => _displaySettingsJs.InvokeVoidAsync("setDistanceRings", enabled, baseNm, count);
 
     public Task SetRadarUseWireBearingAsync(bool value)
-        => _js.InvokeVoidAsync("setRadarUseWireBearing", value);
+        => _displaySettingsJs.InvokeVoidAsync("setRadarUseWireBearing", value);
 
     public Task SetRadarClutterFilterAsync(bool enabled)
-        => _js.InvokeVoidAsync("setRadarClutterFilter", enabled);
+        => _displaySettingsJs.InvokeVoidAsync("setRadarClutterFilter", enabled);
 
     public Task SetRadarBearingCorrectionAsync(double degrees)
-        => _js.InvokeVoidAsync("setRadarBearingCorrection", degrees);
+        => _displaySettingsJs.InvokeVoidAsync("setRadarBearingCorrection", degrees);
 
     // The track palette rides along: night mode recolours the speed
     // tracks from SpeedColor's night ramp instead of filtering each path.
@@ -61,7 +73,7 @@ public sealed class MapControlsJs : IMapControlsJs
         => _js.InvokeVoidAsync("setNightMode", enabled, SpeedColor.PaletteFor(enabled));
 
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes)
-        => _js.InvokeVoidAsync("setCogVectorMinutes", ownMinutes, aisMinutes);
+        => _displaySettingsJs.InvokeVoidAsync("setCogVectorMinutes", ownMinutes, aisMinutes);
 
     public Task PanToAsync(double lat, double lon)
         => _js.InvokeVoidAsync("panTo", lat, lon);

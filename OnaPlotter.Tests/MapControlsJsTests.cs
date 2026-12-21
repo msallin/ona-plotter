@@ -218,6 +218,74 @@ public class MapControlsJsTests
         await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
 
+    // The display-settings pushes, by JS name, as their one caller
+    // (MapDisplaySettingsController) makes them.
+    private static Task DisplaySettingsPush(MapControlsJs js, string id) => id switch
+    {
+        "setCogVectorMinutes" => js.SetCogVectorMinutesAsync(5, 5),
+        "setRadarRangeRings" => js.SetRadarRangeRingsAsync(true, 3),
+        "setDistanceRings" => js.SetDistanceRingsAsync(true, 0.5, 3),
+        "setRadarUseWireBearing" => js.SetRadarUseWireBearingAsync(true),
+        "setRadarClutterFilter" => js.SetRadarClutterFilterAsync(true),
+        "setRadarBearingCorrection" => js.SetRadarBearingCorrectionAsync(2),
+        _ => throw new ArgumentOutOfRangeException(nameof(id), id, null),
+    };
+
+    [Test]
+    [Arguments("setCogVectorMinutes")]
+    [Arguments("setRadarRangeRings")]
+    [Arguments("setDistanceRings")]
+    [Arguments("setRadarUseWireBearing")]
+    [Arguments("setRadarClutterFilter")]
+    [Arguments("setRadarBearingCorrection")]
+    public async Task DisplaySettingsPush_JsException_Propagates(string id)
+    {
+        // The caller must learn the push failed so it sends the value
+        // again; it logs the failure itself.
+        var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
+        var logger = new RecordingLogger<MapControlsJs>();
+        var sut = new MapControlsJs(fake, logger);
+
+        await Assert.That(async () => await DisplaySettingsPush(sut, id)).Throws<JSException>();
+        await Assert.That(fake.Calls[0].id).IsEqualTo(id);
+        await Assert.That(logger.Entries).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("setCogVectorMinutes")]
+    [Arguments("setRadarRangeRings")]
+    [Arguments("setDistanceRings")]
+    [Arguments("setRadarUseWireBearing")]
+    [Arguments("setRadarClutterFilter")]
+    [Arguments("setRadarBearingCorrection")]
+    public async Task DisplaySettingsPush_Disconnect_IsSwallowed(string id)
+    {
+        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+
+        await DisplaySettingsPush(sut, id);
+
+        await Assert.That(fake.Calls.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("setCogVectorMinutes")]
+    [Arguments("setRadarRangeRings")]
+    [Arguments("setDistanceRings")]
+    [Arguments("setRadarUseWireBearing")]
+    [Arguments("setRadarClutterFilter")]
+    [Arguments("setRadarBearingCorrection")]
+    public async Task DisplaySettingsPush_AfterMarkDisposed_IsANoOp(string id)
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+        sut.MarkDisposed();
+
+        await DisplaySettingsPush(sut, id);
+
+        await Assert.That(fake.Calls).IsEmpty();
+    }
+
     [Test]
     public async Task GetMapCenterAsync_ReturnsJsPayloadAsIs()
     {
