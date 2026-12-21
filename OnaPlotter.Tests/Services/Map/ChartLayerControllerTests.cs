@@ -831,6 +831,24 @@ public class ChartLayerControllerTests
     }
 
     [Test]
+    public async Task Restore_Keeps_The_Chip_Of_A_Listed_Chart_The_Helm_Hid()
+    {
+        // "Hidden, tap to show": the server lists the chart and it sits in
+        // the quick bar, but it isn't enabled. Restoring the enabled charts
+        // draws only those, and the quick bar the restore writes (OSM is
+        // new to it) keeps the hidden chart's chip.
+        var saved = new ChartFakeSettings(enabled: ["osm"], quickBar: ["sk-bahamas"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+
+        await ctrl.RestoreAsync([Chart("osm"), Chart("sk-bahamas")]);
+
+        await Assert.That(js.Added).DoesNotContain("sk-bahamas");
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["osm", "sk-bahamas"]);
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["osm", "sk-bahamas"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm"]);
+    }
+
+    [Test]
     public async Task Toggle_Before_The_First_Restore_Keeps_The_Saved_Quick_Bar()
     {
         // Every quick-bar write starts from the saved members, whichever
