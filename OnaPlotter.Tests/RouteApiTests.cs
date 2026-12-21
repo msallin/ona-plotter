@@ -42,6 +42,25 @@ public class RouteApiTests
     }
 
     [Test]
+    public async Task GetAll_OneUnreadableRoute_TheOthersStillLoad()
+    {
+        // Another client's route with a non-string name: dropped alone.
+        var body = """
+        {
+            "bad": { "name": 5, "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } },
+            "ok": { "name": "Good", "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }
+        }
+        """;
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var routes = await api.GetAllAsync();
+
+        await Assert.That(routes.Select(r => r.Id).ToArray()).IsEquivalentTo(new[] { "ok" });
+        await Assert.That(routes[0].Stored).IsNotNull();
+    }
+
+    [Test]
     public async Task GetAll_FailureReturnsEmpty()
     {
         var http = ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.ServiceUnavailable);
@@ -278,7 +297,7 @@ public class RouteApiTests
         });
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        await api.UpdateAsync("id1", "R", [[47.0, 8.0], [48.0, 9.0]],
+        await api.UpdateAsync(new SignalkRoute { Id = "id1" }, "R", [[47.0, 8.0], [48.0, 9.0]],
             [new RoutePointMeta("Buoy", "red"), null], "desc");
 
         await Assert.That(method).IsEqualTo(HttpMethod.Put);

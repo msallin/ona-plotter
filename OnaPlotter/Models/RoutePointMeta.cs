@@ -16,6 +16,20 @@ public sealed record RoutePointMeta(
     [property: JsonPropertyName("name")] string? Name,
     [property: JsonPropertyName("description")] string? Description)
 {
+    /// <summary>The entry as the stored route holds it, when it was read
+    /// from one (<see cref="ReadArray"/>): written back under the new
+    /// name / description so the point keeps other clients' keys (an
+    /// <c>href</c>, their own fields). Rides along through the editor's
+    /// point mapping; not part of the entry's identity (equality is name
+    /// and description) and not persisted with a draft.</summary>
+    [JsonIgnore]
+    public JsonElement? Stored { get; init; }
+
+    public bool Equals(RoutePointMeta? other) =>
+        other is not null && Name == other.Name && Description == other.Description;
+
+    public override int GetHashCode() => HashCode.Combine(Name, Description);
+
     /// <summary>
     /// Reads a raw <c>coordinatesMeta</c> value leniently. The array is
     /// written by any Signal K client, so a malformed entry must not make
@@ -35,7 +49,7 @@ public sealed record RoutePointMeta(
         foreach (var entry in array.EnumerateArray())
         {
             result[i++] = entry.ValueKind == JsonValueKind.Object
-                ? new RoutePointMeta(ReadString(entry, "name"), ReadString(entry, "description"))
+                ? new RoutePointMeta(ReadString(entry, "name"), ReadString(entry, "description")) { Stored = entry }
                 : null;
         }
         return result;

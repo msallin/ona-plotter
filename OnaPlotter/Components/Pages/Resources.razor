@@ -236,10 +236,9 @@
                             <div class="resource-actions" role="group" aria-label="Waypoint actions">
                                 <button class="btn btn-sm btn-outline-secondary"
                                         @onclick="() => OpenOnMap(TypeWaypoint, w.Id, edit: false)">View</button>
-                                @* Edit hidden on MOB waypoints: editing through the
-                                   simpler UpdateAsync overload would strip
-                                   isMob/isActive/mobAlarmId and break cross-plotter
-                                   correlation. The C# JSInvokable + EditWaypointName
+                                @* Edit hidden on MOB waypoints: the pin stays as
+                                   raised, the record every plotter correlates with
+                                   the MOB alarm. The C# JSInvokable + EditWaypointName
                                    refuse for the same reason as defense-in-depth. *@
                                 @if (!w.IsMob)
                                 {
@@ -1135,10 +1134,9 @@
 
     private async Task EditWaypointName(SignalkWaypoint wp)
     {
-        // MOB waypoints are immutable - editing through the simpler
-        // UpdateAsync overload would strip isMob/isActive/mobAlarmId
-        // and break cross-plotter correlation. Same guard as
-        // Map.razor.cs::WaypointEdit.
+        // MOB waypoints are immutable: the pin stays as raised, the
+        // record every plotter correlates with the MOB alarm. Same guard
+        // as Map.razor.cs::WaypointEdit.
         if (wp.IsMob)
         {
             Toasts.Warning($"MOB waypoint '{NameOrId(wp.Name, wp.Id)}' cannot be renamed (correlation preserved)");
@@ -1157,7 +1155,9 @@
         if (updated is null) return;               // cancelled
         if (updated == current) return;            // no-op
         ApiResult r;
-        try { r = await WaypointApi.UpdateAsync(wp, updated); }
+        // The prompt edits the name only: the description goes back as
+        // it is, or the full-replacement PUT would delete it.
+        try { r = await WaypointApi.UpdateAsync(wp, updated, wp.Description); }
         catch (Exception ex) { Toasts.LogException(ex, "Rename"); return; }
         if (!r.Success) { Toasts.Error($"Rename failed: {r.Error ?? "server rejected"}"); return; }
         Toasts.Success($"Renamed to '{updated}'");

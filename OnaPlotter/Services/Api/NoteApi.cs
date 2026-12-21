@@ -24,20 +24,9 @@ public sealed class NoteApi : INoteApi
         _logger = logger;
     }
 
-    public async Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default)
-    {
-        var dict = await ResourceHttp.GetDictAsync<SignalkNote>(
-            _http, _baseUrl.Combine(SignalKUrls.NotesPath), _logger, ct);
-        if (dict is null) return [];
-
-        var notes = new List<SignalkNote>(dict.Count);
-        foreach (var (key, note) in dict)
-        {
-            if (ResourceNormalizer.Note(key, note) is { } normalized)
-                notes.Add(normalized);
-        }
-        return notes;
-    }
+    public Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default) =>
+        ResourceHttp.GetResourcesAsync<SignalkNote>(
+            _http, _baseUrl.Combine(SignalKUrls.NotesPath), _logger, ResourceNormalizer.Note, ct);
 
     public Task<ApiResult<string>> CreateAsync(string title, string description, double lat, double lon, CancellationToken ct = default)
     {
@@ -60,25 +49,12 @@ public sealed class NoteApi : INoteApi
 
     public Task<ApiResult> UpdateAsync(SignalkNote note, string title, string? description, CancellationToken ct = default)
     {
-        // Re-PUT the full note shape: SignalK's resources-fs provider
-        // replaces the whole resource on PUT (no PATCH). Position must
-        // round-trip from the existing note so the helm doesn't lose
-        // the anchor when they only meant to fix a typo.
-        // CreatedAt similarly round-trips so an Edit doesn't reset
-        // the "first seen" timestamp - the UI is "when was this
-        // pinned", not "when did the title change".
+        // SignalK replaces the whole resource on PUT (no PATCH), so the
+        // edit goes over the stored note: position, createdAt ("when was
+        // this pinned", not "when did the title change"), mimeType, url
+        // and other clients' fields all round-trip unchanged.
         if (note.Position is null) return Task.FromResult(ApiResult.Fail("note has no position"));
-        var body = new
-        {
-            title,
-            description,
-            position = new
-            {
-                latitude = note.Position.Latitude,
-                longitude = note.Position.Longitude,
-            },
-            createdAt = note.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-        };
+        var body = ResourceBodyMerge.Merge(note, new { title, description });
         var url = _baseUrl.Combine(SignalKUrls.Note(note.Id));
         return ResourceHttp.PutAsync(_http, url, body, ct);
     }

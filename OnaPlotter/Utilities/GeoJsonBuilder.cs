@@ -30,8 +30,11 @@ internal static class GeoJsonBuilder
     /// round-trips arbitrary fields). When null the field is omitted
     /// entirely so existing servers / clients see no change in
     /// shape.</para>
+    /// <para>A null <paramref name="geometry"/> is for an edit body only
+    /// (<c>ResourceBodyMerge</c> keeps the stored geometry for it); a
+    /// create always passes one.</para>
     /// </summary>
-    public static object FeatureBody(string name, object geometry, string? description = null, DateTime? createdAt = null,
+    public static object FeatureBody(string name, object? geometry, string? description = null, DateTime? createdAt = null,
         bool? isMob = null, bool? isActive = null, string? mobAlarmId = null)
     {
         // MOB metadata rides INSIDE feature.properties only. The
@@ -93,6 +96,11 @@ internal static class GeoJsonBuilder
     /// (<c>SignalkRoute.Description</c> and other clients read the top
     /// level).
     /// </para>
+    /// <para>An entry read from a stored route
+    /// (<see cref="RoutePointMeta.Stored"/>) is written over its stored
+    /// JSON, so a point keeps what other clients put on it (an
+    /// <c>href</c> to its waypoint, their own keys):
+    /// <c>{"href":"/resources/waypoints/a","x":1}</c> -> <c>{"href":"/resources/waypoints/a","x":1,"name":"WP1"}</c>.</para>
     /// </summary>
     public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters,
         string? description = null, IReadOnlyList<RoutePointMeta?>? pointMeta = null)
@@ -101,10 +109,22 @@ internal static class GeoJsonBuilder
         var coordinatesMeta = new object[waypointCount];
         for (int i = 0; i < waypointCount; i++)
         {
-            var pointDescription = pointMeta is not null && i < pointMeta.Count ? pointMeta[i]?.Description : null;
-            coordinatesMeta[i] = string.IsNullOrWhiteSpace(pointDescription)
-                ? new { name = names[i] }
-                : new { name = names[i], description = pointDescription };
+            var meta = pointMeta is not null && i < pointMeta.Count ? pointMeta[i] : null;
+            var pointDescription = string.IsNullOrWhiteSpace(meta?.Description) ? null : meta.Description;
+            if (meta?.Stored is { ValueKind: System.Text.Json.JsonValueKind.Object } stored)
+            {
+                var entry = System.Text.Json.Nodes.JsonObject.Create(stored)!;
+                entry["name"] = names[i];
+                if (pointDescription is null) entry.Remove("description");
+                else entry["description"] = pointDescription;
+                coordinatesMeta[i] = entry;
+            }
+            else
+            {
+                coordinatesMeta[i] = pointDescription is null
+                    ? new { name = names[i] }
+                    : new { name = names[i], description = pointDescription };
+            }
         }
 
         var feature = new

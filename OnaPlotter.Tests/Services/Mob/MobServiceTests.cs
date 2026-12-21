@@ -1466,6 +1466,43 @@ public class MobServiceTests
     }
 
     [Test]
+    public async Task ClearAsync_Of_A_Server_Pin_Deactivates_Over_The_Cached_Copy()
+    {
+        // The pin as the server last sent it carries fields another
+        // plotter added (a description, its own keys). The deactivate is a
+        // full-replacement PUT, so it must go over that copy instead of
+        // rebuilding the pin from the snapshot.
+        var (f, waypoints, reader) = NewFixtureWithWaypointsAndReader();
+        using (f)
+        {
+            var cached = OnaPlotter.Tests.ResourceBodyMergeTests.Read<SignalkWaypoint>("""
+                { "name": "MOB: 14:00:00", "description": "Crew: Anna, red jacket", "type": "MOB",
+                  "feature": { "type": "Feature", "geometry": { "type": "Point", "coordinates": [8.5, 47.5] },
+                    "properties": { "isMob": true, "isActive": true, "mobAlarmId": "previous-session-id" } } }
+                """);
+            reader.WaypointsList.Add(OnaPlotter.Services.Api.ResourceNormalizer.Waypoint("wp-cached", cached));
+            f.Store.Apply("notifications.mob.previous-session-id", "emergency", "MOB",
+                id: "previous-session-id",
+                status: new NotificationStatus(false, false, false, true, true),
+                latitude: 47.5, longitude: 8.5);
+
+            var cleared = await f.Service.ClearAsync("previous-session-id");
+            var clearLoop = f.Service.GetClearLoopForTest("previous-session-id");
+            if (clearLoop is not null) await clearLoop;
+
+            await Assert.That(cleared).IsTrue();
+            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
+            var deactivate = waypoints.UpdateCalls.Single();
+            // The server's JSON (via the local deactivated copy of the pin).
+            await Assert.That(deactivate.Waypoint.Stored?.GetRawText()).IsEqualTo(cached.Stored?.GetRawText());
+            await Assert.That(deactivate.Description).IsEqualTo("Crew: Anna, red jacket");
+            await Assert.That(deactivate.IsMob).IsTrue();
+            await Assert.That(deactivate.IsActive).IsFalse();
+            await Assert.That(deactivate.MobAlarmId).IsEqualTo("previous-session-id");
+        }
+    }
+
+    [Test]
     public async Task ClearAsync_During_Waypoint_Create_Deactivates_After_The_Put_Settles()
     {
         // Helm clears MOB while the waypoint PUT (isActive=true) is on

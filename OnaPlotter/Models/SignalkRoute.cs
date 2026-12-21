@@ -6,8 +6,15 @@ namespace OnaPlotter.Models;
 /// DTO for a saved route from the SignalK resources API, containing
 /// a GeoJSON LineString geometry and optional metadata (name, distance).
 /// </summary>
-public sealed class SignalkRoute
+public sealed class SignalkRoute : IStoredResource
 {
+    /// <summary>The resource as the server sent it (see
+    /// <see cref="IStoredResource"/>).</summary>
+    [JsonIgnore]
+    public System.Text.Json.JsonElement? Stored { get; set; }
+
+    /// <summary>Resource id: the key of the server's map, not a body field.</summary>
+    [JsonIgnore]
     public string Id { get; set; } = "";
 
     [JsonPropertyName("name")]
@@ -33,12 +40,10 @@ public sealed class GeoJsonFeature
 
     /// <summary>The properties block written by
     /// <c>GeoJsonBuilder.FeatureBody</c>: <c>{ name, description }</c>
-    /// (plus optional hazard flag for regions). Exposed so callers
-    /// can recover the description from a server-round-tripped
-    /// waypoint - waypoints don't carry a top-level
-    /// <c>description</c> field on the wire (only routes and notes do),
-    /// so without parsing this block the description silently empties
-    /// every time the helm edits the name.</summary>
+    /// (plus optional hazard flag for regions, MOB metadata for
+    /// waypoints). OnaPlotter's own copy of a waypoint's description
+    /// lives here, beside the spec's top-level one
+    /// (<see cref="SignalkWaypoint.TopLevelDescription"/>).</summary>
     [JsonPropertyName("properties")]
     public GeoJsonProperties? Properties { get; set; }
 }
@@ -128,7 +133,10 @@ public sealed class GeoJsonGeometry
     /// For LineString: double[][] where each element is [lon, lat].
     /// For MultiLineString: double[][][] (array of LineStrings).
     /// Raw JSON element because the nesting varies by geometry type.
+    /// Not written while unset (a geometry without coordinates), which the
+    /// serialiser could not write.
     /// </summary>
     [JsonPropertyName("coordinates")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public System.Text.Json.JsonElement Coordinates { get; set; }
 }

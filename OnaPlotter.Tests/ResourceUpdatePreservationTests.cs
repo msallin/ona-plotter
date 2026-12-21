@@ -1,0 +1,505 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// Round trip of every in-place resource edit: read the resource as the
+/// server serves it (fields of other clients, spec fields OnaPlotter does
+/// not model, resources-fs's own <c>timestamp</c> / <c>$source</c>), edit
+/// it through the API, check the PUT. Signal K replaces the whole resource
+/// on PUT, so whatever the PUT leaves out is deleted on the server.
+/// </summary>
+public class ResourceUpdatePreservationTests
+{
+    /// <summary>Serves <paramref name="listJson"/> to every GET and keeps
+    /// the body of the last PUT.</summary>
+    private sealed class Server
+    {
+        public string? PutBody { get; private set; }
+        public HttpClient Http { get; }
+
+        public Server(string listJson)
+        {
+            Http = ApiTestHelpers.MockClient(req =>
+            {
+                if (req.Method == HttpMethod.Put)
+                {
+                    PutBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    return new HttpResponseMessage(HttpStatusCode.OK);
+                }
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(listJson, System.Text.Encoding.UTF8, "application/json"),
+                };
+            });
+        }
+
+        public JsonElement Put => JsonDocument.Parse(PutBody!).RootElement;
+    }
+
+    // --- Waypoints ----------------------------------------------------
+
+    // A waypoint another client created: spec top-level description and
+    // type, a feature id, an elevation, its own properties, plus what
+    // resources-fs adds on every read.
+    private const string ForeignWaypoint = """
+        { "wp1": {
+            "name": "Anchorage", "description": "Sand, 6 m", "type": "PoI",
+            "feature": { "type": "Feature", "id": "f-1",
+              "geometry": { "type": "Point", "coordinates": [8.5, 47.4, 2.5] },
+              "properties": { "skIcon": "anchor", "createdAt": "2025-05-01T08:00:00Z" } },
+            "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" } }
+        """;
+
+    private static async Task<(WaypointApi api, Server server, SignalkWaypoint wp)> LoadWaypoint(string json)
+    {
+        var server = new Server(json);
+        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var wp = (await api.GetAllAsync()).Single();
+        return (api, server, wp);
+    }
+
+    [Test]
+    public async Task Waypoint_TopLevelDescription_IsReadAsTheDescription()
+    {
+        // The spec's place for it; a rename that starts from a blank
+        // description would wipe it.
+        var (_, _, wp) = await LoadWaypoint(ForeignWaypoint);
+        await Assert.That(wp.Description).IsEqualTo("Sand, 6 m");
+    }
+
+    [Test]
+    public async Task Waypoint_Rename_KeepsEveryOtherField()
+    {
+        var (api, server, wp) = await LoadWaypoint(ForeignWaypoint);
+
+        var r = await api.UpdateAsync(wp, "Bay", wp.Description);
+
+        await Assert.That(r.Success).IsTrue();
+        var put = server.Put;
+        await Assert.That(put.GetProperty("name").GetString()).IsEqualTo("Bay");
+        await Assert.That(put.GetProperty("description").GetString()).IsEqualTo("Sand, 6 m");
+        await Assert.That(put.GetProperty("type").GetString()).IsEqualTo("PoI");
+        var feature = put.GetProperty("feature");
+        await Assert.That(feature.GetProperty("id").GetString()).IsEqualTo("f-1");
+        await Assert.That(feature.GetProperty("geometry").GetProperty("coordinates").GetRawText()).IsEqualTo("[8.5,47.4,2.5]");
+        var props = feature.GetProperty("properties");
+        await Assert.That(props.GetProperty("name").GetString()).IsEqualTo("Bay");
+        await Assert.That(props.GetProperty("description").GetString()).IsEqualTo("Sand, 6 m");
+        await Assert.That(props.GetProperty("skIcon").GetString()).IsEqualTo("anchor");
+        await Assert.That(props.GetProperty("createdAt").GetString()).IsEqualTo("2025-05-01T08:00:00Z");
+        await Assert.That(put.TryGetProperty("timestamp", out _)).IsFalse();
+        await Assert.That(put.TryGetProperty("$source", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Waypoint_NewDescription_UpdatesBothCopies()
+    {
+        // Other clients read the top level, OnaPlotter writes properties:
+        // an edit that changed only one would show two descriptions.
+        var (api, server, wp) = await LoadWaypoint(ForeignWaypoint);
+
+        await api.UpdateAsync(wp, "Anchorage", "Mud, 4 m");
+
+        await Assert.That(server.Put.GetProperty("description").GetString()).IsEqualTo("Mud, 4 m");
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("properties").GetProperty("description").GetString())
+            .IsEqualTo("Mud, 4 m");
+    }
+
+    [Test]
+    public async Task Waypoint_ClearedDescription_ClearsBothCopies()
+    {
+        var (api, server, wp) = await LoadWaypoint(ForeignWaypoint);
+
+        await api.UpdateAsync(wp, "Anchorage", null);
+
+        await Assert.That(server.Put.GetProperty("description").GetString()).IsEqualTo("");
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("properties").GetProperty("description").GetString())
+            .IsEqualTo("");
+        await Assert.That(wp.Description).IsEqualTo("Sand, 6 m");
+    }
+
+    [Test]
+    public async Task Waypoint_TopLevelDescription_WinsOverThePropertiesCopy()
+    {
+        // OnaPlotter wrote "Sand" to both copies; a spec client then edited
+        // the top level and PUT back the properties it loaded. The top
+        // level is the newer text, and a rename must carry it, not revert it.
+        var (api, server, wp) = await LoadWaypoint("""
+            { "wp1": { "name": "Bay", "description": "Mud since the storm", "feature": { "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                "properties": { "name": "Bay", "description": "Sand" } } } }
+            """);
+        await Assert.That(wp.Description).IsEqualTo("Mud since the storm");
+
+        await api.UpdateAsync(wp, "North bay", wp.Description);
+
+        await Assert.That(server.Put.GetProperty("description").GetString()).IsEqualTo("Mud since the storm");
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("properties").GetProperty("description").GetString())
+            .IsEqualTo("Mud since the storm");
+    }
+
+    [Test]
+    public async Task Waypoint_PropertiesDescription_FillsInForAnEmptyTopLevel()
+    {
+        var (_, _, wp) = await LoadWaypoint("""
+            { "wp1": { "description": "", "feature": { "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                "properties": { "description": "ona" } } } }
+            """);
+        await Assert.That(wp.Description).IsEqualTo("ona");
+    }
+
+    [Test]
+    public async Task Waypoint_UnreadableCreatedAt_GoesBackAsStored()
+    {
+        // Another client's epoch-ms number: OnaPlotter reads no instant
+        // from it, and must not delete it either.
+        var (api, server, wp) = await LoadWaypoint("""
+            { "wp1": { "name": "A", "createdAt": 1735732800000,
+                "feature": { "type": "Feature", "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                  "properties": { "createdAt": "yesterday" } } } }
+            """);
+        await Assert.That(wp.CreatedAt).IsNull();
+
+        await api.UpdateAsync(wp, "B", null);
+
+        await Assert.That(server.Put.GetProperty("createdAt").GetRawText()).IsEqualTo("1735732800000");
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("properties").GetProperty("createdAt").GetString())
+            .IsEqualTo("yesterday");
+    }
+
+    [Test]
+    public async Task Waypoint_CreatedAtFromProperties_IsNotCopiedToTheTopLevel()
+    {
+        var (api, server, wp) = await LoadWaypoint("""
+            { "wp1": { "name": "A", "feature": { "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                "properties": { "createdAt": "2025-05-01T08:00:00Z" } } } }
+            """);
+
+        await api.UpdateAsync(wp, "B", null);
+
+        await Assert.That(server.Put.TryGetProperty("createdAt", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Waypoint_BuiltByTheApp_GetsItsPoint()
+    {
+        // No stored JSON and no geometry: the edit writes the position.
+        var server = new Server("{}");
+        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var wp = new SignalkWaypoint { Id = "wp1", Name = "MOB", Latitude = 47.4, Longitude = 8.5 };
+
+        await api.UpdateAsync(wp, "MOB", null, isMob: true, isActive: false, mobAlarmId: "n-1");
+
+        var geometry = server.Put.GetProperty("feature").GetProperty("geometry");
+        await Assert.That(geometry.GetProperty("coordinates").GetRawText()).IsEqualTo("[8.5,47.4]");
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("type").GetString()).IsEqualTo("Feature");
+    }
+
+    [Test]
+    public async Task Waypoint_TextEdit_KeepsTheMobFlags()
+    {
+        // The text-only overload writes no MOB keys; the stored ones stay.
+        var (api, server, wp) = await LoadWaypoint("""
+            { "wp1": { "name": "MOB 14:02", "createdAt": "2025-06-01T14:02:00.000Z",
+                "feature": { "type": "Feature",
+                  "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                  "properties": { "name": "MOB 14:02", "description": "", "isMob": true, "isActive": true, "mobAlarmId": "n-1" } } } }
+            """);
+
+        await api.UpdateAsync(wp, "MOB 14:02", "Crew: Anna");
+
+        var props = server.Put.GetProperty("feature").GetProperty("properties");
+        await Assert.That(props.GetProperty("isMob").GetBoolean()).IsTrue();
+        await Assert.That(props.GetProperty("isActive").GetBoolean()).IsTrue();
+        await Assert.That(props.GetProperty("mobAlarmId").GetString()).IsEqualTo("n-1");
+        await Assert.That(server.Put.GetProperty("createdAt").GetString()).IsEqualTo("2025-06-01T14:02:00.000Z");
+    }
+
+    [Test]
+    public async Task Waypoint_NullMobArgument_KeepsTheStoredValue()
+    {
+        // isActive written, mobAlarmId not given: the stored id stays.
+        var (api, server, wp) = await LoadWaypoint("""
+            { "wp1": { "name": "MOB",
+                "feature": { "type": "Feature",
+                  "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                  "properties": { "isMob": true, "isActive": true, "mobAlarmId": "n-1" } } } }
+            """);
+
+        await api.UpdateAsync(wp, "MOB", null, isMob: true, isActive: false, mobAlarmId: null);
+
+        var props = server.Put.GetProperty("feature").GetProperty("properties");
+        await Assert.That(props.GetProperty("isActive").GetBoolean()).IsFalse();
+        await Assert.That(props.GetProperty("mobAlarmId").GetString()).IsEqualTo("n-1");
+    }
+
+    [Test]
+    public async Task Waypoint_FromAWebSocketDelta_KeepsItsFieldsToo()
+    {
+        // The store's copy came from a delta whose frame document is gone
+        // by the time the helm edits.
+        var waypoints = new OnaPlotter.Tests.Services.Resources.FakeWaypointApi();
+        var store = new OnaPlotter.Services.Resources.ResourceStore(
+            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), waypoints,
+            new OnaPlotter.Tests.Services.Resources.FakeNoteApi(), new OnaPlotter.Tests.Services.Resources.FakeRegionApi(),
+            new FakeSignalkClient(),
+            NullLogger<OnaPlotter.Services.Resources.ResourceStore>.Instance);
+        using (var frame = JsonDocument.Parse("""
+            { "name": "Anchorage", "type": "PoI", "feature": { "type": "Feature",
+              "geometry": { "type": "Point", "coordinates": [8.5, 47.4] }, "properties": { "skIcon": "anchor" } } }
+            """))
+        {
+            store.HandleResourceDelta("waypoints", "wp1", frame.RootElement);
+        }
+        var server = new Server("{}");
+        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+
+        await api.UpdateAsync(store.GetWaypoint("wp1")!, "Bay", null);
+
+        await Assert.That(server.Put.GetProperty("type").GetString()).IsEqualTo("PoI");
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("properties").GetProperty("skIcon").GetString())
+            .IsEqualTo("anchor");
+    }
+
+    [Test]
+    public async Task Waypoint_MobDeactivate_WritesTheNewFlag_KeepsTheRest()
+    {
+        var (api, server, wp) = await LoadWaypoint("""
+            { "wp1": { "name": "MOB 14:02",
+                "feature": { "type": "Feature",
+                  "geometry": { "type": "Point", "coordinates": [8.5, 47.4] },
+                  "properties": { "isMob": true, "isActive": true, "mobAlarmId": "n-1", "crew": "Anna" } } } }
+            """);
+
+        await api.UpdateAsync(wp, wp.Name!, wp.Description, isMob: true, isActive: false, mobAlarmId: wp.MobAlarmId);
+
+        var props = server.Put.GetProperty("feature").GetProperty("properties");
+        await Assert.That(props.GetProperty("isActive").GetBoolean()).IsFalse();
+        await Assert.That(props.GetProperty("crew").GetString()).IsEqualTo("Anna");
+    }
+
+    // --- Notes --------------------------------------------------------
+
+    [Test]
+    public async Task Note_Rename_KeepsEveryOtherField()
+    {
+        var server = new Server("""
+            { "n1": {
+                "title": "Fuel", "description": "Diesel", "mimeType": "text/plain", "url": "https://example.org/fuel",
+                "position": { "latitude": 47.4, "longitude": 8.5, "altitude": 1.5 },
+                "properties": { "rating": 4 }, "createdAt": "2025-05-01T08:00:00.000Z",
+                "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" } }
+            """);
+        var api = new NoteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var note = (await api.GetAllAsync()).Single();
+
+        await api.UpdateAsync(note, "Fuel dock", note.Description);
+
+        var put = server.Put;
+        await Assert.That(put.GetProperty("title").GetString()).IsEqualTo("Fuel dock");
+        await Assert.That(put.GetProperty("description").GetString()).IsEqualTo("Diesel");
+        await Assert.That(put.GetProperty("mimeType").GetString()).IsEqualTo("text/plain");
+        await Assert.That(put.GetProperty("url").GetString()).IsEqualTo("https://example.org/fuel");
+        await Assert.That(put.GetProperty("position").GetProperty("altitude").GetDouble()).IsEqualTo(1.5);
+        await Assert.That(put.GetProperty("properties").GetProperty("rating").GetInt32()).IsEqualTo(4);
+        await Assert.That(put.GetProperty("createdAt").GetString()).IsEqualTo("2025-05-01T08:00:00.000Z");
+        await Assert.That(put.TryGetProperty("timestamp", out _)).IsFalse();
+        await Assert.That(put.TryGetProperty("$source", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Note_WithoutCreatedAt_WritesNone()
+    {
+        var server = new Server("""{ "n1": { "title": "Fuel", "position": { "latitude": 47.4, "longitude": 8.5 } } }""");
+        var api = new NoteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var note = (await api.GetAllAsync()).Single();
+
+        await api.UpdateAsync(note, "Fuel dock", null);
+
+        await Assert.That(server.Put.TryGetProperty("createdAt", out _)).IsFalse();
+    }
+
+    // --- Routes -------------------------------------------------------
+
+    private const string ForeignRoute = """
+        { "r1": {
+            "name": "Passage", "description": "Via the north channel", "distance": 1000,
+            "start": "/resources/waypoints/a", "end": "/resources/waypoints/b",
+            "feature": { "type": "Feature", "id": "f-2",
+              "geometry": { "type": "LineString", "coordinates": [[8.0, 47.0], [9.0, 48.0]], "bbox": [8, 47, 9, 48] },
+              "properties": { "color": "#ff0000", "coordinatesMeta": [
+                { "name": "A", "href": "/resources/waypoints/a", "eta": "x" }, { "name": "B", "description": "old" } ] } },
+            "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" } }
+        """;
+
+    private static async Task<(RouteApi api, Server server, SignalkRoute route)> LoadRoute()
+    {
+        var server = new Server(ForeignRoute);
+        var api = new RouteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+        var route = (await api.GetAllAsync()).Single();
+        return (api, server, route);
+    }
+
+    [Test]
+    public async Task Route_Edit_KeepsFieldsItDoesNotWrite_ReplacesTheShape()
+    {
+        var (api, server, route) = await LoadRoute();
+
+        await api.UpdateAsync(route, "Passage", [[47.0, 8.0], [47.5, 8.5], [48.0, 9.0]], null, route.Description);
+
+        var put = server.Put;
+        await Assert.That(put.GetProperty("description").GetString()).IsEqualTo("Via the north channel");
+        var feature = put.GetProperty("feature");
+        await Assert.That(feature.GetProperty("id").GetString()).IsEqualTo("f-2");
+        await Assert.That(feature.GetProperty("properties").GetProperty("color").GetString()).IsEqualTo("#ff0000");
+        await Assert.That(feature.GetProperty("properties").GetProperty("coordinatesMeta").GetArrayLength()).IsEqualTo(3);
+        var geometry = feature.GetProperty("geometry");
+        await Assert.That(geometry.GetProperty("coordinates").GetArrayLength()).IsEqualTo(3);
+        await Assert.That(geometry.TryGetProperty("bbox", out _)).IsFalse();
+        await Assert.That(put.GetProperty("distance").GetDouble()).IsNotEqualTo(1000.0);
+        await Assert.That(put.TryGetProperty("timestamp", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Route_Edit_KeepsEachPointsOwnFields()
+    {
+        // The editor carries each point's stored entry along (here: the
+        // points as loaded, the second one's description cleared).
+        var (api, server, route) = await LoadRoute();
+        var meta = route.Feature!.Properties!.PointMeta!;
+
+        await api.UpdateAsync(route, "Passage", [[47.0, 8.0], [48.0, 9.0]],
+            [meta[0], meta[1]! with { Description = null }], route.Description);
+
+        var entries = server.Put.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
+        await Assert.That(entries[0].GetProperty("href").GetString()).IsEqualTo("/resources/waypoints/a");
+        await Assert.That(entries[0].GetProperty("eta").GetString()).IsEqualTo("x");
+        await Assert.That(entries[0].GetProperty("name").GetString()).IsEqualTo("A");
+        await Assert.That(entries[1].GetProperty("name").GetString()).IsEqualTo("B");
+        await Assert.That(entries[1].TryGetProperty("description", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Route_UnmovedEnds_KeepStartAndEnd()
+    {
+        var (api, server, route) = await LoadRoute();
+
+        await api.UpdateAsync(route, "Passage", [[47.0, 8.0], [47.5, 8.2], [48.0, 9.0]], null, route.Description);
+
+        await Assert.That(server.Put.GetProperty("start").GetString()).IsEqualTo("/resources/waypoints/a");
+        await Assert.That(server.Put.GetProperty("end").GetString()).IsEqualTo("/resources/waypoints/b");
+    }
+
+    [Test]
+    public async Task Route_MovedEnd_DropsItsWaypointReference()
+    {
+        // start / end name the waypoints at the ends; a moved end is no
+        // longer at that waypoint.
+        var (api, server, route) = await LoadRoute();
+
+        await api.UpdateAsync(route, "Passage", [[47.0, 8.0], [48.5, 9.5]], null, route.Description);
+
+        await Assert.That(server.Put.GetProperty("start").GetString()).IsEqualTo("/resources/waypoints/a");
+        await Assert.That(server.Put.TryGetProperty("end", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Route_Reversed_DropsBothReferences()
+    {
+        var (api, server, route) = await LoadRoute();
+
+        await api.UpdateAsync(route, "Passage", [[48.0, 9.0], [47.0, 8.0]], null, route.Description);
+
+        await Assert.That(server.Put.TryGetProperty("start", out _)).IsFalse();
+        await Assert.That(server.Put.TryGetProperty("end", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Route_ClearedDescription_RemovesTheTopLevelCopy()
+    {
+        var (api, server, route) = await LoadRoute();
+
+        await api.UpdateAsync(route, "Passage", [[47.0, 8.0], [48.0, 9.0]], null, description: null);
+
+        await Assert.That(server.Put.TryGetProperty("description", out _)).IsFalse();
+        await Assert.That(server.Put.GetProperty("feature").GetProperty("properties").GetProperty("description").GetString())
+            .IsEqualTo("");
+    }
+
+    // --- Regions ------------------------------------------------------
+
+    [Test]
+    public async Task Region_Edit_KeepsFieldsItDoesNotWrite()
+    {
+        var server = new Server("""
+            { "g1": {
+                "name": "Reef", "description": "Rocks", "isHazard": true,
+                "createdAt": "2025-05-01T08:00:00.000Z", "centerLat": 47.41, "centerLon": 8.505, "radiusMeters": 250,
+                "source": "chart survey",
+                "feature": { "type": "Feature", "id": "f-3",
+                  "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.51, 47.41], [8.5, 47.42], [8.5, 47.4]]] },
+                  "properties": { "fill": "#00ff00" } },
+                "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" } }
+            """);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var region = (await api.GetAllAsync()).Single();
+
+        await api.UpdatePolygonAsync(region, "Reef north", "Rocks", [[47.40, 8.50], [47.41, 8.51], [47.42, 8.50]], isHazard: true);
+
+        var put = server.Put;
+        await Assert.That(put.GetProperty("name").GetString()).IsEqualTo("Reef north");
+        await Assert.That(put.GetProperty("source").GetString()).IsEqualTo("chart survey");
+        await Assert.That(put.GetProperty("createdAt").GetString()).IsEqualTo("2025-05-01T08:00:00.000Z");
+        await Assert.That(put.GetProperty("centerLat").GetDouble()).IsEqualTo(47.41);
+        await Assert.That(put.GetProperty("radiusMeters").GetDouble()).IsEqualTo(250.0);
+        var feature = put.GetProperty("feature");
+        await Assert.That(feature.GetProperty("id").GetString()).IsEqualTo("f-3");
+        await Assert.That(feature.GetProperty("properties").GetProperty("fill").GetString()).IsEqualTo("#00ff00");
+        await Assert.That(feature.GetProperty("properties").GetProperty("isHazard").GetBoolean()).IsTrue();
+        await Assert.That(put.TryGetProperty("$source", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Region_MovedVertex_IsNoLongerACircle()
+    {
+        var server = new Server("""
+            { "g1": { "name": "Reef", "centerLat": 47.41, "centerLon": 8.505, "radiusMeters": 250,
+                "createdAt": "2025-05-01T08:00:00.000Z",
+                "feature": { "type": "Feature",
+                  "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.51, 47.41], [8.5, 47.42], [8.5, 47.4]]] } } } }
+            """);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var region = (await api.GetAllAsync()).Single();
+
+        await api.UpdatePolygonAsync(region, "Reef", "", [[47.40, 8.50], [47.41, 8.52], [47.42, 8.50]]);
+
+        foreach (var key in new[] { "centerLat", "centerLon", "radiusMeters" })
+            await Assert.That(server.Put.TryGetProperty(key, out _)).IsFalse();
+        await Assert.That(server.Put.GetProperty("createdAt").GetString()).IsEqualTo("2025-05-01T08:00:00.000Z");
+    }
+
+    [Test]
+    public async Task Region_WithoutCreatedAtOrCircle_WritesNone()
+    {
+        // A freeform region another client drew: no null placeholders.
+        var server = new Server("""
+            { "g1": { "name": "Reef",
+                "feature": { "type": "Feature",
+                  "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.51, 47.41], [8.5, 47.42], [8.5, 47.4]]] } } } }
+            """);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var region = (await api.GetAllAsync()).Single();
+
+        await api.UpdatePolygonAsync(region, "Reef", "", [[47.40, 8.50], [47.41, 8.51], [47.42, 8.50]]);
+
+        foreach (var key in new[] { "createdAt", "centerLat", "centerLon", "radiusMeters" })
+            await Assert.That(server.Put.TryGetProperty(key, out _)).IsFalse();
+    }
+}

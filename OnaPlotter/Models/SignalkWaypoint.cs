@@ -2,8 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace OnaPlotter.Models;
 
-public sealed class SignalkWaypoint
+public sealed class SignalkWaypoint : IStoredResource
 {
+    /// <summary>The resource as the server sent it (see
+    /// <see cref="IStoredResource"/>).</summary>
+    [JsonIgnore]
+    public System.Text.Json.JsonElement? Stored { get; set; }
+
+    /// <summary>Resource id: the key of the server's map, not a body field.</summary>
+    [JsonIgnore]
     public string Id { get; set; } = "";
 
     [JsonPropertyName("name")]
@@ -12,18 +19,23 @@ public sealed class SignalkWaypoint
     [JsonPropertyName("feature")]
     public GeoJsonFeature? Feature { get; set; }
 
-    /// <summary>Helm-authored note text. Waypoints don't carry a
-    /// top-level <c>description</c> on the wire (only routes / regions
-    /// / notes do); the value lives in
-    /// <see cref="GeoJsonFeature.Properties"/>. Populated by
-    /// <c>WaypointApi.GetAllAsync</c> from <c>Feature.Properties.Description</c>
-    /// so the popup-Edit flow can pre-fill the description field with
-    /// the previously-saved value rather than emptying it on rename.
-    /// Marked JsonIgnore so the C# field doesn't accidentally
-    /// re-emit a top-level <c>description</c> on Create/Update - the
-    /// wire side stays in <c>feature.properties.description</c>.</summary>
+    /// <summary>Helm-authored note text, lifted by
+    /// <see cref="SignalkWaypointExtensions.LiftFromFeatureProperties"/>:
+    /// the spec's top-level <see cref="TopLevelDescription"/>, else
+    /// <c>feature.properties.description</c>. OnaPlotter writes both
+    /// copies alike, so they differ only after another client edited the
+    /// spec copy (leaving its stale properties copy in place): the top
+    /// level is the newer text. The edit flows pre-fill from it, so a
+    /// rename never starts from a blank or stale description. Not a wire
+    /// field itself.</summary>
     [JsonIgnore]
     public string? Description { get; set; }
+
+    /// <summary>The Signal K Waypoint schema's top-level
+    /// <c>description</c>, as the server holds it. Read through
+    /// <see cref="Description"/>; an update writes both copies.</summary>
+    [JsonPropertyName("description")]
+    public string? TopLevelDescription { get; set; }
 
     /// <summary>UTC instant the waypoint was created; for a MOB pin, the
     /// raise time the elapsed counter runs from. The Signal K Waypoint
@@ -92,7 +104,8 @@ public sealed class SignalkWaypoint
 public static class SignalkWaypointExtensions
 {
     /// <summary>Lift description, creation time + MOB metadata out of
-    /// <see cref="GeoJsonFeature.Properties"/> onto the flat
+    /// <see cref="GeoJsonFeature.Properties"/> (the description from the
+    /// top level first) onto the flat
     /// <see cref="SignalkWaypoint"/> projection fields. Treats an
     /// empty description as null so the popup-Edit textarea shows
     /// its placeholder rather than an empty input. Idempotent and
@@ -104,7 +117,8 @@ public static class SignalkWaypointExtensions
         // GeoJsonBuilder.FeatureBody emits on Create; treat it as null
         // so the textarea placeholder ("Description (optional)")
         // surfaces instead of an empty input.
-        var desc = props?.Description;
+        var desc = wp.TopLevelDescription;
+        if (string.IsNullOrEmpty(desc)) desc = props?.Description;
         wp.Description = string.IsNullOrEmpty(desc) ? null : desc;
         // Top level first: OnaPlotter's own field, which an edit keeps;
         // feature.properties.createdAt is where other clients put it.

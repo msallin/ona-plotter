@@ -13,6 +13,22 @@ namespace OnaPlotter.Services.Api;
 /// </summary>
 internal static class ResourceNormalizer
 {
+    /// <summary>Deserialises one resource object with the shared
+    /// <see cref="ResourceHttp.JsonOptions"/> and keeps
+    /// <paramref name="value"/> as its <see cref="IStoredResource.Stored"/>
+    /// JSON, so an edit can write back what the typed view leaves out.
+    /// <paramref name="value"/> must outlive the model: pass an element
+    /// the caller owns (a deserialised <see cref="System.Text.Json.JsonElement"/>
+    /// or a <see cref="System.Text.Json.JsonElement.Clone"/>). Throws
+    /// <see cref="System.Text.Json.JsonException"/> for a value that is
+    /// not the model's shape.</summary>
+    public static T? Read<T>(System.Text.Json.JsonElement value) where T : class, IStoredResource
+    {
+        var model = System.Text.Json.JsonSerializer.Deserialize<T>(value, ResourceHttp.JsonOptions);
+        if (model is not null) model.Stored = value;
+        return model;
+    }
+
     /// <summary>Stamps the id; only LineString routes are rendered.</summary>
     public static SignalkRoute? Route(string id, SignalkRoute route)
     {

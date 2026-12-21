@@ -17,9 +17,10 @@ namespace OnaPlotter.Utilities;
 /// </code>
 /// Parsing is <see cref="SignalkTimestamp.TryParseUtc"/>'s, so every
 /// Signal K timestamp in the app follows one rule. Writes the round-trip
-/// UTC form (<see cref="SignalkTimestamp.FormatUtc"/>); the resource
-/// bodies OnaPlotter sends are built by <see cref="GeoJsonBuilder"/>, so
-/// this only matters to a caller serialising one of these models.
+/// UTC form (<see cref="SignalkTimestamp.FormatUtc"/>). An edit of a
+/// resource read from the server writes its stored JSON back verbatim, so
+/// this shapes a PUT only for a model the app built itself
+/// (<c>ResourceBodyMerge</c>'s typed fallback).
 /// </summary>
 public sealed class SignalkTimestampJsonConverter : JsonConverter<DateTime?>
 {

@@ -39,9 +39,11 @@ public interface IRouteApi
     /// <see cref="SaveAsync"/> but PUTs at the existing id's URL so
     /// the server keeps one route rather than accumulating
     /// "My Passage", "My Passage (edited)", "My Passage (edited 2)"
-    /// as the user iterates.
+    /// as the user iterates. Every field of <paramref name="route"/> (as
+    /// the server sent it) the edit does not write is written back, since
+    /// Signal K's PUT replaces the whole resource.
     /// </summary>
-    Task<ApiResult> UpdateAsync(string id, string name, double[][] coordsLatLon,
+    Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default);
 }
 

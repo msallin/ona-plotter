@@ -365,7 +365,7 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     /// failure is logged per id and leaves the cache as it was, so one
     /// malformed document can't escape into the delta dispatcher.</summary>
     private void ApplyDelta<T>(string kind, string id, JsonElement value,
-        ResourceTypeCache<T> cache, Func<string, T, T?> normalize) where T : class
+        ResourceTypeCache<T> cache, Func<string, T, T?> normalize) where T : class, IStoredResource
     {
         if (value.ValueKind == JsonValueKind.Null)
         {
@@ -374,7 +374,9 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
         }
         try
         {
-            var doc = value.Deserialize<T>();
+            // Clone: the delta's document is the frame's, and the model
+            // keeps this JSON (IStoredResource) past the frame.
+            var doc = ResourceNormalizer.Read<T>(value.Clone());
             if (doc is null) return;
             if (normalize(id, doc) is { } normalized)
                 cache.Apply(id, normalized);

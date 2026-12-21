@@ -24,10 +24,12 @@ public partial class Map
     private string polygonEditStats = "0 vertices";
     private double[][]? polygonEditCoords;
     private System.Threading.Timer? polygonStatsTimer;
-    // Id of the region currently being edited, or null when drawing a
-    // fresh one. Non-null means Save should PUT in place rather than
-    // POST a new region. Mirrors routeEditId.
-    private string? polygonEditId;
+    // The region being edited, or null when drawing a fresh one.
+    // Non-null means Save should PUT in place rather than POST a new
+    // region, over the stored region so the full-replacement PUT keeps
+    // its createdAt, circle metadata and other clients' fields.
+    private Models.SignalkRegion? polygonEditSource;
+    private string? polygonEditId => polygonEditSource?.Id;
     // Description carried across Save for edit flows. The new-region
     // dialog drops its entered description into newRegionDescription;
     // edit flows stash the existing region's description here.
@@ -37,15 +39,6 @@ public partial class Map
     // IsHazard so a re-save preserves the flag without forcing the
     // helm to re-tick it. Bound to the panel's `IsHazard` parameter.
     private bool polygonEditIsHazard;
-    // Originals carried through edit -> save so the resources-fs full-
-    // replacement PUT preserves them. New regions leave them null
-    // (RegionApi.CreatePolygonAsync stamps a fresh createdAt; circle
-    // metadata stays null for freeform polygons). Edit flows seed
-    // from the region the helm picked.
-    private DateTime? polygonEditCreatedAt;
-    private double? polygonEditCenterLat;
-    private double? polygonEditCenterLon;
-    private double? polygonEditRadiusMeters;
 
     private async Task StartPolygonEdit()
     {
@@ -59,13 +52,9 @@ public partial class Map
         polygonEditName = "";
         polygonEditStats = "0 vertices";
         polygonEditCoords = null;
-        polygonEditId = null;
+        polygonEditSource = null;
         polygonEditDescription = "";
         polygonEditIsHazard = false;
-        polygonEditCreatedAt = null;
-        polygonEditCenterLat = null;
-        polygonEditCenterLon = null;
-        polygonEditRadiusMeters = null;
         InstallEditNavGuard();
         if (_editJs is not null)
             await _editJs.StartPolygonEditAsync();
@@ -106,13 +95,9 @@ public partial class Map
         polygonEditName = region.Name ?? "";
         polygonEditStats = "0 vertices";
         polygonEditCoords = null;
-        polygonEditId = region.Id;
+        polygonEditSource = region;
         polygonEditDescription = region.Description ?? "";
         polygonEditIsHazard = region.IsHazard;
-        polygonEditCreatedAt = region.CreatedAt;
-        polygonEditCenterLat = region.CenterLat;
-        polygonEditCenterLon = region.CenterLon;
-        polygonEditRadiusMeters = region.RadiusMeters;
         InstallEditNavGuard();
         // The stored ring is closed (last point == first); drop the
         // duplicate before seeding the edit vertices so the user
@@ -133,13 +118,9 @@ public partial class Map
     {
         polygonEditMode = false;
         polygonEditCoords = null;
-        polygonEditId = null;
+        polygonEditSource = null;
         polygonEditDescription = "";
         polygonEditIsHazard = false;
-        polygonEditCreatedAt = null;
-        polygonEditCenterLat = null;
-        polygonEditCenterLon = null;
-        polygonEditRadiusMeters = null;
         newRegionDescription = "";
         polygonStatsTimer?.Dispose();
         polygonStatsTimer = null;
@@ -231,19 +212,15 @@ public partial class Map
         string? failReason = null;
         try
         {
-            if (polygonEditId is string editingId)
+            if (polygonEditSource is { } source)
             {
-                // In-place update of an existing region; thread the
-                // hazard flag + createdAt + circle metadata so a
-                // re-save preserves them across the resources-fs
-                // full-replacement PUT.
+                // In-place update over the region as the server holds
+                // it now (another client may have changed it while the
+                // helm was drawing), else as the edit opened it.
+                var stored = ResourceStore.GetRegion(source.Id) ?? source;
                 var upd = await RegionApi.UpdatePolygonAsync(
-                    editingId, name, description, coords, polygonEditIsHazard,
-                    createdAt: polygonEditCreatedAt,
-                    centerLat: polygonEditCenterLat,
-                    centerLon: polygonEditCenterLon,
-                    radiusMeters: polygonEditRadiusMeters);
-                if (upd.Success) savedId = editingId;
+                    stored, name, description, coords, polygonEditIsHazard);
+                if (upd.Success) savedId = source.Id;
                 else failReason = upd.Error ?? "server rejected";
             }
             else
@@ -286,13 +263,9 @@ public partial class Map
         }
         polygonEditMode = false;
         polygonEditCoords = null;
-        polygonEditId = null;
+        polygonEditSource = null;
         polygonEditDescription = "";
         polygonEditIsHazard = false;
-        polygonEditCreatedAt = null;
-        polygonEditCenterLat = null;
-        polygonEditCenterLon = null;
-        polygonEditRadiusMeters = null;
         polygonStatsTimer?.Dispose();
         polygonStatsTimer = null;
         newRegionDescription = "";
