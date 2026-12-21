@@ -146,8 +146,8 @@ public class RouteForecastTests
         var p = new WeatherPoint(Now, WindSpeedMs: 7.2, WindDirectionRad: Math.PI, GustMs: 10.3, WaveHeightM: 1.24);
         var utc = TimeZoneInfo.Utc;
 
-        await Assert.That(RouteForecast.LabelFor(Now.AddHours(2.5), p, false, Now, utc)).IsEqualTo("14:30 · 14 kn 180°T g20 · 1.2 m");
-        await Assert.That(RouteForecast.LabelFor(null, p with { WaveHeightM = null }, false, Now, utc)).IsEqualTo("ETA -- · 14 kn 180°T g20");
+        await Assert.That(RouteForecast.LabelFor(Now.AddHours(2.5), p, false, Now, utc)).IsEqualTo("14:30 · 14\u00A0kn\u00A0180°T\u00A0g20 · 1.2 m");
+        await Assert.That(RouteForecast.LabelFor(null, p with { WaveHeightM = null }, false, Now, utc)).IsEqualTo("ETA -- · 14\u00A0kn\u00A0180°T\u00A0g20");
         await Assert.That(RouteForecast.LabelFor(Now.AddHours(40), null, true, Now, utc)).IsEqualTo("15.12 04:00 · beyond forecast");
         await Assert.That(RouteForecast.LabelFor(Now.AddHours(1), null, false, Now, utc)).IsEqualTo("13:00 · no forecast");
     }
