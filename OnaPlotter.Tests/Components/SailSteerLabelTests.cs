@@ -224,9 +224,12 @@ public class SailSteerLabelTests
                     bool bold = int.Parse(t.GetAttribute("font-weight") ?? "400", CultureInfo.InvariantCulture) >= 600;
                     return new DialText(t.TextContent, BoxAt(x, y, t.TextContent, fs, bold), Readout: false);
                 }
-                var (rfs, rbold, spacing) = ReadoutMetrics(t.GetAttribute("class"))
+                string cls = t.GetAttribute("class") ?? "";
+                var (rfs, rbold, spacing) = ReadoutMetrics(cls)
                     ?? throw new InvalidOperationException($"no metrics for text '{t.TextContent}'");
-                return new DialText(t.TextContent, BoxOnBaseline(x, y, t.TextContent, rfs, rbold, spacing), Readout: true);
+                // .sailsteer-label draws in capitals (text-transform).
+                string drawn = cls.Split(' ')[0] == "sailsteer-label" ? t.TextContent.ToUpperInvariant() : t.TextContent;
+                return new DialText(t.TextContent, BoxOnBaseline(x, y, drawn, rfs, rbold, spacing), Readout: true);
             })
             .ToList();
 
@@ -391,18 +394,21 @@ public class SailSteerLabelTests
         await Assert.That(failures).IsEmpty();
     }
 
+    /// <summary>On a broad reach the downwind target tick lies under the
+    /// AWD arrow, which now reaches in across the card labels: the tgt
+    /// label, whose own spot would meet the arrow, steps inward along its
+    /// ray until it is clear of it. The AWD label is not in its way here.</summary>
     [Test]
-    [Arguments(-110.0, -99.0)]  // port broad reach: a downwind tgt at AWD's angle
-    [Arguments(110.0, 99.0)]    // starboard broad reach: the same, mirrored
-    public async Task Tgt_StacksInwardOfAwd_WhereTheyMeet(double twa, double awa)
+    [Arguments(-130.0, -117.0)] // port broad reach
+    [Arguments(130.0, 117.0)]   // starboard broad reach
+    public async Task Tgt_StepsInwardOffTheAwdArrow_WhereTheyMeet(double twa, double awa)
     {
         using var ctx = new BunitContext();
         var cut = await RenderAsync(ctx, HeadingDeg, twa, awa);
 
-        var labels = LabelBoxes(cut);
+        var arrow = RayBox(Cx, Cy, awa, SailSteer.AwdArrowTipR, SailSteer.AwdArrowBaseR, SailSteer.AwdArrowHalfWidth);
         var awdAnchor = Anchor(Label(cut, "AWD"));
-        var awd = labels.Single(l => l.Text == "AWD").Box;
-        double awdRadius = Math.Sqrt(Math.Pow(awdAnchor.X - Cx, 2) + Math.Pow(awdAnchor.Y - Cy, 2));
+        var awd = BoxAt(awdAnchor.X, awdAnchor.Y, "AWD", 10, bold: true);
         var tgts = cut.FindAll("svg.sailsteer-dial text").Where(t => t.TextContent == "tgt").ToList();
         await Assert.That(tgts.Count).IsEqualTo(2);
 
@@ -410,14 +416,18 @@ public class SailSteerLabelTests
         foreach (var tgt in tgts)
         {
             var at = Anchor(tgt);
-            var box = BoxAt(at.X, at.Y, "tgt", 8, bold: true);
-            await Assert.That(box.Intersects(awd, 0)).IsFalse();
             var (ux, uy) = Place(Cx, Cy, ScreenDeg(at), SailSteer.TgtLabelEdge, "tgt", 8, bold: true, inside: true);
-            if (!BoxAt(ux, uy, "tgt", 8, bold: true).Intersects(awd, ClearanceGap)) continue;
-            // Where it would have met AWD it sits on the same ray, inward of it.
+            var undodged = BoxAt(ux, uy, "tgt", 8, bold: true);
+            if (!undodged.Intersects(arrow, ClearanceGap)) continue;
             dodged++;
+            // The arrow, not the AWD label, is what it meets.
+            await Assert.That(undodged.Intersects(awd, ClearanceGap)).IsFalse();
+            var box = BoxAt(at.X, at.Y, "tgt", 8, bold: true);
+            await Assert.That(box.Intersects(arrow, 0)).IsFalse();
             double radius = Math.Sqrt(Math.Pow(at.X - Cx, 2) + Math.Pow(at.Y - Cy, 2));
-            await Assert.That(radius).IsLessThan(awdRadius);
+            double undodgedRadius = Math.Sqrt(Math.Pow(ux - Cx, 2) + Math.Pow(uy - Cy, 2));
+            await Assert.That(radius).IsLessThan(undodgedRadius);
+            await Assert.That(AngleGap(ScreenDeg(at), ScreenDeg((ux, uy)))).IsLessThan(0.1);
         }
         await Assert.That(dodged).IsEqualTo(1);
     }

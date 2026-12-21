@@ -558,9 +558,10 @@
     /// <summary>AWD sits inward of the card labels at one fixed radius:
     /// the deepest card label, a 10 px three-digit number beside the
     /// dial, reaches 19.2 px in from <see cref="CardLabelEdge"/>. It does
-    /// not step around the card labels the way tgt does: AWD turns with
-    /// the boat and the card with the compass, so a dodge would make the
-    /// label hop in and out as the boat yaws.</summary>
+    /// not step around the card labels the way tgt does: AWD's place on
+    /// the card follows the apparent wind angle, which swings with every
+    /// gust and change of boat speed, so a dodge would make the label hop
+    /// in and out with every puff.</summary>
     internal const double AwdLabelEdge = CardLabelEdge - 23;
     // The AWD arrow: base just inside the outer ring, tip 9 px above its
     // label so the two read as one mark; 8 px wide at the base.
@@ -632,13 +633,16 @@
     private static ReadoutRow LabelRow(bool stale) => stale ? ReadoutRow.StaleLabel : ReadoutRow.Label;
 
     /// <summary>Box of a corner readout row, from the metrics its CSS
-    /// class sets in app.css (.sailsteer-label 11 px, letter-spacing
-    /// 0.05em, weight 600 with .sailsteer-label-stale; .sailsteer-value
-    /// 18 px, weight 600; .sailsteer-unit 10 px).</summary>
+    /// class sets in app.css (.sailsteer-label 11 px, upper case,
+    /// letter-spacing 0.05em, weight 600 with .sailsteer-label-stale;
+    /// .sailsteer-value 18 px, weight 600; .sailsteer-unit 10 px). A label
+    /// is boxed as drawn, in capitals ("No live TW" reads "NO LIVE TW");
+    /// the upper-casing allocates only while a label holds lower case,
+    /// that is while an instrument is stale.</summary>
     private static DialLabel.Box ReadoutBox(double x, double baselineY, string text, ReadoutRow row) => row switch
     {
-        ReadoutRow.Label => DialLabel.BoxOnBaseline(x, baselineY, text, 11, bold: false, letterSpacingEm: 0.05),
-        ReadoutRow.StaleLabel => DialLabel.BoxOnBaseline(x, baselineY, text, 11, bold: true, letterSpacingEm: 0.05),
+        ReadoutRow.Label => DialLabel.BoxOnBaseline(x, baselineY, text.ToUpperInvariant(), 11, bold: false, letterSpacingEm: 0.05),
+        ReadoutRow.StaleLabel => DialLabel.BoxOnBaseline(x, baselineY, text.ToUpperInvariant(), 11, bold: true, letterSpacingEm: 0.05),
         ReadoutRow.Value => DialLabel.BoxOnBaseline(x, baselineY, text, 18, bold: true),
         _ => DialLabel.BoxOnBaseline(x, baselineY, text, 10, bold: false),
     };
