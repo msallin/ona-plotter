@@ -1425,7 +1425,13 @@
 //               no position (noFix) and marks the popup; "No live X"
 //               chips on the HUD, Dashboard, SailSteer and the wind page;
 //               DEPTH LOST.
-const CACHE_NAME = 'ona-plotter-v170';
+// v170 -> v171: an active MOB's label and popup count from its raise time
+//               (the pin's createdAt, top level or feature.properties, else
+//               the server's notification stamp, else first seen, never
+//               later than first seen; a stamp over a minute ahead is not
+//               believed); a malformed createdAt no longer drops the
+//               resource list.
+const CACHE_NAME = 'ona-plotter-v171';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

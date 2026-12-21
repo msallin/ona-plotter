@@ -1,6 +1,11 @@
+using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Mob;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -100,7 +105,7 @@ public class MapResourceControllerTests
     public async Task DrawAll_Pushes_Each_Resource_Type()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var waypoints = new[]
         {
             new SignalkWaypoint { Id = "w1", Name = "WP1", Latitude = 47.0, Longitude = 8.0 },
@@ -126,7 +131,7 @@ public class MapResourceControllerTests
     {
         // Defensive: GetAllAsync usually filters but we re-check.
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var waypoints = new[]
         {
             new SignalkWaypoint { Id = "w1", Name = "no pos" },
@@ -143,7 +148,7 @@ public class MapResourceControllerTests
     public async Task SetNotesVisible_True_Pushes_Markers()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var notes = new[]
         {
             new SignalkNote { Id = "n1", Title = "A", Position = new NotePosition { Latitude = 1, Longitude = 2 } },
@@ -160,7 +165,7 @@ public class MapResourceControllerTests
     public async Task SetNotesVisible_False_Calls_Clear()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
 
         await ctrl.SetNotesVisibleAsync(false, []);
 
@@ -172,7 +177,7 @@ public class MapResourceControllerTests
     public async Task SetRegionsVisible_True_Pushes_Polygons()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var regions = new[]
         {
             new SignalkRegion { Id = "r1", Name = "A" },
@@ -189,7 +194,7 @@ public class MapResourceControllerTests
     public async Task SetRegionsVisible_False_Calls_Clear()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
 
         await ctrl.SetRegionsVisibleAsync(false, []);
 
@@ -205,11 +210,11 @@ public class MapResourceControllerTests
         // A rename of an active MOB waypoint must keep the pulsing MOB
         // icon: the redraw forwards isMob / isActive.
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var wp = new SignalkWaypoint
         {
             Id = "w1", Name = "MOB 12:00", Latitude = 54.0, Longitude = 10.0,
-            CreatedAt = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc),
+            CreatedAt = new DateTime(2024, 12, 31, 12, 0, 0, DateTimeKind.Utc),
             IsMob = true, IsMobActive = true,
         };
 
@@ -220,14 +225,14 @@ public class MapResourceControllerTests
         var added = js.Waypoints[0];
         await Assert.That(added.isMob).IsTrue();
         await Assert.That(added.isActive).IsTrue();
-        await Assert.That(added.createdAtIso).IsEqualTo("2026-05-01T12:00:00.0000000Z");
+        await Assert.That(added.createdAtIso).IsEqualTo("2024-12-31T12:00:00.0000000Z");
     }
 
     [Test]
     public async Task RedrawWaypoint_WithoutPosition_DoesNothing()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
 
         await ctrl.RedrawWaypointAsync(new SignalkWaypoint { Id = "w1" });
 
@@ -240,7 +245,7 @@ public class MapResourceControllerTests
     {
         // An edit while notes are hidden must not pop the marker back.
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         await ctrl.SetNotesVisibleAsync(false, []);
 
         await ctrl.RedrawNoteAsync(new SignalkNote
@@ -255,7 +260,7 @@ public class MapResourceControllerTests
     public async Task Drop_ForwardsToRemove()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
 
         await ctrl.DropWaypointAsync("w1");
         await ctrl.DropNoteAsync("n1");
@@ -281,7 +286,7 @@ public class MapResourceControllerTests
     public async Task DrawAll_SourceListsMutatedMidWalk_DrawsTheSnapshot()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var waypoints = Waypoints(3);
         var notes = NoteList(3);
         var regions = RegionList(3);
@@ -308,7 +313,7 @@ public class MapResourceControllerTests
     public async Task SetNotesVisible_SourceListMutatedMidWalk_DrawsTheSnapshot()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var notes = NoteList(3);
         js.AfterAdd = () => notes.Add(new SignalkNote { Id = "late", Position = new NotePosition { Latitude = 1, Longitude = 1 } });
 
@@ -321,12 +326,139 @@ public class MapResourceControllerTests
     public async Task SetRegionsVisible_SourceListMutatedMidWalk_DrawsTheSnapshot()
     {
         var js = new FakeResourceJs();
-        var ctrl = new MapResourceController(js);
+        var ctrl = NewController(js);
         var regions = RegionList(3);
         js.AfterAdd = () => regions.Add(new SignalkRegion { Id = "late" });
 
         await ctrl.SetRegionsVisibleAsync(true, regions);
 
         await Assert.That(js.Regions.Select(r => r.id).ToArray()).IsEquivalentTo(new[] { "r0", "r1", "r2" });
+    }
+
+    // --- MOB raise time --------------------------------------------
+    //
+    // An active MOB pin's time is what waypointLayer.js's pin label and
+    // popup print as "MOB HH:MM:SS" and count T+ from (format.js
+    // mobElapsed over Date.now() minus this instant).
+
+    private static readonly DateTime Now = TestClock.FixedUtcNow;
+
+    private static string Iso(DateTime utc) =>
+        utc.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static MapResourceController NewController(FakeResourceJs js,
+        TimeProvider? clock = null, ServerNotificationStore? notifications = null)
+    {
+        clock ??= new FakeTimeProvider(new DateTimeOffset(Now));
+        return new MapResourceController(js,
+            new MobRaiseTime(clock, notifications ?? new ServerNotificationStore(clock)));
+    }
+
+    private static SignalkWaypoint ActiveMob(string id, DateTime? createdAt) => new()
+    {
+        Id = id, Name = "MOB", Latitude = 43.2, Longitude = -7.6, CreatedAt = createdAt,
+        IsMob = true, IsMobActive = true, MobAlarmId = "srv-" + id,
+    };
+
+    [Test]
+    public async Task ActiveMob_FromAnotherClient_ShowsTheElapsedTimeFromItsRaise()
+    {
+        // Real use case: a MOB pin raised 12 minutes ago by another
+        // client, which keeps createdAt in feature.properties, reaches
+        // this plotter through the resource API and is drawn now. The
+        // chart must count T+12m from that raise, not T+0s from now.
+        var raisedUtc = Now.AddMinutes(-12);
+        var wire = JsonSerializer.Deserialize<SignalkWaypoint>($$"""
+            { "name": "MOB", "feature": { "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [-7.6, 43.2] },
+                "properties": { "isMob": true, "isActive": true, "mobAlarmId": "srv-1",
+                                "createdAt": "{{Iso(raisedUtc)}}" } } }
+            """)!;
+        var js = new FakeResourceJs();
+
+        await NewController(js).DrawAllAsync([ResourceNormalizer.Waypoint("wp1", wire)], [], []);
+
+        var pushed = DateTime.Parse(js.Waypoints.Single().createdAtIso!, null,
+            System.Globalization.DateTimeStyles.RoundtripKind);
+        await Assert.That(pushed).IsEqualTo(raisedUtc);
+        await Assert.That(Now - pushed).IsEqualTo(TimeSpan.FromMinutes(12));
+    }
+
+    [Test]
+    public async Task ActiveMob_WithoutStamp_ShowsFirstSeen_ARedrawKeepsIt_PlainPinStaysBlank()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(Now));
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js, clock);
+        var mob = ActiveMob("m1", createdAt: null);
+        var plain = new SignalkWaypoint { Id = "w1", Latitude = 43.0, Longitude = -7.0 };
+        var cleared = new SignalkWaypoint { Id = "old", Latitude = 43.0, Longitude = -7.0, IsMob = true };
+
+        await ctrl.DrawAllAsync([mob, plain, cleared], [], []);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        // A redraw (rename, alarm-id rewrite) must not restart the counter.
+        await ctrl.RedrawWaypointAsync(mob);
+
+        await Assert.That(js.Waypoints[0].createdAtIso).IsEqualTo(Iso(Now));
+        await Assert.That(js.Waypoints[3].createdAtIso).IsEqualTo(Iso(Now));
+        // Only an active MOB gets a raise time; other pins show a dash.
+        await Assert.That(js.Waypoints[1].createdAtIso).IsNull();
+        await Assert.That(js.Waypoints[2].createdAtIso).IsNull();
+    }
+
+    [Test]
+    public async Task ActiveMob_WithoutStamp_ShowsTheServerNotificationRaiseTime()
+    {
+        // signalk-server stamps createdAt on the MOB notification it
+        // raises; a pin paired with it by mobAlarmId takes that time.
+        var clock = new FakeTimeProvider(new DateTimeOffset(Now));
+        var store = new ServerNotificationStore(clock);
+        store.Apply("notifications.mob.srv-m1", "emergency", "Person Overboard!", id: "srv-m1",
+            status: new NotificationStatus(false, false, false, true, true),
+            createdAt: Now.AddMinutes(-4));
+        var js = new FakeResourceJs();
+
+        await NewController(js, clock, store).DrawAllAsync([ActiveMob("m1", createdAt: null)], [], []);
+
+        await Assert.That(js.Waypoints.Single().createdAtIso).IsEqualTo(Iso(Now.AddMinutes(-4)));
+    }
+
+    [Test]
+    public async Task ActiveMob_StampFromAFastClock_IsClampedToNow()
+    {
+        // A raising client whose clock runs 10 minutes fast: believing
+        // it would hold the counter at T+0s for 10 minutes.
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+
+        await ctrl.DrawAllAsync([ActiveMob("fast", Now.AddMinutes(10))], [], []);
+
+        await Assert.That(js.Waypoints.Single().createdAtIso).IsEqualTo(Iso(Now));
+    }
+
+    [Test]
+    public async Task ClearedOrDroppedMob_IsForgotten_SoALaterServerStampAsksForNoRedraw()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(Now));
+        var store = new ServerNotificationStore(clock);
+        var raise = new MobRaiseTime(clock, store);
+        var ctrl = new MapResourceController(new FakeResourceJs(), raise);
+        var redraws = new List<string>();
+        raise.RaiseTimeChanged += redraws.Add;
+        var cleared = ActiveMob("m1", createdAt: null);
+        var dropped = ActiveMob("m2", createdAt: null);
+        await ctrl.DrawAllAsync([cleared, dropped], [], []);
+
+        cleared.IsMobActive = false;
+        await ctrl.RedrawWaypointAsync(cleared);
+        await ctrl.DropWaypointAsync("m2");
+        foreach (var id in new[] { "srv-m1", "srv-m2" })
+        {
+            store.Apply("notifications.mob." + id, "emergency", "MOB", id: id,
+                status: new NotificationStatus(false, false, false, true, true),
+                createdAt: Now.AddMinutes(-4));
+        }
+
+        await Assert.That(redraws).IsEmpty();
     }
 }

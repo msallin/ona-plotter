@@ -36,6 +36,7 @@
 @inject IKeyValueStore Kv
 @inject IRouteDraftStore RouteDraftStore
 @inject OnaPlotter.Services.Mob.IMobService MobService
+@inject OnaPlotter.Services.Mob.MobRaiseTime MobRaiseTime
 @inject OnaPlotter.Services.ShareService ShareService
 @inject OnaPlotter.Services.INavigationAverages Avg
 @inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
@@ -1610,7 +1611,7 @@
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
         _resourceJs = new OnaPlotter.Services.Js.MapResourceJs(module);
-        _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs);
+        _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs, MobRaiseTime);
         _editJs = new OnaPlotter.Services.Js.MapEditJs(module);
 
         // Prefer the persisted view so re-opening the app lands where
@@ -1713,6 +1714,9 @@
         ResourceStore.OnRouteChanged += _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved += _routeRemovals.Enqueue;
         ResourceStore.OnWaypointChanged += _waypointChanges.Enqueue;
+        // A MOB's server raise stamp landing after its pin was drawn
+        // redraws the pin through the same queue.
+        MobRaiseTime.RaiseTimeChanged += _waypointChanges.Enqueue;
         ResourceStore.OnWaypointRemoved += _waypointRemovals.Enqueue;
         ResourceStore.OnNoteChanged += _noteChanges.Enqueue;
         ResourceStore.OnNoteRemoved += _noteRemovals.Enqueue;
@@ -4884,6 +4888,7 @@
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
         ResourceStore.OnWaypointChanged -= _waypointChanges.Enqueue;
+        MobRaiseTime.RaiseTimeChanged -= _waypointChanges.Enqueue;
         ResourceStore.OnWaypointRemoved -= _waypointRemovals.Enqueue;
         ResourceStore.OnNoteChanged -= _noteChanges.Enqueue;
         ResourceStore.OnNoteRemoved -= _noteRemovals.Enqueue;

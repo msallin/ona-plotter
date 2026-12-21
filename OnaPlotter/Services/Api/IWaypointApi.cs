@@ -54,8 +54,12 @@ public interface IWaypointApi
     /// id per retry, leaving duplicate pins after each reconnect).
     /// Same body shape as the MOB-aware
     /// <see cref="CreateAsync(string, double, double, string?, bool?, bool?, string?, CancellationToken)"/>
-    /// so the metadata round-trips identically.</summary>
+    /// so the metadata round-trips identically.
+    /// <para><paramref name="createdAt"/> is written as given (omitted when
+    /// null), never stamped here: a retry that lands an hour after the
+    /// helm raised the MOB must still carry the raise time, since the
+    /// chart's elapsed counter runs from it.</para></summary>
     Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
         string? description, bool? isMob, bool? isActive, string? mobAlarmId,
-        CancellationToken ct = default);
+        DateTime? createdAt, CancellationToken ct = default);
 }

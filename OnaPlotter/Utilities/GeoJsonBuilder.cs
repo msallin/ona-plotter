@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -70,7 +69,7 @@ internal static class GeoJsonBuilder
         // up named record types.
         if (createdAt is DateTime t)
         {
-            string createdAtIso = t.ToString("o", CultureInfo.InvariantCulture);
+            string createdAtIso = SignalkTimestamp.FormatUtc(t);
             return new { name, feature, createdAt = createdAtIso };
         }
         return new { name, feature };

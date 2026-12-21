@@ -42,6 +42,18 @@ public static class SignalkTimestamp
         return false;
     }
 
+    /// <summary>Round-trip ISO-8601 UTC text for <paramref name="instant"/>,
+    /// the inverse of <see cref="TryParseUtc"/>: an Unspecified kind is
+    /// read as UTC, as a timestamp without an offset is.
+    /// <c>2025-01-01 12:00:00 (Utc or Unspecified) -> "2025-01-01T12:00:00.0000000Z"</c></summary>
+    public static string FormatUtc(DateTime instant)
+    {
+        var utc = instant.Kind == DateTimeKind.Local
+            ? instant.ToUniversalTime()
+            : DateTime.SpecifyKind(instant, DateTimeKind.Utc);
+        return utc.ToString("o", CultureInfo.InvariantCulture);
+    }
+
     // .NET resolves 7 fractional digits (100 ns); N2K gateways that
     // forward nanosecond clocks send 9. Drop the excess digits:
     // "2025-01-01T12:00:00.123456789Z" -> "2025-01-01T12:00:00.1234567Z".

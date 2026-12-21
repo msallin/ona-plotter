@@ -107,6 +107,9 @@ public sealed record ServerNotificationDto(
     string[]? Method,
     NotificationStatusDto? Status,
     NotificationPositionDto? Position,
+    // Lenient: a malformed createdAt reads as null instead of failing
+    // the whole active list, which is the MOB recovery path.
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     DateTime? CreatedAt);
 
 public sealed record NotificationStatusDto(
