@@ -13,7 +13,7 @@
 {
     @if (Quiet == CollisionAlertsQuiet.Paused)
     {
-        <button class="harbor-chip collision-quiet-chip" @onclick="OnTap"
+        <button class="harbor-chip collision-quiet-chip @CpaOffClass" @onclick="OnTap"
                 title="@(Headline(Quiet)); @LocalLine(HarborMode, LocalCpaOff). Tap to resume the server's alarms.">
             <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
             <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
@@ -21,7 +21,7 @@
     }
     else
     {
-        <div class="harbor-chip collision-quiet-chip" role="status"
+        <div class="harbor-chip collision-quiet-chip @CpaOffClass" role="status"
              title="@(Headline(Quiet)); @LocalLine(HarborMode, LocalCpaOff).">
             <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
             <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
@@ -49,6 +49,11 @@
 
     /// <summary>The helm confirmed resuming a paused plugin.</summary>
     [Parameter] public EventCallback OnResume { get; set; }
+
+    /// <summary>Marks the chip while this plotter's CPA alarm is switched
+    /// off too: no alarm judges any boat then, so a compact map keeps the
+    /// second line instead of leaving it to the title.</summary>
+    private string CpaOffClass => LocalCpaOff ? "collision-quiet-cpa-off" : "";
 
     /// <summary>First line: the plugin's state and its reason.</summary>
     internal static string Headline(CollisionAlertsQuiet quiet, bool stale = false)

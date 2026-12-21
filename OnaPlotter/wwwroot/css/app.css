@@ -8230,12 +8230,25 @@ html[data-slow-client="1"] #mapDiv {
         text-overflow: ellipsis;
     }
     /* The Harbor warning stays put while the chart chips scroll under
-       it: a muted CPA alarm must never scroll out of view. */
+       it: a muted CPA alarm must never scroll out of view. 15em holds
+       "HARBOR CPA muted" whole at the coarse-pointer size. */
     .map-container .harbor-chip {
         position: sticky;
         left: 0;
         z-index: 1;
+        max-width: 15em;
     }
+    /* The Harbor-frame chips are flex containers, which never ellipsize
+       their own text, so each span truncates itself. The label holds
+       its width and the detail gives way first (the large shrink factor
+       takes nearly all of the deficit). */
+    .map-container .harbor-chip > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .map-container .harbor-chip > span:first-child { flex-shrink: 0; }
+    .map-container .harbor-chip > .harbor-chip-detail { flex-shrink: 1000; }
 }
 
 .chart-quick-bar {
@@ -8339,13 +8352,14 @@ html[data-slow-client="1"] #mapDiv {
     font-weight: 700;
 }
 
+/* No display: flex here: a flex container never ellipsizes its text
+   (the compact chip band truncates long chart names), and the button
+   centres its label vertically by itself. */
 @media (pointer: coarse) {
     .chart-quick-chip {
         min-height: 44px;
         padding: 10px 14px;
         font-size: 0.8rem;
-        display: flex;
-        align-items: center;
     }
 }
 
@@ -8386,6 +8400,16 @@ div.collision-quiet-chip,
 div.rotation-fallback-chip { cursor: default; }
 @container map (max-width: 719px) {
     .map-container :is(.collision-quiet-chip, .rotation-fallback-chip) { position: static; max-width: 18em; }
+    /* The headline ellipsizes inside the cap instead of holding its
+       width like the Harbor label. The "CPA alarm is active" detail is
+       left to the title on a compact map; "switched off" stays, and
+       the chip may then grow (the band scrolls), because with both
+       alarms off neither line may be cut. Harbor mode's own chip
+       already says "CPA muted". */
+    .map-container .collision-quiet-chip > span.collision-quiet-headline { flex-shrink: 1; }
+    .map-container .collision-quiet-chip:not(.collision-quiet-cpa-off) > .harbor-chip-detail { display: none; }
+    .map-container .collision-quiet-chip.collision-quiet-cpa-off { max-width: none; }
+    .map-container .collision-quiet-chip.collision-quiet-cpa-off > span { overflow: visible; }
 }
 
 /* ===== Route Editing ===== */
