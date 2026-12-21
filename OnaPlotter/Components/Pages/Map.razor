@@ -1697,13 +1697,7 @@
             {
                 await ReseedLocalTrailAsync();
             }
-            // Only a tail recent enough to be the current run: an older
-            // one would bridge the gap since with a straight segment.
-            if (Time.GetUtcNow().UtcDateTime - points[^1].Timestamp <= InstrumentFreshness.PositionStaleAfter)
-            {
-                _frameBuilder.PrevLat = points[^1].Latitude;
-                _frameBuilder.PrevLon = points[^1].Longitude;
-            }
+            _frameBuilder.SeedPrevFromTrackTail(points[^1], Time.GetUtcNow().UtcDateTime);
         }
 
         // Wire ResourceStore subscriptions BEFORE we read the

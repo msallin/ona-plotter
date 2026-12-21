@@ -490,7 +490,8 @@ public class InstrumentFreshnessTests
     public async Task Resume_MarksEveryReadingStale_AndAgesItByTheSleep()
     {
         // iOS suspends the tab for ten minutes, monotonic clock included.
-        // On wake nothing from before reads live, and the fix reads lost.
+        // On wake nothing from before reads live, and the fix reads lost
+        // once the grace for its live successor ends.
         var clock = new SplitClock();
         var nav = new NavigationData(clock);
         nav.ApplyPosition(54.1, 11.2);
@@ -502,6 +503,8 @@ public class InstrumentFreshnessTests
         nav.Resume();
         await Assert.That(nav.HeadingTrue).IsNull();
         await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        clock.Monotonic += InstrumentReadings.ProvisionalGrace;
         await Assert.That(nav.IsPositionFixLost).IsTrue();
 
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.1);

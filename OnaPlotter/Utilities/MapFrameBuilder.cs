@@ -86,6 +86,22 @@ public sealed class MapFrameBuilder
     // are the cleanest fit for the handful of external-write sites.
     public double? PrevLat { get; set; }
     public double? PrevLon { get; set; }
+
+    /// <summary>
+    /// Seeds <see cref="PrevLat"/> / <see cref="PrevLon"/> from the local
+    /// track's last point when it is at most
+    /// <see cref="InstrumentFreshness.PositionStaleAfter"/> old, so the
+    /// trail continues the current run; an older tail would bridge the
+    /// gap since with a straight segment and is left out. Returns whether
+    /// it seeded.
+    /// </summary>
+    public bool SeedPrevFromTrackTail(TrackPoint last, DateTime nowUtc)
+    {
+        if (nowUtc - last.Timestamp > InstrumentFreshness.PositionStaleAfter) return false;
+        PrevLat = last.Latitude;
+        PrevLon = last.Longitude;
+        return true;
+    }
     public bool CourseLineDrawn { get; set; }
     public int LaylinesSkip { get; private set; }
     // True while laylines can be drawn and a frame has pushed them; a
