@@ -1740,6 +1740,19 @@ h2 {
         bottom: var(--hud-edge);
         max-width: calc(50% - 170px - var(--hud-edge) - var(--hud-gap));
     }
+    /* A card stacked above a bottom corner card (the Wx card above HDG)
+       can be wider than the room beside the bar and reach over it. The
+       bottom corner cards are at least as tall as the bar (its top is
+       the bar's height plus its offset above the map's bottom edge), so
+       whatever sits above them clears the bar; their reading stays
+       centred. */
+    .map-container .hud-stack-bl > .hud-card:last-child,
+    .map-container .hud-stack-br > .hud-card:last-child {
+        min-height: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) - var(--hud-edge));
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
     /* The corner's cards still overflow that cap (a full autopilot
        card is wider than the room beside the bar), and an anchor alarm
        card is wider than the bar, so centred they meet and the anchor
@@ -5194,6 +5207,23 @@ html.night-mode-global body {
         flex: 1 1 40%;
         min-width: max-content;
     }
+}
+/* Narrow and short (a phone in landscape under 720 px): the route card
+   gets the room between the bottom corners, and the Wx card is the
+   widest of them. Its summary wraps to two lines there ("14 kn 45° g20 ·"
+   over "↘ 1012 hPa"; WeatherFormat joins each reading with no-break
+   spaces, so it breaks only between readings) within 10.5rem, so the
+   route card keeps room for two metrics per line instead of stacking
+   into the chip band. The "Wx" name keeps its width. */
+@container map (max-width: 719px) and (max-height: 440px) {
+    /* max-content first: the corner stack's own cap is far narrower,
+       and a card whose text may wrap would shrink to it. */
+    .map-container .hud-wx-card:not(.hud-panel-expanded) {
+        width: max-content;
+        max-width: 10.5rem;
+    }
+    .map-container .hud-wx-card:not(.hud-panel-expanded) .hud-wx-summary { white-space: normal; }
+    .map-container .hud-wx-card .hud-card-name { flex-shrink: 0; }
 }
 /* Narrow, not short (a phone in portrait): the card spans the map, so
    the two columns are a grid, each at least as wide as its widest
