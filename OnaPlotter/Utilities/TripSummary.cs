@@ -69,7 +69,7 @@ public static class TripSummary
         }
         if (s.WindDirectionTrueAvgRad is not null)
         {
-            sb.Append("Avg TWD: ").Append(Format.Degrees(s.WindDirectionTrueAvgRad)).AppendLine("°");
+            sb.Append("Avg TWD: ").AppendLine(Directions.Text(Directions.AsTrue(s.WindDirectionTrueAvgRad)));
         }
         var awsParts = new List<string>(2);
         if (s.WindSpeedApparentAvgMs is not null) awsParts.Add($"avg {Format.Speed(s.WindSpeedApparentAvgMs)} kn");

@@ -76,7 +76,7 @@
        IsMapRoute is true. *@
 
     <MapHud @ref="_hud" Data="Data" Autopilot="AutopilotApi"
-            LastHeadingRad="lastHeading" AnchorDragging="AnchorDragging"
+            LastHeading="lastHeading" AnchorDragging="AnchorDragging"
             DepthAlarmThreshold="Settings.DepthAlarmThreshold"
             DepthTrendMetersPerMinute="depthTrendMpm"
             SailingMode="@Settings.SailingMode"
@@ -475,6 +475,7 @@
        a glance - a semi-transparent accent is ambiguous against a
        bright ocean tile. *@
     @if (Settings.HarborMode || CollisionPause.ShownQuiet != OnaPlotter.Models.CollisionAlertsQuiet.None
+         || RotationFallback != OnaPlotter.Utilities.ChartRotationFallback.None
          || (_charts is not null && _charts.QuickBarCharts.Count > 0))
     {
         <div class="chart-quick-bar">
@@ -499,6 +500,9 @@
                                       HarborMode="Settings.HarborMode"
                                       LocalCpaOff="@(OnaPlotter.Models.AlarmRuleIds.IsDisabledIn(OnaPlotter.Models.AlarmRuleId.Cpa, Settings.DisabledAlarmRules))"
                                       OnResume="ResumeServerCollisionAlarms" />
+            @* Course-up / head-up without a true angle shows north up; the
+               orientation switch is in the More menu, so say it here. *@
+            <RotationFallbackChip Fallback="RotationFallback" />
             @if (_charts is not null)
             {
             @foreach (var chart in QuickBarChartsSorted())
@@ -1354,7 +1358,7 @@
 
     /// <summary>Last non-null heading (radians). Keeps compass needle pointing
     /// in a stable direction if the SignalK feed briefly drops Heading.</summary>
-    private double? lastHeading;
+    private OnaPlotter.Models.DirectionReading? lastHeading;
 
     private async void HandleConnectionChanged()
     {
@@ -2379,7 +2383,8 @@
         OnaPlotter.Components.Map.HudSnapshot AnchorPanelData,
         // The Auto chip's radius and breakdown: they also move with the
         // tide forecast, which the HUD snapshot doesn't carry.
-        int? AutoRadius, string? AutoBreakdown);
+        int? AutoRadius, string? AutoBreakdown,
+        OnaPlotter.Utilities.ChartRotationFallback RotationFallback);
 
     private MapPageSnapshot _lastPageSnapshot;
 
@@ -2399,6 +2404,16 @@
     /// repainted within that interval without every such path having to
     /// invalidate this cache.</summary>
     private OnaPlotter.Utilities.FramePayload? _lastSentFrame;
+
+    /// <summary>What the chart turns by in course-up / head-up, from the
+    /// last frame built, sent or not; null before the first.</summary>
+    private OnaPlotter.Utilities.FrameRotation? _lastRotation;
+
+    /// <summary>Course-up / head-up showing north up for want of a true
+    /// angle (the chip in the quick bar). Re-read on every render, so an
+    /// orientation switch updates it at once.</summary>
+    private OnaPlotter.Utilities.ChartRotationFallback RotationFallback =>
+        OnaPlotter.Utilities.ChartRotation.FallbackFor(mapOrientation, _lastRotation);
     private DateTimeOffset _lastFrameSentAt;
     private static readonly TimeSpan FrameResendInterval = TimeSpan.FromSeconds(1);
 
@@ -2415,7 +2430,7 @@
     }
 
     private OnaPlotter.Components.Map.HudLiveInputs BuildHudLive() => new(
-        LastHeadingRad: lastHeading,
+        LastHeading: lastHeading,
         AnchorDragging: AnchorDragging,
         DepthTrendMetersPerMinute: depthTrendMpm,
         WaypointArrivalRadiusMeters: Data.CourseArrivalCircleMeters ?? 0.0,
@@ -2509,7 +2524,7 @@
         if (!Data.AnchorActive) _ownCommittedRadius = null;
 
         // Keep the sticky last-heading field current for the HUD compass needle.
-        if (Data.Heading is not null) lastHeading = Data.Heading;
+        if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 
         // Push own MMSI to JS once the SignalK hello resolves it so
         // buildSelfPopupHtml can fetch the country flag from the
@@ -2548,7 +2563,7 @@
             // overlays (position / track segment / course line / clear-
             // course / current arrow / laylines). Blazor's default
             // JSRuntime JsonOptions is CamelCase so the record-struct
-            // fields arrive in JS as `pos.lat`, `pos.headingRad`, etc,
+            // fields arrive in JS as `pos.lat`, `pos.iconTrueRad`, etc,
             // which is exactly what applyFrame expects.
             // Laylines have their own Layers-panel toggle, separate
             // from the master ShipLines knob (which gates COG vector
@@ -2570,42 +2585,19 @@
             // cleared) so this frame carries this tick's answer.
             if (_activeRouteSync is not null) await _activeRouteSync.ResolveStopPendingAsync(Data);
             _frameBuilder.CourseStopping = _activeRouteSync?.CourseStopPending ?? false;
-            // Helm picks two COG sources independently: one for the
-            // HUD numerical readout, one for the on-map COG vector
-            // line. The vector source flows through the frame builder
-            // here; the readout source is read by the HUD card
-            // directly. Each axis-pair (smoothed vs realtime, true
-            // vs magnetic) falls back through the chain in
-            // CogSourceResolver so a missing SK path doesn't blank
-            // the chart.
-            var orientationSource = OnaPlotter.Utilities.ShipOrientationResolver.Parse(
-                Settings.ShipOrientationSource);
-            var vectorSource = OnaPlotter.Utilities.CogSourceResolver.Parse(
-                Settings.OwnCogVectorSource);
-            // Each mean is a ~30-sample circular average; read each once.
-            double? cogTrueMean = Avg.CogTrueMean30Sec;
-            double? cogMagneticMean = Avg.CogMagneticMean30Sec;
-            double? vectorCog = OnaPlotter.Utilities.CogSourceResolver.Resolve(
-                vectorSource, Data,
-                smoothedTrue: cogTrueMean,
-                smoothedMagnetic: cogMagneticMean);
-            double? smoothedSog = Avg.SogMean30Sec ?? Data.SpeedOverGround;
-            // Boat-icon orientation has its own source (Heading vs
-            // COG); when the helm picks a COG variant the smoothed
-            // buffer matching the picked axis feeds in so the icon
-            // doesn't twitch with every wave.
-            double? orientationSmoothedCog = orientationSource switch
-            {
-                OnaPlotter.Utilities.ShipOrientationSource.CogTrue => cogTrueMean,
-                OnaPlotter.Utilities.ShipOrientationSource.CogMagnetic => cogMagneticMean,
-                _ => null,
-            };
-            double? orientation = OnaPlotter.Utilities.ShipOrientationResolver.Resolve(
-                orientationSource, Data, smoothedCog: orientationSmoothedCog);
-            var frame = _frameBuilder.Build(Data,
-                orientationOverride: orientation,
-                cogOverride: vectorCog,
-                sogOverride: smoothedSog);
+            // The helm's source picks (icon, COG vector, HUD COG readout)
+            // and this tick's 30 s means; the builder resolves every drawn
+            // angle to true north from them and keeps the popup readout in
+            // the helm's reference. Each mean is a ~30-sample circular
+            // average; read each once.
+            var frame = _frameBuilder.Build(Data, new OnaPlotter.Utilities.FrameSources(
+                Icon: OnaPlotter.Utilities.ShipOrientationResolver.Parse(Settings.ShipOrientationSource),
+                Vector: OnaPlotter.Utilities.CogSourceResolver.Parse(Settings.OwnCogVectorSource),
+                Readout: OnaPlotter.Utilities.CogSourceResolver.Parse(Settings.CogReadoutSource),
+                CogTrueMean: Avg.CogTrueMean30Sec,
+                CogMagneticMean: Avg.CogMagneticMean30Sec,
+                SogMean: Avg.SogMean30Sec));
+            _lastRotation = frame.Rotation;
             if (_controlsJs is not null && ShouldSendFrame(frame)) await _controlsJs.ApplyFrameAsync(frame);
 
             // Sync server-side anchor alarm to map visualization. Kept
@@ -2685,7 +2677,8 @@
                 AnchorDragging,
                 anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
                 anchorEditMode ? AutoRadiusPreview() : null,
-                anchorEditMode ? AutoRadiusBreakdown() : null);
+                anchorEditMode ? AutoRadiusBreakdown() : null,
+                RotationFallback);
             if (!pageSnap.Equals(_lastPageSnapshot))
             {
                 _lastPageSnapshot = pageSnap;

@@ -1268,9 +1268,70 @@ public class AisLayerControllerTests
         await Assert.That(v.ColregsGiveWay).IsTrue()
             .Because("head-on: both vessels give way");
         await Assert.That(v.RangeNm!.Value).IsEqualTo(0.3).Within(0.01);
-        await Assert.That(v.BearingDeg).IsEqualTo(0.0);
+        await Assert.That(v.BearingText).IsEqualTo("0°T");
         await Assert.That(v.SogKn).IsEqualTo(9.7);
-        await Assert.That(v.CogDeg).IsEqualTo(180.0);
+        await Assert.That(v.CogText).IsEqualTo("180°T");
+    }
+
+    [Test]
+    public async Task PopupDirections_HelmOnMagneticWithVariation_ReadMagnetic()
+    {
+        // AIS COG and the bearing are true; a helm on magnetic COG reads
+        // them in magnetic like the HUD beside them (10° east: 180°T is
+        // 170°M, 0°T is 350°M).
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
+            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
+        var js = new FakeAisJs();
+        var own = OwnAt(ownLat, ownLon);
+        own.PreferMagneticCourse = true;
+        own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
+        await NewService(store, js).PushAsync(own);
+
+        var v = js.V(0)[0];
+        await Assert.That(v.CogText).IsEqualTo("170°M");
+        await Assert.That(v.BearingText).IsEqualTo("350°M");
+        await Assert.That(v.HeadingText).IsEqualTo("--°");
+    }
+
+    [Test]
+    public async Task PopupDirections_HelmOnMagneticWithoutVariation_ReadTrue()
+    {
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
+            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
+        var js = new FakeAisJs();
+        var own = OwnAt(ownLat, ownLon);
+        own.PreferMagneticCourse = true;
+        await NewService(store, js).PushAsync(own);
+
+        var v = js.V(0)[0];
+        await Assert.That(v.CogText).IsEqualTo("180°T");
+        await Assert.That(v.BearingText).IsEqualTo("0°T");
+    }
+
+    [Test]
+    public async Task PopupDirections_VariationArrives_RepushesWithoutAnAisChange()
+    {
+        // Nothing about the targets or the own fix changes; the first
+        // variation alone must rewrite the popups' text.
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
+            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
+        var js = new FakeAisJs();
+        var own = OwnAt(ownLat, ownLon);
+        own.PreferMagneticCourse = true;
+        var service = NewService(store, js);
+        await service.PushAsync(own);
+        own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
+        await service.PushAsync(own);
+
+        await Assert.That(js.Updates.Count).IsEqualTo(2);
+        var last = js.V(1);
+        await Assert.That(last.Single().CogText).IsEqualTo("170°M");
     }
 
     [Test]
@@ -1299,7 +1360,7 @@ public class AisLayerControllerTests
 
         var v = js.V(0)[0];
         await Assert.That(v.RangeNm).IsNull();
-        await Assert.That(v.BearingDeg).IsNull();
+        await Assert.That(v.BearingText).IsNull();
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.None);
         await Assert.That(v.CpaNm).IsNull();
         await Assert.That(v.Snoozable).IsFalse();
@@ -1364,6 +1425,51 @@ public class AisLayerControllerTests
 
         await Assert.That(js.Calls).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task MagneticOnlyOwnCogWithoutVariation_AlarmsButDrawsNoOwnCpaPointOrColregs()
+    {
+        // Own COG published magnetic only, no variation: the alarm band
+        // still uses it as an approximation (a warning off by the
+        // variation beats none), but nothing is drawn or classified from
+        // an uncorrected course: no own CPA point, no COLREGS label.
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
+            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
+        var js = new FakeAisJs();
+        var own = new NavigationData();
+        own.ApplyPosition(ownLat, ownLon);
+        own.Apply("navigation.courseOverGroundMagnetic", 0.0);
+        own.Apply("navigation.speedOverGround", 5.0);
+        await NewService(store, js).PushAsync(own);
+
+        var v = js.V(0)[0];
+        await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
+        await Assert.That(v.OwnCpaPointLat).IsNull();
+        await Assert.That(v.ColregsLabel).IsNull();
+        await Assert.That(v.ColregsGiveWay).IsFalse();
+    }
+
+    [Test]
+    public async Task MagneticOnlyOwnCogWithVariation_DrawsOwnCpaPointAndColregs()
+    {
+        const double ownLat = 47.0, ownLon = 8.0;
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
+            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
+        var js = new FakeAisJs();
+        var own = new NavigationData();
+        own.ApplyPosition(ownLat, ownLon);
+        own.Apply("navigation.courseOverGroundMagnetic", 0.0);
+        own.Apply("navigation.magneticVariation", 0.0);
+        own.Apply("navigation.speedOverGround", 5.0);
+        await NewService(store, js).PushAsync(own);
+
+        var v = js.V(0)[0];
+        await Assert.That(v.OwnCpaPointLat).IsNotNull();
+        await Assert.That(v.ColregsGiveWay).IsTrue();
+    }
 }
 
 internal sealed class GatedAisJs : IMapAisJs
@@ -1383,4 +1489,5 @@ internal sealed class GatedAisJs : IMapAisJs
 internal static class AisUpdatePayloadTestExtensions
 {
     public static AisVesselPayload V0(this AisUpdatePayload u) => u.Vessels[0];
+
 }

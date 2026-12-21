@@ -190,4 +190,28 @@ public class HudRouteCardTests
         await Assert.That(small.FindAll(".route-wx-row").Count).IsEqualTo(0);
         await Assert.That(none.FindAll(".route-wx-row").Count).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task Bearing_HelmOnMagnetic_ReadsMagneticWithM()
+    {
+        // BRG to the waypoint is published true (calcValues.bearingTrue);
+        // 1.57 rad (90°T) with 10° east variation reads 80°M.
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var shown = OnaPlotter.Utilities.Directions.ShownReference(true, 10 * Math.PI / 180);
+        var cut = ctx.Render<HudRouteCard>(p => p
+            .Add(x => x.Snapshot, Snap() with { Shown = shown }));
+        await Assert.That(cut.Markup).Contains("80°<span class=\"hud-unit\">M</span>");
+    }
+
+    [Test]
+    public async Task Bearing_NoVariation_ReadsTrueWithT()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var shown = OnaPlotter.Utilities.Directions.ShownReference(true, null);
+        var cut = ctx.Render<HudRouteCard>(p => p
+            .Add(x => x.Snapshot, Snap() with { Shown = shown }));
+        await Assert.That(cut.Markup).Contains("90°<span class=\"hud-unit\">T</span>");
+    }
 }

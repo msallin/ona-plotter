@@ -91,7 +91,7 @@
                 </div>
                 <div class="route-info-item">
                     <div class="hud-label">BRG</div>
-                    <div class="hud-value route-value">@Format.Degrees(Snapshot.Bearing)<span class="hud-unit">&deg;</span></div>
+                    <div class="hud-value route-value"><DirectionValue Reading="Snapshot.Shown.Show(Snapshot.Bearing)" /></div>
                 </div>
                 @if (Snapshot.Xte is not null)
                 {
@@ -243,5 +243,8 @@
         double? RouteDistanceTotal = null,
         // Route forecast line for the next waypoint ("Next WP 14:20 ·
         // 14 kn 230° g20 · 1.2 m"); null hides the row.
-        string? NextWpForecast = null);
+        string? NextWpForecast = null,
+        // The helm's course reference for BRG (Bearing is true);
+        // default is true north.
+        OnaPlotter.Utilities.ShownReference Shown = default);
 }

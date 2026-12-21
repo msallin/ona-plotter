@@ -32,7 +32,7 @@ public class WindArrowTests
         var polygon = cut.Find("svg.wx-arrow polygon");
         await Assert.That(polygon.GetAttribute("transform")).IsEqualTo($"rotate({fromDeg})");
         await Assert.That(polygon.GetAttribute("fill")).IsEqualTo("currentColor");
-        await Assert.That(cut.Find("svg.wx-arrow title").TextContent).IsEqualTo($"from {fromDeg}°");
+        await Assert.That(cut.Find("svg.wx-arrow title").TextContent).IsEqualTo($"from {fromDeg}°T");
         // No font glyph left to spill out of a narrow inline box.
         await Assert.That(cut.Markup).DoesNotContain("↓");
     }

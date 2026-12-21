@@ -97,14 +97,15 @@ public static class WeatherFormat
     /// <summary>
     /// One-line wind: speed, direction it blows FROM, gust.
     /// <code>
-    /// (7.2 m/s, 230 deg, gust 10.3 m/s) -> "14 kn 230° g20"
+    /// (7.2 m/s, 230 deg, gust 10.3 m/s) -> "14 kn 230°T g20"
     /// (7.2 m/s, no direction, no gust)  -> "14 kn"
     /// </code>
     /// </summary>
     public static string WindSummary(WeatherPoint p)
     {
         var parts = new List<string>(3) { Knots(p.WindSpeedMs) + " kn" };
-        if (p.WindDirectionRad is double d && double.IsFinite(d)) parts.Add(Format.Degrees(d) + "°");
+        // Forecast wind is true north; labelled T like every direction.
+        if (Directions.AsTrue(p.WindDirectionRad) is { } dir) parts.Add(Directions.Text(dir));
         if (Gust(p.GustMs) is { Length: > 0 } g) parts.Add(g);
         return string.Join(' ', parts);
     }

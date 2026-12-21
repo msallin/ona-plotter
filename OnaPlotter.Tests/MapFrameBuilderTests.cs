@@ -39,45 +39,192 @@ public class MapFrameBuilderTests
         await Assert.That(frame.ClearLaylines).IsTrue();
     }
 
-    [Test]
-    public async Task FramePos_HeadingTrueRad_TracksHeadingTrueRegardlessOfHelmDisplayChoice()
-    {
-        // The radar overlay paints against a true-north canvas. If the
-        // helm flips PreferMagneticHeading on, the HUD readouts swap to
-        // magnetic but the radar must keep using true. FramePos carries
-        // a separate HeadingTrueRad channel for the geometry path; this
-        // pins that it follows NavigationData.HeadingTrueResolved (true,
-        // or magnetic corrected by variation) and ignores the display
-        // preference.
-        var b = new MapFrameBuilder();
-        var nav = NavAt(47.4, 8.5, headingRad: 3.53);  // headingTrue 202°
-        nav.Apply("navigation.headingMagnetic", 3.67);  // 210°
-        nav.PreferMagneticHeading = true;
+    // - Own-boat angles: geometry true, readout in the helm's reference --
 
-        var frame = b.Build(nav);
-        await Assert.That(frame.Pos).IsNotNull();
-        // Display heading follows the helm's pick.
-        await Assert.That(frame.Pos!.Value.HeadingRad).IsEqualTo(3.67);
-        // Radar-bound true heading is the true value regardless.
-        await Assert.That(frame.Pos!.Value.HeadingTrueRad).IsEqualTo(3.53);
+    private static double Rad(double deg) => deg * Math.PI / 180.0;
+    private static double Deg(double rad) => rad * 180.0 / Math.PI;
+
+    /// <summary>A boat whose instruments publish magnetic only (fluxgate
+    /// compass, magnetic COG) plus the variation, with the helm reading
+    /// magnetic: the settings a helm who prefers magnetic ends up with
+    /// (the legacy magnetic-course flag migrates both COG sources).</summary>
+    private static (NavigationData Nav, FrameSources Sources) MagneticBoat(double? variationDeg)
+    {
+        var nav = NavAt(47.4, 8.5, sogMs: 3.0);
+        nav.Apply("navigation.headingMagnetic", Rad(100));
+        nav.Apply("navigation.courseOverGroundMagnetic", Rad(104));
+        if (variationDeg is double v) nav.Apply("navigation.magneticVariation", Rad(v));
+        nav.PreferMagneticHeading = true;
+        nav.PreferMagneticCourse = true;
+        var sources = new FrameSources(
+            Icon: ShipOrientationSource.HeadingMagnetic,
+            Vector: CogSource.MagneticSmoothed,
+            Readout: CogSource.MagneticSmoothed,
+            CogTrueMean: null,
+            CogMagneticMean: Rad(105),
+            SogMean: null);
+        return (nav, sources);
     }
 
     [Test]
-    public async Task FramePos_HeadingTrueRad_SerialisesAs_headingTrueRad_InCamelCase()
+    public async Task MagneticPreference_WithVariation_DrawsTrue_ReadsMagnetic()
     {
-        // Blazor's JS interop uses JsonSerializerDefaults.Web (camelCase
-        // policy). The JS side reads `p.headingTrueRad`; pin the wire
-        // key name so a future serialization-config change can't
-        // silently break the field name (the JS would read undefined,
-        // fall through the heading chain, and the radar overlay would
-        // quietly mis-rotate again).
+        // 10° east: magnetic heading 100° is 110° true, the 105° magnetic
+        // COG mean 115° true. Icon, head-up, course-up and the COG vector
+        // all turn by true; the popup still reads the helm's magnetic.
+        var (nav, sources) = MagneticBoat(variationDeg: 10);
+        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+
+        await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(110).Within(1e-9);
+        await Assert.That(Deg(pos.HeadingTrueRad!.Value)).IsEqualTo(110).Within(1e-9);
+        await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(115).Within(1e-9);
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "100°M", Cog: "105°M"));
+    }
+
+    [Test]
+    public async Task MagneticPreference_WithoutVariation_DrawsNothingMagnetic()
+    {
+        // No variation: no magnetic value can be turned to true. The
+        // chart gets no icon angle, no COG vector and no head-up /
+        // course-up angle (north up, ChartRotation), never one off by the
+        // variation; the readout is unaffected.
+        var (nav, sources) = MagneticBoat(variationDeg: null);
+        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+
+        await Assert.That(pos.IconTrueRad).IsNull();
+        await Assert.That(pos.HeadingTrueRad).IsNull();
+        await Assert.That(pos.CogTrueRad).IsNull();
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "100°M", Cog: "105°M"));
+    }
+
+    [Test]
+    public async Task MagneticPreference_WithoutVariation_TrueCogStillTurnsCourseUp()
+    {
+        // Fluxgate without variation, GPS COG true: course-up and the
+        // icon (falling back to COG) still have a true angle; head-up
+        // has none.
+        var (nav, sources) = MagneticBoat(variationDeg: null);
+        nav.Apply("navigation.courseOverGroundTrue", Rad(98));
+        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+
+        await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(98).Within(1e-9);
+        await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(98).Within(1e-9);
+        await Assert.That(pos.HeadingTrueRad).IsNull();
+    }
+
+    [Test]
+    public async Task MagneticPreference_BothPublished_GeometryUsesTrue_ReadoutUsesMagnetic()
+    {
+        // Server publishes both references (SK derived data): the helm
+        // flipping to magnetic changes the readout only.
+        var nav = NavAt(47.4, 8.5, cogRad: Rad(200), headingRad: Rad(202));
+        nav.Apply("navigation.headingMagnetic", Rad(210));
+        nav.Apply("navigation.courseOverGroundMagnetic", Rad(208));
+        nav.Apply("navigation.magneticVariation", Rad(-8));
+        nav.PreferMagneticHeading = true;
+        var sources = new FrameSources(
+            ShipOrientationSource.HeadingTrue, CogSource.TrueSmoothed, CogSource.MagneticRealtime,
+            CogTrueMean: null, CogMagneticMean: null, SogMean: null);
+        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+
+        await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(202).Within(1e-9);
+        await Assert.That(Deg(pos.HeadingTrueRad!.Value)).IsEqualTo(202).Within(1e-9);
+        await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(200).Within(1e-9);
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "210°M", Cog: "208°M"));
+    }
+
+    [Test]
+    public async Task TruePreference_ReadoutReadsTrue()
+    {
+        var nav = NavAt(47.4, 8.5, cogRad: Rad(45), headingRad: Rad(47));
+        var pos = new MapFrameBuilder().Build(nav).Pos!.Value;
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "47°T", Cog: "45°T"));
+    }
+
+    [Test]
+    public async Task Readout_PreferredReferenceMissing_LabelsTheOneShown()
+    {
+        // Helm prefers magnetic, server publishes true only: the popup
+        // shows the true numbers and says T, not M.
+        var nav = NavAt(47.4, 8.5, cogRad: Rad(45), headingRad: Rad(47));
+        nav.PreferMagneticHeading = true;
+        var sources = new FrameSources(
+            ShipOrientationSource.HeadingMagnetic, CogSource.MagneticSmoothed, CogSource.MagneticSmoothed,
+            CogTrueMean: null, CogMagneticMean: null, SogMean: null);
+        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "47°T", Cog: "45°T"));
+    }
+
+    [Test]
+    public async Task Readout_NoHeadingNoCog_IsDashes()
+    {
+        var pos = new MapFrameBuilder().Build(NavAt(47.4, 8.5)).Pos!.Value;
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "--°", Cog: "--°"));
+        await Assert.That(pos.IconTrueRad).IsNull();
+        await Assert.That(pos.CogTrueRad).IsNull();
+        await Assert.That(pos.HeadingTrueRad).IsNull();
+    }
+
+    [Test]
+    public async Task StaleVariation_StillCorrectsLaterMagneticFixes()
+    {
+        // magneticVariation arrives rarely (a GPS sentence every few
+        // seconds, or once at start); the last value keeps correcting
+        // every later magnetic heading.
+        var (nav, sources) = MagneticBoat(variationDeg: 10);
         var b = new MapFrameBuilder();
-        var nav = NavAt(47.4, 8.5, headingRad: 3.14);
-        var frame = b.Build(nav);
-        var json = System.Text.Json.JsonSerializer.Serialize(frame.Pos!.Value,
-            new System.Text.Json.JsonSerializerOptions(
-                System.Text.Json.JsonSerializerDefaults.Web));
-        await Assert.That(json).Contains("\"headingTrueRad\":3.14");
+        b.Build(nav, sources);
+        nav.Apply("navigation.headingMagnetic", Rad(250));
+        var pos = b.Build(nav, sources).Pos!.Value;
+        await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(260).Within(1e-9);
+        await Assert.That(Deg(pos.HeadingTrueRad!.Value)).IsEqualTo(260).Within(1e-9);
+    }
+
+    [Test]
+    public async Task StaleMeans_FallBackToTheLastPublishedValues()
+    {
+        // At rest the 30 s means age out (null): the vector and course-up
+        // use the raw COG, corrected, and SOG the live value.
+        var (nav, sources) = MagneticBoat(variationDeg: 10);
+        var pos = new MapFrameBuilder().Build(nav, sources with { CogMagneticMean = null }).Pos!.Value;
+        await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(114).Within(1e-9);
+        await Assert.That(pos.SogMs).IsEqualTo(3.0);
+        await Assert.That(pos.Readout.Cog).IsEqualTo("104°M");
+    }
+
+    [Test]
+    public async Task SogMean_WinsOverLiveSog()
+    {
+        var nav = NavAt(47.4, 8.5, sogMs: 3.0);
+        var pos = new MapFrameBuilder().Build(nav, default(FrameSources) with { SogMean = 2.5 }).Pos!.Value;
+        await Assert.That(pos.SogMs).IsEqualTo(2.5);
+    }
+
+    [Test]
+    public async Task VectorPick_SmoothedTrue_UsesTheMean()
+    {
+        var nav = NavAt(47.4, 8.5, cogRad: 1.0);
+        var pos = new MapFrameBuilder().Build(nav, default(FrameSources) with { CogTrueMean = 0.9 }).Pos!.Value;
+        await Assert.That(pos.CogTrueRad).IsEqualTo(0.9);
+    }
+
+    [Test]
+    public async Task FramePos_SerialisesTheKeysApplyFrameReads()
+    {
+        // Blazor's JS interop uses JsonSerializerDefaults.Web (camelCase).
+        // applyFrame reads these keys; a rename would leave the chart
+        // unrotated or the radar without a heading, silently.
+        var nav = NavAt(47.4, 8.5, sogMs: 2.0, cogRad: 1.5, headingRad: 3.14);
+        var pos = new MapFrameBuilder().Build(nav).Pos!.Value;
+        using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(pos,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        var root = json.RootElement;
+        await Assert.That(root.GetProperty("iconTrueRad").GetDouble()).IsEqualTo(3.14);
+        await Assert.That(root.GetProperty("cogTrueRad").GetDouble()).IsEqualTo(1.5);
+        await Assert.That(root.GetProperty("headingTrueRad").GetDouble()).IsEqualTo(3.14);
+        await Assert.That(root.GetProperty("sogMs").GetDouble()).IsEqualTo(2.0);
+        await Assert.That(root.GetProperty("readout").GetProperty("heading").GetString()).IsEqualTo("180°T");
+        await Assert.That(root.GetProperty("readout").GetProperty("cog").GetString()).IsEqualTo("86°T");
     }
 
     private static System.Text.Json.JsonElement Wire(FramePayload frame) =>
@@ -455,5 +602,36 @@ public class MapFrameBuilderTests
         var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0));
         await Assert.That(frame.Track).IsNotNull();
         await Assert.That(frame.Track![3]).IsEqualTo(47.4);
+    }
+
+    [Test]
+    public async Task BearingRef_FollowsTheCoursePreferenceAndVariation()
+    {
+        // measure tool and MOB labels take their reference from the frame.
+        var nav = NavAt(47.4, 8.5);
+        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReferenceWire("T", 0));
+        nav.PreferMagneticCourse = true;
+        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReferenceWire("T", 0));
+        nav.Apply("navigation.magneticVariation", Rad(12));
+        var r = new MapFrameBuilder().Build(nav).BearingRef;
+        await Assert.That(r.Suffix).IsEqualTo("M");
+        await Assert.That(r.OffsetDeg).IsEqualTo(-12).Within(1e-9);
+        // Present without a fix too: a measurement needs no own position.
+        await Assert.That(new MapFrameBuilder().Build(new NavigationData { PreferMagneticCourse = true }).BearingRef.Suffix)
+            .IsEqualTo("T");
+    }
+
+    [Test]
+    public async Task BearingRef_SerialisesTheKeysApplyFrameReads()
+    {
+        var nav = NavAt(47.4, 8.5);
+        nav.PreferMagneticCourse = true;
+        nav.Apply("navigation.magneticVariation", Rad(12));
+        using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new MapFrameBuilder().Build(nav),
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        var r = json.RootElement.GetProperty("bearingRef");
+        await Assert.That(r.GetProperty("suffix").GetString()).IsEqualTo("M");
+        await Assert.That(r.GetProperty("offsetDeg").GetDouble()).IsEqualTo(-12).Within(1e-9);
     }
 }

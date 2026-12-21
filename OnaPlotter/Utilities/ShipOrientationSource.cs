@@ -12,7 +12,9 @@ namespace OnaPlotter.Utilities;
 /// <para>Default <see cref="HeadingTrue"/>: marine charts are
 /// north-true and digital compasses with a true-heading output are
 /// the most accurate live source. Boats without a heading sensor
-/// fall back through the chain in <see cref="ShipOrientationResolver.Resolve"/>.</para>
+/// fall back through the chain in <see cref="ShipOrientationResolver.ResolveTrue"/>.
+/// A magnetic pick picks the sensor, not the reference: the icon is
+/// always drawn against true north.</para>
 /// </summary>
 public enum ShipOrientationSource
 {
@@ -65,33 +67,45 @@ public static class ShipOrientationResolver
     };
 
     /// <summary>
-    /// Resolve the orientation angle (radians) using the helm's
-    /// preferred source, with a deterministic fallback through the
-    /// remaining three fields. The optional <paramref name="smoothedCog"/>
-    /// override is used in place of <c>data.CourseOverGround*</c>
-    /// when the resolved field is a COG variant - the boat icon
-    /// stops twitching with every wave because the rotation
-    /// pulls from <c>NavigationAverages.CogMean30Sec</c>.
+    /// The boat-icon angle in radians from TRUE north: the chart is true
+    /// north, so a magnetic field is turned to true with the published
+    /// variation (<see cref="NavigationData.MagneticToTrue"/>) and skipped
+    /// without one. The helm's pick goes first, then the fallback chain.
+    /// A picked COG variant reads its 30 s mean when there is one, so the
+    /// icon stops twitching with every wave; a COG reached as a fallback
+    /// reads the live value, so a boat without a heading sensor sees its
+    /// icon follow a turn at once.
+    /// <code>
+    /// pick HeadingTrue, headingMagnetic 100°, variation +10° -> 110°
+    /// pick HeadingTrue, headingMagnetic 100°, no variation,
+    ///                   courseOverGroundTrue 95°             -> 95°
+    /// </code>
     /// </summary>
-    /// <returns>The resolved angle in radians, or null when none
-    /// of the four fields are published.</returns>
-    public static double? Resolve(
+    /// <param name="source">Helm-picked source.</param>
+    /// <param name="data">Live navigation snapshot.</param>
+    /// <param name="smoothedCogTrue">30 s mean of the true COG, or null;
+    /// read only when <paramref name="source"/> is
+    /// <see cref="ShipOrientationSource.CogTrue"/>.</param>
+    /// <param name="smoothedCogMagnetic">30 s mean of the magnetic COG, or
+    /// null; read only when <paramref name="source"/> is
+    /// <see cref="ShipOrientationSource.CogMagnetic"/>.</param>
+    /// <returns>The true angle, or null when no field resolves to true
+    /// north.</returns>
+    public static double? ResolveTrue(
         ShipOrientationSource source,
         NavigationData data,
-        double? smoothedCog = null)
+        double? smoothedCogTrue = null,
+        double? smoothedCogMagnetic = null)
     {
-        // Picked-source first; if null, fall through the chain.
         double? Pick(ShipOrientationSource s) => s switch
         {
             ShipOrientationSource.HeadingTrue => data.HeadingTrue,
-            ShipOrientationSource.HeadingMagnetic => data.HeadingMagnetic,
-            // COG variants: prefer the smoothed value when the
-            // PreferMagneticCourse-resolved smoothed buffer matches
-            // the helm's picked variant; otherwise fall back to the
-            // raw published variant.
-            ShipOrientationSource.CogTrue => smoothedCog ?? data.CourseOverGroundTrue,
-            ShipOrientationSource.CogMagnetic => smoothedCog ?? data.CourseOverGroundMagnetic,
-            _ => null,
+            ShipOrientationSource.HeadingMagnetic => ToTrue(data, data.HeadingMagnetic),
+            ShipOrientationSource.CogTrue =>
+                (s == source ? smoothedCogTrue : null) ?? data.CourseOverGroundTrue,
+            ShipOrientationSource.CogMagnetic =>
+                ToTrue(data, (s == source ? smoothedCogMagnetic : null) ?? data.CourseOverGroundMagnetic),
+            _ => throw new ArgumentOutOfRangeException(nameof(s), s, null),
         };
 
         foreach (var step in FallbackChain(source))
@@ -101,47 +115,27 @@ public static class ShipOrientationResolver
         return null;
     }
 
+    private static double? ToTrue(NavigationData data, double? magnetic) =>
+        magnetic is double m ? data.MagneticToTrue(m) : null;
+
     /// <summary>Pick order: helm choice -> other variant of same
     /// kind -> other kind in the picked variant -> last field.
     /// Encodes the helm's preference (kind > variant > kind +
     /// variant) without burying it in if/else.</summary>
-    private static IEnumerable<ShipOrientationSource> FallbackChain(ShipOrientationSource pick) =>
-        pick switch
-        {
-            ShipOrientationSource.HeadingTrue =>
-            [
-                ShipOrientationSource.HeadingTrue,
-                ShipOrientationSource.HeadingMagnetic,
-                ShipOrientationSource.CogTrue,
-                ShipOrientationSource.CogMagnetic,
-            ],
-            ShipOrientationSource.HeadingMagnetic =>
-            [
-                ShipOrientationSource.HeadingMagnetic,
-                ShipOrientationSource.HeadingTrue,
-                ShipOrientationSource.CogMagnetic,
-                ShipOrientationSource.CogTrue,
-            ],
-            ShipOrientationSource.CogTrue =>
-            [
-                ShipOrientationSource.CogTrue,
-                ShipOrientationSource.CogMagnetic,
-                ShipOrientationSource.HeadingTrue,
-                ShipOrientationSource.HeadingMagnetic,
-            ],
-            ShipOrientationSource.CogMagnetic =>
-            [
-                ShipOrientationSource.CogMagnetic,
-                ShipOrientationSource.CogTrue,
-                ShipOrientationSource.HeadingMagnetic,
-                ShipOrientationSource.HeadingTrue,
-            ],
-            _ =>
-            [
-                ShipOrientationSource.HeadingTrue,
-                ShipOrientationSource.HeadingMagnetic,
-                ShipOrientationSource.CogTrue,
-                ShipOrientationSource.CogMagnetic,
-            ],
-        };
+    private static ShipOrientationSource[] FallbackChain(ShipOrientationSource pick) =>
+        (int)pick is >= 0 and < 4 ? Chains[(int)pick] : Chains[0];
+
+    // Indexed by ShipOrientationSource; built once, so resolving the icon
+    // every frame allocates nothing. A new enum value needs a row here.
+    private static readonly ShipOrientationSource[][] Chains =
+    [
+        [ShipOrientationSource.HeadingTrue, ShipOrientationSource.HeadingMagnetic,
+         ShipOrientationSource.CogTrue, ShipOrientationSource.CogMagnetic],
+        [ShipOrientationSource.HeadingMagnetic, ShipOrientationSource.HeadingTrue,
+         ShipOrientationSource.CogMagnetic, ShipOrientationSource.CogTrue],
+        [ShipOrientationSource.CogTrue, ShipOrientationSource.CogMagnetic,
+         ShipOrientationSource.HeadingTrue, ShipOrientationSource.HeadingMagnetic],
+        [ShipOrientationSource.CogMagnetic, ShipOrientationSource.CogTrue,
+         ShipOrientationSource.HeadingMagnetic, ShipOrientationSource.HeadingTrue],
+    ];
 }

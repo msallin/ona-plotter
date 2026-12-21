@@ -63,7 +63,7 @@
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Avg TWD</span>
-                <span class="trip-stat-value">@(Segment.WindDirectionTrueAvgRad is null ? "—" : Format.Degrees(Segment.WindDirectionTrueAvgRad)) <span class="trip-stat-unit">°</span></span>
+                <span class="trip-stat-value">@if (Segment.WindDirectionTrueAvgRad is null) { <text>—</text> } else { <DirectionValue Reading="Directions.AsTrue(Segment.WindDirectionTrueAvgRad)" UnitClass="trip-stat-unit" /> }</span>
             </div>
             @* Apparent wind: rig-load indicator. On a close-hauled leg
                AWS reads well above TWS; on a run it reads below. The

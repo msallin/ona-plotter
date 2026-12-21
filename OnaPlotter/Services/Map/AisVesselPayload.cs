@@ -224,16 +224,18 @@ public sealed record AisVesselPayload
     /// unchanged reading doesn't count as a change.</summary>
     [JsonPropertyName("sogKn"), JsonIgnore(Condition = SkipNull)]
     public double? SogKn { get; init; }
-    [JsonPropertyName("cogDeg"), JsonIgnore(Condition = SkipNull)]
-    public double? CogDeg { get; init; }
-    [JsonPropertyName("headingDeg"), JsonIgnore(Condition = SkipNull)]
-    public double? HeadingDeg { get; init; }
-    /// <summary>Range (nm) and bearing (deg true) from own ship; null
-    /// without an own fix.</summary>
+    /// <summary>COG and heading as printed, in the helm's course
+    /// reference with its T / M (<see cref="OnaPlotter.Utilities.Directions"/>),
+    /// e.g. <c>"212°M"</c>; <c>"--°"</c> when not reported.</summary>
+    [JsonPropertyName("cogText")] public string CogText { get; init; } = "--°";
+    [JsonPropertyName("headingText")] public string HeadingText { get; init; } = "--°";
+    /// <summary>Range (nm) from own ship; null without an own fix.</summary>
     [JsonPropertyName("rangeNm"), JsonIgnore(Condition = SkipNull)]
     public double? RangeNm { get; init; }
-    [JsonPropertyName("bearingDeg"), JsonIgnore(Condition = SkipNull)]
-    public double? BearingDeg { get; init; }
+    /// <summary>Bearing from own ship as printed, like
+    /// <see cref="CogText"/>; null without an own fix.</summary>
+    [JsonPropertyName("bearingText"), JsonIgnore(Condition = SkipNull)]
+    public string? BearingText { get; init; }
 
     /// <summary>Most recent AIS evidence, ISO 8601 UTC.</summary>
     [JsonPropertyName("lastAisSeen")] public string LastAisSeen { get; init; } = "";

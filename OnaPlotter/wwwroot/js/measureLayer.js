@@ -16,6 +16,14 @@
 import { haversineMeters, bearingDeg } from './geoMath.js';
 import { measureDistance } from './format.js';
 import { attachDragGhost } from './dragGhost.js';
+import { directionText } from './directionLabel.js';
+
+// Segment label: bearing in the helm's reference (directionLabel.js),
+// segment distance, running total.
+// Example: "83°M / 1.20 nm<br/>total 3.40 nm".
+export function segmentLabel(segBrgTrueDeg, segM, totalM) {
+    return `${directionText(segBrgTrueDeg)} / ${measureDistance(segM)}<br/>total ${measureDistance(totalM)}`;
+}
 
 let mapRef = null;
 let colors = null;
@@ -38,6 +46,13 @@ export function init(map, deps) {
     mapRef = map;
     colors = deps.colors;
     pointToSegmentPixels = deps.pointToSegmentPixels;
+}
+
+// The reference bearings are shown in changed (directionLabel.js):
+// rewrite the labels on the chart; only tooltips whose text changes
+// are touched.
+export function refreshLabels() {
+    updateMeasureSegmentsLive();
 }
 
 // Public predicates used by the mux's map-click handler.
@@ -218,8 +233,7 @@ function updateMeasureSegmentsLive() {
             if (tipLayer) tipLayer.setLatLng(b);
         }
         if (tipLayer) {
-            const segBrg = bearingDeg(a[0], a[1], b[0], b[1]);
-            const text = `${segBrg.toFixed(0)}&deg; / ${measureDistance(segM)}<br/>total ${measureDistance(runningM)}`;
+            const text = segmentLabel(bearingDeg(a[0], a[1], b[0], b[1]), segM, runningM);
             if (tipLayer._text !== text) {
                 tipLayer.setContent(text);
                 tipLayer._text = text;
@@ -318,7 +332,7 @@ function redrawMeasure() {
                 className: 'measure-tooltip'
             })
                 .setLatLng(b)
-                .setContent(`${segBrg.toFixed(0)}&deg; / ${measureDistance(segM)}<br/>total ${measureDistance(runningTotalM)}`)
+                .setContent(segmentLabel(segBrg, segM, runningTotalM))
                 .addTo(mapRef);
             measureTooltips.push(tooltip);
         }

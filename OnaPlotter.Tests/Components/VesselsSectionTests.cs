@@ -20,7 +20,7 @@ public class VesselsSectionTests
         double? loa = null, double? beam = null,
         double? distNm = null, Cpa.Threat threat = Cpa.Threat.None) =>
         new(Context: ctx, DisplayName: name, Mmsi: mmsi,
-            CpaNm: cpa, TcpaMin: tcpa, DistanceNm: distNm, BearingDeg: null,
+            CpaNm: cpa, TcpaMin: tcpa, DistanceNm: distNm, Bearing: null,
             SogKn: null, ShipType: null, IsBuddy: buddy,
             ColregsLabel: colregsLabel, ColregsRole: colregsRole,
             LengthOverallMeters: loa, BeamMeters: beam, Threat: threat);
@@ -236,5 +236,19 @@ public class VesselsSectionTests
         // " m" appears anywhere else on the row when dimensions are
         // absent), so its absence is a sharper sentinel for the chip.
         await Assert.That(cut.Markup).DoesNotContain(" m</span>");
+    }
+
+    [Test]
+    public async Task DistanceRow_BearingCarriesItsReference()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var entry = V("c1", "Far", distNm: 2.0) with
+        {
+            Bearing = new DirectionReading(350 * Math.PI / 180, NorthReference.Magnetic),
+        };
+        var cut = ctx.Render<VesselsSection>(p => p.Add(x => x.Vessels, new[] { entry }));
+        Expand(cut);
+
+        await Assert.That(cut.Markup).Contains("2.0 nm 350°<span class=\"\">M</span>");
     }
 }

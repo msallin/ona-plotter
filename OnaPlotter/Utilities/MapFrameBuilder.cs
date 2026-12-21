@@ -127,32 +127,36 @@ public sealed class MapFrameBuilder
     /// Lon, LaylinesSkip, CourseLineDrawn) so the next call continues
     /// the inter-tick chain correctly.
     ///
-    /// <para>The <paramref name="orientationOverride"/> /
-    /// <paramref name="cogOverride"/> / <paramref name="sogOverride"/>
-    /// hooks let the caller substitute smoothed values from
-    /// <see cref="OnaPlotter.Services.INavigationAverages"/> + the
-    /// helm's <c>ShipOrientationSource</c> pick. The boat icon
-    /// stops twitching, the COG vector pulls from a stable angle,
-    /// and the predicted endpoint matches the helm's tactical view
-    /// instead of every wave's instantaneous reading. Each override
-    /// is honoured only when non-null so a caller can mix smoothed
-    /// + live (e.g. smoothed COG, live SOG) per channel.</para>
+    /// <para>The chart is true north (Web Mercator), and so is AIS. Every
+    /// angle that draws or turns something (own-boat icon, COG vector,
+    /// head-up, course-up, radar) is resolved to true here, whatever the
+    /// helm prefers to read; a magnetic value is corrected with the
+    /// published variation and left out without one. The readout the
+    /// own-boat popup prints stays in the helm's preferred reference,
+    /// carried apart in <see cref="FramePos.Readout"/>.</para>
     /// </summary>
-    public FramePayload Build(
-        NavigationData data,
-        double? orientationOverride = null,
-        double? cogOverride = null,
-        double? sogOverride = null)
+    /// <param name="data">Live navigation snapshot.</param>
+    /// <param name="sources">The helm's source picks and this tick's 30 s
+    /// means; <c>default</c> is the out-of-the-box settings with no
+    /// means yet.</param>
+    public FramePayload Build(NavigationData data, FrameSources sources = default)
     {
         double? bLat = data.Latitude;
         double? bLon = data.Longitude;
 
         FramePos? pos = (bLat is not null && bLon is not null)
-            ? new FramePos(bLat.Value, bLon.Value,
-                           orientationOverride ?? data.Heading,
-                           cogOverride ?? data.CourseOverGround,
-                           sogOverride ?? data.SpeedOverGround,
-                           data.HeadingTrueResolved)
+            ? new FramePos(
+                bLat.Value, bLon.Value,
+                IconTrueRad: ShipOrientationResolver.ResolveTrue(
+                    sources.Icon, data, sources.CogTrueMean, sources.CogMagneticMean),
+                CogTrueRad: CogSourceResolver.ResolveTrue(
+                    sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
+                SogMs: sources.SogMean ?? data.SpeedOverGround,
+                HeadingTrueRad: ChartRotation.HeadUpTrueRad(data),
+                Readout: new FrameReadout(
+                    Heading: Directions.Text(data.HeadingReading),
+                    Cog: Directions.Text(CogSourceResolver.ResolveReading(
+                        sources.Readout, data, sources.CogTrueMean, sources.CogMagneticMean))))
             : null;
 
         // Track segment: [lat, lon, speedBucket, prevLat, prevLon]. The
@@ -268,9 +272,16 @@ public sealed class MapFrameBuilder
             _laylinesDrawn = false;
         }
 
+        // Built with or without a fix: head-up needs only a heading.
+        var rotation = new FrameRotation(
+            HeadUpRad: ChartRotation.HeadUpTrueRad(data),
+            CourseUpRad: CogSourceResolver.ResolveTrue(
+                sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean));
+
         return new FramePayload(pos, track, course, clearCourse,
             current, ClearCurrent: current is null,
-            laylines, clearLaylines);
+            laylines, clearLaylines,
+            data.ShownReference.ToWire(), rotation);
     }
 }
 
@@ -279,6 +290,12 @@ public sealed class MapFrameBuilder
 /// match the JS-side unpacking in leafletInterop.js. Record-struct so
 /// tests get structural equality for free.
 /// </summary>
+/// <param name="Rotation">What course-up / head-up turn by, sent with
+/// or without a fix (<see cref="FrameRotation"/>).</param>
+/// <param name="BearingRef">The reference bearings measured on the chart
+/// (measure tool, MOB line) are labelled in
+/// (<see cref="NavigationData.ShownReference"/>); directionLabel.js only
+/// applies it.</param>
 public readonly record struct FramePayload(
     FramePos? Pos,
     double[]? Track,
@@ -297,18 +314,65 @@ public readonly record struct FramePayload(
     /// true wind direction, or no fix): JS removes the drawn ones.
     /// Omitted on the wire when false.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool ClearLaylines);
+    bool ClearLaylines,
+    ShownReferenceWire BearingRef,
+    FrameRotation Rotation);
 
+/// <summary>
+/// Own-boat part of the frame. The three angles are radians from TRUE
+/// north and drive geometry only; each is null when nothing resolves to
+/// true (a magnetic value without a published variation). Field names
+/// match <c>applyFrame</c> in leafletInterop.js.
+/// </summary>
+/// <param name="IconTrueRad">Own-boat icon, from the helm's
+/// <see cref="ShipOrientationSource"/> pick. Null: the own boat is drawn
+/// as a ring with no bow rather than an arrow pointing at a guess.</param>
+/// <param name="CogTrueRad">Own COG vector, from the helm's own-vector
+/// <see cref="CogSource"/> pick (the same angle as
+/// <see cref="FrameRotation.CourseUpRad"/>). Null: no vector.</param>
+/// <param name="SogMs">Speed over ground for the vector length, m/s.</param>
+/// <param name="HeadingTrueRad">True heading for the radar overlay
+/// (<see cref="ChartRotation.HeadUpTrueRad"/>). Never COG: a radar picture
+/// turned by the course is wrong by the leeway.</param>
+/// <param name="Readout">What the own-boat popup prints, in the helm's
+/// reference.</param>
 public readonly record struct FramePos(
     double Lat, double Lon,
-    double? HeadingRad, double? CogRad, double? SogMs,
-    /// <summary>True-north heading in radians, independent of the helm's
-    /// PreferMagneticHeading display toggle. Fed to consumers whose
-    /// geometry is anchored to a true-north chart (radar spoke overlay).
-    /// Distinct from <see cref="HeadingRad"/> which follows the helm's
-    /// display preference and drives display-frame consumers (boat-icon
-    /// rotation today reuses that for parity with HUD readouts).</summary>
-    double? HeadingTrueRad);
+    double? IconTrueRad,
+    double? CogTrueRad,
+    double? SogMs,
+    double? HeadingTrueRad,
+    FrameReadout Readout);
+
+/// <summary>
+/// Own-boat popup text, in the reference the helm reads: heading per
+/// <see cref="NavigationData.PreferMagneticHeading"/>, COG per the HUD COG
+/// readout source, each with the T / M of the value actually shown.
+/// Display only; nothing is drawn from it.
+/// </summary>
+/// <param name="Heading">e.g. <c>"100°M"</c>, or <c>"--°"</c>.</param>
+/// <param name="Cog">e.g. <c>"95°T"</c>, or <c>"--°"</c>.</param>
+public readonly record struct FrameReadout(string Heading, string Cog);
+
+/// <summary>
+/// The helm's source picks and the 30 s means for one
+/// <see cref="MapFrameBuilder.Build"/>, read once per tick by the page.
+/// <c>default</c> matches the out-of-the-box settings (heading-true icon,
+/// true smoothed COG) with no means yet.
+/// </summary>
+/// <param name="Icon">Settings: ship orientation source.</param>
+/// <param name="Vector">Settings: own COG vector source.</param>
+/// <param name="Readout">Settings: COG readout source (the HUD COG).</param>
+/// <param name="CogTrueMean">30 s mean of the true COG, or null.</param>
+/// <param name="CogMagneticMean">30 s mean of the magnetic COG, or null.</param>
+/// <param name="SogMean">30 s mean SOG, or null for the live SOG.</param>
+public readonly record struct FrameSources(
+    ShipOrientationSource Icon,
+    CogSource Vector,
+    CogSource Readout,
+    double? CogTrueMean,
+    double? CogMagneticMean,
+    double? SogMean);
 
 public readonly record struct FrameCourseLine(
     double WpLat, double WpLon,

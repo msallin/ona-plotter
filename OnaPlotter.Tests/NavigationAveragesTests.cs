@@ -88,7 +88,7 @@ public class NavigationAveragesTests
         h.Nav.Apply("navigation.courseOverGroundTrue", Math.PI / 2);
         h.Sample();
 
-        var mean = h.Avg.CogMean30Sec;
+        var mean = h.Avg.CogTrueMean30Sec;
         await Assert.That(mean).IsNotNull();
         await Assert.That(Math.Abs(mean!.Value - Math.PI / 2)).IsLessThan(0.01);
     }
@@ -111,7 +111,7 @@ public class NavigationAveragesTests
         h.Nav.Apply("navigation.courseOverGroundTrue", 0); // GPS noise direction
         h.Sample();
 
-        var mean = h.Avg.CogMean30Sec;
+        var mean = h.Avg.CogTrueMean30Sec;
         await Assert.That(mean).IsNotNull();
         await Assert.That(Math.Abs(mean!.Value - Math.PI / 2)).IsLessThan(0.01);
     }

@@ -1,0 +1,172 @@
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Components.Pages;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>
+/// bUnit tests for the SailSteer dial's north references: the rose turns
+/// by the chart's head-up rule (a true heading), so the true wind, the
+/// laylines and the waypoint bearing on it sit where they are; without a
+/// true heading it shows north up and says so; the readouts carry the
+/// T / M of the value shown.
+/// </summary>
+public class SailSteerTests
+{
+    private const double Deg = Math.PI / 180;
+
+    private sealed class FakeBaseUrl : ISignalKBaseUrl
+    {
+        public string BaseUrl => "http://test.local";
+        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
+        public event Action? OnBaseUrlChanged { add { } remove { } }
+        public string Combine(string path) => BaseUrl + path;
+    }
+
+    private sealed class NoPolar : IPolarService
+    {
+        public bool HasPolar => false;
+        public double[] TwsValues => [];
+        public double[] TwaValues => [];
+        public event Action? OnPolarChanged { add { } remove { } }
+        public Task InitializeAsync() => Task.CompletedTask;
+        public Task ImportAsync(string csv) => Task.CompletedTask;
+        public Task ClearAsync() => Task.CompletedTask;
+        public double? GetTargetSpeed(double twaDeg, double twsKn) => null;
+        public double? GetPerformance(double sogKn, double twaDeg, double twsKn) => null;
+        public (double Twa, double Speed)[] GetPolarCurve(double twsKn) => [];
+        public OptimalPoint? GetOptimalUpwind(double twsKn) => null;
+        public OptimalPoint? GetOptimalDownwind(double twsKn) => null;
+    }
+
+    private static IRenderedComponent<SailSteer> Render(BunitContext ctx, NavigationData data)
+    {
+        var client = new SignalkClient(
+            baseUrl: new FakeBaseUrl(),
+            loggerFactory: NullLoggerFactory.Instance,
+            data: data,
+            track: new TrackBuffer(),
+            ais: new AisStore(),
+            http: new HttpClient(),
+            settings: new FakeSettings(),
+            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
+            atons: new AtonStore(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
+            time: TimeProvider.System);
+        ctx.Services.AddSingleton(client);
+        ctx.Services.AddSingleton<IPolarService>(new NoPolar());
+        return ctx.Render<SailSteer>();
+    }
+
+    private static List<string> Texts(IRenderedComponent<SailSteer> cut) =>
+        cut.FindAll("text").Select(t => t.TextContent.Trim()).ToList();
+
+    private static string RoseTransform(IRenderedComponent<SailSteer> cut) =>
+        cut.Find(".sailsteer-compass").GetAttribute("transform")!;
+
+    [Test]
+    public async Task Rose_FluxgateWithVariation_TurnsByTheTrueHeading()
+    {
+        // headingMagnetic 100°, +10° variation: the bow is 110° true. The
+        // rose turned by the magnetic 100 put true wind and the waypoint
+        // bearing 10° off where they are.
+        using var ctx = new BunitContext();
+        var data = new NavigationData { PreferMagneticHeading = true };
+        data.Apply("navigation.headingMagnetic", 100 * Deg);
+        data.Apply("navigation.magneticVariation", 10 * Deg);
+        var cut = Render(ctx, data);
+
+        await Assert.That(RoseTransform(cut)).IsEqualTo("rotate(-110.0, 250, 250)");
+        // The pill reads the helm's magnetic heading, labelled M.
+        await Assert.That(Texts(cut)).Contains("100°M");
+        await Assert.That(cut.FindAll(".sailsteer-north-up").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Rose_NoTrueHeading_IsNorthUpAndSaysSo()
+    {
+        // Magnetic heading without a variation: no true heading. The rose
+        // stays north up, the lubber line and the hull go (both would read
+        // as a heading of north), and the chart's words explain it.
+        using var ctx = new BunitContext();
+        var data = new NavigationData { PreferMagneticHeading = true };
+        data.Apply("navigation.headingMagnetic", 100 * Deg);
+        var cut = Render(ctx, data);
+
+        await Assert.That(RoseTransform(cut)).IsEqualTo("rotate(0.0, 250, 250)");
+        await Assert.That(cut.Find(".sailsteer-north-up").TextContent).IsEqualTo("North up · no true heading");
+        await Assert.That(cut.FindAll(".sailsteer-no-heading").Count).IsEqualTo(1);
+        await Assert.That(cut.Markup).DoesNotContain("y2=\"56\"");
+        await Assert.That(Texts(cut)).Contains("100°M");
+    }
+
+    [Test]
+    public async Task Rose_TrueHeading_HasLubberAndHull()
+    {
+        using var ctx = new BunitContext();
+        var data = new NavigationData();
+        data.Apply("navigation.headingTrue", 45 * Deg);
+        var cut = Render(ctx, data);
+
+        await Assert.That(RoseTransform(cut)).IsEqualTo("rotate(-45.0, 250, 250)");
+        await Assert.That(cut.Markup).Contains("y2=\"56\"");
+        await Assert.That(cut.FindAll(".sailsteer-no-heading").Count).IsEqualTo(0);
+        await Assert.That(Texts(cut)).Contains("45°T");
+    }
+
+    [Test]
+    public async Task CogReadout_CarriesTheReferenceShown()
+    {
+        // Helm on magnetic COG, server publishes true only: the number is
+        // true and both the suffix and the unit line say so (the dial
+        // printed "true" under whatever it showed).
+        using var ctx = new BunitContext();
+        var data = new NavigationData { PreferMagneticCourse = true };
+        data.Apply("navigation.headingTrue", 45 * Deg);
+        data.Apply("navigation.courseOverGroundTrue", 50 * Deg);
+        var cut = Render(ctx, data);
+        await Assert.That(Texts(cut)).Contains("50°T");
+
+        using var ctx2 = new BunitContext();
+        var mag = new NavigationData { PreferMagneticCourse = true };
+        mag.Apply("navigation.headingTrue", 45 * Deg);
+        mag.Apply("navigation.courseOverGroundMagnetic", 40 * Deg);
+        var cut2 = Render(ctx2, mag);
+        await Assert.That(Texts(cut2)).Contains("40°M");
+        await Assert.That(Texts(cut2)).Contains("magnetic");
+    }
+
+    [Test]
+    public async Task CogLine_DrawnFromTheTrueCog()
+    {
+        // COG 0°M with +90° variation is 90° true: the line on the true
+        // rose points east (x grows, y stays), not north.
+        using var ctx = new BunitContext();
+        var data = new NavigationData { PreferMagneticCourse = true };
+        data.Apply("navigation.headingTrue", 0.0);
+        data.Apply("navigation.courseOverGroundMagnetic", 0.0);
+        data.Apply("navigation.magneticVariation", 90 * Deg);
+        var cut = Render(ctx, data);
+
+        var line = cut.FindAll("line").First(l => l.GetAttribute("stroke-dasharray") == "6,4");
+        await Assert.That(double.Parse(line.GetAttribute("x2")!, System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(400.0).Within(0.1);
+        await Assert.That(double.Parse(line.GetAttribute("y2")!, System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(250.0).Within(0.1);
+    }
+
+    [Test]
+    public async Task CogLine_MagneticWithoutVariation_IsNotDrawn()
+    {
+        using var ctx = new BunitContext();
+        var data = new NavigationData();
+        data.Apply("navigation.headingTrue", 0.0);
+        data.Apply("navigation.courseOverGroundMagnetic", 0.0);
+        var cut = Render(ctx, data);
+        await Assert.That(cut.FindAll("line").Count(l => l.GetAttribute("stroke-dasharray") == "6,4")).IsEqualTo(0);
+    }
+}

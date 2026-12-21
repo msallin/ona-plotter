@@ -29,10 +29,11 @@ import * as noteLayerMod from './noteLayer.js';
 import * as regionLayerMod from './regionLayer.js';
 import { installRotationSupport, attachRotation, detachRotation, setRotation,
          setOverscanEnabled, unrotatedLayer, viewportSize, fitPadding,
-         toContainerPoint, toLayoutPoint, toContainerVector } from './mapRotation.js';
+         toContainerPoint, toLayoutPoint, toContainerVector, orientationDeg } from './mapRotation.js';
 import { isTypingTarget, shortcutKey } from './keyboardShortcuts.js';
 import { buildSelfPopupHtml } from './ownBoatPopup.js';
-import { makeBoatSvg } from './boatIcons.js';
+import { setShownReference } from './directionLabel.js';
+import { makeBoatSvg, makeOwnNoHeadingSvg } from './boatIcons.js';
 import * as routeLayerMod from './routeLayer.js';
 import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 import { observeBottomStack, detachBottomStack } from './hudLayout.js';
@@ -374,20 +375,26 @@ function readMapColors() {
 // When adding an icon kind: build it in buildOwnIcons and pick it where
 // the marker's state calls for it via showOwnIcon.
 let ownIcons = null;
+// The chevron: the own boat with a true direction to point.
 const OWN_ICON_HEADING = 'heading';
+// A ring with no bow: no true direction (C# sent no icon angle). Never
+// rotated, so it can't show a heading it doesn't have.
+const OWN_ICON_RING = 'ring';
 
 function buildOwnIcons() {
     ownIcons = {
         [OWN_ICON_HEADING]: makeIcon(makeBoatSvg(MapColors.own, 30, true), 30, 'own-boat-icon'),
+        [OWN_ICON_RING]: makeIcon(makeOwnNoHeadingSvg(MapColors.own, 30), 30, 'own-boat-icon own-boat-no-heading'),
     };
 }
 
 // Shows the icon of `kind` on the own-boat marker and turns it back to
 // the rotation it showed: setIcon replaces the element that carried it.
+// The ring has no rotation to restore.
 function showOwnIcon(marker, kind) {
     marker.setIcon(ownIcons[kind]);
     marker._ownIconKind = kind;
-    rotateMarker(marker, marker._rotRad);
+    if (kind !== OWN_ICON_RING) rotateMarker(marker, marker._rotRad);
 }
 
 function rotateMarker(marker, rad) {
@@ -621,8 +628,9 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     trackLayer = L.featureGroup().addTo(map);
     // Fresh run bookkeeping for the new layer instance.
     ownTrack.reset();
-    boatMarker = L.marker([lat, lon], { icon: ownIcons[OWN_ICON_HEADING], zIndexOffset: 1000 }).addTo(map);
-    boatMarker._ownIconKind = OWN_ICON_HEADING;
+    // No direction is known until the first frame with a true angle.
+    boatMarker = L.marker([lat, lon], { icon: ownIcons[OWN_ICON_RING], zIndexOffset: 1000 }).addTo(map);
+    boatMarker._ownIconKind = OWN_ICON_RING;
     // Bind an empty popup and rebuild its content on every open so the
     // numbers match the current NavigationData snapshot rather than a
     // frozen one from the last click. updatePosition passes lat/lon and
@@ -972,6 +980,10 @@ function refreshOwnShipColors() {
     if (boatMarker) showOwnIcon(boatMarker, boatMarker._ownIconKind);
 }
 
+// Last frame's rotation ({ headUpRad, courseUpRad }, true north); read
+// by setMapOrientation so a mode switch lands at once.
+let lastRotation = null;
+
 /**
  * Batched per-tick frame update. Combines up to six individual
  * interop calls (updatePosition, addColoredTrackPoint, setCourseLine /
@@ -983,14 +995,17 @@ function refreshOwnShipColors() {
  *
  * `frame` shape (all fields optional where noted):
  *   {
- *     pos: { lat, lon, headingRad, cogRad, sogMs } | null,
+ *     pos: { lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad,
+ *            readout: { heading, cog } } | null,
  *     track: [lat, lon, speedBucket, prevLat, prevLon] | null,
  *     course: { wpLat, wpLon, arrivalRadiusMeters, stopping } | null,
  *     clearCourse: bool,
  *     current: { lat, lon, setRad, driftMs } | null,
  *     clearCurrent: true (omitted when false),
  *     laylines: { lat, lon, twdRad, twaRad, wpLat, wpLon } | null,
- *     clearLaylines: true (omitted when false)
+ *     clearLaylines: true (omitted when false),
+ *     bearingRef: { suffix, offsetDeg },
+ *     rotation: { headUpRad, courseUpRad }
  *   }
  * Any null / missing field is a no-op on that subsystem. Individual
  * export functions (updatePosition etc.) stay exported so anything
@@ -998,10 +1013,16 @@ function refreshOwnShipColors() {
  */
 export function applyFrame(frame) {
     if (!map || !frame) return;
+    // First, so the MOB label redrawn by this frame's fix already reads in
+    // it; measure labels on the chart are rewritten when it changes.
+    try {
+        if (setShownReference(frame.bearingRef)) measureLayerMod.refreshLabels();
+        frameStepSucceeded('bearingRef');
+    } catch (e) { frameStepFailed('bearingRef', e); }
     try {
         if (frame.pos) {
             const p = frame.pos;
-            updatePosition(p.lat, p.lon, p.headingRad, p.cogRad, p.sogMs, p.headingTrueRad);
+            updatePosition(p.lat, p.lon, p.iconTrueRad, p.cogTrueRad, p.sogMs, p.headingTrueRad, p.readout);
         }
         frameStepSucceeded('pos');
     } catch (e) { frameStepFailed('pos', e); }
@@ -1052,6 +1073,15 @@ export function applyFrame(frame) {
         }
         frameStepSucceeded('laylines');
     } catch (e) { frameStepFailed('laylines', e); }
+    // Course-up / head-up turn by the frame's rotation, with or without a
+    // fix (north up while the mode's true angle is missing).
+    try {
+        if (frame.rotation) {
+            lastRotation = frame.rotation;
+            if (mapOrientation !== 'north') applyMapRotation(orientationDeg(mapOrientation, lastRotation));
+        }
+        frameStepSucceeded('rotation');
+    } catch (e) { frameStepFailed('rotation', e); }
 }
 
 // applyFrame runs each overlay on its own, so one that throws (a Leaflet
@@ -1092,23 +1122,28 @@ export function setShipLinesVisible(enabled) {
     }
 }
 
-export function updatePosition(lat, lon, headingRad, cogRad, sogMs, headingTrueRad) {
+// Every angle here is radians from TRUE north, resolved in C#
+// (MapFrameBuilder): `iconTrueRad` turns the own-boat icon (null: the
+// ring), `cogTrueRad` draws the COG vector, `headingTrueRad` feeds the
+// radar. Course-up / head-up turn by the frame's `rotation` instead, so
+// they don't need a fix. `readout` is the popup text in the helm's
+// reference ({ heading: '100°M', cog: '95°T' }); nothing is drawn from it.
+export function updatePosition(lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad, readout) {
     if (!map || !boatMarker) return;
 
     // Push own-boat state into any active radar overlay so its
     // canvas can be repositioned over the new lat/lon and painted
     // heading-corrected. The radar takes only a TRUE-NORTH heading
     // (C# NavigationData.HeadingTrueResolved: true, or magnetic +
-    // variation): the display `headingRad` may be magnetic, smoothed
-    // or COG, and any of those paints echoes beside their charted
-    // objects. With null the overlay paints only spokes that carry a
-    // wire bearing; a frame with none of those clears it and reports
-    // noHeading.
+    // variation): the icon angle may be smoothed or COG, and either
+    // paints echoes beside their charted objects. With null the
+    // overlay paints only spokes that carry a wire bearing; a frame
+    // with none of those clears it and reports noHeading.
     setRadarBoatState(lat, lon, headingTrueRad ?? null);
 
     // Stash the latest snapshot on the marker so popupopen can render
     // fresh numbers without a closed-over stale copy.
-    boatMarker._onaSelfData = { lat, lon, headingRad, cogRad, sogMs };
+    boatMarker._onaSelfData = { lat, lon, iconTrueRad, cogTrueRad, sogMs, headingTrueRad, readout };
 
     // Boat marker position. Skip the DOM transform write when lat/lon
     // are unchanged - Leaflet's setLatLng re-projects + writes a
@@ -1122,7 +1157,11 @@ export function updatePosition(lat, lon, headingRad, cogRad, sogMs, headingTrueR
         boatMarker._lastLat = lat;
         boatMarker._lastLon = lon;
     }
-    rotateMarker(boatMarker, headingRad ?? cogRad);
+    // No true angle (C#'s icon chain already fell back through COG): the
+    // ring, which is never rotated.
+    const kind = Number.isFinite(iconTrueRad) ? OWN_ICON_HEADING : OWN_ICON_RING;
+    if (boatMarker._ownIconKind !== kind) showOwnIcon(boatMarker, kind);
+    if (kind === OWN_ICON_HEADING) rotateMarker(boatMarker, iconTrueRad);
 
     // Own-side CPA lines and the distance rings start at the boat.
     aisLayerMod.setBoatPosition(lat, lon);
@@ -1134,7 +1173,7 @@ export function updatePosition(lat, lon, headingRad, cogRad, sogMs, headingTrueR
     // shipLinesVisible gates the COG vector (+ tip + label). Helm
     // can hide it via the Layers panel "Show ship lines" toggle.
     const end = shipLinesVisible
-        ? vectorEnd(lat, lon, cogRad, sogMs, ownCogMinutes)
+        ? vectorEnd(lat, lon, cogTrueRad, sogMs, ownCogMinutes)
         : null;
     if (end) {
         // Polyline endpoints change only when the boat or its COG/SOG
@@ -1200,11 +1239,6 @@ export function updatePosition(lat, lon, headingRad, cogRad, sogMs, headingTrueR
 
     if (followBoat && Number.isFinite(lat) && Number.isFinite(lon)) followPan(lat, lon);
 
-    // Apply map rotation for course-up / head-up modes.
-    if (mapOrientation !== 'north') {
-        const deg = orientationDeg(boatMarker._onaSelfData);
-        if (deg != null) applyMapRotation(deg);
-    }
 
     // Vessel-anchored measure segments redraw against the fresh fix
     // (no-op without an active vessel-anchored measurement).
@@ -1984,7 +2018,8 @@ function applyFollowZoomMode() {
     }
 }
 
-// Map orientation: 'north' (default), 'course' (rotates to COG), 'head' (rotates to heading).
+// Map orientation: 'north' (default), 'course' (rotates to the true COG),
+// 'head' (rotates to the true heading).
 // Applied at once from the last fix (no 1 deg gate: a mode switch must
 // land exactly); later fixes keep it current through updatePosition.
 export function setMapOrientation(mode) {
@@ -1993,17 +2028,9 @@ export function setMapOrientation(mode) {
     // Oversize the container before turning it, so the corners are
     // already covered when the rotation starts.
     setOverscanEnabled(mode !== 'north');
-    const deg = orientationDeg(boatMarker?._onaSelfData);
-    if (deg != null) setRotation(deg);
+    setRotation(orientationDeg(mode, lastRotation));
 }
 
-// Heading-up angle for the current orientation mode, or null when the
-// fix lacks the angle that mode needs.
-function orientationDeg(fix) {
-    if (mapOrientation === 'north') return 0;
-    const rad = mapOrientation === 'course' ? fix?.cogRad : fix?.headingRad;
-    return rad == null ? null : rad * DEG;
-}
 
 // Rotates the chart so `deg` points up. mapRotation.js unwraps the
 // angle onto the previous one so the 0.5 s --map-rot transition always

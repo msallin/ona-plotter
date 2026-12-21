@@ -8352,11 +8352,13 @@ html[data-slow-client="1"] #mapDiv {
    a paused plugin can be resumed from it; otherwise it is a status
    line, not a button. It scrolls with the chart chips on compact maps
    (the sticky slot is Harbor mode's), and keeps its full text in the
-   title when the row clips it. */
+   title when the row clips it. The rotation fallback chip (course-up /
+   head-up showing north up) is the same kind of status line. */
 .collision-quiet-headline { font-weight: 700; }
-div.collision-quiet-chip { cursor: default; }
+div.collision-quiet-chip,
+div.rotation-fallback-chip { cursor: default; }
 @container map (max-width: 719px) {
-    .map-container .collision-quiet-chip { position: static; max-width: 18em; }
+    .map-container :is(.collision-quiet-chip, .rotation-fallback-chip) { position: static; max-width: 18em; }
 }
 
 /* ===== Route Editing ===== */
@@ -10448,6 +10450,14 @@ div.collision-quiet-chip { cursor: default; }
     font-size: 10px;
     fill: var(--sk-text-muted);
     opacity: 0.85;
+}
+
+/* SailSteer without a true heading: the rose is north up. Warning
+   severity, like the chart's rotation fallback chip. */
+.sailsteer-north-up {
+    font-size: 12px;
+    font-weight: 700;
+    fill: var(--sev-warn);
 }
 
 

@@ -172,8 +172,8 @@ public static class RouteForecast
     /// <summary>
     /// Tooltip text for a waypoint forecast.
     /// <code>
-    /// "14:20 · 14 kn 230° g20 · 1.2 m"
-    /// "ETA -- · 14 kn 230° g20"        (too slow for an ETA: the forecast for now)
+    /// "14:20 · 14 kn 230°T g20 · 1.2 m"
+    /// "ETA -- · 14 kn 230°T g20"        (too slow for an ETA: the forecast for now)
     /// "15.12 02:00 · beyond forecast"
     /// "14:20 · no forecast"
     /// </code>
@@ -229,7 +229,7 @@ public static class RouteForecast
 
     /// <summary>
     /// The HUD route card's one-liner for the next waypoint, e.g.
-    /// "Next WP 14:20 · 14 kn 230° g20 · 1.2 m"; null without a forecast.
+    /// "Next WP 14:20 · 14 kn 230°T g20 · 1.2 m"; null without a forecast.
     /// </summary>
     public static string? NextWaypointLine(RouteLegForecast? next) =>
         next is { Point: not null } ? "Next WP " + next.Label : null;

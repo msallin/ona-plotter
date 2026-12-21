@@ -774,7 +774,7 @@ public sealed class AppSettingsService : IAppSettings
             // CogReadoutSource supersedes the legacy preferMagneticCourse.v1
             // boolean. When no CogReadoutSource is stored, a stored legacy
             // bool maps to the smoothed variant of the same axis (the
-            // HUD COG that bool drove came from Avg.CogMean30Sec).
+            // HUD COG that bool drove was the 30 s mean).
             // LoadString swallows the
             // JSException raised in private-browsing mode so the
             // migration probe is safe on storage-disabled clients.

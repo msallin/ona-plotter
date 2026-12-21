@@ -12,6 +12,12 @@
    bottom-right (heading compass), centered-top route panel, anchor watch,
    and autopilot control. All purely data-driven; state lives in the parent. *@
 
+@{
+    // Resolved once per render: the COG value, its tooltip, the drift
+    // row and the compass ghost all read this one reading.
+    _cog = ResolveCogReadout();
+}
+
 @* === Editing safety strip ===
    While a route or polygon is being edited app.css hides the stacks
    below (.map-container.editing). This read-only strip keeps depth and
@@ -78,7 +84,7 @@
         <div class="hud-label" style="margin-top:4px;">COG</div>
         <div class="hud-value"
              title="@CogReadoutTooltip">
-            @Format.Degrees(CogReadoutValue)<span class="hud-unit">&deg;</span>
+            <DirectionValue Reading="_cog" />
         </div>
         @* lat/lon stays on a single horizontal line. Stacking them
            would keep the card narrow but cramps SOG/COG - the wider
@@ -219,7 +225,7 @@
                 {
                     <div class="hud-extra-row" title="True wind direction (compass, from)">
                         <span class="hud-extra-k" title="True Wind Direction: compass bearing the true wind is coming FROM.">TWD</span>
-                        <span class="hud-extra-v">@Format.Degrees(Data.WindDirectionTrue)&deg;</span>
+                        <span class="hud-extra-v"><DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" /></span>
                     </div>
                 }
                 @* Beaufort tracks the smoothed wind speed too; an
@@ -358,7 +364,7 @@
                         <span class="hud-extra-k">Current</span>
                         <span class="hud-extra-v">
                             @((drift * Format.MsToKnots).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))<span class="hud-unit">kn</span>
-                            &nbsp;@Format.Degrees(set)<span class="hud-unit">&deg;</span>
+                            &nbsp;<DirectionValue Reading="Directions.AsTrue(set)" />
                         </span>
                     </div>
                 }
@@ -491,10 +497,10 @@
         <div class="hud-panel hud-card autopilot-panel @(Data.AutopilotState != "standby" ? "ap-engaged" : "") @(Editing ? "ap-compact" : "")">
             <div class="hud-label">Autopilot</div>
             <div class="ap-state">@(Data.AutopilotState?.ToUpperInvariant() ?? "--")</div>
-            @if (Data.AutopilotTargetHeading is not null)
+            @if (Data.AutopilotTargetHeadingReading is not null)
             {
                 <div class="hud-value route-value" style="font-size:1.1rem;">
-                    @Format.Degrees(Data.AutopilotTargetHeading)<span class="hud-unit">&deg;</span>
+                    <DirectionValue Reading="Data.AutopilotTargetHeadingReading" />
                 </div>
             }
             @* Heading nudge buttons. Disabled in standby (the boat
@@ -596,17 +602,22 @@
             @SvgTextCls(0, 19, "S", "hud-dial-cardinal-minor", 7)
             @SvgTextCls(-18, 0, "W", "hud-dial-cardinal-minor", 7)
             @* Needle shape: wide arrowhead forward, short tail. Rotated as a
-               whole so the pointer always tracks heading. *@
-            <g class="compass-rose" style="transform: rotate(@HeadingDegStr);">
-                <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#60a5fa" stroke="none"/>
-                <polygon points="0,12 3,4 0,6 -3,4" fill="rgba(96,165,250,0.5)" stroke="none"/>
-            </g>
+               whole so the pointer always tracks heading. No heading, no
+               needle (one at 000 would read as a heading). *@
+            @if (LastHeading is not null)
+            {
+                <g class="compass-rose" style="transform: rotate(@HeadingDegStr);">
+                    <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#60a5fa" stroke="none"/>
+                    <polygon points="0,12 3,4 0,6 -3,4" fill="rgba(96,165,250,0.5)" stroke="none"/>
+                </g>
+            }
             @* COG ghost pointer: hollow triangle pointing along the
-               course-over-ground vector. The angular delta against the
-               heading needle reads as leeway / set pre-attentively
-               (the arrow drifting off the boat axis). Hidden when COG
-               isn't published yet. *@
-            @if (Data.CourseOverGround is not null)
+               course-over-ground vector, in the needle's reference. The
+               angular delta against the heading needle reads as leeway /
+               set pre-attentively (the arrow drifting off the boat axis).
+               Hidden when COG isn't published yet, or can't be put in the
+               needle's reference. *@
+            @if (CompassCog is not null)
             {
                 <g class="compass-cog-ghost" style="transform: rotate(@CourseDegStr);">
                     <polygon points="0,-20 4.5,-7 0,-9 -4.5,-7"
@@ -621,11 +632,11 @@
         @* Suffix T or M so the helm knows which reference the number
            is in. With 15° magnetic variation in some cruising grounds
            that's the difference between the rocks and the channel.
-           Derived from PreferMagneticHeading so the label always
-           matches the value actually being displayed. Degree symbol
-           sits inline (white) with the value; only the T/M suffix
-           dims to the muted unit colour. *@
-        <div class="hud-value">@Format.Degrees(Data.Heading)&deg;@if (Data.Heading is not null) {<span class="hud-unit">@(Data.PreferMagneticHeading ? "M" : "T")</span>}</div>
+           Taken from the reading itself, not the preference: a helm on
+           magnetic whose server publishes only headingTrue reads a true
+           number, labelled T. Degree symbol sits inline (white) with the
+           value; only the T/M suffix dims to the muted unit colour. *@
+        <div class="hud-value"><DirectionValue Reading="Data.HeadingReading" /></div>
         @if (IsExpanded(CornerBottomRight))
         {
             <div class="hud-extra">
@@ -642,17 +653,13 @@
                    a helm cruising on magnetic still sees true heading
                    when they want to cross-check the chart's true grid,
                    and vice versa. *@
-                @{
-                    double? altHeadingRad = Data.PreferMagneticHeading
-                        ? Data.HeadingTrue
-                        : Data.HeadingMagnetic;
-                    string altSuffix = Data.PreferMagneticHeading ? "T" : "M";
-                }
-                @if (altHeadingRad is not null)
+                @* The companion is the reference the primary does NOT show:
+                   the primary may itself be the fallback reference. *@
+                @if (AlternateHeading is { } alt)
                 {
-                    <div class="hud-extra-row" title="@(Data.PreferMagneticHeading ? "True heading - companion to the primary magnetic reading." : "Magnetic heading - companion to the primary true reading.")">
+                    <div class="hud-extra-row" title="@(alt.Reference == OnaPlotter.Models.NorthReference.True ? "True heading - companion to the primary magnetic reading." : "Magnetic heading - companion to the primary true reading.")">
                         <span class="hud-extra-k">HDG</span>
-                        <span class="hud-extra-v">@Format.Degrees(altHeadingRad)&deg;<span class="hud-unit">@altSuffix</span></span>
+                        <span class="hud-extra-v"><DirectionValue Reading="alt" /></span>
                     </div>
                 }
 
@@ -689,14 +696,14 @@
                         {
                             <div class="hud-extra-row" title="Autopilot target heading (true).">
                                 <span class="hud-extra-k">AP tgt</span>
-                                <span class="hud-extra-v">@Format.Degrees(Data.AutopilotTargetHeading)&deg;<span class="hud-unit">T</span></span>
+                                <span class="hud-extra-v"><DirectionValue Reading="Directions.Reading(Data.AutopilotTargetHeading, NorthReference.True)" /></span>
                             </div>
                         }
                         @if (Data.AutopilotTargetHeadingMagnetic is not null)
                         {
                             <div class="hud-extra-row" title="Autopilot target heading (magnetic).">
                                 <span class="hud-extra-k">AP tgt</span>
-                                <span class="hud-extra-v">@Format.Degrees(Data.AutopilotTargetHeadingMagnetic)&deg;<span class="hud-unit">M</span></span>
+                                <span class="hud-extra-v"><DirectionValue Reading="Directions.Reading(Data.AutopilotTargetHeadingMagnetic, NorthReference.Magnetic)" /></span>
                             </div>
                         }
                     }
@@ -827,7 +834,7 @@
     /// </summary>
     public Task RefreshAsync(HudLiveInputs live)
     {
-        LastHeadingRad = live.LastHeadingRad;
+        LastHeading = live.LastHeading;
         AnchorDragging = live.AnchorDragging;
         DepthTrendMetersPerMinute = live.DepthTrendMetersPerMinute;
         WaypointArrivalRadiusMeters = live.WaypointArrivalRadiusMeters;
@@ -839,8 +846,9 @@
         return InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>Current heading in radians; used to draw the compass needle.</summary>
-    [Parameter] public double? LastHeadingRad { get; set; }
+    /// <summary>The sticky last heading with its reference; draws the
+    /// compass needle, and the COG ghost is put in its reference.</summary>
+    [Parameter] public OnaPlotter.Models.DirectionReading? LastHeading { get; set; }
 
     /// <summary>Set when the anchor alarm is dragging outside its max radius.</summary>
     [Parameter] public bool AnchorDragging { get; set; }
@@ -1047,25 +1055,44 @@
     [Parameter] public string CogReadoutSource { get; set; } =
         OnaPlotter.Utilities.CogSourceResolver.DefaultSetting;
 
-    private double? CogReadoutValue => OnaPlotter.Utilities.CogSourceResolver.Resolve(
+    // The COG readout of the render in progress (set at the top of the
+    // markup from ResolveCogReadout).
+    private OnaPlotter.Models.DirectionReading? _cog;
+
+    private OnaPlotter.Models.DirectionReading? ResolveCogReadout() => OnaPlotter.Utilities.CogSourceResolver.ResolveReading(
         OnaPlotter.Utilities.CogSourceResolver.Parse(CogReadoutSource),
         Data,
         smoothedTrue: Avg.CogTrueMean30Sec,
         smoothedMagnetic: Avg.CogMagneticMean30Sec);
 
+    // Describes the value shown, not the pick: a smoothed magnetic pick
+    // on a true-only server shows the true mean (or the live true COG).
     private string CogReadoutTooltip
     {
         get
         {
-            var src = OnaPlotter.Utilities.CogSourceResolver.Parse(CogReadoutSource);
-            var smoothed = OnaPlotter.Utilities.CogSourceResolver.IsSmoothed(src);
-            var mag = OnaPlotter.Utilities.CogSourceResolver.IsMagnetic(src);
-            var axisLabel = mag ? "magnetic" : "true";
+            if (_cog is not { } r) return "COG not published";
+            bool magnetic = r.Reference == OnaPlotter.Models.NorthReference.Magnetic;
+            bool smoothed = OnaPlotter.Utilities.CogSourceResolver.IsSmoothed(
+                    OnaPlotter.Utilities.CogSourceResolver.Parse(CogReadoutSource))
+                && (magnetic ? Avg.CogMagneticMean30Sec : Avg.CogTrueMean30Sec) is not null;
+            var axisLabel = magnetic ? "magnetic" : "true";
             return smoothed
                 ? $"30 s mean COG ({axisLabel})"
                 : $"Live COG ({axisLabel})";
         }
     }
+
+    /// <summary>The heading in the reference the primary HDG does not
+    /// show, for the expanded card; null when that path isn't published.</summary>
+    private OnaPlotter.Models.DirectionReading? AlternateHeading => Data.HeadingReading?.Reference switch
+    {
+        OnaPlotter.Models.NorthReference.Magnetic when Data.HeadingTrue is double t =>
+            new OnaPlotter.Models.DirectionReading(t, OnaPlotter.Models.NorthReference.True),
+        OnaPlotter.Models.NorthReference.True when Data.HeadingMagnetic is double m =>
+            new OnaPlotter.Models.DirectionReading(m, OnaPlotter.Models.NorthReference.Magnetic),
+        _ => null,
+    };
 
     // Single source of truth for "is this corner showing its extras".
     // Global toggle wins over per-corner click state; that way enabling
@@ -1148,35 +1175,34 @@
     // Always returns the rounded delta (including 0) when both inputs
     // are present, so the row stays visible at zero crossings - hiding-
     // on-zero made the HUD flap as the value oscillated through 0.
-    private int? LeewayDeg
-    {
-        get
-        {
-            if (Data.CourseOverGround is not double cog || Data.Heading is not double hdg) return null;
-            double delta = (cog - hdg) * RadToDeg;
-            // Normalise to [-180, 180].
-            while (delta > 180) delta -= 360;
-            while (delta < -180) delta += 360;
-            return (int)Math.Round(delta);
-        }
-    }
+    // Compared in one reference (Directions.SignedDifference): a true COG
+    // against a magnetic heading would show the variation as drift.
+    // The COG is the one the card above shows (_cog), so drift agrees
+    // with the numbers beside it; rounded like Format (half away from 0).
+    private int? LeewayDeg =>
+        _cog is { } cog && Data.HeadingReading is { } hdg
+        && OnaPlotter.Utilities.Directions.SignedDifference(cog, hdg, Data.MagneticVariation) is double d
+            ? (int)Math.Round(d * RadToDeg, MidpointRounding.AwayFromZero)
+            : null;
 
     // Autopilot heading error: signed shortest-way-round delta between
     // target heading and current heading, degrees. Null when either
     // input is missing, when the AP is in wind mode (target is an AWA,
     // not a compass course), or when the magnitude is below 1 deg
     // (sensor / digitisation noise). Consumed by the extended HDG HUD.
+    // Target and heading are compared in one reference
+    // (Directions.SignedDifference): the true target against a magnetic
+    // heading would show the variation as a steering error.
     private int? HeadingErrorDeg
     {
         get
         {
             if (Data.AutopilotState is null) return null;
             if (string.Equals(Data.AutopilotState, "wind", StringComparison.OrdinalIgnoreCase)) return null;
-            if (Data.AutopilotTargetHeading is not double tgt || Data.Heading is not double hdg) return null;
-            double delta = (tgt - hdg) * RadToDeg;
-            while (delta > 180) delta -= 360;
-            while (delta < -180) delta += 360;
-            int rounded = (int)Math.Round(delta);
+            if (Data.AutopilotTargetHeadingReading is not { } tgt || Data.HeadingReading is not { } hdg) return null;
+            if (OnaPlotter.Utilities.Directions.SignedDifference(tgt, hdg, Data.MagneticVariation) is not double d)
+                return null;
+            int rounded = (int)Math.Round(d * RadToDeg);
             return Math.Abs(rounded) >= 1 ? rounded : null;
         }
     }
@@ -1308,18 +1334,30 @@
         }
     }
 
-    private double HeadingRad => LastHeadingRad ?? 0;
-    private string HeadingDegStr => $"{(HeadingRad * RadToDeg):F0}deg";
+    // The needle is the sticky last heading (LastHeading, the page's copy
+    // of Data.HeadingReading); without one there is no needle, rather
+    // than one pointing at 000.
+    private string HeadingDegStr => $"{((LastHeading?.Rad ?? 0) * RadToDeg):F0}deg";
 
     /// <summary>
-    /// COG rotation in degrees, formatted for the SVG transform. Used
-    /// by the hollow ghost pointer on the compass: drifting arrow off
-    /// the heading needle = leeway/set in one glance.
+    /// The COG for the hollow ghost pointer on the compass, in the
+    /// needle's reference (the dial's north is the heading's north):
+    /// drifting arrow off the heading needle = leeway/set in one glance,
+    /// so a COG in the other reference must not add the variation to it.
+    /// Null hides the ghost: no COG, no needle to compare it with, or the
+    /// references differ and no variation is known. The COG is the one
+    /// the HUD shows (<see cref="_cog"/>).
     /// </summary>
-    private string CourseDegStr =>
-        Data.CourseOverGround is not null
-            ? $"{(Data.CourseOverGround.Value * RadToDeg):F0}deg"
-            : "0deg";
+    private OnaPlotter.Models.DirectionReading? CompassCog =>
+        _cog is { } cog && LastHeading is { } hdg
+            ? OnaPlotter.Utilities.Directions.Convert(cog, hdg.Reference, Data.MagneticVariation)
+            : null;
+
+    /// <summary>
+    /// COG rotation in degrees, formatted for the SVG transform (see
+    /// <see cref="CompassCog"/>).
+    /// </summary>
+    private string CourseDegStr => $"{((CompassCog?.Rad ?? 0) * RadToDeg):F0}deg";
 
     /// <summary>
     /// Explains why the ANCHOR TIDE alarm can't fire right now, or returns
@@ -1357,7 +1395,8 @@
             RouteTimeToGo: Data.ActiveRouteTimeToGo,
             Stopping: CourseStopping,
             RouteDistanceTotal: ActiveRouteDistanceTotal,
-            NextWpForecast: BigType ? NextWpForecastForActiveLeg() : null);
+            NextWpForecast: BigType ? NextWpForecastForActiveLeg() : null,
+            Shown: Data.ShownReference);
 
     private OnaPlotter.Components.Map.Hud.HudAnchorCard.AnchorHudSnapshot BuildAnchorSnapshot() =>
         new(
@@ -1381,7 +1420,8 @@
                 && Data.AnchorLatitude is double anchorLat && Data.AnchorLongitude is double anchorLon
                 ? GeoMath.BearingDeg(lat, lon, anchorLat, anchorLon) * GeoMath.DegToRad
                 : null,
-            Incomplete: Data.AnchorIncomplete);
+            Incomplete: Data.AnchorIncomplete,
+            Shown: Data.ShownReference);
 
     // NOAA / UKHO station names often run 40+ chars. The BL depth-
     // card width budget is tight; a long name pushes the row off the

@@ -108,6 +108,14 @@ public sealed class NavigationData
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
+    /// <summary>Where a rejected input is reported; set by the SignalK
+    /// client. Null (tests, design time) reports nothing.</summary>
+    public Microsoft.Extensions.Logging.ILogger? Logger { get; set; }
+
+    // One warning per instance: a misconfigured source repeats the value
+    // every second.
+    private bool _variationRejectionLogged;
+
     /// <summary>
     /// Returns a freshness category for a timestamped field. Lets the
     /// HUD render "live" / "stale" / "dead" without each card reinventing
@@ -166,9 +174,38 @@ public sealed class NavigationData
     /// <see cref="PreferMagneticHeading"/>. Falls back to the other side
     /// if the preferred one isn't published so HUDs keep a number when
     /// only one of the two paths is live on the server.</summary>
-    public double? Heading => PreferMagneticHeading
-        ? HeadingMagnetic ?? HeadingTrue
-        : HeadingTrue ?? HeadingMagnetic;
+    public double? Heading => HeadingReading?.Rad;
+
+    /// <summary><see cref="Heading"/> with the north it is measured from:
+    /// the fallback can make a helm who prefers magnetic read a true
+    /// heading, and the readout has to say so.</summary>
+    public DirectionReading? HeadingReading => PreferMagneticHeading
+        ? Reading(HeadingMagnetic, NorthReference.Magnetic) ?? Reading(HeadingTrue, NorthReference.True)
+        : Reading(HeadingTrue, NorthReference.True) ?? Reading(HeadingMagnetic, NorthReference.Magnetic);
+
+    private static DirectionReading? Reading(double? rad, NorthReference reference) =>
+        rad is double r ? new DirectionReading(r, reference) : null;
+
+    /// <summary>
+    /// A magnetic direction turned to true north with
+    /// <see cref="MagneticVariation"/> (<see cref="OnaPlotter.Utilities.Directions.MagneticToTrue"/>),
+    /// in 0..2π. Null without a variation: an uncorrected magnetic
+    /// direction drawn on the true-north chart is off by the local
+    /// variation, so a geometry consumer must not guess.
+    /// </summary>
+    public double? MagneticToTrue(double magneticRad) =>
+        MagneticVariation is double v ? OnaPlotter.Utilities.Directions.MagneticToTrue(magneticRad, v) : null;
+
+    /// <summary>The reference a bearing or course the app knows in true
+    /// north is shown in: the helm's <see cref="PreferMagneticCourse"/>,
+    /// magnetic only with a known variation
+    /// (<see cref="OnaPlotter.Utilities.Directions.ShownReference"/>).</summary>
+    public OnaPlotter.Utilities.ShownReference ShownReference =>
+        OnaPlotter.Utilities.Directions.ShownReference(PreferMagneticCourse, MagneticVariation);
+
+    /// <summary>A bearing or course known in true north as the helm reads
+    /// it (<see cref="ShownReference"/>).</summary>
+    public DirectionReading? ShowTrue(double? trueRad) => ShownReference.Show(trueRad);
 
     /// <summary>True-north heading in radians (0..2π), independent of the
     /// helm's <see cref="PreferMagneticHeading"/> display preference.
@@ -185,28 +222,19 @@ public sealed class NavigationData
     /// radar picture by the local variation, putting echoes beside the
     /// charted objects they belong to, so a consumer without a true
     /// heading must say so rather than guess.</summary>
-    public double? HeadingTrueResolved
-    {
-        get
-        {
-            if (HeadingTrue is double t) return t;
-            if (HeadingMagnetic is not double m || MagneticVariation is not double v) return null;
-            const double TwoPi = 2 * Math.PI;
-            double r = (m + v) % TwoPi;
-            if (r >= 0) return r;
-            // A remainder a hair below zero rounds up to exactly 2π when
-            // shifted; that is north.
-            r += TwoPi;
-            return r < TwoPi ? r : 0;
-        }
-    }
+    public double? HeadingTrueResolved =>
+        HeadingTrue ?? (HeadingMagnetic is double m ? MagneticToTrue(m) : null);
 
     /// <summary>Course-over-ground in radians, picking true or magnetic
     /// per <see cref="PreferMagneticCourse"/>. Same fallback rule as
     /// <see cref="Heading"/>.</summary>
-    public double? CourseOverGround => PreferMagneticCourse
-        ? CourseOverGroundMagnetic ?? CourseOverGroundTrue
-        : CourseOverGroundTrue ?? CourseOverGroundMagnetic;
+    public double? CourseOverGround => CourseOverGroundReading?.Rad;
+
+    /// <summary><see cref="CourseOverGround"/> with the north it is
+    /// measured from (the preferred path may be missing).</summary>
+    public DirectionReading? CourseOverGroundReading => PreferMagneticCourse
+        ? Reading(CourseOverGroundMagnetic, NorthReference.Magnetic) ?? Reading(CourseOverGroundTrue, NorthReference.True)
+        : Reading(CourseOverGroundTrue, NorthReference.True) ?? Reading(CourseOverGroundMagnetic, NorthReference.Magnetic);
 
     /// <summary>Raw <c>navigation.magneticVariation</c> (radians, east
     /// positive, so true = magnetic + variation). Null when the server
@@ -214,31 +242,28 @@ public sealed class NavigationData
     public double? MagneticVariation { get; private set; }
 
     /// <summary>True-north course over ground in radians (0..2π) for
-    /// geometry against other vessels: CPA, COLREGS, anything mixed with
-    /// AIS COG, which is always true. Independent of
-    /// <see cref="PreferMagneticCourse"/>, which only drives display.
-    /// Resolution order:
-    /// <list type="number">
-    /// <item><see cref="CourseOverGroundTrue"/> when published.</item>
-    /// <item><see cref="CourseOverGroundMagnetic"/> +
-    /// <see cref="MagneticVariation"/> when both are known.</item>
-    /// <item><see cref="CourseOverGroundMagnetic"/> uncorrected, as a last
-    /// resort: off by the local variation, but a slightly-wrong course
-    /// still produces a collision warning where no course produces none.</item>
-    /// </list>
-    /// Null when no COG is published.</summary>
-    public double? CourseOverGroundTrueResolved
-    {
-        get
-        {
-            if (CourseOverGroundTrue is double t) return t;
-            if (CourseOverGroundMagnetic is not double m) return null;
-            if (MagneticVariation is not double v) return m;
-            const double TwoPi = 2 * Math.PI;
-            double r = (m + v) % TwoPi;
-            return r < 0 ? r + TwoPi : r;
-        }
-    }
+    /// anything drawn or classified against true north: the own CPA
+    /// point, COLREGS, the SailSteer course line, the recorded track.
+    /// <see cref="CourseOverGroundTrue"/>, else
+    /// <see cref="CourseOverGroundMagnetic"/> + <see cref="MagneticVariation"/>;
+    /// null otherwise, never the uncorrected magnetic value.</summary>
+    public double? CourseOverGroundTrueStrict =>
+        CourseOverGroundTrue
+        ?? (CourseOverGroundMagnetic is double m ? MagneticToTrue(m) : null);
+
+    /// <summary>Course for the CPA ALARM only: <see cref="CourseOverGroundTrueStrict"/>,
+    /// else the uncorrected <see cref="CourseOverGroundMagnetic"/> as an
+    /// approximation (<see cref="CourseOverGroundIsApproximate"/>): off by
+    /// the local variation, but a slightly wrong course still raises a
+    /// collision warning where no course raises none. Nothing is drawn or
+    /// classified from the approximation. Null when no COG is published.</summary>
+    public double? CourseOverGroundTrueResolved =>
+        CourseOverGroundTrueStrict ?? CourseOverGroundMagnetic;
+
+    /// <summary>True when <see cref="CourseOverGroundTrueResolved"/> is the
+    /// uncorrected magnetic COG (no true COG, no variation).</summary>
+    public bool CourseOverGroundIsApproximate =>
+        CourseOverGroundTrueStrict is null && CourseOverGroundMagnetic is not null;
 
     public double? WindAngleApparent { get; private set; }
     public double? WindSpeedApparent { get; private set; }
@@ -437,6 +462,14 @@ public sealed class NavigationData
     /// published.</summary>
     public double? AutopilotTargetHeadingMagnetic { get; private set; }
 
+    /// <summary>The autopilot's target heading in the helm's heading
+    /// reference (<see cref="PreferMagneticHeading"/>), the other one
+    /// standing in when the preferred one isn't published; same rule as
+    /// <see cref="HeadingReading"/>, so the two compare directly.</summary>
+    public DirectionReading? AutopilotTargetHeadingReading => PreferMagneticHeading
+        ? Reading(AutopilotTargetHeadingMagnetic, NorthReference.Magnetic) ?? Reading(AutopilotTargetHeading, NorthReference.True)
+        : Reading(AutopilotTargetHeading, NorthReference.True) ?? Reading(AutopilotTargetHeadingMagnetic, NorthReference.Magnetic);
+
     /// <summary>Autopilot target apparent wind angle in wind mode
     /// (<c>steering.autopilot.target.windAngleApparent</c>), radians,
     /// -PI..+PI relative to bow. Typical use: AP holds the boat at
@@ -535,8 +568,23 @@ public sealed class NavigationData
                     break;
                 case "navigation.magneticVariation":
                     // Non-finite variation would poison every true-COG
-                    // consumer; keep the previous value instead.
+                    // consumer; keep the previous value instead. Above pi
+                    // in magnitude it isn't a variation in radians at all
+                    // (a source publishing degrees: "12" would turn every
+                    // true direction by 688 deg), so it is refused too.
                     if (!double.IsFinite(value.Value)) return false;
+                    if (Math.Abs(value.Value) > Math.PI)
+                    {
+                        if (!_variationRejectionLogged)
+                        {
+                            _variationRejectionLogged = true;
+                            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
+                                Logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+                                "navigation.magneticVariation {Value} is outside -pi..pi radians (degrees?); ignored, true directions keep the last valid variation",
+                                value.Value);
+                        }
+                        return false;
+                    }
                     MagneticVariation = value;
                     break;
                 case "environment.depth.belowTransducer":

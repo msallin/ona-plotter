@@ -9,7 +9,7 @@ namespace OnaPlotter.Components.Map;
 /// page-level services rather than <see cref="NavigationData"/>).
 /// </summary>
 public sealed record HudLiveInputs(
-    double? LastHeadingRad,
+    DirectionReading? LastHeading,
     bool AnchorDragging,
     double? DepthTrendMetersPerMinute,
     double WaypointArrivalRadiusMeters,
@@ -40,6 +40,10 @@ public readonly record struct HudSnapshot(
     public readonly record struct MotionPart(
         long Sog, long SogMean, long Stw,
         long Cog, long CogTrueMean, long CogMagneticMean,
+        // Which references are published and the variation decide the
+        // T / M suffixes, the alternate heading and the conversions
+        // (Directions), so each change repaints.
+        long CogTrue, long CogMagnetic, bool PreferMagneticCourse, long Variation,
         long Hdg, long HdgTrue, long HdgMagnetic, bool PreferMagneticHeading,
         long LatMinutes, long LonMinutes);
 
@@ -66,7 +70,7 @@ public readonly record struct HudSnapshot(
         long TargetWindAngle, long Rudder);
 
     public readonly record struct LivePart(
-        long LastHeading, bool AnchorDragging, long DepthTrend,
+        long LastHeading, NorthReference? LastHeadingReference, bool AnchorDragging, long DepthTrend,
         long ArrivalRadius, bool CourseStopping, long RouteDistTotal);
 
     /// <summary>Quantises a nullable value; <see cref="long.MinValue"/>
@@ -96,6 +100,8 @@ public readonly record struct HudSnapshot(
             new MotionPart(
                 Q(data.SpeedOverGround, 1), Q(avg.SogMean30Sec, 1), Q(data.SpeedThroughWater, 1),
                 Q(data.CourseOverGround, 2), Q(avg.CogTrueMean30Sec, 2), Q(avg.CogMagneticMean30Sec, 2),
+                Q(data.CourseOverGroundTrue, 2), Q(data.CourseOverGroundMagnetic, 2),
+                data.PreferMagneticCourse, Q(data.MagneticVariation, 3),
                 Q(data.Heading, 2), Q(data.HeadingTrue, 2), Q(data.HeadingMagnetic, 2),
                 data.PreferMagneticHeading,
                 Q(data.Latitude * 60, 3), Q(data.Longitude * 60, 3)),
@@ -134,7 +140,7 @@ public readonly record struct HudSnapshot(
                 Q(data.AutopilotTargetHeading, 2), Q(data.AutopilotTargetHeadingMagnetic, 2),
                 Q(data.AutopilotTargetWindAngle, 2), Q(data.RudderAngle, 2)),
             new LivePart(
-                Q(live.LastHeadingRad, 2), live.AnchorDragging, Q(live.DepthTrendMetersPerMinute, 1),
+                Q(live.LastHeading?.Rad, 2), live.LastHeading?.Reference, live.AnchorDragging, Q(live.DepthTrendMetersPerMinute, 1),
                 Q(live.WaypointArrivalRadiusMeters, 0), live.CourseStopping,
                 Q(live.ActiveRouteDistanceTotal, 0)),
             minute);

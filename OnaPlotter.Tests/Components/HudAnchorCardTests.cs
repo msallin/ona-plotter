@@ -348,4 +348,27 @@ public class HudAnchorCardTests
         await Assert.That(card.HasAttribute("tabindex")).IsFalse();
         await Assert.That(card.HasAttribute("role")).IsFalse();
     }
+
+    [Test]
+    public async Task Bearing_HelmOnMagnetic_NumberReadsMagnetic_NeedleStaysTrue()
+    {
+        // Bearing 90°T, 10° east variation, helm on magnetic: the number
+        // reads 80°M; the needle on the true-north dial stays at 90.
+        using var ctx = new Bunit.BunitContext();
+        var shown = OnaPlotter.Utilities.Directions.ShownReference(true, 10 * Math.PI / 180);
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(bearingTrue: Math.PI / 2) with { Shown = shown }));
+        await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("80°M");
+        await Assert.That(cut.Find(".anchor-bearing").GetAttribute("title")).IsEqualTo("Bearing back to anchor: 80°M");
+        await Assert.That(cut.Find(".anchor-bearing g").GetAttribute("style")).Contains("rotate(90deg)");
+    }
+
+    [Test]
+    public async Task Bearing_DefaultReference_SaysT()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p
+            .Add(x => x.Snapshot, Snap(bearingTrue: Math.PI / 2)));
+        await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("90°T");
+    }
 }

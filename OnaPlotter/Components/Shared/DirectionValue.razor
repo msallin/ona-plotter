@@ -1,0 +1,26 @@
+@* A direction as the helm reads it: whole degrees, the degree sign and
+   the T / M of the reference the number is actually in, the reference
+   in the caller's unit style. Every Razor site that prints a heading,
+   course or bearing renders through this, with the reading resolved by
+   NavigationData / Directions, so no site picks a suffix of its own.
+   Renders "--°" without a reading. *@
+
+@using OnaPlotter.Models
+
+@if (Reading is { } r)
+{
+    @Format.Degrees(r.Rad)<text>&deg;</text><span class="@UnitClass">@r.Suffix</span>
+}
+else
+{
+    <text>--&deg;</text>
+}
+
+@code {
+    /// <summary>The direction and its reference; null shows dashes.</summary>
+    [Parameter] public DirectionReading? Reading { get; set; }
+
+    /// <summary>Class of the T / M span (the site's unit style, e.g.
+    /// <c>hud-unit</c>).</summary>
+    [Parameter] public string UnitClass { get; set; } = "hud-unit";
+}

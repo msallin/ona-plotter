@@ -16,7 +16,7 @@ public class BuddiesSectionTests
 
     private static VesselListEntry Vessel(string ctx, string name, string? mmsi, double? distNm = null) =>
         new(Context: ctx, DisplayName: name, Mmsi: mmsi,
-            CpaNm: null, TcpaMin: null, DistanceNm: distNm, BearingDeg: null,
+            CpaNm: null, TcpaMin: null, DistanceNm: distNm, Bearing: null,
             SogKn: null, ShipType: null, IsBuddy: true,
             ColregsLabel: null, ColregsRole: null);
 

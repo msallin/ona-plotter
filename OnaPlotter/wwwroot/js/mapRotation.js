@@ -107,6 +107,23 @@ export function overscanFor(width, height) {
     };
 }
 
+/**
+ * Chart angle (deg) that puts the mode's direction straight up, from the
+ * last frame's `rotation` (C# FrameRotation, true north like the chart,
+ * sent with or without a fix): head-up turns by `headUpRad`, course-up by
+ * `courseUpRad` (the own COG vector). A missing angle is north up, never
+ * the last angle: C# ChartRotation shows the chip that says so.
+ *
+ * Example: 'head', { headUpRad: Math.PI / 2 } -> 90;
+ *          'course', { courseUpRad: null } -> 0.
+ */
+export function orientationDeg(mode, rotation) {
+    const rad = mode === 'head' ? rotation?.headUpRad
+        : mode === 'course' ? rotation?.courseUpRad
+        : null;
+    return Number.isFinite(rad) ? rad * 180 / Math.PI : 0;
+}
+
 // Rotation state of the one map that can rotate (the chart page).
 let rotatedMap = null;
 let rotationDeg = 0;

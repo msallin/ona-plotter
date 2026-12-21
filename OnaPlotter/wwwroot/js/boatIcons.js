@@ -58,6 +58,25 @@ export function shipTypeGlyph(category) {
     }
 }
 
+/**
+ * Own boat with no true direction to draw: C# sends no icon angle (a
+ * magnetic heading and COG without a published variation, or none at
+ * all). A ring has no bow, so the chart never shows a heading it does
+ * not know; an unturned chevron would read as 000 deg. Same colour,
+ * white outline and halo as the own chevron.
+ */
+export function makeOwnNoHeadingSvg(fill, size) {
+    const s = size || 30;
+    const h = s / 2;
+    const r = h - 6;
+    return `<svg width="${s}" height="${s}" viewBox="-${h} -${h} ${s} ${s}">`
+         + `<circle cx="0" cy="0" r="${r}" ${HALO} stroke-width="6"/>`
+         + `<circle cx="0" cy="0" r="${r}" fill="none" stroke="#fff" stroke-width="4.4"/>`
+         + `<circle cx="0" cy="0" r="${r}" fill="none" stroke="${fill}" stroke-width="2.6"/>`
+         + `<circle cx="0" cy="0" r="2.2" fill="${fill}" stroke="#fff" stroke-width="1"/>`
+         + `</svg>`;
+}
+
 /** Open triangle with a centre dot for a radar (ARPA / MARPA) target. */
 export function makeRadarSvg(fill, size) {
     const s = size || 22;

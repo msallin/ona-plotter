@@ -242,4 +242,44 @@ public class VesselListBuilderTests
         await Assert.That(second).IsSameReferenceAs(first);
         await Assert.That(moved).IsNotSameReferenceAs(first);
     }
+
+    [Test]
+    public async Task Build_Bearing_InTheHelmsCourseReference()
+    {
+        // Target due north (0°T); helm on magnetic, 10° east variation:
+        // the list reads 350°M.
+        var now = DateTime.UtcNow;
+        var north = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 0.01, OwnLon, 5.0, Math.PI, now);
+        var own = Own();
+        own.PreferMagneticCourse = true;
+        own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
+
+        var entry = NewBuilder().Build([north], own, new FakeSettings(), now).Single();
+        await Assert.That(entry.Bearing!.Value.Reference).IsEqualTo(NorthReference.Magnetic);
+        await Assert.That(entry.Bearing!.Value.Rad * 180 / Math.PI).IsEqualTo(350).Within(1e-6);
+    }
+
+    [Test]
+    public async Task Build_Bearing_HelmOnMagneticWithoutVariation_IsTrue()
+    {
+        var now = DateTime.UtcNow;
+        var north = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 0.01, OwnLon, 5.0, Math.PI, now);
+        var own = Own();
+        own.PreferMagneticCourse = true;
+        var entry = NewBuilder().Build([north], own, new FakeSettings(), now).Single();
+        await Assert.That(entry.Bearing!.Value.Reference).IsEqualTo(NorthReference.True);
+    }
+
+    [Test]
+    public async Task KeyFor_VariationArriving_RebuildsTheList()
+    {
+        var now = DateTime.UtcNow;
+        var s = new FakeSettings();
+        var own = Own();
+        own.PreferMagneticCourse = true;
+        var a = VesselListBuilder.KeyFor(own, s, 0, now);
+        own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
+        var b = VesselListBuilder.KeyFor(own, s, 0, now);
+        await Assert.That(a).IsNotEqualTo(b);
+    }
 }

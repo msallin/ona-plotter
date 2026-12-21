@@ -75,14 +75,12 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public RollingDirectionSeries Twa { get; }
     public RollingScalarSeries Sog { get; }
     public RollingScalarSeries Vmg { get; }
-    public RollingDirectionSeries Cog { get; }
     /// <summary>Per-axis COG buffers. Sample directly off the raw
     /// <c>CourseOverGroundTrue</c> / <c>CourseOverGroundMagnetic</c>
     /// fields so the helm's CogReadoutSource / OwnCogVectorSource
     /// pick can mix true-smoothed and magnetic-smoothed without one
     /// buffer's pre-flip samples poisoning the other after a pick
-    /// change. The legacy combined <see cref="Cog"/> buffer is kept
-    /// for the back-compat <see cref="CogMean30Sec"/> path.</summary>
+    /// change.</summary>
     public RollingDirectionSeries CogTrue { get; }
     public RollingDirectionSeries CogMagnetic { get; }
 
@@ -113,10 +111,8 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
         // chip without re-instrumenting the sampler.
         Sog = new RollingScalarSeries(TimeSpan.FromMinutes(5), _time);
         Vmg = new RollingScalarSeries(TimeSpan.FromMinutes(5), _time);
-        Cog = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
-        // Per-axis: same retention as the combined buffer; sampled
-        // off the raw True / Magnetic fields independently of the
-        // helm's PreferMagneticCourse pick.
+        // Per-axis, 5 min retention; sampled off the raw True / Magnetic
+        // fields independently of the helm's PreferMagneticCourse pick.
         CogTrue = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
         CogMagnetic = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
 
@@ -139,7 +135,6 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public double? AwsMean10Min => Aws.Mean(TimeSpan.FromMinutes(10));
     public double? SogMean30Sec => Sog.Mean(TimeSpan.FromSeconds(30));
     public double? VmgMean1Min => Vmg.Mean(TimeSpan.FromMinutes(1));
-    public double? CogMean30Sec => Cog.Mean(TimeSpan.FromSeconds(30));
     public double? CogTrueMean30Sec => CogTrue.Mean(TimeSpan.FromSeconds(30));
     public double? CogMagneticMean30Sec => CogMagnetic.Mean(TimeSpan.FromSeconds(30));
     public double? AwaMean30Sec => Awa.Mean(TimeSpan.FromSeconds(30));
@@ -191,7 +186,6 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
             // the mean toward the GPS-noise direction. Same weight
             // applied to all three buffers (combined + per-axis).
             var weight = sog >= StationarySogMs ? 1.0 : 0.0;
-            if (d.CourseOverGround is double cog) Cog.Add(cog, weight);
             if (d.CourseOverGroundTrue is double cogTrue) CogTrue.Add(cogTrue, weight);
             if (d.CourseOverGroundMagnetic is double cogMag) CogMagnetic.Add(cogMag, weight);
         }

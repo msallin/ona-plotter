@@ -179,6 +179,7 @@ public class SailSteerLabelTests
             "sailsteer-value" => (18, true, 0),
             "sailsteer-unit" => (10, false, 0),
             "sailsteer-value-lg" => (22, true, 0),
+            "sailsteer-north-up" => (12, true, 0),
             _ => null,
         };
 

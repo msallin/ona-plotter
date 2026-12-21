@@ -39,7 +39,10 @@ public readonly record struct CpaOwnState(
             && !(data.SpeedOverGround is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
         bool anchored = pinned && !data.AnchorIncomplete;
         // True-north COG: AIS target COG is true, so own COG must be too
-        // regardless of the helm's magnetic display preference.
+        // regardless of the helm's magnetic display preference. The alarm
+        // alone may use the uncorrected magnetic COG as an approximation
+        // (CourseOverGroundIsApproximate): a warning off by the variation
+        // beats none. Nothing is drawn or classified from it.
         double? cog = data.CourseOverGroundTrueResolved;
         double? sog = data.SpeedOverGround;
         // A pin without a radius (backing down) keeps a measured motion,

@@ -20,6 +20,7 @@ import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
 import { latLonDms, latDms, lonDms, mobElapsed } from './format.js';
 import { haversineMeters, bearingDeg, NM_PER_METER } from './geoMath.js';
+import { directionText } from './directionLabel.js';
 
 const waypointMarkers = new MarkerLayer();
 let mapRef = null;
@@ -319,7 +320,8 @@ function refreshMobGeometry(ov) {
     if (ov.line) ov.line.setLatLngs([[_selfLat, _selfLon], [ov.lat, ov.lon]]);
     if (ov.midLabel) {
         ov.midLabel.setLatLng([(_selfLat + ov.lat) / 2, (_selfLon + ov.lon) / 2]);
-        setChartLabelHtml(ov.midLabel, `${brg.toFixed(0)}&deg; / ${dist.toFixed(2)} nm`);
+        // Bearing in the helm's reference (directionLabel.js).
+        setChartLabelHtml(ov.midLabel, `${directionText(brg)} / ${dist.toFixed(2)} nm`);
     }
 }
 

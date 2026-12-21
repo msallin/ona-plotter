@@ -49,10 +49,13 @@ public sealed class VesselListBuilder
     /// 0.0005 deg (~55 m north-south), COG to whole degrees, SOG to
     /// 0.1 m/s.</summary>
     internal readonly record struct CacheKey(
-        long OwnLat, long OwnLon, long OwnCog, long OwnSog,
+        long OwnLat, long OwnLon, long OwnCog, bool OwnCogApproximate, long OwnSog,
         bool AnchorActive, double? AnchorMaxRadius,
         CpaZones.ZoneSet Zones, bool LocalCpaOff, int SnoozeVersion,
-        string OwnVesselType, long TimeBucket);
+        string OwnVesselType, long TimeBucket,
+        // The bearings' reference: a preference flip or the first
+        // variation rewrites every row.
+        ShownReference Shown);
 
     /// <summary>Returns the cached list when nothing it depends on moved
     /// past its quantum, else rebuilds.</summary>
@@ -69,11 +72,13 @@ public sealed class VesselListBuilder
     internal static CacheKey KeyFor(NavigationData own, IAppSettings settings, int snoozeVersion, DateTime nowUtc) => new(
         Quantise(own.Latitude, 2000), Quantise(own.Longitude, 2000),
         Quantise(own.CourseOverGroundTrueResolved, 180.0 / Math.PI),
+        own.CourseOverGroundIsApproximate,
         Quantise(own.SpeedOverGround, 10),
         own.AnchorActive, own.AnchorMaxRadius,
         settings.CpaZoneSet, AisLayerController.LocalCpaOff(own, settings), snoozeVersion,
         settings.OwnVesselType,
-        nowUtc.Ticks / TimeBucket.Ticks);
+        nowUtc.Ticks / TimeBucket.Ticks,
+        own.ShownReference);
 
     private static long Quantise(double? v, double scale) =>
         v is double d && double.IsFinite(d) ? (long)Math.Round(d * scale) : long.MinValue;
@@ -85,9 +90,10 @@ public sealed class VesselListBuilder
         if (vessels.Count == 0) return entries;
 
         double? ownLat = own.Latitude, ownLon = own.Longitude;
-        // True-north COG: AIS COG is true, so the own side must be too,
-        // independent of the magnetic display toggle.
-        double? ownCog = own.CourseOverGroundTrueResolved;
+        // True-north COG for COLREGS: AIS COG is true, so the own side must
+        // be too; never the uncorrected magnetic approximation the alarm
+        // band may use.
+        double? ownCog = own.CourseOverGroundTrueStrict;
         double? ownSog = own.SpeedOverGround;
         var cpaOwn = CpaOwnState.From(own, settings.CpaZoneSet);
         bool localOff = AisLayerController.LocalCpaOff(own, settings);
@@ -147,7 +153,7 @@ public sealed class VesselListBuilder
                 CpaNm: closing ? passage!.Value.CpaNm : null,
                 TcpaMin: closing ? passage!.Value.TcpaMin : null,
                 DistanceNm: distNm,
-                BearingDeg: brgDeg,
+                Bearing: own.ShowTrue(brgDeg * GeoMath.DegToRad),
                 SogKn: v.SpeedOverGround * Format.MsToKnots,
                 ShipType: v.ShipType,
                 IsBuddy: v.IsBuddy,

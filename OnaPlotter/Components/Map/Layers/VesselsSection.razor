@@ -30,7 +30,7 @@
                     }
                     else if (vessel.DistanceNm is not null)
                     {
-                        <span>@vessel.DistanceNm.Value.ToString("F1") nm @vessel.BearingDeg?.ToString("F0")°</span>
+                        <span>@vessel.DistanceNm.Value.ToString("F1") nm <DirectionValue Reading="vessel.Bearing" UnitClass="" /></span>
                     }
                     @if (vessel.SogKn is not null)
                     {

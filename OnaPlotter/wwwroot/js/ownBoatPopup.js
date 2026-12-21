@@ -6,12 +6,15 @@
  * server string.
  */
 
-import { DEG } from './geoMath.js';
 import { MS_TO_KNOTS } from './format.js';
 import { esc } from './popupHelpers.js';
 
 /**
- * @param {{lat?: number, lon?: number, sogMs?: number, cogRad?: number, headingRad?: number}} data
+ * @param {{lat?: number, lon?: number, sogMs?: number,
+ *          readout?: {heading?: string, cog?: string}}} data
+ *        `readout` is C#'s text in the helm's reference, T / M included
+ *        (Directions.Text); the drawn angles are true north
+ *        and never printed here.
  * @param {string|null} ownMmsi
  * @param {string|null} ownCallsign
  * @param {(mmsi: string) => string} flagUrl signalk-flags image URL for an MMSI
@@ -19,8 +22,8 @@ import { esc } from './popupHelpers.js';
 export function buildSelfPopupHtml(data, ownMmsi, ownCallsign, flagUrl) {
     const lat = data.lat, lon = data.lon;
     const sog = data.sogMs != null ? (data.sogMs * MS_TO_KNOTS).toFixed(1) : '--';
-    const cogDeg = data.cogRad != null ? (data.cogRad * DEG).toFixed(0) : '--';
-    const hdgDeg = data.headingRad != null ? (data.headingRad * DEG).toFixed(0) : '--';
+    const cog = data.readout?.cog ?? '--\u00b0';
+    const hdg = data.readout?.heading ?? '--\u00b0';
     const pos = (lat != null && lon != null)
         ? `${lat.toFixed(5)}, ${lon.toFixed(5)}`
         : '--';
@@ -42,8 +45,8 @@ export function buildSelfPopupHtml(data, ownMmsi, ownCallsign, flagUrl) {
         `<table class="ais-popup-table">` +
             `<tr><td>Pos</td><td>${pos}</td></tr>` +
             `<tr><td>SOG</td><td>${sog} kn</td></tr>` +
-            `<tr><td>COG</td><td>${cogDeg}&deg;</td></tr>` +
-            `<tr><td>HDG</td><td>${hdgDeg}&deg;</td></tr>` +
+            `<tr><td>COG</td><td>${esc(cog)}</td></tr>` +
+            `<tr><td>HDG</td><td>${esc(hdg)}</td></tr>` +
             mmsiRow +
             callsignRow +
         `</table>` +
