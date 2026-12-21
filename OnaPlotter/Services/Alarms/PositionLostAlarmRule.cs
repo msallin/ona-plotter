@@ -35,7 +35,13 @@ public sealed class PositionLostAlarmRule : IAlarmRule
         if (!_client.IsConnected) return null;
         var data = ctx.Data;
         string message;
-        if (data.IsPositionFixLost && data.PositionUpdatedUtc is { } lastFix)
+        if (data.IsPositionFixLost && !data.IsConfirmed(InstrumentChannel.Position))
+        {
+            // Only a cached fix arrived (a dead GPS's replay after a fresh
+            // load): its age is unknown.
+            message = "No live GPS fix (last fix age unknown) - CPA and hazard alarms paused";
+        }
+        else if (data.IsPositionFixLost && data.PositionUpdatedUtc is { } lastFix)
         {
             int seconds = (int)(ctx.Now - lastFix).TotalSeconds;
             message = $"No GPS fix for {seconds} s - CPA and hazard alarms paused";

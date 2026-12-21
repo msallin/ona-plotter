@@ -13,7 +13,13 @@ namespace OnaPlotter.Services.Signalk;
 /// </summary>
 internal sealed class OwnTrackRecorder
 {
-    private static readonly TimeSpan SampleInterval = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan SampleInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>Longest time between two recorded points of one unbroken
+    /// trail: a sample interval plus the position's stale threshold. A
+    /// longer gap is an outage (no point is recorded on a stale fix), and
+    /// the trail breaks there.</summary>
+    public static readonly TimeSpan MaxTrailGap = SampleInterval + InstrumentFreshness.PositionStaleAfter;
 
     private readonly NavigationData _data;
     private readonly TrackBuffer _track;

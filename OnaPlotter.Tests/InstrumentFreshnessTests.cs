@@ -53,6 +53,7 @@ public class InstrumentFreshnessTests
         InstrumentChannel.DepthBelowTransducer => nav.Depth,
         InstrumentChannel.DepthBelowSurface => nav.DepthBelowSurface,
         InstrumentChannel.AnchorCurrentRadius => nav.AnchorCurrentRadius,
+        InstrumentChannel.SpeedThroughWater => nav.SpeedThroughWater,
         _ => throw new ArgumentOutOfRangeException(nameof(channel)),
     };
 
@@ -75,6 +76,7 @@ public class InstrumentFreshnessTests
         InstrumentChannel.DepthBelowTransducer => SkPaths.Environment.Depth.BelowTransducer,
         InstrumentChannel.DepthBelowSurface => SkPaths.Environment.Depth.BelowSurface,
         InstrumentChannel.AnchorCurrentRadius => SkPaths.Navigation.Anchor.CurrentRadius,
+        InstrumentChannel.SpeedThroughWater => SkPaths.Navigation.SpeedThroughWater,
         _ => throw new ArgumentOutOfRangeException(nameof(channel)),
     };
 
@@ -126,6 +128,7 @@ public class InstrumentFreshnessTests
     [Arguments(InstrumentChannel.DepthBelowTransducer, 10)]
     [Arguments(InstrumentChannel.DepthBelowSurface, 10)]
     [Arguments(InstrumentChannel.AnchorCurrentRadius, 10)]
+    [Arguments(InstrumentChannel.SpeedThroughWater, 10)]
     public async Task Channel_GoesStale_ExactlyAtItsThreshold(InstrumentChannel channel, int seconds)
     {
         // The table the helm relies on: position / COG / SOG, wind, depth
@@ -366,8 +369,8 @@ public class InstrumentFreshnessTests
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.2, 200, "compass");
         nav.Apply(SkPaths.Navigation.HeadingTrue, 0.4, 100, "compass");
         await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
-        // Same timestamp, another value: still a replay.
-        nav.Apply(SkPaths.Navigation.HeadingTrue, 0.5, 200, "compass");
+        // Same timestamp and value: a replay.
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.2, 200, "compass");
         await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
     }
 

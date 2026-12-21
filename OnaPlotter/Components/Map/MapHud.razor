@@ -100,18 +100,18 @@
         @if (IsExpanded(CornerTopLeft))
         {
             <div class="hud-extra">
-                @if (Data.SpeedThroughWater is not null)
+                @if (Data.SpeedThroughWater is not null || Stale(InstrumentChannel.SpeedThroughWater))
                 {
                     <div class="hud-extra-row" title="Speed through water (paddlewheel / sonic log). SOG-STW =~ current along track.">
                         <span class="hud-extra-k">STW</span>
-                        <span class="hud-extra-v">@Format.Speed(Data.SpeedThroughWater)<span class="hud-unit">kn</span></span>
+                        <span class="hud-extra-v">@Format.Speed(Data.SpeedThroughWater)<span class="hud-unit">kn</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
                     </div>
                 }
                 @if (PositionDms is not null)
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k">DMS</span>
-                        <span class="hud-extra-v">@PositionDms</span>
+                        <span class="hud-extra-v @(Data.IsPositionStale ? "hud-value-dead" : "")">@PositionDms</span>
                     </div>
                 }
             </div>
@@ -1436,9 +1436,9 @@
             PeakRadius: Data.AnchorPeakRadius,
             // Bearing-back-to-anchor computed client-side from anchor
             // pin + own-ship position. Null when either endpoint is
-            // missing - the HUD card uses that as the needle's hide
-            // signal.
-            BearingTrue: Data.Latitude is double lat && Data.Longitude is double lon
+            // missing or the fix is stale (a needle from where the boat
+            // was) - the HUD card uses that as the needle's hide signal.
+            BearingTrue: !Data.IsPositionStale && Data.Latitude is double lat && Data.Longitude is double lon
                 && Data.AnchorLatitude is double anchorLat && Data.AnchorLongitude is double anchorLon
                 ? GeoMath.BearingDeg(lat, lon, anchorLat, anchorLon) * GeoMath.DegToRad
                 : null,

@@ -56,6 +56,8 @@ public enum InstrumentChannel
     DepthBelowTransducer,
     /// <summary><c>environment.depth.belowSurface</c>.</summary>
     DepthBelowSurface,
+    /// <summary><c>navigation.speedThroughWater</c> (paddlewheel / sonic log).</summary>
+    SpeedThroughWater,
     /// <summary><c>navigation.anchor.currentRadius</c>: the anchor plugin's
     /// measured distance to the anchor. The alarm radius
     /// (<c>maxRadius</c>) is a setting, not a reading, and never goes
@@ -121,6 +123,11 @@ public static class InstrumentFreshness
     /// the fix.</summary>
     public static readonly TimeSpan AnchorRadiusStaleAfter = TimeSpan.FromSeconds(10);
 
+    /// <summary>Speed through water. NMEA 2000 sends it at 1 Hz (PGN
+    /// 128259), NMEA 0183 VHW at 1 Hz: ten missed updates, as for SOG, so
+    /// the SOG / STW pair the helm compares goes stale together.</summary>
+    public static readonly TimeSpan SpeedThroughWaterStaleAfter = TimeSpan.FromSeconds(10);
+
     /// <summary>Age at which a reading is lost, not just stale: its last
     /// known value stops feeding the alarms that ride through a short
     /// gap (CPA on the last own motion, SHALLOW on the last depth, the
@@ -151,6 +158,7 @@ public static class InstrumentFreshness
             or InstrumentChannel.DepthBelowTransducer
             or InstrumentChannel.DepthBelowSurface => DepthStaleAfter,
         InstrumentChannel.AnchorCurrentRadius => AnchorRadiusStaleAfter,
+        InstrumentChannel.SpeedThroughWater => SpeedThroughWaterStaleAfter,
         _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, "No stale threshold for this channel"),
     };
 

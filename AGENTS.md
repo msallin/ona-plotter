@@ -765,7 +765,18 @@ the same source is a replay and ignored, and after each subscribe
 reading is provisional, held (and shown stale) but live only once the
 same source sends a newer one, so neither a reconnect nor a cold start
 revives a dead sensor from the server's cache. A reading without a
-timestamp is live at once.
+timestamp is live at once. A replay is the same timestamp AND value (a
+publisher with a frozen stamp stays live); a stamp more than 30 s older
+than the source's last is a server clock step, and the source starts
+afresh (provisional). A null withdraws a live value only from that
+value's own `$source`. A provisional reading holds off "lost" for
+`InstrumentReadings.ProvisionalGrace` (5 s), so a wake or reconnect
+raises no POSITION / DEPTH LOST before the live update; a cold start's
+cached reading is lost 30 s after it arrived, unconfirmed ("age
+unknown"). SHALLOW judges the first live depth (keel, transducer,
+surface) before any last-known one; DEPTH LOST needs every held depth
+lost. An armed anchor exempts own motion from "lost". The trail breaks
+at gaps longer than `OwnTrackRecorder.MaxTrailGap`.
 
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).

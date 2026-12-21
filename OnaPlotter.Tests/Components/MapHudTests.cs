@@ -443,6 +443,29 @@ public class MapHudTests
     }
 
     [Test]
+    public async Task StaleFix_StrikesTheDms_AndHidesTheBearingToTheAnchor()
+    {
+        // At anchor with the GPS dead: the DMS line is the last fix, not
+        // live, and a bearing back to the anchor from where the boat was
+        // would point the helm the wrong way.
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        data.ApplyAnchorPosition(54.001, 11.0);
+        data.Apply("navigation.anchor.maxRadius", 40.0);
+        data.Apply("navigation.anchor.currentRadius", 20.0);
+        var cut = Render(ctx, data, time);
+        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(1);
+
+        Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
+        data.Apply("navigation.anchor.currentRadius", 20.0);
+        cut.Render();
+        cut.Find(".hud-stack-tl .hud-panel").Click();
+        var dms = cut.FindAll(".hud-stack-tl .hud-extra-row").First(r => r.TextContent.Contains("DMS"));
+        await Assert.That(dms.QuerySelector(".hud-extra-v")!.ClassList).Contains("hud-value-dead");
+        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task WindDial_DrawsNoArrow_ForASpeedWithoutALiveAngle()
     {
         // TWS still comes, TWA was withdrawn: an arrow at 0 deg would show

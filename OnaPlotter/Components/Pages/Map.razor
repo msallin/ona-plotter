@@ -1697,8 +1697,13 @@
             {
                 await ReseedLocalTrailAsync();
             }
-            _frameBuilder.PrevLat = points[^1].Latitude;
-            _frameBuilder.PrevLon = points[^1].Longitude;
+            // Only a tail recent enough to be the current run: an older
+            // one would bridge the gap since with a straight segment.
+            if (Time.GetUtcNow().UtcDateTime - points[^1].Timestamp <= InstrumentFreshness.PositionStaleAfter)
+            {
+                _frameBuilder.PrevLat = points[^1].Latitude;
+                _frameBuilder.PrevLon = points[^1].Longitude;
+            }
         }
 
         // Wire ResourceStore subscriptions BEFORE we read the
@@ -3000,12 +3005,9 @@
             await _overlaysJs.SetColoredTrackAsync(System.Array.Empty<OnaPlotter.Utilities.TrackPolylineRun>());
             return;
         }
-        var jsPoints = new double[window.Length][];
-        for (int i = 0; i < window.Length; i++)
-        {
-            jsPoints[i] = new[] { window[i].Latitude, window[i].Longitude, window[i].SpeedOverGround ?? 0 };
-        }
-        var runs = OnaPlotter.Utilities.TrackPolylineGrouping.BucketRuns(jsPoints);
+        // A GPS outage breaks the trail rather than bridging it.
+        var runs = OnaPlotter.Utilities.TrackPolylineGrouping.BucketRunsSplitAtGaps(
+            window, OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap);
         await _overlaysJs.SetColoredTrackAsync(runs);
     }
 
@@ -4412,8 +4414,10 @@
             CurrentRadius: Data.AnchorCurrentRadius,
             AnchorLat: Data.AnchorLatitude,
             AnchorLon: Data.AnchorLongitude,
-            OwnLat: Data.Latitude,
-            OwnLon: Data.Longitude,
+            // A stale fix is where the boat was, not how far it lies from
+            // the anchor now: the heuristic goes without it.
+            OwnLat: Data.IsPositionStale ? null : Data.Latitude,
+            OwnLon: Data.IsPositionStale ? null : Data.Longitude,
             ChainLengthMeters: Settings.AnchorChainLengthMeters,
             DepthMeters: Data.Depth,
             TideHeightNow: Data.TideHeightNow,

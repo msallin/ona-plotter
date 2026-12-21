@@ -53,6 +53,7 @@ public class ShallowAlarmRuleTests
         await Assert.That(rule.Check(Ctx(nav, 3.0, clock.Now))).IsNotNull();
 
         clock.Now = clock.Now.AddSeconds(31);
+        nav.RefreshFreshness();                               // the freshness watch's tick
         await Assert.That(rule.Check(Ctx(nav, 3.0, clock.Now))).IsNull();
     }
 
@@ -108,6 +109,7 @@ public class ShallowAlarmRuleTests
         nav.Apply("environment.depth.belowKeel", 5.0);
         clock.Now = clock.Now.AddSeconds(31);             // keel feed dead
         nav.Apply("environment.depth.belowTransducer", 1.5);
+        nav.RefreshFreshness();                           // the freshness watch's tick
 
         var alarm = new ShallowAlarmRule().Check(Ctx(nav, 2.0, clock.Now));
 

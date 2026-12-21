@@ -29,8 +29,8 @@ public sealed class NavigationData
     /// Independent of SOG: STW reflects what a paddlewheel / sonic-log
     /// reads, so SOG-STW =~ current along the boat's heading. Surfaced
     /// alongside SOG in the top-left HUD card. Null on servers without
-    /// a water-speed transducer.</summary>
-    public double? SpeedThroughWater { get; private set; }
+    /// a water-speed transducer, and unless live.</summary>
+    public double? SpeedThroughWater => Live(InstrumentChannel.SpeedThroughWater);
     /// <summary>Last fix, stale or not (<see cref="IsPositionStale"/>):
     /// the chart keeps the boat there, marked stale, and MOB or a radio
     /// call still have a position.</summary>
@@ -60,28 +60,47 @@ public sealed class NavigationData
     public double? DepthBelowSurface => Live(InstrumentChannel.DepthBelowSurface);
 
     /// <summary>
-    /// Water depth for grounding decisions: the first last-known reading
+    /// Water depth for grounding decisions: the first LIVE reading in
+    /// order below-keel, below-transducer, below-surface (most to least
+    /// conservative), so a live transducer is judged before a keel reading
+    /// that went quiet; only with none live, the first last-known one
     /// (<see cref="InstrumentReadings.LastKnown"/>, younger than
-    /// <see cref="InstrumentFreshness.LostAfter"/>) in order below-keel,
-    /// below-transducer, below-surface (most to least conservative), or
-    /// null. SHALLOW rides through a sounder's short gaps on it, and a
-    /// frozen sounder stops feeding it once lost (<see cref="IsDepthLost"/>).
+    /// <see cref="InstrumentFreshness.LostAfter"/>) in the same order.
+    /// SHALLOW rides through a sounder's short gaps on it, and a frozen
+    /// sounder stops feeding it once lost (<see cref="IsDepthLost"/>).
     /// </summary>
     public double? FreshGroundingDepth =>
-        _instruments.LastKnown(InstrumentChannel.DepthBelowKeel)
+        DepthBelowKeel ?? Depth ?? DepthBelowSurface
+        ?? _instruments.LastKnown(InstrumentChannel.DepthBelowKeel)
         ?? _instruments.LastKnown(InstrumentChannel.DepthBelowTransducer)
         ?? _instruments.LastKnown(InstrumentChannel.DepthBelowSurface);
 
     /// <summary>
-    /// Depth readings were published, but none is younger than
-    /// <see cref="InstrumentFreshness.LostAfter"/>: the sounder is gone
-    /// and SHALLOW has nothing to judge (DEPTH LOST).
+    /// Every published depth channel is lost on its age
+    /// (<see cref="InstrumentReadings.IsLost"/>, like
+    /// <see cref="IsPositionFixLost"/>): the sounder is gone and SHALLOW
+    /// has nothing to judge (DEPTH LOST). A cold start's cached depth
+    /// ages from its arrival, so the alarm doesn't sound on every load.
     /// </summary>
-    public bool IsDepthLost =>
-        _instruments.IsHeld(InstrumentChannel.DepthBelowKeel)
-            | _instruments.IsHeld(InstrumentChannel.DepthBelowTransducer)
-            | _instruments.IsHeld(InstrumentChannel.DepthBelowSurface)
-        && FreshGroundingDepth is null;
+    public bool IsDepthLost
+    {
+        get
+        {
+            bool any = false;
+            foreach (var c in DepthChannels)
+            {
+                if (!_instruments.IsHeld(c)) continue;
+                if (!_instruments.IsLost(c)) return false;
+                any = true;
+            }
+            return any;
+        }
+    }
+
+    private static readonly InstrumentChannel[] DepthChannels =
+    [
+        InstrumentChannel.DepthBelowKeel, InstrumentChannel.DepthBelowTransducer, InstrumentChannel.DepthBelowSurface,
+    ];
 
     /// <summary>The depth card's freshness: <see cref="FieldFreshness.Live"/>
     /// while the shown depth (keel, else transducer) is live,
@@ -167,6 +186,11 @@ public sealed class NavigationData
     /// stale or provisional), as opposed to a boat without the sensor.</summary>
     public bool HasReading(InstrumentChannel channel) => _instruments.IsHeld(channel);
 
+    /// <summary>A reading of <paramref name="channel"/> counted as live at
+    /// some point; false for a cached value nobody confirmed (its age is
+    /// unknown).</summary>
+    public bool IsConfirmed(InstrumentChannel channel) => _instruments.IsConfirmed(channel);
+
     /// <summary>The fix is not live (stale, withdrawn or not yet
     /// confirmed after a subscribe): the chart keeps the boat at
     /// <see cref="Latitude"/> / <see cref="Longitude"/>, marked stale, and
@@ -219,7 +243,7 @@ public sealed class NavigationData
     private ReadingKind Read(InstrumentChannel channel, double value, long sourceTicks, string? source)
     {
         bool wasLive = _instruments.IsLive(channel);
-        var kind = _instruments.Record(channel, sourceTicks, source);
+        var kind = _instruments.Record(channel, value, sourceTicks, source);
         if (kind == ReadingKind.Live || (kind == ReadingKind.Provisional && !wasLive))
             _instruments.Set(channel, value);
         return kind;
@@ -248,6 +272,7 @@ public sealed class NavigationData
         OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer => InstrumentChannel.DepthBelowTransducer,
         OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowSurface => InstrumentChannel.DepthBelowSurface,
         OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius => InstrumentChannel.AnchorCurrentRadius,
+        OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater => InstrumentChannel.SpeedThroughWater,
         _ => null,
     };
 
@@ -258,10 +283,12 @@ public sealed class NavigationData
     /// its age, so <see cref="IsPositionFixLost"/> still counts from the
     /// last real fix. Returns true when the channel turned stale.
     /// </summary>
-    public bool Withdraw(string path)
+    /// <param name="source">The null's <c>$source</c>: a null from another
+    /// source than the live value's doesn't blank it.</param>
+    public bool Withdraw(string path, string? source = null)
     {
         if (ChannelOf(path) is not { } channel) return false;
-        lock (_lock) return _instruments.Withdraw(channel);
+        lock (_lock) return _instruments.Withdraw(channel, source);
     }
 
     /// <summary>
@@ -288,6 +315,10 @@ public sealed class NavigationData
     {
         get
         {
+            // At anchor (armed) CPA counts own ship as anchored and needs no
+            // motion: a GPS that sends no SOG while lying to the hook must
+            // not raise POSITION LOST and stop the collision alarm.
+            if (AnchorActive && !AnchorIncomplete) return false;
             if (_instruments.IsLost(InstrumentChannel.SpeedOverGround)) return true;
             bool cogHeld = _instruments.IsHeld(InstrumentChannel.CourseOverGroundTrue)
                 || _instruments.IsHeld(InstrumentChannel.CourseOverGroundMagnetic);
@@ -763,7 +794,7 @@ public sealed class NavigationData
     public bool Apply(string path, DeltaValue rawValue, long sourceTicks = 0, string? source = null)
     {
         if (!rawValue.TryGetNumber(out var number))
-            return rawValue.IsNull && Withdraw(path);
+            return rawValue.IsNull && Withdraw(path, source);
         double? value = number;
 
         lock (_lock)
@@ -824,7 +855,7 @@ public sealed class NavigationData
                     // A bare number on navigation.position is malformed.
                     return false;
                 case OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater:
-                    SpeedThroughWater = value;
+                    Read(InstrumentChannel.SpeedThroughWater, number, sourceTicks, source);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.CollisionAlerts.Paused:
                     // 0 / 1 on the wire; anything non-zero counts as
@@ -995,7 +1026,9 @@ public sealed class NavigationData
         {
             bool wasLive = _instruments.IsLive(InstrumentChannel.Position);
             bool wasHeld = _instruments.IsHeld(InstrumentChannel.Position);
-            var kind = _instruments.Record(InstrumentChannel.Position, sourceTicks, source);
+            // One number per fix for the replay check: a change in either
+            // coordinate changes it.
+            var kind = _instruments.Record(InstrumentChannel.Position, latitude * 360.0 + longitude, sourceTicks, source);
             if (kind == ReadingKind.Replay || (kind == ReadingKind.Provisional && wasLive)) return;
             Latitude = latitude;
             Longitude = longitude;
