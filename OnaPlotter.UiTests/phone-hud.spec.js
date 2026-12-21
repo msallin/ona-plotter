@@ -290,6 +290,8 @@ for (const c of CASES) {
                 text: el.textContent.trim(),
                 display: getComputedStyle(el).display,
                 textOverflow: getComputedStyle(el).textOverflow,
+                font: getComputedStyle(el).fontSize,
+                padding: getComputedStyle(el).padding,
                 overflows: el.scrollWidth > el.clientWidth + 1,
                 height: el.getBoundingClientRect().height,
                 spans: [...el.querySelectorAll(':scope > span')].map(s => ({
@@ -319,6 +321,17 @@ for (const c of CASES) {
             if (c.touch) {
                 for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
             }
+            // Chips scale down with the phone HUD type; Big type keeps its
+            // own (chart chips 0.92rem, the Harbor chip the coarse 0.8rem).
+            if (compact) {
+                for (const ch of chips) {
+                    const harborFrame = ch.cls.split(' ').includes('harbor-chip');
+                    const [font, padding] = !c.big ? ['12px', '10px']
+                        : harborFrame ? ['12.8px', '10px 14px'] : ['14.72px', '6px 14px'];
+                    expect(ch.font, `${ch.text} chip type`).toBe(font);
+                    expect(ch.padding, `${ch.text} chip padding`).toBe(padding);
+                }
+            }
 
             await page.screenshot({ path: test.info().outputPath(`${c.name}.png`) });
             await assertBlazorErrorNotVisible();
@@ -338,6 +351,9 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
     const paused = [{ path: 'navigation.collisionAlerts.paused', value: 1 }];
     const chipReport = page => page.locator('.chart-quick-bar > .collision-quiet-chip').evaluate(el => ({
         cls: el.className,
+        font: getComputedStyle(el).fontSize,
+        padding: getComputedStyle(el).padding,
+        height: el.getBoundingClientRect().height,
         spans: [...el.querySelectorAll(':scope > span')].map(s => ({
             cls: s.className, shown: getComputedStyle(s).display !== 'none',
             overflows: s.scrollWidth > s.clientWidth + 1, textOverflow: getComputedStyle(s).textOverflow,
@@ -353,6 +369,9 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
         expect(headline.cls).toContain('collision-quiet-headline');
         expect(headline.overflows && headline.textOverflow === 'ellipsis', 'headline ends in an ellipsis').toBe(true);
         expect(detail.shown, 'detail left to the title').toBe(false);
+        // Same frame and size as the Harbor and chart chips.
+        expect([chip.font, chip.padding], 'quiet chip type and padding').toEqual(['12px', '10px']);
+        expect(chip.height, 'quiet chip 44 px tall').toBeGreaterThanOrEqual(44);
     });
 
     test('with the local CPA alarm off both lines show whole', async ({ page, browserName }) => {

@@ -8478,6 +8478,21 @@ div.rotation-fallback-chip { cursor: default; }
     .map-container .collision-quiet-chip.collision-quiet-cpa-off { max-width: none; }
     .map-container .collision-quiet-chip.collision-quiet-cpa-off > span { overflow: visible; }
 }
+/* Compact map: the chart chips, the Harbor chip and the Collision
+   Alerts quiet chip (Harbor's frame) scale down with the phone HUD type
+   so the band does not outweigh the corner cards: 0.75rem, 10 px
+   padding. The 44 px box stays (min-height from the coarse-pointer and
+   chip-band rules; AGENTS.md and layout-matrix.spec.js measure the
+   element itself). After every base chip rule, so none outranks it.
+   Big type keeps its own chip sizes. The inactive fill stays: lighter,
+   its pale label would lose contrast over the chart. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container:not(.big-type) .chart-quick-chip,
+    .map-container:not(.big-type) .harbor-chip {
+        font-size: 0.75rem;
+        padding: 10px;
+    }
+}
 
 /* ===== Route Editing ===== */
 
