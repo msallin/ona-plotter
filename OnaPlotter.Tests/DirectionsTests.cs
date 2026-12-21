@@ -188,32 +188,40 @@ public class DirectionsTests
     {
         // An AIS push labels COG / HDG / BRG for every target, the frame
         // the popup readout: none of it may build strings.
-        var shown = Directions.ShownReference(true, 12 * D);
-        var nav = new NavigationData();
-        nav.Apply("navigation.courseOverGroundTrue", 1.0);
-        nav.Apply("navigation.courseOverGroundMagnetic", 1.2);
-        // Warm up (static tables, JIT) before measuring.
-        _ = shown.Text(1.0);
-        _ = CogSourceResolver.ResolveTrue(CogSource.MagneticSmoothed, nav, null, null);
-        _ = ShipOrientationResolver.ResolveTrue(ShipOrientationSource.CogMagnetic, nav);
-        long allocated = MeasureLabels(shown, nav);
+        var labeller = new TargetLabeller(Directions.ShownReference(true, 12 * D));
+        Action labelOneTarget = labeller.LabelNext;
+
+        // One call labels one target; 200 calls a busy harbour's push.
+        long allocated = Allocations.MinOf(labelOneTarget, iterations: 200, warmUp: 500, rounds: 5);
+
         await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(labeller.Sink).IsGreaterThan(0);
     }
 
-    private static long MeasureLabels(ShownReference shown, NavigationData nav)
+    /// <summary>The per-target work of a push: COG, HDG and BRG text plus
+    /// both resolvers. A class so the measured delegate captures nothing
+    /// new per call; <see cref="Sink"/> keeps the results observable.</summary>
+    private sealed class TargetLabeller(ShownReference shown)
     {
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int length = 0;
-        for (int i = 0; i < 200; i++)
+        private readonly NavigationData _nav = NavWithBothCogs();
+        private int _i;
+        public long Sink { get; private set; }
+
+        public void LabelNext()
         {
-            double rad = i * 0.031;
-            length += shown.Text(rad).Length + shown.Text(rad + 1).Length + shown.Text(rad + 2).Length;
-            length += CogSourceResolver.ResolveTrue(CogSource.MagneticSmoothed, nav, null, null) is null ? 0 : 1;
-            length += ShipOrientationResolver.ResolveTrue(ShipOrientationSource.CogMagnetic, nav) is null ? 0 : 1;
+            double rad = (_i++ % 200) * 0.031;
+            Sink += shown.Text(rad).Length + shown.Text(rad + 1).Length + shown.Text(rad + 2).Length;
+            Sink += CogSourceResolver.ResolveTrue(CogSource.MagneticSmoothed, _nav, null, null) is null ? 0 : 1;
+            Sink += ShipOrientationResolver.ResolveTrue(ShipOrientationSource.CogMagnetic, _nav) is null ? 0 : 1;
         }
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        GC.KeepAlive(length);
-        return after - before;
+
+        private static NavigationData NavWithBothCogs()
+        {
+            var nav = new NavigationData();
+            nav.Apply("navigation.courseOverGroundTrue", 1.0);
+            nav.Apply("navigation.courseOverGroundMagnetic", 1.2);
+            return nav;
+        }
     }
 
     [Test]
