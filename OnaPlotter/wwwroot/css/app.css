@@ -5155,9 +5155,17 @@ html.night-mode-global body {
         font-size: 0.6rem;
         opacity: 0.7;
     }
+    /* The footer wraps between its items (each stays whole: the row is
+       white-space: nowrap) where even the short footer is wider than
+       the card (a 320 px phone, or the corners' room at 568x320 or
+       640x360, with an overnight ETA), so the ETA drops to a second
+       line instead of running under the chevron. Safe on every map: a
+       wrapping row's max-content is its one-line width, so wrapping
+       changes the card's height, never its width. */
     .map-container .route-total-row {
         font-size: 0.65rem;
         gap: 2px 6px;
+        flex-wrap: wrap;
     }
     .map-container .route-total-label {
         font-size: 0.6rem;
@@ -5169,33 +5177,40 @@ html.night-mode-global body {
     .map-container .route-total-label-short { display: inline; }
     .route-panel .route-info-item-leg-time { display: none !important; }
 }
-/* Narrow map: the four route metrics take two columns (DTW | BRG over
-   XTE | VMG), so each keeps its cell as values change width instead of
-   reflowing. Each column is at least as wide as its widest metric
-   ("XTE 296 m STBD" outgrows a half-row cell on a 320 px phone) and
-   the two share the rest equally. */
+/* Narrow map: the four route metrics take two half-row cells (DTW |
+   BRG over XTE | VMG), so each keeps its cell as values change width
+   instead of reflowing. A cell never shrinks below its metric: on a
+   short map (a phone in landscape) the card sits in the room between
+   the bottom corner cards, and where that room is narrower than two
+   metrics (568x320 with the Wx card) the row wraps to one metric per
+   line instead of letting a value spill into its neighbour or under a
+   chevron. */
 @container map (max-width: 719px) {
+    /* A 40 % basis allows at most two cells per line; min-width keeps a
+       cell at least as wide as its metric, so a line that cannot hold
+       two breaks into one. */
+    .map-container .route-info-item {
+        flex: 1 1 40%;
+        min-width: max-content;
+    }
+}
+/* Narrow, not short (a phone in portrait): the card spans the map, so
+   the two columns are a grid, each at least as wide as its widest
+   metric ("XTE 296 m STBD" outgrows a half-row cell on a 320 px phone),
+   sharing the rest equally. The card takes the map's width so its
+   width (and the chevrons at its edges) does not follow the values as
+   they tick; 100cqi is the map, the bottom-centre stack is no size
+   container. Not on a short map: there the card is capped to the
+   corners' room, and a grid that cannot shrink below its columns would
+   run under the chevron (568x320 with the Wx card). */
+@container map (max-width: 719px) and (min-height: 441px) {
     .map-container .route-info-row {
         display: grid;
         grid-template-columns: repeat(2, minmax(max-content, 1fr));
     }
-    /* The card spans the map, so its width (and the chevrons at its
-       edges) does not follow the values as they tick; the grid would
-       otherwise shrink it to its content. 100cqi is the map: the
-       bottom-centre stack is no size container. */
     .map-container .route-panel {
         width: calc(100cqi - 2 * var(--hud-edge));
     }
-    /* Backstop where even the short footer is too wide (a 320 px
-       phone with an overnight ETA): it wraps between its items (each
-       stays whole: the row is white-space: nowrap), so the ETA drops to
-       a second line instead of running under the chevron. Only here: on
-       a narrow map the card spans the map, while on a short, wide one
-       its width follows the corner cards hudLayout.js measures, and a
-       footer that wraps in response would feed back into that
-       measurement (the invariant in hudLayout.js's header). There the
-       card has the room for one line. */
-    .map-container .route-total-row { flex-wrap: wrap; }
 }
 
 /* === Compact device ===
