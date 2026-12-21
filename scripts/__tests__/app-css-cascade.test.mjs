@@ -225,6 +225,36 @@ test('detector: a rescuer for a narrower state (extra class) rescues nothing', (
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['right']);
 });
 
+test('detector: a rescuer restricted by an ancestor the override lacks rescues nothing', () => {
+    // The rescuer only matches inside Big HUD; outside it the later
+    // collapsed rule still beats the compact right edge.
+    const css = `
+@media (max-width: 600px) {
+    .map-container .route-edit-list { right: 12px; }
+    .map-container.big-type .route-edit-list.collapsed { right: 12px; }
+}
+.route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['right']);
+    // An ancestor the override (or the later rule) also requires counts.
+    const covered = css.replace('.map-container.big-type .route-edit-list.collapsed', '.map-container .route-edit-list.collapsed');
+    assert.deepEqual(findCascadeLosses(parseRules(covered), { allow }), []);
+    // A child combinator the override doesn't have can't be established.
+    const child = css.replace('.map-container.big-type .route-edit-list.collapsed', '.map-container > .route-edit-list.collapsed');
+    assert.deepEqual(findCascadeLosses(parseRules(child), { allow }).map(f => f.property), ['right']);
+});
+
+test('detector: the winning declaration of the later rule is compared, by importance then order', () => {
+    // The later rule's second color wins: a loss against the red override.
+    const repeated = `@media (max-width: 600px) { .a { color: red; } }\n.a { color: red; color: blue; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(repeated)).map(f => f.beatenBy.value), ['blue']);
+    // An earlier !important beats a later normal declaration in the same rule.
+    const important = `@media (max-width: 600px) { .a { color: red; } }\n.a { color: blue !important; color: red; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(important)).map(f => f.beatenBy.value), ['blue !important']);
+    // The winner equal to the override is no loss.
+    const same = `@media (max-width: 600px) { .a { color: red; } }\n.a { color: blue; color: red; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(same)), []);
+});
+
 test('lastCompound strips functional pseudo-classes and ancestors', () => {
     assert.equal(lastCompound('.map-container.big-type > .hud-stack .hud-value:not(.x)'), '.hud-value');
     assert.equal(lastCompound('.route-edit-list.collapsed'), '.route-edit-list.collapsed');
@@ -255,6 +285,12 @@ test('specificity: classes, ids, types, attributes, pseudo-classes and elements'
     assert.deepEqual(specificity('#app > main a[href]:hover::after'), [1, 2, 3]);
     assert.deepEqual(specificity('.a:not(.b, #c)'), [1, 1, 0]);
     assert.deepEqual(specificity('.a:where(.b #c)'), [0, 1, 0]);
+    // :where() contributes nothing, nested functions inside it included.
+    assert.deepEqual(specificity('.a:where(:not(.b))'), [0, 1, 0]);
+    assert.deepEqual(specificity('.a:where(:is(#x, .y))'), [0, 1, 0]);
+    // A function's argument counts within its own function.
+    assert.deepEqual(specificity('.a:not(:where(#x))'), [0, 1, 0]);
+    assert.deepEqual(specificity(':is(.a:not(#b), .c)'), [1, 1, 0]);
     assert.deepEqual(specificity('.m:has(> .x:is(.y, .z.w))'), [0, 4, 0]);
     assert.deepEqual(specificity('*'), [0, 0, 0]);
 });
