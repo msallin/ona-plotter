@@ -60,19 +60,25 @@ public sealed class NavigationData
     public double? DepthBelowSurface => Live(InstrumentChannel.DepthBelowSurface);
 
     /// <summary>
-    /// Water depth for grounding decisions: the first LIVE reading in
-    /// order below-keel, below-transducer, below-surface (most to least
-    /// conservative), so a live transducer is judged before a keel reading
-    /// that went quiet; only with none live, the first last-known one
+    /// Water depth for grounding decisions, the first of:
+    /// <list type="number">
+    /// <item>live below-keel, then live below-transducer (a live
+    /// transducer is judged before a keel reading that went quiet);</item>
+    /// <item>last-known below-keel, then below-transducer
     /// (<see cref="InstrumentReadings.LastKnown"/>, younger than
-    /// <see cref="InstrumentFreshness.LostAfter"/>) in the same order.
+    /// <see cref="InstrumentFreshness.LostAfter"/>): a keel or transducer
+    /// depth a few seconds old is still nearer the hull than a live
+    /// below-surface one, which reads deeper by the draft;</item>
+    /// <item>live below-surface, then last-known below-surface.</item>
+    /// </list>
     /// SHALLOW rides through a sounder's short gaps on it, and a frozen
     /// sounder stops feeding it once lost (<see cref="IsDepthLost"/>).
     /// </summary>
     public double? FreshGroundingDepth =>
-        DepthBelowKeel ?? Depth ?? DepthBelowSurface
+        DepthBelowKeel ?? Depth
         ?? _instruments.LastKnown(InstrumentChannel.DepthBelowKeel)
         ?? _instruments.LastKnown(InstrumentChannel.DepthBelowTransducer)
+        ?? DepthBelowSurface
         ?? _instruments.LastKnown(InstrumentChannel.DepthBelowSurface);
 
     /// <summary>
@@ -315,15 +321,35 @@ public sealed class NavigationData
     {
         get
         {
-            // At anchor (armed) CPA counts own ship as anchored and needs no
-            // motion: a GPS that sends no SOG while lying to the hook must
-            // not raise POSITION LOST and stop the collision alarm.
-            if (AnchorActive && !AnchorIncomplete) return false;
+            // At anchor (armed) and lying to it, CPA counts own ship as
+            // anchored and needs no motion: a GPS that sends no SOG while
+            // swinging on the hook must not raise POSITION LOST and stop
+            // the collision alarm. A boat that left the swing circle
+            // (dragging, or under way with the alarm still armed) moves,
+            // and needs its motion like any other.
+            if (IsLyingToAnchor) return false;
             if (_instruments.IsLost(InstrumentChannel.SpeedOverGround)) return true;
             bool cogHeld = _instruments.IsHeld(InstrumentChannel.CourseOverGroundTrue)
                 || _instruments.IsHeld(InstrumentChannel.CourseOverGroundMagnetic);
             if (!cogHeld || CourseOverGroundTrueResolved is not null) return false;
             return SpeedOverGroundLastKnown is double sog && sog >= OnaPlotter.Utilities.Cpa.StationaryMs;
+        }
+    }
+
+    /// <summary>
+    /// The anchor is armed and the boat is within its alarm radius: the
+    /// plugin's live <see cref="AnchorCurrentRadius"/> is at most
+    /// <see cref="AnchorMaxRadius"/>, or else the live fix is within it of
+    /// the anchor. Without a live distance either way, false.
+    /// </summary>
+    public bool IsLyingToAnchor
+    {
+        get
+        {
+            if (!AnchorActive || AnchorMaxRadius is not double max) return false;
+            if (AnchorCurrentRadius is double radius) return radius <= max;
+            if (IsPositionStale || Latitude is not double lat || Longitude is not double lon) return false;
+            return OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, AnchorLatitude!.Value, AnchorLongitude!.Value) <= max;
         }
     }
 

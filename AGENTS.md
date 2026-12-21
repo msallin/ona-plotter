@@ -766,16 +766,23 @@ reading is provisional, held (and shown stale) but live only once the
 same source sends a newer one, so neither a reconnect nor a cold start
 revives a dead sensor from the server's cache. A reading without a
 timestamp is live at once. A replay is the same timestamp AND value (a
-publisher with a frozen stamp stays live); a stamp more than 30 s older
-than the source's last is a server clock step, and the source starts
+publisher with a frozen stamp stays live); a stamp older than the
+source's last by more than the channel's stale threshold is a server
+clock step, and the source starts
 afresh (provisional). A null withdraws a live value only from that
 value's own `$source`. A provisional reading holds off "lost" for
 `InstrumentReadings.ProvisionalGrace` (5 s), so a wake or reconnect
-raises no POSITION / DEPTH LOST before the live update; a cold start's
+raises no POSITION / DEPTH LOST before the live update. `Resume` starts
+that grace for every channel that wasn't lost before the sleep; a channel
+lost when a subscription began gets none from its replay (its alarm stays
+up across reconnects) unless `Resume` aged it. A cold start's
 cached reading is lost 30 s after it arrived, unconfirmed ("age
-unknown"). SHALLOW judges the first live depth (keel, transducer,
-surface) before any last-known one; DEPTH LOST needs every held depth
-lost. An armed anchor exempts own motion from "lost". The trail breaks
+unknown"). SHALLOW judges live keel, live transducer, last-known keel,
+last-known transducer, live surface, last-known surface, in that order
+(`FreshGroundingDepth`); DEPTH LOST needs every held depth lost. An armed
+anchor exempts own motion from "lost" only while the boat lies to it
+(`IsLyingToAnchor`: live `currentRadius` within the alarm radius, else
+the live fix within it of the anchor). The trail breaks
 at gaps longer than `OwnTrackRecorder.MaxTrailGap`.
 
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST

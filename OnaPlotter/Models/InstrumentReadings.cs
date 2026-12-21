@@ -5,8 +5,9 @@ public enum ReadingKind
 {
     /// <summary>From the same <c>$source</c>, the same timestamp and value
     /// as the last one seen (the server's cache replayed on resubscribe)
-    /// or an older timestamp within <see cref="InstrumentFreshness.LostAfter"/>
-    /// (a delayed update). Ignored.</summary>
+    /// or an older timestamp within the channel's
+    /// <see cref="InstrumentFreshness.StaleAfter"/> (a delayed update).
+    /// Ignored.</summary>
     Replay,
     /// <summary>The first reading from a source since the last subscribe,
     /// or after the server's clock stepped back: possibly the server's
@@ -35,8 +36,8 @@ public enum ReadingKind
 /// hello offset, an RTC-less Pi's drift and tablet clock steps are the
 /// size of the thresholds); per channel and <c>$source</c> it only tells
 /// a replay or an older reading from a new one, and a jump back of more
-/// than <see cref="InstrumentFreshness.LostAfter"/> is taken for a server
-/// clock step, not a replay. A null withdraws a live value only when it
+/// than the channel's stale threshold is taken for a server clock step, not
+/// a replay. A null withdraws a live value only when it
 /// comes from that value's source.</para>
 /// <para>The stale and lost sets are state, changed only by a reading, a
 /// withdrawal, <see cref="Refresh"/> (driven every
@@ -62,11 +63,6 @@ public sealed class InstrumentReadings
     /// second. Five 1 Hz updates is plenty for the live one to follow.</summary>
     public static readonly TimeSpan ProvisionalGrace = TimeSpan.FromSeconds(5);
 
-    /// <summary>A timestamp this much older than the last one from the same
-    /// source is no replay but the server's clock stepped back (NTP on an
-    /// RTC-less Pi, a manual set): the source starts afresh.</summary>
-    private static readonly long ClockStepTicks = InstrumentFreshness.LostAfter.Ticks;
-
     private readonly TimeProvider _time;
     private readonly double[] _values;
     private readonly long[] _readAt;
@@ -79,6 +75,23 @@ public sealed class InstrumentReadings
     private readonly long[] _provisionalAt;
     private readonly long _provisionalGrace;
     private readonly string?[] _liveSource;
+
+    /// <summary>Per channel, in server-clock ticks: a timestamp more than
+    /// its stale threshold older than the source's last one is no delayed
+    /// update but the server clock stepping back (NTP on an RTC-less Pi, a
+    /// manual set), and the source starts afresh. Any longer and a step
+    /// back of, say, 25 s would freeze a 10 s instrument until the clock
+    /// caught up.</summary>
+    private readonly long[] _clockStepTicks;
+
+    /// <summary>Channels lost when the last subscription began: a cache
+    /// replay must not un-lose them (the lost alarm would clear and then
+    /// fire again).</summary>
+    private int _lostAtSubscribe;
+
+    /// <summary>Channels <see cref="Resume"/> aged: their next provisional
+    /// reading may start the grace once, although they read lost.</summary>
+    private int _resumeAged;
 
     private int _held;
     private int _confirmed;
@@ -110,6 +123,9 @@ public sealed class InstrumentReadings
         _provisionalAt = new long[count];
         Array.Fill(_provisionalAt, long.MinValue / 4);
         _liveSource = new string?[count];
+        _clockStepTicks = new long[count];
+        for (int i = 0; i < count; i++)
+            _clockStepTicks[i] = InstrumentFreshness.StaleAfter((InstrumentChannel)i).Ticks;
     }
 
     private long ToTimestampSpan(TimeSpan span) =>
@@ -200,7 +216,7 @@ public sealed class InstrumentReadings
         if (slot >= 0)
         {
             long last = _slotTicks[slot];
-            if (sourceTicks < last - ClockStepTicks)
+            if (sourceTicks < last - _clockStepTicks[(int)c])
             {
                 // The server clock stepped back: start the source afresh,
                 // as after a subscribe.
@@ -242,6 +258,8 @@ public sealed class InstrumentReadings
     {
         int bit = InstrumentFreshness.Bit(c);
         _liveSource[(int)c] = source;
+        _lostAtSubscribe &= ~bit;
+        _resumeAged &= ~bit;
         _readAt[(int)c] = _time.GetTimestamp();
         _held |= bit;
         _confirmed |= bit;
@@ -254,11 +272,20 @@ public sealed class InstrumentReadings
     /// <summary>A never-held channel ages from the provisional reading's
     /// arrival, so a dead sensor's cached value turns stale (and lost)
     /// on the usual schedule; a held one keeps its age.</summary>
+    /// <remarks>The grace (<see cref="ProvisionalGrace"/>) starts only for
+    /// a channel that wasn't lost when the subscription began, or that
+    /// <see cref="Resume"/> aged (once): a replay of a sensor already
+    /// reported lost keeps it lost, so its alarm doesn't clear and fire
+    /// again on every reconnect.</remarks>
     private ReadingKind MarkProvisional(InstrumentChannel c)
     {
         int bit = InstrumentFreshness.Bit(c);
         long now = _time.GetTimestamp();
-        _provisionalAt[(int)c] = now;
+        if ((_lostAtSubscribe & bit) == 0 || (_resumeAged & bit) != 0)
+        {
+            _provisionalAt[(int)c] = now;
+            _resumeAged &= ~bit;
+        }
         if ((_held & bit) == 0)
         {
             _held |= bit;
@@ -293,6 +320,7 @@ public sealed class InstrumentReadings
         int bit = ~InstrumentFreshness.Bit(c);
         _held &= bit; _confirmed &= bit; _withdrawn &= bit;
         _suspended &= bit; _stale &= bit; _lost &= bit;
+        _lostAtSubscribe &= bit; _resumeAged &= bit;
         int first = (int)c * SourcesPerChannel;
         Array.Clear(_slotSource, first, SourcesPerChannel);
         Array.Clear(_slotTicks, first, SourcesPerChannel);
@@ -310,6 +338,11 @@ public sealed class InstrumentReadings
     public void BeginSubscription()
     {
         _subscribed = true;
+        long now = _time.GetTimestamp();
+        int lost = 0;
+        for (int i = 0; i < _readAt.Length; i++)
+            if (IsLostAt((InstrumentChannel)i, now)) lost |= 1 << i;
+        _lostAtSubscribe = lost;
         Array.Clear(_slotSeen);
         Array.Clear(_slotTicks);
         Array.Clear(_slotValue);
@@ -364,6 +397,14 @@ public sealed class InstrumentReadings
                 for (int i = 0; i < _readAt.Length; i++) _readAt[i] -= shift;
             }
         }
+        // Data from before the sleep needs a moment to be replaced: hold
+        // off "lost" for the channels that weren't lost before it, as a
+        // provisional reading would, so the wake itself raises no alarm.
+        long now = _time.GetTimestamp();
+        int aged = _held & ~_lost;
+        for (int i = 0; i < _readAt.Length; i++)
+            if ((aged & (1 << i)) != 0) _provisionalAt[i] = now;
+        _resumeAged = aged;
         _suspended = _held;
         Refresh();
     }

@@ -275,6 +275,250 @@ public class InstrumentFreshnessRegressionTests
         await Assert.That(TrackPolylineGrouping.BucketRunsSplitAtGaps(steady, TimeSpan.FromSeconds(15)).Length).IsEqualTo(1);
     }
 
+    // --- Round 3, M-a: the wake itself raises no lost alarm ---------------------------
+
+    [Test]
+    public async Task Resume_BeforeAnyData_HoldsOffLost_ForWhatWasLiveBeforeTheSleep()
+    {
+        // Ten minutes asleep; right after the wake, before the reconnect
+        // delivers anything, neither POSITION LOST nor DEPTH LOST.
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.0, 11.0, At(TimeSpan.Zero), "gps");
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0, At(TimeSpan.Zero), "sounder");
+        nav.RefreshFreshness();
+        clock.Wall += TimeSpan.FromMinutes(10);
+        clock.Monotonic += TimeSpan.FromSeconds(1);
+        nav.Resume();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        await Assert.That(nav.IsDepthLost).IsFalse();
+        await Assert.That(nav.IsPositionStale).IsTrue();
+
+        // Nothing came in the grace: lost.
+        clock.Monotonic += InstrumentReadings.ProvisionalGrace;
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+        await Assert.That(nav.IsDepthLost).IsTrue();
+    }
+
+    [Test]
+    public async Task Resume_KeepsAChannelLostThatWasLostBeforeTheSleep()
+    {
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0, At(TimeSpan.Zero), "sounder");
+        clock.Monotonic += InstrumentFreshness.LostAfter;
+        clock.Wall += InstrumentFreshness.LostAfter;
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsDepthLost).IsTrue();
+        clock.Wall += TimeSpan.FromMinutes(10);
+        nav.Resume();
+        await Assert.That(nav.IsDepthLost).IsTrue();
+    }
+
+    // --- Round 3, M-b: a replay never un-loses a lost channel ---------------------------
+
+    [Test]
+    public async Task AlreadyLost_ThenReconnectReplays_TheAlarmStaysRaised()
+    {
+        // The GPS died; POSITION LOST is up. Ten quick reconnects each
+        // replay its cached fix: the alarm must neither clear nor re-fire.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        var client = new FakeSignalkClient();
+        client.Connect();
+        var rule = new PositionLostAlarmRule(client);
+        nav.ApplyPosition(54.0, 11.0, At(TimeSpan.Zero), "gps");
+        nav.ApplyPosition(54.0001, 11.0, At(TimeSpan.FromSeconds(1)), "gps");
+        clock.Advance(InstrumentFreshness.LostAfter + TimeSpan.FromSeconds(1));
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+
+        for (int i = 0; i < 10; i++)
+        {
+            nav.BeginSubscription();
+            nav.ApplyPosition(54.0001, 11.0, At(TimeSpan.FromSeconds(1)), "gps");
+            nav.RefreshFreshness();
+            await Assert.That(nav.IsPositionFixLost).IsTrue();
+            await Assert.That(rule.Check(Ctx(nav, clock))).IsNotNull();
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        // The GPS comes back: two fresh fixes confirm it, the alarm clears.
+        nav.BeginSubscription();
+        nav.ApplyPosition(54.0002, 11.0, At(TimeSpan.FromSeconds(60)), "gps");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        nav.ApplyPosition(54.0003, 11.0, At(TimeSpan.FromSeconds(61)), "gps");
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        await Assert.That(rule.Check(Ctx(nav, clock))).IsNull();
+    }
+
+    [Test]
+    public async Task Resume_ThenASlowReconnect_TheReplayStillGetsItsGrace()
+    {
+        // The wake aged a live fix; the reconnect took longer than the
+        // grace, so the fix read lost at subscribe. Its replay still holds
+        // off POSITION LOST once: the live fix is on its way.
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.0, 11.0, At(TimeSpan.Zero), "gps");
+        nav.RefreshFreshness();
+        clock.Wall += TimeSpan.FromMinutes(10);
+        clock.Monotonic += TimeSpan.FromSeconds(1);
+        nav.Resume();
+        clock.Monotonic += InstrumentReadings.ProvisionalGrace;
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+        nav.BeginSubscription();
+        nav.ApplyPosition(54.0, 11.0, At(TimeSpan.Zero), "gps");
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        clock.Monotonic += InstrumentReadings.ProvisionalGrace;
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+    }
+
+    // --- Round 3, M-c: armed anchor, boat under way ----------------------------------------
+
+    [Test]
+    public async Task AnchorArmed_UnderWayAt6Kn_SilentSog_IsMotionLost()
+    {
+        // The anchor alarm was left armed after weighing; the boat motors
+        // off at 6 kn and the SOG feed goes silent: CPA has no own motion,
+        // so motion is lost like on any boat under way.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
+        const double sog = 6 * 1852.0 / 3600;
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, sog);
+        double lat = 54.01;
+        for (int i = 0; i < 40; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            lat += sog / 111_320.0;
+            nav.ApplyPosition(lat, 11.0);
+        }
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsLyingToAnchor).IsFalse();
+        await Assert.That(nav.IsMotionLost).IsTrue();
+    }
+
+    [Test]
+    public async Task AnchorArmed_PluginSaysOutsideTheRadius_IsNotLyingToAnchor()
+    {
+        // The plugin's live distance wins over the fix.
+        var nav = new NavigationData(NewClock());
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
+        nav.ApplyPosition(54.0, 11.0);
+        nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 120.0);
+        await Assert.That(nav.IsLyingToAnchor).IsFalse();
+        nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 25.0);
+        await Assert.That(nav.IsLyingToAnchor).IsTrue();
+    }
+
+    [Test]
+    public async Task AnchorArmed_FixNotLive_IsNotLyingToAnchor()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
+        nav.ApplyPosition(54.0, 11.0);
+        await Assert.That(nav.IsLyingToAnchor).IsTrue();
+        clock.Advance(InstrumentFreshness.PositionStaleAfter);
+        nav.RefreshFreshness();
+        await Assert.That(nav.IsLyingToAnchor).IsFalse();
+    }
+
+    // --- Round 3, L-a: a short NTP step back ---------------------------------------------
+
+    [Test]
+    public async Task ClockStep_25sBack_DoesNotFreezeAWindInstrument()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.Zero), "wind");
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.FromSeconds(1)), "wind");
+        for (int i = 0; i < 15; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 7.0 + i * 0.1, At(TimeSpan.FromSeconds(-24 + i)), "wind");
+        }
+        nav.RefreshFreshness();
+        await Assert.That(nav.WindSpeedTrue).IsNotNull();
+        await Assert.That(Math.Abs(nav.WindSpeedTrue!.Value - 8.4)).IsLessThan(1e-9);
+    }
+
+    [Test]
+    public async Task ClockStep_IsTheChannelsStaleThreshold()
+    {
+        // Heading goes stale after 5 s: a stamp 6 s older is a clock step,
+        // a stamp 4 s older a delayed update.
+        var nav = new NavigationData(NewClock());
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0, At(TimeSpan.Zero), "compass");
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.5, At(TimeSpan.FromSeconds(-4)), "compass");
+        await Assert.That(nav.HeadingTrue).IsEqualTo(1.0);
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 2.0, At(TimeSpan.FromSeconds(-6)), "compass");
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 2.1, At(TimeSpan.FromSeconds(-5)), "compass");
+        await Assert.That(nav.HeadingTrue).IsEqualTo(2.1);
+    }
+
+    // --- Round 3, L-c: grounding depth order -------------------------------------------------
+
+    [Test]
+    public async Task GroundingDepth_PrefersARecentKeel_OverALiveSurface()
+    {
+        // The keel reading is 12 s old (stale, not lost); the surface
+        // depth is live and reads deeper by the draft. SHALLOW judges the
+        // keel one until it is lost.
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 2.0);
+        clock.Advance(TimeSpan.FromSeconds(12));
+        nav.Apply(SkPaths.Environment.Depth.BelowSurface, 4.0);
+        nav.RefreshFreshness();
+        await Assert.That(nav.DepthBelowKeel).IsNull();
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(2.0);
+
+        clock.Advance(InstrumentFreshness.LostAfter);
+        nav.Apply(SkPaths.Environment.Depth.BelowSurface, 4.2);
+        nav.RefreshFreshness();
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(4.2);
+    }
+
+    [Test]
+    public async Task GroundingDepth_LiveTransducer_BeatsARecentKeel()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 6.0);
+        clock.Advance(TimeSpan.FromSeconds(12));
+        nav.Apply(SkPaths.Environment.Depth.BelowTransducer, 1.5);
+        nav.RefreshFreshness();
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(1.5);
+    }
+
+    // --- Round 3, L-d: the trail seed ----------------------------------------------------------
+
+    [Test]
+    public async Task TrailSeed_OnlyFromATailYoungerThanTheStaleThreshold()
+    {
+        var now = TestClock.FixedUtcNow;
+        TrackPoint P(TimeSpan age) => new(now - age, 54.0, 11.0, 3.0, null, null, null, null, null, null, null, null);
+
+        var builder = new MapFrameBuilder();
+        await Assert.That(builder.SeedPrevFromTrackTail(P(TimeSpan.FromSeconds(3)), now)).IsTrue();
+        await Assert.That(builder.PrevLat).IsEqualTo(54.0);
+        await Assert.That(builder.PrevLon).IsEqualTo(11.0);
+
+        var atBoundary = new MapFrameBuilder();
+        await Assert.That(atBoundary.SeedPrevFromTrackTail(P(InstrumentFreshness.PositionStaleAfter), now)).IsTrue();
+
+        var old = new MapFrameBuilder();
+        await Assert.That(old.SeedPrevFromTrackTail(P(InstrumentFreshness.PositionStaleAfter + TimeSpan.FromTicks(1)), now)).IsFalse();
+        await Assert.That(old.PrevLat).IsNull();
+        await Assert.That(old.PrevLon).IsNull();
+    }
+
     /// <summary>A clock whose wall time and monotonic time move
     /// independently, as on a tablet that slept.</summary>
     private sealed class SplitClock : TimeProvider
