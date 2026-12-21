@@ -45,7 +45,23 @@ public class WeatherForecastViewTests
         await Assert.That(view.Footer).IsEqualTo("OpenMeteo · 12:00");
         await Assert.That(view.Message).IsNull();
         // Falling 3 hPa over three hours.
-        await Assert.That(view.Summary).IsEqualTo("14 kn 180°T g35 · 1013↘");
+        await Assert.That(view.Summary).IsEqualTo("14 kn 180°T g35 · ↘ 1013 hPa");
+    }
+
+    [Test]
+    public async Task GustEqualToTheMean_EmptyCell_AndNoGustInTheSummary()
+    {
+        // 12 kn with a 12 kn gust: the gust says nothing, so the row's
+        // gust cell stays empty and the summary drops it ("12 kn 37°T").
+        var points = Enumerable.Range(0, 6).Select(h => new WeatherPoint(
+            new DateTime(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc).AddHours(h),
+            WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2,
+            PressurePa: 101900)).ToList();
+
+        var view = Build(forecast: Forecast(points));
+
+        await Assert.That(view.Rows[0].Gust).IsEqualTo("");
+        await Assert.That(view.Summary).IsEqualTo("12 kn 37°T · → 1019 hPa");
     }
 
     [Test]

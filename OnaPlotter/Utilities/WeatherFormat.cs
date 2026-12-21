@@ -44,9 +44,24 @@ public static class WeatherFormat
             ? Math.Round(v * Format.MsToKnots).ToString("0", CultureInfo.InvariantCulture)
             : "--";
 
-    /// <summary>Gust suffix: 10.3 m/s -> "g20"; null -> "".</summary>
-    public static string Gust(double? ms) =>
-        ms is double v && double.IsFinite(v) ? "g" + Knots(v) : "";
+    /// <summary>
+    /// Gust suffix, shown only when the gust exceeds the mean wind after
+    /// both are rounded to the whole knots the helm reads: a gust equal
+    /// to the mean is no gust ("12 kn g12" says nothing), and an empty
+    /// gust cell already means "no gust". Without a mean wind a finite
+    /// gust still prints.
+    /// <code>
+    /// (10.3, 7.2) -> "g20"    (6.2, 6.2) -> ""  (12 vs 12 kn)
+    /// (6.9, 6.2)  -> "g13"    (10.3, null) -> "g20"    (null, 7.2) -> ""
+    /// </code>
+    /// </summary>
+    public static string Gust(double? gustMs, double? windMs)
+    {
+        if (gustMs is not double g || !double.IsFinite(g)) return "";
+        double gustKn = Math.Round(g * Format.MsToKnots);
+        if (windMs is double w && double.IsFinite(w) && gustKn <= Math.Round(w * Format.MsToKnots)) return "";
+        return "g" + gustKn.ToString("0", CultureInfo.InvariantCulture);
+    }
 
     /// <summary>CSS class for a gust: "wx-gale" from
     /// <see cref="GaleGustKn"/>, "wx-strong" from <see cref="StrongGustKn"/>,
@@ -103,15 +118,36 @@ public static class WeatherFormat
     /// </summary>
     public static string WindSummary(WeatherPoint p)
     {
-        var parts = new List<string>(3) { Knots(p.WindSpeedMs) + " kn" };
         // Forecast wind is true north; labelled T like every direction.
-        if (Directions.AsTrue(p.WindDirectionRad) is { } dir) parts.Add(Directions.Text(dir));
-        if (Gust(p.GustMs) is { Length: > 0 } g) parts.Add(g);
-        return string.Join(' ', parts);
+        string dir = Directions.AsTrue(p.WindDirectionRad) is { } d ? Directions.Text(d) : "";
+        string gust = Gust(p.GustMs, p.WindSpeedMs);
+        return string.Concat([
+            Knots(p.WindSpeedMs), " kn",
+            dir.Length > 0 ? " " : "", dir,
+            gust.Length > 0 ? " " : "", gust]);
+    }
+
+    /// <summary>
+    /// Pressure in hPa led by its tendency arrow, the way the depth trend
+    /// reads (arrow, then the number it qualifies), so a summary never
+    /// ends in an arrow that looks like "open". "" without a pressure.
+    /// <code>
+    /// (101300, Falling) -> "↘ 1013 hPa"    (101900, Steady) -> "→ 1019 hPa"
+    /// (101300, null)    -> "1013 hPa"      (null, _) -> ""
+    /// </code>
+    /// </summary>
+    public static string PressureSummary(double? pa, WeatherTendency? tendency)
+    {
+        if (pa is not double v || !double.IsFinite(v)) return "";
+        string glyph = TendencyGlyph(tendency);
+        return glyph.Length > 0
+            ? string.Concat(glyph, " ", Pressure(v), " hPa")
+            : Pressure(v) + " hPa";
     }
 
     /// <summary>Arrow for a pressure tendency: rising "↗", falling "↘",
-    /// steady "→", unknown "".</summary>
+    /// steady "→", unknown "". Rendered before the pressure
+    /// (<see cref="PressureSummary"/>).</summary>
     public static string TendencyGlyph(WeatherTendency? tendency) => tendency switch
     {
         WeatherTendency.Rising => "↗",

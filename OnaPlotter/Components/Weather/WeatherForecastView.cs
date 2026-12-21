@@ -38,7 +38,7 @@ public sealed record WeatherForecastRow(
 /// the card stays a pure template and the decisions are unit-tested.
 /// </summary>
 /// <param name="Summary">One line for a collapsed card: the first row's
-/// wind and the pressure with its tendency, e.g. "14 kn 230°T g20 · 1013↘".
+/// wind and the pressure with its tendency, e.g. "14 kn 230°T g20 · ↘ 1013 hPa".
 /// Null without rows.</param>
 /// <param name="Message">State text for a card without rows, or the
 /// "offline" note above held rows; null when there is nothing to say.</param>
@@ -150,17 +150,18 @@ public sealed record WeatherForecastView(
         Time: WeatherFormat.Clock(p.TimeUtc, nowUtc, zone),
         WindKn: WeatherFormat.Knots(p.WindSpeedMs),
         WindFromDeg: Format.WholeDegrees(p.WindDirectionRad),
-        Gust: WeatherFormat.Gust(p.GustMs),
+        Gust: WeatherFormat.Gust(p.GustMs, p.WindSpeedMs),
         GustClass: WeatherFormat.GustClass(p.GustMs),
         Pressure: WeatherFormat.Pressure(p.PressurePa),
         Waves: WeatherFormat.Waves(p),
         Precip: WeatherFormat.Precip(p.PrecipitationM));
 
-    // "14 kn 230°T g20 · 1013↘"; the pressure part is dropped without pressure.
+    // "14 kn 230°T g20 · ↘ 1013 hPa"; the pressure part is dropped without
+    // pressure.
     private static string SummaryLine(WeatherPoint first, IReadOnlyList<WeatherPoint> all)
     {
         string wind = WeatherFormat.WindSummary(first);
-        if (first.PressurePa is null) return wind;
-        return $"{wind} · {WeatherFormat.Pressure(first.PressurePa)}{WeatherFormat.TendencyGlyph(WeatherFormat.Tendency(all, first.TimeUtc))}";
+        if (first.PressurePa is not double pa || !double.IsFinite(pa)) return wind;
+        return $"{wind} · {WeatherFormat.PressureSummary(pa, WeatherFormat.Tendency(all, first.TimeUtc))}";
     }
 }

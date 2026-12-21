@@ -45,10 +45,19 @@ public class WeatherFormatTests
     }
 
     [Test]
-    public async Task Gust()
+    [Arguments(10.3, 7.2, "g20")]     // 20 vs 14 kn
+    [Arguments(6.2, 6.2, "")]         // 12 vs 12 kn: no gust
+    [Arguments(6.4, 6.2, "")]         // 12 vs 12 kn after rounding
+    [Arguments(6.9, 6.2, "g13")]      // 13 vs 12 kn
+    [Arguments(5.0, 6.2, "")]         // below the mean (provider noise)
+    [Arguments(10.3, null, "g20")]    // no mean to compare against
+    [Arguments(10.3, double.NaN, "g20")]
+    [Arguments(null, 7.2, "")]
+    [Arguments(double.NaN, 7.2, "")]
+    [Arguments(double.PositiveInfinity, null, "")]
+    public async Task Gust_OnlyAboveTheMean(double? gust, double? wind, string expected)
     {
-        await Assert.That(WeatherFormat.Gust(10.3)).IsEqualTo("g20");
-        await Assert.That(WeatherFormat.Gust(null)).IsEqualTo("");
+        await Assert.That(WeatherFormat.Gust(gust, wind)).IsEqualTo(expected);
     }
 
     [Test]
@@ -101,6 +110,23 @@ public class WeatherFormatTests
             .IsEqualTo("14 kn 230°T g20");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2))).IsEqualTo("14 kn");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t))).IsEqualTo("-- kn");
+        // The report: "12 kn 37° g12" - a gust equal to the mean is dropped.
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2)))
+            .IsEqualTo("12 kn 37°T");
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, GustMs: 10.3))).IsEqualTo("14 kn g20");
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: double.NaN))).IsEqualTo("14 kn");
+    }
+
+    [Test]
+    [Arguments(101300.0, WeatherTendency.Falling, "↘ 1013 hPa")]
+    [Arguments(101300.0, WeatherTendency.Rising, "↗ 1013 hPa")]
+    [Arguments(101900.0, WeatherTendency.Steady, "→ 1019 hPa")]
+    [Arguments(101300.0, null, "1013 hPa")]
+    [Arguments(null, WeatherTendency.Falling, "")]
+    [Arguments(double.NaN, WeatherTendency.Steady, "")]
+    public async Task PressureSummary_ArrowLeads_UnitNamed(double? pa, WeatherTendency? tendency, string expected)
+    {
+        await Assert.That(WeatherFormat.PressureSummary(pa, tendency)).IsEqualTo(expected);
     }
 
     // --- Tendency -------------------------------------------------------
