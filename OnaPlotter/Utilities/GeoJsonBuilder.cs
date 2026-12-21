@@ -96,14 +96,16 @@ internal static class GeoJsonBuilder
     /// (<c>SignalkRoute.Description</c> and other clients read the top
     /// level).
     /// </para>
-    /// <para>An entry read from a stored route
-    /// (<see cref="RoutePointMeta.Stored"/>) is written over its stored
-    /// JSON, so a point keeps what other clients put on it (an
-    /// <c>href</c> to its waypoint, their own keys):
+    /// <para><paramref name="storedEntries"/> (an edit; parallel to the
+    /// points, null where a point has none) holds each point's entry as the
+    /// stored route has it: the new name / description are written over
+    /// it, so a point keeps what other clients put on it (an <c>href</c>
+    /// to its waypoint, their own keys):
     /// <c>{"href":"/resources/waypoints/a","x":1}</c> -> <c>{"href":"/resources/waypoints/a","x":1,"name":"WP1"}</c>.</para>
     /// </summary>
     public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters,
-        string? description = null, IReadOnlyList<RoutePointMeta?>? pointMeta = null)
+        string? description = null, IReadOnlyList<RoutePointMeta?>? pointMeta = null,
+        IReadOnlyList<System.Text.Json.JsonElement?>? storedEntries = null)
     {
         var names = RoutePointNames.Resolve(pointMeta, waypointCount);
         var coordinatesMeta = new object[waypointCount];
@@ -111,7 +113,8 @@ internal static class GeoJsonBuilder
         {
             var meta = pointMeta is not null && i < pointMeta.Count ? pointMeta[i] : null;
             var pointDescription = string.IsNullOrWhiteSpace(meta?.Description) ? null : meta.Description;
-            if (meta?.Stored is { ValueKind: System.Text.Json.JsonValueKind.Object } stored)
+            var storedEntry = storedEntries is not null && i < storedEntries.Count ? storedEntries[i] : null;
+            if (storedEntry is { ValueKind: System.Text.Json.JsonValueKind.Object } stored)
             {
                 var entry = System.Text.Json.Nodes.JsonObject.Create(stored)!;
                 entry["name"] = names[i];

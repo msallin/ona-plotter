@@ -24,7 +24,8 @@ namespace OnaPlotter.Services.Api;
 /// are merged key by key only at the envelope levels, <c>feature</c> and
 /// <c>feature.properties</c>; any other value (geometry, position,
 /// coordinatesMeta) is replaced whole, since keeping parts of an edited
-/// shape (an old bbox) would contradict the new one. The server's
+/// shape (an old bbox) would contradict the new one; for the same reason
+/// a new geometry drops the feature's own <c>bbox</c>. The server's
 /// <c>timestamp</c> / <c>$source</c> stamps are never written back.
 /// <para>A model the app built itself has no stored JSON; its typed view
 /// is the base then, which holds everything it has.</para>
@@ -80,6 +81,7 @@ internal static class ResourceBodyMerge
         foreach (var (key, value) in entries)
         {
             if (value is null) continue;
+            UseCanonicalKey(target, key);
             var inner = (level, key) switch
             {
                 (EnvelopeLevel.Resource, "feature") => EnvelopeLevel.Feature,
@@ -90,6 +92,31 @@ internal static class ResourceBodyMerge
                 Overlay(storedInner, editInner, next);
             else
                 target[key] = value;
+            // A feature's bbox bounds its geometry: new geometry, stale box.
+            if (level == EnvelopeLevel.Feature && key == "geometry") target.Remove("bbox");
+        }
+    }
+
+    // The models read case-insensitively, so a stored "Feature" or "Name"
+    // is the field the edit writes as "feature" / "name". Fold every
+    // spelling into the edit's one, keeping the stored value when only a
+    // variant exists (a "Feature" keeps its geometry under "feature"), so
+    // the PUT never carries the same field twice.
+    // { "Name": "A", "Feature": { ... } } + edit key "feature" -> { "Name": "A", "feature": { ... } }
+    private static void UseCanonicalKey(JsonObject target, string key)
+    {
+        List<string>? variants = null;
+        foreach (var (k, _) in target)
+        {
+            if (k != key && string.Equals(k, key, StringComparison.OrdinalIgnoreCase))
+                (variants ??= []).Add(k);
+        }
+        if (variants is null) return;
+        foreach (var variant in variants)
+        {
+            target.TryGetPropertyValue(variant, out var node);
+            target.Remove(variant);
+            if (!target.ContainsKey(key)) target[key] = node;
         }
     }
 }

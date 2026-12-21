@@ -46,18 +46,38 @@ public class ResourceBodyMergeTests
     [Test]
     public async Task StoredValues_GoBackVerbatim()
     {
-        // A timestamp OnaPlotter cannot parse, a mis-cased key, a number
-        // format: none of it is OnaPlotter's to rewrite.
+        // A timestamp OnaPlotter cannot parse, a key in another case the
+        // edit does not write, a number format: none of it is OnaPlotter's
+        // to rewrite.
         var stored = Read<SignalkWaypoint>("""
-            { "name": "A", "createdAt": 1735732800000, "Name": "legacy", "depth": 6.50,
+            { "name": "A", "createdAt": 1735732800000, "Type": "PoI", "depth": 6.50,
               "feature": { "type": "Feature", "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } }
             """);
 
         var merged = Merge(stored, new { name = "B" });
 
         await Assert.That(merged["createdAt"]!.ToJsonString()).IsEqualTo("1735732800000");
-        await Assert.That(merged["Name"]!.GetValue<string>()).IsEqualTo("legacy");
+        await Assert.That(merged["Type"]!.GetValue<string>()).IsEqualTo("PoI");
         await Assert.That(merged["depth"]!.ToJsonString()).IsEqualTo("6.50");
+    }
+
+    [Test]
+    public async Task AFieldInAnotherCase_IsTheFieldTheEditWrites()
+    {
+        // The models read case-insensitively: a stored "Feature" is the
+        // waypoint's feature. The edit merges into it under the spec
+        // spelling, keeping its geometry, and never writes the field twice.
+        var stored = Read<SignalkWaypoint>("""
+            { "Name": "A", "Feature": { "type": "Feature", "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } }
+            """);
+        await Assert.That(stored.Feature?.Geometry).IsNotNull();
+
+        var merged = Merge(stored, new { name = "B", feature = new { properties = new { name = "B" } } });
+
+        await Assert.That(merged.Select(p => p.Key).ToArray()).IsEquivalentTo(new[] { "name", "feature" });
+        await Assert.That(merged["name"]!.GetValue<string>()).IsEqualTo("B");
+        await Assert.That(merged["feature"]!["geometry"]!["coordinates"]!.ToJsonString()).IsEqualTo("[8.5,47.4]");
+        await Assert.That(merged["feature"]!["properties"]!["name"]!.GetValue<string>()).IsEqualTo("B");
     }
 
     [Test]
@@ -85,6 +105,22 @@ public class ResourceBodyMergeTests
         var geometry = merged["feature"]!["geometry"]!.AsObject();
         await Assert.That(geometry.ContainsKey("bbox")).IsFalse();
         await Assert.That(geometry["coordinates"]![0]!.GetValue<double>()).IsEqualTo(9.0);
+    }
+
+    [Test]
+    public async Task NewGeometry_DropsTheFeatureBbox_TextEditKeepsIt()
+    {
+        const string Json = """
+            { "feature": { "type": "Feature", "bbox": [8, 47, 9, 48],
+              "geometry": { "type": "LineString", "coordinates": [[8, 47], [9, 48]] } } }
+            """;
+
+        var reshaped = Merge(Read<SignalkRoute>(Json),
+            new { feature = new { geometry = new { type = "LineString", coordinates = new[] { new[] { 8.0, 47.0 }, new[] { 10.0, 49.0 } } } } });
+        var renamed = Merge(Read<SignalkRoute>(Json), new { name = "R", feature = new { properties = new { name = "R" } } });
+
+        await Assert.That(reshaped["feature"]!.AsObject().ContainsKey("bbox")).IsFalse();
+        await Assert.That(renamed["feature"]!["bbox"]!.ToJsonString()).IsEqualTo("[8,47,9,48]");
     }
 
     [Test]
