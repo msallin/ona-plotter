@@ -44,18 +44,29 @@ public class SailSteerLabelTests
 
     private static double Rad(double deg) => deg * Math.PI / 180.0;
 
+    /// <summary>Renders the page with heading, true and apparent wind and
+    /// the polar loaded, so the tgt labels show.
+    /// <paramref name="staleInstruments"/> lets every reading go past its
+    /// stale threshold (but not lost), so the readout labels read "No live
+    /// ...".</summary>
     private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
-        double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0, double? twdDeg = null)
+        double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0, double? twdDeg = null,
+        bool staleInstruments = false)
     {
-        var data = new NavigationData();
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
         if (headingDeg is double h) data.Apply("navigation.headingTrue", Rad(h));
         double twd = twdDeg ?? (((headingDeg ?? HeadingDeg) + twaDeg + twdOffsetDeg) % 360 + 360) % 360;
         data.Apply("environment.wind.directionTrue", Rad(twd));
         data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
         data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
         data.Apply("environment.wind.angleApparent", Rad(awaDeg));
+        if (staleInstruments)
+        {
+            time.Advance(InstrumentFreshness.WindStaleAfter + TimeSpan.FromSeconds(1));
+            data.RefreshFreshness();
+        }
 
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var signalk = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
@@ -171,11 +182,12 @@ public class SailSteerLabelTests
     }
 
     /// <summary>Metrics app.css gives each class-sized readout text: font
-    /// size, weight 600 and up, letter-spacing in ems.</summary>
+    /// size, weight 600 and up (a stale label is 600), letter-spacing in
+    /// ems.</summary>
     private static (double FontSize, bool Bold, double SpacingEm)? ReadoutMetrics(string? cls) =>
         cls?.Split(' ')[0] switch
         {
-            "sailsteer-label" => (11, false, 0.05),
+            "sailsteer-label" => (11, cls.Contains("sailsteer-label-stale", StringComparison.Ordinal), 0.05),
             "sailsteer-value" => (18, true, 0),
             "sailsteer-unit" => (10, false, 0),
             "sailsteer-value-lg" => (22, true, 0),
@@ -394,5 +406,26 @@ public class SailSteerLabelTests
             await Assert.That(radius).IsLessThan(awdRadius);
         }
         await Assert.That(dodged).IsEqualTo(1);
+    }
+
+    /// <summary>Instruments past their stale threshold: the readout labels
+    /// read "No live ..." in bold, wider than "TWA" / "SOG", and the wind
+    /// labels still keep clear of them as the wind goes round.</summary>
+    [Test]
+    public async Task NoLabels_Overlap_WithStaleReadouts()
+    {
+        var failures = new List<string>();
+        bool sawStaleLabel = false;
+        for (int twa = -180; twa <= 180; twa += 10)
+        {
+            double heading = (twa * 37 % 360 + 360) % 360;
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, heading, twa, twa * 0.9, staleInstruments: true);
+            sawStaleLabel |= cut.FindAll("text.sailsteer-label-stale").Any(t => t.TextContent.StartsWith("No live", StringComparison.Ordinal));
+            failures.AddRange(Overlaps(cut, $"stale HDG {heading} TWA {twa}"));
+        }
+
+        await Assert.That(sawStaleLabel).IsTrue();
+        await Assert.That(failures).IsEmpty();
     }
 }
