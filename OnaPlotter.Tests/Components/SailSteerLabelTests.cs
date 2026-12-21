@@ -46,9 +46,9 @@ public class SailSteerLabelTests
 
     /// <summary>Renders the page with heading, true and apparent wind,
     /// 5 kn SOG and the polar loaded, so the VMG meter and the tgt labels
-    /// show. <paramref name="staleInstruments"/> lets every reading go past its
-    /// stale threshold (but not lost), so the readout labels read "No live
-    /// ...".</summary>
+    /// show. <paramref name="staleInstruments"/> lets every reading go
+    /// past its stale threshold (but not lost), so the readout labels
+    /// read "No live ...".</summary>
     private static async Task<IRenderedComponent<SailSteer>> RenderAsync(BunitContext ctx, double? headingDeg,
         double twaDeg = TwaDeg, double awaDeg = AwaDeg, double twdOffsetDeg = 0, double? twdDeg = null,
         bool staleInstruments = false)
@@ -259,10 +259,10 @@ public class SailSteerLabelTests
     /// polar's targets showing: no two texts touch (ring labels and corner
     /// readouts alike) and no ring label sits under the HDG pill. Covers the
     /// reported close-hauled case (AWD over "60"), TWD beside the "TWS
-    /// knots" / "AWS knots" rows in the upwind groove, broad reaches and the
-    /// deep run where a downwind tgt meets AWD, beam reaches where a layline
-    /// label reaches the pill, deep runs whose S / P / TWD stack nears the
-    /// VMG meter, and the dead run where TWD, S and P share one angle.
+    /// knots" / "AWS knots" rows in the upwind groove, broad reaches where
+    /// a downwind tgt meets AWD, beam reaches where a layline label reaches
+    /// the pill, deep runs whose S / P / TWD stack nears the VMG meter, and
+    /// the dead run where TWD, S and P share one angle.
     /// </summary>
     [Test]
     public async Task NoLabels_Overlap_AnyPointOfSail()
@@ -393,7 +393,7 @@ public class SailSteerLabelTests
 
     [Test]
     [Arguments(-110.0, -99.0)]  // port broad reach: a downwind tgt at AWD's angle
-    [Arguments(170.0, 162.0)]   // starboard deep run: a downwind tgt at AWD's angle
+    [Arguments(110.0, 99.0)]    // starboard broad reach: the same, mirrored
     public async Task Tgt_StacksInwardOfAwd_WhereTheyMeet(double twa, double awa)
     {
         using var ctx = new BunitContext();
@@ -412,7 +412,7 @@ public class SailSteerLabelTests
             var at = Anchor(tgt);
             var box = BoxAt(at.X, at.Y, "tgt", 8, bold: true);
             await Assert.That(box.Intersects(awd, 0)).IsFalse();
-            var (ux, uy) = Place(Cx, Cy, ScreenDeg(at), SailSteer.InnerLabelEdge, "tgt", 8, bold: true, inside: true);
+            var (ux, uy) = Place(Cx, Cy, ScreenDeg(at), SailSteer.TgtLabelEdge, "tgt", 8, bold: true, inside: true);
             if (!BoxAt(ux, uy, "tgt", 8, bold: true).Intersects(awd, ClearanceGap)) continue;
             // Where it would have met AWD it sits on the same ray, inward of it.
             dodged++;
@@ -420,6 +420,141 @@ public class SailSteerLabelTests
             await Assert.That(radius).IsLessThan(awdRadius);
         }
         await Assert.That(dodged).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task VmgMeter_SitsUnderTheRing_BetweenTheBottomReadouts()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg);
+
+        var vmg = Vmg(cut);
+        await Assert.That(vmg).IsNotNull();
+        var box = vmg!.Value;
+        await Assert.That(box.Left >= 0 && box.Right <= 500 && box.Bottom <= 500).IsTrue();
+        // Below the lowest ring mark, the TWD arrow's base.
+        await Assert.That(box.Top).IsGreaterThanOrEqualTo(Cy + SailSteer.TwdArrowOuterR + ClearanceGap);
+        // Clear of the SOG / COG readouts beside it.
+        foreach (var readout in LabelBoxes(cut).Where(l => l.Readout))
+            await Assert.That(box.Intersects(readout.Box, ClearanceGap)).IsFalse();
+    }
+
+    /// <summary>The halo goes on text drawn over the dial's marks (card
+    /// labels, AWD, tgt) and on nothing drawn elsewhere: the outside
+    /// labels and readouts sit on the page, the HDG text on the pill.</summary>
+    [Test]
+    public async Task Halo_OnTheInDialLabels_Only()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg);
+
+        static bool HasHalo(IElement t) =>
+            (t.GetAttribute("class") ?? "").Split(' ').Contains("sailsteer-halo");
+        var texts = cut.FindAll("svg.sailsteer-dial text").ToList();
+        var cards = texts.Where(t => t.ClassName?.StartsWith("sailsteer-cardinal") == true).ToList();
+        await Assert.That(cards.Count).IsEqualTo(12);
+        foreach (var t in cards)
+            await Assert.That(HasHalo(t)).IsTrue();
+        var inner = texts.Where(t => t.TextContent is "AWD" or "tgt").ToList();
+        await Assert.That(inner.Count).IsEqualTo(3);
+        foreach (var t in inner)
+            await Assert.That(HasHalo(t)).IsTrue();
+        var rest = texts.Except(cards).Except(inner).ToList();
+        await Assert.That(rest.Any(t => t.TextContent == "TWD")).IsTrue();
+        await Assert.That(rest.Any(t => t.ClassName?.StartsWith("sailsteer-value-lg") == true)).IsTrue();
+        foreach (var t in rest)
+            await Assert.That(HasHalo(t)).IsFalse();
+    }
+
+    /// <summary>
+    /// Sweeps the wind round the boat: each tgt label sits just inside its
+    /// tick (box edge on <see cref="SailSteer.TgtLabelEdge"/>) unless a
+    /// card label, the AWD label or the AWD arrow is in the way, and then
+    /// on the same ray, further in, clear of all of them. Both cases occur.
+    /// </summary>
+    [Test]
+    public async Task Tgt_SitsAtItsTick_OrStepsInwardAroundTheCardAndAwd()
+    {
+        int atTick = 0, stepped = 0;
+        var failures = new List<string>();
+        for (int twa = -180; twa <= 180; twa += 5)
+        {
+            double heading = (twa * 37 % 360 + 360) % 360;
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, heading, twa, twa * 0.9);
+            var texts = cut.FindAll("svg.sailsteer-dial text").ToList();
+            var obstacles = texts
+                .Where(t => t.ClassName?.StartsWith("sailsteer-cardinal") == true || t.TextContent == "AWD")
+                .Select(t =>
+                {
+                    var (x, y) = Anchor(t);
+                    double fs = double.Parse(t.GetAttribute("font-size")!, CultureInfo.InvariantCulture);
+                    return BoxAt(x, y, t.TextContent, fs, int.Parse(t.GetAttribute("font-weight")!, CultureInfo.InvariantCulture) >= 600);
+                })
+                .Append(RayBox(Cx, Cy, twa * 0.9, SailSteer.AwdArrowTipR, SailSteer.AwdArrowBaseR, SailSteer.AwdArrowHalfWidth))
+                .ToList();
+            foreach (var tgt in texts.Where(t => t.TextContent == "tgt"))
+            {
+                var at = Anchor(tgt);
+                double deg = ScreenDeg(at);
+                var (ux, uy) = Place(Cx, Cy, deg, SailSteer.TgtLabelEdge, "tgt", 8, bold: true, inside: true);
+                bool blocked = obstacles.Any(o => BoxAt(ux, uy, "tgt", 8, bold: true).Intersects(o, ClearanceGap));
+                if (!blocked)
+                {
+                    atTick++;
+                    if (Math.Abs(at.X - ux) > 0.06 || Math.Abs(at.Y - uy) > 0.06)
+                        failures.Add($"TWA {twa}: tgt at ({at.X}, {at.Y}), not at its tick ({ux:F2}, {uy:F2})");
+                    continue;
+                }
+                stepped++;
+                var box = BoxAt(at.X, at.Y, "tgt", 8, bold: true);
+                if (obstacles.Any(o => box.Intersects(o, 0)))
+                    failures.Add($"TWA {twa}: stepped tgt still meets a card label or AWD");
+                double r = Math.Sqrt(Math.Pow(at.X - Cx, 2) + Math.Pow(at.Y - Cy, 2));
+                double ru = Math.Sqrt(Math.Pow(ux - Cx, 2) + Math.Pow(uy - Cy, 2));
+                if (r >= ru)
+                    failures.Add($"TWA {twa}: stepped tgt not inward ({r:F1} vs {ru:F1})");
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(atTick).IsGreaterThan(0);
+        await Assert.That(stepped).IsGreaterThan(0);
+
+        // The label edge is the dashed target tick's inner end, less the
+        // gap: read the tick as drawn (unrotated, "y1" its inner end).
+        using var tickCtx = new BunitContext();
+        var tickCut = await RenderAsync(tickCtx, HeadingDeg);
+        var tick = tickCut.FindAll("g.sailsteer-compass line[stroke-dasharray='3,3']").First();
+        double tickInnerR = Cy - double.Parse(tick.GetAttribute("y1")!, CultureInfo.InvariantCulture);
+        await Assert.That(tickInnerR - ClearanceGap).IsEqualTo(SailSteer.TgtLabelEdge).Within(0.06);
+    }
+
+    /// <summary>AWD turns with the boat: for one apparent wind its label
+    /// stays put whatever the heading (no dodging the compass-frame card
+    /// labels), and the arrow's tip ends 9 px above the label's box.</summary>
+    [Test]
+    public async Task Awd_KeepsOneRadius_JustUnderItsArrowTip()
+    {
+        (double X, double Y)? first = null;
+        foreach (double heading in (double[])[0, 85, 200, 359])
+        {
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, heading, TwaDeg, AwaDeg);
+            var at = Anchor(Label(cut, "AWD"));
+            first ??= at;
+            await Assert.That(at).IsEqualTo(first.Value);
+        }
+        var expected = Place(Cx, Cy, AwaDeg, SailSteer.AwdLabelEdge, "AWD", 10, bold: true, inside: true);
+        await Assert.That(first!.Value.X).IsEqualTo(expected.X).Within(0.06);
+        await Assert.That(first.Value.Y).IsEqualTo(expected.Y).Within(0.06);
+
+        using var ctx2 = new BunitContext();
+        var cut2 = await RenderAsync(ctx2, HeadingDeg, TwaDeg, AwaDeg);
+        // Tip of the unrotated arrow polygon: "250,y ...".
+        string points = cut2.Find("polygon.sailsteer-awa-arrow").GetAttribute("points")!;
+        double tipY = double.Parse(points.Split(' ')[0].Split(',')[1], CultureInfo.InvariantCulture);
+        await Assert.That(Cy - tipY - SailSteer.AwdLabelEdge).IsEqualTo(9).Within(0.06);
     }
 
     /// <summary>Instruments past their stale threshold: the readout labels
@@ -441,22 +576,5 @@ public class SailSteerLabelTests
 
         await Assert.That(sawStaleLabel).IsTrue();
         await Assert.That(failures).IsEmpty();
-    }
-
-    [Test]
-    public async Task VmgMeter_SitsUnderTheRing_BetweenTheBottomReadouts()
-    {
-        using var ctx = new BunitContext();
-        var cut = await RenderAsync(ctx, HeadingDeg);
-
-        var vmg = Vmg(cut);
-        await Assert.That(vmg).IsNotNull();
-        var box = vmg!.Value;
-        await Assert.That(box.Left >= 0 && box.Right <= 500 && box.Bottom <= 500).IsTrue();
-        // Below the lowest ring mark, the TWD arrow's base.
-        await Assert.That(box.Top).IsGreaterThanOrEqualTo(Cy + SailSteer.TwdArrowOuterR + ClearanceGap);
-        // Clear of the SOG / COG readouts beside it.
-        foreach (var readout in LabelBoxes(cut).Where(l => l.Readout))
-            await Assert.That(box.Intersects(readout.Box, ClearanceGap)).IsFalse();
     }
 }

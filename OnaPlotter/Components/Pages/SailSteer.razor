@@ -40,10 +40,29 @@
             // 0 - x, not -x: no heading stays +0 and prints "0.0".
             double cardRotationDeg = 0 - headingDeg;
             double? awaDeg = Data.WindAngleApparent * Format.RadToDeg;
-            // Placed first: the tgt labels dodge it.
-            (double X, double Y)? awdLabel = awaDeg is double awa
-                ? DialLabel.Place(Cx, Cy, awa, InnerLabelEdge, "AWD", 10, bold: true, inside: true)
-                : null;
+            // Card label anchors and boxes, once per render: the card
+            // labels are drawn from the anchors, and the tgt labels keep
+            // clear of the boxes. The obstacle span also holds the AWD
+            // label and arrow (filled below) for the tgt labels.
+            Span<(double X, double Y)> cardAnchors = stackalloc (double X, double Y)[CardLabels.Length];
+            Span<DialLabel.Box> innerObstacles = stackalloc DialLabel.Box[CardLabels.Length + 2];
+            for (int i = 0; i < CardLabels.Length; i++)
+            {
+                var card = CardLabels[i];
+                var anchor = CompassLabelPos(headingDeg, card.Deg, CardLabelEdge, card.Text, card.FontSize, card.Bold, inside: true);
+                cardAnchors[i] = anchor;
+                innerObstacles[i] = DialLabel.BoxAt(anchor.X, anchor.Y, card.Text, card.FontSize, card.Bold);
+            }
+            int innerObstacleCount = CardLabels.Length;
+            // AWD keeps one radius whatever the heading (see AwdLabelEdge).
+            (double X, double Y)? awdLabel = null;
+            if (awaDeg is double awa)
+            {
+                var at = DialLabel.Place(Cx, Cy, awa, AwdLabelEdge, "AWD", 10, bold: true, inside: true);
+                awdLabel = at;
+                innerObstacles[innerObstacleCount++] = DialLabel.BoxAt(at.X, at.Y, "AWD", 10, bold: true);
+                innerObstacles[innerObstacleCount++] = DialLabel.RayBox(Cx, Cy, awa, AwdArrowTipR, AwdArrowBaseR, AwdArrowHalfWidth);
+            }
             // Corner readout text, formatted once: drawn below and boxed
             // for the outside wind labels to keep clear of, so a box is
             // always as wide as what it bounds ("No live SOG", "magnetic").
@@ -312,11 +331,14 @@
            angle, just inside the inner ring. They sit inside the ring
            so the HDG pill at the top of the SVG never meets "330" /
            "N" / "30", and so the cardinals share the inside of the
-           rim with the AWD arrow and the tgt ticks. *@
-        @foreach (var card in CardLabels)
+           rim with the AWD arrow and the tgt ticks. A halo
+           (.sailsteer-halo) cuts back any mark that crosses a label:
+           the target tick, the waypoint marker and lines, the AWD
+           arrow. *@
+        @for (int i = 0; i < CardLabels.Length; i++)
         {
-            var (tx, ty) = CompassLabelPos(headingDeg, card.Deg, CardLabelEdge, card.Text, card.FontSize, card.Bold, inside: true);
-            @SvgTxtCls(tx, ty, card.Text, card.Cls, card.FontSize, card.Bold ? "700" : "400")
+            var card = CardLabels[i];
+            @SvgTxtCls(cardAnchors[i].X, cardAnchors[i].Y, card.Text, card.Cls, card.FontSize, card.Bold ? "700" : "400")
         }
 
         @* === Wind and layline labels ===
@@ -333,10 +355,11 @@
            would print over, or along the ring where an outward stack
            would leave the SVG. Three labels can share a ray anywhere on
            the dial, since with no heading the card shows north-up while
-           TWD keeps its compass bearing. Inside, tgt sits inward of the
-           card labels, so a target tick near a 30° mark never prints
-           over its number, and stacks inward of AWD where the two
-           meet. *@
+           TWD keeps its compass bearing. Inside, tgt sits just inside
+           its tick and steps inward along its ray where a card label,
+           the AWD label or the AWD arrow is in the way; tgt and the card
+           share the compass frame, so it moves only with the wind, not
+           with the heading. *@
         @{
             DialLabel.Box sBox = default, pBox = default, sTick = default, pTick = default;
             bool laylines = Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null;
@@ -366,13 +389,11 @@
         }
         @if (TargetLayline is (double tStbd, double tPort))
         {
-            ReadOnlySpan<DialLabel.Box> tgtAvoid = awdLabel is var (ax, ay)
-                ? [DialLabel.BoxAt(ax, ay, "AWD", 10, bold: true)]
-                : [];
-            var (sx, sy) = CompassLabelPos(headingDeg, tStbd, InnerLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
-            var (px, py) = CompassLabelPos(headingDeg, tPort, InnerLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
-            @SvgTxt(sx, sy, "tgt", "var(--sev-ok)", 8, "600")
-            @SvgTxt(px, py, "tgt", "var(--sev-danger)", 8, "600")
+            ReadOnlySpan<DialLabel.Box> tgtAvoid = innerObstacles[..innerObstacleCount];
+            var (sx, sy) = CompassLabelPos(headingDeg, tStbd, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
+            var (px, py) = CompassLabelPos(headingDeg, tPort, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
+            @SvgTxtHalo(sx, sy, "tgt", "var(--sev-ok)", 8, "600")
+            @SvgTxtHalo(px, py, "tgt", "var(--sev-danger)", 8, "600")
         }
 
         @* === Apparent Wind Direction indicator ===
@@ -384,16 +405,18 @@
            same screen position WITHOUT rotation so it reads
            upright. Distinct from the magenta TWD triangle: amber +
            thinner so the helm pattern-matches "magenta outer = true,
-           amber inner = relative". The label sits inward of the card
-           labels so it never prints over a 30° number. *@
+           amber inner = relative". The arrow reaches in across the card
+           labels (their halo keeps a number it crosses readable) to just
+           above its label, which sits inward of the card labels at one
+           radius. *@
         @if (awaDeg is double awaArrowDeg && awdLabel is (double awaLabelX, double awaLabelY))
         {
             <g transform="rotate(@F(awaArrowDeg), 250, 250)">
                 <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
-                <polygon points="250,@F(Cy - R + 22) 246,@F(Cy - R + 6) 254,@F(Cy - R + 6)"
+                <polygon points="250,@F(Cy - AwdArrowTipR) @F(Cx - AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR) @F(Cx + AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR)"
                          class="sailsteer-awa-arrow" />
             </g>
-            @SvgTxt(awaLabelX, awaLabelY, "AWD", "var(--sev-warn)", 10, "700")
+            @SvgTxtHalo(awaLabelX, awaLabelY, "AWD", "var(--sev-warn)", 10, "700")
         }
 
         @* === Boat icon at center (fixed, always points up) ===
@@ -532,10 +555,21 @@
     // touches (DialLabel.Place), so the gap stays even at every angle.
     /// <summary>Card labels sit inside the inner ring, clear of its stroke.</summary>
     private const double CardLabelEdge = InnerRingR - 3;
-    /// <summary>AWD and tgt sit inward of the card labels: the deepest
-    /// card label, a 10 px three-digit number beside the dial, reaches
-    /// 19.2 px in from <see cref="CardLabelEdge"/>.</summary>
-    internal const double InnerLabelEdge = CardLabelEdge - 23;
+    /// <summary>AWD sits inward of the card labels at one fixed radius:
+    /// the deepest card label, a 10 px three-digit number beside the
+    /// dial, reaches 19.2 px in from <see cref="CardLabelEdge"/>. It does
+    /// not step around the card labels the way tgt does: AWD turns with
+    /// the boat and the card with the compass, so a dodge would make the
+    /// label hop in and out as the boat yaws.</summary>
+    internal const double AwdLabelEdge = CardLabelEdge - 23;
+    // The AWD arrow: base just inside the outer ring, tip 9 px above its
+    // label so the two read as one mark; 8 px wide at the base.
+    internal const double AwdArrowTipR = AwdLabelEdge + 9;
+    internal const double AwdArrowBaseR = R - 6;
+    internal const double AwdArrowHalfWidth = 4;
+    /// <summary>tgt sits just inside its dashed tick (R - 24 +/- 8),
+    /// stepping inward where a card label or AWD is in the way.</summary>
+    internal const double TgtLabelEdge = R - 24 - 8 - DialLabel.ClearanceGap;
     /// <summary>Outside the TWD arrow, whose base corners reach R + 12.1.</summary>
     private const double TwdLabelEdge = R + 15;
     /// <summary>Outside the S / P layline ticks, which reach R + 4 plus a
@@ -612,21 +646,21 @@
     private readonly record struct CardLabel(int Deg, string Text, string Cls, int FontSize, bool Bold);
 
     /// <summary>N / E / S / W (bold, 13 px; north in the danger colour)
-    /// and the 30° numbers (10 px, muted).</summary>
+    /// and the 30° numbers (10 px, muted), each with the halo.</summary>
     private static readonly CardLabel[] CardLabels =
     [
-        new(0, "N", "sailsteer-cardinal-north", 13, true),
-        new(30, "30", "sailsteer-cardinal-minor", 10, false),
-        new(60, "60", "sailsteer-cardinal-minor", 10, false),
-        new(90, "E", "sailsteer-cardinal", 13, true),
-        new(120, "120", "sailsteer-cardinal-minor", 10, false),
-        new(150, "150", "sailsteer-cardinal-minor", 10, false),
-        new(180, "S", "sailsteer-cardinal", 13, true),
-        new(210, "210", "sailsteer-cardinal-minor", 10, false),
-        new(240, "240", "sailsteer-cardinal-minor", 10, false),
-        new(270, "W", "sailsteer-cardinal", 13, true),
-        new(300, "300", "sailsteer-cardinal-minor", 10, false),
-        new(330, "330", "sailsteer-cardinal-minor", 10, false),
+        new(0, "N", "sailsteer-cardinal-north sailsteer-halo", 13, true),
+        new(30, "30", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(60, "60", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(90, "E", "sailsteer-cardinal sailsteer-halo", 13, true),
+        new(120, "120", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(150, "150", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(180, "S", "sailsteer-cardinal sailsteer-halo", 13, true),
+        new(210, "210", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(240, "240", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(270, "W", "sailsteer-cardinal sailsteer-halo", 13, true),
+        new(300, "300", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        new(330, "330", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
     ];
 
     /// <summary>Conservative fallback half-width (degrees) for the
@@ -895,6 +929,11 @@
 
     private static MarkupString SvgTxt(double x, double y, string content, string fill, int fontSize, string fontWeight) =>
         new(SvgText.Element(x, y, content, styleFill: fill, fontSize: fontSize, fontWeight: fontWeight));
+
+    // In-dial labels (AWD, tgt): fill as a token, plus the halo that cuts
+    // back any mark crossing them.
+    private static MarkupString SvgTxtHalo(double x, double y, string content, string fill, int fontSize, string fontWeight) =>
+        new(SvgText.Element(x, y, content, cssClass: "sailsteer-halo", styleFill: fill, fontSize: fontSize, fontWeight: fontWeight));
 
     // Class-based variant used by the compass card labels so
     // the fill colour follows the theme (--sk-text / --sk-text-muted /
