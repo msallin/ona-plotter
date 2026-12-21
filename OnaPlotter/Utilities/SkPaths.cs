@@ -76,6 +76,7 @@ public static class SkPaths
             public const string ActiveRouteHref = "navigation.course.activeRoute.href";
             public const string ActiveRoutePointIndex = "navigation.course.activeRoute.pointIndex";
             public const string ActiveRoutePointTotal = "navigation.course.activeRoute.pointTotal";
+            public const string ActiveRouteReverse = "navigation.course.activeRoute.reverse";
             public const string NextPoint = "navigation.course.nextPoint";
             public const string NextPointPosition = "navigation.course.nextPoint.position";
             public const string PreviousPointPosition = "navigation.course.previousPoint.position";

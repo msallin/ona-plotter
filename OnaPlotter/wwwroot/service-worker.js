@@ -1400,7 +1400,14 @@
 //               DirectionValue T / M readouts; AIS popup cogText /
 //               headingText / bearingText; directionLabel.js; SailSteer
 //               north-up state; forecast / TWD labels carry T.
-const CACHE_NAME = 'ona-plotter-v166';
+// v166 -> v167: one app-wide Stop Navigation owner (StopNavigationFlow:
+//               Resources page and anchor drop included), dimmed from
+//               the tap; a 1 s settle before a clear is confirmed, a
+//               warning for a replaced course, reconnect / resume grace,
+//               a timer for a quiet stream, a guard against a second
+//               stop, and an Undo that restores the route, direction
+//               and leg.
+const CACHE_NAME = 'ona-plotter-v167';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-

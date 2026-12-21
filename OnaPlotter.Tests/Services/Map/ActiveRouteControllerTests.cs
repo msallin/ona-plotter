@@ -175,21 +175,21 @@ public class ActiveRouteControllerTests
         FakeRouteJs js,
         FakeRouteApi api,
         FakeControlsJs controls,
-        List<string> warnings,
+        System.Runtime.CompilerServices.StrongBox<bool> stopPending,
         FakeTimeProvider time)
-    NewSync(bool connected = true)
+    NewSync()
     {
         var js = new FakeRouteJs();
         var api = new FakeRouteApi();
         var controls = new FakeControlsJs();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-        var warnings = new List<string>();
+        // Stands in for StopNavigationFlow.StopInProgress.
+        var stopPending = new System.Runtime.CompilerServices.StrongBox<bool>(false);
         var sync = new ActiveRouteController(
             js, controls, api,
-            isSignalKConnected: () => connected,
-            stopTimeoutWarning: msg => warnings.Add(msg),
+            isCourseStopping: () => stopPending.Value,
             time: time);
-        return (sync, js, api, controls, warnings, time);
+        return (sync, js, api, controls, stopPending, time);
     }
 
     private static NavigationData ActiveRoute(string href, double nextLat, double nextLon, int? pointIndex = 0)
@@ -543,135 +543,23 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    public async Task Stop_Watchdog_Fires_After_Timeout()
-    {
-        // Stop tapped; SK delta hasn't cleared href within 5 s; warn +
-        // un-dim the polyline.
-        var (sync, js, api, _, warnings, time) = NewSync();
-        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-        await sync.MarkCourseStopPendingAsync();
-
-        time.Advance(TimeSpan.FromSeconds(6));
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-
-        await Assert.That(warnings.Count).IsEqualTo(1);
-        await Assert.That(warnings[0]).Contains("Stop navigation");
-        await Assert.That(js.StoppingFlags).IsEquivalentTo([true, false]);
-        await Assert.That(sync.CourseStopPending).IsFalse();
-    }
-
-    [Test]
-    public async Task Stop_Watchdog_Suppressed_While_Disconnected()
-    {
-        // Same as anchor watchdog: re-arm each tick while WS is down.
-        var (sync, js, api, _, warnings, time) = NewSync(connected: false);
-        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-        await sync.MarkCourseStopPendingAsync();
-
-        time.Advance(TimeSpan.FromSeconds(20));
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-
-        await Assert.That(warnings).IsEmpty();
-    }
-
-    [Test]
-    public async Task Stop_Pending_Cleared_When_Server_Confirms()
-    {
-        // Helm tapped Stop; SK delta clears href; pending flag follows
-        // truth and the watchdog stays quiet.
-        var (sync, js, api, _, warnings, time) = NewSync();
-        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-        await sync.MarkCourseStopPendingAsync();
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
-
-        time.Advance(TimeSpan.FromSeconds(20));
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
-
-        await Assert.That(warnings).IsEmpty();
-        await Assert.That(sync.CourseStopPending).IsFalse();
-        // Dimmed on the tap, lifted once the server cleared the route.
-        await Assert.That(js.StoppingFlags).IsEquivalentTo([true, false]);
-    }
-
-    private static NavigationData NavigateHere(double lat, double lon)
-    {
-        var data = new NavigationData();
-        data.ApplyCourseNextPointPosition(lat, lon);
-        return data;
-    }
-
-    [Test]
-    public async Task Stop_Pending_Holds_For_A_Navigate_Here_Course_Until_Cleared()
-    {
-        // A waypoint-only course has no route href: the dim must hold
-        // until the server clears the destination, not lift on the next
-        // tick.
-        var (sync, js, _, _, warnings, _) = NewSync();
-        await sync.MarkCourseStopPendingAsync();
-
-        await sync.SyncAsync(NavigateHere(54.6, 11.3), new HashSet<string>(), []);
-        await Assert.That(sync.CourseStopPending).IsTrue();
-        await Assert.That(js.StoppingFlags).IsEquivalentTo([true]);
-
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
-        await Assert.That(sync.CourseStopPending).IsFalse();
-        await Assert.That(js.StoppingFlags).IsEquivalentTo([true, false]);
-        await Assert.That(warnings).IsEmpty();
-    }
-
-    [Test]
-    public async Task Stop_Watchdog_Fires_For_A_Navigate_Here_Course()
-    {
-        var (sync, _, _, _, warnings, time) = NewSync();
-        await sync.MarkCourseStopPendingAsync();
-
-        time.Advance(TimeSpan.FromSeconds(6));
-        await sync.SyncAsync(NavigateHere(54.6, 11.3), new HashSet<string>(), []);
-
-        await Assert.That(warnings.Count).IsEqualTo(1);
-        await Assert.That(sync.CourseStopPending).IsFalse();
-    }
-
-    [Test]
-    public async Task Stop_Watchdog_Expiry_Undims_The_Course_Line_In_The_Same_Tick()
-    {
-        // The page settles the pending stop before it builds the frame,
-        // so the frame of the tick the watchdog gives up is not dimmed.
-        var (sync, _, _, _, _, time) = NewSync();
-        var data = NavigateHere(54.6, 11.3);
-        data.ApplyPosition(54.5, 11.2);
-        var frames = new OnaPlotter.Utilities.MapFrameBuilder();
-        await sync.MarkCourseStopPendingAsync();
-        await sync.ResolveStopPendingAsync(data);
-        frames.CourseStopping = sync.CourseStopPending;
-        await Assert.That(frames.Build(data).Course!.Value.Stopping).IsTrue();
-
-        time.Advance(TimeSpan.FromSeconds(6));
-        await sync.ResolveStopPendingAsync(data);
-        frames.CourseStopping = sync.CourseStopPending;
-
-        await Assert.That(frames.Build(data).Course!.Value.Stopping).IsFalse();
-    }
-
-    [Test]
     public async Task Stop_Pending_Redraw_Comes_Up_Dimmed()
     {
-        // The leg advances while the stop is pending: the redrawn route
-        // carries the dim, and the dim is pushed once.
-        var (sync, js, api, _, _, _) = NewSync();
+        // The leg advances while a stop is pending: the redrawn route
+        // carries the dim from StopNavigationFlow. The controller never
+        // pushes the dim itself (CourseStopDim does), so a redraw does not
+        // repeat it.
+        var (sync, js, api, _, stopPending, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
         await Assert.That(js.ActiveRoutes[^1].stopping).IsFalse();
 
-        await sync.MarkCourseStopPendingAsync();
+        stopPending.Value = true;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.7, 11.4, pointIndex: 2), new HashSet<string>(), []);
 
         await Assert.That(js.ActiveRoutes[^1].idx).IsEqualTo(2);
         await Assert.That(js.ActiveRoutes[^1].stopping).IsTrue();
-        await Assert.That(js.StoppingFlags).IsEquivalentTo([true]);
+        await Assert.That(js.StoppingFlags).IsEmpty();
     }
 
     [Test]
@@ -992,12 +880,13 @@ public class ActiveRouteControllerTests
     {
         // Stop tapped, server not yet cleared: re-routing now could revive
         // the course the helm just stopped.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, stopPending, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNotNull();
 
-        await sync.MarkCourseStopPendingAsync();
+        stopPending.Value = true;
 
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
     }

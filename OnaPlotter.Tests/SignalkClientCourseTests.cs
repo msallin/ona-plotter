@@ -64,6 +64,44 @@ public class SignalkClientCourseTests
     }
 
     [Test]
+    public async Task ActiveRoute_ParentObject_Reverse_Is_Kept_And_Cleared_With_The_Course()
+    {
+        // Undo of a stopped route needs its direction; a deactivation
+        // forgets it with the rest of the route.
+        var c = NewClient();
+        c.ProcessMessage(Delta("navigation.course.activeRoute",
+            """{"href":"/resources/routes/abc-123","name":"R","reverse":true,"pointIndex":2,"pointTotal":5}"""));
+        await Assert.That(c.Data.ActiveRouteReverse).IsTrue();
+
+        c.ProcessMessage(Delta("navigation.course.activeRoute",
+            """{"href":"/resources/routes/abc-123","name":"R","reverse":false,"pointIndex":2,"pointTotal":5}"""));
+        await Assert.That(c.Data.ActiveRouteReverse).IsFalse();
+
+        c.ProcessMessage(Delta("navigation.course.activeRoute", "null"));
+        await Assert.That(c.Data.ActiveRouteReverse).IsNull();
+    }
+
+    [Test]
+    public async Task ActiveRoute_ParentObject_Without_Reverse_Is_Forward()
+    {
+        var c = NewClient();
+        c.ProcessMessage(Delta("navigation.course.activeRoute.reverse", "true"));
+        c.ProcessMessage(Delta("navigation.course.activeRoute",
+            """{"href":"/resources/routes/abc-123","name":"R","pointIndex":0,"pointTotal":5}"""));
+
+        await Assert.That(c.Data.ActiveRouteReverse).IsFalse();
+    }
+
+    [Test]
+    public async Task ActiveRoute_Reverse_Leaf_Is_Applied()
+    {
+        var c = NewClient();
+        c.ProcessMessage(Delta("navigation.course.activeRoute.reverse", "true"));
+
+        await Assert.That(c.Data.ActiveRouteReverse).IsTrue();
+    }
+
+    [Test]
     public async Task ActiveRoute_ParentNull_Deactivation_ClearsHref()
     {
         // Existing deactivation path must still work after the new

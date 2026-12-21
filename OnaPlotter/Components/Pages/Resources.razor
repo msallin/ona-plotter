@@ -16,7 +16,7 @@
 @inject IWaypointApi WaypointApi
 @inject INoteApi NoteApi
 @inject IRegionApi RegionApi
-@inject ICourseApi CourseApi
+@inject OnaPlotter.Services.StopNavigationFlow StopFlow
 @inject IToastService Toasts
 @inject NavigationManager Nav
 @inject SignalkClient SignalkClient
@@ -151,9 +151,9 @@
                 }
                 <button class="btn btn-sm btn-outline-danger"
                         @onclick="StopActiveRoute"
-                        disabled="@_stoppingActiveRoute"
+                        disabled="@StopFlow.StopInProgress"
                         title="Clear the active route on the SignalK server">
-                    @(_stoppingActiveRoute ? "Stopping..." : "Stop")
+                    @(StopFlow.StopInProgress ? "Stopping..." : "Stop")
                 </button>
             </div>
         </div>
@@ -347,11 +347,6 @@
     private string activeTab = "routes";
     private bool loading = true;
 
-    /// <summary>True while a Stop-active-route REST call is in flight.
-    /// Disables the Stop button so a double-tap on the pinned banner
-    /// can't fire two PUTs against navigation/course.</summary>
-    private bool _stoppingActiveRoute;
-
     /// <summary>True while a page-level Import is in flight. Drives
     /// the Import button's spinner + disabled state so a slow
     /// SignalK server (per-feature POST round-trips) doesn't tempt
@@ -479,6 +474,7 @@
         // a route from another plotter; HandleNavigationDataChanged
         // filters out the deltas that leave the banner unchanged.
         SignalkClient.OnDataChanged += HandleNavigationDataChanged;
+        StopFlow.Changed += HandleStopChanged;
 
         await LoadAllAsync();
     }
@@ -513,33 +509,24 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>Stop the currently-active route via the v2 course API.
-    /// PUT navigation.course.activeRoute = null clears the active
-    /// course; the WS delta then flips
+    // The Stop button follows the app's stop owner: "Stopping..." from
+    // the tap until the server confirmed, replaced or the watchdog warned.
+    private void HandleStopChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>Stops the active course through the app's
+    /// StopNavigationFlow, like the chart's Stop Navigation: one guard
+    /// against a second stop, the same watchdog and warnings, and a stop
+    /// still pending is dimmed on the chart if the helm opens it. The WS
+    /// delta then flips
     /// <see cref="OnaPlotter.Models.NavigationData.HasActiveCourse"/>
-    /// to false and the pin un-renders. Mirrors the Map page's Stop
-    /// Navigation button so the helm has a one-tap exit from this
-    /// page too.</summary>
+    /// to false and the pin un-renders.</summary>
     private async Task StopActiveRoute()
     {
-        if (_stoppingActiveRoute) return;
-        _stoppingActiveRoute = true;
-        try
-        {
-            var r = await CourseApi.ClearAsync();
-            if (!r.Success)
-            {
-                Toasts.Error($"Stop failed: {r.Error ?? "server rejected"}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Toasts.LogException(ex, "Stop active route");
-        }
-        finally
-        {
-            _stoppingActiveRoute = false;
-        }
+        var result = await StopFlow.RequestStopAsync();
+        if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.AlreadyPending)
+            Toasts.Info(OnaPlotter.Services.StopNavigationFlow.StopAlreadyInProgress);
+        else if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
+            Toasts.Error($"Stop failed: {result.ErrorMessage ?? "server rejected"}");
     }
 
     /// <summary>Manual refresh button handler. Force the store to
@@ -1122,6 +1109,7 @@
         ResourceStore.OnRegionChanged -= HandleStoreRegionChanged;
         ResourceStore.OnRegionRemoved -= HandleStoreRegionRemoved;
         SignalkClient.OnDataChanged -= HandleNavigationDataChanged;
+        StopFlow.Changed -= HandleStopChanged;
 
         await _fileTransfer.DisposeQuietlyAsync();
     }

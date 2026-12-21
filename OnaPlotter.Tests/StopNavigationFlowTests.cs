@@ -1,39 +1,59 @@
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pinning the contract that the JS-invokable Deactivate path on the
-/// active-route popup - and the Stop Navigation context-menu entry -
-/// share via Map.razor.StopNavigation. The pure helper is the testable
-/// surface; Map.razor's job is to drive the visual side-effects.
-/// These tests verify the production "tap Deactivate -> server clears
-/// the course" path.
+/// Pins <see cref="StopNavigationFlow"/>, the app's one owner of a Stop
+/// Navigation from the tap to its end: the request guard, the course it
+/// clears (route or Navigate Here), the settle window, the watchdog and
+/// its warnings, reconnects, cancel and Undo. It follows the live
+/// connection itself, so every test drives a <see cref="FakeSignalkClient"/>:
+/// a course change is a data change on the client, a reconnect its edge.
 /// </summary>
 public class StopNavigationFlowTests
 {
-    /// <summary>Fake CourseApi that records whether ClearAsync was
-    /// called and lets the test set the result. Other ICourseApi
-    /// methods throw - the helper only uses Clear.</summary>
+    private const string R1 = "/resources/routes/r1";
+    private const string R2 = "/resources/routes/r2";
+
+    /// <summary>Fake course API: records every call, lets a test set the
+    /// clear's answer, run something while the clear is out (the server's
+    /// delta landing before its answer), or hold the clear open.</summary>
     private sealed class FakeCourseApi : ICourseApi
     {
         public int ClearCalls { get; private set; }
         public ApiResult ClearResult { get; set; } = ApiResult.Ok;
         public Exception? ClearThrows { get; set; }
+        public Action? DuringClear { get; set; }
+        public TaskCompletionSource? Gate { get; set; }
+        public List<(string RouteId, int PointIndex, bool Reverse)> RoutesSet { get; } = [];
+        public List<(double Lat, double Lon)> PositionsSet { get; } = [];
 
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default)
+        public async Task<ApiResult> ClearAsync(CancellationToken ct = default)
         {
             ClearCalls++;
+            if (Gate is { } gate) await gate.Task;
+            DuringClear?.Invoke();
             if (ClearThrows is not null) throw ClearThrows;
-            return Task.FromResult(ClearResult);
+            return ClearResult;
+        }
+
+        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default)
+        {
+            RoutesSet.Add((routeId, p, r));
+            return Task.FromResult(ApiResult.Ok);
+        }
+
+        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default)
+        {
+            PositionsSet.Add((lat, lon));
+            return Task.FromResult(ApiResult.Ok);
         }
 
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default)
-            => throw new NotImplementedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default)
-            => throw new NotImplementedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default)
             => throw new NotImplementedException();
         public Task<ApiResult> AdvanceActiveRouteAsync(CancellationToken ct = default)
             => throw new NotImplementedException();
@@ -41,72 +61,776 @@ public class StopNavigationFlowTests
             => throw new NotImplementedException();
     }
 
-    [Test]
-    public async Task RequestStop_NoPending_FiresClearAsync_ReturnsStopped()
+    private sealed class Rig : IDisposable
     {
-        // Happy path: no previous Stop in flight, server accepts the
-        // clear. The helper reports Stopped so the caller stamps the
-        // pending timestamp + dims the route HUD.
-        var api = new FakeCourseApi();
+        public FakeCourseApi Api { get; } = new();
+        public FakeSignalkClient Client { get; } = new();
+        public List<string> Warnings { get; } = [];
+        public int ChangedCount { get; private set; }
+        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        public StopNavigationFlow Flow { get; }
+        private NavigationData Data => Client.Data;
 
-        var result = await StopNavigationFlow.RequestStopAsync(api, pendingSince: null);
+        public Rig()
+        {
+            Client.Connect();
+            Flow = new StopNavigationFlow(Api, Client, Warnings.Add, Time);
+            Flow.Changed += () => ChangedCount++;
+        }
 
+        public void Advance(double seconds) => Time.Advance(TimeSpan.FromSeconds(seconds));
+
+        /// <summary>The server reports a route course; raises the data change.</summary>
+        public void Route(string href, double lat, double lon, int pointIndex, bool? reverse = null)
+        {
+            SetRoute(Data, href, lat, lon, pointIndex, reverse);
+            Client.RaiseDataChanged();
+        }
+
+        /// <summary>The server reports a Navigate Here course.</summary>
+        public void Point(double lat, double lon)
+        {
+            Data.ClearCourse();
+            Data.ApplyCourseNextPointPosition(lat, lon);
+            Client.RaiseDataChanged();
+        }
+
+        /// <summary>The server reports no course.</summary>
+        public void None()
+        {
+            Data.ClearCourse();
+            Client.RaiseDataChanged();
+        }
+
+        /// <summary>The server confirms: the course is absent on two
+        /// frames a settle window apart.</summary>
+        public void Confirm()
+        {
+            None();
+            Time.Advance(StopNavigationFlow.ClearSettle);
+            None();
+        }
+
+        public void Dispose() => Flow.Dispose();
+    }
+
+    private static void SetRoute(NavigationData data, string href, double lat, double lon, int pointIndex, bool? reverse)
+    {
+        data.ClearCourse();
+        data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href);
+        data.ApplyCourseNextPointPosition(lat, lon);
+        data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, pointIndex);
+        if (reverse is bool r) data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse, r);
+    }
+
+    private static async Task<Rig> StoppedRouteAsync()
+    {
+        var rig = new Rig();
+        rig.Route(R1, 54.6, 11.3, 1);
+        await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
+        return rig;
+    }
+
+    private static async Task<Rig> StoppedPointAsync()
+    {
+        var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
+        return rig;
+    }
+
+    // --- Request and guard ------------------------------------------------
+
+    [Test]
+    public async Task Stop_Clears_The_Course_And_Is_Pending()
+    {
+        using var rig = await StoppedRouteAsync();
+
+        await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
+        // Request out, then pending: the button and the dim follow.
+        await Assert.That(rig.ChangedCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Stop_While_Pending_Is_A_No_Op()
+    {
+        using var rig = await StoppedPointAsync();
+
+        var second = await rig.Flow.RequestStopAsync();
+
+        await Assert.That(second.Outcome).IsEqualTo(StopNavigationOutcome.AlreadyPending);
+        await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Stop_While_The_First_Request_Is_Out_Is_Refused_At_Once()
+    {
+        // Slow link: a second Stop (chart, Resources page, anchor drop)
+        // before the first clear answered. One request, one toast.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.Gate = new TaskCompletionSource();
+
+        var first = rig.Flow.RequestStopAsync();
+        bool inProgress = rig.Flow.StopInProgress;
+        var second = rig.Flow.RequestStopAsync();
+        bool refusedAtOnce = second.IsCompleted;
+        rig.Api.Gate.SetResult();
+
+        await Assert.That(inProgress).IsTrue();
+        await Assert.That(refusedAtOnce).IsTrue();
+        await Assert.That((await second).Outcome).IsEqualTo(StopNavigationOutcome.AlreadyPending);
+        await Assert.That((await first).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
+        await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Stop_Refused_By_The_Server_Fails_Then_Retries()
+    {
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.ClearResult = ApiResult.Fail("server offline");
+
+        var failed = await rig.Flow.RequestStopAsync();
+        await Assert.That(failed.Outcome).IsEqualTo(StopNavigationOutcome.Failed);
+        await Assert.That(failed.ErrorMessage).IsEqualTo("server offline");
+        await Assert.That(failed.CanUndo).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
+
+        rig.Api.ClearResult = ApiResult.Ok;
+        await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
+    }
+
+    [Test]
+    public async Task Stop_Whose_Request_Throws_Fails_Then_Retries()
+    {
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.ClearThrows = new HttpRequestException("connection refused");
+
+        var failed = await rig.Flow.RequestStopAsync();
+        await Assert.That(failed.Outcome).IsEqualTo(StopNavigationOutcome.Failed);
+        await Assert.That(failed.ErrorMessage).IsEqualTo("connection refused");
+
+        rig.Api.ClearThrows = null;
+        await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
+    }
+
+    [Test]
+    public async Task Stop_Cleared_Before_The_Request_Answered_Still_Settles()
+    {
+        // The server sends the clear before its answer: by then the
+        // course is gone. The settle window starts at the answer, so the
+        // stop is confirmed one window later, by the timer on a quiet
+        // stream, with no warning.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.DuringClear = rig.None;
+
+        var result = await rig.Flow.RequestStopAsync();
         await Assert.That(result.Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
-        await Assert.That(result.ErrorMessage).IsNull();
-        await Assert.That(api.ClearCalls).IsEqualTo(1);
+        await Assert.That(result.CanUndo).IsTrue();
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+
+        rig.Time.Advance(StopNavigationFlow.ClearSettle);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
     }
 
     [Test]
-    public async Task RequestStop_WhenPendingSet_IsNoOp()
+    public async Task Stop_Cleared_Before_The_Answer_Then_Replaced_Warns()
     {
-        // A second tap during the in-flight window must not fire a
-        // duplicate ClearAsync (idempotent on the server, but adds a
-        // misleading toast + a duplicate audit-log entry SK-side).
+        // The clear and a new course both land before the answer is
+        // followed: the new course arrives inside the settle window, so
+        // it is a replacement, not an unannounced course.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.DuringClear = rig.None;
+
+        await rig.Flow.RequestStopAsync();
+        rig.Advance(0.4);
+        rig.Point(55.0, 12.0);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_On_A_Quiet_Stream_Is_Confirmed_By_The_Timer()
+    {
+        // The clear arrives and then nothing more: the timer at the end
+        // of the settle window confirms without another frame.
+        using var rig = await StoppedPointAsync();
+
+        rig.None();
+        rig.Time.Advance(StopNavigationFlow.ClearSettle);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Stop_On_A_Quiet_Stream_Warns_By_The_Timer()
+    {
+        // No frame after the tap: the watchdog still warns on time.
+        using var rig = await StoppedPointAsync();
+
+        rig.Time.Advance(StopNavigationFlow.StopTimeout);
+        await Assert.That(rig.Warnings).IsEmpty();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+    }
+
+    [Test]
+    public async Task Stop_After_The_App_Slept_Gets_A_Fresh_Grace()
+    {
+        // iPad asleep 30 s with no timers or frames: on resume the first
+        // frame must not count the sleep toward the watchdog.
+        var time = new SleepingTimeProvider();
+        var client = new FakeSignalkClient();
+        client.Connect();
+        var warnings = new List<string>();
         var api = new FakeCourseApi();
+        using var flow = new StopNavigationFlow(api, client, warnings.Add, time);
+        client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
+        await flow.RequestStopAsync();
 
-        var result = await StopNavigationFlow.RequestStopAsync(
-            api, pendingSince: DateTime.UtcNow.AddSeconds(-2));
+        time.Now += TimeSpan.FromSeconds(30);
+        client.RaiseDataChanged();
+        await Assert.That(warnings).IsEmpty();
+        await Assert.That(flow.CourseStopPending).IsTrue();
 
-        await Assert.That(result.Outcome).IsEqualTo(StopNavigationOutcome.AlreadyPending);
-        await Assert.That(api.ClearCalls).IsEqualTo(0);
+        time.Now += TimeSpan.FromSeconds(6);
+        client.RaiseDataChanged();
+        await Assert.That(warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+    }
+
+    /// <summary>A clock whose timers never fire: the app is asleep.</summary>
+    private sealed class SleepingTimeProvider : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => new IdleTimer();
+
+        private sealed class IdleTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     [Test]
-    public async Task RequestStop_ApiReturnsFailure_ReportsFailedWithError()
+    public async Task Stop_Course_Replaced_While_The_Request_Was_Out_Counts_As_Replaced()
     {
-        // Server rejects (PUT 4xx, plugin offline, network glitch):
-        // the helper preserves the server's error message so the
-        // caller can toast it. C# state stays clean; next tap retries.
-        var api = new FakeCourseApi { ClearResult = ApiResult.Fail("server offline") };
+        // Another plotter set a new point between the tap and the answer:
+        // the course stopped is the one tapped.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.DuringClear = () => rig.Point(55.0, 12.0);
 
-        var result = await StopNavigationFlow.RequestStopAsync(api, pendingSince: null);
+        await rig.Flow.RequestStopAsync();
+        rig.Point(55.0, 12.0);
 
-        await Assert.That(result.Outcome).IsEqualTo(StopNavigationOutcome.Failed);
-        await Assert.That(result.ErrorMessage).IsEqualTo("server offline");
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
     }
 
     [Test]
-    public async Task RequestStop_ApiThrows_ReportsFailedWithExceptionMessage()
+    public async Task Stop_Superseded_While_The_Request_Is_Out_Does_Not_Arm()
     {
-        // HTTP layer threw (DNS, refused, timeout). Same Failed
-        // outcome, message preserved for the toast.
-        var api = new FakeCourseApi { ClearThrows = new HttpRequestException("connection refused") };
+        // The helm sets a course of their own before the clear answered:
+        // the answer must not start a stop that calls their course a
+        // replacement.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.Gate = new TaskCompletionSource();
 
-        var result = await StopNavigationFlow.RequestStopAsync(api, pendingSince: null);
+        var request = rig.Flow.RequestStopAsync();
+        await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Ok));
+        rig.Api.Gate.SetResult();
+        await request;
+        rig.Point(55.0, 12.0);
 
-        await Assert.That(result.Outcome).IsEqualTo(StopNavigationOutcome.Failed);
-        await Assert.That(result.ErrorMessage).IsEqualTo("connection refused");
-        await Assert.That(api.ClearCalls).IsEqualTo(1);
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    // --- Confirmation and the settle window ------------------------------
+
+    [Test]
+    public async Task Stop_Navigate_Here_Stays_Pending_Until_The_Server_Clears_The_Course()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Advance(1);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+
+        rig.Confirm();
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
     }
 
     [Test]
-    public async Task RequestStop_NullApi_Throws()
+    public async Task Stop_Route_Confirmed_Ends_Pending_Quietly()
     {
-        // Defensive: a misconfigured DI container handing in null
-        // surfaces as a clear ArgumentNullException at the call site
-        // rather than a NullReferenceException three frames deeper.
-        await Assert.That(async () =>
-            await StopNavigationFlow.RequestStopAsync(null!, pendingSince: null))
+        using var rig = await StoppedRouteAsync();
+
+        rig.Confirm();
+        rig.Advance(20);
+        rig.None();
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
+        // Request out, pending, ended.
+        await Assert.That(rig.ChangedCount).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Stop_Confirms_Only_Once_The_Course_Stayed_Absent_For_The_Settle_Window()
+    {
+        // Boundary: just under the window the stop still waits, at the
+        // window it is confirmed.
+        using var rig = await StoppedPointAsync();
+
+        rig.None();
+        rig.Time.Advance(StopNavigationFlow.ClearSettle - TimeSpan.FromMilliseconds(1));
+        rig.None();
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        rig.None();
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+    }
+
+    [Test]
+    public async Task Stop_Replaced_In_Split_Frames_Shows_The_Warning()
+    {
+        // The server sends the old route's clear and the new course as
+        // two frames and a tick lands between them: inside the settle
+        // window, so the new course is a replacement, not a confirmed
+        // stop followed by an unannounced course.
+        using var rig = await StoppedRouteAsync();
+
+        rig.None();
+        rig.Advance(0.3);
+        rig.Point(55.0, 12.0);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Course_Reported_Again_Inside_The_Settle_Window_Keeps_Waiting()
+    {
+        // The stopped course went and came back: the stop waits on, the
+        // watchdog still covers it, and its warning says the course was
+        // set again rather than never cleared.
+        using var rig = await StoppedPointAsync();
+
+        rig.None();
+        rig.Advance(0.5);
+        rig.Point(54.6, 11.3);
+        rig.Advance(0.6);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+
+        rig.Advance(5);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReappearedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Never_Warns_Not_Confirmed_While_The_Course_Is_Absent()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Advance(4.8);
+        rig.None();
+        rig.Advance(0.5);
+        rig.None();
+        rig.Advance(0.5);
+        rig.None();
+
+        await Assert.That(rig.Warnings).IsEmpty();
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+    }
+
+    // --- Watchdog ----------------------------------------------------------
+
+    [Test]
+    public async Task Stop_Navigate_Here_Watchdog_Waits_The_Full_Timeout()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Time.Advance(StopNavigationFlow.StopTimeout);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+    }
+
+    [Test]
+    public async Task Stop_Watchdog_Expiry_Undims_The_Course_Line_In_The_Same_Tick()
+    {
+        // The flow settles on the client's data change, before the page's
+        // throttled tick builds the frame: the frame of the tick the
+        // watchdog gives up is not dimmed.
+        using var rig = await StoppedPointAsync();
+        rig.Client.Data.ApplyPosition(54.5, 11.2);
+        var frames = new MapFrameBuilder();
+        frames.CourseStopping = rig.Flow.CourseStopPending;
+        await Assert.That(frames.Build(rig.Client.Data).Course!.Value.Stopping).IsTrue();
+
+        rig.Advance(6);
+        rig.Client.RaiseDataChanged();
+        frames.CourseStopping = rig.Flow.CourseStopPending;
+
+        await Assert.That(frames.Build(rig.Client.Data).Course!.Value.Stopping).IsFalse();
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Watchdog_Fires_Once()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Advance(6);
+        rig.Point(54.6, 11.3);
+        rig.Advance(6);
+        rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Route_Leg_Advance_Is_Still_The_Stopped_Course()
+    {
+        // Auto-advance on the server while the stop is pending: same
+        // route, so the stop waits on and the watchdog fires for it.
+        using var rig = await StoppedRouteAsync();
+
+        rig.Advance(2);
+        rig.Route(R1, 54.7, 11.4, 2);
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Warnings).IsEmpty();
+
+        rig.Advance(4);
+        rig.Route(R1, 54.7, 11.4, 2);
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Watchdog_Rearms_While_Disconnected()
+    {
+        using var rig = await StoppedRouteAsync();
+        rig.Client.Disconnect();
+
+        rig.Advance(20);
+        rig.Route(R1, 54.6, 11.3, 1);
+
+        await Assert.That(rig.Warnings).IsEmpty();
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+    }
+
+    [Test]
+    public async Task Stop_Watchdog_Gets_A_Fresh_Grace_After_Reconnect()
+    {
+        // Nothing ticks while the socket is down; the first frame after
+        // the reconnect must not count the outage.
+        using var rig = await StoppedPointAsync();
+
+        rig.Client.Disconnect();
+        rig.Advance(20);
+        rig.Client.Connect();
+
+        rig.Point(54.6, 11.3);
+        rig.Advance(4);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Warnings).IsEmpty();
+
+        rig.Advance(2);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Replay_After_Reconnect_Confirms_Quietly()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Client.Disconnect();
+        rig.Advance(30);
+        rig.Client.Connect();
+        rig.Point(54.6, 11.3);
+        rig.Confirm();
+
+        await Assert.That(rig.Warnings).IsEmpty();
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+    }
+
+    [Test]
+    public async Task Stop_Connection_Edge_Without_A_Pending_Stop_Changes_Nothing()
+    {
+        using var rig = new Rig();
+
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.ChangedCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Stop_Is_No_Longer_Followed_After_Dispose()
+    {
+        var rig = await StoppedPointAsync();
+        rig.Dispose();
+
+        rig.Advance(10);
+        rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    // --- Replacement -------------------------------------------------------
+
+    [Test]
+    public async Task Stop_Navigate_Here_Replaced_By_Another_Point_Counts_As_Stopped()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Advance(1);
+        rig.Point(55.0, 12.0);
+        rig.Advance(10);
+        rig.Point(55.0, 12.0);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Navigate_Here_Replaced_By_A_Route_Counts_As_Stopped()
+    {
+        using var rig = await StoppedPointAsync();
+
+        rig.Route(R1, 54.6, 11.3, 1);
+
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Route_Replaced_By_Another_Route_Counts_As_Stopped()
+    {
+        using var rig = await StoppedRouteAsync();
+
+        rig.Route(R2, 55.1, 12.1, 1);
+
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Route_Replaced_By_A_Course_To_Its_Next_Point_Counts_As_Stopped()
+    {
+        // The route is gone but a go-to to the same point is active: a
+        // different course, though the next point did not move.
+        using var rig = await StoppedRouteAsync();
+
+        rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+    }
+
+    // --- Cancel and Undo -----------------------------------------------------
+
+    [Test]
+    public async Task Stop_Cancelled_Ends_Pending_Without_A_Warning()
+    {
+        using var rig = await StoppedPointAsync();
+
+        await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Ok));
+        rig.Advance(10);
+        rig.Point(55.0, 12.0);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Stop_Cancel_Without_A_Pending_Stop_Is_A_No_Op()
+    {
+        using var rig = new Rig();
+
+        await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Ok));
+
+        await Assert.That(rig.ChangedCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Stop_Superseded_By_A_Refused_Command_Is_Put_Back()
+    {
+        // The helm's Navigate Here is refused by the server: nothing
+        // replaced the stopped course, so the stop waits on, dimmed, and
+        // the watchdog still covers it.
+        using var rig = await StoppedPointAsync();
+
+        var r = await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Fail("refused")));
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        rig.Advance(6);
+        rig.Point(54.6, 11.3);
+        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
+    }
+
+    [Test]
+    public async Task Stop_Superseded_By_A_Throwing_Command_Is_Put_Back()
+    {
+        using var rig = await StoppedPointAsync();
+
+        await Assert.That(async () => await rig.Flow.SupersedeWithAsync(
+            () => throw new HttpRequestException("offline"))).Throws<HttpRequestException>();
+
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+    }
+
+    [Test]
+    public async Task Stop_Superseded_While_Out_By_A_Refused_Command_Still_Arms()
+    {
+        // The command failed, so the clear still out arms its stop.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.Gate = new TaskCompletionSource();
+
+        var request = rig.Flow.RequestStopAsync();
+        await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Fail("refused")));
+        rig.Api.Gate.SetResult();
+        await request;
+
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+    }
+
+    [Test]
+    public async Task Stop_Superseded_Rejects_A_Null_Command()
+    {
+        using var rig = new Rig();
+
+        await Assert.That(async () => await rig.Flow.SupersedeWithAsync(null!))
             .Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task Undo_Restores_The_Leg_The_Route_Was_On_When_The_Clear_Landed()
+    {
+        // The server advanced a leg between the tap and the clear: Undo
+        // brings the route back on that leg, not the one tapped on.
+        using var rig = await StoppedRouteAsync();
+        rig.Route(R1, 54.7, 11.4, 2);
+        rig.Confirm();
+
+        await rig.Flow.UndoAsync();
+
+        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 2, false)]);
+    }
+
+    [Test]
+    public async Task Undo_Without_A_Stop_Fails()
+    {
+        using var rig = new Rig();
+
+        var r = await rig.Flow.UndoAsync();
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(rig.Api.RoutesSet).IsEmpty();
+        await Assert.That(rig.Api.PositionsSet).IsEmpty();
+    }
+
+    [Test]
+    public async Task Undo_Restores_A_Forward_Route_On_Its_Leg()
+    {
+        using var rig = new Rig();
+        rig.Route(R1, 54.6, 11.3, 2, reverse: false);
+        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
+
+        var r = await rig.Flow.UndoAsync();
+
+        await Assert.That(r.Success).IsTrue();
+        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 2, false)]);
+        await Assert.That(rig.Api.PositionsSet).IsEmpty();
+    }
+
+    [Test]
+    public async Task Undo_Restores_A_Reversed_Route_In_Reverse_On_Its_Leg()
+    {
+        // pointIndex counts in the travel direction: both are restored.
+        using var rig = new Rig();
+        rig.Route(R1, 54.6, 11.3, 3, reverse: true);
+        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
+
+        await rig.Flow.UndoAsync();
+
+        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 3, true)]);
+    }
+
+    [Test]
+    public async Task Undo_Restores_A_Route_Whose_Direction_Was_Never_Reported_Forward()
+    {
+        using var rig = new Rig();
+        rig.Route(R1, 54.6, 11.3, 1);
+        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
+
+        await rig.Flow.UndoAsync();
+
+        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 1, false)]);
+    }
+
+    [Test]
+    public async Task Undo_Restores_A_Navigate_Here_Course_To_Its_Point()
+    {
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
+
+        await rig.Flow.UndoAsync();
+
+        await Assert.That(rig.Api.PositionsSet).IsEquivalentTo([(54.6, 11.3)]);
+        await Assert.That(rig.Api.RoutesSet).IsEmpty();
+    }
+
+    [Test]
+    public async Task Undo_While_Pending_Ends_The_Stop_Without_A_Warning()
+    {
+        // The stop has not landed yet and the helm takes it back: the
+        // course they restore is neither dimmed nor warned about.
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
+
+        await rig.Flow.UndoAsync();
+        rig.Advance(10);
+        rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Stopped_Course_Is_Null_Without_A_Course()
+    {
+        await Assert.That(StoppedCourse.Of(new NavigationData())).IsNull();
     }
 }

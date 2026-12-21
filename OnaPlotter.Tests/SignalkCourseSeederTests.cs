@@ -96,6 +96,49 @@ public class SignalkCourseSeederTests
     }
 
     [Test]
+    public async Task SeedAsync_ReversedRoute_SeedsTheDirection()
+    {
+        // Undo of a stopped route restores its direction: the seed must
+        // carry it, a route followed backwards included.
+        const string body = """
+        {
+          "activeRoute": { "href":"/resources/routes/abc-123", "reverse":true, "pointIndex":1, "pointTotal":4 },
+          "nextPoint": { "position":{"latitude":58.41,"longitude":-6.27} }
+        }
+        """;
+        var data = new NavigationData();
+        var seeder = new SignalkCourseSeeder(
+            new HttpClient(new StubHandler(HttpStatusCode.OK, body)), new FakeBaseUrl(), data,
+            NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(data.ActiveRouteReverse).IsTrue();
+    }
+
+    [Test]
+    public async Task SeedAsync_Route_Without_Reverse_Is_Forward_Even_After_A_Reversed_One()
+    {
+        // A server that omits reverse means forward: a value left from an
+        // earlier reversed route must not make Undo reverse this one.
+        const string body = """
+        {
+          "activeRoute": { "href":"/resources/routes/def-456", "pointIndex":0, "pointTotal":3 },
+          "nextPoint": { "position":{"latitude":58.41,"longitude":-6.27} }
+        }
+        """;
+        var data = new NavigationData();
+        data.ApplyBool(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse, true);
+        var seeder = new SignalkCourseSeeder(
+            new HttpClient(new StubHandler(HttpStatusCode.OK, body)), new FakeBaseUrl(), data,
+            NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(data.ActiveRouteReverse).IsFalse();
+    }
+
+    [Test]
     public async Task SeedAsync_NextPointOnly_FiresOnDataChanged()
     {
         // Older / partial server responses: just the nextPoint

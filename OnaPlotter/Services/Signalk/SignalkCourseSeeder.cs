@@ -116,6 +116,11 @@ public sealed class SignalkCourseSeeder
                     seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex, pi);
                 if (ar.TryGetProperty("pointTotal", out var pt) && pt.ValueKind == JsonValueKind.Number)
                     seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal, pt);
+                // No reverse member means forward: a value left from an
+                // earlier route must not reverse this one on Undo.
+                bool reverse = ar.TryGetProperty("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;
+                if (_data.ActiveRouteReverse != reverse)
+                    seeded |= _data.ApplyBool(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse, reverse);
             }
 
             // nextPoint / previousPoint: objects carrying position and

@@ -774,7 +774,7 @@ public partial class Map
         {
             try
             {
-                var started = await CourseApi.SetActiveRouteAsync(newRoute.Id);
+                var started = await SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(newRoute.Id));
                 if (started.Success)
                 {
                     Toasts.Success($"Navigating route '{newRoute.Name ?? newRoute.Id}'");
