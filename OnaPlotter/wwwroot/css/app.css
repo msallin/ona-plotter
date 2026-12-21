@@ -5172,9 +5172,10 @@ html.night-mode-global body {
     }
     /* "Total" instead of "Route total" (about 35 px), so the footer
        keeps one line at 384 px with an overnight "ETA dd.MM HH:mm":
-       the card stays the 2x2 metrics plus one footer row. */
-    .map-container .route-total-label-long { display: none; }
-    .map-container .route-total-label-short { display: inline; }
+       the card stays the 2x2 metrics plus one footer row. Big HUD has
+       the card's full width and keeps "Route total". */
+    .map-container:not(.big-type) .route-total-label-long { display: none; }
+    .map-container:not(.big-type) .route-total-label-short { display: inline; }
     .route-panel .route-info-item-leg-time { display: none !important; }
 }
 /* Narrow map: the four route metrics take two half-row cells (DTW |
