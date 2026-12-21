@@ -746,6 +746,10 @@
     private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
     private OnaPlotter.Services.Map.ChartLayerController? _charts;
     private OnaPlotter.Services.Map.ChartCatalog? _catalog;
+    // Settings-driven renderer state (COG vectors, rings, radar
+    // options, AtoN / AIS-label visibility, chart filter): pushed whole
+    // at init, then only what changed.
+    private OnaPlotter.Services.Map.MapDisplaySettingsController? _displaySettings;
 
     protected override void OnInitialized()
     {
@@ -1589,6 +1593,8 @@
             MarinePois, MarinePoiCache, _marinePoiJs, Settings, MarinePoiLogger);
         _overlaysJs = new OnaPlotter.Services.Js.MapOverlaysJs(module);
         _weather = new OnaPlotter.Services.Map.WeatherOverlayController(_overlaysJs, Settings);
+        _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
+            Settings, _controlsJs, _aisJs, _overlaysJs, Logger);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
@@ -1842,65 +1848,38 @@
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
-        // ShipLinesVisible is loaded from settings (default true). The
-        // initial push to JS happens after _controlsJs is constructed
-        // (see the OnAfterRenderAsync init path below).
         mapOrientation = Settings.MapOrientation;
         mapOrientationLabel = mapOrientation switch { "course" => "C\u2191", "head" => "H\u2191", _ => "N\u2191" };
 
-        await _controlsJs.SetFollowAsync(follow);
+        // Night mode lives on the new map's panes and initMap already
+        // took its track palette, so only a helm in night mode needs it.
         if (nightMode) await _controlsJs.SetNightModeAsync(true);
-        if (mapOrientation != "north") await _controlsJs.SetMapOrientationAsync(mapOrientation);
-
-        await _controlsJs.SetCogVectorMinutesAsync(
-            Settings.OwnCogVectorMinutes,
-            Settings.AisCogVectorMinutes);
-        // Push the persisted ship-lines gate so a helm who disabled it
-        // last session sees the chart decluttered immediately, not
-        // "after the toggle is touched once". JS-side default is true
-        // so we only push when the helm-set value differs.
-        if (!Settings.ShipLinesVisible)
-            await _controlsJs.SetShipLinesVisibleAsync(false);
-        // Radar range rings: push persisted config so the rings are
-        // sized + visible the moment a radar overlay starts. The
-        // radar layer caches the config module-globally so the push
-        // is independent of which radars are active.
-        await _controlsJs.SetRadarRangeRingsAsync(
-            Settings.RadarRangeRingsEnabled,
-            Settings.RadarRangeRingsCount);
-        // Distance rings: push persisted config so a helm who left
-        // the rings enabled sees them on the first paint instead of
-        // "after the toggle is touched once". JS-side default is
-        // disabled so a never-touched helm still pays nothing here.
-        await _controlsJs.SetDistanceRingsAsync(
-            Settings.DistanceRingsEnabled,
-            Settings.DistanceRingsBaseNm,
-            Settings.DistanceRingsCount);
-        // Radar bearing-source opt-in: push the persisted helm choice
-        // so any radar overlay that comes up later picks the correct
-        // spoke-index path on its first sweep. Without this an already-
-        // running overlay (e.g. on quick navigate-back) would stay on
-        // whatever value its enable-time cfg captured.
-        await _controlsJs.SetRadarUseWireBearingAsync(Settings.RadarUseWireBearing);
-        // "Hide weak radar returns": same lifecycle reason; a new
-        // overlay also gets it in its start config.
-        _cachedRadarClutterFilter = Settings.RadarClutterFilter;
-        await _controlsJs.SetRadarClutterFilterAsync(_cachedRadarClutterFilter);
-        // Radar bearing trim: push the helm-side correction so any
-        // active overlay picks it up on its next sweep. Same lifecycle
-        // reason as the useWireBearing push above.
-        await _controlsJs.SetRadarBearingCorrectionAsync(Settings.RadarBearingCorrectionDeg);
-        // Push the persisted chart-display CSS filter once at init so
-        // every chart layer added below picks it up. addChartLayer
-        // re-applies the current filter on each layer creation, so
-        // the order of "set filter" vs "add layers" is forgiving -
-        // we set it here so a tab opened on a stack of charts
-        // pre-tinted by the helm doesn't flash unfiltered for one
-        // paint while the OnSettingsChanged path catches up.
-        await PushChartFilterAsync();
+        // The rest are pushed whatever the value: the JS module outlives
+        // the map, so after a page revisit it holds the last page's
+        // state, not its own defaults.
+        await _controlsJs.SetFollowAsync(follow);
+        await _controlsJs.SetMapOrientationAsync(mapOrientation);
+        await _controlsJs.SetShipLinesVisibleAsync(Settings.ShipLinesVisible);
+        // Name labels only; a failure leaves them as they were.
+        try { await _aisJs.SetHarborModeAsync(Settings.HarborMode); }
+        catch (JSException ex) when (!_disposing)
+        {
+            Logger.LogHandledError("[interop] setHarborMode failed", ex);
+        }
+        // Every settings-driven renderer value (COG vectors, radar and
+        // distance rings, radar bearing options, AtoN and AIS-label
+        // visibility, chart filter), so the chart shows the helm's
+        // persisted choices on the first paint and a radar overlay that
+        // starts later finds them. Before the AtoN push below so hidden
+        // AtoNs never flash; chart layers added earlier take the filter
+        // when it lands. The controller records what it sent, so the
+        // helm's first change after this always reaches the chart.
+        // Subscribed first so a change during these awaits is pushed too.
         // Same reason as before the ResourceStore subscriptions.
         if (_disposing) return;
         Settings.OnSettingsChanged += HandleSettingsChanged;
+        await _displaySettings!.PushAllAsync();
+        if (_disposing) return;
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
@@ -1930,11 +1909,9 @@
         if (_disposing) return;
         aisTimer = new System.Threading.Timer(_ => _ = PushAisTargets(), null, AisPushInitialDelayMs, AisPushIntervalMs);
         // AtoNs push once after init, then on the AIS tick whenever the
-        // store changed. AtonsVisible is honoured by setAtonsVisible
-        // JS-side.
+        // store changed. Their visibility went out with the display
+        // settings above.
         Atons.OnAtonsUpdated += HandleAtonsUpdated;
-        await _aisJs.SetAtonsVisibleAsync(Settings.AtonsVisible);
-        await _aisJs.SetAisLabelsVisibleAsync(Settings.AisLabelsVisible);
         _ = _atonController!.PushAsync();
 
         // Marine-POI overlay: push initial visibility (= "any category
@@ -2053,76 +2030,17 @@
     // MaybeShowTouchCoachmarkAsync / DismissTouchCoachmark live in the
     // Map.FirstRun.razor.cs partial.
 
-    // Per-push diff-caches. OnSettingsChanged fires for ANY setting
-    // (font size, night mode preset, harbor mode, ...); firing 6+ JS
-    // interop calls unconditionally per fire would turn a single helm
-    // toggle into a fan-out of redundant pushes. Each push gates on its
-    // own snapshot of the inputs it consumes.
-    private (double OwnCog, double AisCog) _cachedCogVector;
-    private (bool Enabled, int Count) _cachedRadarRangeRings;
-    private (bool Enabled, double BaseNm, int Count) _cachedDistanceRings;
-    private bool _cachedRadarUseWireBearing;
-    private bool _cachedRadarClutterFilter;
-    private double _cachedRadarBearingCorrection;
-    private bool _cachedAtonsVisible;
-    private bool _cachedAisLabelsVisible;
-    private (int Contrast, int Saturation, int Brightness) _cachedChartFilter;
-
-    // Fire-and-forget on the settings-changed event. Each push compares
-    // its inputs against the last-seen snapshot and skips the JS interop
-    // when nothing relevant changed. CPA / TCPA threshold changes don't
-    // need a JS push - the chip classifier runs C# side and the next
-    // AIS tick picks up the new thresholds through Settings.* reads
-    // inside AisLayerController.BuildSnapshot.
+    // Fire-and-forget on the settings-changed event, which fires for
+    // ANY setting (font size, night mode preset, harbor mode, ...). The
+    // display-settings controller sends only what changed since its last
+    // push. CPA / TCPA threshold changes don't need a JS push - the chip
+    // classifier runs C# side and the next AIS tick picks up the new
+    // thresholds through Settings.* reads inside
+    // AisLayerController.BuildSnapshot.
     private void HandleSettingsChanged()
     {
-        if (_controlsJs is not null)
-        {
-            var cogNow = (Settings.OwnCogVectorMinutes, Settings.AisCogVectorMinutes);
-            if (!cogNow.Equals(_cachedCogVector))
-            {
-                _cachedCogVector = cogNow;
-                _ = _controlsJs.SetCogVectorMinutesAsync(cogNow.OwnCogVectorMinutes, cogNow.AisCogVectorMinutes);
-            }
+        _ = _displaySettings?.PushChangedAsync();
 
-            var rrNow = (Settings.RadarRangeRingsEnabled, Settings.RadarRangeRingsCount);
-            if (!rrNow.Equals(_cachedRadarRangeRings))
-            {
-                _cachedRadarRangeRings = rrNow;
-                _ = _controlsJs.SetRadarRangeRingsAsync(rrNow.RadarRangeRingsEnabled, rrNow.RadarRangeRingsCount);
-            }
-
-            var drNow = (
-                Settings.DistanceRingsEnabled,
-                Settings.DistanceRingsBaseNm,
-                Settings.DistanceRingsCount);
-            if (!drNow.Equals(_cachedDistanceRings))
-            {
-                _cachedDistanceRings = drNow;
-                _ = _controlsJs.SetDistanceRingsAsync(
-                    drNow.DistanceRingsEnabled,
-                    drNow.DistanceRingsBaseNm,
-                    drNow.DistanceRingsCount);
-            }
-
-            if (Settings.RadarUseWireBearing != _cachedRadarUseWireBearing)
-            {
-                _cachedRadarUseWireBearing = Settings.RadarUseWireBearing;
-                _ = _controlsJs.SetRadarUseWireBearingAsync(Settings.RadarUseWireBearing);
-            }
-
-            if (Settings.RadarClutterFilter != _cachedRadarClutterFilter)
-            {
-                _cachedRadarClutterFilter = Settings.RadarClutterFilter;
-                _ = _controlsJs.SetRadarClutterFilterAsync(Settings.RadarClutterFilter);
-            }
-
-            if (Settings.RadarBearingCorrectionDeg != _cachedRadarBearingCorrection)
-            {
-                _cachedRadarBearingCorrection = Settings.RadarBearingCorrectionDeg;
-                _ = _controlsJs.SetRadarBearingCorrectionAsync(Settings.RadarBearingCorrectionDeg);
-            }
-        }
         // Wake-lock toggles are handled by MainLayout's OnSettingsChanged
         // handler; the Map page doesn't relay them.
 
@@ -2138,40 +2056,6 @@
             _ = InvokeAsync(StateHasChanged);
         }
 
-        // AtoN visibility toggle. The marker layer state survives the
-        // hide/show cycle so flipping back doesn't have to re-fetch.
-        if (_aisJs is not null)
-        {
-            if (Settings.AtonsVisible != _cachedAtonsVisible)
-            {
-                _cachedAtonsVisible = Settings.AtonsVisible;
-                _ = _aisJs.SetAtonsVisibleAsync(_cachedAtonsVisible);
-            }
-            // AIS vessel name labels: independent of harbor mode (which
-            // also suppresses labels). The JS gate ANDs both.
-            if (Settings.AisLabelsVisible != _cachedAisLabelsVisible)
-            {
-                _cachedAisLabelsVisible = Settings.AisLabelsVisible;
-                _ = _aisJs.SetAisLabelsVisibleAsync(_cachedAisLabelsVisible);
-            }
-        }
-
-        // Chart-display CSS filter: only re-push when a slider commit
-        // (or a Settings-page edit) actually moved one of the three
-        // channels. Without the gate every helm tweak (e.g. flipping
-        // BigType) was re-walking the chart-layer map and reassigning
-        // the same filter string, which the browser elides but the
-        // C#-JS interop still costs.
-        var chartFilterNow = (
-            Settings.ChartContrastPercent,
-            Settings.ChartSaturationPercent,
-            Settings.ChartBrightnessPercent);
-        if (!chartFilterNow.Equals(_cachedChartFilter))
-        {
-            _cachedChartFilter = chartFilterNow;
-            _ = PushChartFilterAsync();
-        }
-
         // Marine-POI controller has its own internal diff-cache (see
         // OnSettingsChangedAsync); calling unconditionally here is
         // cheap because the controller skips the re-render+fetch when
@@ -2179,41 +2063,20 @@
         _ = _marinePoi?.OnSettingsChangedAsync();
     }
 
-    /// <summary>Push the persisted chart-display CSS filter to the JS
-    /// layer. Called once on map init and on every OnSettingsChanged
-    /// broadcast so a slider-commit (or a programmatic setter) lands
-    /// on the chart immediately. The string is built C#-side via
-    /// <see cref="OnaPlotter.Utilities.ChartFilter.Format"/> so the
-    /// invariant-culture decimal pinning + clamp logic stays in one
-    /// place.</summary>
-    private Task PushChartFilterAsync()
-    {
-        if (_overlaysJs is null) return Task.CompletedTask;
-        return _overlaysJs.SetChartFilterAsync(
-            OnaPlotter.Utilities.ChartFilter.Format(
-                Settings.ChartContrastPercent,
-                Settings.ChartSaturationPercent,
-                Settings.ChartBrightnessPercent));
-    }
-
     /// <summary>Live-preview path for the chart-filter sliders during
     /// a drag. Bypasses the settings save (helm hasn't released the
     /// slider yet) and pushes the candidate filter directly to JS so
     /// the chart updates per slider tick. Per-tick localStorage writes
     /// are reserved for the @onchange commit handler.</summary>
-    private Task PreviewChartFilterAsync(int contrastPct, int saturationPct, int brightnessPct)
-    {
-        if (_overlaysJs is null) return Task.CompletedTask;
-        return _overlaysJs.SetChartFilterAsync(
-            OnaPlotter.Utilities.ChartFilter.Format(
-                contrastPct, saturationPct, brightnessPct));
-    }
+    private Task PreviewChartFilterAsync(int contrastPct, int saturationPct, int brightnessPct) =>
+        _displaySettings?.PreviewChartFilterAsync(contrastPct, saturationPct, brightnessPct)
+        ?? Task.CompletedTask;
 
     /// <summary>Reset every chart-filter channel to identity (100) in
-    /// one batch. Persists all three settings then relies on the
-    /// usual OnSettingsChanged broadcast to re-push the filter (the
-    /// individual setters each fire their own event but the JS push
-    /// is idempotent so the duplicate fan-out is fine).</summary>
+    /// one batch. Persists all three settings and relies on the usual
+    /// OnSettingsChanged broadcast: each setter's broadcast pushes the
+    /// filter with that channel reset, and the last lands on
+    /// identity.</summary>
     private async Task ResetChartFilterAsync()
     {
         await Settings.SetChartContrastPercentAsync(
