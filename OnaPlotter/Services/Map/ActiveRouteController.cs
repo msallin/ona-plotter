@@ -20,10 +20,7 @@ namespace OnaPlotter.Services.Map;
 /// <item><description>The forecast labels on the active route's
 /// waypoints (<see cref="SetWaypointForecastAsync"/>), pushed only when
 /// they change and only for the route they were planned on.</description></item>
-/// <item><description>The Stop-Navigation watchdog: warns when
-/// <c>CourseApi.ClearAsync</c> returned success but the SK delta hasn't
-/// cleared the route within the timeout, so the helm doesn't sit
-/// staring at an indefinitely-dimmed polyline.</description></item>
+/// <item><description>A Stop Navigation belongs to <see cref="StopNavigationFlow"/>; this controller only asks whether one is in progress (no re-route from the chart menu, the route drawn dimmed).</description></item>
 /// </list>
 ///
 /// Lifecycle: the page constructs once the JS module is loaded and
@@ -41,15 +38,8 @@ public sealed class ActiveRouteController
     private readonly IMapRouteJs _routeJs;
     private readonly IMapControlsJs _controlsJs;
     private readonly IRouteApi _routeApi;
-    private readonly Func<bool> _isSignalKConnected;
-    private readonly Action<string> _stopTimeoutWarning;
+    private readonly Func<bool> _isCourseStopping;
     private readonly TimeProvider _time;
-
-    /// <summary>How long to wait for a server-confirmation delta after
-    /// the helm tapped Stop Navigation before surfacing a "didn't
-    /// confirm" warning and restoring the un-dimmed polyline. Matches
-    /// the value the page used before the extraction.</summary>
-    private const int StopTimeoutSec = 5;
 
     // Diff state.
     private string? _lastActiveRouteHref;
@@ -88,10 +78,6 @@ public sealed class ActiveRouteController
     /// asked that often.</summary>
     private static readonly TimeSpan RefetchRetryDelay = TimeSpan.FromSeconds(5);
     private string? _activeRouteRegularSuppressed;
-    private DateTime? _courseStopPendingUtc;
-    // The stop dim the renderer was last told to show, so a change of
-    // CourseStopPending is pushed once.
-    private bool _stoppingShown;
     private string? _forecastHref;
     private IReadOnlyList<RouteLegForecast> _forecastLegs = [];
     // What the JS layer holds; null after the route was cleared there.
@@ -137,7 +123,7 @@ public sealed class ActiveRouteController
     /// <param name="metersPerPixel">Map scale at the press point.</param>
     public PressedWaypoint? ResolvePressedWaypoint(NavigationData data, double lat, double lon, double metersPerPixel)
     {
-        if (CourseStopPending || _refetchPending || FetchInFlight) return null;
+        if (_isCourseStopping() || _refetchPending || FetchInFlight) return null;
         var href = data.ActiveRouteHref;
         if (string.IsNullOrEmpty(href) || href != _drawnRouteHref) return null;
         if (_activeRouteCoords is not { Length: > 0 } coords) return null;
@@ -146,12 +132,6 @@ public sealed class ActiveRouteController
             ? new PressedWaypoint(index, SignalKUrls.ExtractRouteId(href))
             : null;
     }
-
-    /// <summary>True while a Stop Navigation request is in flight (helm
-    /// tapped Stop, REST returned success, SK delta hasn't yet cleared
-    /// the active route). Drives the page's "stopping" CSS class so the
-    /// HUD chip dims while we wait.</summary>
-    public bool CourseStopPending => _courseStopPendingUtc is not null;
 
     /// <summary>Optional callback to redraw a previously-suppressed
     /// regular route polyline when the active route changes. Invoked
@@ -173,80 +153,14 @@ public sealed class ActiveRouteController
         IMapRouteJs routeJs,
         IMapControlsJs controlsJs,
         IRouteApi routeApi,
-        Func<bool> isSignalKConnected,
-        Action<string> stopTimeoutWarning,
+        Func<bool> isCourseStopping,
         TimeProvider time)
     {
         _routeJs = routeJs ?? throw new ArgumentNullException(nameof(routeJs));
         _controlsJs = controlsJs ?? throw new ArgumentNullException(nameof(controlsJs));
         _routeApi = routeApi ?? throw new ArgumentNullException(nameof(routeApi));
-        _isSignalKConnected = isSignalKConnected ?? throw new ArgumentNullException(nameof(isSignalKConnected));
-        _stopTimeoutWarning = stopTimeoutWarning ?? throw new ArgumentNullException(nameof(stopTimeoutWarning));
+        _isCourseStopping = isCourseStopping ?? throw new ArgumentNullException(nameof(isCourseStopping));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-    }
-
-    /// <summary>
-    /// Arms the Stop Navigation watchdog and dims the drawn route. Called
-    /// from the page's Stop path after <c>CourseApi.ClearAsync</c> returns
-    /// success; the next sync tick that still sees a non-null active
-    /// route after <see cref="StopTimeoutSec"/> fires the warning callback.
-    /// </summary>
-    public async Task MarkCourseStopPendingAsync()
-    {
-        _courseStopPendingUtc = UtcNow();
-        await PushStoppingAsync();
-    }
-
-    /// <summary>
-    /// Settles a pending Stop Navigation against <paramref name="data"/>:
-    /// the watchdog's timeout, and the server clearing the course. Runs at
-    /// the start of every <see cref="SyncAsync"/>; the page also calls it
-    /// before building the frame, so the course line's dim
-    /// (<see cref="CourseStopPending"/>) is current in the same tick.
-    /// </summary>
-    public async Task ResolveStopPendingAsync(NavigationData data)
-    {
-        // A course is still set while a route is active or a destination
-        // (Navigate Here, no route) is: the stop is confirmed only once
-        // neither is.
-        bool courseSet = data.ActiveRouteHref is not null || data.HasActiveCourse;
-
-        // Watchdog for a pending Stop Navigation: if the helm tapped
-        // Stop and CourseApi.ClearAsync returned success but the SK
-        // delta hasn't cleared the course within the timeout,
-        // surface a warning rather than leaving the overlay dimmed
-        // forever. Restore the un-dimmed style so the helm can see the
-        // course is genuinely still active server-side.
-        //
-        // Suppressed while the WebSocket is disconnected: the delta
-        // might exist server-side but the client isn't listening, so
-        // a "server didn't confirm" warning would be misleading. Re-
-        // arm the timer on every disconnected pass so the helm gets a
-        // fresh 5 s grace once we reconnect.
-        if (_courseStopPendingUtc is DateTime stopT && courseSet)
-        {
-            if (!_isSignalKConnected())
-            {
-                _courseStopPendingUtc = UtcNow();        // re-arm
-            }
-            else if ((UtcNow() - stopT).TotalSeconds > StopTimeoutSec)
-            {
-                _courseStopPendingUtc = null;
-                _stopTimeoutWarning("Stop navigation not confirmed by server - still navigating");
-            }
-        }
-        // The server cleared the course: the stop is confirmed.
-        if (!courseSet) _courseStopPendingUtc = null;
-        await PushStoppingAsync();
-    }
-
-    // The route dim follows CourseStopPending: on when a stop is pending,
-    // off once the server confirmed it or the watchdog gave up.
-    private async Task PushStoppingAsync()
-    {
-        if (CourseStopPending == _stoppingShown) return;
-        _stoppingShown = CourseStopPending;
-        await _routeJs.SetActiveRouteStoppingAsync(_stoppingShown);
     }
 
     /// <summary>
@@ -318,8 +232,7 @@ public sealed class ActiveRouteController
     /// Per-tick sync: detects href / next-WP / pointIndex diffs against
     /// the last-pushed state, fetches geometry on activation, redraws
     /// on leg advance, suppresses the saved-route polyline duplicate,
-    /// pushes the live route ETA, and runs the stop-confirmation
-    /// watchdog.
+    /// and pushes the live route ETA.
     /// </summary>
     /// <param name="force">When true, refetches geometry even if href
     /// is unchanged. Used after an in-place edit of an already-active
@@ -336,8 +249,6 @@ public sealed class ActiveRouteController
         var nextLat = data.CourseNextPointLatitude;
         var nextLon = data.CourseNextPointLongitude;
         var currentPointIndex = data.ActiveRoutePointIndex;
-
-        await ResolveStopPendingAsync(data);
 
         bool hrefChanged = currentHref != _lastActiveRouteHref;
         bool nextWpChanged = nextLat != _lastNextWpLat || nextLon != _lastNextWpLon;
@@ -508,7 +419,7 @@ public sealed class ActiveRouteController
                     ?? string.Empty;
                 double totalNm = (_activeRouteDistanceTotal ?? 0) / Format.MetersPerNm;
                 await _routeJs.SetActiveRouteAsync(_activeRouteCoords, idx, routeId, routeName, totalNm,
-                    CourseStopPending);
+                    _isCourseStopping());
                 // The renderer clamps the next index into the route. While
                 // a fetch is in flight this geometry is about to be
                 // replaced: drawn, but not marked current.

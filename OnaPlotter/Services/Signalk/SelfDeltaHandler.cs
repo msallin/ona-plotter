@@ -230,6 +230,10 @@ internal sealed class SelfDeltaHandler
             if (ar.TryGetProperty("pointTotal", out var tot) && tot.ValueKind == JsonValueKind.Number
                 && tot.TryGetDouble(out var totD))
                 _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, totD);
+            // No reverse member means forward, never a value left from
+            // an earlier route.
+            _data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
+                ar.TryGetProperty("reverse", out var rev) && rev.ValueKind == JsonValueKind.True);
             return Outcome.Changed;
         }
         return ClearCourseIfNull(value);

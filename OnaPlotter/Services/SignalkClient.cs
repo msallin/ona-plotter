@@ -145,6 +145,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         Utilities.SkPaths.Navigation.Course.ActiveRouteName,
         Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex,
         Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal,
+        Utilities.SkPaths.Navigation.Course.ActiveRouteReverse,
         Utilities.SkPaths.Navigation.Course.NextPoint,
         Utilities.SkPaths.Navigation.Course.NextPointPosition,
         Utilities.SkPaths.Navigation.Course.PreviousPointPosition,

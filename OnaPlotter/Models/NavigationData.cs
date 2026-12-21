@@ -443,8 +443,23 @@ public sealed class NavigationData
 
     /// <summary>Total waypoints in the active route.</summary>
     public int? ActiveRoutePointTotal { get; private set; }
+
+    /// <summary>True when the active route is followed in reverse
+    /// (<c>navigation.course.activeRoute.reverse</c>); null when no route
+    /// is active or the server did not say. <see cref="ActiveRoutePointIndex"/>
+    /// counts in that direction, so restoring a route needs both.</summary>
+    public bool? ActiveRouteReverse { get; private set; }
     public double? CoursePreviousPointLatitude { get; private set; }
     public double? CoursePreviousPointLongitude { get; private set; }
+    /// <summary>True while a course is active, a route or a course to a
+    /// point (Navigate Here): the server reports a next point. The one
+    /// definition of "a course is active". An active route always
+    /// carries a next point, and no next point clears the whole course,
+    /// route included (a null <c>nextPoint</c> in <c>SelfDeltaHandler</c>,
+    /// a snapshot without one in <c>SignalkCourseSeeder</c>), so no next
+    /// point also means no active route. A route href without a next
+    /// point is a course still arriving (a replay on connect), not yet an
+    /// active one.</summary>
     public bool HasActiveCourse => CourseNextPointLatitude is not null && CourseNextPointLongitude is not null;
     public bool HasPreviousPoint => CoursePreviousPointLatitude is not null && CoursePreviousPointLongitude is not null;
 
@@ -961,6 +976,7 @@ public sealed class NavigationData
             ActiveRouteTimeToGo = null;
             ActiveRoutePointIndex = null;
             ActiveRoutePointTotal = null;
+            ActiveRouteReverse = null;
             PerpendicularPassed = null;
             ArrivalCircleEntered = null;
             CourseArrivalCircleMeters = null;
@@ -978,12 +994,13 @@ public sealed class NavigationData
         lock (_lock)
         {
             bool had = ActiveRouteHref is not null || ActiveRouteName is not null
-                || ActiveRoutePointIndex is not null || ActiveRoutePointTotal is not null
+                || ActiveRoutePointIndex is not null || ActiveRoutePointTotal is not null || ActiveRouteReverse is not null
                 || ActiveRouteDistanceRemaining is not null || ActiveRouteTimeToGo is not null;
             ActiveRouteHref = null;
             ActiveRouteName = null;
             ActiveRoutePointIndex = null;
             ActiveRoutePointTotal = null;
+            ActiveRouteReverse = null;
             ActiveRouteDistanceRemaining = null;
             ActiveRouteTimeToGo = null;
             _courseRevision++;
@@ -1032,6 +1049,10 @@ public sealed class NavigationData
                 case "navigation.course.arrivalCircleEntered":
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
                     ArrivalCircleEntered = value;
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse:
+                    ActiveRouteReverse = value;
+                    _courseRevision++;
                     break;
                 default:
                     return false;

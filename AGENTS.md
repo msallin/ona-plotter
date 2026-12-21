@@ -730,6 +730,27 @@ server's actions and audio state; the bridge never hides a plugin
 notification. CPA treats own ship as anchored only once the anchor is
 armed (`!AnchorIncomplete`): backing down is motion.
 
+**Stop Navigation has one owner.** Every course clear (the chart's Stop
+button, chart menu, route popup and anchor drop, the Resources page's
+Stop) goes through `Services/StopNavigationFlow`, a scoped service (one
+per app in WASM) and the only source of `StopInProgress` /
+`CourseStopPending`: request guard, the course recorded at the tap
+(`CourseKey`; the Undo's route, direction and leg are kept current until
+the clear lands), the watchdog, the warnings. It watches `ISignalkClient`
+itself and follows the stop on a one-shot timer too (a quiet stream still
+settles or warns; a gap over `SuspendGap` is a resume, a fresh grace).
+Pages only read it and listen to `Changed`. On the chart the course line
+dims from `FrameCourseLine.Stopping`, the drawn route from
+`CourseStopDim` and `setActiveRoute`'s `stopping`, all fed from
+`StopInProgress` (dimmed from the tap), so a stop started on another page
+is dimmed when the chart opens. A stop is confirmed once the course stays
+absent for `ClearSettle` (a replacement can arrive as two frames),
+replaced by a different course (warning), or warned about after
+`StopTimeout` (restarted on every connection edge). Local course commands
+run through `StopNavigationFlow.SupersedeWithAsync`, which puts the stop
+back when the command fails. "A course is active" is
+`NavigationData.HasActiveCourse`, nothing else.
+
 **Cruise/Race mode is a preset, not a lockout.** Mode flips defaults and
 surfaces mode-specific overlays; every individual toggle still works in
 either mode.

@@ -49,6 +49,7 @@
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject OnaPlotter.Services.Pois.IMarinePoiService MarinePois
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
+@inject OnaPlotter.Services.StopNavigationFlow StopFlow
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartLayerController> ChartLayerLogger
@@ -96,7 +97,7 @@
             CogReadoutSource="@Settings.CogReadoutSource"
             Polar="Polar"
             WaypointArrivalRadiusMeters="@(Data.CourseArrivalCircleMeters ?? 0.0)"
-            CourseStopping="@(_activeRouteSync?.CourseStopPending ?? false)"
+            CourseStopping="@CourseStopping"
             ActiveRouteDistanceTotal="@(_activeRouteSync?.ActiveRouteDistanceTotal)"
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
@@ -722,9 +723,9 @@
     private bool chartPanelOpen;
     private System.Threading.Timer? aisTimer;
     // Active-route session state (href / wpIdx diff, geometry cache,
-    // regular-polyline suppression id, course-stop watchdog) lives in
+    // regular-polyline suppression id) lives in
     // ActiveRouteController so the page stays a wiring layer. Page accesses
-    // a few read-only views (CourseStopPending / ActiveRouteDistanceTotal
+    // a few read-only views (ActiveRouteDistanceTotal
     // / ActiveRouteRegularSuppressed) for HUD bindings.
     private OnaPlotter.Services.Js.MapRouteJs? _routeJs;
     private OnaPlotter.Services.Map.ActiveRouteController? _activeRouteSync;
@@ -1087,7 +1088,7 @@
         if (n.Position is null) return;
         try
         {
-            var r = await CourseApi.SetDestinationPositionAsync(n.Position.Latitude, n.Position.Longitude);
+            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(n.Position.Latitude, n.Position.Longitude));
             if (!r.Success)
             {
                 Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}");
@@ -1423,9 +1424,37 @@
     private OnaPlotter.Services.Js.MapAnchorJs? _anchorJs;
     private OnaPlotter.Services.Map.ServerAnchorController? _anchorSync;
 
-    // Course-stop watchdog state lives on ActiveRouteController. The page
-    // reads CourseStopPending for HUD-card binding and calls
-    // MarkCourseStopPendingAsync() from the StopNavigation flow.
+    // Every Stop Navigation (the request guard, the course it clears, the
+    // watchdog, the warnings, the Undo) belongs to the app's
+    // StopNavigationFlow, the only source of CourseStopPending; the page
+    // is a consumer. _stopDim pushes the dim to the chart, also for a stop
+    // started on another page before the chart opened.
+    private OnaPlotter.Services.Map.CourseStopDim? _stopDim;
+    // Dimmed from the tap until the stop ended, the request included.
+    private bool CourseStopping => StopFlow.StopInProgress;
+
+    private async void HandleStopChanged()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_stopDim is not null) await _stopDim.SyncAsync();
+                StateHasChanged();
+            });
+            // The course line's dim rides on the frame: ask for one now
+            // rather than at the next delta.
+            HandleDataChangedThrottled();
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>Runs a course command from this chart (Navigate Here, a
+    /// waypoint / note go-to, a route activation) through the stop owner:
+    /// the course it sets is the helm's own, so it supersedes a pending
+    /// stop, and a failed command puts the stop back.</summary>
+    private Task<ApiResult> SetOwnCourseAsync(Func<Task<ApiResult>> command)
+        => StopFlow.SupersedeWithAsync(command);
 
     // First-visit welcome + touch coachmark state lives in
     // Map.FirstRun.razor.cs so the onboarding overlays stay together.
@@ -1519,6 +1548,10 @@
             raiseTimeoutWarning: msg => Toasts.Warning(msg),
             time: Time);
         _routeJs = new OnaPlotter.Services.Js.MapRouteJs(module);
+        // A stop started before the chart opened (another page) dims at once.
+        _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, _routeJs);
+        StopFlow.Changed += HandleStopChanged;
+        await _stopDim.SyncAsync();
         // _controlsJs hoisted above _activeRouteSync because the
         // route sync uses it (SetRangeScaleHiddenAsync) to hide the
         // bottom-centre range scale while the route HUD card sits
@@ -1528,8 +1561,7 @@
             _routeJs,
             _controlsJs,
             RouteApi,
-            isSignalKConnected: () => SignalkClient.IsConnected,
-            stopTimeoutWarning: msg => Toasts.Warning(msg),
+            isCourseStopping: () => CourseStopping,
             time: Time)
         {
             // When the active route changes, restore the previously-
@@ -2434,7 +2466,7 @@
         AnchorDragging: AnchorDragging,
         DepthTrendMetersPerMinute: depthTrendMpm,
         WaypointArrivalRadiusMeters: Data.CourseArrivalCircleMeters ?? 0.0,
-        CourseStopping: _activeRouteSync?.CourseStopPending ?? false,
+        CourseStopping: CourseStopping,
         ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal);
 
     // One-time flag so we only push the own MMSI to JS once per
@@ -2581,10 +2613,10 @@
             _frameBuilder.ArrivalRadiusMeters =
                 Data.CourseArrivalCircleMeters ?? 0.0;
             // The course line dims while a Stop Navigation is pending.
-            // Settle the pending stop first (watchdog expiry, course
-            // cleared) so this frame carries this tick's answer.
-            if (_activeRouteSync is not null) await _activeRouteSync.ResolveStopPendingAsync(Data);
-            _frameBuilder.CourseStopping = _activeRouteSync?.CourseStopPending ?? false;
+            // StopNavigationFlow settles the stop on the client's data
+            // change itself (watchdog expiry, clear, replacement), before
+            // this throttled tick runs, so the frame carries its answer.
+            _frameBuilder.CourseStopping = CourseStopping;
             // The helm's source picks (icon, COG vector, HUD COG readout)
             // and this tick's 30 s means; the builder resolves every drawn
             // angle to true north from them and keeps the popup readout in
@@ -2651,6 +2683,9 @@
             // Sync active route visualization (href-diff -> fetch + draw).
             if (_activeRouteSync is not null)
                 await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes);
+            // The drawn route's stop dim, kept in line every tick (pushes
+            // only a change) so no missed Changed can leave it wrong.
+            if (_stopDim is not null) await _stopDim.SyncAsync();
 
             // Route-active server-track stewardship. When a route is
             // active AND the helm has the server-track layer on, the
@@ -3359,7 +3394,7 @@
         double lat = contextMenuLat, lon = contextMenuLon;
         try
         {
-            var r = await CourseApi.SetDestinationPositionAsync(lat, lon);
+            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(lat, lon));
             if (!r.Success) { Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}"); return; }
             Toasts.Success($"Navigating to {lat:F4}, {lon:F4}");
         }
@@ -3413,48 +3448,27 @@
     {
         contextMenuVisible = false;
 
-        // Capture destination BEFORE the API call so the Undo toast
-        // can restore it after a successful stop. position via the
-        // SignalK course API covers both waypoint- and route-based
-        // destinations.
-        var savedLat = Data.CourseNextPointLatitude;
-        var savedLon = Data.CourseNextPointLongitude;
-
-        // Pure-helper path: the in-flight guard + ClearAsync call live
-        // in StopNavigationFlow so the contract is unit-testable
-        // without bUnit / JS interop. Map.razor still owns the visual
-        // side-effects (route-stopping CSS, undo toast); ActiveRouteController
-        // owns the pending-stop timestamp.
-        DateTime? pendingSince = (_activeRouteSync?.CourseStopPending ?? false)
-            ? DateTime.UtcNow
-            : null;
-        var result = await OnaPlotter.Utilities.StopNavigationFlow.RequestStopAsync(
-            CourseApi, pendingSince);
-        if (result.Outcome == OnaPlotter.Utilities.StopNavigationOutcome.AlreadyPending) return;
-        if (result.Outcome == OnaPlotter.Utilities.StopNavigationOutcome.Failed)
+        // StopFlow owns the stop from here: it records the course at the
+        // tap, guards against a second stop while one is out, clears it,
+        // and follows the server to the end (dim, watchdog, warnings).
+        // Data is not mutated optimistically: that would mask a server
+        // that answers 200 but does not clear, and race the next delta
+        // re-establishing the course from the server's state.
+        var result = await StopFlow.RequestStopAsync();
+        if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.AlreadyPending)
+        {
+            Toasts.Info(OnaPlotter.Services.StopNavigationFlow.StopAlreadyInProgress);
+            return;
+        }
+        if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
         {
             Toasts.Error($"Stop navigation failed: {result.ErrorMessage ?? "unknown"}");
             return;
         }
-
-        // Visual "stopping in progress" feedback until the SK delta
-        // confirms (Data.ActiveRouteHref clears). Same pattern as the
-        // anchor-raise feedback in NavigateRouteInternal / ToggleAnchor:
-        // don't optimistically mutate Data here - that would mask a
-        // server-side failure (PUT 200 but the plugin didn't actually
-        // clear) AND race the next delta tick that would re-establish
-        // the cleared course from the server's still-stale state. Let
-        // ActiveRouteController drive the truth; dim the on-map elements
-        // so the helm sees their tap landed.
-        if (_activeRouteSync is not null) await _activeRouteSync.MarkCourseStopPendingAsync();
-        // The course line's dim rides on the next frame; ask for it now
-        // rather than at the next delta.
-        HandleDataChangedThrottled();
         await InvokeAsync(StateHasChanged);
 
-        if (savedLat is not null && savedLon is not null)
+        if (result.CanUndo)
         {
-            double lat = savedLat.Value, lon = savedLon.Value;
             Toasts.ShowAction(
                 "Navigation stopped",
                 "Undo",
@@ -3462,7 +3476,17 @@
                 {
                     try
                     {
-                        await CourseApi.SetDestinationPositionAsync(lat, lon);
+                        // Brings back the same route, direction and leg
+                        // (or point), superseding a pending stop.
+                        var r = await StopFlow.UndoAsync();
+                        if (!r.Success)
+                        {
+                            // Say which state the boat is left in: the
+                            // stop may not have landed yet either.
+                            string state = Data.HasActiveCourse ? "still navigating" : "navigation stays stopped";
+                            Toasts.Error($"Undo failed: {r.Error ?? "server rejected"} - {state}");
+                            return;
+                        }
                         Toasts.Success("Navigation restored");
                     }
                     catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
@@ -3476,7 +3500,12 @@
         if (wp.Latitude is null || wp.Longitude is null) return;
         try
         {
-            await CourseApi.SetDestinationAsync(wp.Id);
+            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationAsync(wp.Id));
+            if (!r.Success)
+            {
+                Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}");
+                return;
+            }
             Toasts.Success($"Navigating to {wp.Name ?? "waypoint"}");
         }
         catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
@@ -4489,11 +4518,14 @@
             _ownCommittedRadius = null;
             // Course clear AFTER a successful drop; clearing first
             // would leave the helm with a cleared course AND no anchor
-            // whenever the drop fails.
+            // whenever the drop fails. Through StopFlow like every course
+            // clear, so it dims, is watched and warns the same way; a stop
+            // already out covers it. StopFlow never throws on the request.
             if (Data.HasActiveCourse)
             {
-                try { await CourseApi.ClearAsync(); }
-                catch (Exception ex) { Toasts.LogException(ex, "Stop course"); }
+                var cleared = await StopFlow.RequestStopAsync();
+                if (cleared.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
+                    Toasts.Error($"Stop course failed: {cleared.ErrorMessage ?? "server rejected"} - still navigating");
             }
             Toasts.Success("Anchor dropped - back down, then tap Auto or pick a radius");
             // Panel closed or replaced meanwhile (a route edit took the
@@ -4843,6 +4875,7 @@
         _dataThrottleInstance?.Dispose();
         _chartsDrawnThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
+        StopFlow.Changed -= HandleStopChanged;
         CollisionPause.Changed -= HandleConnectionChanged;
         _catalog?.Dispose();
         _charts?.MarkDisposed();

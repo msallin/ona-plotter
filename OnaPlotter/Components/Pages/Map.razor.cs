@@ -386,7 +386,7 @@ public partial class Map
         }
         try
         {
-            var r = await CourseApi.SetDestinationPositionAsync(note.Position.Latitude, note.Position.Longitude);
+            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(note.Position.Latitude, note.Position.Longitude));
             if (!r.Success)
             {
                 Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}");
@@ -817,7 +817,7 @@ public partial class Map
     {
         try
         {
-            var r = await CourseApi.SetActiveRouteAsync(route.Id);
+            var r = await SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id));
             if (r.Success)
             {
                 Toasts.Success($"Navigating route '{route.Name ?? route.Id}'");
