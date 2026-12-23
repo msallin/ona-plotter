@@ -991,12 +991,13 @@
         new Dictionary<string, string>();
 
     /// <summary>Forwarded from the radar HUD's Stby / Transmit buttons
-    /// up to Map.razor, which calls
-    /// <c>RadarApi.SetControlAsync(radarId, "power", ...)</c>.</summary>
+    /// up to Map.razor
+    /// (<see cref="OnaPlotter.Services.Radar.RadarOverlayManager.SetPowerAsync"/>).</summary>
     [Parameter] public EventCallback<(string radarId, OnaPlotter.Models.RadarPower power)> OnSetRadarPower { get; set; }
 
-    /// <summary>Forwarded from the radar HUD's range stepper. Map.razor
-    /// calls <c>RadarApi.SetControlAsync(radarId, "range", ...)</c>.</summary>
+    /// <summary>Forwarded from the radar HUD's range stepper up
+    /// to Map.razor
+    /// (<see cref="OnaPlotter.Services.Radar.RadarOverlayManager.SetRangeAsync"/>).</summary>
     [Parameter] public EventCallback<(string radarId, int rangeMeters)> OnSetRadarRange { get; set; }
 
     /// <summary>Polar service for target-speed + optimal-TWA lookup.

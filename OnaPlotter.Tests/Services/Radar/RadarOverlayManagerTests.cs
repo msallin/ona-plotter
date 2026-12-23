@@ -2323,4 +2323,45 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
         page.Cancel();
     }
+
+    // --- control writes ----------------------------------------------
+
+    [Test]
+    public async Task Power_Write_Reads_The_Settled_State_After_The_Radar_Warmed_Up()
+    {
+        var r = NewRig();
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", status: "warming")));
+        await r.Mgr.SetPowerAsync("nav1", RadarPower.Transmit);
+        await Assert.That(r.Mgr.Radars.Single().Status).IsEqualTo("warming");
+
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", status: "transmit")));
+        await r.Time.AdvanceWhenArmedAsync(1, TimeSpan.FromMilliseconds(1500));
+
+        await WaitUntil(() => r.Mgr.Radars.Single().Status == "transmit");
+    }
+
+    [Test]
+    public async Task Power_Write_Reads_Nothing_More_Once_The_Page_Is_Gone()
+    {
+        var r = NewRig();
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);   // timer 1: poll loop
+        await r.Mgr.SetPowerAsync("nav1", RadarPower.Transmit);
+        await r.Time.WaitForTimersCreatedAsync(2);
+
+        page.Cancel();
+        r.Time.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Failed_Read_After_A_Write_Leaves_The_Write_Accepted()
+    {
+        var r = NewRig();
+        r.Api.GetAll = () => throw new InvalidOperationException("no answer");
+
+        await Assert.That((await r.Mgr.SetRangeAsync("nav1", 1000)).Success).IsTrue();
+        await Assert.That((await r.Mgr.SetPowerAsync("nav1", RadarPower.Standby)).Success).IsTrue();
+    }
 }
