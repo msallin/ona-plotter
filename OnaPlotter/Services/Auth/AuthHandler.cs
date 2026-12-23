@@ -21,7 +21,9 @@ namespace OnaPlotter.Services.Auth;
 ///   login request itself, where the body carries the credentials).</item>
 /// </list>
 ///
-/// <para>On a 401 response, clears the token. The next render of the
+/// <para>On a 401 response, clears the token, unless a valid one the
+/// request did not carry is held: a login that landed while the request
+/// was out is not refused by its answer. The next render of the
 /// not-signed-in chip + auto-login attempt picks up from the cleared
 /// state. We deliberately do NOT silently re-login from inside the
 /// handler: a 401 mid-action means the helm's saved session expired,
@@ -53,7 +55,9 @@ public sealed class AuthHandler : DelegatingHandler
 
         var response = await base.SendAsync(request, cancellationToken);
 
-        if (response.StatusCode == HttpStatusCode.Unauthorized && _tokens.Token is not null)
+        bool holdsNewerLogin = _tokens.IsValid
+            && _tokens.Token != request.Headers.Authorization?.Parameter;
+        if (response.StatusCode == HttpStatusCode.Unauthorized && _tokens.Token is not null && !holdsNewerLogin)
         {
             // Saved session expired or was invalidated server-side.
             // ClearAsync's persistence wipe is best-effort; even if it
