@@ -979,11 +979,8 @@
         var trimmed = updated.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
         if (trimmed == current) return;          // no-op
-        ResourceWriteResult<SignalkNote> r;
-        try { r = await ResourceStore.UpdateNoteAsync(n.Id, trimmed, null); }
-        catch (Exception ex) { Toasts.LogException(ex, "Rename"); return; }
-        if (!r.Success) { Toasts.Error($"Rename failed: {r.Error ?? "server rejected"}"); return; }
-        Toasts.Success($"Renamed to '{trimmed}'");
+        await Toasts.CommandAsync("Rename", () => ResourceStore.UpdateNoteAsync(n.Id, trimmed, null),
+            success: $"Renamed to '{trimmed}'");
     }
 
     /// <summary>Resources-page Share for notes. Builds a GeoJSON
@@ -1148,11 +1145,8 @@
             confirmLabel: "Rename");
         if (updated is null) return;               // cancelled
         if (updated == current) return;            // no-op
-        ResourceWriteResult<SignalkWaypoint> r;
-        try { r = await ResourceStore.UpdateWaypointAsync(wp.Id, updated, null); }
-        catch (Exception ex) { Toasts.LogException(ex, "Rename"); return; }
-        if (!r.Success) { Toasts.Error($"Rename failed: {r.Error ?? "server rejected"}"); return; }
-        Toasts.Success($"Renamed to '{updated}'");
+        await Toasts.CommandAsync("Rename", () => ResourceStore.UpdateWaypointAsync(wp.Id, updated, null),
+            success: $"Renamed to '{updated}'");
     }
 
     // Confirm via the shared service so a future styled-modal

@@ -27,6 +27,18 @@ public class ToastCommandsTests
     }
 
     [Test]
+    public async Task A_Command_That_Throws_Is_One_Error()
+    {
+        var toasts = new FakeToastService();
+
+        bool done = await toasts.CommandAsync("Navigate",
+            () => Task.FromException<ApiResult>(new InvalidOperationException("broken")), success: "Navigating");
+
+        await Assert.That(done).IsFalse();
+        await Assert.That(toasts.Shown).IsEquivalentTo([(ToastLevel.Error, "Navigate failed")]);
+    }
+
+    [Test]
     public async Task A_Command_That_Went_Through_Tells_Its_Success_When_It_Has_One()
     {
         var told = await RunAsync(ApiResult.Ok, success: "Navigating");

@@ -3383,12 +3383,7 @@
         var leg = RouteLeg.Of(Data);
         if (leg.Index + step is not int to || to < 0
             || Data.ActiveRoutePointTotal is not int total || to >= total) return;
-        try
-        {
-            var r = await CourseApi.MoveLegAsync(leg, to);
-            if (!r.Success) Toasts.Error($"{action} failed: {r.Error ?? "server rejected"}");
-        }
-        catch (Exception ex) { Toasts.LogException(ex, action); }
+        await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(leg, to));
     }
 
     private async Task ToggleAtonsVisible(bool enabled)
