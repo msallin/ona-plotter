@@ -5,6 +5,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -43,7 +44,44 @@ public class ResourcesPageTests
         Click(cut, "Delete");
 
         await Assert.That(server.Server.Count).IsEqualTo(0);
-        await Assert.That(cut.Find(".resources-body").TextContent).Contains("No waypoints on the server.");
+        f.Time.Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForState(() => cut.Find(".resources-body").TextContent.Contains("No waypoints on the server."));
+    }
+
+    [Test]
+    public async Task ManyStoreChangesAtOnce_ShowTogether_WithTheLastState()
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        int renders = cut.RenderCount;
+
+        await cut.InvokeAsync(async () =>
+        {
+            for (int i = 1; i <= 20; i++) await f.Store.CreateWaypointAsync(new NewWaypoint($"w{i}", $"Mark {i}", 54.0, 11.0));
+        });
+        await Assert.That(cut.RenderCount).IsEqualTo(renders + 1);
+
+        f.Time.Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForState(() => cut.FindAll("tbody tr").Count == 20);
+        await Assert.That(cut.RenderCount).IsEqualTo(renders + 2);
+        await Assert.That(cut.Find(".resources-body").TextContent).Contains("Mark 20");
+    }
+
+    [Test]
+    public async Task TheFilter_ShowsTheMatchingRows()
+    {
+        var waypoints = new FakeWaypointApi();
+        for (int i = 1; i <= 8; i++) waypoints.Waypoints.Add(new SignalkWaypoint { Id = $"w{i}", Name = $"Mark {i}" });
+        using var f = new Fixture(waypoints, new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+
+        cut.Find(".resources-filter").Input("mark 7");
+        await Assert.That(cut.FindAll("tbody tr").Single().TextContent).Contains("Mark 7");
+
+        cut.Find(".resources-filter").Input("buoy");
+        await Assert.That(cut.Find(".resources-body").TextContent).Contains("No waypoints match the filter.");
     }
 
     [Test]
@@ -289,7 +327,11 @@ public class ResourcesPageTests
         private readonly BunitContext _ctx = new();
         private readonly ResourceStore _store;
 
+        /// <summary>Stands still: a second store event right after the first
+        /// shows once the test moves it on.</summary>
+        public FakeTimeProvider Time { get; } = new();
         public ToastService Toasts { get; } = new();
+        public ResourceStore Store => _store;
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
         public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, FakeRouteApi? routes = null,
@@ -297,24 +339,14 @@ public class ResourcesPageTests
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             var settings = new FakeSettings();
-            var client = new SignalkClient(
-                baseUrl: new FakeBaseUrl(),
-                loggerFactory: NullLoggerFactory.Instance,
-                data: new NavigationData(),
-                track: new TrackBuffer(),
-                ais: new AisStore(),
-                http: new HttpClient(),
-                settings: settings,
-                serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-                atons: new AtonStore(),
-                radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
-                time: TimeProvider.System);
+            var client = new FakeSignalkClient();
             routes ??= new FakeRouteApi();
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance);
-            _ctx.Services.AddSingleton(new StopNavigationFlow(new NoCourseApi(), client, _ => { }, TimeProvider.System));
+            _ctx.Services.AddSingleton(new StopNavigationFlow(new NoCourseApi(), client, _ => { }, Time));
             _ctx.Services.AddSingleton<IToastService>(Toasts);
-            _ctx.Services.AddSingleton(client);
+            _ctx.Services.AddSingleton<ISignalkClient>(client);
+            _ctx.Services.AddSingleton<TimeProvider>(Time);
             _ctx.Services.AddSingleton(_store);
             _ctx.Services.AddSingleton<IAppSettings>(settings);
             _ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService { AutoPromptValue = promptAnswer });
