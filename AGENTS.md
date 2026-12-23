@@ -54,8 +54,10 @@ notes, regions) once at the start, without waiting for the socket. When a
 link connects, a list is read again only if its last read failed or began
 before that link's attempt (`ISignalkClient.LinkAttempt`). A read begun
 during the attempt is enough: signalk-server answers each subscribe with
-its cached deltas, which include every resource change and delete since the
-server started.
+its cached deltas, which cover the changes and deletes between the read and
+the subscribe. Two gaps are accepted: a proxy that holds the handshake
+across a server restart, and data changed without a delta (a file edited on
+disk, a provider that says nothing), which shows at the next read.
 
 **Chart restore.** `ChartLayerController` is a declarative
 reconciler. Desired state is the helm's choice (the wanted set, saved
