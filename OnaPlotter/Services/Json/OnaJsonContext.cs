@@ -35,15 +35,16 @@ namespace OnaPlotter.Services.Json;
 ///     converter is a hand-written switch on property name, no
 ///     reflection.</description></item>
 ///   <item><description><b>Trim-readiness</b>: enabling
-///     <c>TrimMode=full</c> (see docs/research-trimmode.md) requires
+///     <c>TrimMode=full</c> (see OnaPlotter.csproj) requires
 ///     every <c>Serialize&lt;T&gt;</c> / <c>Deserialize&lt;T&gt;</c>
 ///     to either move to source-gen or carry a
-///     <c>[DynamicDependency]</c> hint. The application code is
-///     fully on source-gen: this context covers wire-protocol
-///     DTOs (compact output) and primitive shapes used at JS-interop
+///     <c>[DynamicDependency]</c> hint. This context covers
+///     the DTOs listed below (compact output) and primitive shapes
+///     used at JS-interop
 ///     literal-embed sites; <see cref="OnaGeoJsonContext"/> covers
 ///     the helm-facing GeoJSON exports + share blobs (indented
-///     output).</description></item>
+///     output). REST reads and most REST request bodies use
+///     reflection.</description></item>
 ///   <item><description><b>Bundle size</b>: source-gen lets the
 ///     linker drop large parts of <c>System.Text.Json.Reflection</c>
 ///     once <c>TrimMode=full</c> ships, an estimated ~50 KB.</description></item>
