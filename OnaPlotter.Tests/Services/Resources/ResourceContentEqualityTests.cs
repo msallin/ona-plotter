@@ -290,6 +290,26 @@ public class ResourceContentEqualityTests
     }
 
     [Test]
+    [Arguments("LineString", "[[8,47],[9,48]]", "[[8,47],[9,48.5]]")]
+    [Arguments("Point", "[8,47]", "[8,47.5]")]
+    [Arguments("Polygon", "[[[8,47],[9,47],[9,48],[8,47]]]", "[[[8,47],[9,47],[9,48.5],[8,47]]]")]
+    public async Task StoredJson_OnlyTheCoordinatesChanged_Returns_False(string type, string was, string now)
+    {
+        // The flat fields are lifted later, so only the JSON differs here.
+        bool IsSame(string coordinates) => type switch
+        {
+            "LineString" => ResourceContentEquality.RouteEquals(At<SignalkRoute>(was), At<SignalkRoute>(coordinates)),
+            "Point" => ResourceContentEquality.WaypointEquals(At<SignalkWaypoint>(was), At<SignalkWaypoint>(coordinates)),
+            _ => ResourceContentEquality.RegionEquals(At<SignalkRegion>(was), At<SignalkRegion>(coordinates)),
+        };
+        T At<T>(string coordinates) where T : class, IStoredResource => Parse<T>(
+            $$"""{ "name": "A", "feature": { "type": "Feature", "geometry": { "type": "{{type}}", "coordinates": {{coordinates}} } } }""");
+
+        await Assert.That(IsSame(was)).IsTrue();
+        await Assert.That(IsSame(now)).IsFalse();
+    }
+
+    [Test]
     public async Task StoredJson_SameContent_DifferentSpacing_Returns_True()
     {
         // A reconnect replay of an unchanged resource must stay quiet.
