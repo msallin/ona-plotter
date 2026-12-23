@@ -566,7 +566,7 @@ public sealed class MobService : IMobService, IDisposable
     private LiveWaypointCreate? CancelWaypointCreate(string localId)
     {
         if (!_waypointCreates.Remove(localId, out var create)) return null;
-        try { create.Cts.Cancel(); } catch { /* best-effort: a callback threw */ }
+        create.Cts.CancelQuietly();
         PersistPins();
         return create;
     }
@@ -1586,7 +1586,7 @@ public sealed class MobService : IMobService, IDisposable
     {
         if (_pending.Remove(localId, out var live))
         {
-            try { live.Cts.Cancel(); } catch { /* already cancelled */ }
+            live.Cts.CancelQuietly();
             live.Cts.Dispose();
         }
         // Persist the trimmed queue so a reload doesn't replay a
@@ -1600,7 +1600,7 @@ public sealed class MobService : IMobService, IDisposable
     {
         if (_pendingClears.Remove(clearKey, out var live))
         {
-            try { live.Cts.Cancel(); } catch { /* already cancelled */ }
+            live.Cts.CancelQuietly();
             live.Cts.Dispose();
         }
         PersistPendingClears();
@@ -1941,19 +1941,19 @@ public sealed class MobService : IMobService, IDisposable
         _signalk.OnConnectionChanged -= HandleConnectionChanged;
         foreach (var live in _pending.Values)
         {
-            try { live.Cts.Cancel(); } catch { /* best-effort */ }
+            live.Cts.CancelQuietly();
             live.Cts.Dispose();
         }
         _pending.Clear();
         foreach (var liveClear in _pendingClears.Values)
         {
-            try { liveClear.Cts.Cancel(); } catch { /* best-effort */ }
+            liveClear.Cts.CancelQuietly();
             liveClear.Cts.Dispose();
         }
         _pendingClears.Clear();
         foreach (var create in _waypointCreates.Values)
         {
-            try { create.Cts.Cancel(); } catch { /* best-effort */ }
+            create.Cts.CancelQuietly();
         }
         _waypointCreates.Clear();
         _saver.Dispose();
