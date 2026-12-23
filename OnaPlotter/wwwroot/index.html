@@ -73,6 +73,9 @@
             }
         })();
     </script>
+    <!-- The app reads its settings with this module before it does
+         anything else, so it loads along with the runtime. -->
+    <link rel="modulepreload" href="js/keyValueStore.js" />
     <!-- Bootstrap cut down to the rules the app uses (PurgeCSS, see
          scripts/purge-bootstrap.config.mjs; ~50 KB instead of ~230 KB).
          leaflet.css loads before app.css so app overrides of Leaflet's

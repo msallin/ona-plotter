@@ -727,6 +727,54 @@ public sealed class AppSettingsService : IAppSettings
     /// <summary>System clock; DI resolves the <see cref="TimeProvider"/> overload.</summary>
     public AppSettingsService(IKeyValueStore store) : this(store, TimeProvider.System) { }
 
+    /// <summary>The keys <see cref="InitializeAsync"/> reads by hand,
+    /// besides those of <see cref="Persisted"/>. One missing here is still
+    /// read, with a JS call of its own.</summary>
+    private static readonly string[] s_keysReadByHand =
+    [
+        SettingKeys.LastManualNightToggle,
+        SettingKeys.LastManualNightOverrideSunCluster,
+        SettingKeys.BigType,
+        SettingKeys.SidebarCollapsed,
+        SettingKeys.CpaSailingArea,
+        SettingKeys.CpaAlarmNm,
+        SettingKeys.LegacyCpaAlarmThreshold,
+        SettingKeys.TcpaAlarmMin,
+        SettingKeys.LegacyGuardZoneLookaheadMinutes,
+        SettingKeys.CpaWarnNm,
+        SettingKeys.TcpaWarnMin,
+        SettingKeys.CpaModelNoticeShown,
+        SettingKeys.LegacyCpaAwarenessNm,
+        SettingKeys.LegacyTcpaAwarenessMin,
+        SettingKeys.AisInactiveMinutes,
+        SettingKeys.AisRemoveMinutes,
+        SettingKeys.LegacyPreferMagneticCourse,
+        SettingKeys.CogReadoutSource,
+        SettingKeys.OwnCogVectorSource,
+        SettingKeys.EnabledChartIds,
+        SettingKeys.EnabledRouteIds,
+        SettingKeys.ChartOrder,
+        SettingKeys.DisabledAlarmRules,
+        SettingKeys.MapView,
+        SettingKeys.QuickBarChartIds,
+    ];
+
+    // The stored values InitializeAsync works from; null outside of it and
+    // when they could not be read together.
+    private Dictionary<string, string?>? _readTogether;
+
+    private async Task<Dictionary<string, string?>?> ReadTogetherAsync()
+    {
+        string[] keys = [.. Persisted().Select(setting => setting.Key).Union(s_keysReadByHand)];
+        try
+        {
+            var values = await _store.GetManyAsync(keys);
+            return keys.Zip(values).ToDictionary(pair => pair.First, pair => pair.Second);
+        }
+        catch (Microsoft.JSInterop.JSException) { return null; }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { return null; }
+    }
+
     public async Task InitializeAsync()
     {
         // Key strings and the naming convention live in SettingKeys.
@@ -736,6 +784,7 @@ public sealed class AppSettingsService : IAppSettings
         {
             if (_initialized) return;
             await KeyValueStoreMigration.MigrateRenamedAsync(_store, SettingKeys.Renamed);
+            _readTogether = await ReadTogetherAsync();
             foreach (var setting in Persisted())
                 setting.Load(await LoadString(setting.Key));
             // The nightModePreset key is intentionally not read: night
@@ -804,6 +853,7 @@ public sealed class AppSettingsService : IAppSettings
         }
         finally
         {
+            _readTogether = null;
             _initLock.Release();
         }
 
@@ -1361,6 +1411,7 @@ public sealed class AppSettingsService : IAppSettings
 
     private async Task<string?> LoadString(string key)
     {
+        if (_readTogether is { } values && values.TryGetValue(key, out var value)) return value;
         try { return await _store.GetAsync(key); }
         catch (Microsoft.JSInterop.JSException) { return null; }
         catch (Microsoft.JSInterop.JSDisconnectedException) { return null; }
