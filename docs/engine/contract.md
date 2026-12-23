@@ -177,6 +177,13 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   `MaxPendingPointerRecords`; more are dropped) and feeds them to the
   gestures at the next frame, before the tick. So the order Process, then
   Tick, holds whatever the event timing. Per event nothing is allocated.
+- A page call that reads or sets what a drag moves comes after the records
+  gathered before it, so it starts with `GlEngineHost.TakeInput`, which
+  processes them at once: every call that sets, moves or clears the anchor
+  or reads where it was dragged (§10.4), and every edit and read of
+  `EditLayer`. Otherwise a Save right after the lift would miss the end of
+  the drag, a drag that was over would undo a server's move in the next
+  frame, and one on an anchor cleared since would pan the chart.
 - `glInput.js` sets `touch-action: none` and captures the pointer on every
   `pointerdown`, and it starts the frame loop at once.
 - It sends Cancel on `lostpointercapture`, and `OnCancelInput` (every

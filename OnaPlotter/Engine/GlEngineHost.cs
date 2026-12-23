@@ -500,11 +500,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         _drawAhead = true;
         // Input: the records gathered since the last frame, the tick, hover.
-        var batch = _pointers.AsSpan(0, _pointerLength);
-        TrackHover(batch[_hoverFrom..]);
-        _pointerLength = 0;
-        _hoverFrom = 0;
-        Gestures.Process(batch);
+        TakeInput();
         Gestures.Tick(t);
         if (_hoverChanged)
         {
@@ -556,6 +552,21 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _bridge.Draw();
         DrawCount++;
         _health.RaiseFirstFrame();
+    }
+
+    /// <summary>Takes the pointer records gathered since the last frame now
+    /// instead of in the next one. A page call that reads or sets what a
+    /// drag moves asks for it first: the helm's drag came before the call,
+    /// and would otherwise be missing from it or be played over it.</summary>
+    public void TakeInput()
+    {
+        var batch = _pointers.AsSpan(0, _pointerLength);
+        var hovers = batch[_hoverFrom..];
+        // Emptied first: a handler's own page call finds nothing to take.
+        _pointerLength = 0;
+        _hoverFrom = 0;
+        TrackHover(hovers);
+        Gestures.Process(batch);
     }
 
     // Only a mouse hovers: a finger never does, and a pen held over the glass
@@ -776,10 +787,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     // goes, ending the interaction (settle, InteractionEnd).
     private void CancelGestures(double nowMs)
     {
-        var pending = _pointers.AsSpan(0, _pointerLength);
-        _pointerLength = 0;
-        _hoverFrom = 0;
-        try { Gestures.Process(pending); }
+        try { TakeInput(); }
         finally { Gestures.CancelAll(nowMs); }
     }
 

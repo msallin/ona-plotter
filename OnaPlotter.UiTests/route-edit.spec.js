@@ -10,7 +10,7 @@
 
 import { test, expect, chromiumOnly, feature, EXPECTED_ENGINE, FEATURE } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { centreOn, controllableStream, emulateVisibility, fulfillJson, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, emulateVisibility, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { loseAndRestoreContext, startAt } from './glPixels.js';
 import {
     answerDialog, between, clickAt, darkChart, editBar, editPoints, mouseDrag, openLayersAt, pixelsAt, toast, toggleLayers,
@@ -96,7 +96,7 @@ test.describe('Editing on the chart', () => {
         isRouteDown = false;
         stored = { routes: { r1: ROUTE }, regions: { g1: REGION, g2: REGION_OVER_DATE_LINE } };
         await darkChart(page);
-        await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
+        await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/resources\/(routes|regions)(\/[\w-]+)?$/, route => {
             const [, kind, id] = /resources\/(routes|regions)(?:\/([\w-]+))?$/.exec(route.request().url());
             if (route.request().method() === 'PUT') {

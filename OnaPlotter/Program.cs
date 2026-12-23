@@ -281,7 +281,7 @@ builder.Services.AddSingleton<PhotonPlaceSearchService>(sp =>
         }));
 builder.Services.AddSingleton<NominatimPlaceSearchService>();
 builder.Services.AddSingleton<PlaceSearchCache>();
-builder.Services.AddSingleton<OwnPlacesIndex>();
+builder.Services.AddSingleton<OwnPlacesSearch>();
 builder.Services.AddSingleton<IPlaceSearchService>(sp =>
 {
     var fallback = new FallbackPlaceSearchService(
@@ -291,7 +291,7 @@ builder.Services.AddSingleton<IPlaceSearchService>(sp =>
         fallback,
         sp.GetRequiredService<PlaceSearchCache>());
     return new MergedPlaceSearchService(
-        sp.GetRequiredService<OwnPlacesIndex>(),
+        sp.GetRequiredService<OwnPlacesSearch>(),
         caching);
 });
 

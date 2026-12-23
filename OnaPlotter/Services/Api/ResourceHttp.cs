@@ -24,7 +24,7 @@ internal static class ResourceHttp
     /// <summary>SignalK uses camelCase JSON property names; our DTO
     /// records are Pascal-case (no [JsonPropertyName] attributes
     /// for terseness). Default System.Text.Json options are
-    /// case-sensitive in .NET 10, so the deserialiser would silently
+    /// case-sensitive, so the deserialiser would silently
     /// drop every camelCased value and the caller would see
     /// `default` for every property (MOB recovery on reload, for
     /// example, would get a null State on every entry and skip

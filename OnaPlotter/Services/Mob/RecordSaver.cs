@@ -16,10 +16,14 @@ internal sealed class RecordSaver(IKeyValueStore kv, Action<string, Exception> o
     private sealed class Slot
     {
         /// <summary>What storage holds: null for no record,
-        /// <see cref="Unknown"/> after a failure.</summary>
-        public string? Saved;
+        /// <see cref="Unknown"/> before the first read or write and after a
+        /// failure.</summary>
+        public string? Saved = Unknown;
         public string? Wanted;
         public bool IsWriting;
+        /// <summary>A save was asked for, so a read may tell what was there
+        /// before it.</summary>
+        public bool WasWritten;
     }
 
     private const string Unknown = "";
@@ -36,8 +40,7 @@ internal sealed class RecordSaver(IKeyValueStore kv, Action<string, Exception> o
         try { return found = await kv.GetAsync(key, ct).ConfigureAwait(false); }
         finally
         {
-            // A save during the read knows better.
-            if (slot is { Saved: null, IsWriting: false }) slot.Saved = found;
+            if (!slot.WasWritten) slot.Saved = found;
         }
     }
 
@@ -52,7 +55,7 @@ internal sealed class RecordSaver(IKeyValueStore kv, Action<string, Exception> o
 
     private async Task WriteAsync(string key, Slot slot)
     {
-        slot.IsWriting = true;
+        slot.IsWriting = slot.WasWritten = true;
         while (!_disposed && slot.Wanted != slot.Saved)
         {
             var json = slot.Wanted;

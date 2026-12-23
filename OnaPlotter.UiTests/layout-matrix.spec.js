@@ -15,7 +15,7 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test layout-matrix.spec.js
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, expectWeather, mockWeather, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { collectErrors, expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
@@ -146,6 +146,7 @@ test('leaving the chart mid-load never shows the error UI', async ({ page }) => 
     // Navigating away from /map before Leaflet has mounted must not
     // surface "Map container not found" in Blazor's error bar.
     const { assertBlazorErrorNotVisible } = collectErrors(page);
+    const network = watchNetwork(page);
     await page.goto('map');
     await page.waitForFunction(() => window.Blazor?.navigateTo);
     // In-app navigation (not a reload), as a tap on the nav would do.
@@ -153,7 +154,8 @@ test('leaving the chart mid-load never shows the error UI', async ({ page }) => 
     await expect(page.locator('h1', { hasText: 'Settings' })).toBeVisible();
     // The aborted map bootstrap settles after the new page renders;
     // give its pending interop call a round trip before asserting.
-    await page.waitForLoadState('networkidle');
+    await layoutWired(page);
+    await network.quiet();
     await assertBlazorErrorNotVisible();
 });
 

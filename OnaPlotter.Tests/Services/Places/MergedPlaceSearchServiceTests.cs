@@ -1,8 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Places;
-using OnaPlotter.Tests.Services.Resources;
 
 namespace OnaPlotter.Tests.Services.Places;
 
@@ -29,12 +25,6 @@ public class MergedPlaceSearchServiceTests
         }
     }
 
-    /// <summary>Wraps an OwnPlacesIndex so the test can observe the
-    /// moment the merged service started the own-data branch. The
-    /// real OwnPlacesIndex doesn't expose a "started" signal because
-    /// it normally completes synchronously on a hot cache; the
-    /// "Branches_Run_Concurrently" assertion needs the signal to
-    /// avoid relying on a Task.Delay wall-clock sleep.</summary>
     private sealed class StubOwn : IPlaceSearchService
     {
         public IReadOnlyList<PlaceResult> NextResults { get; set; } = [];
@@ -46,18 +36,14 @@ public class MergedPlaceSearchServiceTests
         }
     }
 
-    private static OwnPlacesIndex NewOwnIndex(IWaypointApi wpts) =>
-        new(wpts, new FakeNoteApi(), new FakeRegionApi(),
-            NullLogger<OwnPlacesIndex>.Instance);
+    private static StubOwn Own(params string[] names) =>
+        new() { NextResults = [.. names.Select(n => new PlaceResult(n, n, 52.5, 13.4, "waypoint"))] };
 
     [Test]
     public async Task Empty_Query_Returns_Empty_Without_Calling_Either_Branch()
     {
         var inner = new StubInner { NextResults = new[] { Online("X") } };
-        var wpts = new FakeWaypointApi();
-        wpts.Waypoints.Add(new SignalkWaypoint
-            { Id = "w1", Name = "Wpt", Latitude = 0, Longitude = 0 });
-        var svc = new MergedPlaceSearchService(NewOwnIndex(wpts), inner);
+        var svc = new MergedPlaceSearchService(Own("Wpt"), inner);
         var r = await svc.SearchAsync("   ");
         await Assert.That(r.Count).IsEqualTo(0);
     }
@@ -69,11 +55,8 @@ public class MergedPlaceSearchServiceTests
         {
             NextResults = new[] { Online("Berlin (Photon)"), Online("Bremen (Photon)") },
         };
-        var wpts = new FakeWaypointApi();
-        wpts.Waypoints.Add(new SignalkWaypoint
-            { Id = "w1", Name = "Berlin Anchorage", Latitude = 52.5, Longitude = 13.4 });
 
-        var svc = new MergedPlaceSearchService(NewOwnIndex(wpts), inner);
+        var svc = new MergedPlaceSearchService(Own("Berlin Anchorage"), inner);
         var r = await svc.SearchAsync("ber");
 
         await Assert.That(r.Count).IsEqualTo(3);
@@ -89,7 +72,7 @@ public class MergedPlaceSearchServiceTests
     public async Task Empty_Own_Data_Falls_Through_To_Online_Only()
     {
         var inner = new StubInner { NextResults = new[] { Online("Photon hit") } };
-        var svc = new MergedPlaceSearchService(NewOwnIndex(new FakeWaypointApi()), inner);
+        var svc = new MergedPlaceSearchService(Own(), inner);
 
         var r = await svc.SearchAsync("anything");
         await Assert.That(r.Count).IsEqualTo(1);
@@ -108,10 +91,7 @@ public class MergedPlaceSearchServiceTests
         // No Task.Delay sleeps - the test is deterministic regardless
         // of CI scheduler load.
         var gate = new TaskCompletionSource();
-        var own = new StubOwn
-        {
-            NextResults = new[] { new PlaceResult("Berlin", "Berlin", 52.5, 13.4, "waypoint") },
-        };
+        var own = Own("Berlin");
         var inner = new StubInner
         {
             NextResults = new[] { Online("late") },

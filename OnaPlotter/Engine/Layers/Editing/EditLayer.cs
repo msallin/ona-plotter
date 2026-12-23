@@ -111,7 +111,7 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     public Task ReverseEditRouteAsync() => Edit(static l => l._route.Reverse());
 
     public Task<RouteEditState?> GetEditRouteStateAsync() =>
-        Task.FromResult(!_disposed && _route.IsActive ? _route.ToEditState() : null);
+        Task.FromResult(Read(static l => l._route.IsActive ? l._route.ToEditState() : null));
 
     public Task StartPolygonEditAsync() => Edit(static l => l._polygon.Start());
 
@@ -125,7 +125,7 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     public Task RemovePolygonEditVertexAsync(int index) => Edit(l => l._polygon.Remove(index));
 
     public Task<double[][]?> GetPolygonEditCoordsAsync() =>
-        Task.FromResult(!_disposed && _polygon.IsActive ? _polygon.ToCoords() : null);
+        Task.FromResult(Read(static l => l._polygon.IsActive ? l._polygon.ToCoords() : null));
 
     public Task SetMeasureModeAsync(bool active) => Edit(l => l._measure.SetActive(active));
 
@@ -155,12 +155,20 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
         if (_ruler.SetReference(north) && _measure.IsActive) _host.RequestFrame();
     }
 
+    private T? Read<T>(Func<EditLayer, T?> read) where T : class
+    {
+        if (_disposed) return null;
+        _host.TakeInput();
+        return read(this);
+    }
+
     // One edit: the page's, or a gesture's that clears. It ends a drag, also
     // one of another session or when it changes nothing, with the vertex
     // where it is.
     private Task Edit(Action<EditLayer> edit)
     {
         if (_disposed) return Task.CompletedTask;
+        _host.TakeInput();
         var held = _held;
         _held = null;
         try

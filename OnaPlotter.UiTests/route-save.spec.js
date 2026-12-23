@@ -10,7 +10,7 @@
 //     npx playwright test route-save.spec.js
 
 import { test, expect, feature, FEATURE } from './fixtures.js';
-import { controllableStream, fulfillJson, screenPointOf, waitForMapReady } from './helpers.js';
+import { controllableStream, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './glPixels.js';
 import { answerDialog, darkChart, dialog, editBar, editPoints, openLayersAt, toast, toggleLayers } from './editScene.js';
 import { ROUTE_POPUP } from './routeScene.js';
@@ -60,7 +60,7 @@ test.describe('Saving a route', () => {
     /** Stubs the server for `page`, which shares it with every other tab. */
     async function stub(page) {
         await darkChart(page);
-        await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, r => fulfillJson(r, 200, {}));
+        await stubEmptyServer(page);
         await page.route(/\/navigation\/course\/activeRoute$/, r => {
             if (r.request().method() === 'PUT') courses.push(r.request().postDataJSON().href);
             return fulfillJson(r, 200, {});

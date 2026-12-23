@@ -10,7 +10,7 @@
 
 import { test, expect, chromiumOnly, EXPECTED_ENGINE } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { CORS_HEADERS, centreOn, controllableStream, screenPointOf, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './glPixels.js';
 import {
     between, clickAt, cursorAt, darkChart, expectNoRuler, expectRuler, measureButton, mouseDrag, touchDrag, turnTo,
@@ -31,9 +31,7 @@ test.describe('Measure tool', () => {
 
     test.beforeEach(async ({ page }) => {
         await darkChart(page);
-        await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => route.fulfill({
-            status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}',
-        }));
+        await stubEmptyServer(page);
         send = await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');

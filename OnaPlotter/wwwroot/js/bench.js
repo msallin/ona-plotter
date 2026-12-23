@@ -688,9 +688,10 @@ export function inputDispatch() {
     return touchFactoryFor(window, document)?.kind ?? 'pointer-only';
 }
 
-// Synthetic gestures are dispatched on `elementId` (the engine's map
-// element) at its centre, as touch pointers plus the matching touch
-// events, the way an iPad finger arrives (benchTouch.js).
+// Synthetic gestures at the centre of `elementId` (the engine's map
+// element), as touch pointers plus the matching touch events, the way an
+// iPad finger arrives (benchTouch.js). They are dispatched on Engine A's
+// canvas, where its listeners are, else on the map element.
 export function measureInputToPhoton(elementId, kind, options = {}) {
     if (!INPUT_KINDS.includes(kind)) throw new Error(`unknown input kind: ${kind}`);
     const el = document.getElementById(elementId);
@@ -698,7 +699,7 @@ export function measureInputToPhoton(elementId, kind, options = {}) {
     const map = window.__onaMap;
     if (typeof map?.cameraInto !== 'function') throw new Error('bench: window.__onaMap.cameraInto is not installed');
     const rect = el.getBoundingClientRect();
-    const dispatch = createGestureDispatcher(el, (e) => new PointerEvent(e.type, {
+    const dispatch = createGestureDispatcher(el.querySelector('.ona-gl-canvas') ?? el, (e) => new PointerEvent(e.type, {
         bubbles: true,
         cancelable: true,
         composed: true,

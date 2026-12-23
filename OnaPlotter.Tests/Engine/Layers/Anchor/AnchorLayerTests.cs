@@ -154,6 +154,15 @@ public class AnchorLayerTests
             Bridge.Frame();
         }
 
+        /// <summary>The same drag, all of it before the next frame.</summary>
+        public void DragWithinAFrame(double x, double y, double dx, double dy)
+        {
+            Bridge.Pointer(PointerEventType.Down, 7, x, y);
+            Bridge.Pointer(PointerEventType.Move, 7, x + dx / 2, y + dy / 2, atMs: 4);
+            Bridge.Pointer(PointerEventType.Move, 7, x + dx, y + dy, atMs: 8);
+            Bridge.Pointer(PointerEventType.Up, 7, x + dx, y + dy, buttons: 0, atMs: 12);
+        }
+
         /// <summary>Fixes every 10 s round the anchor for
         /// <paramref name="seconds"/>, so the trail fills.</summary>
         public void Swing(int seconds, double x = 560, double y = 420)
@@ -1174,6 +1183,76 @@ public class AnchorLayerTests
         var want = rig.At(400, 290);
         await IsAt(rig.Quad(rig.F.Pin), 400, 290);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
+    }
+
+    [Test]
+    public async Task A_Server_Move_Is_Not_Undone_By_A_Drag_That_Ended_Before_It()
+    {
+        var rig = new Rig();
+        await rig.Drop(500, 380);
+        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Bridge.Settle();
+
+        var server = rig.At(400, 250);
+        rig.DragWithinAFrame(500, 380, 60, 0);
+        await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
+        rig.Bridge.Settle();
+
+        await IsAt(rig.Quad(rig.F.Pin), 400, 250);
+        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+    }
+
+    [Test]
+    public async Task Set_Right_After_The_Lift_Reads_Where_The_Drag_Ended()
+    {
+        var rig = new Rig();
+        await rig.Drop(500, 380);
+        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Bridge.Settle();
+
+        rig.DragWithinAFrame(500, 380, 60, 0);
+        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        await rig.Layer.SetAnchorMoveModeAsync(false);
+        rig.Bridge.Settle();
+
+        var want = rig.At(560, 380);
+        await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
+        await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
+        await IsAt(rig.Quad(rig.F.Pin), 560, 380);
+    }
+
+    [Test]
+    public async Task A_Drag_That_Ended_Before_Move_Mode_Went_Off_Is_Put_Back()
+    {
+        var rig = new Rig();
+        await rig.Drop(500, 380);
+        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Bridge.Settle();
+
+        rig.DragWithinAFrame(500, 380, 60, 0);
+        await rig.Layer.SetAnchorMoveModeAsync(false);
+        rig.Bridge.Settle();
+
+        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Drag_Of_An_Anchor_That_Is_Gone_Since_Does_Not_Pan_The_Chart(bool setAnew)
+    {
+        var rig = new Rig();
+        await rig.Drop(500, 380);
+        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Bridge.Settle();
+        var center = rig.Host.Camera.Center;
+
+        rig.DragWithinAFrame(500, 380, 60, 0);
+        if (setAnew) await rig.Drop(300, 200);
+        else await rig.Layer.ClearAnchorAsync();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Host.Camera.Center).IsEqualTo(center);
     }
 
     [Test]

@@ -93,8 +93,7 @@ public sealed class MobService : IMobService, IDisposable
     private readonly ResolvedPositionStore _resolvedPositions;
     private readonly TimeProvider _time;
     private readonly ILogger<MobService> _logger;
-    /// <summary>Optional waypoint composer. When wired, every
-    /// <see cref="RaiseAsync"/> creates a paired waypoint with
+    /// <summary>Every <see cref="RaiseAsync"/> creates a paired waypoint with
     /// <c>isMob: true</c> + <c>isActive: true</c> + the local
     /// notification id stored in <c>mobAlarmId</c>. <see cref="ClearAsync"/>
     /// flips the waypoint to <c>isActive: false</c> instead of
@@ -1799,7 +1798,7 @@ public sealed class MobService : IMobService, IDisposable
         }
         else if (pending.WaypointDeactivatePending)
         {
-            // No PUT possible (no API DI, or no coords) - the
+            // No PUT possible (no coords) - the
             // local deactivate is the best we can offer. Clear
             // the bit so the loop exits.
             waypointDone = true;

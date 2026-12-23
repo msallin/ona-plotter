@@ -9,7 +9,7 @@
 //     npx playwright test pin-edit.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, controllableStream, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, centreOn, controllableStream, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './glPixels.js';
 import { clickAt, darkChart } from './editScene.js';
 
@@ -62,7 +62,7 @@ test.describe('Waypoints, notes and trips', () => {
         await darkChart(page);
         const json = (body, status = 200) =>
             ({ status, contentType: 'application/json', headers: CORS_HEADERS, body: JSON.stringify(body) });
-        await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => route.fulfill(json({})));
+        await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/history\/values.*/, route => route.fulfill(json(history())));
         await page.route(/\/signalk\/v2\/api\/resources\/(routes|waypoints|regions|notes)(\/[\w-]+)?$/, async route => {
             const method = route.request().method();

@@ -16,7 +16,6 @@
 @inject AtonStore Atons
 @inject IChartApi ChartApi
 @inject IRouteApi RouteApi
-@inject OnaPlotter.Services.Places.OwnPlacesIndex OwnPlacesIndex
 @inject ICourseApi CourseApi
 @inject IAutopilotApi AutopilotApi
 @inject IAnchorAlarmApi AnchorAlarmApi
@@ -1464,8 +1463,7 @@
         // and disposes the map surfaces; any in-flight interop call that
         // resumes after that throws ObjectDisposedException, which
         // bubbled out of OnAfterRenderAsync as an unhandled render
-        // exception and tripped the Blazor error boundary. JSDisconnected
-        // is the same idea for the SignalR-circuit case. Wrapping the
+        // exception and tripped the Blazor error boundary. Wrapping the
         // whole body keeps a navigate-away-during-load benign instead of
         // crashing the renderer.
         try
@@ -1948,7 +1946,7 @@
         // ?bench=: the Leaflet rotation baseline runs on this map.
         OfferBenchTarget();
         }
-        catch (JSDisconnectedException) { /* circuit gone - no-op */ }
+        catch (JSDisconnectedException) { /* the page is going away */ }
         catch (ObjectDisposedException) { /* navigated away during load */ }
         // The page left while a bootstrap call was in flight, so the
         // DOM it targets is gone. Any JSException while the page is
@@ -3681,11 +3679,9 @@
         // can grow between batches.
         var indexById = IdIndex.Build(availableRoutes, r => r.Id);
         await ForEachIdAsync(ids, "Apply route change", id => ApplyRouteChangedFromStoreAsync(id, indexById));
-        // The filtered list holds the route objects as they were, and the
-        // place search their names.
+        // The filtered list holds the route objects as they were.
         lastFilterKey = default;
         RebuildFilteredLayers();
-        OwnPlacesIndex.Invalidate();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3748,7 +3744,6 @@
         {
             lastFilterKey = default;
             RebuildFilteredLayers();
-            OwnPlacesIndex.Invalidate();
         }
 
         // The active route is among them: it goes off the chart now, not
@@ -3775,11 +3770,9 @@
             IdIndex.Upsert(loadedWaypoints, id, wp, w => w.Id, indexById);
             await _resources.RedrawWaypointAsync(wp);
         });
-        // The filtered list holds the waypoints as they were, and the place
-        // search their names.
+        // The filtered list holds the waypoints as they were.
         lastFilterKey = default;
         RebuildFilteredLayers();
-        OwnPlacesIndex.Invalidate();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3797,7 +3790,6 @@
         {
             lastFilterKey = default;
             RebuildFilteredLayers();
-            OwnPlacesIndex.Invalidate();
         }
         await InvokeAsync(StateHasChanged);
     }
@@ -3812,11 +3804,9 @@
             IdIndex.Upsert(loadedNotes, id, note, n => n.Id, indexById);
             await _resources.RedrawNoteAsync(note);
         });
-        // The filtered list holds the notes as they were, and the place
-        // search their names.
+        // The filtered list holds the notes as they were.
         lastFilterKey = default;
         RebuildFilteredLayers();
-        OwnPlacesIndex.Invalidate();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3834,15 +3824,14 @@
         {
             lastFilterKey = default;
             RebuildFilteredLayers();
-            OwnPlacesIndex.Invalidate();
         }
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task DrainRegionChangesAsync(string[] batch)
+    private async Task DrainRegionChangesAsync(string[] batch)
     {
         var indexById = IdIndex.Build(loadedRegions, r => r.Id);
-        return ForEachIdAsync(batch, "Apply region change", id => ApplyRegionChangedFromStoreAsync(id, indexById));
+        await ForEachIdAsync(batch, "Apply region change", id => ApplyRegionChangedFromStoreAsync(id, indexById));
     }
 
     private async Task ApplyRegionChangedFromStoreAsync(string id, Dictionary<string, int> indexHint)
