@@ -201,13 +201,9 @@
            mediates stay muted. Standard compass-rose convention. *@
         @foreach (var deg in compassDegrees)
         {
-            double rad = deg * Math.PI / 180.0;
-            double x1 = Cx + Math.Sin(rad) * 20;
-            double y1 = Cy - Math.Cos(rad) * 20;
-            double x2 = Cx + Math.Sin(rad) * MaxRadius;
-            double y2 = Cy - Math.Cos(rad) * MaxRadius;
-            double lx = Cx + Math.Sin(rad) * (MaxRadius + 14);
-            double ly = Cy - Math.Cos(rad) * (MaxRadius + 14);
+            var (x1, y1) = Dial.Point(Cx, Cy, deg, 20);
+            var (x2, y2) = Dial.Point(Cx, Cy, deg, MaxRadius);
+            var (lx, ly) = Dial.Point(Cx, Cy, deg, MaxRadius + 14);
             bool isCardinal = deg is 0 or 90 or 180 or 270;
             <line x1="@x1" y1="@y1" x2="@x2" y2="@y2"
                   style="stroke: var(--sk-border);" stroke-width="0.5" />
@@ -276,22 +272,18 @@
                 var sb = new System.Text.StringBuilder();
                 foreach (var (twa, spd) in curve)
                 {
-                    double angleRad = twa * Math.PI / 180.0;
                     double frac = Math.Min(spd / MaxSpeedKn, 1.0);
                     double r = frac * MaxRadius;
-                    double px = Cx + Math.Sin(angleRad) * r;
-                    double py = Cy - Math.Cos(angleRad) * r;
+                    var (px, py) = Dial.Point(Cx, Cy, twa, r);
                     if (sb.Length > 0) sb.Append(' ');
                     sb.Append($"{px:F1},{py:F1}");
                 }
                 // Mirror for port side (negative angles).
                 for (int i = curve.Length - 1; i >= 0; i--)
                 {
-                    double angleRad = -curve[i].Twa * Math.PI / 180.0;
                     double frac = Math.Min(curve[i].Speed / MaxSpeedKn, 1.0);
                     double r = frac * MaxRadius;
-                    double px = Cx + Math.Sin(angleRad) * r;
-                    double py = Cy - Math.Cos(angleRad) * r;
+                    var (px, py) = Dial.Point(Cx, Cy, -curve[i].Twa, r);
                     sb.Append($" {px:F1},{py:F1}");
                 }
                 <polyline fill="none" style="stroke: var(--sk-cyan);" stroke-width="2" opacity="0.7"
@@ -305,11 +297,9 @@
            text colour (--sk-text, red-shifted in night mode). *@
         @if (currentWind is not null)
         {
-            double rad = currentWind.Value.Angle;
             double speedFrac = Math.Min(currentWind.Value.SpeedKn / MaxSpeedKn, 1.0);
             double len = speedFrac * MaxRadius;
-            double tipX = Cx + Math.Sin(rad) * len;
-            double tipY = Cy - Math.Cos(rad) * len;
+            var (tipX, tipY) = Dial.PointRad(Cx, Cy, currentWind.Value.Angle, len);
             <line x1="@Cx" y1="@Cy" x2="@tipX" y2="@tipY"
                   style="stroke: currentColor;" stroke-width="2.5" stroke-linecap="round" />
             <circle cx="@tipX" cy="@tipY" r="4" style="fill: currentColor;" />
@@ -932,8 +922,7 @@
         double speedKn = speedMs.Value * MsToKnots;
         double frac = Math.Min(speedKn / MaxSpeedKn, 1.0);
         double r = frac * MaxRadius;
-        double x = Cx + Math.Sin(angleRad.Value) * r;
-        double y = Cy - Math.Cos(angleRad.Value) * r;
+        var (x, y) = Dial.PointRad(Cx, Cy, angleRad.Value, r);
         wp = new WindPoint(ts, x, y, SpeedColor(frac));
         return true;
     }
