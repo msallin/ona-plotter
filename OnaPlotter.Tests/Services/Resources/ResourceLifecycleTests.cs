@@ -220,7 +220,8 @@ public class ResourceLifecycleTests
         // Step 2: client connects (the initial state from the test
         // harness has _wasConnected=false, so this first connect IS
         // an edge transition that triggers HandleConnectionChange ->
-        // ReconcileOnReconnectAsync. LastReconcileTask must be set.
+        // ReconcileOnConnectAsync. LastReconcileTask must be set.
+        // The lists read in step 1 will do for it.
         // Capture the API's LoadCount after this reconcile so step 5
         // can verify the SECOND reconnect actually re-fetched (proves
         // _wasConnected edge detection is working).
@@ -496,7 +497,7 @@ public class ResourceLifecycleTests
     public async Task Connected_To_Connected_NoEdge_Does_Not_Trigger_Reconcile()
     {
         // Edge tracker contract: only the false -> true transition kicks
-        // ReconcileOnReconnectAsync. A spurious OnConnectionChanged raise
+        // ReconcileOnConnectAsync. A spurious OnConnectionChanged raise
         // while already connected (e.g. a future "still alive" heartbeat
         // event) must NOT cost a four-call REST refresh. Regression
         // protection for the _wasConnected flag.
@@ -527,7 +528,7 @@ public class ResourceLifecycleTests
     [Test]
     public async Task ReconcileOnReconnect_RestFailure_IsSwallowed_StoreStaysUsable()
     {
-        // ReconcileOnReconnectAsync wraps RefreshAllAsync in a
+        // ReconcileOnConnectAsync wraps RefreshAllAsync in a
         // try/catch. If the inner exception escapes,
         // an unobserved task can faulted-state the store; if it's
         // caught but the store enters a broken state, subsequent
@@ -560,7 +561,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.LastReconcileTask).IsNotNull();
         await store.LastReconcileTask!;
 
-        // Task completed cleanly (the catch in ReconcileOnReconnectAsync
+        // Task completed cleanly (the catch in ReconcileOnConnectAsync
         // logged + swallowed the inner failure); not Faulted.
         await Assert.That(store.LastReconcileTask!.Status).IsEqualTo(TaskStatus.RanToCompletion);
         // Routes failed -> cache stays empty for routes.
@@ -836,25 +837,6 @@ public class ResourceLifecycleTests
 
         await Assert.That(refreshTask.IsCompletedSuccessfully).IsTrue();
         await Assert.That(disposeTask.IsCompletedSuccessfully).IsTrue();
-    }
-
-    [Test]
-    public async Task ConnectingDuringARefresh_ReadsTheListsAgain()
-    {
-        // What is made between the server reading the first list and the
-        // connection opening is in neither that list nor a delta.
-        var (client, store, routes, _, _, _) = BuildHarness();
-        routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
-        var gate = new TaskCompletionSource();
-        routes.LoadHook = () => gate.Task;
-        _ = store.RefreshAllAsync();
-
-        client.MarkConnectionOpened();
-        client.RaiseConnectionChanged();
-        gate.SetResult();
-        await store.LastReconcileTask!;
-
-        await Assert.That(routes.LoadCount).IsEqualTo(2);
     }
 
     [Test]

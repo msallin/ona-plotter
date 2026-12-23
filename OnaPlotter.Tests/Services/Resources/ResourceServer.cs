@@ -20,6 +20,9 @@ internal sealed class ResourceServer : HttpMessageHandler
         ["regions"] = [],
     };
 
+    // The last delta of each resource since the server started.
+    private readonly Dictionary<(string Type, string Id), string> _deltas = [];
+
     public ResourceServer()
     {
         var http = new HttpClient(this);
@@ -54,17 +57,39 @@ internal sealed class ResourceServer : HttpMessageHandler
     /// delta.</summary>
     public void Push(string type, string id, string json)
     {
-        if (json == "null") _json[type].Remove(id);
-        else _json[type][id] = json;
+        Change(type, id, json);
         Delta(type, id, json);
     }
+
+    /// <summary>As <see cref="Push"/> while no link hears the delta.</summary>
+    public void Change(string type, string id, string json)
+    {
+        if (json == "null") _json[type].Remove(id);
+        else _json[type][id] = json;
+        _deltas[(type, id)] = json;
+    }
+
+    /// <summary>The server starts again: it has its resources, and none of
+    /// the deltas.</summary>
+    public void Restart() => _deltas.Clear();
 
     public void Delta(string type, string path, string json) =>
         Store.HandleResourceDelta(type, path, JsonDocument.Parse(json).RootElement);
 
+    /// <summary>The attempt to connect succeeds. As signalk-server does, it
+    /// answers the subscription with the deltas it has.</summary>
     public void Connect()
     {
         Client.MarkConnectionOpened();
+        Client.RaiseConnectionChanged();
+        foreach (var ((type, id), json) in _deltas) Delta(type, id, json);
+    }
+
+    /// <summary>The link is lost, or the attempt to connect fails; the next
+    /// attempt begins.</summary>
+    public void Disconnect()
+    {
+        Client.MarkConnectionClosed();
         Client.RaiseConnectionChanged();
     }
 

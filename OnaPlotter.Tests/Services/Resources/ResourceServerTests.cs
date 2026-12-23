@@ -40,16 +40,96 @@ public class ResourceServerTests
         await Assert.That((region.IsHazard, region.OuterRings.Count)).IsEqualTo((true, 1));
     }
 
+    private static readonly string[] s_eachOnce = ["routes", "waypoints", "notes", "regions"];
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AStart_ReadsEachListOnce_AndHasWhatChangedBeforeTheLinkWasThere(bool isStillReadThen)
+    {
+        _server["waypoints"]["w1"] = _server["waypoints"]["w2"] = Waypoint;
+        var held = _server.Held["waypoints"] = new TaskCompletionSource();
+        if (!isStillReadThen) held.SetResult();
+        var start = _server.Store.RefreshAllAsync("startup");
+
+        _server.Change("waypoints", "w1", Waypoint.Replace("Buoy", "Wreck"));
+        _server.Change("waypoints", "w2", "null");
+        _server.Change("waypoints", "w3", Waypoint);
+        _server.Connect();
+        held.TrySetResult();
+        await start;
+        await _server.Store.LastReconcileTask!;
+
+        await Assert.That(_server.Store.Waypoints.Select(w => $"{w.Id} {w.Name}")).IsEquivalentTo(["w1 Wreck", "w3 Buoy"]);
+        await Assert.That(_server.Reads).IsEquivalentTo(s_eachOnce);
+    }
+
+    [Test]
+    public async Task ALinkThatIsThereBeforeTheStartsRefresh_ReadsEachListOnce()
+    {
+        _server["regions"]["g1"] = Hazard;
+        var held = _server.Held["regions"] = new TaskCompletionSource();
+
+        _server.Connect();
+        var start = _server.Store.RefreshAllAsync("startup");
+        held.SetResult();
+        await start;
+
+        await Assert.That(_server.Store.GetRegion("g1")).IsNotNull();
+        await Assert.That(_server.Reads).IsEquivalentTo(s_eachOnce);
+    }
+
+    [Test]
+    public async Task AServerThatRestartsBeforeTheFirstLink_IsReadAgain()
+    {
+        await _server.Store.RefreshAllAsync("startup");
+        _server.Change("regions", "g1", Hazard);
+
+        _server.Restart();
+        _server.Disconnect();
+        _server.Connect();
+        await _server.Store.LastReconcileTask!;
+
+        await Assert.That(_server.Store.GetRegion("g1")).IsNotNull();
+        await Assert.That(_server.Reads).IsEquivalentTo([.. s_eachOnce, .. s_eachOnce]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AListThatFailedAtTheStart_IsReadAgainAtTheFirstLink_AndNoOther(bool failsAfterIt)
+    {
+        _server["regions"]["g1"] = Hazard;
+        _server.Down.Add("regions");
+        var held = _server.Held["regions"] = new TaskCompletionSource();
+        if (!failsAfterIt) held.SetResult();
+        var start = _server.Store.RefreshAllAsync("startup");
+        // The server is well again by the second read.
+        _server.Store.FailedLoadsUpdated += _ => _server.Down.Clear();
+        if (!failsAfterIt) _server.Down.Clear();
+
+        _server.Connect();
+        held.TrySetResult();
+        await start;
+        await _server.Store.LastReconcileTask!;
+
+        await Assert.That(_server.Store.GetRegion("g1")).IsNotNull();
+        await Assert.That(_server.Store.FailedLoads).IsEmpty();
+        await Assert.That(_server.Reads).IsEquivalentTo([.. s_eachOnce, "regions"]);
+    }
+
     [Test]
     public async Task AReconnect_ReadsAgain_AfterAReadThatRanSinceBefore()
     {
         _server["regions"]["g1"] = Region;
         var held = _server.Held["regions"] = new TaskCompletionSource();
+        _server.Connect();
         var before = _server.Store.RefreshAllAsync();
 
         // Marked while the link was down: only another read tells.
         _server["regions"]["g1"] = Hazard;
         _server.Held.Clear();
+        _server.Disconnect();
         _server.Connect();
         held.SetResult();
         await before;
@@ -69,7 +149,11 @@ public class ResourceServerTests
         var arrived = new TaskCompletionSource();
         _server.Store.OnRegionChanged += _ => arrived.TrySetResult();
 
-        if (isOfTheReadBeforeAReconnect) _server.Connect();
+        if (isOfTheReadBeforeAReconnect)
+        {
+            _server.Disconnect();
+            _server.Connect();
+        }
         var refresh = isOfTheReadBeforeAReconnect ? _server.Store.LastReconcileTask! : _server.Store.RefreshAllAsync();
         await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
 

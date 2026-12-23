@@ -245,6 +245,42 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Link_Is_Of_The_Attempt_That_Runs_Unless_The_Address_Or_Login_Changes(bool changes)
+    {
+        await using var server = StreamServer.Started();
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(server, async (url, cancel) =>
+        {
+            await answer.Task;
+            return await WebSocketCancellation.ConnectClientAsync(url, cancel);
+        });
+        int before = rig.Client.LinkAttempt;
+
+        if (changes) server.ChangeBaseUrl();
+        answer.SetResult();
+        await rig.HearsAsync(server, connection: changes ? 2 : 1);
+
+        await Assert.That(rig.Client.LinkAttempt == before).IsEqualTo(!changes);
+    }
+
+    [Test]
+    public async Task A_Link_Made_Again_Is_Of_Another_Attempt()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        int before = rig.Client.LinkAttempt;
+
+        await server.CloseAsync(connection: 1);
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, connection: 2);
+
+        await Assert.That(rig.Client.LinkAttempt).IsNotEqualTo(before);
+    }
+
+    [Test]
     public async Task Disposing_During_The_Check_Ends_It()
     {
         await using var server = StreamServer.Started();

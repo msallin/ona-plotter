@@ -49,6 +49,14 @@ comes from REST: `SignalkConnectSeeding` starts the
 `Signalk*Seeder`s per connect. They fetch through `ResourceHttp` and log
 through category loggers from the `ILoggerFactory` `SignalkClient` takes.
 
+**Resource lists.** `ResourceStore` reads each list (routes, waypoints,
+notes, regions) once at the start, without waiting for the socket. When a
+link connects, a list is read again only if its last read failed or began
+before that link's attempt (`ISignalkClient.LinkAttempt`). A read begun
+during the attempt is enough: signalk-server answers each subscribe with
+its cached deltas, which include every resource change and delete since the
+server started.
+
 **Chart restore.** `ChartLayerController` is a declarative
 reconciler. Desired state is the helm's choice (the wanted set, saved
 as `EnabledChartIds`, and the quick bar) plus the latest chart list;
