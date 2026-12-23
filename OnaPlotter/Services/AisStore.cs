@@ -49,8 +49,6 @@ public sealed class AisStore
     /// saves ~14 short-lived allocs per vessel on every idle tick.</summary>
     public int Version => Volatile.Read(ref _version);
 
-    public event Action? OnAisUpdated;
-
     /// <summary>
     /// Production constructor. Reads the helm-configured prune window from
     /// <see cref="IMapDisplaySettings.AisRemoveMinutes"/>.
@@ -108,10 +106,7 @@ public sealed class AisStore
             vessel = _vessels.GetOrAdd(context, static (ctx, store) => store.CreateVessel(ctx), this);
 
         if (vessel.Apply(path, value, seen))
-        {
             Interlocked.Increment(ref _version);
-            OnAisUpdated?.Invoke();
-        }
     }
 
     /// <summary>Forgets every target's Collision Alerts closest approach.
@@ -124,10 +119,7 @@ public sealed class AisStore
         foreach (var kv in _vessels)
             changed |= kv.Value.ClearServerCpa();
         if (changed)
-        {
             Interlocked.Increment(ref _version);
-            OnAisUpdated?.Invoke();
-        }
     }
 
     /// <inheritdoc cref="ServerTime.Told"/>
@@ -320,10 +312,7 @@ public sealed class AisStore
         }
 
         if (changed)
-        {
             Interlocked.Increment(ref _version);
-            OnAisUpdated?.Invoke();
-        }
         return true;
     }
 
@@ -340,7 +329,6 @@ public sealed class AisStore
         _blocklist.TryAdd(context, 0);
         if (_vessels.TryRemove(context, out _))
             Interlocked.Increment(ref _version);
-        OnAisUpdated?.Invoke();
     }
 
     /// <summary>
@@ -369,10 +357,7 @@ public sealed class AisStore
             _lost[context] = lost;
         }
         if (_vessels.TryRemove(context, out _))
-        {
             Interlocked.Increment(ref _version);
-            OnAisUpdated?.Invoke();
-        }
     }
 
     /// <summary>True when <paramref name="context"/> was reported lost and

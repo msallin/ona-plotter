@@ -620,8 +620,8 @@ public class AisVesselTests
     public async Task RepeatedApply_SameValue_StillReturnsTrue()
     {
         // Low-value note: Apply returns true even when the value didn't
-        // change. AisStore doesn't rely on "changed-only" semantics; the
-        // OnAisUpdated event fires regardless. Pin the contract.
+        // change. AisStore doesn't rely on "changed-only" semantics; its
+        // version advances regardless. Pin the contract.
         var v = new AisVessel("vessels.urn:mrn:imo:mmsi:999");
         var ok1 = v.Apply("name", JsonSerializer.SerializeToElement("X"));
         var ok2 = v.Apply("name", JsonSerializer.SerializeToElement("X"));
