@@ -6,8 +6,8 @@ namespace OnaPlotter.Services.Resources;
 /// <summary>
 /// Content-equality helpers for the four <c>SignalK</c> resource DTOs
 /// (route, waypoint, note, region). Used by <see cref="ResourceTypeCache{T}"/>
-/// to suppress <c>Changed</c> events when an upserted entry is byte-
-/// identical to the cached one.
+/// to suppress <c>Changed</c> events when an upserted entry has the same
+/// content as the cached one.
 ///
 /// <para><b>Why this exists:</b> on a WS reconnect-edge reconcile,
 /// <see cref="ResourceTypeCache{T}.Replace"/> walks every entry the
@@ -20,15 +20,11 @@ namespace OnaPlotter.Services.Resources;
 /// genuinely changed during the disconnect window" - normally zero on
 /// a stable cruise.</para>
 ///
-/// <para><b>Comparison strategy:</b> field-by-field, falling back to
-/// <see cref="JsonElement.GetRawText"/> for the GeoJSON
-/// <c>coordinates</c> blob. Reflection-based <see cref="JsonSerializer"/>
-/// would be simpler but the project's <c>TrimMode=partial</c> stance
-/// requires every <c>JsonSerializer</c> call to route through a
-/// source-generated context (see <c>OnaJsonContext</c>). Adding the
-/// four resource types just for dedup would inflate the bundle; the
-/// hand-rolled comparers are ~5 ms per reconcile (measured on Pi 4)
-/// for the worst case of 100+ entries.</para>
+/// <para><b>Comparison strategy:</b> field by field, and
+/// <see cref="JsonElement.DeepEquals"/> for what the models keep as JSON
+/// (the GeoJSON <c>coordinates</c>, the point names, the resource as the
+/// server sent it). It compares by content, so 1.0 and 1.00 are equal,
+/// and allocates nothing.</para>
 ///
 /// <para><b>Future-proofing:</b> when a new field is added to any of
 /// these DTOs, add a clause here too. A missing clause means the
@@ -151,18 +147,15 @@ internal static class ResourceContentEquality
     // ones the models do not map. An edit writes it back to the server,
     // so a cache that missed another client's change to one would undo
     // it. The server's timestamp / $source stamps are no change (the REST
-    // read carries them, a delta may not). DeepEquals compares by
-    // content, without allocating. Text that is no valid Unicode throws and
-    // counts as a change: one such resource must not stop the refresh of
-    // the others.
+    // read carries them, a delta may not).
     private static bool StoredEquals(JsonElement? a, JsonElement? b)
     {
         if (a is not { } x || b is not { } y) return a is null && b is null;
-        try { return ContentEquals(x, y); }
-        catch (InvalidOperationException) { return false; }
+        try { return EqualsBesidesStamps(x, y); }
+        catch (InvalidOperationException) { return false; }   // see JsonElementContentEquals
     }
 
-    private static bool ContentEquals(JsonElement x, JsonElement y)
+    private static bool EqualsBesidesStamps(JsonElement x, JsonElement y)
     {
         if (x.ValueKind != JsonValueKind.Object || y.ValueKind != JsonValueKind.Object)
             return JsonElement.DeepEquals(x, y);
@@ -180,13 +173,9 @@ internal static class ResourceContentEquality
         return unmatched == 0;
     }
 
-    /// <summary>Compares two <see cref="JsonElement"/> values by their
-    /// raw token text. <see cref="JsonElement.GetRawText"/> returns the
-    /// substring of the underlying buffer that produced the element,
-    /// which is the cheapest available semantically-correct comparison
-    /// (no re-serialisation, just a string allocation). For two
-    /// elements parsed from the same server response of identical
-    /// content, the raw text is byte-identical.</summary>
+    /// <summary>Text that is no valid Unicode makes DeepEquals throw and
+    /// counts as a change: one such resource must not stop the refresh of
+    /// the others.</summary>
     private static bool JsonElementContentEquals(JsonElement a, JsonElement b)
     {
         // Default JsonElement (ValueKind.Undefined): treat as equal so
@@ -195,7 +184,8 @@ internal static class ResourceContentEquality
         if (a.ValueKind == JsonValueKind.Undefined && b.ValueKind == JsonValueKind.Undefined)
             return true;
         if (a.ValueKind != b.ValueKind) return false;
-        return string.Equals(a.GetRawText(), b.GetRawText(), StringComparison.Ordinal);
+        try { return JsonElement.DeepEquals(a, b); }
+        catch (InvalidOperationException) { return false; }
     }
 
     private static bool OuterRingsEqual(

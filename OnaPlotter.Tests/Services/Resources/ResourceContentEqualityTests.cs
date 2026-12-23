@@ -71,6 +71,15 @@ public class ResourceContentEqualityTests
     }
 
     [Test]
+    public async Task RouteEquals_NumbersSpeltDifferently_ReturnsTrue()
+    {
+        // Servers and other clients write the same number as 1.0 or 1.00.
+        var a = WithMeta(MakeRoute("r1", "Alpha", "[[1.0,2],[1,1]]"), """[{"name":"WP1","speed":5.0}]""");
+        var b = WithMeta(MakeRoute("r1", "Alpha", "[[1.00,2.0],[1,1]]"), """[{"name":"WP1","speed":5}]""");
+        await Assert.That(ResourceContentEquality.RouteEquals(a, b)).IsTrue();
+    }
+
+    [Test]
     public async Task RouteEquals_Different_Distance_Returns_False()
     {
         var a = MakeRoute("r1", "Alpha", "[[0,0]]", distance: 100.0);
