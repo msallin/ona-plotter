@@ -12,9 +12,6 @@ public static class Format
     /// <summary>Conversion factor: meters per second to knots.</summary>
     public const double MsToKnots = 1.94384;
 
-    /// <summary>Conversion factor: radians to degrees.</summary>
-    public const double RadToDeg = 180.0 / Math.PI;
-
     /// <summary>Meters per nautical mile.</summary>
     public const double MetersPerNm = 1852.0;
 
@@ -47,7 +44,7 @@ public static class Format
     {
         if (rad is not double r || !double.IsFinite(r)) return null;
         // Integer arithmetic after rounding: no "-0" for a tiny negative.
-        int deg = (int)(Math.Round(r * RadToDeg, MidpointRounding.AwayFromZero) % 360);
+        int deg = (int)(Math.Round(r * GeoMath.RadToDeg, MidpointRounding.AwayFromZero) % 360);
         return deg < 0 ? deg + 360 : deg;
     }
 

@@ -162,7 +162,7 @@
         value is null || live ? value : $"{value} (last reported)";
 
     private static string? DegFromRad(double? rad) =>
-        rad is double v ? $"{v * Format.RadToDeg:F1}°" : null;
+        rad is double v ? $"{v * GeoMath.RadToDeg:F1}°" : null;
     private static string? KnFromMs(double? ms) =>
         ms is double v ? $"{v * Format.MsToKnots:F2} kn" : null;
     private static string? Metres(double? m, string fmt = "F2") =>

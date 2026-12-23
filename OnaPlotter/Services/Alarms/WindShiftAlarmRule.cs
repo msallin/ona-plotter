@@ -127,15 +127,13 @@ public sealed class WindShiftAlarmRule : IAlarmRule
 
     /// <summary>Shortest unsigned arc between two bearings, in degrees,
     /// in [0, 180]. Tolerates inputs outside [0, 360) (negative,
-    /// &gt; 360, or NaN-from-bad-server-publish): the modulo-pair
-    /// normalises BOTH operands before subtraction so the result is
-    /// independent of how the SignalK server publishes the wrap-around.
+    /// &gt; 360), so the result is independent of how the SignalK server
+    /// publishes the wrap-around; a non-finite one is no shift.
     /// Worked example: a=350, b=10 -&gt; ShortestArcDeg=20 (the short way
     /// around, not 340 the long way); a=370, b=-5 -&gt; same 15.</summary>
     private static double ShortestArcDeg(double a, double b)
     {
         if (!double.IsFinite(a) || !double.IsFinite(b)) return 0;
-        double diff = ((a - b) % 360.0 + 540.0) % 360.0 - 180.0;
-        return Math.Abs(diff);
+        return Math.Abs(Angle.Delta(b, a));
     }
 }

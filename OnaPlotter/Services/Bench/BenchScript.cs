@@ -142,7 +142,7 @@ public static class BenchScript
         else if (inCycle >= panMs + zoomMs)
         {
             double r = (inCycle - panMs - zoomMs) / RotateDuration.TotalMilliseconds;
-            bearing = NormaliseDeg(360 * r);
+            bearing = Angle.Wrap360(360 * r);
         }
 
         return new BenchCamera(CentreLat, CentreLon + offsetPx * PanLonDegPerPx, zoom, bearing);
@@ -275,7 +275,7 @@ public static class BenchScript
             int o = i * IconStride;
             destination[o] = CentreLat + (m.NorthCentreM + m.RadiusM * sin) * DegLatPerNorthM;
             destination[o + 1] = CentreLon + (m.EastCentreM - m.RadiusM * cos) * DegLonPerEastM;
-            destination[o + 2] = NormaliseDeg(h * DegPerRad);
+            destination[o + 2] = Angle.Wrap360(h * DegPerRad);
             destination[o + 3] = i;
         }
     }
@@ -302,12 +302,6 @@ public static class BenchScript
             bucket[k] = (byte)SpeedBuckets.Bucket(sog);
         }
         return (lonLat, bucket);
-    }
-
-    private static double NormaliseDeg(double deg)
-    {
-        double d = deg % 360;
-        return d < 0 ? d + 360 : d;
     }
 
     /// <summary>SplitMix64: a fixed, documented generator so the scene is

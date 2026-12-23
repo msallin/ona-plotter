@@ -539,7 +539,7 @@
                 || Data.WindAngleTrue is null || Data.WindSpeedTrue is null)
                 return null;
             double sogKn = Data.SpeedOverGround.Value * Format.MsToKnots;
-            double twaDeg = Data.WindAngleTrue.Value * Format.RadToDeg;
+            double twaDeg = Data.WindAngleTrue.Value * GeoMath.RadToDeg;
             double twsKn = Data.WindSpeedTrue.Value * Format.MsToKnots;
             return Polar.GetPerformance(sogKn, twaDeg, twsKn);
         }
@@ -550,7 +550,7 @@
         get
         {
             if (!Polar.HasPolar || Data.WindAngleTrue is null || Data.WindSpeedTrue is null) return "--";
-            double twaDeg = Data.WindAngleTrue.Value * Format.RadToDeg;
+            double twaDeg = Data.WindAngleTrue.Value * GeoMath.RadToDeg;
             double twsKn = Data.WindSpeedTrue.Value * Format.MsToKnots;
             var target = Polar.GetTargetSpeed(twaDeg, twsKn);
             return target is not null ? target.Value.ToString("F1") : "--";
