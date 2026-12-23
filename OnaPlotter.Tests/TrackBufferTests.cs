@@ -86,19 +86,6 @@ public class TrackBufferTests
     }
 
     [Test]
-    public async Task Add_RaisesOnTrackUpdated()
-    {
-        var buf = new TrackBuffer();
-        int raised = 0;
-        buf.OnTrackUpdated += () => raised++;
-
-        buf.Add(MakePoint(1, 1));
-        buf.Add(MakePoint(2, 2));
-
-        await Assert.That(raised).IsEqualTo(2);
-    }
-
-    [Test]
     public async Task Snapshot_IsIndependentCopy()
     {
         var buf = new TrackBuffer(10);

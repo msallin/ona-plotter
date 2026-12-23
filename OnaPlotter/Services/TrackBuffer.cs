@@ -13,8 +13,6 @@ public sealed class TrackBuffer
     private int _head;
     private int _count;
 
-    public event Action? OnTrackUpdated;
-
     private readonly TimeProvider _time;
 
     /// <summary>System clock; DI resolves <see cref="TrackBuffer(TimeProvider, int)"/>.</summary>
@@ -35,8 +33,6 @@ public sealed class TrackBuffer
             if (_count < _buffer.Length)
                 _count++;
         }
-
-        OnTrackUpdated?.Invoke();
     }
 
     /// <summary>
