@@ -167,8 +167,8 @@ public static class Cpa
         // 179.9, the other at -179.9) show as ~20 km apart instead of
         // ~40 000 km apart. Without this the alarm never fires near the
         // dateline and the CPA geometry is nonsense for any Pacific
-        // crossing. Normalised delta in (-180, 180].
-        double dLonDeg = ((lon2 - own.Lon + 540.0) % 360.0) - 180.0;
+        // crossing.
+        double dLonDeg = GeoMath.LongitudeDelta(own.Lon, lon2);
 
         // Target position relative to own ship.
         double rx = dLonDeg * metresPerDegLon;

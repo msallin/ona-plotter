@@ -13,6 +13,26 @@ public class GeoMathTests
     private const double Epsilon = 1e-6;
 
     [Test]
+    [Arguments(10.0, 10.5, 0.5)]
+    [Arguments(179.9, -179.9, 0.2)]
+    [Arguments(-179.9, 179.9, -0.2)]
+    [Arguments(0.0, 180.0, -180.0)]
+    [Arguments(0.0, -180.0, -180.0)]
+    [Arguments(-180.0, 180.0, 0.0)]
+    [Arguments(0.0, 540.0, -180.0)]
+    [Arguments(0.0, -540.0, -180.0)]
+    [Arguments(400.0, -170.0, 150.0)]     // below -540
+    [Arguments(-170.0, 400.0, -150.0)]
+    [Arguments(0.0, 1e9, -80.0)]
+    [Arguments(0.0, -1e9, 80.0)]
+    [Arguments(double.NaN, 0.0, double.NaN)]
+    [Arguments(0.0, double.PositiveInfinity, double.NaN)]
+    public async Task LongitudeDelta_IsTheShortWayRound(double from, double to, double expected)
+    {
+        await Assert.That(GeoMath.LongitudeDelta(from, to)).IsEqualTo(expected).Within(1e-9);
+    }
+
+    [Test]
     public async Task HaversineMeters_ZeroDistance_ReturnsZero()
     {
         await Assert.That(GeoMath.HaversineMeters(48.0, -123.0, 48.0, -123.0))

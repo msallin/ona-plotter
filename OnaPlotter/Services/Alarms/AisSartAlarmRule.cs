@@ -73,7 +73,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
     /// <summary>Equirectangular approximation, fine for at-a-glance
     /// distance display. Returns <c>double.MaxValue</c> when either
     /// side lacks a position so the caller can still pick a target.
-    /// <para>The longitude delta is unwrapped through (-180, 180]
+    /// <para>The longitude delta is the short way round
     /// so a SART beacon near the dateline doesn't read as ~21580 nm
     /// (own at 179.9, beacon at -179.9 raw = -359.8 deg). Pacific-
     /// passage life-safety beacons are exactly the case where this
@@ -86,11 +86,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
             || v.Latitude is not double vLat || v.Longitude is not double vLon)
             return double.MaxValue;
         const double NmPerDegLat = 60.0;
-        // Wrap dLonDeg into (-180, 180]. Worked example: ownLon=179.9,
-        // vLon=-179.9 -> raw delta -359.8 -> wrap to +0.2 (the actual
-        // 0.2 deg short-way distance across the dateline). Same
-        // unwrap as in Cpa.
-        double dLonDeg = ((vLon - ownLon + 540.0) % 360.0) - 180.0;
+        double dLonDeg = GeoMath.LongitudeDelta(ownLon, vLon);
         double dLat = (vLat - ownLat) * NmPerDegLat;
         double dLon = dLonDeg * NmPerDegLat * Math.Cos((ownLat + vLat) * 0.5 * Math.PI / 180);
         return Math.Sqrt(dLat * dLat + dLon * dLon);

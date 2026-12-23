@@ -64,6 +64,16 @@ public class CircleGeometryTests
     }
 
     [Test]
+    [Arguments(0.0, 179.999, 500.0)]
+    [Arguments(0.0, -179.999, 500.0)]
+    [Arguments(90.0, 0.0, 5000.0)]      // the metre-per-degree floor: many turns wide
+    public async Task Longitudes_StayOnTheGlobe(double lat, double lon, double radius)
+    {
+        foreach (var v in CircleGeometry.BuildRing(lat, lon, radius, 32))
+            await Assert.That(v[0]).IsGreaterThanOrEqualTo(-180.0).And.IsLessThan(180.0);
+    }
+
+    [Test]
     public async Task ZeroRadius_AllVerticesEqualCentre()
     {
         // Degenerate but defined: a 0 m circle is a single point. All
