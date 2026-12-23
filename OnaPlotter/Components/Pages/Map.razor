@@ -3519,7 +3519,7 @@
         try { await _charts!.SeedDefaultsOnceAsync(_catalog.Charts); }
         catch (Exception ex)
         {
-            if (!_disposing) Logger.LogHandledError("[map] saving the first charts failed", ex);
+            if (!_disposing) Logger.LogHandledError("[map] seeding the first charts failed", ex);
         }
     }
 
