@@ -103,7 +103,7 @@ internal sealed class ServerNotificationDeltaHandler
         // On a MOB that is where the boat was when the server heard of it;
         // the plotter that raised it says where the person is in `data`.
         double? lat = null, lon = null;
-        if (path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal)
+        if (MobPath.Is(path)
             && el.TryGetProperty("data", out var mobData)
             && mobData.TryGetLatLon(out var mobLat, out var mobLon))
         {
