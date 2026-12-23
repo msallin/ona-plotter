@@ -5,7 +5,11 @@ namespace OnaPlotter.Services.Map;
 /// <summary>Mirrors one type of the resource store onto the chart: holds the
 /// resources the chart was given and applies batches of changed and removed
 /// ids to that list and to what is drawn. One failing id is reported and does
-/// not stop the rest of its batch.</summary>
+/// not stop the rest of its batch.
+/// <para>A batch of changes and one of removals can run into each other while
+/// the chart is at a call. The store as it is now always wins: a removal asks
+/// it before the chart call and a change after it, and what the store
+/// takes over later comes with a batch of its own.</para></summary>
 /// <param name="what">The type as a failure names it, e.g. "waypoint".</param>
 /// <param name="getId">Id of a resource.</param>
 /// <param name="redraw">Draws a new or changed resource.</param>
@@ -40,6 +44,8 @@ public sealed class ResourceMirror<T>(
             IdIndex.Upsert(Items, id, item, getId, indexById);
             try { await redraw(item); }
             catch (Exception ex) { report(ex, $"Apply {what} change {id}"); }
+            // Deleted meanwhile: its removal may have come before the drawing.
+            if (lookup(id) is null) await DropAsync(id);
         }
     }
 
@@ -61,9 +67,14 @@ public sealed class ResourceMirror<T>(
                 gone.Remove(id);
                 continue;
             }
-            try { await drop(id); }
-            catch (Exception ex) { report(ex, $"Drop {what} {id}"); }
+            await DropAsync(id);
         }
         return gone;
+    }
+
+    private async Task DropAsync(string id)
+    {
+        try { await drop(id); }
+        catch (Exception ex) { report(ex, $"Drop {what} {id}"); }
     }
 }

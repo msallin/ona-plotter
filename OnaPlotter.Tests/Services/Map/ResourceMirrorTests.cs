@@ -1,4 +1,5 @@
 using OnaPlotter.Services.Map;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -98,6 +99,25 @@ public class ResourceMirrorTests
         await Assert.That(Names).IsEqualTo("B2");
         await Assert.That(_chart).IsEquivalentTo(["drop a", "draw b B2"]);
         await Assert.That(gone).IsEquivalentTo(["a"]);
+    }
+
+    [Test]
+    public async Task An_Id_Deleted_While_It_Is_Redrawn_Is_Off_The_Chart_After_It()
+    {
+        Load(new("a", "A"), new("b", "B"));
+        Store(new("a", "A2"), new("b", "B2"));
+        var drawing = new TaskCompletionSource();
+        _then["draw a A2"] = () => drawing.Task;
+
+        var changes = _mirror.ApplyChangedAsync(["a", "b"], _store.GetValueOrDefault);
+        _store.Remove("a");
+        await _mirror.ApplyRemovedAsync(["a"], _store.GetValueOrDefault);
+        drawing.SetResult();
+        await changes;
+
+        await Assert.That(Names).IsEqualTo("B2");
+        await Assert.That(_chart).IsEquivalentTo(["draw a A2", "drop a", "drop a", "draw b B2"],
+            CollectionOrdering.Matching);
     }
 
     [Test]
