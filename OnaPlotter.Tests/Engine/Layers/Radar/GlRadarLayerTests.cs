@@ -806,7 +806,7 @@ public class GlRadarLayerTests
             .TakeWhile(id => id != 0).Select(id => rig.Bridge.CreatedTextures[id].Bytes).ToArray();
         await Assert.That(parts.Length).IsEqualTo((spokes + maxTexture - 1) / maxTexture);
         var expected = new uint[4 * cells * cells];
-        RadarPolarSampler.Sample(p.Image, trim, expected);
+        new RadarPolarSampler(p.Image, trim).Sample(expected);
         int side = 2 * cells, compared = 0;
         for (int y = 0; y < side; y++)
         {
