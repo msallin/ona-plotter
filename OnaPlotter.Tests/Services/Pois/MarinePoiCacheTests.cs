@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Pois;
 
 namespace OnaPlotter.Tests.Services.Pois;
@@ -13,17 +12,6 @@ namespace OnaPlotter.Tests.Services.Pois;
 /// </summary>
 public class MarinePoiCacheTests
 {
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        public Dictionary<string, string> Store { get; } = [];
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(Store.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
-        { Store[k] = v; return Task.CompletedTask; }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { Store.Remove(k); return Task.CompletedTask; }
-    }
-
     private static MarinePoi P(string id, double lat, double lon,
         MarinePoiCategory cat = MarinePoiCategory.Marina,
         DateTime? lastSeen = null)
@@ -187,10 +175,10 @@ public class MarinePoiCacheTests
         var (cache, kv) = NewCache();
         await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
         await cache.FlushAsync();  // debounce-bypass for the test
-        await Assert.That(kv.Store.ContainsKey(MarinePoiCache.StorageKey)).IsTrue();
+        await Assert.That(kv.Values.ContainsKey(MarinePoiCache.StorageKey)).IsTrue();
 
         await cache.ClearAsync();
-        await Assert.That(kv.Store.ContainsKey(MarinePoiCache.StorageKey)).IsFalse();
+        await Assert.That(kv.Values.ContainsKey(MarinePoiCache.StorageKey)).IsFalse();
 
         var hits = await cache.QueryAsync(0, 0, 90, 90, Cat(MarinePoiCategory.Marina));
         await Assert.That(hits.Count).IsEqualTo(0);
@@ -205,7 +193,7 @@ public class MarinePoiCacheTests
         // write only lands when the helm asks for it via
         // FlushAsync (or when the debounce timer fires; not exercised
         // here to keep the test fast).
-        var kv = new CountingKv();
+        var kv = new RecordingKv();
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
         await cache.MergeAsync(new[] { P("n2", 41.0, -73.0) });
@@ -216,21 +204,21 @@ public class MarinePoiCacheTests
         await Assert.That(snap.Count).IsEqualTo(3);
 
         // Disk hasn't been touched yet - debounce is still pending.
-        await Assert.That(kv.SetCalls).IsEqualTo(0);
+        await Assert.That(kv.Writes.Count).IsEqualTo(0);
 
         // Forced flush coalesces all three merges into one write.
         await cache.FlushAsync();
-        await Assert.That(kv.SetCalls).IsEqualTo(1);
+        await Assert.That(kv.Writes.Count).IsEqualTo(1);
     }
 
     [Test]
     public async Task FlushAsync_NoOpWhenNoDirtyData()
     {
         // Calling Flush without any prior merge shouldn't write.
-        var kv = new CountingKv();
+        var kv = new RecordingKv();
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         await cache.FlushAsync();
-        await Assert.That(kv.SetCalls).IsEqualTo(0);
+        await Assert.That(kv.Writes.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -239,13 +227,13 @@ public class MarinePoiCacheTests
         // Tab-close path: the debounce hasn't elapsed but the helm's
         // about to walk away. Dispose must persist what's in memory
         // so the next session sees it.
-        var kv = new CountingKv();
+        var kv = new RecordingKv();
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
-        await Assert.That(kv.SetCalls).IsEqualTo(0);
+        await Assert.That(kv.Writes.Count).IsEqualTo(0);
 
         await cache.DisposeAsync();
-        await Assert.That(kv.SetCalls).IsEqualTo(1);
+        await Assert.That(kv.Writes.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -253,37 +241,16 @@ public class MarinePoiCacheTests
     {
         // Dirty state + Clear -> the cancelled debounce mustn't
         // resurrect the pre-clear data on disk afterwards.
-        var kv = new CountingKv();
+        var kv = new RecordingKv();
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
         await cache.ClearAsync();
         // ClearAsync uses RemoveAsync, not SetAsync, so SetCalls=0.
-        await Assert.That(kv.SetCalls).IsEqualTo(0);
+        await Assert.That(kv.Writes.Count).IsEqualTo(0);
 
         // A subsequent Flush is a no-op (clear cleaned up dirty flag).
         await cache.FlushAsync();
-        await Assert.That(kv.SetCalls).IsEqualTo(0);
-    }
-
-    /// <summary>
-    /// Counts SetAsync invocations so the debounce tests can assert
-    /// "memory updated, disk untouched". Otherwise behaves like
-    /// <see cref="InMemoryKv"/>.
-    /// </summary>
-    private sealed class CountingKv : IKeyValueStore
-    {
-        public Dictionary<string, string> Store { get; } = [];
-        public int SetCalls { get; private set; }
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(Store.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
-        {
-            SetCalls++;
-            Store[k] = v;
-            return Task.CompletedTask;
-        }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { Store.Remove(k); return Task.CompletedTask; }
+        await Assert.That(kv.Writes.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -299,7 +266,7 @@ public class MarinePoiCacheTests
         // and rely on the deserialiser dropping the row before our
         // sanitiser ever sees it). Simulate the "out-of-range lat"
         // path which IS deserialisable.
-        kv.Store[MarinePoiCache.StorageKey] = """
+        kv.Values[MarinePoiCache.StorageKey] = """
             [
               {"Id":"n1","Lat":40.5,"Lon":-73.5,"Category":1,"Name":"good","tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
               {"Id":"n2","Lat":200.0,"Lon":-73.5,"Category":1,"Name":"bad","tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"}

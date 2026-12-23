@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Pois;
@@ -429,17 +428,6 @@ public class MarinePoiControllerTests
         public Task SetMarinePoiChandleryEnabledAsync(bool v) { MarinePoiChandleryEnabled = v; return Task.CompletedTask; }
         public Task SetMarinePoiDrinkingWaterEnabledAsync(bool v) { MarinePoiDrinkingWaterEnabled = v; return Task.CompletedTask; }
         public Task SetMarinePoiPumpOutEnabledAsync(bool v) { MarinePoiPumpOutEnabled = v; return Task.CompletedTask; }
-    }
-
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        public Dictionary<string, string> Store { get; } = [];
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(Store.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
-        { Store[k] = v; return Task.CompletedTask; }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { Store.Remove(k); return Task.CompletedTask; }
     }
 
     [Test]

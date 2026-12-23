@@ -520,14 +520,14 @@ public class AppSettingsServiceTests
     public async Task ConcurrentInitialize_RunsOnce()
     {
         // Race condition test: many pages call InitializeAsync simultaneously.
-        var kv = new CountingKv();
+        var kv = new RecordingKv();
         var svc = new AppSettingsService(kv);
 
         var tasks = Enumerable.Range(0, 20).Select(_ => svc.InitializeAsync()).ToArray();
         await Task.WhenAll(tasks);
 
         // Each key should have been read exactly once, not 20 times.
-        await Assert.That(kv.GetCount(SettingKeys.NightMode)).IsEqualTo(1);
+        await Assert.That(kv.Reads.Count(k => k == SettingKeys.NightMode)).IsEqualTo(1);
     }
 
     // === Marine POI categories ===
@@ -684,30 +684,6 @@ public class AppSettingsServiceTests
         await Assert.That(svc.DistanceRingsBaseNm).IsEqualTo(0.5);
         await Assert.That(svc.DistanceRingsCount).IsEqualTo(1);
         await Assert.That(svc.RadarRangeRingsCount).IsEqualTo(1);
-    }
-
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _d = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(_d.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { _d[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { _d.Remove(key); return Task.CompletedTask; }
-    }
-
-    private sealed class CountingKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, int> _counts = [];
-        public int GetCount(string key) => _counts.GetValueOrDefault(key, 0);
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-        {
-            _counts[key] = _counts.GetValueOrDefault(key, 0) + 1;
-            return Task.FromResult<string?>(null);
-        }
-        public Task SetAsync(string key, string value, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RemoveAsync(string key, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     // --- Sailing mode ----------------------------------------------
@@ -924,20 +900,10 @@ public class AppSettingsServiceTests
         await Assert.That(svc.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
     }
 
-    /// <summary>A storage with no room left: writes fail, removals work.</summary>
-    private sealed class FullKv(string engine) : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _d = new() { [SettingKeys.MapEngine] = engine };
-        public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult(_d.GetValueOrDefault(key));
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-            => throw new Microsoft.JSInterop.JSException("QuotaExceededError");
-        public Task RemoveAsync(string key, CancellationToken ct = default) { _d.Remove(key); return Task.CompletedTask; }
-    }
-
     [Test]
     public async Task A_Full_Storage_Still_Takes_The_Way_Back_To_Leaflet_And_Tells_That_A_Boot_Was_Not_Counted()
     {
-        var kv = new FullKv("gl");
+        var kv = new FullKv { Values = { [SettingKeys.MapEngine] = "gl" } };
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 

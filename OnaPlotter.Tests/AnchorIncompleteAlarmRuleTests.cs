@@ -25,7 +25,7 @@ public class AnchorIncompleteAlarmRuleTests
 
         public Rig()
         {
-            var tracker = new AnchorIncompleteTracker(Client, new InMemoryKeyValueStore(), Time,
+            var tracker = new AnchorIncompleteTracker(Client, new InMemoryKv(), Time,
                 NullLogger<AnchorIncompleteTracker>.Instance);
             Rule = new AnchorIncompleteAlarmRule(tracker, Store);
         }

@@ -150,7 +150,7 @@ public class BenchCardTests
             new SwitchableRadarOverlayHost(), baseUrl, settings, new RadarStateStore(time), time,
             NullLogger<RadarOverlayManager>.Instance));
         ctx.Services.AddSingleton<IChartApi>(new FakeChartApi());
-        ctx.Services.AddSingleton<IKeyValueStore>(new MemoryKeyValueStore());
+        ctx.Services.AddSingleton<IKeyValueStore>(new InMemoryKv());
         ctx.Services.AddSingleton<TimeProvider>(time);
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
         ctx.Services.AddSingleton(new HttpClient());
@@ -298,7 +298,7 @@ public class BenchCardTests
         await ctx.DisposeComponentsAsync();
 
         await Assert.That(Invoked(bench, "stopAll")).IsTrue();
-        var store = (MemoryKeyValueStore)ctx.Services.GetRequiredService<IKeyValueStore>();
+        var store = (InMemoryKv)ctx.Services.GetRequiredService<IKeyValueStore>();
         await Assert.That(store.Values.ContainsKey(BenchRunGuard.StorageKey)).IsFalse();
     }
 

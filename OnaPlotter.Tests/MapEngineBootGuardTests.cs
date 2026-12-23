@@ -259,7 +259,7 @@ public class MapEngineBootGuardTests
     [Test]
     public async Task Revert_Persists_Leaflet_Without_A_Settings_FanOut()
     {
-        var kv = new MemoryKv();
+        var kv = new InMemoryKv();
         var settings = new OnaPlotter.Services.AppSettingsService(kv);
         await settings.InitializeAsync();
         await settings.SetMapEngineAsync(MapEngineKind.Gl);
@@ -274,17 +274,6 @@ public class MapEngineBootGuardTests
         await Assert.That(settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
         await Assert.That(await kv.GetAsync(OnaPlotter.Services.SettingKeys.MapEngine)).IsNull();
         await Assert.That(notified).IsEqualTo(0);
-    }
-
-    private sealed class MemoryKv : OnaPlotter.Services.IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _d = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(_d.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { _d[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { _d.Remove(key); return Task.CompletedTask; }
     }
 
     [Test]

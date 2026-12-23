@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Places;
 
 namespace OnaPlotter.Tests.Services.Places;
@@ -11,17 +10,6 @@ namespace OnaPlotter.Tests.Services.Places;
 /// </summary>
 public class PlaceSearchCacheTests
 {
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        public Dictionary<string, string> Store { get; } = [];
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(Store.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
-        { Store[k] = v; return Task.CompletedTask; }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { Store.Remove(k); return Task.CompletedTask; }
-    }
-
     private static (PlaceSearchCache cache, InMemoryKv kv) NewCache()
     {
         var kv = new InMemoryKv();
@@ -73,7 +61,7 @@ public class PlaceSearchCacheTests
         await cache.PutAsync("foo", Array.Empty<PlaceResult>());
 
         await Assert.That(await cache.TryGetAsync("foo")).IsNull();
-        await Assert.That(kv.Store.ContainsKey(PlaceSearchCache.StorageKey)).IsFalse();
+        await Assert.That(kv.Values.ContainsKey(PlaceSearchCache.StorageKey)).IsFalse();
     }
 
     [Test]
@@ -134,7 +122,7 @@ public class PlaceSearchCacheTests
         await cache.ClearAsync();
 
         await Assert.That(await cache.TryGetAsync("Berlin")).IsNull();
-        await Assert.That(kv.Store.ContainsKey(PlaceSearchCache.StorageKey)).IsFalse();
+        await Assert.That(kv.Values.ContainsKey(PlaceSearchCache.StorageKey)).IsFalse();
     }
 
     [Test]
@@ -144,7 +132,7 @@ public class PlaceSearchCacheTests
         // cache. Hydrate-time JsonException is swallowed; subsequent
         // PutAsync rebuilds the storage cleanly.
         var kv = new InMemoryKv();
-        kv.Store[PlaceSearchCache.StorageKey] = "{not valid json";
+        kv.Values[PlaceSearchCache.StorageKey] = "{not valid json";
         var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
 
         await Assert.That(await cache.TryGetAsync("anything")).IsNull();
@@ -153,7 +141,7 @@ public class PlaceSearchCacheTests
         await cache.PutAsync("Berlin", new[] { Pl("Berlin") });
         await Assert.That(await cache.TryGetAsync("Berlin")).IsNotNull();
         // The corrupt entry was overwritten with valid JSON.
-        await Assert.That(kv.Store[PlaceSearchCache.StorageKey].StartsWith('['))
+        await Assert.That(kv.Values[PlaceSearchCache.StorageKey].StartsWith('['))
             .IsTrue();
     }
 }

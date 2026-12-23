@@ -21,7 +21,7 @@ public class AnchorIncompleteTrackerTests
     private sealed class Rig
     {
         public FakeSignalkClient Client { get; } = new();
-        public InMemoryKeyValueStore Kv { get; init; } = new();
+        public InMemoryKv Kv { get; init; } = new();
         public FakeTimeProvider Time { get; } = new(T0);
         public AnchorIncompleteTracker Tracker { get; private set; } = null!;
 
@@ -58,12 +58,12 @@ public class AnchorIncompleteTrackerTests
         }
     }
 
-    private static Task<Rig> NewRig(InMemoryKeyValueStore? kv = null) =>
-        new Rig { Kv = kv ?? new InMemoryKeyValueStore() }.StartAsync();
+    private static Task<Rig> NewRig(InMemoryKv? kv = null) =>
+        new Rig { Kv = kv ?? new InMemoryKv() }.StartAsync();
 
-    private static async Task<InMemoryKeyValueStore> KvWith(double lat, double lon, DateTimeOffset since)
+    private static async Task<InMemoryKv> KvWith(double lat, double lon, DateTimeOffset since)
     {
-        var kv = new InMemoryKeyValueStore();
+        var kv = new InMemoryKv();
         await kv.SetAsync(AnchorIncompleteTracker.StorageKey, JsonSerializer.Serialize(
             new AnchorIncompleteRecord(lat, lon, since.UtcDateTime),
             OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord));
@@ -177,7 +177,7 @@ public class AnchorIncompleteTrackerTests
     [Test]
     public async Task Corrupt_Json_Treated_As_Empty()
     {
-        var kv = new InMemoryKeyValueStore();
+        var kv = new InMemoryKv();
         await kv.SetAsync(AnchorIncompleteTracker.StorageKey, "{not json");
         var r = await NewRig(kv);
         r.Drop();
@@ -300,7 +300,7 @@ public class AnchorIncompleteTrackerTests
         // The pin arrives while the (empty) stored record is being read:
         // once the read completes the live stamp is saved, so a reload
         // keeps counting from it.
-        var kv = new GatedKv(new InMemoryKeyValueStore());
+        var kv = new GatedKv(new InMemoryKv());
         var client = new FakeSignalkClient();
         var tracker = new AnchorIncompleteTracker(client, kv, new FakeTimeProvider(T0),
             NullLogger<AnchorIncompleteTracker>.Instance);
@@ -352,14 +352,14 @@ public class AnchorIncompleteTrackerTests
         // The removal is one store call with the exact text this tracker
         // wrote, never a bare remove: the store compares and removes in one
         // step so another tab's write in between survives.
-        var kv = new RecordingKv();
+        var kv = new ConditionalKv();
         var client = new FakeSignalkClient();
         var tracker = new AnchorIncompleteTracker(client, kv, new FakeTimeProvider(T0),
             NullLogger<AnchorIncompleteTracker>.Instance);
         await tracker.Loaded;
         client.Data.ApplyAnchorPosition(Lat, Lon);
         client.RaiseDataChanged();
-        string written = kv.Inner[AnchorIncompleteTracker.StorageKey];
+        string written = kv.Values[AnchorIncompleteTracker.StorageKey];
 
         client.Data.ClearAnchor();
         client.RaiseDataChanged();
@@ -368,29 +368,28 @@ public class AnchorIncompleteTrackerTests
         await Assert.That(kv.ConditionalRemoves).IsEquivalentTo([written]);
     }
 
-    private sealed class RecordingKv : OnaPlotter.Services.IKeyValueStore
+    /// <summary>Tells conditional removes from plain ones.</summary>
+    private sealed class ConditionalKv : InMemoryKv, OnaPlotter.Services.IKeyValueStore
     {
-        public Dictionary<string, string> Inner { get; } = [];
         public int PlainRemoves { get; private set; }
         public List<string> ConditionalRemoves { get; } = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(Inner.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { Inner[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { PlainRemoves++; Inner.Remove(key); return Task.CompletedTask; }
+        public override Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            PlainRemoves++;
+            return base.RemoveAsync(key, ct);
+        }
         public Task<bool> ReplaceIfEqualsAsync(string key, string? expected, string? value, CancellationToken ct = default)
         {
             if (value is null) ConditionalRemoves.Add(expected!);
-            bool match = Inner.TryGetValue(key, out var v) && v == expected;
-            if (match && value is null) Inner.Remove(key);
-            else if (match) Inner[key] = value!;
+            bool match = Values.TryGetValue(key, out var v) && v == expected;
+            if (match && value is null) Values.Remove(key);
+            else if (match) Values[key] = value!;
             return Task.FromResult(match);
         }
     }
 
     /// <summary>KV whose first read waits for <see cref="Release"/>.</summary>
-    private sealed class GatedKv(InMemoryKeyValueStore inner) : OnaPlotter.Services.IKeyValueStore
+    private sealed class GatedKv(InMemoryKv inner) : OnaPlotter.Services.IKeyValueStore
     {
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Writes { get; private set; }

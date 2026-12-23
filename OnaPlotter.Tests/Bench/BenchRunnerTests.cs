@@ -27,7 +27,7 @@ public class BenchRunnerTests
         public FakeBenchApi Bench { get; } = new();
         public FakeAlarmProbe Alarms { get; } = new();
         public FakeRadarStatus Radar { get; } = new();
-        public MemoryKeyValueStore Store { get; } = new();
+        public InMemoryKv Store { get; } = new();
         public MapEngineHealth Health { get; } = new();
         public List<string> PageCalls { get; } = [];
         public BenchRunner Runner { get; }

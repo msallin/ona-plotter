@@ -1,5 +1,4 @@
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
@@ -42,11 +41,11 @@ public class MobServiceTests
         public MobService Service { get; }
         public FakeNotificationsApi Api { get; }
         public ServerNotificationStore Store { get; }
-        public InMemoryKv Kv { get; }
+        public HookedKv Kv { get; }
         public TimerAwareFakeTimeProvider Clock { get; }
 
         public Fixture(MobService svc, FakeNotificationsApi api,
-            ServerNotificationStore store, InMemoryKv kv, TimerAwareFakeTimeProvider clock)
+            ServerNotificationStore store, HookedKv kv, TimerAwareFakeTimeProvider clock)
         {
             Service = svc;
             Api = api;
@@ -61,13 +60,13 @@ public class MobServiceTests
     /// <summary>Builds the service exactly as production wires it:
     /// every collaborator present, defaulting to inert fakes.</summary>
     private static MobService NewService(
-        FakeNotificationsApi api, ServerNotificationStore store, InMemoryKv kv,
+        FakeNotificationsApi api, ServerNotificationStore store, HookedKv kv,
         ResolvedPositionStore positions, TimeProvider clock,
-        FakeWaypointApi? waypoints = null, FakeWaypointReader? reader = null,
+        RecordingWaypointApi? waypoints = null, FakeWaypointReader? reader = null,
         FakeToastService? toasts = null, FakeSignalkClient? signalk = null) =>
         new(api, store, kv, positions, clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<MobService>.Instance,
-            waypoints ?? new FakeWaypointApi(),
+            waypoints ?? new RecordingWaypointApi(),
             reader ?? new FakeWaypointReader(),
             toasts ?? new FakeToastService(),
             signalk ?? new FakeSignalkClient());
@@ -76,7 +75,7 @@ public class MobServiceTests
     {
         var api = new FakeNotificationsApi();
         var store = new ServerNotificationStore();
-        var kv = new InMemoryKv();
+        var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var svc = NewService(api, store, kv, positions, clock);
@@ -89,12 +88,12 @@ public class MobServiceTests
     /// ClearAsync flips the waypoint to isActive=false. The waypoint
     /// API is the observable side; the waypoint cache is an empty
     /// fake.</summary>
-    private static (Fixture f, FakeWaypointApi waypoints) NewFixtureWithWaypoints(
+    private static (Fixture f, RecordingWaypointApi waypoints) NewFixtureWithWaypoints(
         TimeZoneInfo? localTimeZone = null)
     {
         var api = new FakeNotificationsApi();
         var store = new ServerNotificationStore();
-        var kv = new InMemoryKv();
+        var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         // Pin a non-UTC local zone by default so the local-vs-UTC
@@ -104,21 +103,21 @@ public class MobServiceTests
         // offset.
         clock.SetLocalTimeZone(localTimeZone ?? TimeZoneInfo.CreateCustomTimeZone(
             "Test+02", TimeSpan.FromHours(2), "Test+02", "Test+02"));
-        var waypoints = new FakeWaypointApi();
+        var waypoints = new RecordingWaypointApi();
         var svc = NewService(api, store, kv, positions, clock, waypoints: waypoints);
         return (new Fixture(svc, api, store, kv, clock), waypoints);
     }
 
-    private static (Fixture f, FakeWaypointApi waypoints, FakeWaypointReader reader) NewFixtureWithWaypointsAndReader()
+    private static (Fixture f, RecordingWaypointApi waypoints, FakeWaypointReader reader) NewFixtureWithWaypointsAndReader()
     {
         var api = new FakeNotificationsApi();
         var store = new ServerNotificationStore();
-        var kv = new InMemoryKv();
+        var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone(
             "Test+02", TimeSpan.FromHours(2), "Test+02", "Test+02"));
-        var waypoints = new FakeWaypointApi();
+        var waypoints = new RecordingWaypointApi();
         var reader = new FakeWaypointReader();
         var svc = NewService(api, store, kv, positions, clock, waypoints: waypoints, reader: reader);
         return (new Fixture(svc, api, store, kv, clock), waypoints, reader);
@@ -130,7 +129,7 @@ public class MobServiceTests
     /// so the test can return before the POST lands; the wait gives
     /// the background continuation a deterministic observation window
     /// without a wall-clock sleep.</summary>
-    private static Task WaitForWaypointCreateAsync(FakeWaypointApi waypoints, int target) =>
+    private static Task WaitForWaypointCreateAsync(RecordingWaypointApi waypoints, int target) =>
         WaitUntilAsync(() => waypoints.CreateCalls.Count >= target, $"{target} waypoint create call(s)");
 
     /// <summary>Awaits the background retry loop for a localId. Used
@@ -172,7 +171,7 @@ public class MobServiceTests
     /// <summary>The writes the server applied to the MOB pin, in order.
     /// The pin is the waypoint the create PUT targets; writes to any
     /// other waypoint are left out, so "the last write" is per pin.</summary>
-    private static List<FakeWaypointApi.ServerWrite> PinWrites(FakeWaypointApi waypoints)
+    private static List<RecordingWaypointApi.ServerWrite> PinWrites(RecordingWaypointApi waypoints)
     {
         var pinId = waypoints.PutCalls.First(p => p.IsActive != false).Id;
         return [.. waypoints.ServerWrites.Where(w => w.Id == pinId)];
@@ -181,14 +180,14 @@ public class MobServiceTests
     /// <summary>Alarm-id rewrites sent: UpdateAsync calls that keep the pin
     /// active. A remote-clear deactivate also goes through UpdateAsync
     /// (with isActive=false) and is not counted.</summary>
-    private static int RewriteCalls(FakeWaypointApi waypoints) =>
+    private static int RewriteCalls(RecordingWaypointApi waypoints) =>
         waypoints.UpdateCalls.Count(u => u.IsActive == true);
 
     /// <summary>Waits until the server has applied at least
     /// <paramref name="count"/> deactivates to the MOB pin. A deactivate
     /// is recorded in PutCalls when sent and in ServerWrites only once
     /// applied, so assertions on the pin's final state wait for this.</summary>
-    private static Task WaitForAppliedDeactivatesAsync(FakeWaypointApi waypoints, int count) =>
+    private static Task WaitForAppliedDeactivatesAsync(RecordingWaypointApi waypoints, int count) =>
         WaitUntilAsync(() => PinWrites(waypoints).Count(w => w.IsActive == false) >= count,
             $"{count} applied deactivate(s) on the pin");
 
@@ -423,9 +422,9 @@ public class MobServiceTests
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var api = new FakeNotificationsApi();
         var store = new ServerNotificationStore();
-        var kv = new InMemoryKv();
+        var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
-        var waypoints = new FakeWaypointApi();
+        var waypoints = new RecordingWaypointApi();
         var toastService = new FakeToastService();
         using var svc = NewService(api, store, kv, positions, clock, waypoints: waypoints, toasts: toastService);
         waypoints.NextCreateResult = ApiResult.Fail("server 500");
@@ -1157,8 +1156,8 @@ public class MobServiceTests
     /// follow-up for that clear has run (read the pin, then deactivate
     /// it or not) and its clear entry is gone.</summary>
     private static async Task<string> RaiseThenClearElsewhereAsync(
-        Fixture f, FakeWaypointApi waypoints, string serverId,
-        Func<FakeWaypointApi.ServerWrite, FakeWaypointApi.ServerWrite>? serverStateBeforeClear = null)
+        Fixture f, RecordingWaypointApi waypoints, string serverId,
+        Func<RecordingWaypointApi.ServerWrite, RecordingWaypointApi.ServerWrite>? serverStateBeforeClear = null)
     {
         f.Api.NextServerId = serverId;
         var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
@@ -1961,7 +1960,7 @@ public class MobServiceTests
     {
         var api = new FakeNotificationsApi();
         var store = new ServerNotificationStore();
-        var kv = new InMemoryKv();
+        var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var signalk = new FakeSignalkClient();
@@ -2315,16 +2314,19 @@ public class MobServiceTests
     // Test fakes
     // ------------------------------------------------------------
 
-    /// <summary>Shared in-memory KV fake.</summary>
-    private sealed class InMemoryKv : IKeyValueStore
+    /// <summary>Lets a test land other events while a write is still in
+    /// flight.</summary>
+    private sealed class HookedKv : InMemoryKv
     {
-        private readonly Dictionary<string, string> _s = [];
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(_s.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
+        /// <summary>Runs on each write after storing it; returning true
+        /// marks the hook as fired and makes the write then honour its
+        /// token.</summary>
+        public Func<string, string, bool>? BeforeSetCompletes { get; set; }
+
+        public override Task SetAsync(string key, string value, CancellationToken ct = default)
         {
-            _s[k] = v;
-            if (BeforeSetCompletes is { } hook && hook(k, v))
+            var stored = base.SetAsync(key, value, ct);
+            if (BeforeSetCompletes is { } hook && hook(key, value))
             {
                 // One-shot: the hook may trigger further writes.
                 BeforeSetCompletes = null;
@@ -2332,16 +2334,8 @@ public class MobServiceTests
                 // write is in flight; cancelled by then, it throws.
                 ct.ThrowIfCancellationRequested();
             }
-            return Task.CompletedTask;
+            return stored;
         }
-
-        /// <summary>Runs on each write after storing it; returning true
-        /// marks the hook as fired and makes the write then honour its
-        /// token. Lets a test land other events while a write is still
-        /// in flight.</summary>
-        public Func<string, string, bool>? BeforeSetCompletes { get; set; }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { _s.Remove(k); return Task.CompletedTask; }
     }
 
     /// <summary>Recordable INotificationsApi fake. Each verb logs
@@ -2522,7 +2516,7 @@ public class MobServiceTests
     /// tests can drive the helm-clears-during-create race deterministically.
     /// Lightweight: only the verbs MobService actually calls are
     /// implemented.</summary>
-    private sealed class FakeWaypointApi : IWaypointApi
+    private sealed class RecordingWaypointApi : IWaypointApi
     {
         public sealed record CreateCall(
             string Name, double Latitude, double Longitude,
