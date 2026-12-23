@@ -127,6 +127,39 @@ public class LabelPlacerFuzzTests
         }
     }
 
+    [Test]
+    public async Task ALoneLabel_IsShown_ExactlyWhenItsBoxMeetsTheView()
+    {
+        // Any size, alignment, offset and bearing, the anchor up to 3000 px
+        // outside, the camera at the antimeridian in every other run.
+        int shown = 0, hidden = 0, fromFar = 0;
+        for (int seed = 0; seed < 3000; seed++)
+        {
+            var rng = new Random(seed);
+            var camera = Camera(bearingDeg: rng.NextDouble() * 360);
+            if (seed % 2 == 0) camera.JumpTo(Projection.ToWorld(50.8, seed % 4 == 0 ? 179.99 : -179.99));
+            double x = rng.NextDouble() * (ViewportWidth + 6000) - 3000, y = rng.NextDouble() * (ViewportHeight + 1000) - 500;
+            var anchor = camera.ScreenToWorld(new ScreenPoint(x, y));
+            var candidate = new LabelCandidate(seed, anchor with { X = Projection.WrapX(anchor.X) },
+                (float)rng.NextDouble() * 1000 - 500, (float)rng.NextDouble() * 200 - 100, (LabelAlign)rng.Next(3),
+                (LabelPriority)rng.Next((int)LabelPriority.Danger), LabelLook.Name,
+                FakeLabelMetrics.Text(seed, 10 + (float)rng.NextDouble() * 4000, 14), 0);
+            var placer = Placer(camera);
+            placer.AddSource(new FakeLabelSource(candidate));
+            RunToCompletion(placer);
+
+            bool expected = OnScreen(camera, PreferredBox(camera, candidate));
+            if ((placer.Placed.Length, placer.OffscreenCount) != (expected ? (1, 0) : (0, 1)))
+                Assert.Fail($"seed {seed}: placed {placer.Placed.Length}, off screen {placer.OffscreenCount}, but on screen is {expected}");
+            if (!expected) hidden++;
+            else shown++;
+            if (expected && (x < -1000 || x > ViewportWidth + 1000)) fromFar++;
+        }
+        await Assert.That(shown).IsGreaterThan(500);
+        await Assert.That(hidden).IsGreaterThan(500);
+        await Assert.That(fromFar).IsGreaterThan(100);
+    }
+
     private static async Task CheckInvariants(MapCamera camera, LabelCandidate[] candidates, LabelPlacer placer, double dpr, string where)
     {
         var placed = placer.Placed.ToArray();

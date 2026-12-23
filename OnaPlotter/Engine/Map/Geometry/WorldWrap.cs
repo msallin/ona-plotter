@@ -35,12 +35,18 @@ public static class WorldWrap
     /// turned: a rotated viewport wider than half a world shows a point in
     /// a copy more than half a world from the centre along X. Every feature
     /// that must agree with what is drawn (labels, hit tests, the layers'
-    /// first points) takes its copy here. Three projections at most, and
-    /// one in the common case (the near copy is on screen).
+    /// first points) takes its copy here.
+    ///
+    /// <para>Zoomed in (<see cref="ShowsOneCopyAtMost"/>) only the near copy
+    /// can be on screen, so it is the answer without a projection. For a
+    /// point off screen that is the copy nearest the centre, which can be
+    /// another one than the nearest to the viewport only about half a world
+    /// away. Zoomed out it takes three projections at most.</para>
     /// </summary>
     public static WorldPoint NearView(WorldPoint p, MapCamera camera)
     {
         var near = Near(p, camera.Center.X);
+        if (ShowsOneCopyAtMost(camera)) return near;
         double best = OutsideSquared(camera.WorldToScreen(near), camera);
         if (best == 0) return near;
         var chosen = near;
@@ -56,6 +62,13 @@ public static class WorldWrap
         }
         return chosen;
     }
+
+    // Whether every copy but the near one is off screen, at any bearing:
+    // those are at least half a world from the centre, and no point on
+    // screen is farther from it than half the diagonal, which is less than
+    // half of width plus height.
+    private static bool ShowsOneCopyAtMost(MapCamera camera) =>
+        camera.Scale >= camera.ViewportWidth + camera.ViewportHeight;
 
     // Squared distance from a screen point to the viewport, 0 inside.
     private static double OutsideSquared(ScreenPoint s, MapCamera camera)

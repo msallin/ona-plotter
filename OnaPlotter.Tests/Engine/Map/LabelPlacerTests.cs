@@ -513,6 +513,97 @@ public class LabelPlacerTests
         await Assert.That(placer.OffscreenCount).IsEqualTo(placed ? 0 : 1);
     }
 
+    [Test]
+    public async Task Culling_ALongNameFromFarOutside_IsShownWhereItReachesTheView()
+    {
+        // A 2000 px name right of an anchor 1990 px left of the view ends
+        // 10 px inside it; one 20 px farther left ends outside.
+        var camera = Camera(bearingDeg: 40);
+        var (placer, _) = Single(camera,
+            At(camera, 1, LabelPriority.Poi, -1990, 100, w: 2000),
+            At(camera, 2, LabelPriority.Poi, -2010, 200, w: 2000));
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+        await Assert.That(placer.OffscreenCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Culling_AnUnmeasuredLabelFarOutside_CountsOffScreen()
+    {
+        var camera = Camera();
+        var far = camera.ScreenToWorld(new ScreenPoint(-5000, 100));
+        var (placer, _) = Single(camera,
+            new LabelCandidate(1, far, 0, 0, LabelAlign.Right, LabelPriority.Poi, LabelLook.Name, "no size", 0));
+        placer.Tick(0);
+        await Assert.That(placer.OffscreenCount).IsEqualTo(1);
+        await Assert.That(placer.UnmeasuredCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Culling_LabelsFarOutside_LeaveEveryMarkItsOwnSymbol()
+    {
+        // A mark's name may lie on its own symbol and on no other's, also
+        // with labels skipped before and between them.
+        var camera = Camera();
+        var (placer, _) = Single(camera,
+            At(camera, 1, LabelPriority.Aton, -5000, 100),
+            At(camera, 2, LabelPriority.Aton, 300, 300, dx: -10, dy: -7, symbol: 20),
+            At(camera, 3, LabelPriority.Aton, 9000, 100),
+            At(camera, 4, LabelPriority.Poi, 230, 300));
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([2]);
+        await Assert.That(placer.DroppedCount).IsEqualTo(1);
+        await Assert.That(placer.OffscreenCount).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(0.0, 60.0)]
+    [Arguments(0.0, 900.0)]
+    [Arguments(215.0, 60.0)]
+    [Arguments(215.0, 900.0)]
+    public async Task Culling_ALabelPannedIntoView_ComesWithTheFirstPassItTouchesTheView(double bearing, double panPx)
+    {
+        // A drag of 60 px a frame and a fling of 900 px a frame, from
+        // 8000 px outside: shown in the first frame whose view its box meets.
+        var camera = Camera(bearing);
+        var label = At(camera, 1, LabelPriority.Poi, ViewportWidth + 8000, 500);
+        var (placer, _) = Single(camera, label);
+        placer.Tick(0);
+        await Assert.That(placer.Placed.Length).IsEqualTo(0);
+        int frames = 0;
+        while (PreferredBox(camera, label).Left >= ViewportWidth)
+        {
+            await Assert.That(placer.Placed.Length).IsEqualTo(0);
+            camera.PanByScreen(-panPx, 0);
+            placer.Tick(++frames * FrameMs);
+        }
+        await Assert.That(frames).IsGreaterThan(5);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+    }
+
+    [Test]
+    [Arguments(700.0)]    // outside the view by less than the skip's margin
+    [Arguments(5000.0)]
+    public async Task Culling_ALabelThatLeftAndCameBack_IsPlacedInSourceOrder(double panPx)
+    {
+        // Of two colliding names the one shown keeps its place when the
+        // source reorders, but only while it stays in view.
+        var camera = Camera();
+        var a = At(camera, 1, LabelPriority.Poi, 600, 500);
+        var b = At(camera, 2, LabelPriority.Poi, 610, 500);
+        var (placer, source) = Single(camera, a, b);
+        placer.Tick(0);
+        source.Set(b, a);
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+        camera.PanByScreen(-panPx, 0);
+        placer.Tick(0);
+        await Assert.That(placer.Placed.Length).IsEqualTo(0);
+        camera.PanByScreen(panPx, 0);
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([2]);
+    }
+
     // ---- What starts a pass, and when ----
 
     [Test]
