@@ -31,7 +31,8 @@ public class MapPageStartTests
     // The server charts put on the chart, each as often as it was added.
     private static List<string> Drawn(MapPageFixture page, MapEngineKind engine) => engine == MapEngineKind.Gl
         ? [.. page.Bridge.Sources.Values.Where(u => u.Contains("/c1/") || u.Contains("/c2/")).Select(u => u.Contains("/c1/") ? "c1" : "c2").Order()]
-        : [.. page.LeafletLog.Where(i => i.Identifier == "addChartLayer").Select(i => (string)i.Arguments[0]!).Order()];
+        : [.. page.LeafletLog.Where(i => i.Identifier == "addChartLayer").Select(i => (string)i.Arguments[0]!)
+            .Where(id => !BuiltInCharts.IsBuiltIn(id)).Order()];
 
     private static Task ReconnectAsync(MapPageFixture page) => page.Cut.InvokeAsync(() =>
     {
@@ -161,7 +162,7 @@ public class MapPageStartTests
 
         await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
         await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
-        answer.SetResult(new(HttpStatusCode.OK) { Content = new StringContent("{\"" + friend + "\":{}}") });
+        answer.SetResult(Json("{\"" + friend + "\":{}}"));
         await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
     }
 
@@ -192,26 +193,65 @@ public class MapPageStartTests
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task A_Page_Left_While_It_Starts_Draws_And_Saves_No_Chart(bool isEngineUp)
+    [Arguments(MapEngineKind.Gl)]
+    [Arguments(MapEngineKind.Leaflet)]
+    public async Task On_A_New_Device_The_Defaults_Of_A_List_That_Came_Before_The_Engine_Are_Drawn(MapEngineKind engine)
     {
-        await using var page = Page(MapEngineKind.Leaflet);
-        page.Settings.ChartsSeeded = false;
+        await using var page = NewDevice(engine);
         var engineUp = new TaskCompletionSource();
-        if (!isEngineUp) page.EngineGate = engineUp.Task;
+        page.EngineGate = engineUp.Task;
+        await page.OpenAsync();
+        await Assert.That(page.Settings.ChartsSeeded).IsFalse();
+
+        engineUp.SetResult();
+        await page.ReadyAsync();
+
+        await page.Until(() => Drawn(page, engine).Count > 0);
+        await Assert.That(Drawn(page, engine)).IsEquivalentTo(["c1"]);
+        await Assert.That(page.Settings.ChartsSeeded).IsTrue();
+    }
+
+    [Test]
+    public async Task Defaults_That_Cannot_Be_Saved_Do_Not_Stop_The_Start()
+    {
+        await using var page = NewDevice(MapEngineKind.Leaflet);
+        page.Settings.ChartsSeededFault = new InvalidOperationException("storage full");
+
+        await page.RenderAsync();
+
+        await page.Until(() => Drawn(page, MapEngineKind.Leaflet).Contains("c1"));
+    }
+
+    // Nothing saved yet; of the server's charts only c1 is a default.
+    private static MapPageFixture NewDevice(MapEngineKind engine)
+    {
+        var page = new MapPageFixture(engine);
+        page.Charts.AddRange(List("c1", "c2"));
+        page.Charts.Single(c => c.Identifier == "c1").Name = "Seamap";
+        return page;
+    }
+
+    // The list lands and the helm leaves before the page has drawn it.
+    [Test]
+    public async Task A_Page_Left_As_Its_Charts_Arrive_Draws_And_Saves_None()
+    {
+        await using var page = NewDevice(MapEngineKind.Leaflet);
+        page.Settings.EnabledChartIds = new HashSet<string> { "c2" };
         var answer = new TaskCompletionSource<List<SignalkChart>>();
         page.ChartsHook = () => answer.Task;
         await page.OpenAsync();
-        if (isEngineUp) await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
+        await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
 
-        await page.LeaveAsync();
-        answer.SetException(new HttpRequestException("no server"));
-        engineUp.TrySetResult();
-        // Nothing of the start is left to wait for: give it the time a start takes.
-        await Task.Delay(50);
+        Task left = Task.CompletedTask;
+        await page.Cut.InvokeAsync(() =>
+        {
+            answer.SetResult([.. page.Charts]);
+            left = page.LeaveAsync();
+        });
+        await left;
+        await page.Cut.InvokeAsync(() => { });
 
-        await Assert.That(Drawn(page, MapEngineKind.Leaflet)).IsEmpty();
+        await Assert.That(page.LeafletCalls.ContainsKey("addChartLayer")).IsFalse();
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
     }
 }
