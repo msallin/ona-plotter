@@ -474,20 +474,7 @@ public partial class Map
             leg = leg with { Index = Data.ActiveRoutePointIndex };
         }
 
-        try
-        {
-            var r = await CourseApi.MoveLegAsync(leg, pointIndex);
-            if (!r.Success)
-            {
-                Toasts.Error($"Skip to WP {wpNumber} failed: {r.Error ?? "server rejected"}");
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            Toasts.LogException(ex, $"Skip to WP {wpNumber}");
-            return;
-        }
+        if (!await Toasts.CommandAsync($"Skip to WP {wpNumber}", () => CourseApi.MoveLegAsync(leg, pointIndex))) return;
 
         string done = NextWaypointToast(leg.Index, pointIndex);
         // Undo needs the leg to go back to; without a server pointIndex
@@ -511,16 +498,9 @@ public partial class Map
     // that change did. If the course switched or the leg moved since
     // (another plotter, auto-advance), the old index would re-route
     // whatever is active now.
-    private async Task UndoNextWaypointAsync(RouteLeg madeNext, int undoIndex)
-    {
-        try
-        {
-            var r = await CourseApi.MoveLegAsync(madeNext, undoIndex);
-            if (r.Success) Toasts.Success(NextWaypointToast(madeNext.Index, undoIndex));
-            else Toasts.Error($"Undo failed: {r.Error ?? "server rejected"}");
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
-    }
+    private Task UndoNextWaypointAsync(RouteLeg madeNext, int undoIndex) =>
+        Toasts.CommandAsync("Undo", () => CourseApi.MoveLegAsync(madeNext, undoIndex),
+            success: NextWaypointToast(madeNext.Index, undoIndex));
 
     [JSInvokable]
     public async Task DeleteRouteById(string id)
