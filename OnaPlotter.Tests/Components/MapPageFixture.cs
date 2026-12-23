@@ -56,6 +56,14 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public FakeNoteApi Notes { get; } = new();
     public FakeRegionApi Regions { get; } = new();
     public List<SignalkChart> Charts { get; } = [];
+
+    /// <summary>The server's answer to each read of the chart list, instead
+    /// of <see cref="Charts"/>.</summary>
+    public Func<Task<List<SignalkChart>>>? ChartsHook { get; set; }
+
+    /// <summary>The engine starts once this completes.</summary>
+    public Task EngineGate { get; set; } = Task.CompletedTask;
+
     public FakeTrackApi Track { get; } = new();
     public MemoryKeyValueStore Storage { get; } = new()
     {
@@ -112,7 +120,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<ShareService>();
         s.AddSingleton<IPolarService, PolarService>();
 
-        s.AddSingleton<IChartApi>(_ => new FakeChartApi([.. Charts]));
+        s.AddSingleton<IChartApi>(_ => new ChartList(this));
         s.AddSingleton<IRouteApi>(Routes);
         s.AddSingleton<IWaypointApi>(Waypoints);
         s.AddSingleton<INoteApi>(Notes);
@@ -160,13 +168,14 @@ internal sealed class MapPageFixture : IAsyncDisposable
             sp.GetRequiredService<ILogger<MapEngineFactory>>(), sp.GetRequiredService<NavigationManager>(),
             sp.GetRequiredService<JsRadarOverlayHost>(), sp.GetRequiredService<SwitchableRadarOverlayHost>(),
             sp.GetRequiredService<MapSurfacesHolder>(), sp.GetRequiredService<IClientCapabilities>(),
-            loadGl: _ => Task.FromResult<IGlBridge>(Bridge), Time));
+            loadGl: async _ => { await EngineGate; return Bridge; }, Time));
     }
 
     public IRenderedComponent<MapPage> Cut => _cut ?? throw new InvalidOperationException("RenderAsync first.");
     public SignalkClient Signalk => _ctx.Services.GetRequiredService<SignalkClient>();
     public MapSurfaces Surfaces => _ctx.Services.GetRequiredService<MapSurfacesHolder>().Current!;
     public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
+    public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
 
     /// <summary>The engine's health as the engine raises it.</summary>
     public MapEngineHealth Health => (MapEngineHealth)Surfaces.Health;
@@ -175,28 +184,50 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// module. Read it on the page's dispatcher (<see cref="Until"/>).</summary>
     public Dictionary<string, int> LeafletCalls => _leaflet.Invocations.CountBy(i => i.Identifier).ToDictionary();
 
+    /// <summary>The calls <see cref="LeafletCalls"/> counts, oldest first.</summary>
+    public IReadOnlyList<JSRuntimeInvocation> LeafletLog => [.. _leaflet.Invocations];
+
     /// <summary>Where the page reloaded the app to, oldest first.</summary>
     public IReadOnlyList<string> Reloads =>
         [.. _ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().History
             .Where(h => h.Options.ForceLoad).Select(h => h.Uri).Reverse()];
 
-    /// <summary>Opens the page with the link to the server up and the
-    /// server's resources read, and returns once its start is through.</summary>
+    /// <summary>Opens the page (<see cref="OpenAsync"/>) and returns once its
+    /// start is through.</summary>
     public async Task<MapPageFixture> RenderAsync()
     {
+        await OpenAsync();
+        await ReadyAsync();
+        return this;
+    }
+
+    /// <summary>Opens the page with the link to the server up and the
+    /// server's resources read, without waiting for its start.</summary>
+    public async Task OpenAsync()
+    {
+        if (!EngineGate.IsCompleted) _ = HoldLeafletAsync(_leaflet.SetupVoid("initMap", _ => true));
         Signalk.MarkConnectionOpened();
         await Resources.RefreshAllAsync(cause: "startup");
         _ctx.Services.GetRequiredService<NavigationManager>()
             .NavigateTo(_engine == MapEngineKind.Gl ? "map?mapEngine=gl" : "map?mapEngine=leaflet");
         _cut = _ctx.Render<MapPage>();
-        // The page is ready once its start is through and the chart drew.
-        await Until(() =>
-        {
-            if (_engine == MapEngineKind.Gl && Bridge.Events is not null) Bridge.Settle();
-            return _cut.FindAll("[data-map-ready='1']").Count == 1;
-        });
-        return this;
     }
+
+    private async Task HoldLeafletAsync(JSRuntimeInvocationHandler start)
+    {
+        await EngineGate;
+        start.SetVoidResult();
+    }
+
+    /// <summary>Waits until the start is through and the chart drew.</summary>
+    public Task ReadyAsync() => Until(() =>
+    {
+        if (_engine == MapEngineKind.Gl && Bridge.Events is not null) Bridge.Settle();
+        return Cut.FindAll("[data-map-ready='1']").Count == 1;
+    });
+
+    /// <summary>The helm leaves the page.</summary>
+    public Task LeaveAsync() => _ctx.DisposeComponentsAsync();
 
     /// <summary>Waits until <paramref name="condition"/>, asked on the
     /// page's dispatcher, is true; throws after a bound far beyond any real
@@ -247,6 +278,12 @@ internal sealed class MapPageFixture : IAsyncDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             page.Answer?.Invoke(request) ?? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+
+    private sealed class ChartList(MapPageFixture page) : IChartApi
+    {
+        public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default) =>
+            page.ChartsHook?.Invoke() ?? Task.FromResult(page.Charts.ToList());
     }
 
     /// <summary>The server's position history: <see cref="Points"/>, whatever
