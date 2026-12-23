@@ -262,12 +262,18 @@ public sealed class AisStore
     {
         foreach (var kv in _vessels)
         {
-            var v = kv.Value;
-            if (v.Source == TargetSource.Ais && string.IsNullOrEmpty(v.Name))
-                return true;
+            if (IsUnnamedAis(kv.Value)) return true;
         }
         return false;
     }
+
+    /// <summary>True when <paramref name="context"/> is a tracked AIS
+    /// target without a name.</summary>
+    public bool IsUnnamedAisVessel(string context) =>
+        _vessels.TryGetValue(context, out var v) && IsUnnamedAis(v);
+
+    private static bool IsUnnamedAis(AisVessel v) =>
+        v.Source == TargetSource.Ais && string.IsNullOrEmpty(v.Name);
 
     /// <summary>
     /// The number of a buddy-list read about to be sent, for

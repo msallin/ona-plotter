@@ -5,17 +5,15 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Services.Signalk;
 
 /// <summary>
-/// One-shot REST fetch of <c>/signalk/v1/api/vessels</c>, walking the
+/// REST fetch of <c>/signalk/v1/api/vessels</c>, walking the
 /// tree for every vessel the server knows about and feeding the
 /// static-data leaves (name / mmsi / callsign / ship type / position)
 /// into <see cref="AisStore"/> as if they had arrived on the delta
 /// stream.
 ///
-/// <para>Bridges the gap that the SignalK subscription model leaves
-/// open: the websocket only delivers values as they CHANGE, so a
-/// vessel whose name was set in vessel.json before our connection
-/// opened never lands on the stream and would otherwise show as a
-/// bare MMSI on first paint.</para>
+/// <para>For servers that do not send the values they already hold when a
+/// client subscribes: a vessel whose name they know from before would
+/// show as a bare MMSI.</para>
 /// </summary>
 public sealed class SignalkVesselNamesSeeder
 {
@@ -40,10 +38,12 @@ public sealed class SignalkVesselNamesSeeder
     /// Walk the vessels tree and apply each vessel's static leaves to
     /// <see cref="AisStore"/>. Best-effort: a failure (logged by
     /// <see cref="ResourceHttp"/>) leaves names to trickle in via live
-    /// deltas instead.
+    /// deltas instead. True when it named a target the store tracked
+    /// without a name.
     /// </summary>
-    public async Task SeedAsync(CancellationToken ct)
+    public async Task<bool> SeedAsync(CancellationToken ct)
     {
+        bool hasNamed = false;
         try
         {
             var url = _baseUrl.Combine("/signalk/v1/api/vessels");
@@ -51,11 +51,11 @@ public sealed class SignalkVesselNamesSeeder
             if (!result.Success)
             {
                 _logger.LogDebug("vessels endpoint {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
-                return;
+                return false;
             }
 
             var root = result.Value;
-            if (root.ValueKind != JsonValueKind.Object) return;
+            if (root.ValueKind != JsonValueKind.Object) return false;
 
             int seeded = 0;
             foreach (var vesselProp in root.EnumerateObject())
@@ -66,12 +66,16 @@ public sealed class SignalkVesselNamesSeeder
                 string context = vesselProp.Name.StartsWith("vessels.", StringComparison.Ordinal)
                     ? vesselProp.Name
                     : $"vessels.{vesselProp.Name}";
-                if (ApplyRestVesselTree(context, vesselProp.Value)) seeded++;
+                bool wasUnnamed = _ais.IsUnnamedAisVessel(context);
+                if (!ApplyRestVesselTree(context, vesselProp.Value)) continue;
+                seeded++;
+                hasNamed |= wasUnnamed && !_ais.IsUnnamedAisVessel(context);
             }
             if (seeded > 0)
                 _logger.LogInformation("Seeded static data for {Count} vessels from REST snapshot", seeded);
         }
         catch (OperationCanceledException) { }
+        return hasNamed;
     }
 
     /// <summary>
