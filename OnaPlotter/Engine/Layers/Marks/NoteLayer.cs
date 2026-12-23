@@ -59,7 +59,7 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _colors = new ThemeColors(host, glyphs, OnColors, FillToken, StrokeToken);
+        _colors = new ThemeColors(host, OnColors, FillToken, StrokeToken);
         // Before the marks' own stage, so a note is drawn in the frame that
         // takes it.
         host.AddStage(FramePhase.Layers, this);

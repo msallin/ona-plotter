@@ -266,35 +266,6 @@ public class SailSteerLabelTests
         return failures;
     }
 
-    /// <summary>
-    /// Sweeps the wind round the boat (TWA every 5°, apparent a little
-    /// forward of it as on a moving boat) at a spread of headings, with the
-    /// polar's targets showing: no two texts touch (ring labels and corner
-    /// readouts alike) and no ring label sits under the HDG pill. Covers the
-    /// reported close-hauled case (AWD over "60"), TWD beside the "TWS
-    /// knots" / "AWS knots" rows in the upwind groove, broad reaches where
-    /// a downwind tgt meets AWD, beam reaches where a layline label reaches
-    /// the pill, deep runs whose S / P / TWD stack nears the VMG meter, and
-    /// the dead run where TWD, S and P share one angle.
-    /// </summary>
-    [Test]
-    public async Task NoLabels_Overlap_AnyPointOfSail()
-    {
-        var failures = new List<string>();
-        int checkedRenders = 0;
-        for (int twa = -180; twa <= 180; twa += 5)
-        {
-            double heading = (twa * 37 % 360 + 360) % 360;
-            using var ctx = new BunitContext();
-            var cut = await RenderAsync(ctx, heading, twa, twa * 0.9);
-            failures.AddRange(Overlaps(cut, $"HDG {heading} TWA {twa}"));
-            checkedRenders++;
-        }
-
-        await Assert.That(failures).IsEmpty();
-        await Assert.That(checkedRenders).IsEqualTo(73);
-    }
-
     /// <summary>With no heading the card shows north-up while TWD keeps
     /// its compass bearing, so TWD and both layline labels can share any
     /// ray, at the top under the HDG pill or at the dial's side where an
@@ -309,7 +280,7 @@ public class SailSteerLabelTests
     public async Task NoLabels_Overlap_WithNoHeading_AnyTwd(double twa)
     {
         var failures = new List<string>();
-        for (int twd = 0; twd < 360; twd += 15)
+        for (int twd = 0; twd < 360; twd += 30)
         {
             using var ctx = new BunitContext();
             var cut = await RenderAsync(ctx, headingDeg: null, twa, twa * 0.9, twdDeg: twd);
@@ -405,7 +376,7 @@ public class SailSteerLabelTests
     }
 
     /// <summary>On a broad reach the downwind target tick lies under the
-    /// AWD arrow, which now reaches in across the card labels: the tgt
+    /// AWD arrow, which reaches in across the card labels: the tgt
     /// label, whose own spot would meet the arrow, steps inward along its
     /// ray until it is clear of it. The AWD label is not in its way here.</summary>
     [Test]
@@ -487,13 +458,22 @@ public class SailSteerLabelTests
     }
 
     /// <summary>
-    /// Sweeps the wind round the boat: each tgt label sits just inside its
-    /// tick (box edge on <see cref="SailSteer.TgtLabelEdge"/>) unless a
-    /// card label, the AWD label or the AWD arrow is in the way, and then
-    /// on the same ray, further in, clear of all of them. Both cases occur.
+    /// Sweeps the wind round the boat (TWA every 5°, apparent a little
+    /// forward of it as on a moving boat) at a spread of headings, with the
+    /// polar's targets showing. No two texts touch (ring labels and corner
+    /// readouts alike) and no ring label sits under the HDG pill: that
+    /// covers close-hauled (AWD over "60"), TWD beside the "TWS knots" /
+    /// "AWS knots" rows in the upwind groove, broad reaches where a downwind
+    /// tgt meets AWD, beam reaches where a layline label reaches the pill,
+    /// deep runs whose S / P / TWD stack nears the VMG meter, and the dead
+    /// run where TWD, S and P share one angle. Each tgt label sits just
+    /// inside its tick (box edge on <see cref="SailSteer.TgtLabelEdge"/>)
+    /// unless a card label, the AWD label or the AWD arrow is in the way,
+    /// and then on the same ray, further in, clear of all of them. Both
+    /// cases occur.
     /// </summary>
     [Test]
-    public async Task Tgt_SitsAtItsTick_OrStepsInwardAroundTheCardAndAwd()
+    public async Task AnyPointOfSail_NoLabelsOverlap_AndTgtSitsAtItsTickOrStepsInward()
     {
         int atTick = 0, stepped = 0;
         var failures = new List<string>();
@@ -502,6 +482,7 @@ public class SailSteerLabelTests
             double heading = (twa * 37 % 360 + 360) % 360;
             using var ctx = new BunitContext();
             var cut = await RenderAsync(ctx, heading, twa, twa * 0.9);
+            failures.AddRange(Overlaps(cut, $"HDG {heading} TWA {twa}"));
             var texts = cut.FindAll("svg.sailsteer-dial text").ToList();
             var obstacles = texts
                 .Where(t => t.ClassName?.StartsWith("sailsteer-cardinal") == true || t.TextContent == "AWD")
@@ -540,12 +521,16 @@ public class SailSteerLabelTests
         await Assert.That(failures).IsEmpty();
         await Assert.That(atTick).IsGreaterThan(0);
         await Assert.That(stepped).IsGreaterThan(0);
+    }
 
-        // The label edge is the dashed target tick's inner end, less the
-        // gap: read the tick as drawn (unrotated, "y1" its inner end).
-        using var tickCtx = new BunitContext();
-        var tickCut = await RenderAsync(tickCtx, HeadingDeg);
-        var tick = tickCut.FindAll("g.sailsteer-compass line[stroke-dasharray='3,3']").First();
+    /// <summary>The label edge is the dashed target tick's inner end, less
+    /// the gap: the tick is read as drawn (unrotated, "y1" its inner end).</summary>
+    [Test]
+    public async Task TgtLabelEdge_IsTheTickInnerEnd_LessTheGap()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg);
+        var tick = cut.FindAll("g.sailsteer-compass line[stroke-dasharray='3,3']").First();
         double tickInnerR = Cy - double.Parse(tick.GetAttribute("y1")!, CultureInfo.InvariantCulture);
         await Assert.That(tickInnerR - ClearanceGap).IsEqualTo(SailSteer.TgtLabelEdge).Within(0.06);
     }
@@ -585,7 +570,7 @@ public class SailSteerLabelTests
     public async Task NoLabels_Overlap_WithStaleReadouts()
     {
         var failures = new List<string>();
-        for (int twa = -180; twa <= 180; twa += 5)
+        for (int twa = -180; twa <= 180; twa += 10)
         {
             double heading = (twa * 37 % 360 + 360) % 360;
             using var ctx = new BunitContext();

@@ -41,6 +41,25 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    public async Task A_Link_Given_Up_While_A_Message_Is_Worked_On_Says_So_Too()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        void OnRaw(string raw)
+        {
+            rig.Client.OnRawMessage -= OnRaw;
+            rig.Client.OnResumed();
+            rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+        }
+        rig.Client.OnRawMessage += OnRaw;
+
+        await server.SendAsync(1, """{"context":"vessels.self","updates":[]}""");
+
+        await rig.HearsAsync(server, connection: 2);
+        await Assert.That(rig.Logged("No answer after a resume from SignalK for 2s - presuming a dead link, reconnecting in 0ms")).IsTrue();
+    }
+
+    [Test]
     public async Task What_Waited_In_The_Browser_Does_Not_Prove_The_Link()
     {
         await using var server = StreamServer.Started();
@@ -174,22 +193,28 @@ public class SignalkClientResumeTests
     [Test]
     public async Task A_Reconnect_Waiting_Out_Its_Backoff_Goes_Now()
     {
-        await using var server = StreamServer.Started(refuses: 1);
-        await using var rig = await Rig.StartAsync(server);
+        await using var server = StreamServer.Started();
+        int handshakes = 0;
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(server, (url, cancel) =>
+        {
+            if (++handshakes == 1) throw new WebSocketException("refused");
+            second.TrySetResult();
+            return AbortedWhenCancelled(url, cancel);
+        });
         await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
 
         rig.Client.OnResumed();
 
         // The clock stands still: only the resume can have ended the wait.
-        await rig.HearsAsync(server, connection: 2);
+        await second.Task.WaitAsync(StreamServer.Patience);
     }
 
     [Test]
     public async Task A_Server_That_Stays_Away_Is_Asked_Ever_Less_Often_Up_To_Every_30s()
     {
-        var server = StreamServer.Started();
-        await server.DisposeAsync();
-        await using var rig = await Rig.StartAsync(server);
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.StartAsync(server, (_, _) => throw new WebSocketException("refused"));
 
         foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
         {

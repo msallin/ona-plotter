@@ -1,15 +1,13 @@
-using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// The GL chart's label looks, kept in step with the page as the Leaflet
-/// chart's CSS is: the light or dark theme (<c>theme-effective-light</c>,
-/// read through <see cref="IGlBridge.IsLightTheme"/>) and big type
-/// (<c>.map-container.big-type</c>) pick the
+/// chart's CSS is: the light or dark theme (<see cref="ChartTheme.IsLight"/>)
+/// and big type (<c>.map-container.big-type</c>) pick the
 /// <see cref="LabelLooks.For">looks</see>, and a theme or night-mode change
-/// also re-resolves their colour tokens (<c>--sev-danger</c>,
+/// draws them again in their colour tokens (<c>--sev-danger</c>,
 /// <c>--sev-warn</c>), which the night palette redefines. Every label of
 /// the chart follows, whichever layer offers it. A change is a rebuild of the
 /// <see cref="GlyphAtlas"/> in the next frame (with no label offered, a
@@ -18,17 +16,17 @@ namespace OnaPlotter.Engine.Facades;
 public sealed class GlLabelStyle : ILabelStyleLayer
 {
     private readonly GlyphAtlas _glyphs;
-    private readonly IGlBridge _bridge;
-    private bool _light;
+    private readonly ChartTheme _theme;
     private bool _bigType;
 
-    /// <summary>Reads the theme now, so the first labels draw in it.</summary>
-    public GlLabelStyle(GlyphAtlas glyphs, IGlBridge bridge)
+    /// <summary>Reads the theme now, so the first labels draw in it, and
+    /// follows it from here on.</summary>
+    public GlLabelStyle(GlyphAtlas glyphs, ChartTheme theme)
     {
         _glyphs = glyphs ?? throw new ArgumentNullException(nameof(glyphs));
-        _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
-        _light = bridge.IsLightTheme();
+        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         Apply();
+        theme.Changed += OnThemeChanged;
     }
 
     public Task SetBigTypeAsync(bool enabled)
@@ -38,14 +36,12 @@ public sealed class GlLabelStyle : ILabelStyleLayer
         return Task.CompletedTask;
     }
 
-    public Task RefreshPaletteAsync()
+    private void OnThemeChanged()
     {
-        _light = _bridge.IsLightTheme();
         Apply();
         // The same looks may stand over new token values (night mode).
         _glyphs.ThemeChanged();
-        return Task.CompletedTask;
     }
 
-    private void Apply() => _glyphs.SetLooks(LabelLooks.For(_light, _bigType));
+    private void Apply() => _glyphs.SetLooks(LabelLooks.For(_theme.IsLight, _bigType));
 }

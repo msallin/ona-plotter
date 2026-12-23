@@ -1,9 +1,9 @@
 // The slot colour chains (IGlBridge.SetSlotColorMatrix): per scene slot
 // one to MAX_STAGES 4 x 5 matrices, each clamped after it as every
 // function of a CSS filter chain is: the night mode and chart filter of
-// the tile and radar slots (WP-A3, Engine/Render/ColorChain.cs, which
-// folds a function into a stage whenever that provably stays exact), applied to every
-// batch of the slot whatever its program. This is the one path for it:
+// the tile and radar slots (Engine/Render/ColorChain.cs, which folds a
+// function into a stage whenever that provably stays exact), applied to
+// every batch of the slot whatever its program. This is the one path for it:
 //   - every fragment shader includes COLOR_MATRIX_GLSL and ends with
 //     `if (u_batch.w > 0.5) o_color = applySlotColor(o_color);`;
 //   - the drawer sets u_batch.w per batch (1 when its slot has a chain)
@@ -121,9 +121,6 @@ export function createSlotMatrices() {
 
         /** Whether `slot` has a chain other than the identity. */
         isOn(slot) { return on[slot] === 1; },
-
-        /** The stages the shader runs for `slot`. */
-        stagesOf(slot) { return counts[slot]; },
 
         /** Uploads `slot`'s chain to the bound `program` unless it holds those values. */
         bind(gl, program, slot) {

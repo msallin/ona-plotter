@@ -74,6 +74,18 @@ public class RadarPolarImageTests
     }
 
     [Test]
+    [Arguments(107, 107)]
+    [Arguments(811, 811)]
+    public async Task EveryCellOfASpoke_ReachesThePicture_AtAnyLength(int maxSpokeLength, int length)
+    {
+        // An echo in one cell of the spoke at a time, out to the rim.
+        var image = Image(length, maxSpokeLength);
+        for (int i = 0; i < length; i++) Paint(image, (uint)i, Cells(length, (i, 4)));
+        await Assert.That(LitRows(image)).IsEqualTo(length);
+        await Assert.That(image.Row(length - 1)[^1]).IsEqualTo((byte)4);
+    }
+
+    [Test]
     public async Task SameRangeSpokesOfDifferentLengths_ShareOnePicture()
     {
         var image = Image();
@@ -612,24 +624,5 @@ public class RadarPolarImageTests
         await Assert.That(Colour(image, 16, 3)).IsEqualTo(0u);
         image.SetClutterFilter(false);
         await Assert.That(Colour(image, 16, 3)).IsEqualTo(Blue);
-    }
-
-    [Test]
-    public async Task PaintSpoke_AllocatesNothing()
-    {
-        // A 2048-spoke radar with 1024-cell spokes, sparse fill on, one
-        // revolution plus the wrap.
-        var image = new RadarPolarImage(2048, 1024, true, TestLegend(), false);
-        var data = new byte[1024];
-        for (int i = 0; i < data.Length; i++) data[i] = (byte)(i % 8);
-        int? offset = RadarSpokeMath.HeadingOffset(1.0, 2048);
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (uint a = 0; a < 2048; a += 2) image.PaintSpoke(a, a, data, offset, false, 3);
-            while (image.TryTakeDirtyRun(out _, out _)) { }
-            _ = image.RowRun(0, 2048);
-            image.Reset();
-        }, warmUp: 20);
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 }

@@ -107,6 +107,8 @@ internal sealed partial class GlBridge : IGlBridge
         ReadOnlySpan<byte> records) =>
         UploadBatchJs(_renderer, handle, (int)kind, (int)slot, coverageGroup, origin.X, origin.Y, Writable(records));
 
+    public void MoveBatch(int handle, WorldPoint origin) => MoveBatchJs(_renderer, handle, origin.X, origin.Y);
+
     public void RemoveBatch(int handle) => RemoveBatchJs(_renderer, handle);
 
     public void SetDrawOrder(ReadOnlySpan<int> handles) => SetDrawOrderJs(_renderer, Writable(handles));
@@ -129,8 +131,8 @@ internal sealed partial class GlBridge : IGlBridge
 
     public void FreeTiles(ReadOnlySpan<int> ids) => FreeTilesJs(_renderer, Writable(ids));
 
-    public void BuildSprites(double devicePixelRatio, ReadOnlySpan<double> sprites, Span<double> rectsOut) =>
-        BuildSpritesJs(_renderer, devicePixelRatio, Writable(sprites), rectsOut);
+    public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut) =>
+        BuildSpritesJs(_renderer, devicePixelRatio, reset, Writable(sprites), rectsOut);
 
     public int MaxAtlasSize() => MaxAtlasSizeJs(_renderer);
 
@@ -208,6 +210,9 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial void UploadBatchJs(int renderer, int handle, int kind, int slot, int coverageGroup, double originX,
         double originY, [JSMarshalAs<JSType.MemoryView>] Span<byte> records);
 
+    [JSImport("moveBatch", ModuleName)]
+    private static partial void MoveBatchJs(int renderer, int handle, double originX, double originY);
+
     [JSImport("removeBatch", ModuleName)]
     private static partial void RemoveBatchJs(int renderer, int handle);
 
@@ -242,7 +247,7 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial void FreeTilesJs(int renderer, [JSMarshalAs<JSType.MemoryView>] Span<int> ids);
 
     [JSImport("buildSprites", ModuleName)]
-    private static partial void BuildSpritesJs(int renderer, double devicePixelRatio,
+    private static partial bool BuildSpritesJs(int renderer, double devicePixelRatio, bool reset,
         [JSMarshalAs<JSType.MemoryView>] Span<double> sprites,
         [JSMarshalAs<JSType.MemoryView>] Span<double> rectsOut);
 
@@ -432,9 +437,9 @@ public static partial class GlExports
     }
 
     [JSExport]
-    public static void TileLoaded(int id, int widthPx, int heightPx, double nowMs)
+    public static void TileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
     {
-        try { Target?.OnTileLoaded(id, widthPx, heightPx, nowMs); }
+        try { Target?.OnTileLoaded(id, widthPx, heightPx, page, pageLayers, nowMs); }
         catch (Exception ex) { Fail(nameof(TileLoaded), ex); }
     }
 

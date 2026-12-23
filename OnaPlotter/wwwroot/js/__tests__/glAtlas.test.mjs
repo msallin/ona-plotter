@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    packShelves, cssRgba, rasterizeSprites, measureLabel, measureLabels, drawLabel, rasterizeLabels, lineFont, labelLines, baselineY,
+    packShelves, cssRgba, rasterizeSprites, addSprites, measureLabel, measureLabels, drawLabel, rasterizeLabels, lineFont, labelLines, baselineY,
     lineHeight, PADDING, SPRITE_STRIDE, SHAPE_CIRCLE, SHAPE_VESSEL, SHAPE_CHEVRON, VARIANT_OWN, CATEGORY_SAIL,
     CATEGORY_COMMERCIAL, LOOK_STRIDE, PLACEMENT_STRIDE, SHAPE_RADAR_TARGET, SHAPE_BEACON, SHAPE_SART_BEACON,
     SHAPE_MOB_BEACON, SHAPE_EPIRB_BEACON, SHAPE_CROSS, SHAPE_OWN_RING,
@@ -87,11 +87,48 @@ test('sprites rasterise at the ratio and report device-pixel rects', () => {
     // Circle: (14 + 2 + 2) * 2 = 36 device px square.
     assert.deepEqual(Array.from(r.rects.subarray(2, 4)), [36, 36]);
     const atlas = f.canvases.at(-1);
-    assert.equal(r.width, atlas.width);
     const ops = atlas.ctx.ops;
     assert.ok(ops.some((o) => o[0] === 'arc' && o[3] === 14));
     assert.equal(ops.filter((o) => o[0] === 'fillText').length, 0, 'no text in the sprite atlas');
     assert.equal(SPRITE_STRIDE, 7);
+});
+
+const circles = (count, sizePx) =>
+    Float64Array.from({ length: count * SPRITE_STRIDE }, (_, k) => [SHAPE_CIRCLE, sizePx, 0, -1, -1, 0, 0][k % SPRITE_STRIDE]);
+
+test('added sprites go into the free room of the sheet, one slot each, and overlap nothing', () => {
+    const f = fakeCanvasFactory();
+    const sheet = rasterizeSprites(f.create, 4096, 1, circles(60, 28));
+    const placed = [];
+    const keep = (rects) => { for (let i = 0; i < rects.length; i += 4) placed.push(Array.from(rects.subarray(i, i + 4))); };
+    keep(sheet.rects);
+    const uploads = [];
+    const slot = f.create(1, 1);
+
+    for (const size of [20, 40, 28]) {
+        keep(addSprites(sheet, slot, 1, circles(5, size), (c, x, y) => uploads.push([x, y, c.width, c.height])));
+    }
+
+    assert.equal(placed.length, 75);
+    assert.deepEqual(uploads, placed.slice(60).map(([x, y, w, h]) => [x - PADDING, y - PADDING, w + 2 * PADDING, h + 2 * PADDING]));
+    for (const [i, a] of placed.entries()) {
+        assert.ok(a[0] >= PADDING && a[1] >= PADDING && a[0] + a[2] + PADDING <= sheet.width && a[1] + a[3] + PADDING <= sheet.height);
+        for (const b of placed.slice(i + 1)) {
+            const apart = a[0] + a[2] < b[0] || b[0] + b[2] < a[0] || a[1] + a[3] < b[1] || b[1] + b[3] < a[1];
+            assert.ok(apart, `${a} overlaps ${b}`);
+        }
+    }
+});
+
+test('sprites that do not all fit the sheet are not drawn, and its free room stays', () => {
+    const f = fakeCanvasFactory();
+    const sheet = rasterizeSprites(f.create, 128, 1, circles(4, 28));
+    const { end } = sheet;
+
+    assert.equal(addSprites(sheet, f.create(1, 1), 1, circles(20, 28), () => assert.fail('nothing is drawn')), null);
+
+    assert.equal(sheet.end, end);
+    assert.ok(addSprites(sheet, f.create(1, 1), 1, circles(1, 28), () => {}));
 });
 
 test('a chevron is boatIcons.js\'s polygon, outlined by variant, with its ship glyph', () => {
@@ -265,16 +302,16 @@ test('a pill has no border and an empty line draws no text', () => {
     assert.equal(ctx.ops.filter((o) => o[0] === 'fill').length, 1);
 });
 
-test('rasterizeLabels draws every placement into one canvas as tall as the lowest slot', () => {
+test('rasterizeLabels draws every placement into one canvas as large as the slots reach', () => {
     const f = fakeCanvasFactory();
     const placements = Float64Array.of(NAME, 1, 1, 30, 21, DANGER, 1, 24, 60, 37);
 
-    const canvas = rasterizeLabels(f.create, 2048, 1, 'x', LOOKS, ['Ona', 'Freya\n0.12'], placements, 2);
+    const canvas = rasterizeLabels(f.create, 1, 'x', LOOKS, ['Ona', 'Freya\n0.12'], placements, 2);
 
-    assert.equal(canvas.width, 2048);
+    assert.equal(canvas.width, 1 + 60 + PADDING);
     assert.equal(canvas.height, 24 + 37 + PADDING);
     assert.deepEqual(canvas.ctx.ops.filter((o) => o[0] === 'fillText').map((o) => o[1]), ['Ona', 'Freya', '0.12']);
-    assert.equal(rasterizeLabels(f.create, 2048, 1, 'x', LOOKS, [], new Float64Array(0), 0), null);
+    assert.equal(rasterizeLabels(f.create, 1, 'x', LOOKS, [], new Float64Array(0), 0), null);
     assert.equal(PLACEMENT_STRIDE, 5);
 });
 

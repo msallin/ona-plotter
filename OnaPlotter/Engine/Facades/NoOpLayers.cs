@@ -46,8 +46,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     // Label style (only the silent stand-in: the session wires GlLabelStyle).
     public Task SetBigTypeAsync(bool enabled) => Task.CompletedTask;
 
-    // Own ship; RefreshPaletteAsync also stands for the routes, the radar
-    // and the label style.
+    // Own ship.
     public Task ApplyFrameAsync(object frame) => Task.CompletedTask;
     public Task ClearLaylinesAsync() => Task.CompletedTask;
     public Task SetShipLinesVisibleAsync(bool enabled) => Task.CompletedTask;
@@ -56,7 +55,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task ClearCourseLineAsync() => Task.CompletedTask;
     public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
     public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
-    public Task RefreshPaletteAsync() => Task.CompletedTask;
 
     // Tracks.
     public Task SetColoredTrackAsync(TrackPolylineRun[] runs) => Task.CompletedTask;
@@ -84,7 +82,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task RemoveChartLayerAsync(string id) => Task.CompletedTask;
     public Task SetChartLayerOrderAsync(string[] orderedIds) => Task.CompletedTask;
     public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;
-    public Task SetNightModeAsync(bool enabled) => Task.CompletedTask;
     public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => Task.CompletedTask;
     public Task SetWeatherOverlayOpacityAsync(double opacity) => Task.CompletedTask;
     public Task ClearWeatherOverlayAsync() => Task.CompletedTask;

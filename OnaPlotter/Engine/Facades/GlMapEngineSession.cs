@@ -29,11 +29,9 @@ namespace OnaPlotter.Engine.Facades;
 /// after the page left; the radar host is a <see cref="GlRadarHost"/> over
 /// the radar layer.
 /// <para>The chart places labels: the engine's label atlas
-/// (<see cref="GlMapLifetime.Glyphs"/>) is its label metrics, so a
-/// layer that labels only adds its source. <see cref="GlLabelStyle"/> keeps every
-/// label in the theme and type size of the page (<c>SetBigTypeAsync</c>,
-/// <c>RefreshPaletteAsync</c> and <c>SetNightModeAsync</c> on the
-/// controls).</para>
+/// (<see cref="GlMapLifetime.Glyphs"/>) is its label metrics, so a layer
+/// that labels only adds its source. <see cref="GlLabelStyle"/> keeps every
+/// label in the theme and type size of the page.</para>
 /// <para>Shares its life with the History map (<see cref="GlMapLifetime"/>):
 /// a start that throws raises <see cref="IMapEngineHealth.Failed"/> (the
 /// factory then reloads the page into Leaflet), a page that leaves before
@@ -132,7 +130,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
     /// the first frame. A start that fails is logged and reported as
     /// <see cref="IMapEngineHealth.Failed"/>; it does not throw, so the page
     /// stays up. The view, keyboard and context menu reach the page through
-    /// <see cref="MapInitRequest.Callbacks"/> , never through its <see cref="MapInitRequest.DotNetRef"/>.</summary>
+    /// <see cref="MapInitRequest.Callbacks"/>, never through its <see cref="MapInitRequest.DotNetRef"/>.</summary>
     /// <exception cref="InvalidOperationException">Initialised twice.</exception>
     public Task InitAsync(MapInitRequest request)
     {
@@ -181,8 +179,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
             context.Edits, Interop.BrowserPage.Keyboard(), track, Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
-        var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, context.Logger));
-        ais.Animator = view.Animator;
+        var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, view.Animator, context.Logger));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
         var radar = context.Own(new GlRadarLayer(context.Host, context.Glyphs, context.Logger,
             visibility: Interop.BrowserPage.Visibility(context.Logger)));
@@ -225,7 +222,8 @@ public sealed class GlMapEngineSession : IMapEngineSession
             Anchor = anchor,
             Edit = edit,
             Radar = radar,
-            LabelStyle = new GlLabelStyle(context.Glyphs, context.Host.Bridge),
+            LabelStyle = new GlLabelStyle(context.Glyphs, context.Host.Theme),
+            Theme = context.Host.Theme,
             Disposables = context.Owned,
         };
     }

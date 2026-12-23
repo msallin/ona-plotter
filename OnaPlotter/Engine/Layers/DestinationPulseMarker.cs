@@ -98,8 +98,8 @@ internal sealed class DestinationPulseMarker : IDisposable
         double elapsed = _reducedMotion ? DestinationPulse.AnimationMs : Math.Max(0, t - _startMs);
         if (elapsed < DestinationPulse.AnimationMs)
         {
-            var camera = _host.Camera;
-            bool seen = camera.IsVisible && OnScreen(camera, at);
+            // The ping at its largest is twice the disc.
+            bool seen = ViewBox.Shows(_host.Camera, at, 2 * DestinationPulse.DotRadiusPx);
             if (seen || _dirty) Draw(at, DestinationPulse.RingAt(elapsed), opacity, origin);
             if (seen) _host.RequestFrame();
         }
@@ -135,14 +135,6 @@ internal sealed class DestinationPulseMarker : IDisposable
             n = 2;
         }
         _host.Scene.Set(Batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), _order);
-    }
-
-    // Whether the pulse at its largest reaches the viewport.
-    private static bool OnScreen(MapCamera camera, WorldPoint at)
-    {
-        var s = camera.WorldToScreen(at);
-        const double reach = 2 * DestinationPulse.DotRadiusPx;
-        return s.X >= -reach && s.Y >= -reach && s.X <= camera.ViewportWidth + reach && s.Y <= camera.ViewportHeight + reach;
     }
 
     /// <summary>Destroys the batch. Idempotent.</summary>

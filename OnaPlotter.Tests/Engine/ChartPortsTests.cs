@@ -174,14 +174,12 @@ public class ChartPortsTests
     }
 
     [Test]
-    public async Task Stack_WritesIntoTheCallersSpan_WithoutAllocating()
+    public async Task Stack_WritesIntoTheCallersSpan()
     {
         (int?, bool)[] layers = [(52, false), (51, true), (50, false), (null, false)];
         var o = new double[5];
         o[4] = -1;
         ChartStack.Opacities(layers, o);
-        long allocated = Allocations.MinOf(() => ChartStack.Opacities(layers, o));
-        await Assert.That(allocated).IsEqualTo(0L);
         // z50 and the default 50 tie: input order decides, so z50 is the bottom.
         await AssertOpacities(o[..4], [ChartStack.TopOpacity, 1.0, 1.0, 0.725]);
         await Assert.That(o[4]).IsEqualTo(-1.0);

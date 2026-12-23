@@ -30,10 +30,10 @@ internal sealed class CirclePreviewLayer : IFrameStage, IDisposable
     private bool _dirty;
     private bool _disposed;
 
-    public CirclePreviewLayer(GlEngineHost host, GlyphAtlas glyphs)
+    public CirclePreviewLayer(GlEngineHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _colors = new ThemeColors(host, glyphs, () => _dirty = _shown, ColorToken);
+        _colors = new ThemeColors(host, () => _dirty = _shown, ColorToken);
         _circle = new CircleFigure(host.Scene, SceneSlot.Regions, fillOrder: 1, edgeOrder: 2);
         host.AddStage(FramePhase.Layers, this);
     }

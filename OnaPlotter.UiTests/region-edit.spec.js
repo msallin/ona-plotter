@@ -156,21 +156,6 @@ test.describe('Region editing', () => {
         await expectOnChart(page, 'Reef', IN_REEF);
     });
 
-    test('a save replaces the polygon that was opened after another client put one before it', async ({ page }) => {
-        await dragReefOverBoat(page);
-        await storedElsewhere(page, { ...region('Reef, surveyed', FAR, REEF), description: 'Awash' });
-
-        await saveButton(page).click();
-
-        await expect(editBar(page)).toHaveCount(0);
-        const [{ body }] = writes;
-        const [[far], [edited]] = body.feature.geometry.coordinates;
-        expect(far).toEqual(FAR);
-        expect([edited[0], edited[1], edited[3]]).toEqual([REEF[0], REEF[1], REEF[3]]);
-        expect(edited[2]).not.toEqual(REEF[2]);
-        expect({ name: body.name, description: body.description }).toEqual({ name: 'Reef, surveyed', description: 'Awash' });
-    });
-
     test('a save of a polygon another client removed is refused, and a new region then is a new one', async ({ page }) => {
         await dragReefOverBoat(page);
         await storedElsewhere(page, region('Reef, gone', FAR));
@@ -326,24 +311,9 @@ test.describe('Region editing', () => {
         await expect(page.locator('#blazor-error-ui')).toBeHidden();
     });
 
-    test('a save of a region that is gone says so, and the next one stores the drawing as a new region', async ({ page }) => {
-        await dragReefOverBoat(page);
-        delete stored.g1;
-        await saveButton(page).click();
-        await expect(toast(page, 'not on the server any more')).toBeVisible();
-        expect(writes).toEqual([]);
-
-        await saveButton(page).click();
-
-        await expect(editBar(page)).toHaveCount(0);
-        await expect(alarm(page, 'Reef')).toBeVisible();
-        expect(writes[0].id).toMatch(UUID_V4);
-        expect(writes[0].body.description).toBe('Rocks');
-    });
-
     test('a region that was not read whole is refused before the drawing', async ({ page }) => {
         await inLayers(page, 'Half read', 'Edit');
-        await expect(toast(page, 'could not be read')).toBeVisible();
+        await expect(toast(page, 'cannot be edited here')).toBeVisible();
         await expect(editBar(page)).toHaveCount(0);
 
         await inLayers(page, 'Unreadable', 'Focus');

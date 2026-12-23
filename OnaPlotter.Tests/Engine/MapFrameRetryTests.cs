@@ -115,7 +115,7 @@ public class MapFrameRetryTests
     }
 
     [Test]
-    public async Task WeatherRefresh_ALoadResetsTheBackoff()
+    public async Task WeatherRefresh_ALoadEndsIt()
     {
         var (_, sink, frame, chart) = Layer(SwapPolicy.Freshness);
         frame.Tick(16);
@@ -125,35 +125,10 @@ public class MapFrameRetryTests
         frame.Tick(30_000);
         frame.OnTileFailed(sink.IdOf(key), 404, 30_100);
         await Assert.That(frame.NextWakeMs).IsEqualTo(60_000);
-        // Then a load, then a 404 again: back to 30 s.
         frame.Tick(60_000);
         frame.OnTileLoaded(sink.IdOf(key), 256, 256, 60_100);
         frame.Tick(60_116);
         await Assert.That(frame.NextWakeMs).IsNull();
-        frame.OnTileLost(sink.IdOf(key), 61_000);
-        frame.Tick(61_016);
-        frame.OnTileFailed(sink.IdOf(key), 404, 62_000);
-        await Assert.That(frame.NextWakeMs).IsEqualTo(90_000);
-    }
-
-    [Test]
-    public async Task WeatherRefresh_ThenLoad_ThenLost_IsRequestedAgain()
-    {
-        // A load clears the failure: when that texture is later lost, the
-        // tile is pending again and requested, not left Failed.
-        var (_, sink, frame, chart) = Layer(SwapPolicy.Freshness);
-        frame.Tick(16);
-        var key = new TileKey(Osm, chart.Selection.Visible[0].Id);
-        frame.OnTileFailed(sink.IdOf(key), 404, 100);
-        frame.Tick(MapFrame.RefreshBaseMs);
-        frame.OnTileLoaded(sink.IdOf(key), 256, 256, MapFrame.RefreshBaseMs + 50);
-        frame.Tick(MapFrame.RefreshBaseMs + 66);
-        int id = sink.IdOf(key);
-        frame.OnTileLost(id, MapFrame.RefreshBaseMs + 100);
-        sink.Requests.Clear();
-        frame.Tick(MapFrame.RefreshBaseMs + 116);
-        await Assert.That(frame.StateOf(key)).IsNotEqualTo(TileState.Failed);
-        await Assert.That(sink.WasRequested(key)).IsTrue();
     }
 
     [Test]

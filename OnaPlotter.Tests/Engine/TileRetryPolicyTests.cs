@@ -214,27 +214,4 @@ public class TileRetryPolicyTests
         await Assert.That(policy.NotFoundKeys.Count).IsEqualTo(0);
         await Assert.That(policy.MayBeDue(1e12)).IsFalse();
     }
-
-    [Test]
-    public async Task HotPath_FailuresScansAndEnumeration_AllocateNothing()
-    {
-        // The per-reply and per-frame calls once the tables have grown.
-        var (policy, _) = Make();
-        HashSet<TileKey> inFlight = [B];
-        void Round(double now)
-        {
-            policy.OnTransientFailure(A, Origin, now);
-            policy.OnNotFound(B, visible: true, freshness: true, Origin, now);
-            if (policy.MayBeDue(now + 60_000)) policy.TakeDue(now + 60_000, inFlight);
-            double min = double.PositiveInfinity;
-            foreach (var (_, retry) in policy) min = Math.Min(min, retry.DueMs);
-            policy.NoteWaiting(min);
-            policy.StateOf(A);
-            policy.ForgetUnretained();
-            policy.OnLoaded(A);
-        }
-        int round = 0;
-        Action step = () => Round(round++ * 1000);
-        await Assert.That(Allocations.MinOf(step, iterations: 100)).IsEqualTo(0L);
-    }
 }

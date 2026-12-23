@@ -113,12 +113,41 @@ public class PageCallsTests
 
         calls.Post(static (p, v) => p.SetFollowFromJs(v), true, "follow");
         await calls.Run;
-        calls.Post(static (p, _) => p.OnMapContextMenu(0, 0, 0, 0, 0, 0), 0, "menu");
-        calls.Close();
-        calls.Post(static (p, _) => p.OnMapContextMenu(0, 0, 0, 0, 0, 0), 0, "menu");
+        // Closed before the posted call's turn, as within one frame.
+        var before = SynchronizationContext.Current;
+        var held = new MapPopupLayerTests.HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            calls.Post(static (p, _) => p.OnMapContextMenu(0, 0, 0, 0, 0, 0), 0, "menu");
+            calls.Close();
+            calls.Post(static (p, _) => p.OnMapContextMenu(0, 0, 0, 0, 0, 0), 0, "menu");
+            held.RunAll();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
         await calls.Run;
 
         await Assert.That(page.Started).IsEquivalentTo(["follow True"]);
         await Assert.That(log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("the page's follow failed");
+    }
+
+    [Test]
+    public async Task A_Page_Going_Away_Is_No_Failure_And_Later_Calls_Still_Start()
+    {
+        var page = new SlowPage();
+        var log = new RecordingLogger<PageCallsTests>();
+        var calls = new PageCalls(page, log);
+
+        foreach (Exception gone in new Exception[]
+            { new ObjectDisposedException("page"), new Microsoft.JSInterop.JSDisconnectedException("gone"), new OperationCanceledException() })
+            calls.Post(static (_, ex) => Task.FromException(ex), gone, "key");
+        calls.Post(static (p, v) => p.SetFollowFromJs(v), false, "follow");
+        await calls.Run;
+
+        await Assert.That(page.Started).IsEquivalentTo(["follow False"]);
+        await Assert.That(log.Entries).IsEmpty();
     }
 }

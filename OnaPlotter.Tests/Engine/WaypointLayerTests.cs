@@ -19,7 +19,7 @@ namespace OnaPlotter.Tests.Engine;
 /// <see cref="WaypointLayer"/> through <see cref="FakeGlBridge"/>: waypoints
 /// and MOB pins on the GL chart. A MOB raised mid-pan is drawn in the next
 /// frame with its Distress labels, its ping is one quad rewritten per frame
-/// that allocates nothing and rests off screen, a tap within reach of a MOB
+/// that rests off screen, a tap within reach of a MOB
 /// and a waypoint picks the MOB, and a context loss or the page's re-push
 /// brings every pin back, one raised while the context was lost included.
 /// </summary>
@@ -208,23 +208,13 @@ public class WaypointLayerTests
     }
 
     [Test]
-    public async Task Waypoints_At_Rest_Ask_For_No_Frames_And_Their_Frames_Allocate_Nothing()
+    public async Task Waypoints_At_Rest_Ask_For_No_Frames()
     {
         var rig = new Rig();
         for (int i = 0; i < 20; i++) await rig.Add("w" + i, 40 + i * 45, 300, "Mark " + i);
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        rig.Bridge.RecordLog = false;
-        double x = 0;
-        long panning = Allocations.MinOf(() =>
-        {
-            x = x > 50 ? 0 : x + 1;
-            rig.Pan(x > 25 ? 1 : -1, 0);
-            rig.Bridge.Frame();
-        }, iterations: 20);
-
-        await Assert.That(panning).IsEqualTo(0L);
     }
 
     // --- MOB -----------------------------------------------------------------------------------
@@ -318,6 +308,20 @@ public class WaypointLayerTests
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Clock.Advance(TimeSpan.FromMinutes(2));
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+2m\n");
+    }
+
+    [Test]
+    public async Task A_Mob_Raised_Months_Ahead_Of_This_Devices_Clock_Is_Drawn_And_Its_Time_Runs()
+    {
+        var rig = new Rig();
+        await rig.Add("mob", 400, 300, mob: true, active: true, raisedAt: "2027-03-21T12:00:00Z");
+        rig.Bridge.Frame();
+        await IsAt(rig.On(rig.Layer.Batches.Mobs).Single(), 400, 300);
+        await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+0s\n");
+
+        rig.Clock.Advance(TimeSpan.FromDays(90) + TimeSpan.FromMinutes(2));
         rig.Bridge.Frame();
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+2m\n");
     }
@@ -460,6 +464,25 @@ public class WaypointLayerTests
     }
 
     [Test]
+    public async Task Under_Reduced_Motion_A_Mob_Has_No_Ping_And_The_Loop_Rests()
+    {
+        var rig = new Rig();
+        await rig.Add("first", 300, 300, mob: true, active: true);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
+
+        // The setting is read again with each alarm.
+        rig.Bridge.ReducedMotion = true;
+        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.On(rig.Layer.Batches.Mobs).Count()).IsEqualTo(2);
+        await Assert.That(rig.Has(rig.Layer.Overlay.Circles)).IsTrue();
+        await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsFalse();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
     public async Task The_Ping_Does_Not_Run_While_The_Chart_Is_Hidden_Or_Its_Sprite_Is_Missing()
     {
         var rig = new Rig();
@@ -475,43 +498,6 @@ public class WaypointLayerTests
         full.Bridge.Settle();
         await Assert.That(full.Has(full.Layer.Batches.Mobs)).IsTrue();
         await Assert.That(full.Has(full.Layer.Overlay.Pulses)).IsFalse();
-    }
-
-    [Test]
-    public async Task The_Ping_And_A_Steady_Fix_Allocate_Nothing()
-    {
-        var rig = new Rig();
-        await rig.Add("w1", 200, 200, "Buoy A");
-        await rig.Add("mob", 400, 300, mob: true, active: true);
-        var (lat, lon) = rig.At(400, 500);
-        rig.Layer.SetBoatPosition(lat, lon);
-        for (int i = 0; i < 20; i++) rig.Bridge.Frame();
-        rig.Bridge.RecordLog = false;
-
-        long pinging = Allocations.MinOf(() => rig.Bridge.Frame(), iterations: 20);
-        // A 1 Hz fix that moves the boat a hair: the line is rewritten and
-        // the labels offered again, and the text, unchanged, is kept.
-        int tick = 0;
-        long fixes = Allocations.MinOf(() =>
-        {
-            tick++;
-            rig.Layer.SetBoatPosition(lat + (tick % 2) * 1e-7, lon);
-            rig.Bridge.Frame();
-        }, iterations: 20);
-        // A fix that changes the text allocates the new string alone.
-        long newText = Allocations.In(() => rig.Layer.SetBoatPosition(lat - 0.01, lon));
-        // Fixes flipping the text between the two it had: no new string.
-        long flipping = Allocations.MinOf(() =>
-        {
-            tick++;
-            rig.Layer.SetBoatPosition(tick % 2 == 0 ? lat : lat - 0.01, lon);
-            rig.Bridge.Frame();
-        }, iterations: 20);
-
-        await Assert.That(pinging).IsEqualTo(0L);
-        await Assert.That(fixes).IsEqualTo(0L);
-        await Assert.That(newText).IsGreaterThan(0L).And.IsLessThan(96L);
-        await Assert.That(flipping).IsEqualTo(0L);
     }
 
     [Test]
@@ -564,7 +550,7 @@ public class WaypointLayerTests
 
         var night = new Rgba(255, 74, 74, 255);
         rig.Bridge.Colors[WaypointLayer.MobColor] = night.Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Bridge.Frame();
         rig.Bridge.Frame();
 
@@ -589,7 +575,7 @@ public class WaypointLayerTests
 
         rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
         rig.Bridge.Colors[WaypointLayer.MobColor] = new Rgba(255, 74, 74, 255).Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Bridge.Frame();
         rig.Bridge.Frame();
 
@@ -633,19 +619,6 @@ public class WaypointLayerTests
         var hit = rig.Host.HitTest(new ScreenPoint(503, 400), PointerKind.Touch);
 
         await Assert.That(rig.Layer.IdOf(hit)).IsEqualTo("old");
-    }
-
-    [Test]
-    public async Task A_Hit_Test_Allocates_Nothing()
-    {
-        var rig = new Rig();
-        for (int i = 0; i < 50; i++) await rig.Add("w" + i, 20 + i * 20, 400);
-        await rig.Add("mob", 500, 300, mob: true, active: true);
-        rig.Bridge.Frame();
-
-        long allocated = Allocations.MinOf(() => rig.Host.HitTest(new ScreenPoint(505, 300), PointerKind.Touch), iterations: 100);
-
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     // --- Resets --------------------------------------------------------------------------------

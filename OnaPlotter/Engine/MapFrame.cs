@@ -218,7 +218,7 @@ public interface IMapFrameSink
 /// its clock never runs backwards. Nothing in the frame wakes itself: the
 /// host requests an animation frame after every JS reply, camera mutation
 /// and layer change (and <see cref="OnNetworkOnline"/>), and keeps one
-/// timer for <see cref="NextWakeMs"/> (re-armed after every
+/// timer for <see cref="NextWakeMs"/> (checked after every
 /// <see cref="Tick"/>), so a retry, a probe or a swap
 /// deadline is served on time with the screen untouched. On a context
 /// loss the host disarms the timer; after <see cref="Invalidate"/> the
@@ -358,6 +358,9 @@ public sealed class MapFrame
     private int _removedSource;
     // The latest performance.now() seen (Tick and replies): monotonic.
     private double _nowMs;
+    // The earliest wake of the waits (+inf with none), null when a wait, a
+    // request in flight or a link changed since it was worked out.
+    private double? _retryWakeMs;
     private bool _retainStale;
     // An origin came back, or requests were dropped: request what is
     // missing on the next tick.
@@ -431,16 +434,18 @@ public sealed class MapFrame
     /// <summary>Retain passes run (bench and tests).</summary>
     public long RetainCount { get; private set; }
 
-    /// <summary>Texture bytes resident (bench JSON).</summary>
-    public long TextureBytes => _cache.TotalBytes;
+    /// <summary>GPU memory of the tile textures, by whole texture
+    /// pages.</summary>
+    public long TextureBytes => _cache.AllocatedBytes;
 
     /// <summary>Textures resident.</summary>
-    public int ResidentTiles => _cache.Count;
+    internal int ResidentTiles => _cache.Count;
 
     /// <summary>Requests sent and not yet answered or cancelled.</summary>
     public int InFlightTiles => _inFlight.Count;
 
-    /// <summary>True when retained tiles alone exceed the budget.</summary>
+    /// <summary>True when the texture pages of retained tiles exceed the
+    /// budget.</summary>
     public bool IsOverBudget => _cache.IsOverBudget;
 
     /// <summary>
@@ -457,14 +462,20 @@ public sealed class MapFrame
             // Restored but not yet ticked: the first Tick redoes everything,
             // and the host arms the timer after it.
             if (_invalidated) return null;
-            double next = double.PositiveInfinity;
-            foreach (var (key, retry) in _retries)
-                if (!_inFlight.Contains(key)) next = Math.Min(next, _links.WakeFor(retry.Origin, retry.DueMs));
+            double next = _retryWakeMs ??= RetryWakeMs();
             // An offline origin holding tiles that never failed.
             next = Math.Min(next, _links.HeldWakeMs());
             next = Math.Min(next, _swaps.NextDeadlineMs());
             return double.IsPositiveInfinity(next) ? null : next;
         }
+    }
+
+    private double RetryWakeMs()
+    {
+        double next = double.PositiveInfinity;
+        foreach (var (key, retry) in _retries)
+            if (!_inFlight.Contains(key)) next = Math.Min(next, _links.WakeFor(retry.Origin, retry.DueMs));
+        return next;
     }
 
     /// <summary>
@@ -589,6 +600,7 @@ public sealed class MapFrame
         if (_cache.ActiveSource == source) _cache.ActiveSource = null;
         _frees.Clear();
         foreach (var key in _cache.RemoveSource(source)) Retire(key, _frees);
+        _retryWakeMs = null;
         _cancels.Clear();
         _removedSource = source;
         _inFlight.RemoveWhere(_cancelIfOfRemoved);
@@ -630,8 +642,10 @@ public sealed class MapFrame
     /// <summary>JS uploaded the texture of request <paramref name="id"/>.
     /// A stale id (cancelled, its source removed, from before a context
     /// loss) has its texture freed at once.</summary>
+    /// <param name="page">The texture page the tile is a layer of.</param>
+    /// <param name="pageLayers">Layers that page was allocated with.</param>
     /// <param name="nowMs">JS's <c>performance.now()</c> at the reply.</param>
-    public void OnTileLoaded(int id, int widthPx, int heightPx, double nowMs)
+    public void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
     {
         ThrowIfInSink();
         Advance(nowMs);
@@ -642,10 +656,11 @@ public sealed class MapFrame
             CallSink(SinkCall.Free, null);
             return;
         }
+        _retryWakeMs = null;
         if (ChartOf(key.Source) is { } answered) LinkAnswered(answered.Origin, key);
         else _links.ForgetProbe(key, _nowMs);
         _retries.OnLoaded(key);
-        foreach (var evicted in _cache.Add(key, widthPx, heightPx)) Retire(evicted, _frees);
+        foreach (var evicted in _cache.Add(key, widthPx, heightPx, page, pageLayers)) Retire(evicted, _frees);
         if (ChartOf(key.Source) is { } chart)
         {
             chart.OnTileLoaded(key.Tile);
@@ -668,6 +683,7 @@ public sealed class MapFrame
         ThrowIfInSink();
         Advance(nowMs);
         if (!_ids.TryGetKey(id, out var key) || !_inFlight.Remove(key)) return;
+        _retryWakeMs = null;
         _ids.Release(key, out _);
         // Every request in flight is retained: requests come only from the
         // current selections, and every retain cancels (retires) those
@@ -730,6 +746,7 @@ public sealed class MapFrame
     {
         ThrowIfInSink();
         Advance(nowMs);
+        _retryWakeMs = null;
         for (int origin = 0; origin < _links.Count; origin++)
             if (_links.OnNetworkOnline(origin)) OriginBack(origin);
         _retries.PullTransientIn(_nowMs);
@@ -741,31 +758,13 @@ public sealed class MapFrame
         _resumeRequests = true;
     }
 
-    /// <summary>The texture of <paramref name="id"/> is gone (a failed
-    /// upload): its id is retired and the tile is pending again, so the
-    /// next frame requests it anew.</summary>
-    /// <param name="nowMs">JS's <c>performance.now()</c> at the report.</param>
-    public void OnTileLost(int id, double nowMs)
-    {
-        ThrowIfInSink();
-        Advance(nowMs);
-        if (!_ids.TryGetKey(id, out var key) || !_cache.Remove(key)) return;
-        _ids.Release(key, out _);
-        if (ChartOf(key.Source) is { } chart)
-        {
-            // Not brought by the view: no demand when it is held.
-            _links.NoteHeldInView(chart.Origin, key);
-            chart.MarkTileChanged(key.Tile);
-            SwapCoordinator.MarkCheck(chart);
-        }
-    }
-
     /// <summary>The GPU context was restored and holds nothing: forget
     /// every texture, request, id and failure, and redo everything on the
     /// next <see cref="Tick"/>.</summary>
     public void Invalidate()
     {
         ThrowIfInSink();
+        _retryWakeMs = null;
         _cache.Clear();
         _ids.Clear();
         _inFlight.Clear();
@@ -852,12 +851,12 @@ public sealed class MapFrame
     // Swap readiness checks run (tests pin that they run on events only).
     internal long SwapCheckCount => _swaps.CheckCount;
 
-    // The swaps the coordinator found ready, each in one frame: the swap,
-    // the old source's cancels and frees, the new one's draw list, and
-    // the queued step staged next.
     // Swaps completed, ever (SwapOutcomes).
     private long _swapsDone;
 
+    // The swaps the coordinator found ready, each in one frame: the swap,
+    // the old source's cancels and frees, the new one's draw list, and
+    // the queued step staged next.
     private void CompleteSwaps()
     {
         foreach (var chart in _swaps.Ready)
@@ -883,6 +882,7 @@ public sealed class MapFrame
         foreach (var evicted in _cache.Retain(CollectionsMarshal.AsSpan(_retainKeys))) Retire(evicted, _frees);
         RetainCount++;
         _retainStale = false;
+        _retryWakeMs = null;
         _retries.ForgetUnretained();
         _links.ForgetUnretained(_notRetained);
         _cancels.Clear();
@@ -898,6 +898,7 @@ public sealed class MapFrame
     private void Request()
     {
         RequestPassCount++;
+        _retryWakeMs = null;
         _requests.Clear();
         _links.BeginPass();
         foreach (var chart in _charts)

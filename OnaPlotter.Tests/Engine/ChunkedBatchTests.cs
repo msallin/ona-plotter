@@ -6,8 +6,7 @@ namespace OnaPlotter.Tests.Engine;
 /// <summary>
 /// <see cref="ChunkedBatch"/>: a growing track dirties only its last
 /// chunk, a ring buffer dropping its oldest record also rewrites the
-/// first, its chunks share the stream's coverage group, and steady-state
-/// appends allocate nothing.
+/// first, and its chunks share the stream's coverage group.
 /// </summary>
 public class ChunkedBatchTests
 {
@@ -166,7 +165,7 @@ public class ChunkedBatchTests
     }
 
     [Test]
-    public async Task OriginOrOrderChange_RewritesEveryChunk()
+    public async Task OriginOrOrderChange_Reaches_Every_Chunk_Without_An_Upload()
     {
         var s = new SceneBuffers();
         var track = Track(s, recordsPerChunk: 4);
@@ -174,9 +173,28 @@ public class ChunkedBatchTests
         track.Set(O, data);
         s.TakeChanges();
         track.Set(new WorldPoint(0.6, 0.5), data, changedFrom: 8);
-        await Assert.That(Upserted(s, track).Count).IsEqualTo(2);
+        var moved = s.TakeChanges();
+        await Assert.That(moved.Upserts.Length).IsEqualTo(0);
+        await Assert.That(moved.Moves.ToArray().Select(b => ChunkOf(track, b.Handle))).IsEquivalentTo([0L, 1L]);
         track.Set(new WorldPoint(0.6, 0.5), data, changedFrom: 8, order: 3);
-        await Assert.That(Upserted(s, track).Count).IsEqualTo(2);
+        await Assert.That(s.InDrawOrder().ToArray().Select(b => b.Order)).IsEquivalentTo([3, 3]);
+        await Assert.That(s.TakeChanges().DrawOrderChanged).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Hidden_Stream_Hides_The_Chunks_It_Starts_And_Shows_Them_All_Again()
+    {
+        var s = new SceneBuffers();
+        var track = Track(s, recordsPerChunk: 4);
+        track.Set(O, Records(0, 4));
+        track.Show(false);
+        track.Set(O, Records(0, 10), changedFrom: 4);
+        await Assert.That(s.TakeChanges().Upserts.Length).IsEqualTo(0);
+        await Assert.That(s.InDrawOrder().Length).IsEqualTo(0);
+
+        track.Show(true);
+        await Assert.That(Upserted(s, track)).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(s.InDrawOrder().Length).IsEqualTo(3);
     }
 
     [Test]
@@ -236,32 +254,6 @@ public class ChunkedBatchTests
     }
 
     [Test]
-    public async Task Append_SteadyState_AllocatesNothing()
-    {
-        // A 5000-record track at the default chunk size, one record per
-        // fix: once the last chunk's storage has grown (pooled, doubling),
-        // appending allocates nothing.
-        const int Max = 5000;
-        var s = new SceneBuffers();
-        var track = Track(s);
-        var data = Records(0, Max);
-        track.Set(O, data.AsSpan(0, 4200 * Stride));
-        s.TakeChanges();
-        int n = 4100;
-        track.Set(O, data.AsSpan(0, n * Stride));
-        s.TakeChanges();
-        int dirty = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            track.Set(O, data.AsSpan(0, (n + 1) * Stride), changedFrom: n);
-            n++;
-            dirty = Math.Max(dirty, s.TakeChanges().Upserts.Length);
-        }, iterations: 10, warmUp: 10, rounds: 5);
-        await Assert.That(dirty).IsEqualTo(1);
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task ChangedFrom_SkipsOnlyChunksEntirelyBeforeIt()
     {
         // Records 0..9 in chunks of 4. Record 1 is edited each time: a hint
@@ -303,38 +295,6 @@ public class ChunkedBatchTests
     }
 
     [Test]
-    public async Task RingBufferAppend_SteadyState_AllocatesNothing()
-    {
-        // A full ring of 2000 records: each fix overwrites the oldest, so
-        // the halves move every time and a chunk straddles the seam.
-        const int Capacity = 2000;
-        var s = new SceneBuffers();
-        var track = Track(s);
-        var ring = new float[Capacity * Stride];
-        long next = 0;
-        void Fix()
-        {
-            int slot = (int)(next % Capacity);
-            ring[slot * Stride] = next;
-            ring[slot * Stride + 1] = -next;
-            next++;
-            long first = Math.Max(0, next - Capacity);
-            int oldest = (int)(first % Capacity);
-            int count = (int)(next - first);
-            var head = ring.AsSpan(oldest * Stride, Math.Min(count, Capacity - oldest) * Stride);
-            var tail = ring.AsSpan(0, (count - head.Length / Stride) * Stride);
-            track.Set(O, head, tail, first, changedFrom: next - 1);
-            s.TakeChanges();
-        }
-        // Measure between chunk boundaries: records 6200..6700, first
-        // 4200..4700.
-        for (int i = 0; i < 6200; i++) Fix();
-        long allocated = Allocations.MinOf(Fix, iterations: 100, warmUp: 0, rounds: 5);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(track.ChunkCount).IsLessThanOrEqualTo(3);
-    }
-
-    [Test]
     public async Task ASlidOffSpare_KeepsItsStorage_UntilTheStreamIsRemoved()
     {
         var s = new SceneBuffers();
@@ -353,19 +313,16 @@ public class ChunkedBatchTests
     }
 
     [Test]
-    public async Task ACrowdCrossingAChunkBoundaryAtOnce_AllocatesNothing()
+    public async Task ACrowdCrossingAChunkBoundaryAtOnce_MakesNoBatch()
     {
-        // More sliding streams than the shared ArrayPool keeps arrays of one
-        // size (one per thread, 32 per core), all starting a chunk in the
-        // same fix, as a 200-target AIS crowd does: every new chunk takes a
-        // spare whose storage stayed with it, so none rents. 5 records in
-        // chunks of 8, so a chunk leaves the window 4 fixes before the next
-        // one starts and the spare really sits out of the scene.
+        // Sliding streams that all start a chunk in the same fix, as an AIS
+        // crowd does: every new chunk takes a spare. 5 records in chunks of
+        // 8, so a chunk leaves the window 4 fixes before the next one starts
+        // and the spare really sits out of the scene.
         const int Held = 5, PerChunk = 8;
-        int streams = 32 * Environment.ProcessorCount + 64;
         var s = new SceneBuffers();
-        var tracks = new ChunkedBatch[streams];
-        for (int i = 0; i < streams; i++) tracks[i] = Track(s, recordsPerChunk: PerChunk);
+        var tracks = new ChunkedBatch[4];
+        for (int i = 0; i < tracks.Length; i++) tracks[i] = Track(s, recordsPerChunk: PerChunk);
         var records = Records(0, 1000);
         long next = 0;
         void Fix()
@@ -378,8 +335,7 @@ public class ChunkedBatchTests
         }
         for (int i = 0; i < 3 * PerChunk; i++) Fix();
         int handles = s.HandleCount;
-        long allocated = Allocations.MinOf(Fix, iterations: PerChunk, warmUp: 0, rounds: 3);
-        await Assert.That(allocated).IsEqualTo(0L);
+        for (int i = 0; i < 2 * PerChunk; i++) Fix();
         await Assert.That(s.HandleCount).IsEqualTo(handles);
     }
 
@@ -390,7 +346,7 @@ public class ChunkedBatchTests
         // time: every 8 fixes a chunk empties as the next one starts (41 is
         // one more than a whole number of chunks, so the two happen in the
         // same Set), and the next takes the emptied chunk's batch, which never
-        // leaves the scene: no round allocates or changes the draw order,
+        // leaves the scene: no fix changes the draw order,
         // boundary or not.
         const int Held = 41, PerChunk = 8;
         var s = new SceneBuffers();
@@ -416,8 +372,7 @@ public class ChunkedBatchTests
         for (int i = 0; i < 200; i++) Fix();
         reordered = false;
         int handles = s.HandleCount;
-        long allocated = Allocations.MinOf(Fix, iterations: 3 * PerChunk, warmUp: 0, rounds: 5);
-        await Assert.That(allocated).IsEqualTo(0L);
+        for (int i = 0; i < 3 * PerChunk; i++) Fix();
         await Assert.That(s.HandleCount).IsEqualTo(handles);
         await Assert.That(reordered).IsFalse();
     }

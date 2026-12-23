@@ -189,11 +189,15 @@ export async function dismissInitialOverlays(page) {
 /** The Signal K server the app under test reads. */
 export const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 
+/** Reads from the server. It closes a connection that was idle for 5 s, and
+ * one reused at that moment is reset: that read is sent again. */
+export const serverGet = (request, url) => request.get(url, { maxRetries: 2 });
+
 /** The server's own vessel (`self`), AIS targets and AtoNs with a position,
  * each `{ id, name, latitude, longitude }` (name: null without one). */
 export async function scene(request) {
     const get = async (path) => {
-        const res = await request.get(`${SK_URL}/signalk/v1/api/${path}`);
+        const res = await serverGet(request, `${SK_URL}/signalk/v1/api/${path}`);
         return res.ok() ? res.json() : null;
     };
     const placed = (all) => Object.entries(all ?? {}).flatMap(([id, v]) => {

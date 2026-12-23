@@ -82,7 +82,6 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
     const translate = typeof tooltip.attributeStyleMap?.set === 'function' ? createTranslate(css) : null;
 
     return {
-        get tooltipShown() { return shown; },
         setTooltip(html) {
             if (html === null || html === undefined) {
                 tooltip.style.display = 'none';

@@ -26,7 +26,7 @@ public interface IPlacedLabelStyle
 /// <see cref="SceneSlot.Labels"/>, and a leader per label the placer moved
 /// off its asked place (<see cref="PlacedLabel.HasLeader"/>), from the
 /// anchor to the box, in one line batch of <see cref="SceneSlot.CpaOverlays"/>
-/// under the icons. A lane that labels calls <see cref="Write"/> from a
+/// under the icons. The owner calls <see cref="Write"/> from a
 /// <see cref="FramePhase.Labels"/> stage.
 ///
 /// <para><b>Pending labels</b> (contract §5.3): a label the atlas has not
@@ -154,7 +154,7 @@ public sealed class PlacedLabelBatch : IDisposable
             var anchor = p.Anchor;
             var tint = Rgba.White;
             _style?.Style(p, ref anchor, ref tint);
-            Grow(ref _labelRecords, (labels + 1) * QuadRecord.Floats);
+            Buffers.EnsureCapacityKeeping(ref _labelRecords, (labels + 1) * QuadRecord.Floats);
             QuadRecord.WriteSprite(_labelRecords.AsSpan(labels++ * QuadRecord.Floats), (float)(anchor.X - origin.X),
                 (float)(anchor.Y - origin.Y), rect, p.OffsetX + p.Width / 2, p.OffsetY + p.Height / 2, 0,
                 northUp: false, tint, QuadRecord.GlyphTexture);
@@ -167,7 +167,7 @@ public sealed class PlacedLabelBatch : IDisposable
             _leaderAnchor[_leaderCount] = anchor;
             _leaderOf[_leaderCount++] = i;
         }
-        SetOrRemove(Labels, origin, _labelRecords.AsSpan(0, labels * QuadRecord.Floats));
+        _host.Scene.SetOrRemove(Labels, origin, _labelRecords.AsSpan(0, labels * QuadRecord.Floats), _order);
         if (Leaders != BatchHandle.None) WriteLeaders(placed, camera);
         _dirty = false;
     }
@@ -177,7 +177,7 @@ public sealed class PlacedLabelBatch : IDisposable
     private void WriteLeaders(ReadOnlySpan<PlacedLabel> placed, MapCamera camera)
     {
         var origin = _origin;
-        Grow(ref _leaderRecords, _leaderCount * LineRecord.Floats);
+        Buffers.EnsureCapacityKeeping(ref _leaderRecords, _leaderCount * LineRecord.Floats);
         for (int k = 0; k < _leaderCount; k++)
         {
             ref readonly var p = ref placed[_leaderOf[k]];
@@ -187,7 +187,7 @@ public sealed class PlacedLabelBatch : IDisposable
                 (float)(anchor.Y - origin.Y), (float)(end.X - origin.X), (float)(end.Y - origin.Y), 0, _leaderWidthPx,
                 0, 0, _leaderColor);
         }
-        SetOrRemove(Leaders, origin, _leaderRecords.AsSpan(0, _leaderCount * LineRecord.Floats));
+        _host.Scene.SetOrRemove(Leaders, origin, _leaderRecords.AsSpan(0, _leaderCount * LineRecord.Floats), _order);
         _leaderCameraVersion = camera.Version;
     }
 
@@ -201,18 +201,6 @@ public sealed class PlacedLabelBatch : IDisposable
         if (rect.IsEmpty) return false;
         rect = rect with { WidthPx = p.Width, HeightPx = p.Height };
         return true;
-    }
-
-    private void SetOrRemove(BatchHandle batch, WorldPoint origin, ReadOnlySpan<float> records)
-    {
-        if (records.IsEmpty) _host.Scene.Remove(batch);
-        else _host.Scene.Set(batch, origin, records, _order);
-    }
-
-    // Grows the buffer to hold `floats`, keeping the records written so far.
-    private static void Grow(ref float[] buffer, int floats)
-    {
-        if (buffer.Length < floats) Array.Resize(ref buffer, Math.Max(floats, 2 * buffer.Length));
     }
 
     /// <summary>Destroys both batches. Idempotent.</summary>

@@ -384,18 +384,26 @@ export function parseArgs(argv, env) {
     return opts;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const opts = parseArgs(process.argv.slice(2), process.env);
+/**
+ * The command line: writes the charts `argv` asks for at `zooms` (all of
+ * ZOOMS unless a test asks for fewer) and says through `log` what it did.
+ */
+export function run(argv, env, log, zooms = ZOOMS) {
+    const opts = parseArgs(argv, env);
     let { lat, lon } = opts;
     if (opts.ifStale) {
         const stale = staleCharts(opts.out, lat, lon, opts.explicitCentre);
         if (stale === null) {
-            console.log(`Test charts in ${opts.out} are current (generator version ${GENERATOR_VERSION})`);
-            process.exit(0);
+            log(`Test charts in ${opts.out} are current (generator version ${GENERATOR_VERSION})`);
+            return;
         }
-        console.log(`Rewriting the test charts: ${stale.reason}`);
+        log(`Rewriting the test charts: ${stale.reason}`);
         ({ lat, lon } = stale);
     }
-    const count = writeTestCharts(opts.out, lat, lon);
-    console.log(`Wrote ${TEST_CHARTS.map((c) => c.id).join(', ')} (${count} tiles each, z${ZOOMS.join('/')}) to ${opts.out}`);
+    const count = writeTestCharts(opts.out, lat, lon, zooms);
+    log(`Wrote ${TEST_CHARTS.map((c) => c.id).join(', ')} (${count} tiles each, z${zooms.join('/')}) to ${opts.out}`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    run(process.argv.slice(2), process.env, console.log);
 }

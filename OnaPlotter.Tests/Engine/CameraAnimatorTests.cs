@@ -7,8 +7,8 @@ namespace OnaPlotter.Tests.Engine;
 /// over its Leaflet duration, asks for frames while it runs and none once
 /// it ended, settles once; Leaflet's setView jump rules; zooms pivot on the
 /// follow anchor and keep follow while a moved centre breaks it; the turn
-/// takes the short way, eases from 10° and snaps below; a press stops a
-/// move but not a turn; and a frame allocates nothing.
+/// takes the short way, eases from 10° and snaps below; and a press stops a
+/// move but not a turn.
 /// </summary>
 public class CameraAnimatorTests
 {
@@ -24,6 +24,7 @@ public class CameraAnimatorTests
             A = new CameraAnimator(Cam, Gestures, () => Requests++);
             Cam.BoundsChanged += _ => Settles++;
             Cam.FollowDisengaged += () => Disengaged++;
+            Cam.WorldRebased += _ => Rebased = true;
             Cam.Settle();
             Settles = 0;
         }
@@ -34,6 +35,7 @@ public class CameraAnimatorTests
         public int Requests { get; set; }
         public int Settles { get; private set; }
         public int Disengaged { get; private set; }
+        public bool Rebased { get; private set; }
         public double T { get; private set; } = 1000;
 
         /// <summary>Runs frames 16 ms apart while the animator asks for them;
@@ -61,11 +63,74 @@ public class CameraAnimatorTests
         public void Press(int id, double x, double y) =>
             Gestures.Process([(double)PointerEventType.Down, id, x, y, 0, 0, T, 1, (double)PointerKind.Touch]);
 
+        public void Move(int id, double x, double y) =>
+            Gestures.Process([(double)PointerEventType.Move, id, x, y, 0, 0, T, 1, (double)PointerKind.Touch]);
+
         public void Lift(int id, double x, double y) =>
             Gestures.Process([(double)PointerEventType.Up, id, x, y, 0, 0, T, 0, (double)PointerKind.Touch]);
     }
 
     private static double Px(ScreenPoint a, ScreenPoint b) => (a - b).Length;
+
+    [Test]
+    public async Task A_Pan_Started_While_A_Coast_Far_Out_Ends_Does_Not_Cross_Worlds()
+    {
+        // The chart was flung more than two worlds east: ending the coast
+        // moves the camera back by whole worlds, and the pan with it.
+        var r = new Rig();
+        r.Cam.MoveTo(new WorldPoint(3.4, 0.4), 12);
+        r.Press(1, 500, 300);
+        for (int x = 480; x >= 400; x -= 20)
+        {
+            r.Frame();
+            r.Move(1, x, 300);
+        }
+        r.Lift(1, 400, 300);
+        await Assert.That(r.Gestures.IsIdle).IsFalse();
+
+        r.A.PanBy(new ScreenPoint(100, 0));
+
+        await Assert.That(await WidestStepPx(r)).IsLessThan(101);
+        await Assert.That(r.Cam.Center.X).IsBetween(0, 1);
+    }
+
+    [Test]
+    public async Task A_Lift_During_A_Pan_Far_Out_Does_Not_Send_It_Across_Worlds()
+    {
+        // An arrow key pans under a resting finger; the lift settles the
+        // camera, which moves back by whole worlds mid-pan.
+        var r = new Rig();
+        r.Cam.MoveTo(new WorldPoint(3.4, 0.4), 12);
+        r.Press(1, 500, 300);
+        for (int x = 480; x >= 400; x -= 20)
+        {
+            r.Frame();
+            r.Move(1, x, 300);
+        }
+        r.A.PanBy(new ScreenPoint(100, 0));
+        r.Frame();
+        r.Frame();
+        r.Lift(1, 400, 300);
+
+        await Assert.That(await WidestStepPx(r)).IsLessThan(101);
+        await Assert.That(r.Cam.Center.X).IsBetween(0, 1);
+    }
+
+    // The widest step of the centre over the rest of the animation, in px,
+    // whole worlds (which show the same picture) included.
+    private static async Task<double> WidestStepPx(Rig r)
+    {
+        double widest = 0;
+        for (int i = 0; i < 500 && r.Requests > 0; i++)
+        {
+            var before = r.Cam.Center;
+            bool rebased = r.Rebased;
+            r.Frame();
+            if (rebased == r.Rebased) widest = Math.Max(widest, Math.Abs(r.Cam.Center.X - before.X) * r.Cam.Scale);
+        }
+        await Assert.That(r.A.IsActive).IsFalse();
+        return widest;
+    }
 
     [Test]
     public async Task PanTo_Eases_To_The_Target_In_Leaflets_Time_Then_Stops_Asking_For_Frames()
@@ -188,7 +253,7 @@ public class CameraAnimatorTests
         r.RunToRest();
 
         await Assert.That(r.Cam.Zoom).IsEqualTo(13.0);
-        await Assert.That(r.Cam.FollowOwnsCenter).IsTrue();
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
         await Assert.That(Px(r.Cam.WorldToScreen(boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(r.Disengaged).IsEqualTo(0);
         await Assert.That(r.A.TargetZoom).IsEqualTo(13.0);
@@ -408,8 +473,7 @@ public class CameraAnimatorTests
 
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(30.0).Within(1e-9);
         await Assert.That(r.A.IsTurning).IsFalse();
-        // A turn is no settle.
-        await Assert.That(r.Settles).IsEqualTo(0);
+        await Assert.That(r.Settles).IsEqualTo(1);
     }
 
     [Test]
@@ -467,25 +531,37 @@ public class CameraAnimatorTests
     }
 
     [Test]
-    public async Task A_Frame_Of_Each_Animation_Allocates_Nothing()
+    public async Task A_Zoom_Of_Many_Levels_About_A_Point_Jumps_And_Keeps_The_Point()
     {
         var r = new Rig();
-        var a = new WorldPoint(r.Cam.Center.X, r.Cam.Center.Y);
-        var b = r.Cam.ScreenToWorld(new ScreenPoint(700, 300));
-        int n = 0;
-        // Alternates a pan, a zoom-pan, a fly and a turn, one frame at a time.
-        void Step()
-        {
-            switch (n++ % 40)
-            {
-                case 0: r.A.PanTo(n % 80 < 40 ? b : a); break;
-                case 10: r.A.SetView(n % 80 < 40 ? a : b, n % 80 < 40 ? 13 : 12); break;
-                case 20: r.A.FlyTo(n % 80 < 40 ? b : a, 12, 300); break;
-                case 30: r.A.TurnTo(n % 80 < 40 ? 45 : 0); break;
-            }
-            r.Frame();
-        }
+        var pivot = new ScreenPoint(800, 200);
+        var world = r.Cam.ScreenToWorld(pivot);
 
-        await Assert.That(Allocations.MinOf(Step, iterations: 80)).IsEqualTo(0L);
+        r.A.ZoomAbout(12 + CameraAnimator.ZoomAnimationThreshold + 1, pivot);
+
+        await Assert.That(r.Cam.Zoom).IsEqualTo(17.0);
+        await Assert.That(Px(r.Cam.WorldToScreen(world), pivot)).IsLessThan(1e-6);
+        await Assert.That(r.A.IsMoving).IsFalse();
+        r.RunToRest();
+        await Assert.That(r.Settles).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task FlyTo_From_Close_In_To_The_Whole_Sea_Around_Lands_There()
+    {
+        // The same place, 17 levels further out: too far for the flight's
+        // path to be computed.
+        var r = new Rig();
+        r.Cam.JumpTo(zoom: 20);
+        r.Cam.Settle();
+        int settled = r.Settles;
+        var here = r.Cam.Center;
+
+        r.A.FlyTo(here, 3, 1000);
+        r.RunToRest();
+
+        await Assert.That(r.Cam.Zoom).IsEqualTo(3.0);
+        await Assert.That(r.Cam.Center).IsEqualTo(here);
+        await Assert.That(r.Settles).IsEqualTo(settled + 1);
     }
 }

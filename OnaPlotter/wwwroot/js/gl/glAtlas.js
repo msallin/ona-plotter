@@ -1,8 +1,8 @@
 // Engine A's two atlases, drawn with Canvas 2D at the device pixel ratio.
 //
-// Sprites (SpriteAtlas.cs): the fixed set of markers and vessel chevrons
-// C# asks for, packed here into one texture and rebuilt whole when the set,
-// the ratio or the context changes.
+// Sprites (SpriteAtlas.cs): the markers and vessel chevrons C# asks for,
+// packed here into one texture. A new one goes into the free room after the
+// last (addSprites); without room C# asks for a new sheet of all.
 //
 // Labels (GlyphAtlas.cs): whole strings in a look (font, padding, fill,
 // border), drawn by the browser's text engine (shaping, kerning, font
@@ -61,39 +61,42 @@ export function cssRgba(packed) {
     return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
 }
 
+/** Where packing starts in an empty sheet: { x, y, shelf } (the next free
+ *  spot on the shelf at y, and that shelf's height). */
+export const SHEET_START = Object.freeze({ x: PADDING, y: PADDING, shelf: 0 });
+
 /**
  * Shelf packing of the sprites: entries (device px sizes, [w0, h0, w1, h1,
  * ...]) placed tallest first, left to right, a new shelf when a row is
- * full. Returns { width, height, rects: Float64Array [x, y, w, h] per
- * entry, dropped } with a zero rect for an entry that does not fit
- * `maxSize`; `dropped` counts those.
+ * full, from `start` on. Returns { width, height, rects: Float64Array
+ * [x, y, w, h] per entry, dropped, end } with a zero rect for an entry that
+ * does not fit `maxWidth` x `maxHeight`; `dropped` counts those, and `end`
+ * is where the next packing starts.
  * Example: sizes [10, 10, 4, 20], max 64 -> entry 1 (the taller) at
  * (1, 1), entry 0 beside it at (6, 1); width 17, height 22.
  */
-export function packShelves(sizes, maxSize) {
+export function packShelves(sizes, maxWidth, maxHeight = maxWidth, start = SHEET_START) {
     const count = sizes.length / 2;
     const indices = [];
     for (let i = 0; i < count; i++) if (sizes[2 * i] > 0 && sizes[2 * i + 1] > 0) indices.push(i);
     indices.sort((a, b) => sizes[2 * b + 1] - sizes[2 * a + 1] || a - b);
     let dropped = 0;
     const rects = new Float64Array(count * 4);
-    let x = PADDING;
-    let y = PADDING;
-    let shelf = 0;
+    let { x, y, shelf } = start;
     let width = 0;
     for (const i of indices) {
         const w = sizes[2 * i];
         const h = sizes[2 * i + 1];
-        if (w + 2 * PADDING > maxSize) {
+        if (w + 2 * PADDING > maxWidth) {
             dropped++;
             continue;
         }
-        if (x + w + PADDING > maxSize) {
+        if (x + w + PADDING > maxWidth) {
             x = PADDING;
             y += shelf + PADDING;
             shelf = 0;
         }
-        if (y + h + PADDING > maxSize) {
+        if (y + h + PADDING > maxHeight) {
             dropped++;
             continue;
         }
@@ -105,7 +108,7 @@ export function packShelves(sizes, maxSize) {
         shelf = Math.max(shelf, h);
         width = Math.max(width, x);
     }
-    return { width, height: y + shelf + PADDING, rects, dropped };
+    return { width, height: y + shelf + PADDING, rects, dropped, end: { x, y, shelf } };
 }
 
 // What a beacon's category reads as inside its bullseye (aisLayer.js
@@ -338,23 +341,64 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
     ctx.restore();
 }
 
+function spriteSizes(specs, dpr) {
+    const sizes = new Float64Array(2 * specs.length / SPRITE_STRIDE);
+    for (let i = 0; 2 * i < sizes.length; i++) sizes[2 * i] = sizes[2 * i + 1] = spriteSize(specs, i, dpr);
+    return sizes;
+}
+
+// The smallest power of two from `min` on that is at least `value`, at most `max`.
+function powerOfTwo(value, min, max) {
+    let side = min;
+    while (side < value) side *= 2;
+    return Math.min(side, max);
+}
+
 /**
- * Rasterises the sprites into a canvas from `createCanvas(w, h)`.
- * Returns { canvas, width, height, rects } with rects [x, y, w, h] in
- * device px per sprite.
+ * Rasterises the sprites into a canvas from `createCanvas(w, h)` for a new
+ * sheet. Returns { canvas, width, height, rects, dropped, end } with rects
+ * [x, y, w, h] in device px per sprite; the canvas is only as large as what
+ * was drawn, the sheet (width x height) has free room for more: powers of
+ * two that hold twice the sprites' area and a shelf below the last.
  */
 export function rasterizeSprites(createCanvas, maxSize, dpr, specs) {
-    const sprites = specs.length / SPRITE_STRIDE;
-    const sizes = new Float64Array(sprites * 2);
-    for (let i = 0; i < sprites; i++) sizes[2 * i] = sizes[2 * i + 1] = spriteSize(specs, i, dpr);
-    const packed = packShelves(sizes, maxSize);
-    const canvas = createCanvas(Math.max(1, packed.width), Math.max(1, packed.height));
-    const ctx = canvas.getContext('2d');
-    for (let i = 0; i < sprites; i++) {
-        const r = packed.rects.subarray(i * 4, i * 4 + 4);
-        if (r[2] > 0) drawSprite(ctx, specs, i, r[0], r[1], r[2], dpr);
+    const sizes = spriteSizes(specs, dpr);
+    let area = 0;
+    let tallest = 0;
+    for (let i = 0; i < sizes.length; i += 2) {
+        area += sizes[i] * sizes[i + 1];
+        tallest = Math.max(tallest, sizes[i + 1]);
     }
-    return { canvas, width: canvas.width, height: canvas.height, rects: packed.rects, dropped: packed.dropped };
+    const width = powerOfTwo(Math.max(Math.sqrt(2 * area), tallest + 2 * PADDING), Math.min(256, maxSize), maxSize);
+    const { width: right, height: bottom, rects, dropped, end } = packShelves(sizes, width, maxSize);
+    const canvas = createCanvas(Math.max(1, right), bottom);
+    const ctx = canvas.getContext('2d');
+    for (let i = 0; i < sizes.length / 2; i++) {
+        const r = i * 4;
+        if (rects[r + 2] > 0) drawSprite(ctx, specs, i, rects[r], rects[r + 1], rects[r + 2], dpr);
+    }
+    return { canvas, width, height: powerOfTwo(bottom + tallest, width, maxSize), rects, dropped, end };
+}
+
+/**
+ * Draws more sprites into the free room of a sheet { width, height, end }
+ * (rasterizeSprites's), each into `slot`, a canvas resized to the sprite and
+ * its clear padding, handed to `upload(slot, x, y)`. Returns their rects and
+ * moves `sheet.end` on; null, with nothing drawn, when not all fit.
+ */
+export function addSprites(sheet, slot, dpr, specs, upload) {
+    const { rects, dropped, end } = packShelves(spriteSizes(specs, dpr), sheet.width, sheet.height, sheet.end);
+    if (dropped > 0) return null;
+    const ctx = slot.getContext('2d');
+    for (let i = 0; i < rects.length / 4; i++) {
+        const side = rects[i * 4 + 2];
+        // Resizing clears the canvas, padding included.
+        slot.width = slot.height = side + 2 * PADDING;
+        drawSprite(ctx, specs, i, PADDING, PADDING, side, dpr);
+        upload(slot, rects[i * 4] - PADDING, rects[i * 4 + 1] - PADDING);
+    }
+    sheet.end = end;
+    return rects;
 }
 
 // ------------------------------------------------------------------ labels
@@ -475,16 +519,19 @@ export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
 /**
  * Draws placements (PLACEMENT_STRIDE doubles each: look, x, y, w, h) of
  * the first `count` texts into one canvas from `createCanvas(w, h)`, as
- * tall as the lowest slot. Returns that canvas (null with nothing to draw).
+ * large as the slots reach from (0, 0). Returns that canvas (null with
+ * nothing to draw).
  */
-export function rasterizeLabels(createCanvas, width, dpr, family, looks, texts, placements, count) {
+export function rasterizeLabels(createCanvas, dpr, family, looks, texts, placements, count) {
     if (count === 0) return null;
+    let right = 1;
     let bottom = 1;
     for (let i = 0; i < count; i++) {
         const p = i * PLACEMENT_STRIDE;
+        right = Math.max(right, placements[p + 1] + placements[p + 3] + PADDING);
         bottom = Math.max(bottom, placements[p + 2] + placements[p + 4] + PADDING);
     }
-    const canvas = createCanvas(width, bottom);
+    const canvas = createCanvas(right, bottom);
     const ctx = canvas.getContext('2d');
     for (let i = 0; i < count; i++) {
         const p = i * PLACEMENT_STRIDE;

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import {
     TEST_CHARTS, TILE_SIZE, ZOOMS, GENERATOR_VERSION, boundsAround, encodePng, metadataFor, staleCharts,
     requireCrc32,
-    parseArgs, renderTile, tileOf, tileRange, writeTestCharts,
+    parseArgs, renderTile, run, tileOf, tileRange, writeTestCharts,
 } from '../make-test-chart.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../make-test-chart.mjs', import.meta.url));
@@ -203,29 +203,8 @@ test('ZOOMS: native tiles up to the bench peak zoom (BenchScript.PeakZoom)', () 
     assert.deepEqual(ZOOMS, [12, 13, 14, 15, 16]);
 });
 
-test('writeTestCharts: one tile directory per chart covering every zoom', () => withTempDir((dir) => {
-    const count = writeTestCharts(dir, 43.2, -7.6);
-    const bounds = boundsAround(43.2, -7.6);
-    const expected = ZOOMS.reduce((sum, z) => {
-        const r = tileRange(bounds, z);
-        return sum + (r.maxX - r.minX + 1) * (r.maxY - r.minY + 1);
-    }, 0);
-    assert.equal(count, expected);
-    assert.deepEqual(readdirSync(dir).sort(), ['ona-grid', 'ona-grid-overlay']);
-    for (const chart of TEST_CHARTS) {
-        const md = JSON.parse(readFileSync(join(dir, chart.id, 'metadata.json'), 'utf8'));
-        assert.equal(md.type, chart.type);
-        assert.deepEqual(readdirSync(join(dir, chart.id)).filter((n) => n !== 'metadata.json').sort(), ZOOMS.map(String));
-        const tile = decodePng(readFileSync(join(dir, chart.id, '14', '7846', '6007.png')));
-        assert.deepEqual(tile.rgba, renderTile(chart, 14, 7846, 6007));
-        const { x, y } = tileOf(43.2, -7.6, 16);
-        const peak = decodePng(readFileSync(join(dir, chart.id, '16', String(x), `${y}.png`)));
-        assert.deepEqual(peak.rgba, renderTile(chart, 16, x, y));
-    }
-}));
-
 test('writeTestCharts: a rerun writes identical bytes and drops stale tiles', () => withTempDir((dir) => {
-    // Two zooms keep the three writes quick; the full set is covered above.
+    // Two zooms keep the three writes quick; the CLI test covers the full set.
     const zooms = [12, 13];
     writeTestCharts(dir, 50, 1, zooms);
     assert.ok(existsSync(join(dir, 'ona-grid', '12')));
@@ -262,13 +241,31 @@ test('parseArgs: rejects unknown flags, missing values and out-of-range centres'
     assert.throws(() => parseArgs([], { FAKE_CENTRE_LON: 'x' }), /longitude NaN/);
 });
 
-test('CLI: writes both charts to --out and names them', () => withTempDir((dir) => {
+test('CLI: writes one tile directory per chart covering every zoom to --out and names them', () => withTempDir((dir) => {
     const out = execFileSync(process.execPath, [SCRIPT, '--out', dir, '--lat', '43.2', '--lon', '-7.6'], {
         encoding: 'utf8',
         env: { PATH: process.env.PATH },
     });
     assert.match(out, /Wrote ona-grid, ona-grid-overlay \(1303 tiles each, z12\/13\/14\/15\/16\)/);
-    assert.ok(existsSync(join(dir, 'ona-grid-overlay', 'metadata.json')));
+    const bounds = boundsAround(43.2, -7.6);
+    const tiles = ZOOMS.reduce((sum, z) => {
+        const r = tileRange(bounds, z);
+        return sum + (r.maxX - r.minX + 1) * (r.maxY - r.minY + 1);
+    }, 0);
+    assert.equal(tiles, 1303);
+    assert.deepEqual(readdirSync(dir).sort(), ['ona-grid', 'ona-grid-overlay']);
+    for (const chart of TEST_CHARTS) {
+        const md = JSON.parse(readFileSync(join(dir, chart.id, 'metadata.json'), 'utf8'));
+        assert.equal(md.type, chart.type);
+        assert.deepEqual(readdirSync(join(dir, chart.id)).filter((n) => n !== 'metadata.json').sort(), ZOOMS.map(String));
+        const written = readdirSync(join(dir, chart.id), { recursive: true }).filter((n) => n.endsWith('.png'));
+        assert.equal(written.length, tiles);
+        const tile = decodePng(readFileSync(join(dir, chart.id, '14', '7846', '6007.png')));
+        assert.deepEqual(tile.rgba, renderTile(chart, 14, 7846, 6007));
+        const { x, y } = tileOf(43.2, -7.6, 16);
+        const peak = decodePng(readFileSync(join(dir, chart.id, '16', String(x), `${y}.png`)));
+        assert.deepEqual(peak.rgba, renderTile(chart, 16, x, y));
+    }
 }));
 
 // --- staleness ----------------------------------------------------------
@@ -296,22 +293,25 @@ test('staleCharts: an older generator (z12-14, no stamp) is stale at its own cen
     assert.ok(Math.abs(stale.lat - 50) < 1e-9 && Math.abs(stale.lon - 1) < 1e-9, JSON.stringify(stale));
 }));
 
-test('CLI --if-stale: leaves current charts alone, rewrites stale ones at their centre', () => withTempDir((dir) => {
-    const run = (...args) => execFileSync(process.execPath, [SCRIPT, '--out', dir, ...args], {
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH },
-    });
+/** What `run` says it did with the charts in `dir`, at two zooms to be quick. */
+function runIn(dir, ...args) {
+    const lines = [];
+    run(['--out', dir, ...args], {}, (line) => lines.push(line), [12, 13]);
+    return lines.join('\n');
+}
+
+test('run --if-stale: leaves current charts alone, rewrites stale ones at their centre', () => withTempDir((dir) => {
     writeTestCharts(dir, 50, 1, [12]);
-    assert.match(run('--if-stale'), /are current/);
-    assert.ok(!existsSync(join(dir, 'ona-grid', '16')), 'nothing written');
+    assert.match(runIn(dir, '--if-stale'), /are current/);
+    assert.ok(!existsSync(join(dir, 'ona-grid', '13')), 'nothing written');
 
     const file = join(dir, 'ona-grid', 'metadata.json');
     const md = JSON.parse(readFileSync(file, 'utf8'));
     md.onaGenerator = GENERATOR_VERSION - 1;
     writeFileSync(file, JSON.stringify(md));
-    assert.match(run('--if-stale'), /Rewriting the test charts: ona-grid is from generator version/);
+    assert.match(runIn(dir, '--if-stale'), /Rewriting the test charts: ona-grid is from generator version/);
     const after = JSON.parse(readFileSync(file, 'utf8'));
-    assert.equal(after.maxzoom, ZOOMS[ZOOMS.length - 1]);
+    assert.equal(after.maxzoom, 13);
     assert.equal(after.onaGenerator, GENERATOR_VERSION);
     assert.ok(Math.abs((after.bounds[1] + after.bounds[3]) / 2 - 50) < 1e-6, 'kept the centre');
 }));
@@ -356,13 +356,9 @@ test('staleCharts: current charts for another centre are stale for an explicit o
     assert.deepEqual([stale.lat, stale.lon], [43.2, -7.6]);
 }));
 
-test('CLI --if-stale with --lat / --lon writes the charts there', () => withTempDir((dir) => {
+test('run --if-stale with --lat / --lon writes the charts there', () => withTempDir((dir) => {
     writeTestCharts(dir, 50, 1, [12]);
-    const out = execFileSync(process.execPath, [SCRIPT, '--out', dir, '--if-stale', '--lat', '43.2', '--lon', '-7.6'], {
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH },
-    });
-    assert.match(out, /Rewriting the test charts: the charts are for 50/);
+    assert.match(runIn(dir, '--if-stale', '--lat', '43.2', '--lon', '-7.6'), /Rewriting the test charts: the charts are for 50/);
     const md = JSON.parse(readFileSync(join(dir, 'ona-grid', 'metadata.json'), 'utf8'));
     assert.ok(Math.abs((md.bounds[1] + md.bounds[3]) / 2 - 43.2) < 1e-6, 'written at the explicit centre');
 }));

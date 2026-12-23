@@ -85,6 +85,8 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     private int _nextOrder = 1;
     private int _chartCount;
     private bool _trackDirty;
+    // The camera version the track was last culled for; -1 after a write.
+    private long _culledFor = -1;
     private bool _markersDirty;
     private long _atlasVersion = -1;
     private (bool In, bool Out)? _zoomButtons;
@@ -320,6 +322,12 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         {
             _trackDirty = false;
             _track.Write(host.Scene, host.Atlas);
+            _culledFor = -1;
+        }
+        if (host.Camera.Version != _culledFor)
+        {
+            _track.Cull(host.Scene, host.Camera);
+            _culledFor = host.Camera.Version;
         }
         if (_markersDirty || atlasMoved)
         {

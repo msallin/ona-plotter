@@ -29,15 +29,27 @@ internal sealed class FakeRouteApi : IRouteApi
         return Routes.ToList();
     }
     public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<RouteGeometry>.Fail("no geometry"));
+        => Task.FromResult(Routes.Find(r => r.Id == SignalKUrls.ExtractRouteId(href)) is { } route
+            ? RouteGeometry.Of(route)
+            : ApiResult<RouteGeometry>.Fail("no geometry"));
+    /// <summary>The server's answer to a create, by id and name.</summary>
+    public Func<string, string, ResourceWriteResult<SignalkRoute>>? CreateHook { get; set; }
     public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
-        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
+        Task.FromResult(CreateHook?.Invoke(id, name)
+            ?? ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
     public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
-        Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
+        Task.FromResult(Routes.Find(r => r.Id == id) is { } route
+            ? ApiResult<SignalkRoute>.Ok(route)
+            : ApiResult<SignalkRoute>.Fail("not found", 404));
 
-    public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default) =>
-        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
+    /// <summary>Runs before a change is answered.</summary>
+    public Func<RouteChanges, Task>? UpdateHook { get; set; }
+    public async Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default)
+    {
+        if (UpdateHook is { } hook) await hook(changes);
+        return ResourceWriteResult<SignalkRoute>.Stored(stored);
+    }
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
 }
@@ -116,8 +128,13 @@ internal sealed class FakeRegionApi : IRegionApi
         => Task.FromResult(Regions.Find(r => r.Id == id) is { } region
             ? ApiResult<SignalkRegion>.Ok(region)
             : ApiResult<SignalkRegion>.Fail("not found", 404));
-    public Task<ResourceWriteResult<SignalkRegion>> CreateCircleAsync(NewRegion region, double lat, double lon, double radiusMeters, CancellationToken ct = default)
-        => Task.FromResult(ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name }));
+    /// <summary>Runs before a new circle is answered.</summary>
+    public Func<Task>? CircleHook { get; set; }
+    public async Task<ResourceWriteResult<SignalkRegion>> CreateCircleAsync(NewRegion region, double lat, double lon, double radiusMeters, CancellationToken ct = default)
+    {
+        if (CircleHook is { } hook) await hook();
+        return ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name });
+    }
     /// <summary>The server's answer to a new polygon.</summary>
     public Func<NewRegion, ResourceWriteResult<SignalkRegion>>? CreateHook { get; set; }
     public Task<ResourceWriteResult<SignalkRegion>> CreatePolygonAsync(NewRegion region, double[][] vertices, CancellationToken ct = default)

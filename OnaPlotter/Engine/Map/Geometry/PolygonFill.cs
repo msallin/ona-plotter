@@ -18,9 +18,10 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// <para><b>Cost.</b> Finding where the rings meet and cutting trapezoids
 /// both sweep down the polygon and look, at every corner, at the edges
 /// beside it: n times the edges a horizontal line crosses, which is a few
-/// for a coastline and n for a comb. Fills run on the one thread the chart
-/// draws on, so the two share <see cref="MaxWork"/>, and a polygon that
-/// needs more is given up on. Regions have no holes; the holes are for
+/// for a coastline and n for a comb. The two share <see cref="MaxWork"/>, and
+/// a polygon that needs more is given up on. Fills run on the one thread the
+/// chart draws on, so <see cref="Start"/> and <see cref="Continue"/> fill a
+/// large one over several frames. Regions have no holes; the holes are for
 /// vector charts, whose areas have them.</para>
 ///
 /// <para>Reuses its buffers: a triangulation allocates only while they grow.
@@ -37,63 +38,109 @@ public sealed class PolygonFill
 
     /// <summary>The vertices earcut looks at before the polygon is cut into
     /// trapezoids instead.</summary>
-    public const int MaxEarWork = 4_000_000;
+    public const int MaxEarWork = 1_000_000;
 
     private readonly Earcut _earcut = new();
     private readonly EvenOddTrapezoids _trapezoids = new();
     private readonly RingContacts _contacts = new();
     private WorldPoint[] _triangles = [];
+    private int _triangleCount;
+    // Of MaxWork, for the polygon being filled.
+    private int _workLeft;
 
     /// <summary>What every polygon so far took together, for a caller that
     /// spreads many over several frames.</summary>
     public long Work { get; private set; }
 
-    /// <summary>Whether the last polygon was cut into trapezoids (tests).</summary>
+    /// <summary>Whether the last polygon is cut into trapezoids.</summary>
     internal bool UsedTrapezoids { get; private set; }
 
+    /// <summary>Whether the last polygon was given up on: it crosses itself
+    /// more than <see cref="RingContacts.MaxCrossings"/> times or takes more
+    /// than <see cref="MaxWork"/>.</summary>
+    public bool TooTangled { get; private set; }
+
+    /// <summary>The triangles of the polygon last filled, three corners each;
+    /// valid until the next is started. Empty for a polygon of no area and
+    /// for one given up on.</summary>
+    public ReadOnlySpan<WorldPoint> Triangles =>
+        TooTangled ? [] : UsedTrapezoids ? _trapezoids.Triangles : _triangles.AsSpan(0, _triangleCount);
+
     /// <summary>
-    /// The triangles, three corners each; valid until the next call. Empty
-    /// for a polygon of no area, and for one that crosses itself more than
-    /// <see cref="RingContacts.MaxCrossings"/> times or takes more than
-    /// <see cref="MaxWork"/>, when <paramref name="tooTangled"/> is true.
+    /// Fills a polygon in one go: its <see cref="Triangles"/>.
     /// </summary>
     /// <param name="points">Every ring's points, unwrapped; a ring may
     /// repeat its first point.</param>
     /// <param name="ringStarts">Where each ring after the first starts,
     /// ascending; empty for one ring.</param>
-    /// <param name="tooTangled">Whether the polygon was given up on.</param>
+    /// <param name="tooTangled">Whether the polygon was given up on
+    /// (<see cref="TooTangled"/>).</param>
     public ReadOnlySpan<WorldPoint> Triangulate(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, out bool tooTangled)
     {
-        int work = MaxWork;
-        var triangles = Fill(points, ringStarts, ref work, out tooTangled);
-        Work += MaxWork - work;
-        return triangles;
+        Start(points, ringStarts);
+        while (!Continue(points, ringStarts, MaxWork)) { }
+        tooTangled = TooTangled;
+        return Triangles;
     }
 
-    private ReadOnlySpan<WorldPoint> Fill(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, scoped ref int work,
-        out bool tooTangled)
+    /// <summary>Starts a polygon that <see cref="Continue"/> fills a part at
+    /// a time; one not finished is dropped.</summary>
+    public void Start(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
-        UsedTrapezoids = false;
-        tooTangled = !_contacts.Find(points, ringStarts, ref work);
-        if (tooTangled) return [];
-        if (!_contacts.Any && HolesInside(points, ringStarts, ref work))
+        TooTangled = UsedTrapezoids = false;
+        _triangleCount = 0;
+        _workLeft = MaxWork;
+        _contacts.Start(points, ringStarts);
+    }
+
+    /// <summary>
+    /// Goes on with the polygon started until it is filled or given up on
+    /// (true), or about <paramref name="maxWork"/> edges were looked at
+    /// (false). Ears are cut in one go, at most <see cref="MaxEarWork"/> on
+    /// top.
+    /// </summary>
+    /// <param name="points">The points given to <see cref="Start"/>.</param>
+    /// <param name="ringStarts">The ring starts given to it.</param>
+    /// <param name="maxWork">The edges to look at now, more than 0.</param>
+    public bool Continue(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, int maxWork)
+    {
+        int given = Math.Min(maxWork, _workLeft), work = given;
+        bool done = Fill(points, ringStarts, ref work);
+        Work += given - work;
+        _workLeft -= given - work;
+        if (done || _workLeft > 0) return done;
+        return TooTangled = true;
+    }
+
+    private bool Fill(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
+    {
+        if (!UsedTrapezoids)
         {
-            var corners = _earcut.Triangulate(points, ringStarts, MaxEarWork);
-            Work += MaxEarWork - _earcut.WorkLeft;
-            if (_triangles.Length < corners.Length) _triangles = new WorldPoint[Math.Max(corners.Length, 2 * _triangles.Length)];
-            for (int i = 0; i < corners.Length; i++) _triangles[i] = points[corners[i]];
-            var filled = _triangles.AsSpan(0, corners.Length);
-            double area = PolygonArea(points, ringStarts);
-            if (Math.Abs(TrianglesArea(filled) - area) <= AreaTolerance * area) return filled;
+            if (!_contacts.Find(ref work)) return false;
+            if (_contacts.TooMany) return TooTangled = true;
+            if (!_contacts.Any && HolesInside(points, ringStarts, ref work) && CutEars(points, ringStarts)) return true;
+            UsedTrapezoids = true;
+            _trapezoids.Start(_contacts.Edges, _contacts.CrossingYs);
         }
-        UsedTrapezoids = true;
-        tooTangled = !_trapezoids.TryCut(_contacts.Edges, _contacts.CrossingYs, ref work);
-        return tooTangled ? [] : _trapezoids.Triangles;
+        return _trapezoids.Cut(_contacts.Edges, ref work);
+    }
+
+    // Fills by ears; false when they take too much work or do not add up to
+    // the polygon's area.
+    private bool CutEars(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
+    {
+        var corners = _earcut.Triangulate(points, ringStarts, MaxEarWork);
+        Work += MaxEarWork - _earcut.WorkLeft;
+        Buffers.EnsureCapacityDiscarding(ref _triangles, corners.Length);
+        for (int i = 0; i < corners.Length; i++) _triangles[i] = points[corners[i]];
+        _triangleCount = corners.Length;
+        double area = PolygonArea(points, ringStarts);
+        return Math.Abs(TrianglesArea(_triangles.AsSpan(0, _triangleCount)) - area) <= AreaTolerance * area;
     }
 
     // Whether every ring after the first is in the first and in no other; the
-    // rings do not meet, so one point of each tells. False once the work is
-    // used up, which leaves none for the trapezoids either.
+    // rings do not meet, so one point of each tells. False also once the work
+    // is used up: trapezoids take any rings.
     private static bool HolesInside(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
     {
         for (int h = 1; h <= ringStarts.Length; h++)

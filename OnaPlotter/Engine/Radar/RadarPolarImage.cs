@@ -148,8 +148,8 @@ public sealed class RadarPolarImage
     /// <see cref="CellsPerSpoke"/>).</summary>
     public ReadOnlySpan<byte> Cells => _cells;
 
-    /// <summary>Whether any row changed since the dirty rows were last taken.</summary>
-    public bool HasDirtyRows
+    /// <summary>Whether any row changed since the dirty rows were last taken (tests).</summary>
+    internal bool HasDirtyRows
     {
         get
         {
@@ -364,22 +364,29 @@ public sealed class RadarPolarImage
     }
 
     // Cell p of the row: the highest-priority byte of the spoke bytes
-    // [p * len / cells, (p + 1) * len / cells), at least one. Same float
-    // arithmetic as radarPaint.js (`(p * cellsPerPx) | 0`), so the cell
-    // bounds match the JS to the byte.
+    // [p * len / cells, (p + 1) * len / cells), at least one. The bounds are
+    // stepped in whole numbers, `over` the remainder: a rounded quotient can
+    // end the last cell one byte short and lose an echo at the rim (107 bytes
+    // into 26 cells).
     // Example: 512 bytes into 128 cells -> cell 3 reduces bytes 12..15.
     private void Reduce(ReadOnlySpan<byte> data)
     {
         ReadOnlySpan<ushort> priority = Palette.Priority;
-        int len = data.Length;
         int cells = CellsPerSpoke;
-        double perCell = len / (double)cells;
+        (int whole, int rest) = Math.DivRem(data.Length, cells);
+        int next = 0;
+        int over = 0;
         for (int p = 0; p < cells; p++)
         {
-            int c0 = (int)(p * perCell);
-            int c1 = (int)((p + 1) * perCell);
-            if (c1 <= c0) c1 = c0 + 1;
-            if (c1 > len) c1 = len;
+            int c0 = next;
+            next += whole;
+            over += rest;
+            if (over >= cells)
+            {
+                over -= cells;
+                next++;
+            }
+            int c1 = Math.Max(next, c0 + 1);
             byte best = data[c0];
             int bestPriority = priority[best];
             for (int c = c0 + 1; c < c1; c++)

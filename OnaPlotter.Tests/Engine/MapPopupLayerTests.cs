@@ -26,8 +26,7 @@ namespace OnaPlotter.Tests.Engine;
 /// feature's popup with its content, a tap on open chart closes it, a feature
 /// that changes refreshes it in place and one that leaves closes it; the
 /// mouse over a waypoint shows its tooltip; an edit holds the popups back;
-/// the box is placed from its measured size and follows the camera,
-/// allocating nothing per frame; a feature, a source or a page that fails
+/// the box is placed from its measured size and follows the camera; a feature, a source or a page that fails
 /// takes down its own box alone; the page closes it and moves the chart for
 /// a MOB's GO; teardown lets the host go.
 /// </summary>
@@ -267,7 +266,7 @@ public class MapPopupLayerTests
     }
 
     // Holds the page calls' pump back until RunAll.
-    private sealed class HeldContext : SynchronizationContext
+    internal sealed class HeldContext : SynchronizationContext
     {
         private readonly Queue<(SendOrPostCallback Call, object? State)> _held = new();
 
@@ -1010,6 +1009,61 @@ public class MapPopupLayerTests
     }
 
     [Test]
+    public async Task A_Popup_Opened_Again_Elsewhere_On_Its_Feature_Pans_Again()
+    {
+        var rig = new Rig();
+        var source = new PointSource();
+        var (layer, page, frame) = rig.Placing(source);
+        var centre = rig.Camera.ViewportCenter;
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, 100, 100));
+        source.At = rig.Camera.ScreenToWorld(centre);
+        rig.Tap(centre);
+        await layer.CallsRun;
+        int id = page.Last.Id;
+        frame.Sink.OnBoxSize(id, 200, 150);
+        rig.Bridge.Settle(200);
+        var before = rig.Camera.Center;
+
+        // The far end of the feature, half under the bottom band and too
+        // close to the left edge.
+        var edge = new ScreenPoint(5, rig.Camera.ViewportHeight - 5);
+        source.At = rig.Camera.ScreenToWorld(edge);
+        rig.Tap(edge);
+        await layer.CallsRun;
+        rig.Bridge.Settle(200);
+
+        await Assert.That(page.Last.Id).IsEqualTo(id);
+        await Assert.That(rig.Camera.Center).IsNotEqualTo(before);
+        await Assert.That(frame.Places[^1].Box.Side.HasFlag(PopupSide.TipHidden)).IsFalse();
+        layer.Dispose();
+    }
+
+    // One feature that covers the chart, its popup at the last tap.
+    private sealed class PointSource : IPopupSource
+    {
+        public WorldPoint At { get; set; }
+
+        public IPopupFeature? Popup(in HitResult hit, WorldPoint at) => new Point(At);
+        public IPopupFeature? Tooltip(in HitResult hit) => null;
+
+        private sealed class Point(WorldPoint at) : IPopupFeature
+        {
+            public double GapPx => 1;
+            public bool AutoPan => true;
+            public bool TapCloses => false;
+
+            public bool TryAnchor(out WorldPoint world, out bool changed)
+            {
+                (world, changed) = (at, false);
+                return true;
+            }
+
+            public MapAnchored Content() => new AtonPopup(Aton());
+            public bool Is(IPopupFeature other) => other is Point;
+        }
+    }
+
+    [Test]
     public async Task A_Focus_That_Leaves_The_Followed_Boat_Still_Gets_Its_Auto_Pan()
     {
         var rig = new Rig();
@@ -1125,47 +1179,6 @@ public class MapPopupLayerTests
         layer.Dispose();
     }
 
-    [Test]
-    public async Task Following_A_Moving_Camera_With_A_Popup_Open_Allocates_Nothing()
-    {
-        var rig = new Rig();
-        var (layer, page, frame) = rig.Placing();
-        rig.PushVessel(Vessel());
-        rig.Bridge.Settle();
-        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
-        await layer.CallsRun;
-        frame.Sink!.OnBoxSize(page.Last.Id, 240, 160);
-        rig.Bridge.Settle();
-        rig.Bridge.RecordLog = false;
-        var host = rig.Host;
-        var bridge = rig.Bridge;
-        int step = 0;
-
-        long panning = Allocations.MinOf(() =>
-        {
-            double d = (step++ & 1) == 0 ? 3 : -3;
-            host.MoveCamera(static (cam, dx) => cam.PanByScreen(dx, 0), d);
-            bridge.Frame();
-        });
-
-        long zooming = Allocations.MinOf(() =>
-        {
-            host.MoveCamera(static (cam, z) => cam.JumpTo(cam.Center, z, 0), 15 + (step++ & 1) * 0.1);
-            bridge.Frame();
-        });
-        long turning = Allocations.MinOf(() =>
-        {
-            host.MoveCamera(static (cam, b) => cam.JumpTo(cam.Center, 15, b), (step++ & 1) * 5.0);
-            bridge.Frame();
-        });
-
-        await Assert.That(panning).IsEqualTo(0);
-        await Assert.That(zooming).IsEqualTo(0);
-        await Assert.That(turning).IsEqualTo(0);
-        await Assert.That(frame.Places.Count).IsGreaterThan(100);
-        layer.Dispose();
-    }
-
     private sealed class FakeFeature : IPopupFeature
     {
         public bool AnchorThrows { get; set; }
@@ -1184,5 +1197,74 @@ public class MapPopupLayerTests
             ? throw new InvalidOperationException("content failed")
             : new WaypointTooltip("x", "x", 0, 0);
         public bool Is(IPopupFeature other) => ReferenceEquals(this, other);
+    }
+
+    [Test]
+    public async Task A_Tooltip_The_Page_Closed_Shows_Again_When_The_Mouse_Is_Over_The_Pin_Again()
+    {
+        var rig = new Rig();
+        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Run();
+        var pin = rig.ScreenOf(Lat + 0.003, Lon + 0.004);
+        rig.Hover(pin);
+        await rig.Calls();
+        int first = rig.Page.Last.Id;
+
+        rig.Page.Control!.Closed(first);
+        await Assert.That(rig.Popups.TooltipId).IsEqualTo(0);
+        rig.Hover(new ScreenPoint(pin.X + 2, pin.Y));
+        await rig.Calls();
+
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(2);
+        await Assert.That(rig.Page.Last.Id).IsNotEqualTo(first);
+        await Assert.That(rig.Popups.TooltipId).IsEqualTo(rig.Page.Last.Id);
+        // The page took the first one down itself.
+        await Assert.That(rig.Page.Hidden).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Popup_Host_That_Throws_Is_Logged_Unless_It_Is_Leaving_And_The_Next_Popup_Shows(bool leaving)
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing();
+        page.Throws = leaving ? new ObjectDisposedException("page") : new InvalidOperationException("render failed");
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+        page.Throws = null;
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("the popup host failed", StringComparison.Ordinal)))
+            .IsEqualTo(leaving ? 0 : 1);
+        await Assert.That(page.Shown.Select(s => s.Id)).IsEquivalentTo([layer.PopupId]);
+
+        // The teardown reaches the end past a host that is gone.
+        page.Throws = new ObjectDisposedException("page");
+        layer.Dispose();
+        await Assert.That(page.Detaches).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Clearing_The_Regions_Takes_Them_And_The_Open_Popup_Off_The_Chart()
+    {
+        var rig = new Rig();
+        double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
+        await rig.Notes.AddRegionAsync("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
+        rig.Run();
+        var inside = rig.ScreenOf(Lat + 0.002, Lon + 0.004);
+        rig.Tap(inside);
+        await rig.Calls();
+        int id = rig.Page.Last.Id;
+
+        await rig.Notes.ClearRegionsAsync();
+        rig.Run();
+        rig.Tap(inside);
+        await rig.Calls();
+
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id]);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
     }
 }

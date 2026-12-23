@@ -28,11 +28,11 @@ always the `t` from JS `performance.now()`, in milliseconds.
     `GlMapEngineSession` and its `IMap*Js` facades, `GlMapLifetime`,
     `NoOpLayers`, `NoRadarHost`, `GlRadarHost`, `GlBench`, `GlTestApi`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
-- `EngineLayeringTests` enforces this both by reflection and over the
-  sources (for what the compiler inlines). The reflection covers every
-  signature, generic constraint, attribute (with its `typeof` arguments),
-  local and IL token, closures and state machines included, and it fails
-  on a token it cannot resolve. There is no exception list.
+- `EngineLayeringTests` enforces this by reflection over every signature,
+  generic constraint, attribute (with its `typeof` arguments), local and
+  IL token, closures and state machines included, and fails on a token it
+  cannot resolve. A constant the compiler inlines leaves no reference and
+  is not seen. There is no exception list.
 - Data both sides share lives below both, in `OnaPlotter.Utilities`: the
   AIS payload DTOs (`AisUpdatePayload`, `AisVesselPayload`,
   `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one wire
@@ -48,7 +48,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
 
 ### 1.2 Composition
 
-Lanes never edit `GlEngineHost`. They register:
+Layers never edit `GlEngineHost`. They register:
 
 - `IFrameStage` (`void Run(double t)`) for a `FramePhase`, through
   `AddStage(phase, stage)` and `RemoveStage`;
@@ -105,7 +105,7 @@ draws if one changed. `Redraw()`: the picture changed though no batch,
 camera or slot chain did (new content in a texture a batch names), so draw;
 called from a stage it is that same frame's draw, with no second frame.
 
-After the frame, even after one that threw, the host re-arms the one wake
+After the frame, even after one that threw, the host sets the one wake
 timer from `MapFrame.NextWakeMs`, the tile-stall deadline and, when no
 frame follows, the label pass the placer's interval holds back
 (`LabelPlacer.NextWorkMs`, §6.2). It asks for the next frame while the
@@ -140,8 +140,10 @@ coast frames (`GlEngineHostTests`), also with stages and a placer at rest
   (`GlEngineHost.NextStageWakeMs`: the label pass the placer's interval
   holds back, `LabelPlacer.NextWorkMs`, §6.2, and every `IWakeSource`
   registered with `AddWakeSource`, such as the label atlas's due
-  compaction or the end of its trial hold, §5.3), re-armed
-  after every frame, from `IGlBridge.Now()`, and never with a zero delay.
+  compaction or the end of its trial hold, §5.3), checked after every
+  frame. The timer is set only for an earlier deadline than the one it
+  runs for, from `IGlBridge.Now()`, and never with a zero delay; one that
+  fires before the deadline is set again for the rest, without a frame.
 - On the browser's `online` event the host calls
   `OnNetworkOnline(performance.now())`, then requests a frame.
 
@@ -192,7 +194,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   anchor: the viewport centre plus `FollowOffsetFraction` × height
   (default -0.1, clamped to ±0.45).
 - Touch slop is 8 px and mouse slop 3 px. A long-press is 700 ms of
-  stillness within 8 px. A pan breaks follow (`PanBreaksFollow = true`): a
+  stillness within 8 px. A pan breaks follow: a
   drag, a fling, an arrow key and an animated move of the centre
   (`MapCamera.MoveTo`). A zoom about the anchor keeps follow.
 - There is no two-finger rotate: a pinch reads only the finger distance.
@@ -229,7 +231,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   does not pinch it. Past the slop it raises `DragStart`, then `DragMove`
   per move, then `DragEnd` on the lift; the camera does not move.
 - A cancel raises `DragEnd` with `Cancelled`, dragging or not, and the
-  lift or cancel releases the capture.
+  lift or cancel releases the capture. So does the lift of a captured press
+  that is no tap: it caught a coasting chart, or came up outside the slop
+  with no move on the way.
 - A captured press lifted inside the slop is a `Tap` carrying its
   `PointerId` (every `Tap` and `DoubleTap` does), and its double-tap never
   zooms the chart.
@@ -256,15 +260,15 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   its zoom leaves the zoom to a pinch under it.
 - The move and the turn are two channels. A `Press`, an
   `InteractionStart` or follow engaging stops the move, not the turn. A
-  move that ends or stops settles the camera once the gestures are idle; a
-  turn does not settle.
+  move that ends or stops settles the camera once the gestures are idle, and
+  so does the end of an eased turn; a turn that snaps does not.
 - A program that places the camera itself (`GlEngineHost.CameraTaken`:
   `MoveCamera`, a bench step) stops the move and settles the camera itself;
   a bench step, which sets the bearing, stops the turn too, and its
   bearing stays until the orientation's angle next changes.
 - A turn of 10° or more from the last target eases; a smaller one snaps,
   or moves the end of a running turn.
-- Per frame nothing is allocated (`CameraAnimatorTests`).
+- Per frame nothing is allocated. See `CameraAnimatorTests`.
 
 ### 3.3c View, orientation and bounds (`ViewLayer`)
 
@@ -283,6 +287,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     already.
   - Follow turned on before the first fix is armed
     (`MapCamera.ArmFollow`), so a pan breaks it then too.
+  - Switched on, with a fix or armed, it stops a coast and a move, and a
+    finger still panning no longer coasts on what it did before.
   - `SetFollowFromJs(false)` reaches the page when a pan breaks follow.
   - A `PanTo` to where the boat already is, while following, does
     nothing. Zoom-to-track without a track zooms about the anchor and
@@ -331,8 +337,10 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     and the marine POIs keep up with the boat, and the next start opens
     where it was.
   - In course-up and head-up the report is
-    `MapCamera.CircumscribedBounds`, so a turn needs no new report. A
-    switch between north up and a turning mode reports at once.
+    `MapCamera.CircumscribedBounds`, so a turn that snaps needs no new
+    report. A switch between north up and a turning mode reports at once,
+    and the eased turn that follows reports where it ended: back at north
+    up, the upright box.
   - `BoundsChanged` stays a gesture-end event.
 - **Context menu** (`ContextMenuLayer`).
   - A long-press or `ContextClick` opens the menu wherever it lands, over
@@ -360,7 +368,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     directions, over 300 ms. A bound key goes to the page, but for Escape
     inside a popup, which closes that popup alone (§10.6).
   - Nothing happens while typing, or with Ctrl, Cmd or Alt held.
-  - A disable while the listener loads wins.
+  - A disable while the listener loads wins. A chart's teardown takes only
+    its own listener away, also when the next chart listens already.
 - **Page callbacks** (`PageCalls`).
   - They run after the frame and start in the order posted.
   - None waits for an earlier one to finish, so a page call that awaits
@@ -383,7 +392,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   frame and still fades). A pan does not show it.
   `SetRangeScaleHiddenAsync` asks for a frame, in which the chip takes
   `.ona-range-scale-hidden`. Only a changed reading crosses to JS; zoom
-  frames allocate nothing (`RangeScaleLayerTests`). Each mount answers an
+  frames allocate nothing. Each mount answers an
   id that every later call names, so a chart torn down after the next one
   mounted leaves the new chip alone. Outside the browser the chip is
   `NoRangeScaleChip`, so the layer is wired alike in tests.
@@ -503,6 +512,15 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - A group's batches are contiguous in the draw order. `FakeGlBridge`
   checks this in every test, and the host's `Debug.Assert` checks it too.
 - Opacity is per chart layer (the tile layer's tint), never per tile.
+- **Hidden batches** (`SceneBuffers.Show(handle, false)`): in the scene
+  with their data, in the renderer with their buffer, and out of the draw
+  order. What is set on one uploads when it is shown again. A layer of many
+  batches hides those the viewport does not touch (`Layers/ViewBox`, over
+  the world copy a feature is drawn in): the AIS trails (§10.1) and the
+  history track's segments. They stay batches of their own, not one merged
+  batch, because each is a coverage group: where two cross, both show.
+- **Moves** (`SceneChanges.Moves`): the same vertices set at another origin
+  cross as `MoveBatch` alone; another order crosses with the draw order.
 
 ### 4.4 Long lines
 
@@ -523,6 +541,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   scene, so the draw order does not change), else taken out of the scene
   as a spare that the next new chunk takes before it makes a batch.
   `Destroy()` destroys the spares too.
+- `Show(false)` hides the stream, the chunks it starts later included
+  (§4.3).
 - Steady appends allocate nothing, and neither does a ring buffer sliding
   across chunk boundaries (`ChunkedBatchTests`).
 
@@ -565,10 +585,11 @@ same before the next batch.
 - The batch calls take the handle's int:
   - `UploadBatch(handle, kind, slot, coverageGroup, origin, bytes)`: the
     slot picks the batch's colour chain (§5.5);
+  - `MoveBatch(handle, origin)`: another origin for the records uploaded;
   - `RemoveBatch(handle)` (freeing a handle the GPU does not hold is a
     no-op);
   - `SetDrawOrder(handles)`.
-- The atlas calls: `BuildSprites(dpr, specs, rectsOut)` (§5.2), and
+- The atlas calls: `BuildSprites(dpr, reset, specs, rectsOut)` (bool, §5.2), and
   `MaxAtlasSize()`, `MeasureLabels(...)`, `DrawLabels(..., reset)` and
   `IsLightTheme()` (§5.3). `PrefersReducedMotion()` reads the system's
   `prefers-reduced-motion` (§10.1).
@@ -607,10 +628,17 @@ same before the next batch.
 - It is rasterised in JS with Canvas 2D at the device pixel ratio, packed
   into one texture of at most 4096 px a side (less where `MAX_TEXTURE_SIZE`
   is smaller), and reported back as rects (`BuildSprites`).
-- It is rebuilt whole when a sprite is added, on a device pixel ratio
-  change, and after a context restore, in the Layers phase. With no
-  sprite nothing crosses. `Version` counts builds, and a layer that wrote
-  rects rewrites them on a new version. See `RenderPartsTests`.
+- A new sprite is drawn into the texture's free room, in the Layers phase,
+  uploaded alone; the ones there keep their rects. The texture is built
+  whole (`reset`), with free room for as many again, when there is no room
+  for a new sprite, on a device pixel ratio change and after a context
+  restore. A whole build leaves out the sprites of an old theme: those
+  neither asked for (`Sprite`) nor read (`SpriteRect`) since
+  `ThemeChanged`, once the layers have had a build to read them again. A
+  sprite left out keeps its index and is drawn again in the frame after it
+  is read. With no sprite nothing crosses. `Version` counts builds and
+  additions, and a layer that wrote rects rewrites them on a new version.
+  See `RenderPartsTests`.
 
 ### 5.3 Label atlas
 
@@ -665,10 +693,10 @@ same before the next batch.
   or its priority rises (a name that becomes a CPA target gets its slot in
   that frame). When the priority of a Distress or Danger label holding a
   slot falls, every left-out Distress and Danger label is tried again in
-  that frame. A Distress or Danger label is left out only when no packing
-  tried (by priority, by size: the tallest, then the widest first) holds the
-  Distress and Danger labels, or it is wider or taller than the atlas, or
-  the renderer measures it as nothing. A full atlas logs a warning once per
+  that frame. A Distress or Danger label is left out only when the
+  Distress and Danger labels alone overflow the atlas (over a hundred at
+  once on a phone), or it is wider or taller than the atlas, or the renderer
+  measures it as nothing. A full atlas logs a warning once per
   spell, a left-out Distress or Danger label an error once per spell
   (`LogGate`). A text the renderer measures as nothing is read again in the
   next two frames, then left out; a compaction in one of them does not count
@@ -708,15 +736,15 @@ same before the next batch.
   pill's drop shadow.
   `LabelLooks.For(light, bigType)`
   gives the dark and `.theme-effective-light` tables, each also under
-  `.map-container.big-type`. Colours resolve against the live theme at each
-  rebuild. On the chart, `GlLabelStyle` (the session's `LabelStyle`
-  layer) keeps them in step with the page: `IMapControlsJs.SetBigTypeAsync`
+  `.map-container.big-type`. Colours come from the chart's theme
+  (`ChartTheme`) at each rebuild. On the chart, `GlLabelStyle` (the
+  session's `LabelStyle` layer) keeps them in step with the page:
+  `IMapControlsJs.SetBigTypeAsync`
   (the page pushes `Settings.BigType`; it is recorded and replayed with the
   control state, and Leaflet, whose labels follow the CSS class, sends
-  nothing) picks the big-type looks, and `RefreshPaletteAsync` (after a
-  theme flip) and `SetNightModeAsync` read the theme
-  (`IGlBridge.IsLightTheme`, the `theme-effective-light` class) and
-  re-resolve the tokens (`SetLooks`, `ThemeChanged`). Text sits on the alphabetic baseline CSS gives it, and runs of
+  nothing) picks the big-type looks, and a theme change picks the light or
+  dark ones (`IGlBridge.IsLightTheme`, the `theme-effective-light` class)
+  and redraws them in the new colours (`SetLooks`, `ThemeChanged`). Text sits on the alphabetic baseline CSS gives it, and runs of
   spaces collapse as in HTML. The tooltip's drop shadow is left out.
 - **Texts cross** in a small array for a frame's new labels and a large
   one for rebuilds, so an incremental call does not marshal thousands of
@@ -740,11 +768,11 @@ same before the next batch.
   labels off and on, texts that change (new entries take stale slots, and
   compact within the largest atlas: bounded and amortised), and sources
   added and removed allocate nothing in the placer, the atlas or the batch,
-  each alone and together (`LabelFlipAllocationTests`); so do the labels
-  toggle, harbour mode and the name zoom over 200 targets and 100 AtoNs
-  (`GlAisLayerTests`), over AtoNs alone, every label going
-  (`AtonLayerTests`), and a camera change with a leader drawn
-  (`PlacedLabelBatchTests`).
+  each alone and together; so do the labels toggle, harbour mode and the
+  name zoom over 200 targets and 100 AtoNs, over AtoNs alone, every label
+  going, and a camera change with a leader drawn. What each draws is in
+  `LabelFlipTests`, `GlAisLayerTests`, `AtonLayerTests` and
+  `PlacedLabelBatchTests`.
 - **Stale room at the largest size.**
   - Every label with no free room looks through the whole list of stale
     slots (the rule under "Stale entries"), the new labels by priority, so
@@ -758,22 +786,16 @@ same before the next batch.
     label that holds a slot, then the waiting ones, each by priority. So a
     waiting label that would only fit in place of one on the chart, a Warn
     label among names included, neither displaces it nor keeps another
-    waiting label out. When that order leaves a Distress or Danger label
-    out, one with these first by size is tried too, and when a Distress
-    label is still out, one with Distress by size, then Danger by size. The
-    one that leaves the fewest Distress, then the fewest Danger labels out
-    is used. The empty pills stay ahead of both. One by size may swap a
-    Distress or Danger label for others of the same priority, so that fewer
-    are out.
+    waiting label out.
   - It compacts when that repack keeps every label that holds a slot and
     takes at least one more in, so it takes no slot away.
   - It also compacts, over lower labels too, when the repack leaves fewer
     Distress or Danger labels out. This serves an alarm wider than every
     lower label's slot.
-  - The compaction packs with the trial's code (`Pack`) in the trial's
+  - The compaction packs with the trial's code (`Pack`) in the same
     order, measures nothing and does not read the size again, so it holds
     exactly what was tried.
-  - The compactions for the stale share and for growth use the first order
+  - The compactions for the stale share and for growth use this order
     too: no waiting lower label, a Warn label among names included, goes
     before one that holds a slot in any compaction.
 - **When it tries and compacts** (`AtlasRoomSchedule`).
@@ -787,14 +809,12 @@ same before the next batch.
     `MinRoomCompactionIntervalMs` (200 ms) after a rebuild, and once more
     when a compaction held back is due. A change inside the hold is tried at
     its end, if a label still waits then.
-  - For a waiting Distress label it runs in that frame, and compacts in it
-    when it takes one more Distress label in. For a waiting Danger label it
-    does so when it takes every Distress and Danger label in; these alone
-    are packed first to know (`UrgentFit`). No interval limits these: alarm
-    texts that change every frame in a full atlas may compact it in each.
-  - When they do not all fit and no Distress label waits, the trial is held
-    like one for lower labels, and a compaction that takes only some of the
-    Danger labels in comes at most once per `RoomTrialHoldMs`.
+  - For a waiting Distress or Danger label it runs in that frame, and
+    compacts in it when it takes one more Distress label in, or every
+    Distress and Danger label. No interval limits these: alarm texts that
+    change every frame in a full atlas may compact it in each. A compaction
+    that takes only some of the Danger labels in comes at most once per
+    `RoomTrialHoldMs`.
   - For lower labels, a compaction that takes every waiting one in comes no
     sooner than `MinRoomCompactionIntervalMs` (200 ms) after the last room
     compaction. Each one doubles the interval, up to 5 s; the first one after
@@ -833,7 +853,7 @@ same before the next batch.
     takes a lower one's slot (never a pill's) or repacks over lower ones.
     A compaction may also pack the labels holding slots less closely than
     they lay, and leave out the last of them.
-- See `GlyphAtlasRoomTests` and `LabelFlipAllocationTests`.
+- See `GlyphAtlasRoomTests` and `LabelFlipTests`.
 - **Label texts.** The own ship's vector label and the MOB line label
   take their strings from `RecentTexts`, the last eight used (a hit moves
   to the front): a figure
@@ -953,7 +973,7 @@ same before the next batch.
   double, narrowed once; it allocates nothing. Pane filters also touch
   the pane's transparent pixels; the chain only touches drawn fragments,
   so a non-zero alpha offset (`m[19]`) does not fill the gaps.
-- **Who sets it.** The charts (`Layers/Charts/SlotColorFilters`), where the
+- **Who sets it.** `Layers/Charts/SlotColorFilters`, where the
   Leaflet chart sets its CSS filters: the chart filter, then the night
   chain, on `BaseCharts` and `ChartOverlays` (`applyChartFilter` on every
   chart layer, then the pane's night filter); the night chain alone on
@@ -1021,9 +1041,8 @@ same before the next batch.
   ranks above Danger. Distress symbols and labels are hard obstacles.
 - Ordinals count every candidate of every source in reading order, so the
   two stages agree.
-- After warm-up the placer allocates nothing (`LabelPlacerPerfTests`), a
-  source flipping its labels off and on or added and removed included
-  (`LabelFlipAllocationTests`).
+- After warm-up the placer allocates nothing, a source flipping its labels
+  off and on or added and removed included.
 - A2 does not need to call `Settle` after programmatic moves for labels to
   update. `BoundsChanged` stays a gesture-end event.
 - With label metrics, the host owns the placer (`GlEngineHost.Labels`).
@@ -1120,13 +1139,13 @@ same before the next batch.
   - `ReplaceSource(current, next, urlTemplate, nowMs, chart?)`
   - `CancelReplacement(source)`
   - `SetActiveChart(source?)`
-  - `OnTileLoaded(id, w, h, nowMs)`, `OnTileFailed(id, httpStatus, nowMs)`,
-    `OnTileLost(id, nowMs)`
+  - `OnTileLoaded(id, w, h, page, pageLayers, nowMs)`,
+    `OnTileFailed(id, httpStatus, nowMs)`
   - `Invalidate()`, `Tick(nowMs)`, `OnNetworkOnline(nowMs)`
 - Read-only: `NextWakeMs`, `IsOffline(source)`, `GridPhaseMs`,
   `IsSwapPending`, `IsSwapStalled(source)`, `CoverageOf(source)`,
-  `TextureBytes`, `ResidentTiles`, `InFlightTiles`, `IsOverBudget`,
-  `SelectCount`, `RetainCount`, `StateOf(key)`.
+  `TextureBytes`, `InFlightTiles`, `IsOverBudget`, `SelectCount`,
+  `RetainCount`, `StateOf(key)`.
 - Construction: `new MapFrame(camera, budget, sink, gridPhaseMs = null)`.
   `gridPhaseMs` is the wake grid's offset, in [0, `RefreshMaxMs`). Null
   draws a random offset, so devices reloaded together don't hit a server
@@ -1151,8 +1170,8 @@ Nothing allocates per call. Spans are valid only during the call.
 - `RequestTiles(Span<int>)`: records `[id, source, z, x(wrapped), y]`.
   Visible tiles come first, nearest the centre, then rings. A tile shown
   in two world copies is requested once.
-- `CancelTiles(Span<int>)`: JS aborts the fetch, drops any decoded
-  texture, and sends no reply.
+- `CancelTiles(Span<int>)`: JS aborts the fetch, drops the tile if it is
+  decoded and waits for its upload, and sends no reply.
 - `FreeTiles(Span<int>)`: freeing an id JS doesn't hold is a no-op.
 - `DrawChanged(chart)`: rebuild the batch from `Selection.Draw`.
 - **Re-entrancy:** a callback may read but must not call into the frame.
@@ -1163,7 +1182,15 @@ Nothing allocates per call. Spans are valid only during the call.
 ### 8.3 Requests, failures and the link
 
 - **Fetch timeout.** Every tile fetch has `MapFrame.FetchTimeoutMs`
-  (15 s). On expiry JS aborts and replies `OnTileFailed(id, 0, now)`.
+  (15 s), the same number as `glTiles.js`'s (`GlInteropParityTests`). On
+  expiry JS aborts and replies `OnTileFailed(id, 0, now)`. The timer ends
+  once the file is there.
+- **Uploads.** Decoded tiles queue in `glTiles.js`. Each frame uploads the
+  first of them before the engine runs, until 2 MB or 4 ms are reached (at
+  least one tile), and replies `OnTileLoaded`; JS asks for another frame
+  while the queue holds any. At most 24 bitmaps are held at a time, the
+  other files wait undecoded. A hidden page has no frames and uploads at
+  once. See `glTiles.test.mjs`.
 - **Ids.** There is one id per request, which also names the texture. Ids
   are never reused while live and keep counting across `Invalidate`. A
   reply for a retired id is stale. A stale `OnTileLoaded` gets an immediate
@@ -1217,6 +1244,13 @@ Nothing allocates per call. Spans are valid only during the call.
   - Swap checks run on replies, on a staged re-selection and once at the
     deadline.
   - A frame with nothing new does nothing and allocates nothing.
+- **Texture budget.** `TileBudget.For`: 96 MB, 48 MB on a slow client, of
+  GPU memory really allocated. JS keeps tiles as layers of 16 MB pages, one
+  tile size per page, and each reply names the page. A page's memory comes
+  back only when its last tile is freed, so over budget `TileCache` evicts
+  the least recently used page that holds no retained tile, whole. A
+  retained tile is never evicted: with one on every page the frame stays
+  over budget (`IsOverBudget`).
 - **Rings.** `TileBudget.RingsFor(chartCount, camera, chart)` runs on
   settle, resize, a chart-list change and after a downshift. Only drawn
   charts count.
@@ -1656,11 +1690,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   each pin's world copy and its batches' shared origin on a camera
   change (the origin, a point near the camera, moves only when a float
   offset from it would err by more than `CameraOrigin.MaxOffsetErrorPx`
-  on screen),
+  on screen, or the camera centre is over half a world away),
   and rewrites only what changed. An active MOB's ping
   (`MobPulse`, frame time) is one quad rewritten per frame, with the
-  next frame requested, only while it reaches the viewport; otherwise
-  the loop rests. The elapsed time on its label is the age of data: a
+  next frame requested, only while it reaches the viewport; otherwise,
+  and on a device set to reduced motion (read when a MOB is added), the
+  loop rests. The elapsed time on its label is the age of data: a
   `TimeProvider` timer due at the next shown step updates it and asks
   for a frame, so no frame stage reads a clock. Pins are the layer's
   state: a context restore, and a pin added while the context is lost,
@@ -1672,12 +1707,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   its track's, the range scale's, the anchor's, the routes', the regions',
   the notes', the circle preview's, the search pin's and the edit tools':
   Layers stages; the anchor's, the waypoints' and the routes' label writers,
-  the edit tools' drawing and the theme colours of §10.8: Labels stages),
-  and the bench scene's once a bench call created it; steady frames and 1 Hz fixes allocate
-  nothing (`GlMapEngineSessionTests`,
+  the edit tools' drawing: Labels stages; the theme colours of §10.8: Input
+  stages), and the bench scene's once a bench call created it; steady
+  frames and 1 Hz fixes allocate
+  nothing. See `GlMapEngineSessionTests`,
   `GlAisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
-  `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests`,
-  `NotesAndPinsTests`).
+  `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests` and
+  `NotesAndPinsTests`.
 
 ### 10.0 Charts, weather, filter and night (`Engine/Layers/Charts`)
 
@@ -1737,7 +1773,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   layer (`GlChartResetTests`).
 - **Costs.** The frame stages cost a check each while nothing is pending;
   steady and panning frames with charts, weather, filter and night
-  allocate nothing (`GlChartLayersTests`).
+  allocate nothing.
 
 ### 10.1 AIS (`Engine/Layers/Ais`)
 
@@ -1751,13 +1787,16 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Origin.** Every AIS batch is written relative to one origin near the
   camera (`Render/CameraOrigin`, shared with `WaypointLayer`): it moves to
   the camera centre only when a float offset from it would err by more
-  than `CameraOrigin.MaxOffsetErrorPx` on screen, and then markers, lines
+  than `CameraOrigin.MaxOffsetErrorPx` on screen, or the centre is over
+  half a world from it (a jump over the antimeridian), and then markers, lines
   and every trail are written again. A camera change that shows a target
   in another world copy rewrites the markers and lines too.
 - **Drawing**, as `aisLayer.js` draws it:
   - `Tracks`: per target a `ChunkedBatch` trail (1.2 px, dashed 2 4,
-    `#94a3b8` at 0.5; 64 records per chunk), in segment numbering, so a
-    fix in and one out write one record and upload at most two chunks.
+    `#94a3b8` at 0.5; 256 records per chunk, so a trail is one draw, or
+    two while it slides over a chunk boundary), in segment numbering, so a
+    fix in and one out write one record and upload at most two chunks. A
+    trail out of view is hidden (§4.3): no draw, no upload.
     Its path lengths restart from 0 past `AisTrails.LengthRestartWorld`,
     so the dash pattern keeps its precision on a long stay.
   - `CpaOverlays`: the COG vectors (1.5 px dashed 6 4 in the vector tone,
@@ -1772,9 +1811,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - `Icons`: the crosses at order 0; the chevrons in their tone's colour
     with the ship glyph and the radar triangles, turned with the map by
     their course and faded by staleness, at order 1; the animated targets
-    at order 2, rewritten every frame while any is up (the beacons'
-    `sart-pulse`, then the CPA-alarm `cpa-danger-pulse` rings over their
-    markers, `AisPulse`), the layer asking for the next frame. Under the
+    at order 2 (the beacons' `sart-pulse`, then the CPA-alarm
+    `cpa-danger-pulse` rings over their markers, `AisPulse`): those in view
+    are rewritten every frame, the layer asking for the next one, and while
+    every ring in view is in the invisible fifth of its period, and no
+    beacon is, the layer names the next ring's start as its wake
+    (`IWakeSource`). With none in view it asks for nothing; the camera move
+    that brings one into view starts it. Under the
     system's reduced motion (`IGlBridge.PrefersReducedMotion`, read at
     start and with every push taken) they hold still, as app.css's
     reduced-motion rules hold Leaflet's (the ring at 1.8x, opaque), and
@@ -1782,9 +1825,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - Every target is a feature of its own: its marker in the copy the
     camera shows (`WorldWrap.NearView`), its lines and crosses continuing
     from it; a trail's points sit next to the origin.
-  - Colours resolve against the theme (`AisColors`: the `--map-*` and
-    `--sev-*` tokens, each ship colour once per theme) and again when the
-    label atlas rebuilds (a theme or night-mode change does). A new
+  - Colours follow the theme (`AisColors`: the `--map-*` and `--sev-*`
+    tokens through `ThemeColors`, §10.8, the ship colours as they are
+    drawn). A new
     sprite is built in the next frame; until then a target keeps the
     sprite it had, and the alarm and buddy tones of every glyph are added
     up front.
@@ -1801,8 +1844,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Costs**: a push applies the payload; the Layers stage rewrites what
   changed. 200 targets at 1 Hz (every one moving, its trail taking a fix
   and dropping one, every trail crossing a chunk boundary, alarm rings
-  pulsing) allocate nothing per update or frame, and no frame is long
-  (`GlAisLayerTests`).
+  pulsing) allocate nothing per update or frame. See `GlAisLayerTests`.
 
 ### 10.2 AtoNs and marine POIs (`Engine/Layers/Marks`)
 
@@ -1860,8 +1902,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   left, and `TryGetShown` the mark under a hit's key now (none once it
   left or while the layer is hidden).
 - Per frame (pans, origin moves, world copies), per hit test and per
-  re-push of known marks nothing is allocated (`AtonLayerTests`,
-  `MarinePoiLayerTests`); `aton-gl.spec.js` checks the marks at the
+  re-push of known marks nothing is allocated. See `AtonLayerTests` and
+  `MarinePoiLayerTests`; `aton-gl.spec.js` checks the marks at the
   server's positions on the fake-data AtoNs (`FAKE_ATONS`).
 
 ### 10.3 Own ship and tracks (`Engine/Layers/OwnShip`)
@@ -1928,8 +1970,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - A hit on the boat is `IsOwnBoat` (`Icons`, 900); the popup host
     (§10.6) reads `LastFix`, `OwnMmsi` and `OwnCallsign`.
 - **`OwnTrackLayer`** is the chart's `ITrackLayer` and `ITrackExtent`, in
-  `Tracks`, 2.5 px at 0.8 in `SpeedColor.PaletteFor` (night mode through
-  `SetNightModeAsync`, which `GlControls` forwards):
+  `Tracks`, 2.5 px at 0.8 in `SpeedColor.PaletteFor` (night mode from the
+  chart's theme, §10.8):
   - the trail (order 0): `TrackRuns` (seed, append, Leaflet's 1000-segment
     cap) as a ring of line records numbered like its segments, handed to a
     `ChunkedBatch` (128 per chunk) as the ring's halves, so a fix encodes
@@ -1945,7 +1987,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Costs**: a steady 1 Hz fix (boat, vector, course, current, laylines,
   rings, a trail at its cap taking a segment), a pulse frame and an idle or
   panning frame allocate nothing; a vector label whose text changes
-  allocates its string (`OwnShipLayerTests`, `OwnTrackLayerTests`).
+  allocates its string. See `OwnShipLayerTests` and `OwnTrackLayerTests`.
 
 ### 10.4 Anchor watch (`Engine/Layers/Anchor`)
 
@@ -1996,8 +2038,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - **Raising**: the pin's edge 0.35 and fill 0.4, the armed circle 0.35
     dashed 4 6 fill 0.02, the line 0.3; the incomplete circle and the trail
     are not dimmed.
-  - Colours resolve against the theme at the start and on every label
-    atlas rebuild; every pin and handle sprite is in the atlas up front.
+  - Colours follow the theme (§10.8); every pin and handle sprite is in the atlas up front.
 - **Fixes.** The rode line takes fresh fixes only: null (none, stale,
   non-finite) takes it off. The circle measures the last fresh fix, so a
   radius, a move or arming while the fix is stale is answered for where
@@ -2042,8 +2083,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   page; one would start a new watch (a new trail, no move mode).
 - **Costs**: idle, panning and copy-change frames, 1 Hz fixes (with a
   trail at its cap sampling and trimming), raise toggles and drag moves
-  (armed and incomplete) allocate nothing (`AnchorLayerTests`,
-  `SwingTrailTests`); `anchor-gl.spec.js` drops, previews, drags and sets
+  (armed and incomplete) allocate nothing. See `AnchorLayerTests` and
+  `SwingTrailTests`; `anchor-gl.spec.js` drops, previews, drags and sets
   on the GL chart, and checks the alarm look both ways.
 
 ### 10.5 Radar (`Engine/Layers/Radar`)
@@ -2126,8 +2167,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     Mercator plane between the points the radius due north and south on
     Leaflet's 6 371 km sphere, centred half way, its east-west radius from
     the longitude span there), inner 1 px dashed 4 5 at 0.4, the outer 2 px
-    solid at 0.9, in `--map-radar-ring` (read again on `RefreshPaletteAsync`
-    and on every label atlas rebuild); rewritten when the count, range or
+    solid at 0.9, in `--map-radar-ring` (it follows the theme, §10.8);
+    rewritten when the count, range or
     colour changes or the latitude moves the outer ring by more than
     0.25 px, otherwise moved by their origin.
 - **The shader** (`RADAR_VS` / `RADAR_FS`): the sampling `RadarRecord`
@@ -2182,8 +2223,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `GlRadarLayerTests` samples the uploaded textures with the record's
   values, as the shader does (one part and four), against the picture.
 - **Costs.** A spoke frame with its upload, a steady frame, and a fix
-  underway with a spoke frame each frame allocate nothing
-  (`GlRadarLayerTests`).
+  underway with a spoke frame each frame allocate nothing.
 - See `GlRadarLayerTests`, `RadarCanvasOracleTests`, `glDraw.test.mjs`,
   `glPrograms.test.mjs`, `glVisibility.test.mjs` and `radar-gl.spec.js`
   (the fake radar on the GL chart, through the real shader: a 1008 close
@@ -2294,7 +2334,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   to JS (`IPopupFrame.Place`: one transform, the tip's x and
   `data-ona-side`, each written only when it changed; a box is hidden until
   its first place). Following a moving camera allocates nothing and re-renders
-  nothing in Blazor (`MapPopupLayerTests`).
+  nothing in Blazor. See `MapPopupLayerTests`.
 - **Auto-pan.** A popup whose feature asks for it (Leaflet's `autoPan`:
   every popup but the AtoN's and the POI's) that cannot sit on its anchor
   once first measured pans the chart so it fits above it
@@ -2303,7 +2343,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   holds the chart: the popup then sits where it can. A pan of the helm's
   own is never undone: where Leaflet's `keepInView` pans back,
   the GL popup stays clamped in the viewport; nor does a live popup's
-  growing content pan again.
+  growing content pan again. Opening it again (a tap elsewhere on the same
+  route) does.
 - **Layering.** The host sits in the chart's upright `.map-viewport` over
   the canvas, under the HUD tier, the controls and the alarm banners, and
   hides with the chart while its context is lost.
@@ -2424,7 +2465,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   A ring further off the view than `RegionLayer.ViewPad` allows is not in
   the scene. It is triangulated once, when it first comes near; past
   `RegionLayer.MaxFrameWork` of that in one frame, the rings left appear in
-  the next ones. A ring wider than half the world is in every copy the view
+  the next ones, and a ring that takes more by itself is cut over several
+  frames and appears whole. A ring wider than half the world is in every copy the view
   reaches, a narrower one in the nearest. Where the copies of a ring wider
   than the world overlap, its fill is darker.
 - **Taps** (§7: the top slot wins). A note's pin wins over a route's line or
@@ -2488,13 +2530,19 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Search pin** (`.search-pin-dot`), in `Icons` at order 700: pulses six
   times when set (`search-pin-pulse`; still under the system's reduced
   motion), asking for frames only while it pulses on screen, then rests.
-- **Theme.** `ThemeColors`, which the anchor, the waypoints, the own ship
-  and the routes use too, resolves a layer's tokens when made and at every
-  rebuild of the label atlas (`GlyphAtlas.Version`), of which a theme change
-  is one, never per frame; what is on the chart recolours in the next
-  frame. The colours change together or, when the page cannot resolve one,
-  not until the next frame that can. The hazard red and the glyph are the
-  same in every theme.
+- **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
+  page's colours and of night mode on a chart: `RefreshPaletteAsync` (after
+  a theme flip) and `SetNightModeAsync` of `GlControls` tell it, and it
+  tells nobody but the host and the label looks. It counts its changes
+  (`Version`) and reads each CSS colour from the page once per version,
+  whoever asks (`Color`). `ThemeColors`, which most layers use, compares
+  the version in the Input phase and calls its layer only when one of the
+  layer's tokens changed, so the first frame after a change is drawn in the
+  new colours. The colours change together or, when the page cannot resolve
+  one, not until the next frame that can. The own track, the edit tools and
+  the charts' night filter compare the version or `IsNight` themselves when
+  they draw. A rebuild of the label atlas reads no colour again. The hazard
+  red and the glyph are the same in every theme.
 - **Costs.** Steady frames, a pan and an unchanged redraw are written to
   allocate nothing.
 - **Other than on Leaflet.** An edge over 180 degrees goes the short way,

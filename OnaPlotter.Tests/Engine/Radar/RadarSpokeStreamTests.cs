@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -12,11 +13,14 @@ using OnaPlotter.Engine.Radar;
 namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
-/// <see cref="RadarSpokeStream"/> against a real WebSocket server on
-/// loopback: whole binary frames (fragmented, larger than the buffer),
-/// the close code and reason (1008 included), a dropped link, a refused
-/// or 401 handshake, the oversize cap, a throwing callback, and that
-/// nothing is reported inside <c>Open</c> or after <c>Close</c>.
+/// <see cref="RadarSpokeStream"/> against a real WebSocket peer: whole
+/// binary frames (fragmented, larger than the buffer), the close code and
+/// reason (1008 included), a dropped link, a refused or 401 handshake, the
+/// oversize cap, a throwing callback, and that nothing is reported inside
+/// <c>Open</c> or after <c>Close</c>. The handshakes and the dropped link
+/// run on loopback; the frames go through memory
+/// (<see cref="MemoryLink"/>), where a large one does not take a thread
+/// hop per network read.
 /// <para>On the server runtime a 1008 close comes back from
 /// <c>ReceiveAsync</c> as a Close message; in the browser it throws with
 /// <c>CloseStatus</c> set. Both reach the same report; the browser path was
@@ -74,12 +78,6 @@ public partial class RadarSpokeStreamTests
         /// <summary>Drops the TCP connection without a close frame.</summary>
         public void DropLink() => _client!.Client.Close(0);
 
-        /// <summary>A close frame without a payload (no status code). The
-        /// managed server cannot send one: for
-        /// <see cref="WebSocketCloseStatus.Empty"/> it puts 1005 on the wire,
-        /// which RFC 6455 forbids.</summary>
-        public ValueTask SendCloseWithoutStatusAsync() => _client!.GetStream().WriteAsync(new byte[] { 0x88, 0x00 });
-
         private async Task<NetworkStream> AcceptTcpAsync()
         {
             using var cts = new CancellationTokenSource(Bound);
@@ -109,6 +107,65 @@ public partial class RadarSpokeStreamTests
         }
     }
 
+    /// <summary>A server's WebSocket and a <see cref="RadarSpokeStream"/>
+    /// whose handshake returns the client's end of it, joined in memory. The
+    /// pipes take any amount, so a send never waits for the reader.</summary>
+    private sealed class MemoryLink
+    {
+        private readonly PipeEnd _serverEnd;
+
+        public MemoryLink(ILogger<RadarSpokeStream>? logger = null)
+        {
+            var unbounded = new PipeOptions(pauseWriterThreshold: 0);
+            Pipe toClient = new(unbounded), toServer = new(unbounded);
+            _serverEnd = new PipeEnd(toServer.Reader, toClient.Writer);
+            Server = WebSocket.CreateFromStream(_serverEnd, new WebSocketCreationOptions { IsServer = true });
+            var client = WebSocket.CreateFromStream(new PipeEnd(toClient.Reader, toServer.Writer), new WebSocketCreationOptions());
+            Stream = new RadarSpokeStream(logger ?? NullLogger<RadarSpokeStream>.Instance, new FakeTimeProvider(),
+                (_, _) => Task.FromResult(client));
+        }
+
+        public WebSocket Server { get; }
+        public RadarSpokeStream Stream { get; }
+
+        /// <summary>A close frame without a payload (no status code). The
+        /// managed server cannot send one: for
+        /// <see cref="WebSocketCloseStatus.Empty"/> it puts 1005 on the wire,
+        /// which RFC 6455 forbids.</summary>
+        public ValueTask SendCloseWithoutStatusAsync() => _serverEnd.WriteAsync(new byte[] { 0x88, 0x00 });
+
+        /// <summary>One end: reads one pipe, writes the other, and ends both
+        /// when disposed.</summary>
+        private sealed class PipeEnd(PipeReader input, PipeWriter output) : Stream
+        {
+            private readonly Stream _in = input.AsStream(), _out = output.AsStream();
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+                _in.ReadAsync(buffer, cancellationToken);
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+                _out.WriteAsync(buffer, cancellationToken);
+            public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+            protected override void Dispose(bool disposing)
+            {
+                _in.Dispose();
+                _out.Dispose();
+                base.Dispose(disposing);
+            }
+
+            public override bool CanRead => true;
+            public override bool CanWrite => true;
+            public override bool CanSeek => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+        }
+    }
+
     /// <summary>Queues every callback as text; frames keep their bytes.</summary>
     private sealed class Listener : IRadarSpokeConnectionEvents
     {
@@ -116,6 +173,7 @@ public partial class RadarSpokeStreamTests
         public readonly List<byte[]> Frames = [];
         public volatile bool CalledInsideOpen;
         public Action<IRadarSpokeConnection>? OnFrameAction;
+        public Exception? OnClosedThrows;
 
         public void OnOpened(IRadarSpokeConnection connection) => Add("open");
 
@@ -126,7 +184,11 @@ public partial class RadarSpokeStreamTests
             OnFrameAction?.Invoke(connection);
         }
 
-        public void OnClosed(IRadarSpokeConnection connection, int closeCode, string? reason) => Add($"close {closeCode} {reason}");
+        public void OnClosed(IRadarSpokeConnection connection, int closeCode, string? reason)
+        {
+            Add($"close {closeCode} {reason}");
+            if (OnClosedThrows is { } ex) throw ex;
+        }
 
         private void Add(string e)
         {
@@ -175,9 +237,9 @@ public partial class RadarSpokeStreamTests
     [Test]
     public async Task BinaryFrames_ArriveWhole_FragmentedOrLargerThanTheBuffer()
     {
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
-        using var ws = await server.AcceptAsync();
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
+        using var ws = link.Server;
         byte[] small = Bytes(100, 1);
         byte[] large = Bytes(200_000, 2);                       // three buffer doublings
         byte[] fragmented = Bytes(30_000, 3);
@@ -204,9 +266,9 @@ public partial class RadarSpokeStreamTests
     {
         // The JS socket decodes a text message to no spokes; it still
         // counts as a frame.
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
-        using var ws = await server.AcceptAsync();
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
+        using var ws = link.Server;
         await ws.SendAsync(Encoding.UTF8.GetBytes("{\"hello\":1}"), WebSocketMessageType.Text, true, default);
         await ws.SendAsync(Bytes(7, 9), WebSocketMessageType.Binary, true, default);
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
@@ -219,9 +281,9 @@ public partial class RadarSpokeStreamTests
     {
         // signalk-server's binary stream manager, for a client that cannot
         // keep up: ws.close(1008, 'Client cannot keep up with data rate').
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
-        using var ws = await server.AcceptAsync();
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
+        using var ws = link.Server;
         await ws.SendAsync(Bytes(1000, 4), WebSocketMessageType.Binary, true, default);
         await ws.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, "Client cannot keep up with data rate", default);
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
@@ -235,10 +297,10 @@ public partial class RadarSpokeStreamTests
         // The managed client reads a close without a payload as 1000; the
         // browser runtime reports 1005. Either is a plain close (backoff)
         // to the state machine; only 1008 is special.
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
-        using var ws = await server.AcceptAsync();
-        await server.SendCloseWithoutStatusAsync();
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
+        using var ws = link.Server;
+        await link.SendCloseWithoutStatusAsync();
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
         await Assert.That(await listener.NextAsync()).IsEqualTo("close 1000 ");
     }
@@ -292,9 +354,9 @@ public partial class RadarSpokeStreamTests
     [Test]
     public async Task AFrameOverTheCap_Reports1009()
     {
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
-        using var ws = await server.AcceptAsync();
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
+        using var ws = link.Server;
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
         try
         {
@@ -310,9 +372,9 @@ public partial class RadarSpokeStreamTests
     [Test]
     public async Task AFrameAtTheCap_IsDelivered()
     {
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
-        using var ws = await server.AcceptAsync();
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
+        using var ws = link.Server;
         await ws.SendAsync(new byte[RadarSpokeStream.MaxFrameBytes], WebSocketMessageType.Binary, true, default);
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
         await Assert.That(await listener.NextAsync()).IsEqualTo($"frame {RadarSpokeStream.MaxFrameBytes}");
@@ -321,11 +383,11 @@ public partial class RadarSpokeStreamTests
     [Test]
     public async Task AThrowingCallback_Reports1011_AndLogsAnError()
     {
-        await using var server = new LoopbackServer();
         var log = new RecordingLogger<RadarSpokeStream>();
-        var (_, listener) = Open(server.Url, log);
+        var link = new MemoryLink(log);
+        var (_, listener) = Open(FakeUrl, link.Stream);
         listener.OnFrameAction = _ => throw new InvalidOperationException("paint bug");
-        using var ws = await server.AcceptAsync();
+        using var ws = link.Server;
         await ws.SendAsync(Bytes(10, 6), WebSocketMessageType.Binary, true, default);
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
         await Assert.That(await listener.NextAsync()).IsEqualTo("frame 10");
@@ -338,16 +400,16 @@ public partial class RadarSpokeStreamTests
     {
         // The state machine closes a socket from its frame or close
         // handling; nothing of that socket may follow.
-        await using var server = new LoopbackServer();
-        var (_, listener) = Open(server.Url);
+        var link = new MemoryLink();
+        var (_, listener) = Open(FakeUrl, link.Stream);
         listener.OnFrameAction = c => c.Close();
-        using var ws = await server.AcceptAsync();
-        // Send until the client is gone.
+        using var ws = link.Server;
         using var bound = new CancellationTokenSource(Bound);
         try
         {
-            for (int i = 0; i < 10_000; i++)
+            for (int i = 0; i < 20; i++)
                 await ws.SendAsync(Bytes(100, i), WebSocketMessageType.Binary, true, bound.Token);
+            // Until the client is gone.
             var buffer = new byte[16];
             while (ws.State == WebSocketState.Open) await ws.ReceiveAsync(buffer, bound.Token);
         }

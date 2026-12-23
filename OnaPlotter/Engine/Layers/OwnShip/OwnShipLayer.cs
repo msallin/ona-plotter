@@ -68,9 +68,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <para><b>Resets.</b> Everything drawn is the layer's own state: a context
 /// restore re-uploads it and the atlases rebuild, and the page's re-push
 /// after an engine reset (<see cref="MapFrameBuilder.InvalidateRenderer"/>,
-/// then frames) lands on the same state. Colours are read again on
-/// <see cref="RefreshPaletteAsync"/> and on every label-atlas rebuild (a
-/// theme or night-mode change).</para>
+/// then frames) lands on the same state. The colours follow the theme
+/// (<see cref="OwnShipColors"/>).</para>
 ///
 /// <para>A steady 1 Hz frame and every frame allocate nothing; a vector
 /// label whose text changes allocates its new string. The own-boat popup
@@ -165,7 +164,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _track = track ?? throw new ArgumentNullException(nameof(track));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _listeners = listeners is null ? [] : [.. listeners];
-        _colors = new OwnShipColors(host, glyphs, OnColors);
+        _colors = new OwnShipColors(host, OnColors);
         _markers = new OwnShipMarkers(host.Scene, host.Atlas);
         _pulse = new DestinationPulseMarker(host, OwnShipMarkers.PulseOrder);
         _lines = new OwnShipLines(host.Scene);
@@ -292,12 +291,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         return Task.CompletedTask;
     }
 
-    public Task RefreshPaletteAsync()
-    {
-        if (!_disposed) _colors.Refresh();
-        return Task.CompletedTask;
-    }
-
     /// <summary>
     /// Hides the course line while the active route is being edited
     /// (<c>activeRouteLayer.js</c> <c>setActiveOverlayHidden</c>, through
@@ -410,11 +403,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         {
             _currentRecord = current;
             if (_shipLines) SetCurrent(current);
-            else if (_current.IsVisible)
-            {
-                _current.Clear();
-                _currentDirty = true;
-            }
         }
         else if (frame.ClearCurrent)
         {
@@ -489,6 +477,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         {
             bool originMoved = _origin.Update(camera);
             if (ResolveBoatCopy() | originMoved) FiguresDirty();
+            _ringsDirty |= _lines.RingsStray(camera.Scale);
             _cameraVersion = camera.Version;
         }
         if (_host.Atlas.Version != _atlasVersion)

@@ -13,6 +13,8 @@ namespace OnaPlotter.Tests;
 /// pipeline so the assertions focus on the publisher's behaviour
 /// (raise on add, clear on remove, skip server-emitted echoes, retry
 /// on failure, etc.) without entangling the rule + manager logic.
+/// The fake answers at once or when a test completes its task source, and
+/// the publisher continues inside that call, so nothing waits.
 /// The end-to-end "alarm on plotter A surfaces as a banner on
 /// plotter B" lives in <see cref="MultiInstancePlotterTests"/>.
 /// </summary>
@@ -145,13 +147,6 @@ public class AlarmPublisherTests
         public Func<string, NotificationPayload, ApiResult<string>>? RaiseHandler { get; set; }
         public Func<string, NotificationPayload, Task<ApiResult<string>>>? AsyncRaiseHandler { get; set; }
 
-        /// <summary>Fires once for every <see cref="ClearAsync"/> call.
-        /// Lets tests await a clear deterministically instead of polling
-        /// the <see cref="Cleared"/> list with sleeps. Subscribers that
-        /// only care about a specific id filter on <c>e</c> in their
-        /// handler.</summary>
-        public event Action<string>? OnCleared;
-
         public Task<ApiResult> AcknowledgeAsync(string id, CancellationToken ct = default)
             => Task.FromResult(ApiResult.Ok);
         public List<string> Silenced { get; } = [];
@@ -180,7 +175,6 @@ public class AlarmPublisherTests
         public Task<ApiResult> ClearAsync(string id, CancellationToken ct = default)
         {
             Cleared.Add(id);
-            OnCleared?.Invoke(id);
             return AsyncClearHandler?.Invoke(id) ?? Task.FromResult(ApiResult.Ok);
         }
 
@@ -239,8 +233,6 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, api, tracker);
 
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
-        // Yield to give the fire-and-forget RaiseAsync time to complete.
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(1);
         await Assert.That(api.Raised[0].Path).IsEqualTo("notifications.environment.depth.belowSurface");
@@ -259,13 +251,11 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, api, tracker);
 
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
-        await Task.Yield();
         await Assert.That(api.Raised.Count).IsEqualTo(1);
         var raisedId = "id-1";
 
         // Local rule stops firing - alarm leaves active set.
         mgr.Set();
-        await Task.Yield();
 
         await Assert.That(api.Cleared).Contains(raisedId);
         await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsFalse();
@@ -282,15 +272,12 @@ public class AlarmPublisherTests
         client.Connect();
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), signalk: client);
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
-        await Task.Yield();
 
         client.Disconnect();
         mgr.Set();
-        await Task.Yield();
         await Assert.That(api.Cleared).IsEmpty();
 
         client.Connect();
-        await Task.Yield();
 
         await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
     }
@@ -306,11 +293,9 @@ public class AlarmPublisherTests
         client.Connect();
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), signalk: client);
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
-        await Task.Yield();
 
         client.Disconnect();
         client.Connect();
-        await Task.Yield();
 
         await Assert.That(api.Cleared).IsEmpty();
         await Assert.That(api.Raised.Count).IsEqualTo(2);
@@ -332,10 +317,8 @@ public class AlarmPublisherTests
 
         var alarm = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger);
         mgr.Set(alarm);
-        await Task.Yield();
         mgr.Set(alarm);    // re-render, same alarm
         mgr.Set(alarm);    // again
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(1);
     }
@@ -363,7 +346,6 @@ public class AlarmPublisherTests
             TargetKey: "notifications.navigation.anchor.position",
             Acknowledger: serverAck);
         mgr.Set(serverAlarm);
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(0);
     }
@@ -382,7 +364,6 @@ public class AlarmPublisherTests
             new AlarmInfo(AlarmRuleId.Sart, "SART", "Beacon", AlarmSeverity.Danger),
             new AlarmInfo(AlarmRuleId.Approach, "APPROACH", "100m to WP", AlarmSeverity.Warn),
             new AlarmInfo(AlarmRuleId.ServerNotification, "FUTURE_RULE", "msg", AlarmSeverity.Warn));
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(0);
     }
@@ -407,13 +388,11 @@ public class AlarmPublisherTests
 
         var alarm = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger);
         mgr.Set(alarm);
-        await Task.Yield();
         // First raise failed: ownership released, ID not tracked.
         await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsFalse();
 
         // Trigger another change (alarm message ticks down).
         mgr.Set(alarm with { Message = "Depth 1.7m" });
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(2);
         await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsTrue();
@@ -438,7 +417,6 @@ public class AlarmPublisherTests
                 TargetKey: "vessels.urn:mrn:imo:mmsi:222"),
             new AlarmInfo(AlarmRuleId.Cpa, "CPA", "Calypso", AlarmSeverity.Warn,
                 TargetKey: "vessels.urn:mrn:imo:mmsi:333"));
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(3);
         await Assert.That(api.Raised.Select(r => r.Path)).IsEquivalentTo([
@@ -467,7 +445,6 @@ public class AlarmPublisherTests
         mgr.Set(
             new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger),
             new AlarmInfo(AlarmRuleId.WindShift, "WIND SHIFT", "y", AlarmSeverity.Warn));
-        await Task.Yield();
         await Assert.That(api.Raised.Count).IsEqualTo(2);
 
         await pub.DisposeAsync();
@@ -493,7 +470,6 @@ public class AlarmPublisherTests
         // race where an event fires between the unsubscribe and the
         // subscriber-list update.
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger));
-        await Task.Yield();
 
         await Assert.That(api.Raised.Count).IsEqualTo(0);
     }
@@ -512,12 +488,10 @@ public class AlarmPublisherTests
         var shallow = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger);
         var wind = new AlarmInfo(AlarmRuleId.WindShift, "WIND SHIFT", "y", AlarmSeverity.Warn);
         mgr.Set(shallow, wind);
-        await Task.Yield();
         await Assert.That(api.Raised.Count).IsEqualTo(2);
         await Assert.That(api.Cleared.Count).IsEqualTo(0);
 
         mgr.Set(wind);    // shallow gone, wind stays
-        await Task.Yield();
 
         await Assert.That(api.Cleared.Count).IsEqualTo(1);
         // Wind shift's path is still tracked.
@@ -539,18 +513,9 @@ public class AlarmPublisherTests
         var tracker = new PublishedAlarmTracker();
         // Deferred raise via TCS so we can drive the ordering: the
         // raise is in flight while the OnAlarmsChanged for the clear
-        // fires. RunContinuationsAsynchronously prevents the SetResult
-        // call from inlining the publisher's continuation onto the
-        // test thread (which would change the observed ordering).
-        var raiseTcs = new TaskCompletionSource<ApiResult<string>>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
+        // fires.
+        var raiseTcs = new TaskCompletionSource<ApiResult<string>>();
         api.AsyncRaiseHandler = (_, _) => raiseTcs.Task;
-        // Signal that fires when ClearAsync runs for our late id, so
-        // the test awaits the event rather than polling the Cleared
-        // list.
-        var lateClearSeen = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        api.OnCleared += id => { if (id == "late-id") lateClearSeen.TrySetResult(); };
         await using var pub = new AlarmPublisher(mgr, api, tracker);
 
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger));
@@ -564,18 +529,7 @@ public class AlarmPublisherTests
         // in _raised; fires ClearAsync directly.
         raiseTcs.SetResult(ApiResult<string>.Ok("late-id"));
 
-        // Wait for ClearAsync to run, with a generous deadline that
-        // only matters when the scheduler genuinely starves us. The
-        // happy path completes in microseconds.
-        await lateClearSeen.Task.WaitAsync(TimeSpan.FromSeconds(2));
         await Assert.That(api.Cleared).Contains("late-id");
-    }
-
-    /// <summary>Yields until the fire-and-forget continuations scheduled
-    /// by RunContinuationsAsynchronously TCS completions have run.</summary>
-    private static async Task Settle()
-    {
-        for (int i = 0; i < 20; i++) await Task.Delay(1);
     }
 
     [Test]
@@ -592,9 +546,7 @@ public class AlarmPublisherTests
 
         var warn = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 2.1m", AlarmSeverity.Warn);
         mgr.Set(warn);
-        await Settle();
         mgr.Set(warn with { Severity = AlarmSeverity.Danger, Message = "Depth 1.4m" });
-        await Settle();
 
         await Assert.That(api.Raised.Count).IsEqualTo(2);
         await Assert.That(api.Raised[1].Body.State).IsEqualTo("alarm");
@@ -614,13 +566,10 @@ public class AlarmPublisherTests
 
         var warn = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 2.1m", AlarmSeverity.Warn);
         mgr.Set(warn);
-        await Settle();
         mgr.Set(warn with { Severity = AlarmSeverity.Danger });
-        await Settle();
 
         await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
         mgr.Set();
-        await Settle();
         await Assert.That(api.Cleared).IsEquivalentTo(["id-1", "id-2"]);
     }
 
@@ -633,9 +582,7 @@ public class AlarmPublisherTests
 
         var a = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger);
         mgr.Set(a);
-        await Settle();
         mgr.Set(a with { Message = "Depth 1.7m" });
-        await Settle();
 
         await Assert.That(api.Raised.Count).IsEqualTo(1);
     }
@@ -652,7 +599,7 @@ public class AlarmPublisherTests
         var pending = new Queue<TaskCompletionSource<ApiResult<string>>>();
         api.AsyncRaiseHandler = (_, _) =>
         {
-            var tcs = new TaskCompletionSource<ApiResult<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tcs = new TaskCompletionSource<ApiResult<string>>();
             pending.Enqueue(tcs);
             return tcs.Task;
         };
@@ -670,10 +617,8 @@ public class AlarmPublisherTests
             var id = $"id-{++n}";
             issued.Add(id);
             pending.Dequeue().SetResult(ApiResult<string>.Ok(id));
-            await Settle();
         }
         mgr.Set();
-        await Settle();
 
         await Assert.That(api.Cleared).IsEquivalentTo(issued);
         await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsFalse();
@@ -687,20 +632,17 @@ public class AlarmPublisherTests
         // key are serialised: the re-raise goes out after the clear.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var clearTcs = new TaskCompletionSource<ApiResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clearTcs = new TaskCompletionSource<ApiResult>();
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
         var a = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger);
 
         mgr.Set(a);
-        await Settle();
         api.AsyncClearHandler = _ => clearTcs.Task;
         mgr.Set();
         mgr.Set(a);
-        await Settle();
         await Assert.That(api.Raised.Count).IsEqualTo(1);
 
         clearTcs.SetResult(ApiResult.Ok);
-        await Settle();
 
         await Assert.That(api.Raised.Count).IsEqualTo(2);
     }
@@ -720,17 +662,14 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
 
         mgr.Set(Shallow());
-        await Task.Yield();
         await Assert.That(api.Silenced).IsEmpty();
 
         mgr.Set(Shallow(audible: false));
-        await Task.Yield();
         await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-1" });
 
         // Later ticks (message updates) don't repeat the silence, and
         // the mute is not a reason to raise again.
         mgr.Set(Shallow(audible: false) with { Message = "Depth 1.7m" });
-        await Task.Yield();
         await Assert.That(api.Silenced.Count).IsEqualTo(1);
         await Assert.That(api.Raised.Count).IsEqualTo(1);
     }
@@ -745,11 +684,8 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
 
         mgr.Set(Shallow());
-        await Task.Yield();
         mgr.Set(Shallow(audible: false));
-        await Task.Yield();
         mgr.Set(Shallow(audible: false) with { Message = "Depth 1.7m" });
-        await Task.Yield();
 
         await Assert.That(api.Silenced.Count).IsEqualTo(1);
     }
@@ -762,20 +698,16 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
 
         mgr.Set(Shallow(AlarmSeverity.Warn));
-        await Task.Yield();
         mgr.Set(Shallow(AlarmSeverity.Warn, audible: false));
-        await Task.Yield();
         await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-1" });
 
         // Escalation lifts the mute: a fresh raise, which the server
         // mints as a new, sounding notification.
         mgr.Set(Shallow(AlarmSeverity.Danger));
-        await Task.Yield();
         await Assert.That(api.Raised.Count).IsEqualTo(2);
         await Assert.That(api.Silenced.Count).IsEqualTo(1);
 
         mgr.Set(Shallow(AlarmSeverity.Danger, audible: false));
-        await Task.Yield();
         await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-1", "id-2" });
     }
 
@@ -793,7 +725,6 @@ public class AlarmPublisherTests
         await Assert.That(api.Silenced).IsEmpty();
 
         gate.SetResult(ApiResult<string>.Ok("id-late"));
-        await Task.Yield();
         await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-late" });
     }
 
@@ -813,7 +744,6 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), store: store);
 
         mgr.Set(Shallow());
-        await Task.Yield();
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
             id: "id-1", status: SilencedStatus(), methodIncludesSound: false);
 
@@ -823,7 +753,6 @@ public class AlarmPublisherTests
         // The manager now reports it muted; the server already holds the
         // silence, so the publisher must not send it again.
         mgr.Set(Shallow(audible: false));
-        await Task.Yield();
         await Assert.That(api.Silenced).IsEmpty();
     }
 
@@ -838,7 +767,6 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
 
         mgr.Set(Shallow());
-        await Task.Yield();
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
             id: "someone-else", status: SilencedStatus());
 
@@ -853,7 +781,6 @@ public class AlarmPublisherTests
         await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
 
         mgr.Set(Shallow());
-        await Task.Yield();
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
             id: "id-1", status: SilencedStatus() with { Silenced = false });
 
@@ -867,7 +794,6 @@ public class AlarmPublisherTests
         var store = new ServerNotificationStore();
         var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
         mgr.Set(Shallow());
-        await Task.Yield();
         await pub.DisposeAsync();
 
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",

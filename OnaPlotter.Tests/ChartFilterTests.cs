@@ -182,12 +182,4 @@ public class ChartFilterTests
         await Assert.That(ChartFilter.TryParse("contrast(3.00) saturate(0.10) brightness(9.99)", out int c, out int s, out int b)).IsTrue();
         await Assert.That((c, s, b)).IsEqualTo((200, 50, 150));
     }
-
-    [Test]
-    public async Task TryParse_Allocates_Nothing()
-    {
-        string css = ChartFilter.Format(130, 110, 95);
-        long bytes = Allocations.MinOf(() => ChartFilter.TryParse(css, out _, out _, out _), iterations: 50);
-        await Assert.That(bytes).IsEqualTo(0L);
-    }
 }

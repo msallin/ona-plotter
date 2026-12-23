@@ -44,13 +44,12 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
-    /// <param name="glyphs">The label atlas attached to it (theme changes).</param>
     /// <param name="view">The view, whose place search sets the pin.</param>
-    public SearchPinLayer(GlEngineHost host, GlyphAtlas glyphs, ViewLayer view)
+    public SearchPinLayer(GlEngineHost host, ViewLayer view)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _colors = new ThemeColors(host, glyphs, OnColors, StrokeToken);
+        _colors = new ThemeColors(host, OnColors, StrokeToken);
         _batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
         _sprite = new AtlasSprite(host.Atlas);
         // Up front, so the pin is drawn in the frame it is set.
@@ -97,7 +96,7 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
             double p = (t - _start) / PulseMs;
             _dirty = true;
             if (p >= Pulses) _pulsing = false;
-            else pulse = Pulse(p - Math.Floor(p));
+            else pulse = Easing.ThereAndBack(Easing.Phase(p, 1));
         }
         if (!_dirty) return;
         // The dot is its own origin: a pan writes nothing new.
@@ -119,19 +118,7 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
         _atlasVersion = atlas.Version;
         // Off screen it needs no frames of its own; a camera that brings it
         // back runs this again.
-        if (_pulsing && IsOnScreen(at)) _host.RequestFrame();
-    }
-
-    /// <summary>How far into the keyframe a pulse is at <paramref name="p"/>
-    /// of it: 0 at both ends, 1 half way, each half eased in and out.</summary>
-    internal static double Pulse(double p) => Easing.CubicBezier(p < 0.5 ? 2 * p : 2 - 2 * p, 0.42, 0, 0.58, 1);
-
-    private bool IsOnScreen(WorldPoint at)
-    {
-        var camera = _host.Camera;
-        var screen = camera.WorldToScreen(at);
-        return screen.X > -SizePx && screen.X < camera.ViewportWidth + SizePx
-            && screen.Y > -SizePx && screen.Y < camera.ViewportHeight + SizePx;
+        if (_pulsing && ViewBox.Shows(camera, at, SizePx)) _host.RequestFrame();
     }
 
     /// <summary>Takes the pin off the engine. Idempotent.</summary>

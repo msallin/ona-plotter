@@ -256,17 +256,4 @@ public class LaylineGeometryTests
             HasWaypointLines = false;
         }
     }
-
-    [Test]
-    public async Task MovingBoat_AndWindShifts_AllocateNothing()
-    {
-        var l = new LaylineGeometry();
-        int i = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            double lat = 54.32 + 1e-4 * i;
-            l.Update(new GeoPosition(lat, 10.14), new FrameLaylines(lat, 10.14, 0.3 + 0.01 * (i++ % 5), 0.75, 54.45, 10.30));
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
 }

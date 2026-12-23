@@ -228,5 +228,11 @@ internal sealed class MemoryKeyValueStore : IKeyValueStore
     public Dictionary<string, string> Values { get; } = [];
     public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult(Values.GetValueOrDefault(key));
     public Task SetAsync(string key, string value, CancellationToken ct = default) { Values[key] = value; return Task.CompletedTask; }
-    public Task RemoveAsync(string key, CancellationToken ct = default) { Values.Remove(key); return Task.CompletedTask; }
+    /// <summary>Runs before a key is removed.</summary>
+    public Func<string, Task>? RemoveHook { get; set; }
+    public async Task RemoveAsync(string key, CancellationToken ct = default)
+    {
+        if (RemoveHook is { } hook) await hook(key);
+        Values.Remove(key);
+    }
 }

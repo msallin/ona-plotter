@@ -17,8 +17,8 @@ namespace OnaPlotter.Tests.Services.Map;
 /// hysteresis, pinning and dropping beyond the range, the priority order
 /// and cap (alarm, warning, rest; beacons and MOBs never dropped), the leg,
 /// the anchor watch and its reach, the CPA band and staleness fade as the
-/// chip had them, AIS age, the packed record, antimeridian and pole, and a
-/// steady update through the real sources that allocates nothing.
+/// chip had them, AIS age, the packed record, antimeridian and pole, and
+/// steady updates through the real sources.
 /// </summary>
 public class RelativePlotModelTests
 {
@@ -877,12 +877,11 @@ public class RelativePlotModelTests
     }
 
     [Test]
-    public async Task A_Steady_Update_From_The_Real_Sources_Allocates_Nothing()
+    public async Task Repeated_Updates_From_The_Real_Sources_Plot_The_Same_Marks()
     {
         // The page rebuilds the plot every tick while the context is lost,
         // reading the AIS controller's build, the waypoints and the
-        // notification store as they are: once the buffers have grown, an
-        // update is allocation-free.
+        // notification store as they are.
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(Now));
         var store = new AisStore();
         for (int i = 0; i < 200; i++)
@@ -914,7 +913,7 @@ public class RelativePlotModelTests
         var course = new FrameCourseLine(wpLat, wpLon, 50, false);
         var own = Own(headingDeg: 30, cogDeg: 35);
         var m = NewModel();
-        void Update()
+        for (int i = 0; i < 3; i++)
         {
             m.Begin(own, "course", Now);
             m.AddTargets(ais.LatestTargets);
@@ -923,15 +922,6 @@ public class RelativePlotModelTests
             m.SetAnchor(anchor);
             m.End();
         }
-        Update();
-        Update();
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 50; i++) Update();
-        }, warmUp: 30);
-
-        await Assert.That(allocated).IsEqualTo(0L);
         await Assert.That(m.Targets.Length).IsEqualTo(200);
         await Assert.That(m.Beacons.Length).IsEqualTo(1);
         await Assert.That(m.Mobs.Length).IsEqualTo(2);

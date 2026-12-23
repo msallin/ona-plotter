@@ -79,6 +79,7 @@ internal sealed class OwnShipLines : IDisposable
     private int _ringsDrawn;
     private double _ringsBaseNm;
     private double _ringsPerWorld;
+    private double _ringsStray;
     private Rgba _ringsColor;
     private float[] _records = new float[(CourseLineGeometry.RingSegments + 1) * LineRecord.Floats];
     private bool _disposed;
@@ -191,12 +192,14 @@ internal sealed class OwnShipLines : IDisposable
         {
             _scene.Remove(Rings);
             _ringsLength = 0;
+            _ringsStray = 0;
             return;
         }
         double perWorld = Projection.MetersPerWorldUnit(lat);
         double largest = rings.RadiusMeters(rings.Drawn - 1);
+        _ringsStray = _ringsLength > 0 ? Math.Abs(largest / perWorld - largest / _ringsPerWorld) : 0;
         bool same = _ringsLength > 0 && rings.Drawn == _ringsDrawn && rings.BaseNm == _ringsBaseNm && color == _ringsColor
-            && Math.Abs(largest / perWorld - largest / _ringsPerWorld) * scale <= RingTolerancePx;
+            && !RingsStray(scale);
         if (!same)
         {
             int floats = rings.Drawn * DistanceRings.Segments * LineRecord.Floats;
@@ -206,9 +209,15 @@ internal sealed class OwnShipLines : IDisposable
             _ringsBaseNm = rings.BaseNm;
             _ringsColor = color;
             _ringsPerWorld = perWorld;
+            _ringsStray = 0;
         }
         _scene.Set(Rings, b, _ringRecords.AsSpan(0, _ringsLength), RingsOrder);
     }
+
+    /// <summary>Whether the rings as written are too far off to stay at
+    /// <paramref name="scale"/>: zooming in shows what the last fix let
+    /// pass.</summary>
+    public bool RingsStray(double scale) => _ringsStray * scale > RingTolerancePx;
 
     /// <summary>How far, in screen px, the largest ring may stray with the
     /// latitude before the rings are written again.</summary>
@@ -230,7 +239,7 @@ internal sealed class OwnShipLines : IDisposable
     private void Grow(int records)
     {
         int floats = records * LineRecord.Floats;
-        if (_records.Length < floats) Array.Resize(ref _records, Math.Max(floats, 2 * _records.Length));
+        Buffers.EnsureCapacityKeeping(ref _records, floats);
     }
 
     /// <summary>Destroys the batches. Idempotent.</summary>

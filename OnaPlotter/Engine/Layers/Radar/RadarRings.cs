@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Radar;
 
@@ -33,10 +34,6 @@ internal sealed class RadarRings
     /// <summary>The rings are written again once the latitude moves the
     /// outer ring by more than this, in screen px.</summary>
     public const double TolerancePx = 0.25;
-
-    // L.CRS.Earth.R, the radius Leaflet's circles use.
-    private const double EarthRadiusMetres = 6_371_000;
-    private const double DegToRad = Math.PI / 180;
 
     private static readonly double[] UnitCos = Unit(Math.Cos);
     private static readonly double[] UnitSin = Unit(Math.Sin);
@@ -127,14 +124,14 @@ internal sealed class RadarRings
     // the projected north and south points.
     private static (double TopY, double RadiusX, double RadiusY, double MidY) Ellipse(double metres, double lat, double lon)
     {
-        double latR = metres / EarthRadiusMetres / DegToRad;
+        double latR = metres / GeoMath.EarthRadiusMeters / GeoMath.DegToRad;
         double top = Projection.ToWorld(Math.Min(lat + latR, Projection.MaxLatitude), lon).Y;
         double bottom = Projection.ToWorld(Math.Max(lat - latR, -Projection.MaxLatitude), lon).Y;
         double mid = (top + bottom) / 2;
         double lat2 = Projection.ToLatLon(new WorldPoint(0.5, mid)).Lat;
-        double lngR = Math.Acos((Math.Cos(latR * DegToRad) - Math.Sin(lat * DegToRad) * Math.Sin(lat2 * DegToRad))
-            / (Math.Cos(lat * DegToRad) * Math.Cos(lat2 * DegToRad))) / DegToRad;
-        if (double.IsNaN(lngR) || lngR == 0) lngR = latR / Math.Cos(DegToRad * lat);
+        double lngR = Math.Acos((Math.Cos(latR * GeoMath.DegToRad) - Math.Sin(lat * GeoMath.DegToRad) * Math.Sin(lat2 * GeoMath.DegToRad))
+            / (Math.Cos(lat * GeoMath.DegToRad) * Math.Cos(lat2 * GeoMath.DegToRad))) / GeoMath.DegToRad;
+        if (double.IsNaN(lngR) || lngR == 0) lngR = latR / Math.Cos(GeoMath.DegToRad * lat);
         return (top, lngR / 360, mid - top, mid);
     }
 

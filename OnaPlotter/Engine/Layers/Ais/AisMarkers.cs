@@ -18,7 +18,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <item><see cref="Animated"/>: what moves every frame, the distress
 /// beacons' pulsing bullseyes and the CPA-alarm pulse rings
 /// (<see cref="AisPulse"/>), the rings over their markers as the CSS
-/// <c>::after</c> ring is. Under <see cref="ReducedMotion"/> they hold
+/// <c>::after</c> ring is; only those in view are written. Under <see cref="ReducedMotion"/> they hold
 /// still and are written only when they change.</item>
 /// </list>
 /// <para><b>World copies.</b> Each target is a feature of its own: its
@@ -63,6 +63,7 @@ internal sealed class AisMarkers
     // Per slot, for the vessel of _generation[slot].
     private int[] _generation = [];
     private WorldPoint[] _drawn = [];
+    private DrawnCopies _copies;
     private int[] _sprite = [];
     // The sprite the last write drew for the slot, -1 for none.
     private int[] _shown = [];
@@ -148,10 +149,11 @@ internal sealed class AisMarkers
     }
 
     /// <summary>Whether the camera shows a drawn target in another world
-    /// copy than the one it was written in: one projection per target,
-    /// more only for one off screen.</summary>
+    /// copy than the one it was written in. Looks at the targets only when
+    /// one may be (<see cref="DrawnCopies"/>).</summary>
     public bool CopiesMoved(AisScene scene, MapCamera camera)
     {
+        if (!_copies.MayMove(camera)) return false;
         var positions = scene.Positions;
         int slots = Math.Min(scene.SlotCount, _generation.Length);
         for (int slot = 0; slot < slots; slot++)
@@ -184,6 +186,7 @@ internal sealed class AisMarkers
 
         int markers = 0, crosses = 0, rings = 0;
         _animatedCount = 0;
+        _copies.Clear();
         for (int slot = 0; slot < slots; slot++)
         {
             if (!scene.IsLive(slot)) continue;
@@ -195,6 +198,7 @@ internal sealed class AisMarkers
             }
             var drawn = WorldWrap.NearView(positions[slot], camera);
             _drawn[slot] = drawn;
+            _copies.Add(drawn.X);
 
             var identity = scene.Static(slot);
             bool beacon = labels.IsBeacon(slot, out string? category);
@@ -227,47 +231,51 @@ internal sealed class AisMarkers
         // Beacons first, then rings, so a ring draws over its bullseye.
         for (int i = 0; i < rings; i++) Add(ref _animated, ref _animatedCount, (_rings[i], Motion.Ring));
 
-        SetOrRemove(Markers, _markerRecords, markers, MarkerOrder);
-        SetOrRemove(Crosses, _crossRecords, crosses, CrossOrder);
+        _scene.SetOrRemove(Markers, _origin, _markerRecords.AsSpan(0, markers * QuadRecord.Floats), MarkerOrder);
+        _scene.SetOrRemove(Crosses, _origin, _crossRecords.AsSpan(0, crosses * QuadRecord.Floats), CrossOrder);
         if (_animatedCount == 0) _scene.Remove(Animated);
         _stillStale = true;
     }
 
-    /// <summary>Rewrites the animated targets for frame time
-    /// <paramref name="t"/>; true when they move, so the next frame is
-    /// wanted (never under <see cref="ReducedMotion"/>).</summary>
-    public bool WriteAnimated(double t, AisScene scene)
+    /// <summary>Rewrites the animated targets <paramref name="camera"/>
+    /// shows for frame time <paramref name="t"/>. Returns the frame time the
+    /// next frame is wanted at: <paramref name="t"/> or earlier for the next
+    /// one, a later time while only faded-out rings are in view, null when
+    /// nothing moves (<see cref="ReducedMotion"/>, or no animated target in
+    /// view; a camera that brings one into view runs this again).</summary>
+    public double? WriteAnimated(double t, AisScene scene, MapCamera camera)
     {
-        if (_animatedCount == 0 || (_reducedMotion && !_stillStale)) return false;
-        _stillStale = false;
+        if (_animatedCount == 0 || (_reducedMotion && !_stillStale)) return null;
         var opacities = scene.Opacities;
         var (beaconScale, beaconOpacity) = _reducedMotion ? (1.0, 1.0) : AisPulse.Beacon(t);
         var (ringScale, ringOpacity) = _reducedMotion ? (AisPulse.StillRingScale, 1.0) : AisPulse.Ring(t);
         var ringRect = _atlas.SpriteRect(_ring);
+        bool beacons = false, rings = false;
         int n = 0;
         for (int i = 0; i < _animatedCount; i++)
         {
             var (slot, motion) = _animated[i];
+            bool isBeacon = motion == Motion.Beacon;
+            var full = isBeacon ? _atlas.SpriteRect(_shown[slot]) : ringRect;
+            if (full.IsEmpty) continue;
             var drawn = _drawn[slot];
-            AtlasRect rect;
-            double opacity;
-            if (motion == Motion.Beacon)
+            if (!_reducedMotion)
             {
-                rect = Scaled(_atlas.SpriteRect(_shown[slot]), beaconScale);
-                opacity = beaconOpacity;
+                // As far as it gets at its largest; the ring's sprite is that.
+                double reach = Math.Max(full.WidthPx, full.HeightPx) / 2 * (isBeacon ? AisPulse.BeaconMaxScale : 1);
+                if (!ViewBox.Shows(camera, drawn, reach)) continue;
+                if (isBeacon) beacons = true;
+                else rings = true;
             }
-            else
-            {
-                rect = Scaled(ringRect, ringScale / AisPulse.RingMaxScale);
-                opacity = ringOpacity;
-            }
-            if (rect.IsEmpty) continue;
+            var rect = Scaled(full, isBeacon ? beaconScale : ringScale / AisPulse.RingMaxScale);
             QuadRecord.WriteSprite(Grow(ref _animatedRecords, n), (float)(drawn.X - _origin.X), (float)(drawn.Y - _origin.Y),
-                rect, 0, 0, 0, northUp: false, Rgba.White.WithOpacity(opacity * opacities[slot]));
+                rect, 0, 0, 0, northUp: false, Rgba.White.WithOpacity((isBeacon ? beaconOpacity : ringOpacity) * opacities[slot]));
             n++;
         }
-        SetOrRemove(Animated, _animatedRecords, n, AnimatedOrder);
-        return !_reducedMotion;
+        _scene.SetOrRemove(Animated, _origin, _animatedRecords.AsSpan(0, n * QuadRecord.Floats), AnimatedOrder);
+        _stillStale = false;
+        if (beacons || (rings && ringOpacity > 0)) return t;
+        return rings ? AisPulse.NextRing(t) : null;
     }
 
     /// <summary>
@@ -330,7 +338,7 @@ internal sealed class AisMarkers
 
     private static void Add<T>(ref T[] items, ref int count, T item)
     {
-        if (count == items.Length) Array.Resize(ref items, Math.Max(16, items.Length * 2));
+        Buffers.EnsureCapacityKeeping(ref items, count + 1);
         items[count++] = item;
     }
 
@@ -341,17 +349,10 @@ internal sealed class AisMarkers
         crosses++;
     }
 
-    private void SetOrRemove(BatchHandle batch, float[] records, int count, int order)
-    {
-        if (count == 0) _scene.Remove(batch);
-        else _scene.Set(batch, _origin, records.AsSpan(0, count * QuadRecord.Floats), order);
-    }
-
     // The span of record `index`, growing the array to hold it.
     private static Span<float> Grow(ref float[] records, int index)
     {
-        int need = (index + 1) * QuadRecord.Floats;
-        if (records.Length < need) Array.Resize(ref records, Math.Max(need, records.Length * 2));
+        Buffers.EnsureCapacityKeeping(ref records, (index + 1) * QuadRecord.Floats);
         return records.AsSpan(index * QuadRecord.Floats, QuadRecord.Floats);
     }
 

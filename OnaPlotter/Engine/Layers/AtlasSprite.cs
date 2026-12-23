@@ -20,7 +20,7 @@ internal sealed class AtlasSprite(SpriteAtlas atlas)
         int index = atlas.Sprite(spec);
         if (index == _current) return;
         if (spec != _spec with { Fill = spec.Fill, Stroke = spec.Stroke }) _previous = -1;
-        else if (!atlas.SpriteRect(_current).IsEmpty) _previous = _current;
+        else if (atlas.Holds(_current)) _previous = _current;
         (_spec, _current) = (spec, index);
     }
 

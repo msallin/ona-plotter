@@ -40,15 +40,16 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <c>zoomend</c>) and rewrites the markers and lines when a target moved or
 /// changed, the sprites were rebuilt, the camera shows a target in another
 /// world copy or the origin moved; the animated targets are rewritten every
-/// frame while there are any, unless the system asks for less motion. The
+/// frame while one is in view, unless the system asks for less motion, and
+/// while every ring in view has faded out the engine rests until the next one
+/// starts (<see cref="IWakeSource"/>). The
 /// Labels stage draws what the placer placed. A frame with no push, no
 /// change and nothing animating writes nothing.</para>
 /// <para><b>Origin.</b> Every batch is written relative to one origin near
 /// the camera (<see cref="CameraOrigin"/>), so a target stays exact on
 /// screen at any zoom; when it moves, everything is written again.</para>
-/// <para><b>Theme and motion.</b> A theme or night-mode change rebuilds the
-/// label atlas (<see cref="GlLabelStyle"/>); the layer reads its colours
-/// again on that rebuild. Whether the system asks for less motion is read
+/// <para><b>Theme and motion.</b> The colours follow the theme
+/// (<see cref="AisColors"/>). Whether the system asks for less motion is read
 /// at start and with every push taken, so a change of the setting applies
 /// within a push.</para>
 /// <para><b>Warning chips.</b> A CPA-warning chip shows while the mouse
@@ -61,7 +62,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <see cref="VesselFocused"/>. Every per-frame and per-push path allocates
 /// nothing in steady state.</para>
 /// </summary>
-public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabelStyle, IOwnPositionListener, IDisposable
+public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, IPlacedLabelStyle, IOwnPositionListener, IDisposable
 {
     /// <summary>Draw order of the labels in <see cref="SceneSlot.Labels"/>
     /// (under an active MOB) and of the leaders in
@@ -75,7 +76,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
     private static readonly Task<bool> Refused = Task.FromResult(false);
 
     private readonly GlEngineHost _host;
-    private readonly GlyphAtlas _glyphs;
+    private readonly CameraAnimator _animator;
     private readonly ILogger _logger;
     private readonly AisColors _colors;
     private readonly AisMarkers _markers;
@@ -103,25 +104,28 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
     private bool _linesDirty;
     private long _spriteVersion = -1;
     private long _cameraVersion = -1;
-    private long _glyphVersion;
     // The warning target whose chip a tap opened, and the one the mouse is on.
     private string? _pinnedChip;
     private string? _hoveredChip;
+    // When the next alarm ring starts, while those in view have faded out
+    // and nothing else moves.
+    private double? _nextPulse;
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="glyphs">The engine's label atlas, which draws the labels.</param>
+    /// <param name="animator">The chart's camera animations, which a focus glides by.</param>
     /// <param name="logger">Where refused pushes and skipped entries are reported.</param>
     /// <param name="time">The clock of the scene's data ages; the system
     /// clock when null.</param>
-    public GlAisLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, TimeProvider? time = null)
+    public GlAisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger, TimeProvider? time = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _glyphs = glyphs ?? throw new ArgumentNullException(nameof(glyphs));
+        _animator = animator ?? throw new ArgumentNullException(nameof(animator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Scene = new AisScene(time ?? TimeProvider.System, logger);
         Candidates = new AisLabelCandidates(Scene);
-        _colors = new AisColors(host.Bridge);
+        _colors = new AisColors(host, OnColors);
         _markers = new AisMarkers(host.Scene, host.Atlas);
         _markers.AddFixedSprites(_colors);
         _markers.ReducedMotion = host.Bridge.PrefersReducedMotion();
@@ -130,7 +134,6 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
         _labels = new PlacedLabelBatch(host, glyphs, Candidates, LabelOrder, LeaderWidthPx, _colors.AlarmLine, this);
         _labelsStage = new LabelsStage(this);
         _labelZoom = host.Camera.Zoom;
-        _glyphVersion = glyphs.Version;
         _onGesture = OnGesture;
         _onHover = OnHover;
 
@@ -138,6 +141,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
         host.HoverChanged += _onHover;
         host.AddStage(FramePhase.Layers, this);
         host.AddStage(FramePhase.Labels, _labelsStage);
+        host.AddWakeSource(this);
         host.AddHitSource(this);
         host.AddLabelSource(Candidates);
     }
@@ -151,10 +155,6 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
     /// <summary>The Signal K server the popups' flag images come
     /// from.</summary>
     public string? SignalKBaseUrl { get; private set; }
-
-    /// <summary>The chart's camera animations, which a focus glides by; null
-    /// (tests) jumps.</summary>
-    public CameraAnimator? Animator { get; set; }
 
     /// <summary>The parts and their batches (tests).</summary>
     internal AisMarkers Markers => _markers;
@@ -217,8 +217,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
         // Through the animator: it eases to a near vessel, and lands on the
         // zoom a running move goes to, where a jump would stop between two
         // zoom steps.
-        if (Animator is { } animator) animator.PanTo(WorldWrap.NearView(Scene.Positions[slot], _host.Camera));
-        else _host.MoveCamera(static (camera, p) => camera.JumpTo(WorldWrap.NearView(p, camera)), Scene.Positions[slot]);
+        _animator.PanTo(WorldWrap.NearView(Scene.Positions[slot], _host.Camera));
         VesselFocused?.Invoke(context);
         return Taken;
     }
@@ -227,9 +226,8 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
     /// popup host opens its popup.</summary>
     public event Action<string>? VesselFocused;
 
-    /// <summary>The own fix (any freshness: a stale one keeps the boat at
-    /// its last position, as on Leaflet), where every own CPA projection
-    /// starts; null draws none. The own-ship layer feeds it with every fix.
+    /// <summary>The own fix, where every own CPA projection starts; null
+    /// while there is none or it is stale, and then none is drawn. The own-ship layer feeds it with every fix.
     /// A new fix rewrites the lines alone, and only while an overlay has an
     /// own CPA point; an unchanged one costs nothing.</summary>
     public void SetBoatPosition(double? lat, double? lon)
@@ -297,6 +295,10 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
         if (kind == AisLabelKind.Name) tint = Rgba.White.WithOpacity(Scene.Opacities[slot]);
     }
 
+    /// <summary>When the next alarm ring starts, while no frame is due
+    /// before it.</summary>
+    double? IWakeSource.NextWakeMs => _nextPulse;
+
     // --- Frame -------------------------------------------------------------------------------
 
     // The Layers phase.
@@ -311,8 +313,10 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
             _cameraVersion = camera.Version;
         }
         ApplyChanges();
-        // Names follow the zoom once it rests, as Leaflet's zoomend.
-        if (_host.Gestures.IsIdle) _labelZoom = camera.Zoom;
+        _trails.Cull(camera);
+        // Names follow the zoom once it rests, as Leaflet's zoomend: no finger
+        // is on it and no animated zoom is under way.
+        if (_host.Gestures.IsIdle && _animator.TargetZoom == camera.Zoom) _labelZoom = camera.Zoom;
         Candidates.Rebuild(new AisLabelView(_harborMode, _labelsVisible, _labelZoom, _hoveredChip ?? _pinnedChip));
         long sprites = _host.Atlas.Version;
         if (_geometryDirty || sprites != _spriteVersion)
@@ -329,7 +333,9 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
             _lines.Write(Scene, _markers.Drawn, _colors, _origin.Value, _boat);
             _linesDirty = false;
         }
-        if (_markers.WriteAnimated(t, Scene)) _host.RequestFrame();
+        double? pulse = _markers.WriteAnimated(t, Scene, camera);
+        if (pulse <= t) _host.RequestFrame();
+        _nextPulse = pulse > t ? pulse : null;
     }
 
     // The scene's changes since the last frame: removals, then the
@@ -384,28 +390,14 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
         _trailsDirty = false;
     }
 
-    // The Labels phase: a theme change (the label atlas rebuilt) re-reads
-    // the colours, then the labels the placer placed are drawn.
-    private void RunLabels()
-    {
-        if (_glyphs.Version != _glyphVersion)
-        {
-            RefreshColors();
-            _glyphVersion = _glyphs.Version;
-        }
-        _labels.Write(_origin.Value);
-    }
+    // The Labels phase: the labels the placer placed.
+    private void RunLabels() => _labels.Write(_origin.Value);
 
-    // A label atlas rebuild is rare (a theme, the type size, the device
-    // pixel ratio, a context restore, a compaction); the rewrite it costs
-    // here is dropped by the scene wherever nothing changed.
-    private void RefreshColors()
+    private void OnColors()
     {
-        _colors.Refresh();
         _markers.AddFixedSprites(_colors);
         _labels.LeaderColor = _colors.AlarmLine;
         _geometryDirty = true;
-        _host.RequestFrame();
     }
 
     // A tap on a warning's segment or crosses opens its chip; a tap anywhere
@@ -449,12 +441,14 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IPlacedLabe
         _host.HoverChanged -= _onHover;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveStage(FramePhase.Labels, _labelsStage);
+        _host.RemoveWakeSource(this);
         _host.RemoveHitSource(this);
         _host.RemoveLabelSource(Candidates);
         _markers.Destroy();
         _lines.Destroy();
         _trails.Destroy();
         _labels.Dispose();
+        _colors.Dispose();
     }
 
     private sealed class LabelsStage(GlAisLayer layer) : IFrameStage

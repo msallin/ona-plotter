@@ -41,6 +41,32 @@ public class DangerLabelsTests
     // ---- Collisions between Danger labels ----
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task FourHundredDangerLabels_OnOneSpotOrCrowded_AreAllPlaced(bool oneSpot)
+    {
+        var camera = Camera();
+        var scene = oneSpot ? BenchLabelScenes.OneSpot(camera) : BenchLabelScenes.AlarmCrowd(camera);
+        var placer = new LabelPlacer(camera, BenchLabelScenes.Metrics, budgetMs: Unbounded, minPassInterval: TimeSpan.Zero);
+        placer.AddSource(new FakeLabelSource(scene));
+
+        placer.Tick(0);
+
+        await Assert.That(scene.Length).IsEqualTo(400);
+        await Assert.That(Keys(placer)).IsEquivalentTo(scene.Select(c => (int)c.Key));
+    }
+
+    [Test]
+    public async Task CrowdedScenes_AreTheSameEveryTime()
+    {
+        var camera = Camera();
+        var crowd = BenchLabelScenes.AlarmCrowd(camera);
+        await Assert.That(crowd.SequenceEqual(BenchLabelScenes.AlarmCrowd(camera))).IsTrue();
+        await Assert.That(crowd.All(c => c.Priority == LabelPriority.Danger)).IsTrue();
+        await Assert.That(BenchLabelScenes.OneSpot(camera).Select(c => c.Anchor).Distinct().Count()).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task TwoOnOneSpot_BothPlaced_TheSecondBelowWithALeader()
     {
         var camera = Camera();
@@ -552,6 +578,25 @@ public class DangerLabelsTests
             if (shown && firstShown < 0) firstShown = frame;
         }
         await Assert.That(firstShown).IsEqualTo(38);
+    }
+
+    [Test]
+    public async Task ANameRaisedToDanger_IsShownOnce_BeforeTheNextPass()
+    {
+        // The lower pass has published the name; the raise comes within the
+        // pass interval, so that pass's result is still what is composed.
+        var camera = Camera();
+        var name = At(camera, 1, LabelPriority.NamedVessel, 600, 500, w: 40, symbol: 28);
+        var source = new FakeLabelSource(name);
+        var placer = Placer(camera, Stepping(0), minPassInterval: LabelPlacer.DefaultMinPassInterval);
+        placer.AddSource(source);
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+
+        source.Set(name with { Priority = LabelPriority.Danger });
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+        await Assert.That(Label(placer, 1).Priority).IsEqualTo(LabelPriority.Danger);
     }
 
     private static SteppingTimeProvider Stepping(double ms) => new(TimeSpan.FromMilliseconds(ms));

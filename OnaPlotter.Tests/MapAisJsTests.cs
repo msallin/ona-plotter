@@ -8,8 +8,8 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins the IMapAisJs wrapper around the leafletInterop.js AIS / AtoN
 /// surface. Same shape as <see cref="MapAnchorJsTests"/>: happy paths
-/// via the recording fake, dispose gate via MarkDisposed, swallow /
-/// propagate behaviour via the throw-next flags.
+/// via the recording fake, results and propagation via its throw-next
+/// flags. A page that goes away: <see cref="MapFacadeLifetimeTests"/>.
 /// </summary>
 public class MapAisJsTests
 {
@@ -162,42 +162,6 @@ public class MapAisJsTests
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("setHarborMode");
         await Assert.That((bool)fake.Calls[0].args[0]!).IsFalse();
-    }
-
-    [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAisJs(fake);
-
-        sut.MarkDisposed();
-        await sut.UpdateAisTargetsAsync(Update());
-        await sut.SetAtonsAsync([]);
-        await sut.SetAtonsVisibleAsync(true);
-        await sut.SetOwnMmsiAsync("x");
-        await sut.SetHarborModeAsync(true);
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapAisJs(fake);
-
-        await sut.SetAtonsVisibleAsync(true);
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapAisJs(fake);
-
-        await sut.SetOwnMmsiAsync("x");
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
 
     [Test]

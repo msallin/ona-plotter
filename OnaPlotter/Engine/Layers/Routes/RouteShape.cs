@@ -96,13 +96,20 @@ internal sealed class RouteShape
     }
 
     // Point i, in the copy of the world that goes on from the point before,
-    // or in the one its longitude says.
+    // or in the one its longitude says. Taken into the world first: many
+    // turns round it the steps are lost in the rounding, and a line worlds
+    // long has as many copies to choose from (ShiftFor).
     private void Project(int i, double lat, double lon, bool asGiven = false)
     {
         _geo[2 * i] = lat;
         _geo[2 * i + 1] = lon;
         var p = Projection.ToWorld(lat, lon);
-        _world[i] = i == 0 || asGiven ? p : new WorldPoint(WorldWrap.Continue(p.X, _world[i - 1].X), p.Y);
+        if (!asGiven)
+        {
+            double x = Projection.WrapX(p.X);
+            p = new WorldPoint(i == 0 ? x : WorldWrap.Continue(x, _world[i - 1].X), p.Y);
+        }
+        _world[i] = p;
     }
 
     /// <summary>Takes the world copy <paramref name="camera"/> shows; true

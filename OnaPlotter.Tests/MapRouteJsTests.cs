@@ -6,8 +6,8 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins the IMapRouteJs wrapper around the leafletInterop.js route +
 /// active-route surface. Mirrors <see cref="MapAnchorJsTests"/> in
-/// shape: happy paths via the recording fake, dispose gate via
-/// MarkDisposed, swallow / propagate via the throw-next flags.
+/// shape: happy paths via the recording fake, propagation via its
+/// throw-next flags. A page that goes away: <see cref="MapFacadeLifetimeTests"/>.
 /// </summary>
 public class MapRouteJsTests
 {
@@ -108,40 +108,6 @@ public class MapRouteJsTests
         await sut.ClearCourseLineAsync();
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("clearCourseLine");
-    }
-
-    [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapRouteJs(fake);
-
-        sut.MarkDisposed();
-        await sut.UpdateRouteAsync("r", null, new[] { new[] { 0.0, 0.0 } }, totalNm: 0);
-        await sut.RemoveRouteAsync("r");
-        await sut.ClearActiveRouteAsync();
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapRouteJs(fake);
-
-        await sut.ClearActiveRouteAsync();
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapRouteJs(fake);
-
-        await sut.SetActiveOverlayHiddenAsync(true);
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
 
     [Test]

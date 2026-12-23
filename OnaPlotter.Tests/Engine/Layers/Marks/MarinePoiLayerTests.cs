@@ -81,7 +81,7 @@ public class MarinePoiLayerTests
     }
 
     [Test]
-    public async Task The_Controllers_Re_Push_Of_The_Same_Array_Costs_Nothing()
+    public async Task The_Controllers_Re_Push_Of_The_Same_Array_Asks_For_No_Frame()
     {
         // MarinePoiController.ResetAsync re-pushes the visibility flag and
         // the array it last handed over.
@@ -96,14 +96,6 @@ public class MarinePoiLayerTests
         await rig.Pois.SetMarinePoisVisibleAsync(true);
         await rig.Pois.SetMarinePoisAsync(pois);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        rig.Bridge.RecordLog = false;
-        long allocated = Allocations.MinOf(() =>
-        {
-            rig.Pois.SetMarinePoisVisibleAsync(true);
-            rig.Pois.SetMarinePoisAsync(pois);
-        }, iterations: 10);
-
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     [Test]

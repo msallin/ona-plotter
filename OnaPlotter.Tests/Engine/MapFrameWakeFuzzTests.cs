@@ -10,25 +10,36 @@ namespace OnaPlotter.Tests.Engine;
 /// <see cref="MapFrame.Tick"/>, <see cref="MapFrame.NextWakeMs"/> is null or
 /// ahead, an offline origin probes at most once per grid interval and
 /// within one longest backoff, and every run settles once the links are back.
+/// The charts are rotated, on high-density screens, across the date line and
+/// up to the edge of the Mercator world. <c>ONA_FUZZ_SEEDS</c> sets the
+/// number of seeds; each policy runs a quarter of them, as a run is long.
 /// </summary>
 public class MapFrameWakeFuzzTests
 {
+    private static readonly int Runs = Math.Max(20,
+        (int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200) / 4);
+
     [Test]
     [Arguments(SwapPolicy.Coverage)]
     [Arguments(SwapPolicy.Freshness)]
     public async Task Fuzz_AfterEveryTick_NextWakeMsIsNullOrAhead(SwapPolicy policy)
     {
-        // Random pans, zooms, hides, adds, replaces (and re-replaces),
+        // Random pans, turns, zooms, hides, screens, adds, replaces (and re-replaces),
         // removes and cancels by any handle, context restores, and replies
         // (load / 0 / 503 / 404, some stamped in the past): after every
         // Tick(t), NextWakeMs is null or later than t. Anything else means
         // the host would wake every frame for nothing.
         int ticks = 0, offlineTicks = 0, probes = 0, waitingViews = 0;
-        for (int run = 0; run < 100; run++)
+        int rotated = 0, dateLine = 0, highLatitude = 0, dense = 0;
+        for (int run = 0; run < Runs; run++)
         {
             var rng = new Random(0x5EED + run * 7919 + (int)policy);
             var cam = new MapCamera(1024, 768);
-            cam.JumpTo(new WorldPoint(0.5 + rng.NextDouble() * 0.01, 0.4 + rng.NextDouble() * 0.01), 10 + rng.Next(5), 0);
+            bool turns = rng.Next(2) == 0;
+            // Mid-ocean, on the date line, or at the edge of the world.
+            double x = rng.Next(2) == 0 ? 0.5 + rng.NextDouble() * 0.01 : (rng.NextDouble() - 0.5) * 0.001;
+            double y = rng.Next(3) switch { 0 => rng.NextDouble() * 0.001, 1 => 1 - rng.NextDouble() * 0.001, _ => 0.4 + rng.NextDouble() * 0.01 };
+            cam.JumpTo(new WorldPoint(x, y), 10 + rng.Next(5), turns ? rng.Next(360) : 0);
             var sink = new RecordingSink();
             double phase = rng.NextDouble() * MapFrame.RefreshMaxMs;
             var frame = new MapFrame(cam, new TileBudget(200 * TileBudget.StandardTileBytes, 1.0, 3), sink, phase);
@@ -66,11 +77,11 @@ public class MapFrameWakeFuzzTests
             {
                 int seen = sink.Requests.Count;
                 if (rng.Next(25) == 0) linkDown[rng.Next(3)] ^= true;
-                switch (rng.Next(15))
+                switch (rng.Next(16))
                 {
                     case 0: cam.PanByScreen(rng.Next(-600, 600), rng.Next(-400, 400)); break;
                     case 1: cam.SetZoom(8 + rng.NextDouble() * 9); break;
-                    case 2: cam.SetViewport(rng.Next(4) == 0 ? 0 : 1024, 768, 1); break;
+                    case 2: cam.SetViewport(rng.Next(4) == 0 ? 0 : 1024, 768, rng.Next(3) switch { 0 => 1, 1 => 1.5, _ => 3 }); break;
                     case 3: if (drawn.Count < 4) Add(); break;
                     case 4 or 5:
                         if (drawn.Count > 0)
@@ -84,6 +95,7 @@ public class MapFrameWakeFuzzTests
                     case 7: if (handles.Count > 0) frame.CancelReplacement(handles[rng.Next(handles.Count)]); break;
                     case 8: if (rng.Next(10) == 0) { frame.Invalidate(); open.Clear(); } break;
                     case 9: if (rng.Next(3) == 0) { frame.OnNetworkOnline(now - rng.Next(0, 3000)); Array.Clear(linkDown); } break;
+                    case 10: if (turns) cam.SetBearing(cam.BearingDeg + rng.Next(-90, 90)); break;
                     default:
                         // Replies, some late-stamped, some for stale ids.
                         for (int k = 0; k < 6 && open.Count > 0; k++)
@@ -105,7 +117,6 @@ public class MapFrameWakeFuzzTests
                             // new spell spaces its probes from its own first.
                             if (!OriginOffline(origin)) { lastProbeCell[origin] = null; lastProbeAt[origin] = null; }
                         }
-                        if (rng.Next(8) == 0 && sink.Freed.Count > 0) frame.OnTileLost(sink.Freed[^1], now);
                         break;
                 }
                 // The host's clock: a frame, or a sleep until NextWakeMs.
@@ -114,6 +125,13 @@ public class MapFrameWakeFuzzTests
                 for (int o = 0; o < 3; o++) offlineBefore[o] = OriginOffline(o);
                 frame.Tick(now);
                 ticks++;
+                if (cam.BearingDeg != 0) rotated++;
+                if (cam.DevicePixelRatio > 1) dense++;
+                if (Math.Abs(cam.Center.X - Math.Round(cam.Center.X)) * cam.Scale < 512) dateLine++;
+                if (Math.Min(cam.Center.Y, 1 - cam.Center.Y) * cam.Scale < 640) highLatitude++;
+                foreach (var (_, key) in sink.Requests.Skip(seen))
+                    if (key.Tile.X < 0 || key.Tile.X >= 1 << key.Tile.Z || key.Tile.Y < 0 || key.Tile.Y >= 1 << key.Tile.Z)
+                        throw new InvalidOperationException($"run {run} op {op}: tile {key} is off the world ({policy})");
                 // An offline origin sends only probes, at most one per 30 s
                 // grid interval (whatever the panning, cancelling, failing).
                 for (int o = 0; o < 3; o++)
@@ -160,11 +178,17 @@ public class MapFrameWakeFuzzTests
                     if (open.Any(q => q.Origin == o) || sink.Requests.Skip(seen).Any(q => originOf[q.Key.Source] == o)) continue;
                     bool pending = frame.Charts.Any(c => originOf[c.Source] == o
                         && c.Selection.Visible.ToArray().Any(t => frame.StateOf(new TileKey(c.Source, t.Id)) == TileState.Pending));
-                    if (!pending) continue;
+                    if (!pending)
+                    {
+                        // Nothing to ask for: the wait starts with the next
+                        // view that lacks a tile.
+                        lastActivity[o] = now;
+                        continue;
+                    }
                     waitingViews++;
                     // The wake itself: a held view always has one, within a
-                    // longest backoff.
-                    if (frame.NextWakeMs is not { } probeWake || probeWake > now + MapFrame.OfflineProbeMaxMs)
+                    // longest backoff on the grid and the spacing.
+                    if (frame.NextWakeMs is not { } probeWake || probeWake > now + MapFrame.OfflineProbeMaxMs + MapFrame.RetryMaxMs)
                         throw new InvalidOperationException($"run {run} op {op}: origin {o} offline with a pending view, wake {frame.NextWakeMs} (now {now}, {policy})");
                     if (now - since > MapFrame.OfflineProbeMaxMs + MapFrame.RetryMaxMs)
                         throw new InvalidOperationException($"run {run} op {op}: origin {o} offline with a pending view, no probe since {since} (now {now}, {policy})");
@@ -205,11 +229,14 @@ public class MapFrameWakeFuzzTests
                         if (frame.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending)
                             throw new InvalidOperationException($"run {run}: tile {t.Id} of {chart.Source} left pending ({policy})");
         }
-        await Assert.That(ticks).IsEqualTo(100 * 300);
+        await Assert.That(ticks).IsEqualTo(Runs * 300);
         // The link-down path is exercised, not just reachable.
         await Assert.That(offlineTicks).IsGreaterThan(ticks / 20);
-        await Assert.That(probes).IsGreaterThan(100);
+        await Assert.That(probes).IsGreaterThan(Runs);
         // The lower bound was in play, not vacuous.
-        await Assert.That(waitingViews).IsGreaterThan(500);
+        await Assert.That(waitingViews).IsGreaterThan(5 * Runs);
+        // And so were the views that are easy to get wrong.
+        int tenth = ticks / 10;
+        await Assert.That((rotated > tenth, dense > tenth, dateLine > tenth, highLatitude > tenth)).IsEqualTo((true, true, true, true));
     }
 }

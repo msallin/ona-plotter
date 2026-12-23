@@ -73,6 +73,20 @@ test('batches draw in the order C# sent, each with its own origin in the matrix'
     assert.equal(d[0].count, 3);
 });
 
+test('a moved batch draws the same records from its new origin', () => {
+    const r = rig();
+    r.store.upload(1, BATCH_LINES, 0, 1, 0.5, 0.5, lines(3));
+    r.store.setOrder(memoryView(Int32Array.of(1)));
+    r.store.move(1, 0.5 + 1 / 1024, 0.5);
+    r.store.move(9, 0, 0); // one the store lacks
+
+    r.draw();
+
+    assert.equal(r.gl.draws.length, 1);
+    assert.equal(r.gl.draws[0].instances, 3);
+    assert.ok(Math.abs(r.gl.draws[0].uniforms.get('u_matrix')[12] - 0.5) < 1e-6);
+});
+
 test('per-frame uniforms (device size, ratio, camera) reach every program, every frame', () => {
     const r = rig();
     r.store.upload(1, BATCH_LINES, 0, 1, 0, 0, lines());

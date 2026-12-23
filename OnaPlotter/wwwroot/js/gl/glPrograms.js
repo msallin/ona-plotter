@@ -348,28 +348,26 @@ function compile(gl, type, source) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-        const log = gl.getShaderInfoLog(shader);
-        gl.deleteShader(shader);
-        throw new Error(`gl: shader did not compile: ${log}`);
-    }
     return shader;
 }
 
-function link(gl, vs, fs, attribs, stride) {
+// Starts a program's build; nothing here waits for the driver.
+function start(gl, vs, fs) {
     const program = gl.createProgram();
-    const v = compile(gl, gl.VERTEX_SHADER, vs);
-    const f = compile(gl, gl.FRAGMENT_SHADER, fs);
-    gl.attachShader(program, v);
-    gl.attachShader(program, f);
+    const shaders = [compile(gl, gl.VERTEX_SHADER, vs), compile(gl, gl.FRAGMENT_SHADER, fs)];
+    for (const shader of shaders) gl.attachShader(program, shader);
     gl.linkProgram(program);
-    gl.deleteShader(v);
-    gl.deleteShader(f);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-        const log = gl.getProgramInfoLog(program);
-        gl.deleteProgram(program);
-        throw new Error(`gl: program did not link: ${log}`);
-    }
+    return { program, shaders };
+}
+
+function failure(gl, { program, shaders }) {
+    const broken = shaders.find((s) => !gl.getShaderParameter(s, gl.COMPILE_STATUS));
+    return broken
+        ? `gl: shader did not compile: ${gl.getShaderInfoLog(broken)}`
+        : `gl: program did not link: ${gl.getProgramInfoLog(program)}`;
+}
+
+function finish(gl, { program }, attribs, stride) {
     const uniforms = {};
     for (const name of UNIFORMS) uniforms[name] = gl.getUniformLocation(program, name);
     const instance = attribs.map(([name, size, type, normalized, offset]) => ({
@@ -385,14 +383,25 @@ function link(gl, vs, fs, attribs, stride) {
 
 /**
  * Compiles the four programs and the two shared corner buffers, and
- * binds the quad program's samplers to their units. Throws when a shader
- * fails (never for a lost context, which restore redoes).
+ * binds the quad program's samplers to their units. Every query of a
+ * status or location waits for the driver, so all are compiled and linked
+ * first, which lets it build them side by side. Throws when a shader fails
+ * (never for a lost context, which restore redoes).
  */
 export function createPrograms(gl) {
-    const quad = link(gl, QUAD_VS, QUAD_FS, QUAD_ATTRIBS, QUAD_FLOATS * 4);
-    const line = link(gl, LINE_VS, LINE_FS, LINE_ATTRIBS, LINE_FLOATS * 4);
-    const tri = link(gl, TRI_VS, TRI_FS, TRI_ATTRIBS, TRI_FLOATS * 4);
-    const radar = link(gl, RADAR_VS, RADAR_FS, RADAR_ATTRIBS, RADAR_FLOATS * 4);
+    const builds = [[QUAD_VS, QUAD_FS], [LINE_VS, LINE_FS], [TRI_VS, TRI_FS], [RADAR_VS, RADAR_FS]]
+        .map(([vs, fs]) => start(gl, vs, fs));
+    const failed = builds.find((b) => !gl.getProgramParameter(b.program, gl.LINK_STATUS));
+    const error = failed && !gl.isContextLost() ? failure(gl, failed) : null;
+    for (const { program, shaders } of builds) {
+        for (const shader of shaders) gl.deleteShader(shader);
+        if (error !== null) gl.deleteProgram(program);
+    }
+    if (error !== null) throw new Error(error);
+    const quad = finish(gl, builds[0], QUAD_ATTRIBS, QUAD_FLOATS * 4);
+    const line = finish(gl, builds[1], LINE_ATTRIBS, LINE_FLOATS * 4);
+    const tri = finish(gl, builds[2], TRI_ATTRIBS, TRI_FLOATS * 4);
+    const radar = finish(gl, builds[3], RADAR_ATTRIBS, RADAR_FLOATS * 4);
     gl.useProgram(quad.program);
     gl.uniform1i(quad.uniforms.u_atlas, UNIT_ATLAS);
     gl.uniform1i(quad.uniforms.u_glyphs, UNIT_GLYPHS);

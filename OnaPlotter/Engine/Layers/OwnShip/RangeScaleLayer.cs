@@ -66,8 +66,9 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 /// (<see cref="ViewLayer.RangeScaleHidden"/>). The chip is DOM over the
 /// canvas, so it stays upright whatever the chart's bearing.
 /// <para>A Layers stage: a frame without a zoom change sends nothing, and a
-/// zoom frame sends only a reading that changed; the labels are one string
-/// per ladder step. Allocation free.</para>
+/// zoom frame sends only a reading that shows differently (its label, bar
+/// or whole zoom), the exact zoom of the chip's title once at the rest; the
+/// labels are one string per ladder step. Allocation free.</para>
 /// </summary>
 public sealed class RangeScaleLayer : IFrameStage, IDisposable
 {
@@ -100,7 +101,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         _hidden = view.RangeScaleHidden;
         if (_hidden) chip.SetHidden(true);
         // The reading is there before the first zoom.
-        Send();
+        Send(exact: true);
         _onRest = OnRest;
         host.Camera.BoundsChanged += _onRest;
         host.AddStage(FramePhase.Layers, this);
@@ -123,7 +124,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
                 _shown = true;
                 _lingering = false;
             }
-            Send();
+            Send(exact: false);
         }
         // A rest seen in this frame ends the zoom; a rest before any zoom
         // (a pan) is nothing to the chip.
@@ -132,6 +133,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
             _rested = false;
             if (_shown && !_lingering)
             {
+                Send(exact: true);
                 _chip.Linger(LingerMs);
                 _lingering = true;
             }
@@ -147,16 +149,20 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         if (_shown && !_lingering || _host.Camera.Zoom != _zoom) _host.RequestFrame();
     }
 
-    private void Send()
+    private void Send(bool exact)
     {
         var pick = RangeScale.ForCamera(_host.Camera);
         double zoom = _host.Camera.Zoom;
-        if (ReferenceEquals(pick.Label, _label) && pick.WidthPx == _widthPx && zoom == _zoomSent) return;
+        if (ReferenceEquals(pick.Label, _label) && pick.WidthPx == _widthPx
+            && (exact ? zoom == _zoomSent : WholeZoom(zoom) == WholeZoom(_zoomSent))) return;
         _label = pick.Label;
         _widthPx = pick.WidthPx;
         _zoomSent = zoom;
         _chip.Update(pick.Label, pick.WidthPx, zoom);
     }
+
+    // The zoom as the chip shows it (Math.round in glRangeScale.js).
+    private static double WholeZoom(double zoom) => Math.Floor(zoom + 0.5);
 
     /// <summary>Takes the stage off the engine and the chip off the page.
     /// Idempotent.</summary>

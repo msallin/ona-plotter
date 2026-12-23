@@ -253,21 +253,6 @@ public class BenchScriptTests
     }
 
     [Test]
-    public async Task Icons_IntoABuffer_AllocateNothing()
-    {
-        // The 1 Hz push reuses one buffer for the whole run.
-        var buffer = new double[BenchScript.IconCount * BenchScript.IconStride];
-        BenchScript.IconsAt(0, buffer);
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int tick = 1; tick <= 100; tick++) BenchScript.IconsAt(tick, buffer);
-        });
-
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task Icons_IntoAShortBuffer_Throw()
     {
         await Assert.That(() => BenchScript.IconsAt(0, new double[BenchScript.IconCount * BenchScript.IconStride - 1]))

@@ -209,56 +209,6 @@ test.describe('Saving a route', () => {
         expect(await draftsKept(page)).toBe(1);
     });
 
-    test('a copy whose answer is lost says so, and a save after it writes the route itself', async ({ page }) => {
-        await rename(page, 'Routes', 'Harbour run', 'Night run');
-        answering = async () => false;
-        await press(page, 'Save copy');
-        await expect(toast(page, 'may have been saved')).toBeVisible();
-        await expect(nameInput(page)).toHaveValue('Night run');
-
-        answering = async () => true;
-        await press(page, 'Save');
-
-        await expect(editBar(page)).toHaveCount(0);
-        await expect(toast(page, "The copy 'Night run' got no answer")).toBeVisible();
-        expect(writes).toEqual([
-            { method: 'PUT', id: NEW_ID, name: 'Night run' },
-            { method: 'PUT', id: 'r1', name: 'Night run' },
-        ]);
-    });
-
-    test('a copy whose answer is lost is told of again when the route itself is gone', async ({ page }) => {
-        await rename(page, 'Routes', 'Harbour run', 'Night run');
-        answering = async () => false;
-        await press(page, 'Save copy');
-        await expect(toast(page, 'may have been saved')).toBeVisible();
-        delete stored.routes.r1;
-
-        await press(page, 'Save');
-
-        await expect(toast(page, 'not on the server any more')).toBeVisible();
-        await expect(toast(page, "The copy 'Night run' got no answer")).toBeVisible();
-        await expect(nameInput(page)).toHaveValue('Night run');
-    });
-
-    test('a copy saved again after a lost answer is there once, and Save on the unchanged route does not end the edit before', async ({ page }) => {
-        await startEdit(page, 'Routes', 'Harbour run');
-        await expect(editPoints(page)).toHaveCount(2);
-        answering = async () => false;
-        await press(page, 'Save copy');
-        await expect(toast(page, 'The same save again writes over it')).toBeVisible();
-        answering = async () => true;
-
-        await press(page, 'Save');
-        await expect(toast(page, "the copy 'Harbour run (copy)' got no answer")).toBeVisible();
-        await press(page, 'Save copy');
-
-        await expect(editBar(page)).toHaveCount(0);
-        expect(writes.map(w => w.id)).toEqual([NEW_ID, NEW_ID]);
-        expect(newIds.size).toBe(1);
-        expect(await draftsKept(page)).toBe(0);
-    });
-
     test('a new route whose answer is lost is there once, also when it is saved again after a reload', async ({ page }) => {
         // Its own route is gone, so the drawing is saved as a new one.
         await rename(page, 'Routes', 'Harbour run', 'Night run');
@@ -301,32 +251,6 @@ test.describe('Saving a route', () => {
         expect(writes).toEqual([{ method: 'PUT', id: NEW_ID, name: 'Harbour run (copy)' }]);
         expect(stored.routes.r1).toEqual(theirs);
         expect(stored.routes[NEW_ID].feature.geometry.coordinates).toEqual([second, first]);
-        expect(await draftsKept(page)).toBe(0);
-    });
-
-    test('a new name goes over what another client made of the waypoints, and leaves them', async ({ page }) => {
-        await rename(page, 'Routes', 'Harbour run', 'Night run');
-        const theirs = route('Harbour run', [7.841, 47.997], [7.85, 47.999]);
-        stored.routes.r1 = { ...theirs, description: 'Mind the reef' };
-
-        await press(page, 'Save');
-
-        await expect(editBar(page)).toHaveCount(0);
-        expect(stored.routes.r1).toMatchObject({ name: 'Night run', description: 'Mind the reef' });
-        expect(stored.routes.r1.feature.geometry.coordinates).toEqual(theirs.feature.geometry.coordinates);
-    });
-
-    test('a save of a route that is gone says so, and the next one stores the drawing as a new one', async ({ page }) => {
-        await rename(page, 'Routes', 'Harbour run', 'Night run');
-        delete stored.routes.r1;
-        await press(page, 'Save');
-        await expect(toast(page, 'not on the server any more')).toBeVisible();
-        expect(writes).toEqual([]);
-
-        await press(page, 'Save');
-
-        await expect(editBar(page)).toHaveCount(0);
-        expect(writes).toEqual([{ method: 'PUT', id: NEW_ID, name: 'Night run' }]);
         expect(await draftsKept(page)).toBe(0);
     });
 

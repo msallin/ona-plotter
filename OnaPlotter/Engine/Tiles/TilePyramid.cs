@@ -179,8 +179,9 @@ public static class TilePyramid
         // tile, exactly as Covering(rings: 0) leaves it out.
         int ix0 = (int)Math.Floor(inner.MinX), ix1 = (int)Math.Ceiling(inner.MaxX) - 1;
         int iy0 = (int)Math.Floor(inner.MinY), iy1 = (int)Math.Ceiling(inner.MaxY) - 1;
-        bool bounded = source?.Bounds is { } b && IsValidBounds(b);
-        var box = bounded ? BoundsBox.Of(source!.Bounds!.Value, dim) : default;
+        var corners = source?.WorldBounds;
+        bool bounded = corners is not null;
+        var box = corners is { } c ? new BoundsBox(c.NorthWest, c.SouthEast, dim) : default;
         int count = 0;
         for (int y = y0; y <= y1; y++)
         {
@@ -251,12 +252,6 @@ public static class TilePyramid
         a.Id.Z != b.Id.Z ? a.Id.Z.CompareTo(b.Id.Z)
         : a.Id.Y != b.Id.Y ? a.Id.Y.CompareTo(b.Id.Y)
         : a.UnwrappedX.CompareTo(b.UnwrappedX);
-
-    // Same acceptance rule as chartBoundsBoxes in geoMath.js.
-    private static bool IsValidBounds(GeoBounds b) =>
-        double.IsFinite(b.West) && double.IsFinite(b.South) && double.IsFinite(b.East) && double.IsFinite(b.North)
-        && b.South >= -90 && b.North <= 90 && b.South <= b.North
-        && Math.Abs(b.West) <= 540 && Math.Abs(b.East) <= 540;
 
     // The viewport rectangle (grown by `growPx` on every side) in tile
     // units, with its four separating axes precomputed once per covering.
@@ -330,27 +325,17 @@ public static class TilePyramid
         }
     }
 
-    // Chart bounds as one box in tile units, X unwrapped so an
-    // antimeridian chart is one interval. Example: West 170, East -170
-    // gives the box from lon 170 to lon 190.
+    // ChartTileSource.WorldBounds in tile units.
     private readonly struct BoundsBox
     {
         private readonly double _x0, _y0, _x1, _y1;
 
-        private BoundsBox(double x0, double y0, double x1, double y1)
+        public BoundsBox(WorldPoint northWest, WorldPoint southEast, int dim)
         {
-            _x0 = x0;
-            _y0 = y0;
-            _x1 = x1;
-            _y1 = y1;
-        }
-
-        public static BoundsBox Of(GeoBounds b, int dim)
-        {
-            double east = b.West <= b.East ? b.East : b.East + 360.0;
-            var nw = Projection.ToWorld(b.North, b.West);
-            var se = Projection.ToWorld(b.South, east);
-            return new BoundsBox(nw.X * dim, nw.Y * dim, se.X * dim, se.Y * dim);
+            _x0 = northWest.X * dim;
+            _y0 = northWest.Y * dim;
+            _x1 = southEast.X * dim;
+            _y1 = southEast.Y * dim;
         }
 
         public bool Intersects(int wrappedX, int y, int dim)

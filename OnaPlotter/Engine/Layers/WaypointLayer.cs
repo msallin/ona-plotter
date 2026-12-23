@@ -31,7 +31,8 @@ namespace OnaPlotter.Engine.Layers;
 /// Both are the alarm chip (<see cref="LabelLook.CpaDanger"/>, a red
 /// border, the first line bold), the look of a label the helm must read.
 /// The disc stays drawn under the ping, where Leaflet's own dot fades with
-/// it, so the casualty never blinks out.</item>
+/// it, so the casualty never blinks out. A device set to reduced motion
+/// (read when a MOB is added) shows no ping, as on Leaflet.</item>
 /// </list>
 ///
 /// <para><b>Slots.</b> An active MOB's disc is drawn, and hit, in
@@ -69,10 +70,8 @@ namespace OnaPlotter.Engine.Layers;
 /// across the page's remove-then-add re-push, so a peer's MOB does not
 /// restart at T+0s on every update.</para>
 ///
-/// <para><b>Colours</b> are resolved against the live theme at the start
-/// and again whenever the label atlas rebuilds (a theme or night-mode
-/// change rebuilds it), so the pins follow <c>--sev-danger</c> as the labels
-/// do.</para>
+/// <para><b>Colours</b> follow the theme (<see cref="ThemeColors"/>), so
+/// the pins take <c>--sev-danger</c> as the labels do.</para>
 ///
 /// <para>Popups and the hover tooltip are the popup host's: a hit
 /// resolves to its waypoint (<see cref="TryResolveHit"/>), which the popup
@@ -129,6 +128,8 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     private const int PinLabel = 1;
     private const int LineLabel = 2;
 
+    private static readonly TimeSpan MaxElapsedStep = TimeSpan.FromDays(1);
+
     private readonly GlEngineHost _host;
     private readonly TimeProvider _clock;
     private readonly LabelStage _labelStage;
@@ -169,6 +170,8 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     private float[] _iconRecords = [];
 
     private readonly CameraOrigin _cameraOrigin = new();
+    private DrawnCopies _copies;
+    private bool _reducedMotion;
     private bool _pinsDirty = true;
     private bool _circlesDirty = true;
     private bool _linesDirty = true;
@@ -188,6 +191,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _clock = clock ?? TimeProvider.System;
         _labelStage = new LabelStage(this);
+        _copies.Clear();
         _hits = new Hits(this);
         _elapsedTimer = _clock.CreateTimer(static layer => ((WaypointLayer)layer!).OnElapsedDue(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -202,7 +206,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         _pulseSprite = new AtlasSprite(host.Atlas);
         // The sprites are in the atlas before any pin needs them, so a MOB
         // raised later is drawn in the frame it arrives, not after a rebuild.
-        _colors = new ThemeColors(host, glyphs, OnColors, MobColor, WaypointColor);
+        _colors = new ThemeColors(host, OnColors, MobColor, WaypointColor);
         ApplyColors();
         _labels = new PlacedLabelBatch(host, glyphs, this, LabelOrder, LeaderWidthPx, _overlay.Color);
 
@@ -262,10 +266,12 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         var world = Projection.ToWorld(la, lo);
         pin.World = new WorldPoint(Projection.WrapX(world.X), world.Y);
         pin.Drawn = WorldWrap.NearView(pin.World, _host.Camera);
+        _copies.Add(pin.Drawn.X);
         pin.Name = name ?? "";
         pin.CreatedAtIso = createdAtIso;
         if (pin.Kind == PinKind.ActiveMob)
         {
+            _reducedMotion = _host.Bridge.PrefersReducedMotion();
             if (!TryParseUtc(createdAtIso, out var raised) && !_raisedAt.TryGetValue(id, out raised)) raised = _clock.GetUtcNow();
             _raisedAt[id] = raised;
             var now = _clock.GetUtcNow();
@@ -381,8 +387,10 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             _linesDirty = false;
         }
         // The ping runs while it can be seen; a camera move or resize that
-        // brings it back asks for a frame of its own.
-        if (_overlay.WritePulses(ActiveMobs, _pulseSprite.Rect, t, _cameraOrigin.Value, camera, MobDiameterPx))
+        // brings it back asks for a frame of its own. Under reduced motion it
+        // has no sprite, so none is drawn.
+        var ping = _reducedMotion ? default : _pulseSprite.Rect;
+        if (_overlay.WritePulses(ActiveMobs, ping, t, _cameraOrigin.Value, camera, MobDiameterPx))
             _host.RequestFrame();
     }
 
@@ -414,13 +422,16 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     // Each pin's world copy for this camera; true when one moved.
     private bool ResolveCopies(MapCamera camera)
     {
+        if (!_copies.MayMove(camera)) return false;
         bool moved = false;
+        _copies.Clear();
         foreach (var pins in _pins)
         {
             for (int i = 0; i < pins.Count; i++)
             {
                 var pin = pins[i];
                 var drawn = WorldWrap.NearView(pin.World, camera);
+                _copies.Add(drawn.X);
                 if (drawn == pin.Drawn) continue;
                 pin.Drawn = drawn;
                 moved = true;
@@ -449,7 +460,9 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         if (_candidatesDirty) _host.RequestFrame();
     }
 
-    // The timer, due when the first active MOB's shown time next steps.
+    // The timer, due when the first active MOB's shown time next steps. At
+    // most a day ahead: this device's clock may be months behind the one that
+    // raised the alarm, and a timer takes 49 days at most.
     private void ArmElapsed(DateTimeOffset now)
     {
         var mobs = ActiveMobs;
@@ -459,6 +472,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             var pin = mobs[i];
             var step = pin.RaisedAt.AddSeconds(MobText.NextStepSeconds(pin.ShownSeconds)) - now;
             if (step < TimeSpan.Zero) step = TimeSpan.Zero;
+            if (step > MaxElapsedStep) step = MaxElapsedStep;
             if (due == Timeout.InfiniteTimeSpan || step < due) due = step;
         }
         _elapsedTimer.Change(due, Timeout.InfiniteTimeSpan);
@@ -492,7 +506,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         var waypoints = _pins[(int)PinKind.Waypoint];
         var cleared = _pins[(int)PinKind.ClearedMob];
         int need = 2 * mobs.Count + waypoints.Count + cleared.Count;
-        if (_candidates.Length < need) _candidates = new LabelCandidate[Math.Max(need, 2 * _candidates.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _candidates, need);
         int n = 0;
         for (int i = 0; i < mobs.Count; i++)
         {
@@ -543,15 +557,14 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     private void WriteDiscs(BatchHandle batch, List<WaypointPin> pins, in AtlasRect rect, int order)
     {
         int n = rect.IsEmpty ? 0 : pins.Count;
-        if (_iconRecords.Length < n * QuadRecord.Floats) _iconRecords = new float[Math.Max(n * QuadRecord.Floats, 2 * _iconRecords.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _iconRecords, n * QuadRecord.Floats);
         for (int i = 0; i < n; i++)
         {
             var pin = pins[i];
             QuadRecord.WriteSprite(_iconRecords.AsSpan(i * QuadRecord.Floats), (float)(pin.Drawn.X - _cameraOrigin.Value.X),
                 (float)(pin.Drawn.Y - _cameraOrigin.Value.Y), rect, 0, 0, 0, northUp: false, Rgba.White);
         }
-        if (n == 0) _host.Scene.Remove(batch);
-        else _host.Scene.Set(batch, _cameraOrigin.Value, _iconRecords.AsSpan(0, n * QuadRecord.Floats), order);
+        _host.Scene.SetOrRemove(batch, _cameraOrigin.Value, _iconRecords.AsSpan(0, n * QuadRecord.Floats), order);
     }
 
     // The sprites and the overlay in the colours of the theme.

@@ -75,8 +75,8 @@ internal sealed class MobOverlay : IDisposable
     public void WriteCircles(List<WaypointPin> mobs, WorldPoint origin)
     {
         int n = mobs.Count;
-        Grow(ref _fillVertices, n * CircleSegments * 3 * TriangleVertex.Floats);
-        Grow(ref _circleRecords, n * CircleSegments * LineRecord.Floats);
+        Buffers.EnsureCapacityDiscarding(ref _fillVertices, n * CircleSegments * 3 * TriangleVertex.Floats);
+        Buffers.EnsureCapacityDiscarding(ref _circleRecords, n * CircleSegments * LineRecord.Floats);
         var fill = Color.WithOpacity(FillOpacity);
         for (int i = 0; i < n; i++)
         {
@@ -97,8 +97,8 @@ internal sealed class MobOverlay : IDisposable
                 LineRecord.Write(edges[(s * LineRecord.Floats)..], x0, y0, x1, y1, 0, LineWidthPx, 0, 0, Color);
             }
         }
-        SetOrRemove(Fills, origin, _fillVertices.AsSpan(0, n * CircleSegments * 3 * TriangleVertex.Floats), _order);
-        SetOrRemove(Circles, origin, _circleRecords.AsSpan(0, n * CircleSegments * LineRecord.Floats), _order);
+        _scene.SetOrRemove(Fills, origin, _fillVertices.AsSpan(0, n * CircleSegments * 3 * TriangleVertex.Floats), _order);
+        _scene.SetOrRemove(Circles, origin, _circleRecords.AsSpan(0, n * CircleSegments * LineRecord.Floats), _order);
     }
 
     /// <summary>The dashed line from <paramref name="boat"/> (a world point,
@@ -107,7 +107,7 @@ internal sealed class MobOverlay : IDisposable
     public void WriteLines(List<WaypointPin> mobs, WorldPoint? boat, WorldPoint origin)
     {
         int n = boat is null ? 0 : mobs.Count;
-        Grow(ref _lineRecords, n * LineRecord.Floats);
+        Buffers.EnsureCapacityDiscarding(ref _lineRecords, n * LineRecord.Floats);
         for (int i = 0; i < n; i++)
         {
             var pin = mobs[i];
@@ -115,7 +115,7 @@ internal sealed class MobOverlay : IDisposable
             LineRecord.Write(_lineRecords.AsSpan(i * LineRecord.Floats), (float)(b.X - origin.X), (float)(b.Y - origin.Y),
                 (float)(pin.Drawn.X - origin.X), (float)(pin.Drawn.Y - origin.Y), 0, LineWidthPx, DashPx, DashPx, Color);
         }
-        SetOrRemove(Lines, origin, _lineRecords.AsSpan(0, n * LineRecord.Floats), _order);
+        _scene.SetOrRemove(Lines, origin, _lineRecords.AsSpan(0, n * LineRecord.Floats), _order);
     }
 
     /// <summary>The boat in the world copy next to a MOB's (WorldWrap: the
@@ -131,7 +131,7 @@ internal sealed class MobOverlay : IDisposable
     public bool WritePulses(List<WaypointPin> mobs, in AtlasRect sprite, double t, WorldPoint origin, MapCamera camera,
         float diameterPx)
     {
-        if (sprite.IsEmpty || !camera.IsVisible)
+        if (sprite.IsEmpty)
         {
             _scene.Remove(Pulses);
             return false;
@@ -143,30 +143,17 @@ internal sealed class MobOverlay : IDisposable
         var rect = sprite with { WidthPx = sprite.WidthPx * k, HeightPx = sprite.HeightPx * k };
         var tint = Rgba.White.WithOpacity(opacity);
         double reach = diameterPx * MobPulse.MaxScale / 2;
-        Grow(ref _pulseRecords, mobs.Count * QuadRecord.Floats);
+        Buffers.EnsureCapacityDiscarding(ref _pulseRecords, mobs.Count * QuadRecord.Floats);
         int n = 0;
         for (int i = 0; i < mobs.Count; i++)
         {
             var pin = mobs[i];
-            var s = camera.WorldToScreen(pin.Drawn);
-            if (s.X < -reach || s.Y < -reach || s.X > camera.ViewportWidth + reach || s.Y > camera.ViewportHeight + reach)
-                continue;
+            if (!ViewBox.Shows(camera, pin.Drawn, reach)) continue;
             QuadRecord.WriteSprite(_pulseRecords.AsSpan(n++ * QuadRecord.Floats), (float)(pin.Drawn.X - origin.X),
                 (float)(pin.Drawn.Y - origin.Y), rect, 0, 0, 0, northUp: false, tint);
         }
-        SetOrRemove(Pulses, origin, _pulseRecords.AsSpan(0, n * QuadRecord.Floats), PulseOrder);
+        _scene.SetOrRemove(Pulses, origin, _pulseRecords.AsSpan(0, n * QuadRecord.Floats), PulseOrder);
         return n > 0;
-    }
-
-    private void SetOrRemove(BatchHandle batch, WorldPoint origin, ReadOnlySpan<float> records, int order)
-    {
-        if (records.IsEmpty) _scene.Remove(batch);
-        else _scene.Set(batch, origin, records, order);
-    }
-
-    private static void Grow(ref float[] buffer, int floats)
-    {
-        if (buffer.Length < floats) buffer = new float[Math.Max(floats, 2 * buffer.Length)];
     }
 
     private static double[] Circle(Func<double, double> f)

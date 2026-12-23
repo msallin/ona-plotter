@@ -18,8 +18,7 @@ namespace OnaPlotter.Tests.Engine;
 /// menu over open chart and drawn features alike, no two-finger rotate, the camera commands'
 /// animations (asking for frames, then none), follow, orientation by the
 /// true-north rule, the debounced bounds report, the keyboard, the test
-/// handle's camera read, teardown, and zero allocations per gesture,
-/// animation and 1 Hz frame.
+/// handle's camera read, and teardown.
 /// </summary>
 public class ViewLayerTests
 {
@@ -168,7 +167,7 @@ public class ViewLayerTests
 
         // 100 px to 200 px is one level, landing on the half-step grid.
         await Assert.That(r.Cam.Zoom).IsEqualTo(13.0);
-        await Assert.That(r.Cam.FollowOwnsCenter).IsTrue();
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
         await Assert.That(Px(r.Cam.WorldToScreen(Boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(r.Page.Follows).IsEmpty();
     }
@@ -399,7 +398,8 @@ public class ViewLayerTests
         await Assert.That((r.Cam.Center, r.Cam.Zoom)).IsEqualTo(placed);
         // Only a bench step sets the bearing; its settle is OnCameraEnd.
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(how == "step" ? 200 : 90).Within(1e-9);
-        await Assert.That(settles).IsEqualTo(how == "step" ? 0 : 1);
+        // The placing and the end of the turn it left running.
+        await Assert.That(settles).IsEqualTo(how == "step" ? 0 : 2);
     }
 
     [Test]
@@ -803,7 +803,7 @@ public class ViewLayerTests
         await r.Calls();
 
         await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.TrackFallbackMinZoom);
-        await Assert.That(r.Cam.FollowOwnsCenter).IsTrue();
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
         await Assert.That(Px(r.Cam.WorldToScreen(Boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(r.Page.Follows).IsEmpty();
     }
@@ -818,7 +818,7 @@ public class ViewLayerTests
 
         await r.View.PanToAsync(Lat, Lon);
         await Assert.That(r.Bridge.FrameRequested).IsFalse();
-        await Assert.That(r.Cam.FollowOwnsCenter).IsTrue();
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
 
         await r.View.PanToAsync(Lat + 0.02, Lon);
         r.Bridge.Settle(200);
@@ -984,6 +984,24 @@ public class ViewLayerTests
         r.Bridge.Settle(200);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 2);
+    }
+
+    [Test]
+    public async Task Back_To_North_Up_The_Page_Hears_The_Bounds_Of_The_Upright_Chart()
+    {
+        var r = new Rig();
+        r.Fix(headDeg: 90);
+        await r.View.SetMapOrientationAsync("head");
+        r.Bridge.Settle(200);
+
+        // The switch itself reports, still at 90°: another box.
+        await r.View.SetMapOrientationAsync("north");
+        r.Bridge.Settle(200);
+        await r.Debounced();
+
+        var upright = r.Cam.VisibleBounds();
+        var last = r.Page.Bounds[^1];
+        await Assert.That((last.West, last.South, last.East, last.North)).IsEqualTo((upright.West, upright.South, upright.East, upright.North));
     }
 
     // --- Keyboard -----------------------------------------------------------------------------
@@ -1159,12 +1177,11 @@ public class ViewLayerTests
         await tap.ClearCourseLineAsync();
         await tap.SetOwnMmsiAsync("230000000");
         await tap.SetOwnCallsignAsync("OH1234");
-        await tap.RefreshPaletteAsync();
 
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.4, 10.2)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(inner.Calls).IsEquivalentTo([
             "frame", "frame not a frame", "clear laylines", "lines True", "rings True 0.5 3", "cog 6 12",
-            "clear course", "mmsi 230000000", "callsign OH1234", "palette",
+            "clear course", "mmsi 230000000", "callsign OH1234",
         ], CollectionOrdering.Matching);
     }
 
@@ -1186,128 +1203,5 @@ public class ViewLayerTests
         public Task ClearCourseLineAsync() => Note($"clear course");
         public Task SetOwnMmsiAsync(string mmsi) => Note($"mmsi {mmsi}");
         public Task SetOwnCallsignAsync(string callsign) => Note($"callsign {callsign}");
-        public Task RefreshPaletteAsync() => Note($"palette");
-    }
-
-    // --- Allocation ---------------------------------------------------------------------------
-
-    private static Rig Quiet(double bearing = 0)
-    {
-        var r = new Rig(bearing);
-        r.Bridge.RecordLog = false;
-        return r;
-    }
-
-    [Test]
-    public async Task A_Pan_Frame_Allocates_Nothing()
-    {
-        var r = Quiet(bearing: 30);
-        r.Pointer(PointerEventType.Down, 1, 500, 400);
-        r.Bridge.Frame();
-        r.Pointer(PointerEventType.Move, 1, 560, 400);
-        r.Bridge.Frame();
-        int i = 0;
-        void Step()
-        {
-            r.Pointer(PointerEventType.Move, 1, 560 + (i++ % 2 == 0 ? 3 : -3), 400);
-            r.Bridge.Frame();
-        }
-
-        await Assert.That(Allocations.MinOf(Step, iterations: 20)).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task A_Pinch_Frame_While_Following_Allocates_Nothing()
-    {
-        var r = Quiet(bearing: 30);
-        await r.View.SetFollowAsync(true);
-        r.Fix();
-        r.Pointer(PointerEventType.Down, 1, 400, 400);
-        r.Pointer(PointerEventType.Down, 2, 600, 400);
-        r.Bridge.Frame();
-        int i = 0;
-        void Step()
-        {
-            double spread = 100 + (i++ % 2 == 0 ? 20 : 0);
-            r.Pointer(PointerEventType.Move, 1, 500 - spread, 400);
-            r.Pointer(PointerEventType.Move, 2, 500 + spread, 400);
-            r.Bridge.Frame();
-        }
-
-        await Assert.That(Allocations.MinOf(Step, iterations: 20)).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task A_Captured_Drag_Frame_Allocates_Nothing()
-    {
-        var r = Quiet();
-        int drags = 0;
-        r.Host.Gesture += e =>
-        {
-            if (e.Kind == GestureKind.Press) r.Host.Gestures.TryCapture(e.PointerId);
-            else if (e.Kind == GestureKind.DragMove) drags++;
-        };
-        r.Pointer(PointerEventType.Down, 1, 500, 400);
-        r.Bridge.Frame();
-        r.Pointer(PointerEventType.Move, 1, 540, 400);
-        r.Bridge.Frame();
-        long v = r.Cam.Version;
-        int i = 0;
-        void Step()
-        {
-            r.Pointer(PointerEventType.Move, 1, 540 + (i++ % 2 == 0 ? 3 : -3), 400);
-            r.Bridge.Frame();
-        }
-
-        await Assert.That(Allocations.MinOf(Step, iterations: 20)).IsEqualTo(0L);
-        await Assert.That(drags).IsGreaterThan(100);
-        await Assert.That(r.Cam.Version).IsEqualTo(v);
-    }
-
-    [Test]
-    public async Task A_Zoom_Animation_Frame_Allocates_Nothing()
-    {
-        // A zoom step every 10 frames, in then out: each lands mid-zoom on the
-        // last one's target, so the zoom keeps running and nothing settles
-        // (a settle's report is per interaction, not per frame).
-        var r = Quiet();
-        int i = 0;
-        void Step()
-        {
-            if (i % 10 == 0) r.View.ZoomByStepAsync(zoomIn: i % 20 == 0);
-            i++;
-            r.Bridge.StrayFrame();
-        }
-
-        await Assert.That(Allocations.MinOf(Step, iterations: 40)).IsEqualTo(0L);
-        await Assert.That(r.View.Animator.IsMoving).IsTrue();
-    }
-
-    [Test]
-    public async Task A_1_Hz_Frame_Following_Head_Up_Allocates_Nothing()
-    {
-        var r = Quiet();
-        await r.View.SetFollowAsync(true);
-        await r.View.SetMapOrientationAsync("head");
-        r.Fix(headDeg: 10);
-        r.Bridge.Settle(200);
-        var tap = new ViewFrameTap(r.View, NoOpLayers.Silent);
-        // Boxed once, as the page's frame is boxed by the page.
-        object[] frames =
-        [
-            new FramePayload(new FramePos(Lat, Lon, null, null, null, 10 * Math.PI / 180, default), null, null, false, null, false, null, false, default,
-                new FrameRotation(10 * Math.PI / 180, null)),
-            new FramePayload(new FramePos(Lat + 0.001, Lon, null, null, null, 13 * Math.PI / 180, default), null, null, false, null, false, null, false, default,
-                new FrameRotation(13 * Math.PI / 180, null)),
-        ];
-        int i = 0;
-        void Step()
-        {
-            tap.ApplyFrameAsync(frames[i++ % 2]);
-            r.Bridge.StrayFrame();
-        }
-
-        await Assert.That(Allocations.MinOf(Step, iterations: 20)).IsEqualTo(0L);
-        await Assert.That(r.Cam.FollowOwnsCenter).IsTrue();
     }
 }

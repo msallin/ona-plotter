@@ -5,7 +5,7 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// <see cref="IMapControlsJs"/> on Engine A: each call goes to the feature
-/// layer that owns it (<see cref="GlMapLayers"/>), so a lane bringing a
+/// layer that owns it (<see cref="GlMapLayers"/>), so a change bringing a
 /// feature to the GL chart changes its wiring line, not this class. A pure
 /// forwarder: the control state is recorded around every engine
 /// (<see cref="StateRecordingControls"/>). Once the session is marked
@@ -44,14 +44,11 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
     public Task SetRadarBearingCorrectionAsync(double degrees) =>
         L.Radar.SetRadarBearingCorrectionAsync(degrees);
 
-    // Night mode swaps the track's speed palette and redefines the
-    // severity tokens the label borders use.
-    public async Task SetNightModeAsync(bool enabled)
+    // Everything drawn in the theme's colours follows ChartTheme.
+    public Task SetNightModeAsync(bool enabled)
     {
-        var l = L;
-        await l.Charts.SetNightModeAsync(enabled);
-        await l.Track.SetNightModeAsync(enabled);
-        await l.LabelStyle.RefreshPaletteAsync();
+        L.Theme?.SetNight(enabled);
+        return Task.CompletedTask;
     }
 
     public Task SetBigTypeAsync(bool enabled) => L.LabelStyle.SetBigTypeAsync(enabled);
@@ -71,16 +68,10 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
     public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => L.View.FlyToSearchResultAsync(lat, lon, zoom);
     public Task ClearSearchPinAsync() => L.View.ClearSearchPinAsync();
 
-    // The features coloured from the --map-* palette: the course line, the
-    // active route and the radar rings, as on Leaflet; and the labels, whose
-    // looks follow the theme.
-    public async Task RefreshPaletteAsync()
+    public Task RefreshPaletteAsync()
     {
-        var l = L;
-        await l.OwnShip.RefreshPaletteAsync();
-        await l.Routes.RefreshPaletteAsync();
-        await l.Radar.RefreshPaletteAsync();
-        await l.LabelStyle.RefreshPaletteAsync();
+        L.Theme?.Refresh();
+        return Task.CompletedTask;
     }
 
     public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class =>

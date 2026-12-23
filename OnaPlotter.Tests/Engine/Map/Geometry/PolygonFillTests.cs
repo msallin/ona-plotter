@@ -304,6 +304,130 @@ public class PolygonFillTests
         }
     }
 
+    // A large outline as charts have them, and what is wrong with some: rings
+    // that touch or cross it, islands, pinches, spikes and corners a hair off
+    // the edge they belong on. Everything over Earcut.HashPoints.
+    [Test]
+    public async Task Large_Rings_With_Touching_Holes_And_Islands_Are_Covered_By_The_Even_Odd_Rule()
+    {
+        var fill = new PolygonFill();
+        int byEars = 0, byTrapezoids = 0;
+        for (int run = 0; run < Runs; run++)
+        {
+            int seed = Seed + 0x2000000 + run;
+            var rng = new Random(seed);
+            var (x, y, size) = run % 3 == 0 ? (0.58, 0.29, 1e-5) : (0d, 0d, 1d);
+            var outer = Star(rng, 0.5, 0.5, 0.48, rng.Next(Earcut.HashPoints + 1, 300));
+            var rings = new List<WorldPoint[]>();
+            var kinds = new List<string>();
+            for (int left = rng.Next(0, 6); left > 0; left--)
+            {
+                var corner = outer[rng.Next(outer.Length)];
+                var near = P(0.5 + 0.2 * (rng.NextDouble() - 0.5), 0.5 + 0.2 * (rng.NextDouble() - 0.5));
+                int kind = rng.Next(9);
+                kinds.Add($"{kind}");
+                switch (kind)
+                {
+                    case 0: // A hole at a corner of the outline, or a hair off it.
+                        double hair = rng.Next(3) * 1e-14;
+                        rings.Add([P(corner.X + hair, corner.Y), near, P(near.X + 0.02, near.Y + 0.01)]);
+                        break;
+                    case 1: // Across the outline.
+                        rings.Add(Star(rng, corner.X, corner.Y, 0.1, rng.Next(3, 40)));
+                        break;
+                    case 2: // Outside.
+                        rings.Add(Star(rng, 0.02, 0.02, 0.02, rng.Next(3, 10)));
+                        break;
+                    case 3: // A hole with an island, and a lake in that.
+                        foreach (double r in (double[])[0.08, 0.038, 0.018]) rings.Add(Star(rng, near.X, near.Y, r, rng.Next(5, 30)));
+                        break;
+                    case 4: // Two holes that share a corner.
+                        rings.Add([near, P(near.X + 0.03, near.Y), P(near.X + 0.03, near.Y + 0.03)]);
+                        rings.Add([near, P(near.X - 0.03, near.Y), P(near.X - 0.03, near.Y - 0.03)]);
+                        break;
+                    case 5: // A row of holes along one parallel, some side by side.
+                        for (int i = 0; i < 6; i++) rings.Add(Square(0.4 + 0.03 * i, near.Y, i % 2 == 0 ? 0.03 : 0.02));
+                        break;
+                    case 6: // The outline runs out to a point and back.
+                    {
+                        int at = rng.Next(outer.Length);
+                        outer = [.. outer[..(at + 1)], near, .. outer[at..]];
+                        break;
+                    }
+                    case 7: // A corner of the outline is on an edge of it far round.
+                    {
+                        int at = rng.Next(outer.Length), far = (at + outer.Length / 2) % outer.Length;
+                        var (a, b) = (outer[far], outer[(far + 1) % outer.Length]);
+                        outer[at] = P((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+                        break;
+                    }
+                    default: // The outline holds a hole by a cut to and fro.
+                    {
+                        int at = rng.Next(outer.Length);
+                        var hole = Star(rng, near.X, near.Y, 0.03, rng.Next(3, 12));
+                        outer = [.. outer[..(at + 1)], .. hole, hole[0], .. outer[at..]];
+                        break;
+                    }
+                }
+            }
+            rings.Insert(0, outer);
+            WorldPoint[][] polygon = [.. rings.Select(ring => (WorldPoint[])[.. ring.Select(p => P(x + size * p.X, y + size * p.Y))])];
+            foreach (var ring in polygon) if (rng.Next(2) == 0) Array.Reverse(ring);
+            string seen = $"seed {seed}, {outer.Length} corners and {string.Join(",", kinds)}";
+            var (points, starts) = Join(polygon);
+            var triangles = fill.Triangulate(points, starts, out bool tooTangled).ToArray();
+            await Assert.That(tooTangled).IsFalse().Because(seen);
+            _ = fill.UsedTrapezoids ? byTrapezoids++ : byEars++;
+            await Assert.That(Mismatch(rng, polygon, triangles, 60, x, y, size)).IsNull().Because(seen);
+        }
+        await Assert.That(byEars).IsGreaterThan(Runs / 20);
+        await Assert.That(byTrapezoids).IsGreaterThan(Runs / 4);
+    }
+
+    // Holes in rows and columns. Where they touch, ears run out and Earcut
+    // splits the ring; the filler does not leave those to it, but it has to
+    // come to an end and be good for the next polygon.
+    [Test]
+    public async Task Large_Rings_Around_Rows_Of_Holes_Are_Cut_Whether_They_Touch_Or_Not()
+    {
+        var fill = new PolygonFill();
+        var earcut = new Earcut();
+        for (int run = 0; run < Runs; run++)
+        {
+            string seen = $"seed {Seed + 0x3000000 + run}";
+            var rng = new Random(Seed + 0x3000000 + run);
+            bool touching = run % 2 == 0;
+            int cells = rng.Next(5, 9);
+            double cell = 1.0 / cells, size = touching ? cell : cell / 2, margin = (cell - size) / 2;
+            WorldPoint[] outer = Square(0, 0, 1);
+            var rings = new List<WorldPoint[]> { outer };
+            for (int i = 0; i < cells * cells; i++)
+            {
+                if (rng.Next(4) == 0) continue;
+                double x = i % cells * cell + margin, y = i / cells * cell + margin;
+                WorldPoint[] hole = rng.Next(touching ? 1 : 3) switch
+                {
+                    0 => [P(x + size / 2, y), P(x + size, y + size / 2), P(x + size / 2, y + size), P(x, y + size / 2)],
+                    1 => [P(x, y), P(x + size, y), P(x + size / 2, y + size / 2), P(x + size, y + size), P(x, y + size)],
+                    _ => Square(x, y, size),
+                };
+                if (rng.Next(2) == 0) Array.Reverse(hole);
+                rings.Add(hole);
+            }
+            WorldPoint[][] polygon = [.. rings];
+            double area = 1 - polygon.Skip(1).Sum(RingArea);
+            var triangles = Fill(fill, polygon);
+            await Assert.That(Area(triangles)).IsEqualTo(area).Within(1e-9).Because(seen);
+            await Assert.That(Mismatch(rng, polygon, triangles, 40)).IsNull().Because(seen);
+
+            var (points, starts) = Join(polygon);
+            int[] corners = earcut.Triangulate(points, starts).ToArray();
+            await Assert.That(corners.Length % 3).IsEqualTo(0).Because(seen);
+            await Assert.That(corners.All(c => c >= 0 && c < points.Length)).IsTrue().Because(seen);
+            await Assert.That(earcut.Triangulate(outer).Length).IsEqualTo(6).Because(seen);
+        }
+    }
+
     [Test]
     public async Task A_Small_Ring_Far_From_The_Origin_Keeps_Its_Shape()
     {
@@ -344,11 +468,11 @@ public class PolygonFillTests
         // Every ear's box lies across the other turns.
         static WorldPoint At(int i, double out_)
         {
-            var (sin, cos) = Math.SinCos(i * 0.02);
-            double r = 0.4 * i / 10000 + out_;
+            var (sin, cos) = Math.SinCos(i * 0.04);
+            double r = 0.4 * i / 5000 + out_;
             return P(0.5 + r * cos, 0.5 + r * sin);
         }
-        var steps = Enumerable.Range(400, 9600);
+        var steps = Enumerable.Range(200, 4800);
         WorldPoint[] ring = [.. steps.Select(i => At(i, 0)), .. steps.Reverse().Select(i => At(i, 0.003))];
         var fill = new PolygonFill();
         var triangles = Fill(fill, ring);
@@ -372,8 +496,30 @@ public class PolygonFillTests
         var fill = new PolygonFill();
         var small = Comb(400);
         await Assert.That(Area(Fill(fill, small))).IsEqualTo(RingArea(small)).Within(1e-9);
-        await Assert.That(fill.Triangulate(Comb(6000), [], out bool tooTangled).Length).IsEqualTo(0);
+        await Assert.That(fill.Triangulate(Comb(3000), [], out bool tooTangled).Length).IsEqualTo(0);
         await Assert.That(tooTangled).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Ring_Filled_A_Part_At_A_Time_Gets_The_Same_Triangles()
+    {
+        var rng = new Random(Seed);
+        var crossing = new WorldPoint[60];
+        for (int i = 0; i < crossing.Length; i++) crossing[i] = P(rng.NextDouble(), rng.NextDouble());
+        foreach (var ring in new[] { Star(rng, 0.5, 0.5, 0.4, 200), crossing })
+        {
+            var whole = Fill(new PolygonFill(), ring);
+            var fill = new PolygonFill();
+            // Another ring, left half way.
+            fill.Start(crossing, []);
+            fill.Continue(crossing, [], 50);
+            fill.Start(ring, []);
+            int parts = 1;
+            while (!fill.Continue(ring, [], 50)) parts++;
+            await Assert.That(parts).IsGreaterThan(2);
+            await Assert.That(fill.TooTangled).IsFalse();
+            await Assert.That(fill.Triangles.SequenceEqual(whole)).IsTrue();
+        }
     }
 
     [Test]
@@ -387,5 +533,67 @@ public class PolygonFillTests
         await Assert.That(tooTangled).IsTrue();
         await Assert.That(count).IsEqualTo(0);
         await Assert.That(Area(Fill(fill, Square(0, 0, 1)))).IsEqualTo(1).Within(1e-12);
+    }
+
+    // A coast of 90 corners, bays and headlands, around islands on a grid:
+    // their corners line up exactly, on edges and through one another's
+    // vertices, which is where an ear cutter has to split the rest.
+    private static WorldPoint[] Coast()
+    {
+        var ring = new WorldPoint[90];
+        for (int i = 0; i < ring.Length; i++)
+        {
+            double a = i * Math.Tau / ring.Length;
+            double r = 0.43 + 0.05 * Math.Cos(7 * a);
+            ring[i] = P(0.5 + r * Math.Cos(a), 0.5 + r * Math.Sin(a));
+        }
+        return ring;
+    }
+
+    private static readonly WorldPoint[][] Islands =
+    [
+        .. new[]
+        {
+            new[] { P(2, 5), P(3, 5), P(3, 7), P(2, 7) },
+            [P(5, 2), P(6, 2), P(5, 4)],
+            [P(6, 3), P(7, 3), P(7, 5), P(6, 5)],
+            [P(5, 6), P(7, 6), P(7, 7), P(5, 7)],
+        }.Select(island => island.Select(p => P(0.25 + p.X / 16, 0.25 + p.Y / 16)).ToArray()),
+    ];
+
+    [Test]
+    public async Task A_Coast_Of_90_Corners_Around_Islands_In_Line_Is_Filled_But_For_The_Islands()
+    {
+        var fill = new PolygonFill();
+        WorldPoint[][] region = [Coast(), .. Islands];
+
+        var triangles = Fill(fill, region);
+
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+        await Assert.That(Area(triangles)).IsEqualTo(RingArea(region[0]) - Islands.Sum(RingArea)).Within(1e-12);
+        await Assert.That(Mismatch(new Random(Seed), region, triangles, 4000)).IsNull();
+    }
+
+    [Test]
+    public async Task A_Coast_And_An_Island_That_Touch_The_Coast_At_A_Corner_Are_Filled_Once()
+    {
+        var coast = Coast();
+        // A cove's loop hanging on one corner of the coast, outside it...
+        var pinch = coast[7];
+        double a = 7 * Math.Tau / 90;
+        WorldPoint Out(double along, double across) => P(
+            pinch.X + along * Math.Cos(a) - across * Math.Sin(a), pinch.Y + along * Math.Sin(a) + across * Math.Cos(a));
+        WorldPoint[] loop = [pinch, Out(0.05, -0.01), Out(0.05, 0.01)];
+        WorldPoint[] pinched = [.. coast[..7], .. loop, .. coast[7..]];
+        // ...and an island that reaches the coast at another.
+        var tip = coast[50];
+        WorldPoint[] island = [tip, P(tip.X + 0.12, tip.Y + 0.02), P(tip.X + 0.12, tip.Y + 0.07)];
+        WorldPoint[][] region = [pinched, island, .. Islands];
+
+        var triangles = Fill(new PolygonFill(), region);
+
+        await Assert.That(Area(triangles))
+            .IsEqualTo(RingArea(coast) + RingArea(loop) - RingArea(island) - Islands.Sum(RingArea)).Within(1e-9);
+        await Assert.That(Mismatch(new Random(Seed), region, triangles, 4000)).IsNull();
     }
 }

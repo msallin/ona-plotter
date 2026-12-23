@@ -188,7 +188,8 @@ public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
         public MapAnchored Content()
         {
             var scene = ais.Scene;
-            scene.TryGetSlot(context, out int slot);
+            // The layer closes the box; slot 0 would be another vessel's data.
+            if (!scene.TryGetSlot(context, out int slot)) throw new InvalidOperationException($"{context} is not on the chart");
             _payload = scene.Payload(slot);
             _static = scene.Static(slot);
             _baseUrl = ais.SignalKBaseUrl;

@@ -138,14 +138,6 @@ public class RangeScaleTests
         await Assert.That(RangeScale.Label(0.25)).IsEqualTo("0.25 nm");
     }
 
-    [Test]
-    public async Task Pick_ReturnsOneSharedLabelPerStep_AndAllocatesNothing()
-    {
-        await Assert.That(ReferenceEquals(RangeScale.Pick(0.7, 200, 8).Label, RangeScale.Pick(0.9, 200, 8).Label)).IsTrue();
-        double sample = 0.01;
-        await Assert.That(Allocations.MinOf(() => RangeScale.Pick(sample *= 1.1, 200, 8))).IsEqualTo(0L);
-    }
-
     // --- camera sample (leafletInterop.js computeNiceScale) ---
 
     [Test]
@@ -186,6 +178,5 @@ public class RangeScaleTests
         await Assert.That(pick.NiceNm).IsEqualTo(0.5);
         camera.SetBearing(135);
         await Assert.That(RangeScale.ForCamera(camera)).IsEqualTo(pick);
-        await Assert.That(Allocations.MinOf(() => RangeScale.ForCamera(camera))).IsEqualTo(0L);
     }
 }

@@ -254,7 +254,7 @@ it, and a contract change changes that page in the same commit.
   `MapReadyHook`, on every engine.
 - *Tests.* Allocating nothing per steady frame is a design goal, kept
   in the code and in review; tests are functional and don't assert it
-  (contract §12). The Playwright GL leg is
+  (contract §12). The Playwright GL legs run with
   `MAP_ENGINE=gl` (adds `?mapEngine=gl&glSoftware=1`).
 
 **The chart is true north.** So is AIS. `MapFrameBuilder` resolves every
@@ -389,11 +389,10 @@ change you made; CI runs all of them.
 
 ### Fast inner loop
 
-The whole C# suite runs in ~5 s once built and the JS suites plus lint
-in ~2 s, so the build is the slow part (an unchanged tree rebuilds in
-~1 s, a test-file edit in ~5 s). TUnit runs on Microsoft.Testing.Platform:
-the test project is an executable, and `dotnet test --project` passes
-TUnit's own options straight through.
+The whole C# suite takes about 45 s of processor time once built, some
+6 to 10 s on eight free cores; the JS suites take about 12 s of it. TUnit
+runs on Microsoft.Testing.Platform: the test project is an executable,
+and `dotnet test --project` passes TUnit's own options straight through.
 
 ```bash
 dotnet build OnaPlotter.Tests                                  # build once
@@ -460,10 +459,10 @@ previews ring; tap Set commits"), pin the wire contract here. See
 
 ### 3. Fuzz tests (C#)
 
-`OnaPlotter.Tests/*FuzzTests.cs`. Property-based: feed a seeded PRNG of
-inputs through a pure-math invariant. Used for Cpa, Colregs,
-RouteProgress, AnchorRadiusHeuristic, NavigationData, AisVessel,
-AnchorTideAlarmRule.
+`OnaPlotter.Tests/**/*FuzzTests.cs`. Property-based: feed a seeded PRNG
+of inputs through an invariant, or through a model beside the code. Used
+for Cpa, CpaZones, Colregs, RouteProgress, AnchorRadiusHeuristic,
+AnchorTideAlarmRule, ChartLayerController, and in the engine.
 
 ```bash
 dotnet test OnaPlotter.Tests/OnaPlotter.Tests.csproj   # same runner
@@ -480,6 +479,17 @@ interleavings (the chart controller) run on `SingleThreadedExecutor`
 (`[TestExecutor<SingleThreadedExecutor>]`), one logical thread as in the
 browser: TUnit's thread pool otherwise runs the extra continuations of a
 task several callers await beside the test.
+
+The map engine's fuzzers (`Engine/**/*FuzzTests.cs`) take
+`ONA_FUZZ_SEEDS` too and name the seed of a failure, most with the
+actions that led to it: `GlMapEngineSessionFuzzTests` (the whole engine on
+`FakeGlBridge`), `GestureFuzzTests`, `ResourceDataFuzzTests` (damaged
+regions, routes, marks and tracks), `RadarFrameFuzzTests`,
+`EditSessionFuzzTests` and `RouteEditSessionFuzzTests`,
+`MapFrameWakeFuzzTests`. Each counts what it reached and fails when a
+state it is there for stops coming up. After a change in one of these
+areas, hunt with more seeds (a Release build, `ONA_FUZZ_SEEDS=5000`; a
+test is stopped after 60 s).
 
 ### 4. API contract tests
 

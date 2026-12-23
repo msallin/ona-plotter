@@ -13,7 +13,7 @@ namespace OnaPlotter.Engine.Facades;
 public interface IKeyboardInput
 {
     /// <summary>Listens for <paramref name="keys"/> and the arrows, replacing
-    /// any earlier listener.</summary>
+    /// this input's earlier listener, no other chart's.</summary>
     Task AttachAsync(string[] keys, Action<string, bool> onKey);
 
     /// <summary>Stops listening; a no-op when not attached.</summary>

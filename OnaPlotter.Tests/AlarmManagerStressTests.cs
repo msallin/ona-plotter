@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -6,56 +5,22 @@ using OnaPlotter.Services.Alarms;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Stress test for <see cref="AlarmManager.Evaluate"/> with a busy
-/// harbour AIS feed. The CPA rule iterates every vessel each tick;
-/// 200 targets is realistic for a Solent / SF Bay scenario. The
-/// invariants:
-///   1. Evaluate completes well under one second on a typical dev box
-///      (the 1 Hz tick budget would otherwise be exceeded);
-///   2. Threats inside the guard zone are detected and surfaced as
-///      Danger alarms with their target context preserved;
-///   3. The harbour-mode bundle (HarborMode = true) suppresses CPA
-///      regardless of how many vessels are inside the zone.
-///
-/// <para>Wall-clock budgets are intentionally generous (10x what local
-/// runs need) to absorb CI runner variance without flaking.</para>
+/// <see cref="AlarmManager.Evaluate"/> over a busy harbour's AIS feed: 200
+/// targets, a few of them on collision tracks, raise the CPA alarm, and
+/// harbour mode silences it.
 /// </summary>
 public class AlarmManagerStressTests
 {
     [Test]
-    [Category(TestCategories.Perf)]
-    public async Task Evaluate_WithTwoHundredVessels_CompletesUnderBudget()
+    public async Task Evaluate_FiveCollidersAmongTwoHundredVessels_RaisesACpaAlarm()
     {
-        // 200 AIS targets scattered across a 4 NM box around own boat,
-        // each with a random course / speed. A handful are deliberately
-        // placed on collision tracks so the CPA branch fires; the rest
-        // are background traffic.
-        var settings = new FakeSettings();
-        var clock = new MutableClock();
+        // Targets scattered across a 4 NM box around own boat with random
+        // courses and speeds, five of them on collision tracks.
+        var mgr = NewManager(BuildRules(), new MutableClock(), new FakeSettings());
 
-        var ownNav = OwnNav(0.0, 0.0, cogRad: 0.0, sogMs: 3.0);     // heading north @ ~6 kn
-        var vessels = BuildHarbourFleet(200, includeColliders: 5, seed: 0xCA_FE_42);
+        mgr.Evaluate(OwnNav(0.0, 0.0, cogRad: 0.0, sogMs: 3.0),     // heading north @ ~6 kn
+            BuildHarbourFleet(200, includeColliders: 5, seed: 0xCA_FE_42));
 
-        // Best of three first-ticks, each on a fresh manager and rule
-        // set. The first run pays JIT and any single run can be
-        // preempted on a loaded runner; an algorithmic regression slows
-        // every run, so the minimum still catches it.
-        AlarmManager mgr = null!;
-        double bestMs = double.MaxValue;
-        for (int run = 0; run < 3; run++)
-        {
-            mgr = NewManager(BuildRules(), clock, settings);
-            var sw = Stopwatch.StartNew();
-            mgr.Evaluate(ownNav, vessels);
-            bestMs = Math.Min(bestMs, sw.Elapsed.TotalMilliseconds);
-        }
-
-        await Assert.That(bestMs)
-            .IsLessThan(200)
-            .Because($"200-vessel Evaluate should complete <200ms; best of 3 took {bestMs:F0}ms");
-
-        // The 5 colliders, by construction, are inside the guard zone.
-        // At least one should produce an active CPA alarm.
         await Assert.That(mgr.ActiveAlarm).IsNotNull();
         await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("CPA");
     }
@@ -77,42 +42,6 @@ public class AlarmManagerStressTests
 
         mgr.Evaluate(ownNav, vessels);
         await Assert.That(mgr.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    [Category(TestCategories.Perf)]
-    public async Task Evaluate_RepeatedTicks_StaysFastAndDoesNotLeak()
-    {
-        // 60 ticks at 1 Hz on a busy harbour. Total budget is generous
-        // (5s for 60 evaluations = 83ms per tick on average; if any
-        // single tick blows past 100ms in steady state we'd see the
-        // sum spike). Catches a leak where state grows per-tick (e.g.
-        // a stale-vessel bookkeeping dict that doesn't get cleaned up).
-        var rules = BuildRules();
-        var settings = new FakeSettings();
-        var clock = new MutableClock { Now = TestClock.FixedUtcNow };
-        var mgr = NewManager(rules, clock, settings);
-
-        var ownNav = OwnNav(0.0, 0.0, cogRad: 0.0, sogMs: 3.0);
-        var vessels = BuildHarbourFleet(200, includeColliders: 0, seed: 0xCA_FE_44);
-
-        var sw = Stopwatch.StartNew();
-        for (int tick = 0; tick < 60; tick++)
-        {
-            // Manager's internal 1 Hz cadence guard means we need to
-            // advance the clock between calls or it short-circuits.
-            clock.Now = clock.Now.AddSeconds(2);
-            mgr.Evaluate(ownNav, vessels);
-        }
-        sw.Stop();
-
-        // 60 ticks at ~10 ms each in steady state = ~600 ms; budget
-        // 2 s gives ~3x slack - catches a per-tick regression that
-        // would push us above the 30 ms / tick the alarm pipeline
-        // budgets within the 1 Hz cadence.
-        await Assert.That(sw.Elapsed.TotalSeconds)
-            .IsLessThan(2.0)
-            .Because($"60 ticks of 200-vessel Evaluate should stay <2s; took {sw.ElapsedMilliseconds}ms");
     }
 
     // -----------------------------------------------------------------

@@ -1,31 +1,27 @@
-// Chart tiles on Engine A's chart (WebGL2, ?mapEngine=gl), against the
-// bench grid charts on a real @signalk/charts-plugin. With ona-grid the
-// only chart on and the camera on a tile corner at a whole zoom:
+// Chart tiles on Engine A's chart (WebGL2, ?mapEngine=gl), against the bench's
+// grid chart (scripts/make-test-chart.mjs), served by this spec as the charts
+// plugin serves it. With ona-grid the only chart on and the camera on a tile
+// corner at a whole zoom:
 //   - every canvas pixel of the four tiles around it is the tile's own
-//     pixel, as the charts plugin serves it (the grid, the z/x/y label,
-//     the border and the diagonal in place, not flipped, stretched or
-//     shifted);
+//     pixel (the grid, the z/x/y label, the border and the diagonal in
+//     place, not flipped, stretched or shifted);
 //   - with night mode on (the topbar's button), every pixel is the tile
 //     through the Leaflet chart's CSS night filter, as the browser's own
 //     filter functions draw it;
 //   - with a boosted chart filter and night mode saved, every pixel is the
 //     tile through the filter, then the night filter.
+// No SignalK server. Tiles from the real plugin: bench-chart-tiles.spec.js.
 //
-// Needs the bench charts (docker-compose.bench.yml plus
-// scripts/dev-sk-plugins.sh, see bench-chart-tiles.spec.js) and an app
-// talking to that server:
-//   BENCH_CHARTS=1 MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test charts-gl.spec.js --project chromium
-// Without BENCH_CHARTS=1 it skips.
+//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { collectErrors } from './helpers.js';
-import { CANVAS_ONLY, STREAM, installPixelReader, setCamera } from './glPixels.js';
-import { tileOf } from '../scripts/make-test-chart.mjs';
+import { collectErrors, CORS_HEADERS } from './helpers.js';
+import { CANVAS_ONLY, STREAM, installPixelReader, serveResources, setCamera } from './glPixels.js';
+import { boundsAround, encodePng, metadataFor, renderTile, TEST_CHARTS, TILE_SIZE, tileOf } from '../scripts/make-test-chart.mjs';
 
-const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
-const CHART = 'ona-grid';
+const GRID = TEST_CHARTS[0];
+const CENTRE = { lat: 43.2, lon: -7.6 };
 const Z = 14;
 const NIGHT = 'brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)';
 // The browser rounds to 8 bits between filter functions; the GL chain
@@ -48,23 +44,19 @@ function offsetBy({ lat, lon }, dx, dy, z) {
     return { lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180) / Math.PI, lon: wx * 360 - 180 };
 }
 
+/** The PNG of the grid chart's tile (x, y) at z. */
+const tilePng = (z, x, y) => encodePng(TILE_SIZE, TILE_SIZE, renderTile(GRID, z, x, y));
+
 /**
  * Opens the chart with ona-grid alone, the camera on the corner of the
  * tile under the chart's centre, and only the canvas visible. Returns
- * what `matches` needs.
+ * what `differences` needs.
  */
-async function openOnCorner(page, request, saved = {}) {
-    const charts = await (await request.get(`${SK_URL}/signalk/v1/api/resources/charts`)).json();
-    const chart = charts[CHART];
-    expect(chart).toBeTruthy();
-    const [west, south, east, north] = chart.bounds;
-    const { x, y } = tileOf((south + north) / 2, (west + east) / 2, Z);
+async function openOnCorner(page, saved = {}) {
+    const { x, y } = tileOf(CENTRE.lat, CENTRE.lon, Z);
     const tiles = {};
     for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
-        const path = chart.tilemapUrl.replace('{z}', Z).replace('{x}', x + dx).replace('{y}', y + dy);
-        const res = await request.get(`${SK_URL}${path}`);
-        expect(res.ok()).toBe(true);
-        tiles[`${dx},${dy}`] = (await res.body()).toString('base64');
+        tiles[`${dx},${dy}`] = tilePng(Z, x + dx, y + dy).toString('base64');
     }
 
     // ona-grid alone (the built-ins seeded and switched off), plus what
@@ -74,15 +66,24 @@ async function openOnCorner(page, request, saved = {}) {
         localStorage.setItem('ona.enabledChartIds.v1', chartId);
         localStorage.setItem('ona.quickBarChartIds.v1', chartId);
         for (const [k, v] of Object.entries(more)) localStorage.setItem(k, v);
-    }, [CHART, saved]);
-    // No stream: nothing (the bench's AIS targets, the own boat and its
-    // follow) draws over the chart or moves the camera; the chart list
-    // still comes over REST.
+    }, [GRID.id, saved]);
+    // No server: nothing (AIS targets, the own boat and its follow, another
+    // run's MOB) draws over the chart or moves the camera.
+    await page.route(/\/signalk\//, (route) => route.abort());
     await page.routeWebSocket(STREAM, (ws) => { ws.onMessage(() => {}); });
-    // Nor the server's vessels and resources (another run's MOB, routes,
-    // notes): only the chart list is real.
-    await page.route(/\/signalk\/v\d+\/api\/(vessels|resources\/(?!charts)[^/?]+)/, (route) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await serveResources(page, {
+        waypoints: {}, routes: {}, notes: {}, regions: {},
+        charts: {
+            [GRID.id]: {
+                identifier: GRID.id, ...metadataFor(GRID, boundsAround(CENTRE.lat, CENTRE.lon)),
+                tilemapUrl: `/signalk/chart-tiles/${GRID.id}/{z}/{x}/{y}`,
+            },
+        },
+    });
+    await page.route(new RegExp(`/signalk/chart-tiles/${GRID.id}/\\d+/\\d+/\\d+$`), (route) => {
+        const [tz, tx, ty] = route.request().url().split('/').slice(-3).map(Number);
+        return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: tilePng(tz, tx, ty) });
+    });
     await page.goto('map');
     const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
     await expect(canvas).toBeVisible({ timeout: 30_000 });
@@ -147,13 +148,14 @@ async function expectTiles(page, view, filter, tolerance, message) {
 }
 
 test.describe('charts on Engine A', () => {
-    test.skip(process.env.BENCH_CHARTS !== '1', 'needs the bench compose + charts plugin (BENCH_CHARTS=1)');
+    // A worker would ask for the tiles itself, past page.route.
+    test.use({ serviceWorkers: 'block' });
 
-    test('grid chart tiles land on their exact pixels; night mode is the CSS night filter', async ({ page, request, browserName }) => {
+    test('grid chart tiles land on their exact pixels; night mode is the CSS night filter', async ({ page, browserName }) => {
         test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet places <img> tiles (bench-chart-tiles.spec.js)');
         chromiumOnly(browserName, SHORT_GL_RUN);
         const errors = collectErrors(page);
-        const view = await openOnCorner(page, request);
+        const view = await openOnCorner(page);
 
         await expectTiles(page, view, '', 1, 'the grid tiles drawn pixel for pixel');
 
@@ -165,11 +167,11 @@ test.describe('charts on Engine A', () => {
         expect(errors.errors).toEqual([]);
     });
 
-    test('a boosted chart filter at night is the filter, then the night filter', async ({ page, request, browserName }) => {
+    test('a boosted chart filter at night is the filter, then the night filter', async ({ page, browserName }) => {
         test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet sets CSS filters (the reference itself)');
         chromiumOnly(browserName, SHORT_GL_RUN);
         const errors = collectErrors(page);
-        const view = await openOnCorner(page, request, {
+        const view = await openOnCorner(page, {
             'ona.chartContrastPercent.v1': '150',
             'ona.chartSaturationPercent.v1': '150',
             'ona.chartBrightnessPercent.v1': '120',

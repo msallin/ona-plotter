@@ -236,7 +236,6 @@ test('a chain clamps after each stage, as a CSS filter chain; a short one is pad
     assert.equal(offsets.length, 4 * MAX_STAGES);
     const stages = program.program.uniforms.get('u_colorStages');
     assert.equal(stages, 2, 'the shader runs the two stages set, not the padding');
-    assert.equal(matrices.stagesOf(BASE_CHARTS), 2);
     const white = shaderChain(mat4s, offsets, [1, 1, 1, 1], stages);
     assert.deepEqual(white.map((v) => +v.toFixed(6)), [0.5, 0.5, 0.5, 1]);
     const mid = shaderChain(mat4s, offsets, [0.6, 0.5, 0.25, 1], stages);
@@ -264,14 +263,14 @@ test('a chain of identity stages is off; the longest chain is taken; stamps name
     matrices.set(BASE_CHARTS, memoryView(firstSame));
     matrices.set(RADAR_SWEEP, memoryView(lastOther));
     assert.equal(matrices.isOn(BASE_CHARTS), true);
-    assert.equal(matrices.stagesOf(BASE_CHARTS), MAX_STAGES, 'an identity stage inside a chain still runs');
     matrices.bind(gl, program, BASE_CHARTS);
+    assert.equal(program.program.uniforms.get('u_colorStages'), MAX_STAGES, 'an identity stage inside a chain still runs');
     matrices.bind(gl, program, RADAR_SWEEP);
     assert.equal(uploads, 2, 'chains that differ only in their last stage are other values');
     matrices.set(RADAR_SWEEP, memoryView(SOME));
     matrices.bind(gl, program, RADAR_SWEEP);
     assert.equal(uploads, 3);
-    assert.equal(matrices.stagesOf(RADAR_SWEEP), 1, 'one stage set, one run');
+    assert.equal(program.program.uniforms.get('u_colorStages'), 1, 'one stage set, one run');
     // One stage equals the same stage padded with an identity.
     matrices.set(TRACKS, memoryView(Float32Array.from([...SOME, ...IDENTITY])));
     matrices.bind(gl, program, TRACKS);

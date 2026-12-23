@@ -226,7 +226,9 @@ public class WindShiftAlarmRuleTests
         var rule = new WindShiftAlarmRule();
         var t0 = DateTime.UtcNow;
         rule.Check(Ctx(NavWithTwd(90), t0, minTws: 3));
-        var alarm = rule.Check(Ctx(NavWithTwd(120), t0.AddMinutes(5), minTws: 3));
+        var nav = NavWithTwd(120);
+        nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
+        var alarm = rule.Check(Ctx(nav, t0.AddMinutes(5), minTws: 3));
         await Assert.That(alarm).IsNotNull();
     }
 

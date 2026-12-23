@@ -56,9 +56,9 @@
 //   * Doppler / history / target borders all paint at the legend's
 //     configured colours, not semantic palettes.
 //
-// Of the pure helpers below, wrapSpoke, headingToSpokeOffset,
-// parseHexRgba, shouldSuppressLowReturn and pixelPriority are mirrored
-// in C# by RadarSpokeMath.
+// Of the pure helpers below, headingToSpokeOffset, computeSpokeIndex,
+// shouldSuppressLowReturn and pixelPriority are mirrored in C# by
+// RadarSpokeMath.
 
 /** @typedef {import('./radarProtobuf.js').Spoke} Spoke */
 
@@ -364,9 +364,10 @@ export class RadarPainter {
      * across the wedge, SUBRAY_SPACING_PX apart at its rim, so the
      * wedge has no holes however coarse the radar or wide the
      * sparse-fill gap. Pixel p along a ray covers cells
-     * [p * cellsPerPx, (p+1) * cellsPerPx) (at least one); the cell
-     * with the highest priority wins, reduced once per radius for all
-     * rays.
+     * [p * len / radiusPx, (p+1) * len / radiusPx) (at least one); the
+     * cell with the highest priority wins, reduced once per radius for
+     * all rays. Multiplied before the division: a rounded quotient can
+     * end the last pixel one cell short and lose an echo at the rim.
      *
      * Write rule per pixel: an echo writes its colour and the spoke's
      * sequence number; "no echo" clears only a pixel whose echo is more
@@ -400,7 +401,6 @@ export class RadarPainter {
         }
 
         const len = bytes.length;
-        const cellsPerPx = len / radiusPx;
         const centre = this.canvasRadius;
         const w = this.canvasSize;
         const data32 = this.imageData32;
@@ -410,8 +410,8 @@ export class RadarPainter {
         const prio = this.bytePriority;
         let minX = dirty.minX, maxX = dirty.maxX, minY = dirty.minY, maxY = dirty.maxY;
         for (let p = 0; p < steps; p++) {
-            const c0 = (p * cellsPerPx) | 0;
-            let c1 = ((p + 1) * cellsPerPx) | 0;
+            const c0 = (p * len / radiusPx) | 0;
+            let c1 = ((p + 1) * len / radiusPx) | 0;
             if (c1 <= c0) c1 = c0 + 1;
             if (c1 > len) c1 = len;
             let b = bytes[c0];

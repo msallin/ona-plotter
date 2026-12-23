@@ -1057,4 +1057,116 @@ public class NavigationDataTests
         await Assert.That(nav.Apply("navigation.speedOverGround", 5)).IsTrue();
         await Assert.That(nav.SpeedOverGround).IsEqualTo(5.0);
     }
+
+    // --- Odd values, clears, threads ---
+
+    [Test]
+    public async Task Depth_NaN_IsStoredAsIs_AlarmRulesMustGuard()
+    {
+        // NaN from a flaky DST800 happens; Apply doesn't filter it so
+        // downstream rules (ShallowAlarmRule, tide math) are responsible
+        // for Not-a-Number checks. Pin the contract so we don't start
+        // filtering at apply time and surprise a downstream consumer
+        // that relied on seeing the NaN.
+        var nav = new NavigationData();
+        var ok = nav.Apply("environment.depth.belowTransducer", double.NaN);
+        await Assert.That(ok).IsTrue();
+        await Assert.That(nav.Depth is double d && double.IsNaN(d)).IsTrue();
+    }
+
+    [Test]
+    public async Task Depth_Negative_IsStored_AlarmsMustGuard()
+    {
+        // A transducer mounted above the waterline, an un-calibrated
+        // offset, or a sensor in bilge-test mode can push depth below
+        // zero. Surface it raw; the HUD will render something ugly
+        // which is the right signal that the sensor is mis-configured.
+        var nav = new NavigationData();
+        nav.Apply("environment.depth.belowTransducer", -2.5);
+        await Assert.That(nav.Depth).IsEqualTo(-2.5);
+    }
+
+    [Test]
+    public async Task ClearAnchor_WithNothingSet_IsNoOp()
+    {
+        // Belt-and-braces: if the plugin sends a clearing delta before
+        // any anchor state was ever set, we shouldn't crash and we
+        // shouldn't set AnchorActive unexpectedly.
+        var nav = new NavigationData();
+        nav.ClearAnchor();
+        await Assert.That(nav.AnchorActive).IsFalse();
+    }
+
+    [Test]
+    public async Task ClearCourse_WipesRouteProgressFieldsToo()
+    {
+        // The new route-total + WP-progress fields (pointIndex etc.)
+        // must null out on ClearCourse too - otherwise after Stop
+        // Navigation the HUD would still show "WP 3 of 7" for a few
+        // ticks until the server stopped publishing.
+        var nav = new NavigationData();
+        nav.ApplyCourseNextPointPosition(47.0, 8.0);
+        nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/abc");
+        nav.Apply("navigation.course.activeRoute.pointIndex", 2.0);
+        nav.Apply("navigation.course.activeRoute.pointTotal", 7.0);
+        nav.Apply("navigation.course.calcValues.route.distance", 5000.0);
+        nav.Apply("navigation.course.calcValues.route.timeToGo", 1800.0);
+
+        nav.ClearCourse();
+
+        await Assert.That(nav.ActiveRoutePointIndex).IsNull();
+        await Assert.That(nav.ActiveRoutePointTotal).IsNull();
+        await Assert.That(nav.ActiveRouteDistanceRemaining).IsNull();
+        await Assert.That(nav.ActiveRouteTimeToGo).IsNull();
+        await Assert.That(nav.ActiveRouteHref).IsNull();
+    }
+
+    [Test]
+    [Arguments(1.9, 2)]
+    [Arguments(2.999999, 3)]   // a whole number after a floating-point round trip
+    public async Task ActiveRoutePointIndex_FractionalServerValue_RoundedToNearest(double sent, int expected)
+    {
+        var nav = new NavigationData();
+        nav.Apply("navigation.course.activeRoute.pointIndex", sent);
+        await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ActiveRoutePointIndex_NaN_LeavesUnknown()
+    {
+        // NaN must NOT cast to 0 (which would dim the route's
+        // already-passed history mid-passage). Treat as "unknown".
+        var nav = new NavigationData();
+        nav.Apply("navigation.course.activeRoute.pointIndex", 5.0);
+        await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(5);
+        nav.Apply("navigation.course.activeRoute.pointIndex", double.NaN);
+        await Assert.That(nav.ActiveRoutePointIndex).IsNull();
+    }
+
+    [Test]
+    public async Task Apply_ThreadSafety_ConcurrentWrites_DoNotCorruptState()
+    {
+        // NavigationData.Apply takes an internal lock. Stress it from
+        // multiple threads to surface lock-order or forgotten-lock
+        // regressions. 1000 interleaved writes on two paths should
+        // end with consistent final values.
+        var nav = new NavigationData();
+        var tasks = new List<Task>();
+        for (int t = 0; t < 4; t++)
+        {
+            tasks.Add(Task.Run(() =>
+            {
+                for (int i = 0; i < 250; i++)
+                {
+                    nav.Apply("environment.depth.belowTransducer", i * 0.1);
+                    nav.Apply("navigation.speedOverGround", i * 0.05);
+                }
+            }));
+        }
+        await Task.WhenAll(tasks);
+        // No assertion on specific values - we only pin that the apply
+        // path didn't throw / deadlock. Completion is the signal.
+        await Assert.That(nav.Depth).IsNotNull();
+        await Assert.That(nav.SpeedOverGround).IsNotNull();
+    }
 }

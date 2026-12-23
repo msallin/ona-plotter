@@ -156,6 +156,9 @@ internal sealed class DangerLabels
     public int SymbolOwnerOf(ILabelSource source, long key) =>
         _symbolOwners.TryGetValue((source, key), out int owner) ? owner : NoOwner;
 
+    /// <summary>Whether the last run placed a label under this key.</summary>
+    public bool HasPlaced(ILabelSource source, long key) => _shown.ContainsKey((source, key));
+
     /// <summary>Adds every obstacle of the last run (symbols, labels, labels
     /// placed over others, leaders) to a lower stage's grid.</summary>
     public void AddObstaclesTo(LabelGrid grid)

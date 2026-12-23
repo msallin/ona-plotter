@@ -93,7 +93,9 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
     };
     doc.getElementById = (id) => (id === 'map' ? parent : null);
     const win = new FakeElement('window');
-    win.matchMedia = () => ({ addEventListener() {}, removeEventListener() {} });
+    const reducedMotion = { matches: false };
+    win.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)'
+        ? reducedMotion : { addEventListener() {}, removeEventListener() {} });
     win.getComputedStyle = () => ({ getPropertyValue: (name) => (name === '--map-own' ? ' #112233 ' : '') });
     const rafs = [];
     const timers = new Map();
@@ -132,7 +134,7 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
     const renderer = createGlRenderer(env, net, { allowSoftware });
     gl.dispatch = (type) => canvasEl.fire(type);
     return {
-        gl, env, net, renderer, parent, rafs, timers, win, atlasCanvases, created,
+        gl, env, net, renderer, parent, rafs, timers, win, reducedMotion, atlasCanvases, created,
         get attributes() { return attributes; },
         get canvas() { return canvasEl; },
         get host() { return renderer.element; },
@@ -483,19 +485,50 @@ test('a resize reports the CSS box and ratio to C#', () => {
     assert.deepEqual(Array.from(out), [400.5, 600, 2]);
 });
 
-test('a loaded tile goes into the pool under its request id', async () => {
+// A renderer whose fetches succeed, with source 1.
+function tileRig() {
     const r = rig();
     r.env.fetch = async () => ({ ok: true, status: 200, headers: new Headers(), blob: async () => ({}) });
     const renderer = createGlRenderer(r.env, r.net);
     renderer.addSource(1, 'https://t/{z}/{x}/{y}.png');
+    r.load = async (count) => {
+        renderer.requestTiles(memoryView(Int32Array.from(Array.from({ length: count }, (_, i) => [41 + i, 1, 9, i, 2]).flat())));
+        await new Promise((done) => setImmediate(done));
+    };
+    return { ...r, renderer };
+}
 
-    renderer.requestTiles(memoryView(Int32Array.of(41, 1, 3, 1, 2)));
-    await new Promise((done) => setImmediate(done));
+test('a loaded tile goes into the pool under its request id, by the next frame and before the engine\'s', async () => {
+    const r = tileRig();
 
-    assert.equal(r.named('TileLoaded').at(-1)[1], 41);
-    assert.ok(renderer.pool.slot(41) >= 0);
-    renderer.freeTiles(memoryView(Int32Array.of(41)));
-    assert.equal(renderer.pool.slot(41), -1);
+    await r.load(1);
+    assert.equal(r.named('TileLoaded').length, 0);
+    r.runFrame(1016);
+
+    assert.deepEqual(r.net.calls.slice(-2), [['TileLoaded', 41, 256, 256, 1, 64, 1016], ['Frame', 1016]]);
+    assert.ok(r.renderer.pool.slot(41) >= 0);
+    r.renderer.freeTiles(memoryView(Int32Array.of(41)));
+    assert.equal(r.renderer.pool.slot(41), -1);
+});
+
+test('a still chart gets frames until every decoded tile is uploaded, and none after', async () => {
+    const r = tileRig();
+    await r.load(20);
+    let frames = 0;
+    while (r.pendingFrames() > 0 && frames < 50) {
+        r.runFrame(1016 + 16 * frames++);
+        await new Promise((done) => setImmediate(done));
+    }
+
+    assert.equal(r.named('TileLoaded').length, 20);
+    assert.ok(frames > 1 && frames < 50, `${frames} frames`);
+});
+
+test('a hidden page, which runs no frames, uploads its tiles as they come', async () => {
+    const r = tileRig();
+    r.env.document.hidden = true;
+    await r.load(12);
+    assert.equal(r.named('TileLoaded').length, 12);
 });
 
 // One 14 px circle sprite (SpriteSpec.Stride doubles).
@@ -507,7 +540,7 @@ test('the bench reads what the GPU holds: the tile pages (slack included) and bo
     r.renderer.pool.add(1, { width: 256, height: 256 });
     const out = new Float64Array(2 + 4);
 
-    r.renderer.buildSprites(1, memoryView(CIRCLE), memoryView(out));
+    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(out));
     r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
 
     // One 16 MB page for one tile, the sprite atlas's w x h x 4 and the label atlas's.
@@ -560,8 +593,8 @@ test('a label atlas reset makes a clear texture of the size asked and uploads ev
     assert.equal(create[0][1], null, 'created clear, not from a canvas');
     const uploads = r.gl.calls.filter((c) => c[0] === 'texSubImage2D');
     assert.equal(uploads.length, 1);
-    // From (0, 0), as tall as the lowest slot with its padding, premultiplied, on the label unit.
-    assert.deepEqual(uploads[0].slice(2, 8), [0, 0, 2048, 75, true, UNIT_GLYPHS]);
+    // From (0, 0), as large as the slots with their padding reach, premultiplied, on the label unit.
+    assert.deepEqual(uploads[0].slice(2, 8), [0, 0, 106, 75, true, UNIT_GLYPHS]);
     const canvas = r.atlasCanvases.find((c) => c.width === 0 && c.height === 0 && c !== r.atlasCanvases[0]);
     assert.ok(canvas, 'the canvas let go');
 });
@@ -618,11 +651,13 @@ test('the light theme is the class themeApply.js sets on the document', () => {
     assert.equal(r.renderer.isLightTheme(), true);
 });
 
-test('reduced motion is the system\'s prefers-reduced-motion', () => {
+test('reduced motion is the system\'s prefers-reduced-motion, as it changes', () => {
     const r = rig();
     assert.equal(r.renderer.prefersReducedMotion(), false);
-    r.env.window.matchMedia = (query) => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+    r.reducedMotion.matches = true;
     assert.equal(r.renderer.prefersReducedMotion(), true);
+    r.reducedMotion.matches = false;
+    assert.equal(r.renderer.prefersReducedMotion(), false);
 });
 
 test('the label atlas keeps within the GPU\'s largest texture', () => {
@@ -633,7 +668,7 @@ test('the label atlas keeps within the GPU\'s largest texture', () => {
 test('a draw binds the sprite atlas and the label atlas on their units', () => {
     const r = rig();
     r.renderer.mount('map');
-    r.renderer.buildSprites(1, memoryView(CIRCLE), memoryView(new Float64Array(6)));
+    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(new Float64Array(6)));
     r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
     const before = r.gl.calls.length;
 
@@ -662,13 +697,36 @@ test('the sprite atlas uploads premultiplied, then lets its canvas go', () => {
     r.renderer.mount('map');
     const out = new Float64Array(2 + 4);
 
-    r.renderer.buildSprites(2, memoryView(CIRCLE), memoryView(out));
+    r.renderer.buildSprites(2, true, memoryView(CIRCLE), memoryView(out));
 
-    const upload = r.gl.calls.filter((c) => c[0] === 'texImage2D').at(-1);
-    assert.equal(upload[2], true);
-    assert.equal(upload[1].width, 0);
-    assert.equal(upload[1].height, 0);
-    assert.ok(out[0] > 0 && out[4] > 0);
+    const [, , x, y, w, h, premultiplied] = r.gl.calls.filter((c) => c[0] === 'texSubImage2D').at(-1);
+    assert.equal(premultiplied, true);
+    assert.deepEqual([x, y], [0, 0]);
+    assert.ok(w >= out[2] + out[4] && h >= out[3] + out[5], 'the canvas holds the sprite');
+    assert.equal(r.atlasCanvases.at(-1).width, 0);
+    assert.equal(r.atlasCanvases.at(-1).height, 0);
+});
+
+test('a sprite added later uploads alone into the same texture; without a texture there is nothing to add to', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const out = new Float64Array(2 + 4);
+    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(out)), false);
+    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(out));
+    const first = Array.from(out);
+    const before = r.gl.calls.length;
+
+    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(out)), true);
+
+    const calls = r.gl.calls.slice(before);
+    assert.ok(!calls.some((c) => ['createTexture', 'texImage2D', 'deleteTexture'].includes(c[0])));
+    const uploads = calls.filter((c) => c[0] === 'texSubImage2D');
+    assert.deepEqual(uploads.map((c) => c.slice(2, 6)), [[out[2] - 1, out[3] - 1, out[4] + 2, out[5] + 2]]);
+    assert.deepEqual(Array.from(out.subarray(0, 2)), first.slice(0, 2));
+    assert.ok(out[2] >= first[2] + first[4] + 1 || out[3] >= first[3] + first[5] + 1);
+
+    r.canvas.fire('webglcontextlost');
+    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(out)), false);
 });
 
 test('colours resolve theme tokens and pack as little-endian RGBA', () => {

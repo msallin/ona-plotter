@@ -380,7 +380,7 @@ public sealed class AisScene
         if (vessels is null || removed is null)
             throw new ArgumentException($"Malformed AIS update: {(vessels is null ? "vessels" : "removed")} is null", nameof(update));
 
-        Ensure(ref _prepared, vessels.Length);
+        Buffers.EnsureCapacityDiscarding(ref _prepared, vessels.Length);
         for (int i = 0; i < vessels.Length; i++)
         {
             var v = vessels[i];
@@ -747,11 +747,4 @@ public sealed class AisScene
 
     private int LiveSlot(int slot) =>
         IsLive(slot) ? slot : throw new ArgumentOutOfRangeException(nameof(slot), slot, "the slot holds no vessel");
-
-    /// <summary>Makes a scratch array at least <paramref name="length"/>
-    /// long; its content is not kept.</summary>
-    private static void Ensure<T>(ref T[] array, int length)
-    {
-        if (array.Length < length) array = new T[Math.Max(length, array.Length * 2)];
-    }
 }

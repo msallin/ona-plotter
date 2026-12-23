@@ -180,42 +180,47 @@ public class RadarSpokeMathTests
         await Assert.That(RadarSpokeMath.BearingTrimSpokes(degrees, spokes)).IsEqualTo(expected);
     }
 
+    private static int SpokeIndex(uint angle, uint? bearing, double? headingRad, int spokes, bool useWireBearing,
+        int alignmentSpokes = 0) =>
+        RadarSpokeMath.ComputeSpokeIndex(angle, bearing, RadarSpokeMath.HeadingOffset(headingRad, spokes),
+            spokes, useWireBearing, alignmentSpokes);
+
     [Test]
     public async Task ComputeSpokeIndex_FollowsThePolicyOrder()
     {
         const int n = 64;
         // 1. Trusted wire bearing wins over own heading.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 32, 16, n, useWireBearing: true)).IsEqualTo(32);
-        // 2. Own true heading: angle + heading (bow at 090 = 16 spokes, angle 0 -> east).
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 0, 16, n, useWireBearing: false)).IsEqualTo(16);
+        await Assert.That(SpokeIndex(0, 32, Math.PI / 2, n, useWireBearing: true)).IsEqualTo(32);
+        // 2. Own true heading: angle + heading (bow at 090, angle 0 -> east).
+        await Assert.That(SpokeIndex(0, 0, Math.PI / 2, n, useWireBearing: false)).IsEqualTo(16);
         // 3. No heading: the wire bearing.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 16, null, n, useWireBearing: false)).IsEqualTo(16);
+        await Assert.That(SpokeIndex(0, 16, null, n, useWireBearing: false)).IsEqualTo(16);
         // 4. Neither: no place.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(16, null, null, n, useWireBearing: false)).IsEqualTo(-1);
+        await Assert.That(SpokeIndex(16, null, null, n, useWireBearing: false)).IsEqualTo(-1);
         // Trusted bearing missing: own heading still places the spoke.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(1, null, 0, n, useWireBearing: true)).IsEqualTo(1);
+        await Assert.That(SpokeIndex(1, null, 0, n, useWireBearing: true)).IsEqualTo(1);
     }
 
     [Test]
     public async Task ComputeSpokeIndex_TrimWrapsEveryPath()
     {
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, null, 0, 64, false, alignmentSpokes: -1)).IsEqualTo(63);
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(63, null, 0, 64, false, alignmentSpokes: 2)).IsEqualTo(1);
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 0, null, 64, false, alignmentSpokes: -65)).IsEqualTo(63);
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 63, null, 64, true, alignmentSpokes: 1)).IsEqualTo(0);
+        await Assert.That(SpokeIndex(0, null, 0, 64, false, alignmentSpokes: -1)).IsEqualTo(63);
+        await Assert.That(SpokeIndex(63, null, 0, 64, false, alignmentSpokes: 2)).IsEqualTo(1);
+        await Assert.That(SpokeIndex(0, 0, null, 64, false, alignmentSpokes: -65)).IsEqualTo(63);
+        await Assert.That(SpokeIndex(0, 63, null, 64, true, alignmentSpokes: 1)).IsEqualTo(0);
         // Realistic: 2048 spokes, bow at 090 (offset 512), trim -7.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(100, null, 512, 2048, false, -7)).IsEqualTo(605);
+        await Assert.That(SpokeIndex(100, null, Math.PI / 2, 2048, false, -7)).IsEqualTo(605);
     }
 
     [Test]
     public async Task ComputeSpokeIndex_Uint32Extremes_DoNotOverflow()
     {
         // uint.MaxValue = 4294967295 = 67108863 * 64 + 63.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(uint.MaxValue, null, 0, 64, false, int.MaxValue))
+        await Assert.That(SpokeIndex(uint.MaxValue, null, 0, 64, false, int.MaxValue))
             .IsEqualTo((int)(((long)uint.MaxValue + int.MaxValue) % 64));
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, uint.MaxValue, null, 64, false, int.MinValue))
+        await Assert.That(SpokeIndex(0, uint.MaxValue, null, 64, false, int.MinValue))
             .IsEqualTo((int)((((long)uint.MaxValue + int.MinValue) % 64 + 64) % 64));
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, null, 0, 0, false)).IsEqualTo(-1);
+        await Assert.That(SpokeIndex(0, null, 0, 0, false)).IsEqualTo(-1);
     }
 
     [Test]

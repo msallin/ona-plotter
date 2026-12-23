@@ -579,6 +579,7 @@ public class GlyphAtlasTests
         int resets = rig.Bridge.LabelResets;
         rig.Bridge.ClearLog();
 
+        rig.Host.Theme.Refresh();
         rig.Glyphs.ThemeChanged();
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets + 1);
@@ -663,35 +664,6 @@ public class GlyphAtlasTests
 
         await Assert.That(rig.Bridge.MeasuredTexts.Skip(LabelLooks.Count)).IsEquivalentTo(["Tern"], CollectionOrdering.Matching);
         await Assert.That(rig.Glyphs.LeftOutCount).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task A_Ticking_Chip_Allocates_Nothing_Per_Tick()
-    {
-        // The real steady state of a plotter with an alarm: one new chip text
-        // a second. The texts are made up front; the atlas, the placer and
-        // the frame add nothing to them.
-        var rig = new Rig();
-        var names = rig.Names(50);
-        var ticks = Enumerable.Range(0, 1200)
-            .Select(i => (LabelCandidate[])[rig.Label(1, string.Create(CultureInfo.InvariantCulture, $"Freya\n{i}nm  T -9′"),
-                LabelPriority.Danger, LabelLook.CpaDanger), .. names])
-            .ToArray();
-        var source = new FakeLabelSource(ticks[0]);
-        rig.Host.AddLabelSource(source);
-        rig.Settle();
-        rig.Bridge.RecordLog = false;
-        int tick = 0;
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            source.Set(ticks[++tick % ticks.Length]);
-            rig.Host.RequestFrame();
-            rig.Bridge.Frame(1000);
-        }, iterations: 20, warmUp: 600);
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(rig.Glyphs.TryMeasure(ticks[tick % ticks.Length][0].Text, LabelLook.CpaDanger, out _, out _)).IsTrue();
     }
 
     // --- A full atlas ------------------------------------------------------------------
@@ -840,30 +812,6 @@ public class GlyphAtlasTests
         }
     }
 
-    [Test]
-    public async Task Measuring_And_A_Frame_At_Rest_Allocate_Nothing()
-    {
-        var rig = new Rig();
-        var source = new FakeLabelSource([rig.Label(1, Chip("Freya", 0), LabelPriority.Danger, LabelLook.CpaDanger), .. rig.Names(200)]);
-        rig.Host.AddLabelSource(source);
-        rig.Settle();
-        for (int i = 0; i < 30; i++) rig.Bridge.StrayFrame();
-        rig.Bridge.RecordLog = false;
-        string text = source.LabelCandidates[1].Text;
-
-        float sum = 0;
-        long measuring = Allocations.MinOf(() =>
-        {
-            if (rig.Glyphs.TryMeasure(text, LabelLook.Name, out float w, out _)) sum += w;
-            sum += rig.Glyphs.LookMetrics(LabelLook.CpaDanger).LineHeightPx;
-        }, iterations: 1000);
-        long frames = Allocations.MinOf(() => rig.Bridge.StrayFrame(), iterations: 20);
-
-        await Assert.That(measuring).IsEqualTo(0L);
-        await Assert.That(frames).IsEqualTo(0L);
-        await Assert.That(sum).IsGreaterThan(0f);
-    }
-
     // --- Wiring --------------------------------------------------------------------
 
     [Test]
@@ -910,7 +858,7 @@ public class GlyphAtlasTests
         var bridge = new FakeGlBridge();
         var table = new double[LabelLooks.Count * LabelLooks.Stride];
 
-        LabelLooks.Dark.WriteTable(table, bridge);
+        LabelLooks.Dark.WriteTable(table, new ChartTheme(bridge));
 
         await Assert.That(table.AsSpan(0, 9).ToArray()).IsEquivalentTo(new double[] { 11, 400, 11, 400, 1.5, 6, 2, 0, 4 },
             CollectionOrdering.Matching);

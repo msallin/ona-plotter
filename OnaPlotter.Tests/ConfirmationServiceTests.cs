@@ -64,26 +64,18 @@ public class ConfirmationServiceTests
     }
 
     [Test]
-    public async Task PromptAsync_OK_WhitespaceOnly_ReturnsNull()
+    [Arguments("   ")]
+    [Arguments("")]
+    public async Task PromptAsync_OK_BlankText_ReturnsNull(string text)
     {
-        // Whitespace-only input should NOT round-trip as an empty
+        // Blank input should NOT round-trip as an empty
         // rename. Service strips it and returns null so callers can
         // use `is null` to mean "no valid answer". Regression check
         // for the rename dialog where blank trimmed input must not
         // clobber the existing name.
         var svc = new ConfirmationService();
         var task = svc.PromptAsync("Rename to?", "old");
-        svc.TextValue = "   ";
-        svc.Resolve(true);
-        await Assert.That(await task).IsNull();
-    }
-
-    [Test]
-    public async Task PromptAsync_OK_EmptyText_ReturnsNull()
-    {
-        var svc = new ConfirmationService();
-        var task = svc.PromptAsync("Rename to?", "old");
-        svc.TextValue = "";
+        svc.TextValue = text;
         svc.Resolve(true);
         await Assert.That(await task).IsNull();
     }

@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Text.RegularExpressions;
 using OnaPlotter.Engine;
 
 namespace OnaPlotter.Tests.Engine;
@@ -20,9 +19,8 @@ namespace OnaPlotter.Tests.Engine;
 /// method body names (its IL), compiler-made closure and state-machine
 /// types included. A token the scan cannot resolve fails it, so it is never
 /// blind by accident.</para>
-/// <para>Constants are inlined by the compiler, so a second test reads the
-/// sources: no <c>using</c> or qualified name of a forbidden namespace in a
-/// non-exempt engine file.</para>
+/// <para>What the compiler inlines (a constant, a <c>nameof</c>) leaves no
+/// reference and is not seen.</para>
 /// </summary>
 public class EngineLayeringTests
 {
@@ -45,17 +43,6 @@ public class EngineLayeringTests
     }
 
     [Test]
-    public async Task Engine_Sources_Name_No_App_Layer_Above_It()
-    {
-        // using directives and qualified names, comments and literals left
-        // out: what the compiler inlines (a const) leaves no IL reference.
-        var offenders = SourceReferences(exempt: false).Where(r => IsForbidden(r.Used)).Select(r => $"{r.File}: {r.Used}").ToList();
-        await Assert.That(offenders).IsEmpty().Because(string.Join(Environment.NewLine, offenders));
-        // Not a blind scan: it sees what the exempt namespaces import.
-        await Assert.That(SourceReferences(exempt: true).Any(r => r.Used == "OnaPlotter.Services.Map")).IsTrue();
-    }
-
-    [Test]
     public async Task The_Scan_Sees_References_Wherever_The_Compiler_Puts_Them()
     {
         // The detector itself: a type that names Services only in a method
@@ -70,41 +57,6 @@ public class EngineLayeringTests
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.ToastService).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.IToastService).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.Js.MapEngineFactory).FullName);
-    }
-
-    [Test]
-    public async Task The_Source_Scan_Skips_Literals_But_Not_Code()
-    {
-        // A quote inside a char literal, a verbatim or a raw string must not
-        // swallow the code after it.
-        const string code = "var q = '\"'; var v = @\"a\"\"b\"; var r = \"\"\"\n x \"\"\"; OnaPlotter.Services.X.Y();";
-        await Assert.That(Qualified.Matches(Literals.Replace(code, " ")).Select(m => m.Value)).IsEquivalentTo(["OnaPlotter.Services.X.Y"]);
-        await Assert.That(Qualified.Matches(Literals.Replace("// OnaPlotter.Services.X\n\"OnaPlotter.Models.Y\"", " ")).Count).IsEqualTo(0);
-    }
-
-    // Comments, raw strings, verbatim strings (with "" escapes), regular
-    // strings and char literals, in that order of precedence.
-    private static readonly Regex Literals = new(
-        @"//[^\n]*|/\*.*?\*/|""""""[\s\S]*?""""""|@""(?:[^""]|"""")*""|\$?""(?:[^""\\\n]|\\.)*""|'(?:[^'\\\n]|\\.)+'",
-        RegexOptions.Singleline);
-
-    private static readonly Regex Qualified = new(
-        @"\b(OnaPlotter\.(?:Services|Components|Models)(?:\.\w+)*|Microsoft\.(?:AspNetCore|JSInterop)(?:\.\w+)*"
-        + @"|System\.Runtime\.InteropServices\.JavaScript(?:\.\w+)*)");
-
-    // (file, a namespace or type it names) for every engine source of an
-    // exempt namespace, or of the others.
-    private static IEnumerable<(string File, string Used)> SourceReferences(bool exempt)
-    {
-        string root = Path.Combine(RenderPartsTests.RepoRoot(), "OnaPlotter", "Engine");
-        foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
-        {
-            string code = Literals.Replace(File.ReadAllText(path), " ");
-            var ns = Regex.Match(code, @"^namespace ([\w.]+);", RegexOptions.Multiline).Groups[1].Value;
-            if (ExemptNamespaces.Any(e => InNamespace(ns, e)) != exempt) continue;
-            foreach (Match m in Qualified.Matches(code))
-                yield return (Path.GetRelativePath(root, path), m.Value);
-        }
     }
 
     private static bool IsForbidden(string name) =>

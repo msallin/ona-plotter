@@ -798,6 +798,19 @@ public class RouteLayerTests
     // --- The date line, a context loss, a palette, teardown ------------------------------------
 
     [Test]
+    public async Task A_Route_Many_Turns_Round_The_World_Is_One_Short_Line()
+    {
+        var rig = new Rig();
+        rig.Add("r1", [[Lat + 1, 1e20], [Lat + 1.05, 1e20], [Lat + 1.1, 1e25], [Lat, Lon]]);
+
+        await Assert.That(rig.Saved.TryGet("r1", out var route)).IsTrue();
+        var line = route!.Shape.World.ToArray();
+        await Assert.That(line).Count().IsEqualTo(4);
+        await Assert.That(line[0].X).IsBetween(0, 1);
+        for (int i = 1; i < line.Length; i++) await Assert.That(Math.Abs(line[i].X - line[i - 1].X)).IsLessThanOrEqualTo(0.5);
+    }
+
+    [Test]
     public async Task Routes_Over_The_Date_Line_Are_One_Line_In_The_Copy_On_Screen()
     {
         var rig = new Rig(lat: -17, lon: 179.99, zoom: 12);
@@ -995,25 +1008,26 @@ public class RouteLayerTests
     }
 
     [Test]
-    public async Task A_New_Palette_The_Atlas_Has_No_Room_For_Leaves_The_Markers_In_The_Old_One()
+    public async Task A_New_Palette_The_Atlas_Is_Too_Full_For_Leaves_No_Marker_Blank()
     {
         var rig = new Rig();
         rig.Activate(Three(rig), next: 1);
         await rig.Session.Controls.ApplyFrameAsync(OwnShip.OwnShipLayerTests.Frame());
         rig.Run();
-        var markers = Markers();
-        await Assert.That(markers).DoesNotContain("");
+        await Assert.That(Markers()).DoesNotContain("");
 
         rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
         var red = Rgba.FromPacked(unchecked((int)0xff0000ff));
         rig.Bridge.Colors[OwnShipColors.BearingToken] = red.Packed;
         rig.Bridge.Colors[OwnShipColors.OwnToken] = red.Packed;
-        // Twice: what never fitted is no look to keep.
+        // Twice: a look that did not fit at first is no look to keep.
         for (int i = 0; i < 2; i++)
         {
             await rig.Session.Controls.RefreshPaletteAsync();
+            rig.Bridge.Frame();
+            await Assert.That(Markers()).DoesNotContain("");
             rig.Run();
-            await Assert.That(Markers()).IsEquivalentTo(markers, CollectionOrdering.Matching);
+            await Assert.That(Markers()).DoesNotContain("");
             red = Rgba.FromPacked(unchecked((int)0xff0000ee));
             rig.Bridge.Colors[OwnShipColors.BearingToken] = red.Packed;
             rig.Bridge.Colors[OwnShipColors.OwnToken] = red.Packed;
@@ -1039,7 +1053,7 @@ public class RouteLayerTests
         await layer.SetActiveRouteWaypointLabelsAsync([]);
         await layer.SetActiveRouteStoppingAsync(true);
         await layer.SetActiveOverlayHiddenAsync(true);
-        await layer.RefreshPaletteAsync();
+        rig.Host.Theme.Refresh();
         await layer.ClearActiveRouteAsync();
         rig.Run();
 
@@ -1048,5 +1062,44 @@ public class RouteLayerTests
         rig.Tap(800, 400);
         await Assert.That(rig.Jumps).IsEmpty();
         await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Second_Tap_On_The_Same_Route_Moves_Its_Box_There()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        rig.Activate(Three(rig));
+        rig.Tap(300, 400);
+        await layer.CallsRun;
+        int box = page.Last.Id;
+        frame.Sink!.OnBoxSize(box, 200, 100);
+        rig.Run();
+
+        rig.Tap(650, 400);
+        await layer.CallsRun;
+
+        await Assert.That(page.Last.Id).IsEqualTo(box);
+        await Assert.That(page.Hidden).IsEmpty();
+        await Assert.That(frame.Places[^1].Box).IsEqualTo(PopupPlacement.Popup(new ScreenPoint(650, 400), PopupGaps.Marker, 200, 100,
+            rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands()));
+    }
+
+    [Test]
+    public async Task A_Tap_On_Another_Route_Closes_The_First_Ones_Box()
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing();
+        rig.Add("a", rig.Path((200, 600), (800, 600)));
+        rig.Add("b", rig.Path((200, 200), (800, 200)));
+        rig.Tap(500, 600);
+        await layer.CallsRun;
+        int first = page.Last.Id;
+
+        rig.Tap(500, 200);
+        await layer.CallsRun;
+
+        await Assert.That(page.Last.Id).IsNotEqualTo(first);
+        await Assert.That(page.Hidden).Contains(first);
     }
 }

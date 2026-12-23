@@ -686,7 +686,7 @@ public class EditLayerTests
         float before = rig.Line(rig.Edit.RouteTool.LineBatch)[LineRecord.Color];
 
         rig.Bridge.Colors[EditLook.RouteToken] = unchecked((int)0xff102030);
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Host.RequestFrame();
         rig.Run();
 
@@ -696,7 +696,7 @@ public class EditLayerTests
         rig.Do(e => e.MeasureFromPointAsync(Lat, Lon));
         var dot = Dot();
         rig.Bridge.Colors[EditLook.MeasureToken] = unchecked((int)0xff102030);
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Host.RequestFrame();
         rig.Run();
         await Assert.That(Dot()).IsNotEqualTo(dot);

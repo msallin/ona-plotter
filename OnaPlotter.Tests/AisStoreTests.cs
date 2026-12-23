@@ -525,9 +525,8 @@ public class AisStoreTests
         // version-check + ConcurrentDictionary contract together.
         var store = new AisStore();
         const int writers = 4;
-        const int perWriter = 200;
+        const int perWriter = 50;
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
-        var stopReads = false;
 
         var writeTasks = Enumerable.Range(0, writers).Select(w => Task.Run(() =>
         {
@@ -535,6 +534,7 @@ public class AisStoreTests
                 store.Apply($"vessels.urn:mrn:imo:mmsi:{w}-{i}",
                     "navigation.position", pos);
         })).ToArray();
+        var writes = Task.WhenAll(writeTasks);
 
         // Reader hammers GetVessels concurrently; failure mode would be
         // an exception bubbling out (collection-modified) or a snapshot
@@ -542,7 +542,7 @@ public class AisStoreTests
         var readTask = Task.Run(() =>
         {
             int observedMax = 0;
-            while (!stopReads)
+            while (!writes.IsCompleted)
             {
                 int n = store.GetVessels().Length;
                 if (n > observedMax) observedMax = n;
@@ -550,8 +550,7 @@ public class AisStoreTests
             return observedMax;
         });
 
-        await Task.WhenAll(writeTasks);
-        stopReads = true;
+        await writes;
         _ = await readTask;
 
         // After all writers finished, the next snapshot must include

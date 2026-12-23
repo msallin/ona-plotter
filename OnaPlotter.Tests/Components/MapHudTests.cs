@@ -1377,17 +1377,11 @@ public class MapHudTests
         return (cut, ap, time);
     }
 
-    /// <summary>Gives a (wrongly) pending hold's continuation, posted to
-    /// the renderer's dispatcher once the fake clock passes the
-    /// threshold, the chance to run before a "did not engage" check.</summary>
-    private static async Task SettleAsync(IRenderedComponent<MapHud> cut)
-    {
-        for (int i = 0; i < 10; i++)
-        {
-            await Task.Delay(10);
-            await cut.InvokeAsync(() => { });
-        }
-    }
+    /// <summary>Lets a hold whose 600 ms passed run on. The fake clock
+    /// posts it to the renderer's dispatcher while it advances, and the
+    /// dispatcher works in order.</summary>
+    private static Task SettleAsync(Bunit.BunitContext ctx) =>
+        ctx.Renderer.Dispatcher.InvokeAsync(() => { });
 
     [Test]
     public async Task ApHold_HeldPastThreshold_EngagesMode()
@@ -1398,9 +1392,7 @@ public class MapHudTests
 
         await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
         time.Advance(TimeSpan.FromMilliseconds(700));
-        // The engage re-renders the card; wait for it rather than for a
-        // fixed number of dispatcher turns.
-        cut.WaitForState(() => ap.States.Count > 0);
+        await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEquivalentTo(new[] { "auto" });
     }
@@ -1419,7 +1411,7 @@ public class MapHudTests
         time.Advance(TimeSpan.FromMilliseconds(300));
         cut.Render(p => p.Add(x => x.Editing, true));
         time.Advance(TimeSpan.FromMilliseconds(400));
-        await SettleAsync(cut);
+        await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEmpty();
         await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
@@ -1438,7 +1430,7 @@ public class MapHudTests
         time.Advance(TimeSpan.FromMilliseconds(300));
         cut.Render(p => p.Add(x => x.ShowAutopilotHud, false));
         time.Advance(TimeSpan.FromMilliseconds(400));
-        await SettleAsync(cut);
+        await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEmpty();
     }
@@ -1458,7 +1450,7 @@ public class MapHudTests
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
         await Assert.That(cut.FindAll(".ap-engage-btn").Count).IsEqualTo(0);
         time.Advance(TimeSpan.FromMilliseconds(400));
-        await SettleAsync(cut);
+        await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEmpty();
     }
@@ -1481,7 +1473,7 @@ public class MapHudTests
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
         await Assert.That(cut.FindAll(".ap-engage-btn").Count).IsEqualTo(3);
         time.Advance(TimeSpan.FromMilliseconds(400));
-        await SettleAsync(cut);
+        await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEmpty();
         await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
@@ -1499,7 +1491,7 @@ public class MapHudTests
         time.Advance(TimeSpan.FromMilliseconds(300));
         await ctx.DisposeComponentsAsync();
         time.Advance(TimeSpan.FromMilliseconds(400));
-        await Task.Delay(100);
+        await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEmpty();
     }

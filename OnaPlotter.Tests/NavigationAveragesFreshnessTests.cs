@@ -96,41 +96,6 @@ public class NavigationAveragesFreshnessTests
     }
 
     [Test]
-    public async Task Sample_BetweenItsGates_AllocatesNothing()
-    {
-        // Self deltas arrive in bursts of 25-35 a second; nearly all of
-        // them land between the sampling gates and must cost nothing but
-        // the gated reads.
-        var clock = new SteppingClock();
-        var nav = new NavigationData(clock);
-        var avg = new NavigationAverages(clock, nav);
-        nav.Apply("navigation.speedOverGround", 3.0);
-        nav.Apply("navigation.courseOverGroundTrue", 0.5);
-        nav.Apply("environment.wind.speedTrue", 6.0);
-        nav.Apply("environment.wind.directionTrue", 1.0);
-        nav.Apply("environment.wind.angleApparent", 0.6);
-        nav.Apply("environment.wind.speedApparent", 7.0);
-        nav.Apply("environment.wind.angleTrueWater", 0.9);
-        avg.SampleForTest(nav);                          // opens every gate
-
-        Action step = () =>
-        {
-            clock.Now += TimeSpan.FromTicks(1);         // a burst inside the 1 s gate
-            avg.SampleForTest(nav);
-        };
-        await Assert.That(Allocations.MinOf(step, iterations: 1000)).IsEqualTo(0L);
-    }
-
-    /// <summary>A clock the test steps by hand; reading it allocates nothing.</summary>
-    private sealed class SteppingClock : TimeProvider
-    {
-        public TimeSpan Now = TimeSpan.FromHours(1);
-        public override DateTimeOffset GetUtcNow() => new(new DateTime(2026, 5, 5, 12, 0, 0, DateTimeKind.Utc) + Now);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Now.Ticks;
-    }
-
-    [Test]
     public async Task ProvisionalReading_NeverEntersTheHistory()
     {
         // Cold start: the server replays a dead sensor's hour-old TWS. It

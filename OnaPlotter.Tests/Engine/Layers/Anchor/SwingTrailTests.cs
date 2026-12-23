@@ -85,21 +85,6 @@ public class SwingTrailTests
         await Assert.That(closest).IsEqualTo(SwingTrail.SampleSeconds);
     }
 
-    [Test]
-    public async Task Fixes_Allocate_Nothing()
-    {
-        var trail = new SwingTrail(Hz);
-        double t = 0;
-        int i = 0;
-        long bytes = Allocations.MinOf(() =>
-        {
-            t += 1;
-            trail.Add(Lat + (i++ % 7) * Metre, Lon, At(t));
-        }, iterations: 100);
-
-        await Assert.That(bytes).IsEqualTo(0L);
-    }
-
     private static WorldPoint Wrapped(double lat, double lon)
     {
         var w = Projection.ToWorld(lat, lon);

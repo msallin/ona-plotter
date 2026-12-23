@@ -12,7 +12,7 @@ public class EasingTests
     [Test]
     public async Task Every_Curve_Starts_At_0_Ends_At_1_And_Clamps()
     {
-        foreach (var f in new Func<double, double>[] { p => Easing.OutPower(p, 2), p => Easing.OutPower(p, 1.5), Easing.Zoom, Easing.EaseOut })
+        foreach (var f in new Func<double, double>[] { p => Easing.OutPower(p, 2), p => Easing.OutPower(p, 1.5), Easing.Zoom, Easing.EaseOut, Easing.EaseInOut })
         {
             await Assert.That(f(0)).IsEqualTo(0.0);
             await Assert.That(f(1)).IsEqualTo(1.0);
@@ -55,6 +55,29 @@ public class EasingTests
     {
         await Assert.That(Easing.EaseOut(p)).IsEqualTo(easeOut).Within(1e-4);
         await Assert.That(Easing.Zoom(p)).IsEqualTo(zoom).Within(1e-4);
+    }
+
+    [Test]
+    [Arguments(0.0, 0.0)]
+    [Arguments(0.125, 0.129162)]
+    [Arguments(0.25, 0.5)]
+    [Arguments(0.5, 1.0)]
+    [Arguments(0.75, 0.5)]
+    [Arguments(0.875, 0.129162)]
+    public async Task ThereAndBack_Eases_In_And_Out_To_The_Half_And_Back(double p, double expected)
+    {
+        await Assert.That(Easing.ThereAndBack(p)).IsEqualTo(expected).Within(1e-5);
+    }
+
+    [Test]
+    [Arguments(0.0, 0.0)]
+    [Arguments(275.0, 0.25)]
+    [Arguments(1100.0, 0.0)]
+    [Arguments(2475.0, 0.25)]
+    [Arguments(-275.0, 0.75)]
+    public async Task Phase_Is_The_Share_Of_The_Period_Passed(double t, double expected)
+    {
+        await Assert.That(Easing.Phase(t, 1100)).IsEqualTo(expected).Within(1e-12);
     }
 
     [Test]

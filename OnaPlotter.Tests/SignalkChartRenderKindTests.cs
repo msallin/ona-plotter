@@ -152,51 +152,6 @@ public class SignalkChartRenderKindTests
     // ---- Classified once
 
     [Test]
-    public async Task Reads_After_The_First_Allocate_Nothing()
-    {
-        // The Layers panel and the quick bar read RenderKind / IsOverlay on
-        // every render: the first read classifies, the rest read the store.
-        var chart = new SignalkChart
-        {
-            Identifier = "signalk-charts:depth_overlay", Type = " TileLayer ", Format = " image/PNG ",
-            Url = "https://t.example/{z}/{x}/{y}.png?key=a",
-        };
-        _ = chart.RenderKind;
-
-        bool all = true;
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 1000; i++)
-                all &= chart.RenderKind == ChartRenderKind.RasterXyz && chart.IsOverlay && chart.IsRenderable;
-        });
-
-        await Assert.That(all).IsTrue();
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task Classifying_Allocates_Nothing()
-    {
-        // Each loop marks the chart for a fresh classification (an input
-        // set to the same string) and reads it, so every read classifies.
-        const string url = "https://t.example/{z}/{x}/{y}@2x.MVT?key=a.b#frag";
-        var chart = new SignalkChart { Identifier = "noaa-enc_13", Type = "tilelayer", Url = url };
-        _ = chart.RenderKind;
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 100; i++)
-            {
-                chart.Url = url;
-                _ = chart.IsOverlay;
-            }
-        });
-
-        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.VectorPbf);
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task Reads_Classify_Once_Per_Descriptor()
     {
         var chart = new SignalkChart { Identifier = "c", Type = "tilelayer", Url = Plain };

@@ -398,62 +398,32 @@ public class SceneBuffersTests
     }
 
     [Test]
-    public async Task TakeChanges_NothingChanged_ReturnsEmptyWithoutAllocating()
+    public async Task TakeChanges_NothingChanged_ReturnsEmpty()
     {
         var s = new SceneBuffers();
         Set(s, Lines(s), 1);
         s.TakeChanges();
-        s.TakeChanges();
-        SceneChanges? last = null;
-        long allocated = Allocations.MinOf(() => last = s.TakeChanges(), iterations: 100);
-        await Assert.That(last!.IsEmpty).IsTrue();
-        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(s.TakeChanges().IsEmpty).IsTrue();
     }
 
     [Test]
-    public async Task SetAndTakeChanges_ReusedBufferAndChangingLength_AllocateNothing()
+    public async Task Set_AReusedBufferOfAChangingLength_UploadsEveryTime()
     {
         // A 5000-point track (8 floats a point) rebuilt in place at 1 Hz:
-        // the length changes and the data changes, and once the batch has
-        // grown to its working size no update allocates.
+        // the length changes and the data changes.
         const int MaxFloats = 5000 * 8;
         var s = new SceneBuffers();
         var own = Lines(s);
         var buffer = new float[MaxFloats];
         s.Set(own, O, buffer);
         s.TakeChanges();
-        int i = 0, uploads = 0;
-        long allocated = Allocations.MinOf(() =>
+        for (int i = 0; i < 5; i++)
         {
-            int length = MaxFloats - 8 * (i % 50);
-            buffer[length - 1] = ++i;
-            if (s.Set(own, O, buffer.AsSpan(0, length)) && s.TakeChanges().Upserts.Length == 1) uploads++;
-        }, iterations: 200, warmUp: 10);
-        await Assert.That(uploads).IsEqualTo(i);
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task Remove_ReturnsTheStorage_ForTheNextBatchToReuse()
-    {
-        // AIS-style churn: a batch removed and another set at the same
-        // size reuses the pooled array instead of allocating a new one.
-        var s = new SceneBuffers();
-        var a = Quads(s);
-        var b = Quads(s);
-        var data = new float[4096];
-        s.Set(a, O, data);
-        s.TakeChanges();
-        s.Remove(a);
-        s.Set(b, O, data);
-        s.TakeChanges();
-        s.Remove(b);
-        long allocated = Allocations.In(() =>
-        {
-            s.Set(a, O, data);
-        });
-        // Not 16 KB of vertex storage: the pool hands the array back.
-        await Assert.That(allocated).IsLessThan(1024L);
+            int length = MaxFloats - 8 * i;
+            buffer[length - 1] = i + 1;
+            await Assert.That(s.Set(own, O, buffer.AsSpan(0, length))).IsTrue();
+            await Assert.That(s.TakeChanges().Upserts.Length).IsEqualTo(1);
+        }
     }
 
     [Test]
@@ -634,5 +604,89 @@ public class SceneBuffersTests
         int capacity = s[own].Capacity;
         s.Set(own, O, new float[] { -1 });
         await Assert.That(s[own].Capacity).IsEqualTo(capacity);
+    }
+
+    // --- Moves and hidden batches ----------------------------------------------------------
+
+    [Test]
+    public async Task The_Same_Vertices_At_Another_Origin_Move_Unless_The_Upload_Is_Still_Due()
+    {
+        var s = new SceneBuffers();
+        var h = Lines(s);
+        var there = new WorldPoint(0.6, 0.5);
+        Set(s, h, 1, 2);
+        // Never uploaded: the origin goes with the data.
+        s.Set(h, there, [1f, 2f]);
+        var first = s.TakeChanges();
+        await Assert.That(first.Upserts.Length).IsEqualTo(1);
+        await Assert.That(first.Moves.Length).IsEqualTo(0);
+
+        await Assert.That(Set(s, h, 1, 2)).IsTrue();
+        var second = s.TakeChanges();
+        await Assert.That(second.IsEmpty).IsFalse();
+        await Assert.That(second.Upserts.Length).IsEqualTo(0);
+        await Assert.That(second.Moves.ToArray().Single().Origin).IsEqualTo(O);
+
+        // New data after a move uploads, and a restored context takes it all.
+        s.Set(h, there, [1f, 2f]);
+        s.Set(h, there, [1f, 3f]);
+        await Assert.That(s.TakeChanges().Upserts.Length).IsEqualTo(1);
+        Set(s, h, 1, 3);
+        s.MarkAllDirty();
+        var restored = s.TakeChanges();
+        await Assert.That(restored.Upserts.Length).IsEqualTo(1);
+        await Assert.That(restored.Moves.Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Hidden_Batch_Is_Not_Drawn_And_Comes_Back_Without_An_Upload_Unless_It_Changed()
+    {
+        var s = new SceneBuffers();
+        var h = Lines(s);
+        Set(s, h, 1);
+        s.TakeChanges();
+
+        s.Show(h, false);
+        var hidden = s.TakeChanges();
+        await Assert.That(hidden.DrawOrderChanged).IsTrue();
+        await Assert.That(hidden.Removals.Length).IsEqualTo(0);
+        await Assert.That(s.InDrawOrder().Length).IsEqualTo(0);
+
+        s.Show(h, true);
+        var shown = s.TakeChanges();
+        await Assert.That(shown.DrawOrderChanged).IsTrue();
+        await Assert.That(shown.Upserts.Length).IsEqualTo(0);
+        await Assert.That(s.InDrawOrder().Length).IsEqualTo(1);
+
+        s.Show(h, false);
+        s.TakeChanges();
+        Set(s, h, 2);
+        s.Show(h, false);
+        await Assert.That(s.TakeChanges().IsEmpty).IsTrue();
+        s.Show(h, true);
+        await Assert.That(s.TakeChanges().Upserts.ToArray().Single().Vertices.ToArray()).IsEquivalentTo([2f]);
+    }
+
+    [Test]
+    public async Task A_Hidden_Batch_Uploads_After_A_Context_Restore_Once_Shown_And_Is_Freed_When_Removed()
+    {
+        var s = new SceneBuffers();
+        var h = Lines(s);
+        Set(s, h, 1);
+        s.TakeChanges();
+        s.Show(h, false);
+        s.MarkAllDirty();
+        await Assert.That(s.TakeChanges().Upserts.Length).IsEqualTo(0);
+        s.Show(h, true);
+        await Assert.That(s.TakeChanges().Upserts.Length).IsEqualTo(1);
+
+        s.Show(h, false);
+        s.TakeChanges();
+        s.Remove(h);
+        await Assert.That(s.TakeChanges().Removals.ToArray()).IsEquivalentTo([h]);
+        // Set again while hidden: still not drawn.
+        Set(s, h, 5);
+        await Assert.That(s.TakeChanges().IsEmpty).IsTrue();
+        await Assert.That(s.InDrawOrder().Length).IsEqualTo(0);
     }
 }

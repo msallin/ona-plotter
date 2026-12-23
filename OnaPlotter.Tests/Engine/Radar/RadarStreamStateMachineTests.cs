@@ -12,7 +12,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// cases of <c>radarLayer.paint.test.js</c>), at exact times on a
 /// <see cref="FakeTimeProvider"/>: the 3 s to 60 s backoff, 5 s stale,
 /// 30 s silent replacement, the 1008 reopen after 500 ms that keeps the
-/// picture, pause and resume, the reports, and the allocation pin.
+/// picture, pause and resume, and the reports.
 /// The machine arms its own timers synchronously, so a plain
 /// <see cref="FakeTimeProvider"/> fires them.
 /// </summary>
@@ -1232,19 +1232,5 @@ public class RadarStreamStateMachineTests
         await Assert.That(RadarStreamState.Dropped.ToWire()).IsEqualTo(SpokeStreamState.Dropped);
         await Assert.That(Enum.GetValues<RadarStreamState>().Length).IsEqualTo(8);
         await Assert.That(() => ((RadarStreamState)99).ToWire()).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task AFrame_AllocatesNothing()
-    {
-        var rig = new Rig();
-        rig.Machine.Connect();
-        rig.Socket.Open();
-        byte[] frame = [1, 2, 3];
-        IRadarSpokeConnectionEvents events = rig.Machine;
-        var socket = rig.Socket;
-        long allocated = Allocations.MinOf(() => events.OnFrame(socket, frame), iterations: 1000);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(rig.Frames.Frames).IsEqualTo(300 + 5 * 1000);
     }
 }

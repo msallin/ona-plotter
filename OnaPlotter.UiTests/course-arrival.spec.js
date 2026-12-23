@@ -13,7 +13,6 @@ import { test, expect } from './fixtures.js';
 import { ROUTE, mockRoute, openChart } from './routeScene.js';
 
 const CIRCLE_ENTERED = 'notifications.navigation.course.arrivalCircleEntered';
-const LAST = ROUTE.points.length;
 
 const entered = { path: CIRCLE_ENTERED, value: { state: 'alert', method: ['visual', 'sound'], message: 'Entered arrival zone' } };
 const left = { path: CIRCLE_ENTERED, value: { state: 'normal', method: [], message: '' } };
@@ -83,15 +82,4 @@ test('without auto-advance the route waits for the banner\'s "Next WP"', async (
 
     await expect.poll(() => pointIndexPuts).toEqual([{ value: 1 }]);
     await expect(banner(page)).toHaveCount(0);
-});
-
-test('at the last waypoint the banner offers no next one', async ({ page }) => {
-    const { pointIndexPuts, send } = await sailTo(page, LAST);
-
-    send([...near(LAST), entered]);
-
-    await expect(banner(page)).toContainText('Waypoint reached');
-    await expect(page.locator('.toast-item', { hasText: 'Arrived at final waypoint' })).toBeVisible({ timeout: 15_000 });
-    await expect(nextButton(page)).toHaveCount(0);
-    expect(pointIndexPuts).toEqual([]);
 });

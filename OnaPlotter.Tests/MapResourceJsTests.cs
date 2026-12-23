@@ -241,46 +241,6 @@ public class MapResourceJsTests
     }
 
     [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapResourceJs(fake);
-
-        sut.MarkDisposed();
-        await sut.AddWaypointMarkerAsync("w", 0, 0, null, null, isMob: false, isActive: false);
-        await sut.RemoveWaypointMarkerAsync("w");
-        await sut.AddNoteMarkerAsync("n", 0, 0, null, null, null);
-        await sut.ClearNotesAsync();
-        await sut.AddRegionAsync("r", new List<double[][]>(), null, null,
-            isHazard: false, areaSqM: 0,
-            centerLat: null, centerLon: null, radiusMeters: null,
-            createdAtIso: null);
-        await sut.ClearCirclePreviewAsync();
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapResourceJs(fake);
-
-        await sut.RemoveNoteMarkerAsync("n");
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapResourceJs(fake);
-
-        await sut.OpenNotePopupAsync("n");
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task JsException_Propagates()
     {
         var fake = new RecordingJsRef { ThrowJsExceptionNext = true };

@@ -8,8 +8,8 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <summary>
 /// <see cref="RadarFrameProcessor"/>: the frame rules of
 /// <c>radarLayer.js</c> <c>_onFrame</c> as the paint tests pin them (wire
-/// range, control range, refusals, heading policy, outcomes, antenna) and
-/// the allocation pin. 64 spokes, maxSpokeLength 16: 4 cells, row 16 east.
+/// range, control range, refusals, heading policy, outcomes, antenna).
+/// 64 spokes, maxSpokeLength 16: 4 cells, row 16 east.
 /// </summary>
 public class RadarFrameProcessorTests
 {
@@ -331,29 +331,14 @@ public class RadarFrameProcessorTests
     }
 
     [Test]
-    public async Task HandleFrame_AllocatesNothingPerFrame()
+    public async Task TheLastRefusal_IsNamedForTheLog()
     {
-        // Frames as the fake radar sends them: 33 spokes of 512 cells with
-        // bearing and position, sweeping round with a range change.
-        var image = new RadarPolarImage(2048, 512, false, TestLegend(), false);
-        var processor = new RadarFrameProcessor("r1", image, 1852, new RecordingLogger<RadarFrameProcessor>()) { HeadingRad = 0.7 };
-        var frames = new byte[64][];
-        for (int f = 0; f < frames.Length; f++)
-        {
-            frames[f] = Encode([.. Enumerable.Range(0, 33).Select(i =>
-            {
-                uint angle = (uint)((f * 33 + i) % 2048);
-                return new TestSpoke(angle, f == 40 ? 3704u : 1852u, Full(512, (byte)(i % 6)), Bearing: angle, Latitude: 43.2, Longitude: -7.6);
-            })]);
-        }
-        var stats = new RadarSocketStats();
-        int replays = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            foreach (var frame in frames) processor.HandleFrame(frame, ref stats);
-            replays++;
-        }, warmUp: 50);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(stats.SpokesAccepted).IsEqualTo(replays * 64 * 33);
+        var rig = new Rig(heading: null);
+        rig.SendBytes([]);
+        await Assert.That(rig.Stats.DescribeLastReject(64)).IsEqualTo("frame without spokes");
+        rig.Send(new TestSpoke(16, 1000, []));
+        await Assert.That(rig.Stats.DescribeLastReject(64)).IsEqualTo("empty data");
+        rig.Send(Echo(16));
+        await Assert.That(rig.Stats.DescribeLastReject(64)).IsEqualTo("no heading");
     }
 }

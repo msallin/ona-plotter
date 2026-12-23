@@ -250,24 +250,85 @@ public class RenderPartsTests
         await Assert.That(SpriteSpec.CategoryOf(category)).IsEqualTo(expected);
     }
 
+    private static SpriteSpec Dot(double sizePx, Rgba? fill = null) =>
+        new(SpriteShape.Circle, sizePx, 1, fill ?? Rgba.White, Rgba.Black);
+
     [Test]
-    public async Task A_New_Sprite_A_Ratio_Change_Or_A_Restore_Rebuilds_It()
+    public async Task A_New_Sprite_Joins_The_Others_And_A_Ratio_Change_Or_A_Restore_Builds_All()
     {
         var atlas = new SpriteAtlas();
         var bridge = new FakeGlBridge();
+        int first = atlas.Sprite(Dot(10));
         atlas.EnsureBuilt(bridge, 1, 0);
-        int builds = bridge.AtlasBuilds;
+        var rect = atlas.SpriteRect(first);
 
-        atlas.Sprite(new SpriteSpec(SpriteShape.Vessel, 20, 1, Rgba.White, Rgba.Black));
+        int second = atlas.Sprite(Dot(12));
         await Assert.That(atlas.NeedsBuild(0)).IsTrue();
         atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That((bridge.AtlasBuilds, bridge.AtlasAdditions)).IsEqualTo((1, 1));
+        await Assert.That(atlas.SpriteRect(first)).IsEqualTo(rect);
+        await Assert.That(atlas.SpriteRect(second).U0).IsEqualTo(32f / 1024);
+
         await Assert.That(atlas.NeedsBuild(1)).IsTrue();
         atlas.EnsureBuilt(bridge, 2, 1);
         atlas.Invalidate();
         atlas.EnsureBuilt(bridge, 2, 1);
 
-        await Assert.That(bridge.AtlasBuilds - builds).IsEqualTo(3);
+        await Assert.That((bridge.AtlasBuilds, bridge.AtlasAdditions)).IsEqualTo((3, 1));
+        await Assert.That(bridge.AtlasSprites.Length).IsEqualTo(2 * SpriteSpec.Stride);
         await Assert.That(atlas.Version).IsEqualTo(4L);
+    }
+
+    [Test]
+    public async Task A_Whole_Build_Leaves_Out_The_Sprites_Of_The_Old_Theme_Until_They_Are_Read_Again()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge { AtlasCapacity = 3 };
+        int day = atlas.Sprite(Dot(10));
+        int plain = atlas.Sprite(Dot(20));
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        // The theme's own colour joins; the plain one is read again in the new version.
+        atlas.ThemeChanged();
+        int night = atlas.Sprite(Dot(10, Rgba.Black));
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.SpriteRect(plain).IsEmpty).IsFalse();
+        await Assert.That(atlas.Holds(day)).IsTrue();
+
+        // The next one finds no room: the day colour goes for it.
+        int late = atlas.Sprite(Dot(30));
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.Holds(day)).IsFalse();
+        foreach (int kept in new[] { plain, night, late }) await Assert.That(atlas.Holds(kept)).IsTrue();
+        await Assert.That(atlas.NeedsBuild(0)).IsFalse();
+
+        bridge.AtlasCapacity = 4;
+        await Assert.That(atlas.Sprite(Dot(10))).IsEqualTo(day);
+        await Assert.That(atlas.NeedsBuild(0)).IsTrue();
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.SpriteRect(day).IsEmpty).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Theme_Change_That_Overflows_The_Atlas_Keeps_The_Old_Sprites_For_The_One_Build_The_Layers_Need_To_Read_Them()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge { AtlasCapacity = 2 };
+        int day = atlas.Sprite(Dot(10));
+        int plain = atlas.Sprite(Dot(20));
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        atlas.ThemeChanged();
+        int night = atlas.Sprite(Dot(10, Rgba.Black));
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.SpriteRect(plain).IsEmpty).IsFalse();
+        await Assert.That(atlas.SpriteRect(night).IsEmpty).IsTrue();
+
+        await Assert.That(atlas.NeedsBuild(0)).IsTrue();
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.Holds(day)).IsFalse();
+        await Assert.That(atlas.Holds(plain) && atlas.Holds(night)).IsTrue();
+        await Assert.That(atlas.NeedsBuild(0)).IsFalse();
     }
 
     [Test]

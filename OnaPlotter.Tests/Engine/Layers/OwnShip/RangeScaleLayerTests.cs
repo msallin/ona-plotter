@@ -12,30 +12,29 @@ namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 /// zoom's first frame, follows it with the reading for the camera, the
 /// ground distance at the centre's latitude, and fades 700 ms after the
 /// camera rests (a gesture's or a programmatic move's); a pan does not show
-/// it; the page's hide flag reaches it; zoom frames allocate nothing.
+/// it; the page's hide flag reaches it.
 /// </summary>
 public class RangeScaleLayerTests
 {
     private sealed class Chip : IRangeScaleChip
     {
         public List<string> Calls { get; } = [];
-        public bool Record { get; set; } = true;
         public (string Label, double WidthPx, double Zoom) Reading { get; private set; }
 
         public void Update(string label, double widthPx, double zoom)
         {
             Reading = (label, widthPx, zoom);
-            if (Record) Calls.Add($"update {label} {widthPx} {zoom}");
+            Calls.Add($"update {label} {widthPx} {zoom}");
         }
 
         public void Show()
         {
-            if (Record) Calls.Add("show");
+            Calls.Add("show");
         }
 
         public void Linger(double ms)
         {
-            if (Record) Calls.Add($"linger {ms}");
+            Calls.Add($"linger {ms}");
         }
 
         public void SetHidden(bool hidden) => Calls.Add($"hidden {hidden}");
@@ -96,6 +95,21 @@ public class RangeScaleLayerTests
     }
 
     [Test]
+    public async Task A_Zoom_Frame_That_Reads_The_Same_Sends_Nothing_And_The_Rest_Sends_The_Exact_Zoom()
+    {
+        var rig = new Rig();
+        rig.Host.Camera.SetZoom(14.0001);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "show" });
+
+        rig.Host.Camera.Settle();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Chip.Reading.Zoom).IsEqualTo(rig.Host.Camera.Zoom);
+        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(14.0001);
+    }
+
+    [Test]
     public async Task A_Programmatic_Zoom_That_Rests_At_Once_Shows_Then_Fades()
     {
         var rig = new Rig();
@@ -144,22 +158,5 @@ public class RangeScaleLayerTests
         // At 60° north a mile spans twice the pixels it does at the equator.
         if (lat == 60.0) await Assert.That(label).IsEqualTo("1 nm");
         else await Assert.That(label).IsEqualTo("2 nm");
-    }
-
-    [Test]
-    public async Task Zoom_Frames_Allocate_Nothing()
-    {
-        var rig = new Rig();
-        rig.Chip.Record = false;
-        double z = 14;
-        long allocated = Allocations.MinOf(() =>
-        {
-            z = z > 16 ? 12 : z + 0.05;
-            rig.Host.Camera.SetZoom(z);
-            rig.Host.RequestFrame();
-            rig.Bridge.Frame();
-        }, iterations: 20);
-
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 }

@@ -149,6 +149,18 @@ test('an RGBA texture takes four bytes a texel; a larger upload grows the stagin
     assert.equal(uploads[2][9], uploads[1][9], 'then kept');
 });
 
+test('the staging array goes with the last texture', () => {
+    const { gl, store } = rig();
+    store.create(3, 64, 64, FORMAT_R8, FILTER_NEAREST);
+    store.updateRows(3, 0, 64, memoryView(new Uint8Array(64 * 64)));
+    store.free(3);
+    store.create(4, 1, 1, FORMAT_R8, FILTER_NEAREST);
+    store.updateRows(4, 0, 1, memoryView(Uint8Array.of(1)));
+
+    const uploads = named(gl, 'texSubImage2D');
+    assert.ok(uploads[1][9].length < uploads[0][9].length);
+});
+
 test('rows outside the texture or a view of another length throw; an unknown texture or no rows is a no-op', () => {
     const { gl, store } = rig();
     store.create(5, 2, 4, FORMAT_R8, FILTER_NEAREST);

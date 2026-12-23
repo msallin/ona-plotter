@@ -154,7 +154,7 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
         _onGesture = OnGesture;
         // Every sprite is in the atlas before a watch needs it, so a state
         // change draws in its frame, not after a rebuild.
-        _colors = new ThemeColors(host, glyphs, OnColors, AnchorLook.OkToken, AnchorLook.DragToken);
+        _colors = new ThemeColors(host, OnColors, AnchorLook.OkToken, AnchorLook.DragToken);
         for (int i = 0; i < _pinSprites.Length; i++) _pinSprites[i] = new AtlasSprite(host.Atlas);
         AskPins();
         _handleShadow = host.Atlas.Sprite(AnchorLook.HandleShadow);

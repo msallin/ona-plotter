@@ -150,7 +150,7 @@ public class NotesAndPinsTests
         rig.Bridge.Settle();
         var night = new Rgba(80, 30, 10, 255);
         rig.Bridge.Colors[NoteLayer.FillToken] = night.Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Bridge.Settle();
         await Assert.That(rig.Sprite(rig.Notes.Set.Batch).Fill).IsEqualTo(night);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -170,17 +170,20 @@ public class NotesAndPinsTests
     }
 
     [Test]
-    public async Task A_New_Palette_The_Atlas_Has_No_Room_For_Leaves_The_Pins_In_The_Old_One()
+    public async Task A_New_Palette_The_Atlas_Is_Too_Full_For_Leaves_The_Pins_In_The_Old_One_For_A_Frame()
     {
         var rig = new AnnotationRig();
         Note(rig, "n", 500, 300);
         rig.Bridge.Settle();
         rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
         rig.Bridge.Colors[NoteLayer.FillToken] = new Rgba(80, 30, 10, 255).Packed;
-        rig.Glyphs.ThemeChanged();
-        rig.Bridge.Settle();
-
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Frame();
         await Assert.That(rig.Sprite(rig.Notes.Set.Batch).Fill).IsEqualTo(AnnotationRig.NoteFill);
+
+        // Without the old palette's sprites there is room.
+        rig.Bridge.Settle();
+        await Assert.That(rig.Sprite(rig.Notes.Set.Batch).Fill).IsEqualTo(new Rgba(80, 30, 10, 255));
         await Assert.That(rig.Notes.TryResolveHit(rig.Hit(500, 290), out var note)).IsTrue();
         await Assert.That(note.Id).IsEqualTo("n");
     }
@@ -257,7 +260,7 @@ public class NotesAndPinsTests
         rig.Bridge.Settle();
         var night = new Rgba(80, 30, 10, 255);
         rig.Bridge.Colors[CirclePreviewLayer.ColorToken] = night.Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Bridge.Settle();
         await Assert.That(rig.Color(rig.Layer.Preview.Circle.Edge, LineRecord.Color)).IsEqualTo(night);
         await Assert.That(rig.Color(rig.Layer.Preview.Circle.Fill, TriangleVertex.Color)).IsEqualTo(night.WithOpacity(0.12));
@@ -344,11 +347,36 @@ public class NotesAndPinsTests
     }
 
     [Test]
-    public async Task A_Pulse_Is_Eased_From_Nothing_To_Its_Height_And_Back()
+    public async Task The_Search_Pin_Takes_The_New_Palette_While_It_Stands()
     {
-        await Assert.That(SearchPinLayer.Pulse(0)).IsEqualTo(0).Within(1e-9);
-        await Assert.That(SearchPinLayer.Pulse(0.25)).IsEqualTo(0.5).Within(1e-4);
-        await Assert.That(SearchPinLayer.Pulse(0.5)).IsEqualTo(1).Within(1e-9);
-        await Assert.That(SearchPinLayer.Pulse(0.75)).IsEqualTo(0.5).Within(1e-4);
+        var rig = new AnnotationRig(reducedMotion: true);
+        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.Bridge.Settle();
+        var accent = new Rgba(200, 60, 40, 255);
+        await Assert.That(rig.Sprite(rig.Layer.SearchPin.Batch).Stroke).IsNotEqualTo(accent);
+
+        rig.Bridge.Colors[SearchPinLayer.StrokeToken] = accent.Packed;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Sprite(rig.Layer.SearchPin.Batch).Stroke).IsEqualTo(accent);
+    }
+
+    [Test]
+    public async Task A_Search_Pin_The_Atlas_Has_No_Room_For_Is_Drawn_Once_It_Has()
+    {
+        var rig = new AnnotationRig(reducedMotion: true);
+        rig.Bridge.LoseContext();
+        rig.Bridge.AtlasCapacity = 0;
+        rig.Bridge.RestoreContext();
+        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(rig.Layer.SearchPin.Batch)).IsFalse();
+
+        rig.Bridge.LoseContext();
+        rig.Bridge.AtlasCapacity = int.MaxValue;
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Sprite(rig.Layer.SearchPin.Batch).Shape).IsEqualTo(SpriteShape.SearchPin);
     }
 }

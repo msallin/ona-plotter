@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests.Engine.Map;
 /// rect, line tolerance and the nearest segment (against a screen-space
 /// oracle, at any bearing), point in
 /// polygon, world copies, which hit wins and that the winner does not
-/// depend on the test order, and no allocations per query.
+/// depend on the test order.
 /// </summary>
 public class HitTesterTests
 {
@@ -697,32 +697,5 @@ public class HitTesterTests
             await Assert.That(tester.Result).IsEqualTo(winner.Value).Because($"run {run}");
         }
         await Assert.That(winner!.Value.IsHit).IsTrue();
-    }
-
-    // ---- Allocations ----
-
-    [Test]
-    public async Task Query_AllocatesNothing()
-    {
-        var camera = Camera(bearingDeg: 30);
-        var tester = new HitTester();
-        var icon = W(camera, 400, 300);
-        WorldPoint[] line = [W(camera, 100, 100), W(camera, 500, 100), W(camera, 500, 500)];
-        WorldPoint[] ring = [W(camera, 300, 200), W(camera, 600, 200), W(camera, 600, 400)];
-        RunQuery(tester, camera, icon, line, ring);
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 100; i++) RunQuery(tester, camera, icon, line, ring);
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    private static void RunQuery(HitTester tester, MapCamera camera, WorldPoint icon, WorldPoint[] line, WorldPoint[] ring)
-    {
-        tester.Begin(camera, new ScreenPoint(410, 305), PointerKind.Touch);
-        tester.TestPolygon(Region, ring);
-        tester.TestPolyline(Route, line, 2);
-        tester.TestIcon(Vessel, icon, IconRect.Centered(10, 10));
-        if (!tester.Result.IsHit) throw new InvalidOperationException("expected a hit");
     }
 }

@@ -17,6 +17,9 @@
 import { test, expect } from './fixtures.js';
 import { collectErrors, seedMapView, twoFrames } from './helpers.js';
 
+// Each test has a page and a mocked server of its own.
+test.describe.configure({ mode: 'parallel' });
+
 // Viewport + variant matrix. The first six are the device targets at
 // default density (.density-comfortable, no expand-all). The last two
 // are 21.5" helm-console variants the user picks via Settings: bigger
@@ -1375,10 +1378,11 @@ test.describe('Anchor drag beside the autopilot card', () => {
 // cards (heading, autopilot) wherever the bar runs under them (the
 // tablets in portrait); without room above those (a 1024 px iPad, a
 // small window) it slides left clear of them, never over the
-// bottom-left depth card; a landscape phone has not,
-// so it pops over flush above the bar; a portrait phone gets a bottom
-// sheet over at most 60 % of the map. An alarm still draws over the
-// open panel and takes a tap.
+// bottom-left depth card; a landscape phone has not, so it pops over
+// flush above the bar; a map under 720 px (a portrait phone, a small
+// tablet) gets a bottom sheet over at most 60 % of the map. The panel
+// stays inside the map, and opening it leaves the chart where it is. An
+// alarm still draws over the open panel and takes a tap.
 // iPads are touch (coarse pointer: the wider bar and larger cards that
 // bring the two together), phones touch with the mobile viewport.
 const LAYERS_VIEWPORTS = [
@@ -1395,17 +1399,35 @@ const LAYERS_VIEWPORTS = [
     // still slides all the way clear of the bottom-right cards,
     // narrowing between the corners rather than stopping short.
     { name: 'window-800-big', width: 800, height: 700, touch: false, phone: false, expand: true, bigType: true },
+    // The widest map, and a tablet whose map is narrow enough for the sheet.
+    { name: 'helm-2560', width: 2560, height: 1080, touch: true, phone: false },
+    { name: 'ipad-mini-portrait', width: 744, height: 1133, touch: true, phone: false },
     { name: 'iphone-landscape', width: 852, height: 393, touch: true, phone: true },
     { name: 'iphone-portrait', width: 393, height: 852, touch: true, phone: true },
+    { name: 'phone-375', width: 375, height: 667, touch: true, phone: true },
 ];
 
+/** Where the chart is and its size. Not the pan transform: Follow pans
+ * after a moving boat. */
+const chartPosition = page => page.evaluate(() => {
+    const { x, y, width, height } = document.querySelector('.map-viewport').getBoundingClientRect();
+    const chart = document.getElementById('mapDiv');
+    return { x, y, width, height, chartWidth: chart.offsetWidth, chartHeight: chart.offsetHeight };
+});
+
 /**
- * Opens the Layers panel (with `expand`, every section in it too) and
- * returns the boxes the checks need.
+ * Opens the Layers panel (with `expand`, every section in it too), checks
+ * that the chart stays where it is, and returns the boxes the checks need.
  */
 async function openLayers(page, { expand = false } = {}) {
+    // A click scrolls its target into view, which scrolls the map container
+    // where the bar is wider than the map: do that first, so only the
+    // panel's opening is measured.
+    await layersButton(page).scrollIntoViewIfNeeded();
+    const chartBefore = await chartPosition(page);
     await layersButton(page).click();
     await expect(page.locator('.chart-panel')).toBeVisible();
+    expect(await chartPosition(page), 'the chart stays where it is').toEqual(chartBefore);
     await expect(layersButton(page)).toHaveClass(/\bactive\b/);
     if (expand) {
         for (const toggle of await page.locator('.chart-panel .section-toggle').all()) {
@@ -1446,6 +1468,14 @@ test.describe('Layers panel opens from its button', () => {
                 await openMap(page, vp, buildDelta({ depth: 8, extra: ANCHOR_HOLDING }));
                 const anchorCard = page.locator('.hud-stack-bc > .anchor-panel');
                 await expect(anchorCard).toBeVisible();
+                // The page publishes the button's offset, which places the
+                // panel, as the button stands (hudLayout.js).
+                await expect.poll(() => page.evaluate(() => {
+                    const map = document.querySelector('.map-container');
+                    const button = map.querySelector('.ctrl-btn-layers').getBoundingClientRect();
+                    const offset = Math.max(0, map.getBoundingClientRect().right - button.right);
+                    return Math.abs(parseFloat(map.style.getPropertyValue('--layers-btn-right')) - offset);
+                }), 'the published Layers button offset').toBeLessThanOrEqual(1);
                 const { panel, button, bar, map } = await openLayers(page, { expand: !!vp.expand });
                 const visibleBoxes = async (selector) => {
                     const out = [];
@@ -1461,6 +1491,8 @@ test.describe('Layers panel opens from its button', () => {
                 expect(overlaps(panel, bar), 'panel covers the control bar').toBe(false);
                 const panelBottom = panel.y + panel.height;
                 const panelRight = panel.x + panel.width;
+                expect(panel.y >= map.y - 1 && panelBottom <= map.y + map.height + 1, 'panel height fits the map').toBe(true);
+                expect(panel.x >= map.x - 1 && panelRight <= map.x + map.width + 1, 'panel width fits the map').toBe(true);
                 // The layout follows the map's width (the sidebar takes
                 // some of the viewport), never the viewport's. A bar wider
                 // than the map (ipad-portrait) puts the button past the map
@@ -1482,7 +1514,7 @@ test.describe('Layers panel opens from its button', () => {
                     expect(overButton || (map.width >= 720 && slidClear),
                         'panel neither over the Layers button nor slid clear of the corner').toBe(true);
                 }
-                if (!vp.phone) {
+                if (!vp.phone && map.width >= 720) {
                     const card = await anchorCard.boundingBox();
                     expect(panelBottom, 'panel opens above the anchor card').toBeLessThanOrEqual(card.y + 1);
                     // Depth, heading, autopilot: the bottom corner

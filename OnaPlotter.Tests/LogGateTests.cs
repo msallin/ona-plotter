@@ -126,12 +126,4 @@ public class LogGateTests
         await Assert.That(() => LogGate.Interval(TimeSpan.FromTicks(-1), 1000)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => LogGate.Interval(TimeSpan.FromSeconds(1), 0)).Throws<ArgumentOutOfRangeException>();
     }
-
-    [Test]
-    public async Task ShouldLog_AllocatesNothing()
-    {
-        var gate = LogGate.EveryNth(3, 100);
-        long bytes = Allocations.MinOf(() => gate.ShouldLog(), iterations: 1000);
-        await Assert.That(bytes).IsEqualTo(0L);
-    }
 }

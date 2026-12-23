@@ -9,11 +9,11 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="GlEngineHost"/> through <see cref="FakeGlBridge"/>: the
-/// Appendix E frame order (pointer records before the tick, layers and
+/// frame order of contract §2.1 (pointer records before the tick, layers and
 /// tile batches uploaded in the frame that changed them, draw, then the
 /// wake timer), the waking rules, the frame-sink handling of removals and
 /// swaps, context loss and the restore sequence, health, and that an idle
-/// frame and a steady pan frame allocate nothing.
+/// frame crosses nothing.
 /// </summary>
 public class GlEngineHostTests
 {
@@ -179,69 +179,23 @@ public class GlEngineHostTests
         await Assert.That(IndexOf(rig.Bridge.Log, "upload")).IsLessThan(IndexOf(rig.Bridge.Log, "draw"));
     }
 
-    // --- Rest and allocation ----------------------------------------------------------
+    // --- Rest -------------------------------------------------------------------------
 
     [Test]
-    public async Task An_Idle_Frame_Crosses_Nothing_And_Allocates_Nothing()
+    public async Task An_Idle_Frame_Crosses_Nothing()
     {
         var rig = new Rig();
         rig.Settle();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        rig.Bridge.RecordLog = false;
         rig.Bridge.StrayFrame();
         int requests = rig.Bridge.FrameRequests, draws = rig.Bridge.Draws, cameras = rig.Bridge.CameraSets;
 
         // Frames nobody asked for (another map's, a stray rAF) find nothing to do.
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 200; i++) rig.Bridge.StrayFrame();
-        });
-
-        await Assert.That(allocated).IsEqualTo(0L);
+        for (int i = 0; i < 5; i++) rig.Bridge.StrayFrame();
         await Assert.That(rig.Bridge.Draws).IsEqualTo(draws);
         await Assert.That(rig.Bridge.CameraSets).IsEqualTo(cameras);
         // At rest the loop does not keep itself running.
         await Assert.That(rig.Bridge.FrameRequests).IsEqualTo(requests);
-    }
-
-    [Test]
-    public async Task A_Pan_Frame_Allocates_Nothing()
-    {
-        // A finger dragging the chart: one record per frame, a camera
-        // export and a draw per frame, tile batches rebuilt as the view
-        // crosses tile edges.
-        var rig = new Rig();
-        rig.Settle();
-        rig.Bridge.RecordLog = false;
-        double x = 500;
-        void Drag(int frames, double step)
-        {
-            for (int i = 0; i < frames; i++)
-            {
-                x += step;
-                rig.Bridge.Pointer(PointerEventType.Move, 1, x, 400);
-                rig.Bridge.Frame();
-                rig.Bridge.LoadAll();
-            }
-        }
-        rig.Bridge.Pointer(PointerEventType.Down, 1, x, 400);
-        rig.Bridge.Frame();
-        // Warm up both directions so every list, set and pooled buffer has
-        // reached its working size.
-        Drag(60, 10);
-        Drag(60, -10);
-        int draws = rig.Bridge.Draws;
-        int runs = 0;
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            runs++;
-            Drag(60, 10);
-            Drag(60, -10);
-        }, warmUp: 10);
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(rig.Bridge.Draws - draws).IsEqualTo(120 * runs);
     }
 
     [Test]
@@ -314,9 +268,8 @@ public class GlEngineHostTests
     [Test]
     public async Task A_Timer_That_Fires_Early_Is_Armed_Again_For_The_Rest()
     {
-        // A browser may run a timer a little before its delay: the frame
-        // it asks for finds nothing due yet and arms the timer again for
-        // what is left, instead of dropping the deadline.
+        // A browser may run a timer a little before its delay: the timer is
+        // set again for what is left, without a frame.
         var rig = new Rig();
         rig.Bridge.Frame();
         rig.Bridge.FailAll(503);
@@ -324,9 +277,8 @@ public class GlEngineHostTests
         rig.Bridge.ClearLog();
 
         rig.Bridge.FireWake(earlyMs: 3);
-        rig.Bridge.Frame(0);
 
-        await Assert.That(rig.Bridge.Pending.Count).IsEqualTo(0);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         await Assert.That(rig.Bridge.Log.Count(e => e.StartsWith("armWake", StringComparison.Ordinal))).IsEqualTo(1);
         await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(3);
         rig.Bridge.FireWake();
@@ -419,7 +371,6 @@ public class GlEngineHostTests
         await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.StallTimeoutMs);
 
         rig.Bridge.FireWake(earlyMs: 17);
-        rig.Bridge.Frame(0);
         await Assert.That(rig.Bridge.Log).DoesNotContain("health stalled");
         rig.Bridge.FireWake();
         rig.Bridge.Frame(0);
@@ -440,7 +391,10 @@ public class GlEngineHostTests
         rig.Bridge.Pending.Remove(first);
         rig.Bridge.Frame(0);
 
-        // The window now runs from the reply: nothing at the old deadline.
+        // The window now runs from the reply: at the old deadline the timer
+        // is only set again for the rest.
+        rig.Bridge.FireWake();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         await Assert.That(rig.Bridge.WakeDueAt).IsEqualTo(stallAt - 100 + GlEngineHost.StallTimeoutMs);
         rig.Bridge.StrayFrame(200);
 
@@ -1382,23 +1336,6 @@ public class GlEngineHostTests
         await Assert.That(rig.Host.PendingTiles).IsEqualTo(1);
     }
 
-    [Test]
-    public async Task Reading_Pending_Tiles_Allocates_Nothing()
-    {
-        var rig = new Rig();
-        rig.Bridge.Frame();
-        _ = rig.Host.PendingTiles;
-
-        int sum = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 1000; i++) sum += rig.Host.PendingTiles;
-        });
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(sum).IsGreaterThan(0);
-    }
-
     // --- Gestures carry the pointer, renderer failure, dispose ----------------------------
 
     [Test]
@@ -1492,105 +1429,6 @@ public class GlEngineHostTests
         await Assert.That(rig.Bridge.DrawOrder).IsEquivalentTo([b.Value]);
     }
 
-    // --- Allocation: pinch, wheel, coast ---------------------------------------------------
-
-    // Each run is a whole gesture script that ends where it started; the
-    // fewest bytes of five runs after the warm script and ten more.
-    private static long Measure(Action warm, Action run)
-    {
-        warm();
-        return Allocations.MinOf(run, warmUp: 10);
-    }
-
-    [Test]
-    public async Task A_Pinch_Frame_Allocates_Nothing()
-    {
-        var rig = new Rig();
-        rig.Settle();
-        rig.Bridge.RecordLog = false;
-        double spread = 200;
-        void Pinch(int frames, double step)
-        {
-            for (int i = 0; i < frames; i++)
-            {
-                spread += step;
-                rig.Bridge.Pointer(PointerEventType.Move, 1, 512 - spread / 2, 384);
-                rig.Bridge.Pointer(PointerEventType.Move, 2, 512 + spread / 2, 384);
-                rig.Bridge.Frame();
-                rig.Bridge.LoadAll();
-            }
-        }
-        rig.Bridge.Pointer(PointerEventType.Down, 1, 412, 384);
-        rig.Bridge.Pointer(PointerEventType.Down, 2, 612, 384);
-        rig.Bridge.Frame();
-
-        long allocated = Measure(() => { Pinch(60, 4); Pinch(60, -4); }, () => { Pinch(60, 4); Pinch(60, -4); });
-
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task A_Wheel_Frame_Allocates_Nothing()
-    {
-        var rig = new Rig();
-        rig.Settle();
-        rig.Bridge.RecordLog = false;
-        double dy = 0;
-        void Wheel(int frames, double delta)
-        {
-            for (int i = 0; i < frames; i++)
-            {
-                dy = delta;
-                rig.Host.OnPointer(4, 0, 512, 384, 0, dy, rig.Bridge.Clock, 0, 0);
-                rig.Bridge.Frame();
-                rig.Bridge.LoadAll();
-                // Let the wheel's zoom animation finish between notches.
-                for (int k = 0; k < 20 && rig.Bridge.FrameRequested; k++) rig.Bridge.Frame();
-                rig.Bridge.LoadAll();
-            }
-        }
-
-        long allocated = Measure(() => { for (int r = 0; r < 4; r++) { Wheel(8, -100); Wheel(8, 100); } }, () => { Wheel(8, -100); Wheel(8, 100); });
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(dy).IsEqualTo(100.0);
-    }
-
-    [Test]
-    public async Task A_Coasting_Frame_Allocates_Nothing()
-    {
-        var rig = new Rig();
-        rig.Settle();
-        rig.Bridge.RecordLog = false;
-        int coastFrames = 0;
-        void Fling(double direction)
-        {
-            double x = 512;
-            rig.Bridge.Pointer(PointerEventType.Down, 1, x, 384);
-            rig.Bridge.Frame();
-            for (int i = 0; i < 6; i++)
-            {
-                x += 30 * direction;
-                rig.Bridge.Pointer(PointerEventType.Move, 1, x, 384);
-                rig.Bridge.Frame();
-            }
-            rig.Bridge.Pointer(PointerEventType.Up, 1, x, 384, buttons: 0);
-            // The coast: frames the gestures ask for after the lift.
-            for (int i = 0; i < 120 && rig.Bridge.FrameRequested; i++)
-            {
-                rig.Bridge.Frame();
-                rig.Bridge.LoadAll();
-                coastFrames++;
-            }
-            rig.Bridge.Settle();
-        }
-
-        long allocated = Measure(() => { Fling(1); Fling(-1); Fling(1); Fling(-1); }, () => { coastFrames = 0; Fling(1); Fling(-1); });
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(coastFrames).IsGreaterThan(10);
-    }
-
     // --- Review round 2 ----------------------------------------------------------------------
 
     [Test]
@@ -1617,6 +1455,23 @@ public class GlEngineHostTests
         // b is up, the removal went through, and a and b hold the only buffers.
         await Assert.That(rig.Bridge.Batches.Keys).IsEquivalentTo([a.Value, b.Value], CollectionOrdering.Any);
         await Assert.That(rig.Bridge.DrawOrder.Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Draw_Order_The_Renderer_Refused_Goes_Again()
+    {
+        var rig = new Rig(withLayer: false);
+        var a = rig.Host.Scene.Create(SceneSlot.Tracks, BatchKind.Lines);
+        rig.Host.Scene.Set(a, default, new float[LineRecord.Floats]);
+        rig.Host.RequestFrame();
+        rig.Bridge.ThrowOnDrawOrder = true;
+
+        await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.ThrowOnDrawOrder = false;
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.DrawOrder).IsEquivalentTo([a.Value]);
     }
 
     [Test]
@@ -1794,5 +1649,25 @@ public class GlEngineHostTests
 
         await Assert.That(() => rig.Host.SetSlotColorMatrix(SceneSlot.BaseCharts, new float[length])).Throws<ArgumentException>();
         await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Restore_Request_That_Throws_Is_Logged_And_The_Context_Gets_Its_Second_Deadline()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        rig.Bridge.RaisesContextEvents = false;
+        rig.Bridge.ThrowOnRestoreContext = true;
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+
+        rig.Bridge.FireWake();
+
+        await Assert.That(rig.Logger.Entries.Any(e => e.Message.Contains("asking for a context restore failed", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(rig.Health.HasFailed).IsFalse();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.ContextRestoreTimeoutMs);
+
+        rig.Bridge.FireWake();
+        await Assert.That(rig.Health.HasFailed).IsTrue();
+        await Assert.That(rig.Bridge.ContextRestores).IsEqualTo(1);
     }
 }

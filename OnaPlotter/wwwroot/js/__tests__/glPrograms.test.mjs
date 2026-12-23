@@ -16,7 +16,7 @@ import {
     UNIT_ATLAS, UNIT_TILES, UNIT_GLYPHS, UNIT_TEXTURES, ATLAS_TEXTURE, GLYPH_TEXTURE, FIRST_CREATED_TEXTURE, createdTextureOf,
     BATCH_RADAR, RADAR_FLOATS, RADAR_MAX_PARTS,
 } from '../gl/glPrograms.js';
-import { createBatchStore, splitRuns, readRadar, RUN_ATLAS, RUN_MISSING } from '../gl/glBuffers.js';
+import { createBatchStore, splitRuns, readRadar, RUN_ATLAS, RUN_MISSING, STAGING_KEEP, STAGING_REVIEW } from '../gl/glBuffers.js';
 import { createTilePool, SLOT_PAGE } from '../gl/glTilePool.js';
 
 function quadFloats(textures) {
@@ -73,6 +73,25 @@ test('a shader that does not compile throws with its log', () => {
     assert.throws(() => createPrograms(createFakeGl({ failCompile: true })), /did not compile: syntax error/);
 });
 
+test('a program that does not link throws with its log', () => {
+    const gl = createFakeGl();
+    gl.getProgramParameter = () => false;
+    gl.getProgramInfoLog = () => 'varyings differ';
+    assert.throws(() => createPrograms(gl), /did not link: varyings differ/);
+});
+
+test('every program is on its way to the driver before the first answer is waited for', () => {
+    const gl = createFakeGl();
+    for (const name of ['getProgramParameter', 'getUniformLocation', 'getAttribLocation']) {
+        const ask = gl[name];
+        gl[name] = (...a) => {
+            assert.equal(gl.calls.filter((c) => c[0] === 'linkProgram').length, 4);
+            return ask(...a);
+        };
+    }
+    createPrograms(gl);
+});
+
 test('a lost context does not throw while compiling (the restore redoes it)', () => {
     const gl = createFakeGl({ failCompile: true });
     gl.state.lost = true;
@@ -124,6 +143,20 @@ test('sprites and labels share one atlas run and keep their texture ids for the 
     assert.equal(batch.runCount, 1);
     assert.deepEqual(Array.from(batch.runs.subarray(0, 3)), [0, 4, RUN_ATLAS]);
     assert.deepEqual([0, 1, 2, 3].map((k) => f[k * QUAD_FLOATS]), [-1, -2, -2, -1]);
+});
+
+test('the staging array lets go of a large batch\'s room once the uploads stay far smaller', () => {
+    const { gl, store: s } = store();
+    const staged = () => gl.calls.filter((c) => c[0] === 'bufferData').at(-1)[3].length;
+    const small = quads([-1]);
+
+    s.upload(1, BATCH_QUADS, 0, -1, 0, 0, byteView(new Float32Array(2 * STAGING_KEEP / 4)));
+    const large = staged();
+    for (let i = 0; i < 2 * STAGING_REVIEW; i++) s.upload(2, BATCH_QUADS, 0, -1, 0, 0, small);
+
+    assert.ok(large >= 2 * STAGING_KEEP);
+    assert.ok(staged() < STAGING_KEEP);
+    assert.equal(s.get(2).count, 1);
 });
 
 test('uploads copy through one reused staging array and pass an explicit length', () => {
@@ -226,7 +259,7 @@ test('uploads are premultiplied, then the flag goes back', () => {
     const pool = createTilePool(gl, 4);
     const image = bitmap();
 
-    assert.equal(pool.add(1, image), true);
+    assert.equal(pool.add(1, image).layers, 4);
 
     const upload = gl.calls.find((c) => c[0] === 'texSubImage3D');
     assert.equal(upload[3], image);
@@ -253,6 +286,15 @@ test('a freed layer is reused, a page that empties is deleted, a layer never mov
     assert.equal(pool.slot(3), -1);
     pool.free(3);
     assert.equal(pool.resident, 2);
+});
+
+test('a new tile goes to the fullest page with room, so the others can empty', () => {
+    const pool = createTilePool(createFakeGl(), 3);
+    for (let id = 1; id <= 6; id++) pool.add(id, bitmap());
+    pool.free(1);
+    pool.free(2);
+    pool.free(4);
+    assert.equal(pool.add(7, bitmap()).id, Math.floor(pool.slot(5) / SLOT_PAGE));
 });
 
 test('a tile loaded again replaces its layer instead of leaking the old one', () => {
@@ -292,7 +334,7 @@ test('a lost context: the pool refuses uploads and forgets its pages without del
     pool.add(1, bitmap());
     gl.state.lost = true;
 
-    assert.equal(pool.add(2, bitmap()), false);
+    assert.equal(pool.add(2, bitmap()), null);
     const deletes = gl.calls.filter((c) => c[0] === 'deleteTexture').length;
     pool.reset();
     assert.equal(pool.slot(1), -1);

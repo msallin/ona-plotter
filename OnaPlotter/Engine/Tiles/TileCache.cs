@@ -5,15 +5,14 @@ namespace OnaPlotter.Engine.Tiles;
 /// <summary>
 /// The GPU memory budget for tile textures and the shares derived from it.
 /// </summary>
-/// <param name="Bytes">Total texture bytes all tile sources may hold.</param>
+/// <param name="Bytes">GPU memory all tile sources' textures may take.</param>
 /// <param name="ActiveShare">Fraction of <paramref name="Bytes"/> the active
-/// (top base) chart may hold, so the other charts and weather keep room.</param>
+/// (top base) chart may fill with tiles, so the other charts and weather keep room.</param>
 /// <param name="MaxRings">Upper bound on the off-screen tile rings per chart.</param>
 public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 {
-    /// <summary>Decoded bytes of one 256 x 256 RGBA tile, the default unit
-    /// the ring derivation counts in.</summary>
-    public const long StandardTileBytes = 256L * 256L * 4L;
+    /// <summary>Decoded bytes of one 256 x 256 RGBA tile.</summary>
+    internal const long StandardTileBytes = 256L * 256L * 4L;
 
     /// <summary>
     /// The budget for a client class. 96 MB normally, 48 MB on a slow
@@ -72,24 +71,30 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 }
 
 /// <summary>
-/// LRU bookkeeping of resident tile textures, by bytes. The textures live
-/// on the GPU (JS side); this class decides which ones to free so the
-/// total stays inside the <see cref="TileBudget"/>. A texture is counted
-/// as <c>width x height x 4</c> bytes: RGBA8 without mipmaps, which is
-/// what the renderer uploads (tiles draw with linear filtering at 0.7x to
-/// 1.4x, where mipmaps buy nothing). A renderer that adds mipmaps must
-/// report a third more.
+/// LRU bookkeeping of resident tile textures. The textures live on the GPU
+/// (JS side); this class decides which ones to free so the memory they
+/// take stays inside the <see cref="TileBudget"/>.
 ///
-/// <para><b>Eviction.</b> Least recently used first, never a retained
-/// tile (the ones the current frame draws, prefetches or borrows as a
-/// fallback, see <see cref="Retain"/> and
-/// <see cref="TileSelection.AppendRetainKeys"/>). While the active chart
-/// holds more than its share, its own least recently used tile goes
-/// first, so one chart cannot push every other chart and the weather
-/// layer out. When only retained tiles remain the cache stays over budget
+/// <para><b>Pages.</b> The renderer keeps tiles as the layers of texture
+/// pages (<c>glTilePool.js</c>: about 16 MB each, one tile size per page)
+/// and gives a page back only when its last tile is freed. Each reply names
+/// the page a tile went to, so the cache knows what is really allocated
+/// (<see cref="AllocatedBytes"/>), partly empty pages included.</para>
+///
+/// <para><b>Eviction.</b> Never a retained tile (the ones the current frame
+/// draws, prefetches or borrows as a fallback, see <see cref="Retain"/> and
+/// <see cref="TileSelection.AppendRetainKeys"/>). While the pages are over
+/// the budget, the least recently used page without a retained tile goes,
+/// all its tiles at once. With a retained tile on every page no eviction
+/// gives memory back: single tiles go only while the tiles themselves are
+/// over the budget, least recently used first, which leaves room for the
+/// next ones on the pages there are. While the active chart holds more than
+/// its share, its own least recently used tile goes first, so one chart
+/// cannot push every other chart and the weather layer out. When only
+/// retained tiles remain the cache stays over budget
 /// (<see cref="IsOverBudget"/>) rather than blank the screen; the ring
-/// derivation keeps that case to a viewport that alone exceeds the
-/// budget.</para>
+/// derivation keeps that case to a viewport that alone exceeds the budget
+/// (or misses it by the unused part of a page).</para>
 ///
 /// <para><b>Returned spans</b> of keys to free are one reused buffer,
 /// valid until the next call on the cache; copy them if they must live
@@ -100,21 +105,39 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 /// </summary>
 internal sealed class TileCache
 {
+    // Tiles counted together: those of one source, or those on one texture
+    // page. Bytes: of the source's tiles; of the whole page.
+    private sealed class Group
+    {
+        public int Id;
+        public long Bytes;
+        public int Tiles;
+        public int Retained;
+        // _useClock when a tile of it was last added or retained.
+        public long LastUse;
+
+        public bool AllRetained => Retained == Tiles;
+    }
+
     // Stored inline in its list node: one node is the only object a tile
     // costs, and nodes are recycled, so a load allocates nothing once
     // the cache has been full.
-    private readonly record struct Entry(TileKey Key, long Bytes);
+    private readonly record struct Entry(TileKey Key, long Bytes, Group Source, Group Page);
 
     // Front = most recently used.
     private readonly LinkedList<Entry> _lru = new();
     private readonly Dictionary<TileKey, LinkedListNode<Entry>> _index = new();
-    // Nodes of evicted or removed tiles, reused by the next Add.
+    private readonly Dictionary<int, Group> _sources = [];
+    private readonly Dictionary<int, Group> _pages = [];
+    // Nodes and groups that emptied, reused by the next Add.
     private readonly Stack<LinkedListNode<Entry>> _spareNodes = new();
-    private readonly Dictionary<int, long> _bytesBySource = new();
+    private readonly Stack<Group> _spareGroups = new();
     private readonly List<TileKey> _freed = [];
     // Two sets swapped by Retain so a frame reuses last frame's storage.
     private HashSet<TileKey> _retained = [];
     private HashSet<TileKey> _retainSpare = [];
+    private int _retainedTiles;
+    private long _useClock;
 
     public TileCache(TileBudget budget)
     {
@@ -132,21 +155,27 @@ internal sealed class TileCache
     /// null when no chart is active.</summary>
     public int? ActiveSource { get; set; }
 
-    /// <summary>Texture bytes resident, reported in the bench JSON.</summary>
-    public long TotalBytes { get; private set; }
+    /// <summary>Bytes of the resident tiles, <c>width x height x 4</c> each
+    /// (RGBA8 without mipmaps: tiles draw with linear filtering at 0.7x to
+    /// 1.4x, where mipmaps buy nothing).</summary>
+    public long TileBytes { get; private set; }
+
+    /// <summary>GPU memory of the pages the resident tiles sit on.</summary>
+    public long AllocatedBytes { get; private set; }
 
     public int Count => _index.Count;
 
-    /// <summary>True when retained tiles alone exceed the budget.</summary>
-    public bool IsOverBudget => TotalBytes > Budget.Bytes;
+    /// <summary>True when the pages that hold retained tiles exceed the
+    /// budget.</summary>
+    public bool IsOverBudget => AllocatedBytes > Budget.Bytes;
 
     public bool Contains(TileKey key) => _index.ContainsKey(key);
 
     /// <summary>Whether the last <see cref="Retain"/> named the key.</summary>
     public bool IsRetained(TileKey key) => _retained.Contains(key);
 
-    /// <summary>Bytes resident for one source.</summary>
-    public long BytesOf(int source) => _bytesBySource.GetValueOrDefault(source);
+    /// <summary>Tile bytes resident for one source.</summary>
+    public long BytesOf(int source) => _sources.TryGetValue(source, out var group) ? group.Bytes : 0;
 
     /// <summary>
     /// Records a tile texture the renderer just uploaded as most recently
@@ -156,29 +185,36 @@ internal sealed class TileCache
     /// get here: <see cref="MapFrame"/> retired their request ids, so they
     /// are stale.
     /// </summary>
-    public ReadOnlySpan<TileKey> Add(TileKey key, int widthPx, int heightPx)
+    /// <param name="page">The texture page the tile is a layer of. Ids are
+    /// not reused while a tile of the page is resident.</param>
+    /// <param name="pageLayers">Layers that page was allocated with.</param>
+    public ReadOnlySpan<TileKey> Add(TileKey key, int widthPx, int heightPx, int page, int pageLayers)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageLayers);
         _freed.Clear();
-        long bytes = (long)widthPx * heightPx * 4;
         if (_index.TryGetValue(key, out var existing)) RemoveNode(existing);
-        var entry = new Entry(key, bytes);
-        LinkedListNode<Entry> node;
-        if (_spareNodes.TryPop(out var spare))
+        long bytes = (long)widthPx * heightPx * 4;
+        var source = GroupOf(_sources, key.Source);
+        source.Bytes += bytes;
+        var pageGroup = GroupOf(_pages, page);
+        if (pageGroup.Tiles == 0)
         {
-            spare.Value = entry;
-            _lru.AddFirst(spare);
-            node = spare;
+            pageGroup.Bytes = bytes * pageLayers;
+            AllocatedBytes += pageGroup.Bytes;
         }
-        else
-        {
-            node = _lru.AddFirst(entry);
-        }
+        source.Tiles++;
+        pageGroup.Tiles++;
+        pageGroup.LastUse = ++_useClock;
+        TileBytes += bytes;
+        if (_retained.Contains(key)) CountRetained(source, pageGroup, 1);
+
+        if (!_spareNodes.TryPop(out var node)) node = new LinkedListNode<Entry>(default);
+        node.Value = new Entry(key, bytes, source, pageGroup);
+        _lru.AddFirst(node);
         _index[key] = node;
-        TotalBytes += bytes;
-        _bytesBySource[key.Source] = BytesOf(key.Source) + bytes;
-        Evict(protect: key);
+        Evict();
         return CollectionsMarshal.AsSpan(_freed);
     }
 
@@ -191,31 +227,27 @@ internal sealed class TileCache
     /// </summary>
     public ReadOnlySpan<TileKey> Retain(ReadOnlySpan<TileKey> keys)
     {
+        foreach (var group in _sources.Values) group.Retained = 0;
+        foreach (var group in _pages.Values) group.Retained = 0;
+        _retainedTiles = 0;
+        _useClock++;
         var next = _retainSpare;
         next.Clear();
         foreach (var key in keys)
         {
-            next.Add(key);
-            if (_index.TryGetValue(key, out var node))
-            {
-                _lru.Remove(node);
-                _lru.AddFirst(node);
-            }
+            bool first = next.Add(key);
+            if (!_index.TryGetValue(key, out var node)) continue;
+            _lru.Remove(node);
+            _lru.AddFirst(node);
+            if (!first) continue;
+            CountRetained(node.Value.Source, node.Value.Page, 1);
+            node.Value.Page.LastUse = _useClock;
         }
         _retainSpare = _retained;
         _retained = next;
         _freed.Clear();
-        Evict(protect: null);
+        Evict();
         return CollectionsMarshal.AsSpan(_freed);
-    }
-
-    /// <summary>Removes a tile whose texture is gone (context loss, a
-    /// failed upload). Returns false when it was not resident.</summary>
-    public bool Remove(TileKey key)
-    {
-        if (!_index.TryGetValue(key, out var node)) return false;
-        RemoveNode(node);
-        return true;
     }
 
     /// <summary>Drops every tile of a source (chart disabled). Returns the
@@ -223,17 +255,7 @@ internal sealed class TileCache
     public ReadOnlySpan<TileKey> RemoveSource(int source)
     {
         _freed.Clear();
-        var node = _lru.First;
-        while (node is not null)
-        {
-            var next = node.Next;
-            if (node.Value.Key.Source == source)
-            {
-                _freed.Add(node.Value.Key);
-                RemoveNode(node);
-            }
-            node = next;
-        }
+        if (_sources.TryGetValue(source, out var group)) FreeAll(group);
         return CollectionsMarshal.AsSpan(_freed);
     }
 
@@ -241,16 +263,9 @@ internal sealed class TileCache
     /// every texture with it).</summary>
     public void Clear()
     {
-        // Keep the nodes as spares: the restored context loads the same
+        // Keeps the nodes as spares: the restored context loads the same
         // working set again.
-        for (var node = _lru.First; node is not null; node = _lru.First)
-        {
-            _lru.RemoveFirst();
-            _spareNodes.Push(node);
-        }
-        _index.Clear();
-        _bytesBySource.Clear();
-        TotalBytes = 0;
+        while (_lru.First is { } node) RemoveNode(node);
     }
 
     /// <summary>Resident keys from most to least recently used (diagnostics
@@ -262,53 +277,96 @@ internal sealed class TileCache
         return keys;
     }
 
-    private void Evict(TileKey? protect)
+    private void Evict()
     {
-        while (true)
-        {
-            bool activeOver = ActiveSource is { } active && BytesOf(active) > Budget.ActiveBytes;
-            bool totalOver = TotalBytes > Budget.Bytes;
-            if (!activeOver && !totalOver) return;
+        while (ActiveSource is { } active && BytesOf(active) > Budget.ActiveBytes
+            && _sources[active] is { AllRetained: false } own) Free(LeastRecent(own));
+        while (AllocatedBytes > Budget.Bytes && LeastRecentFreePage() is { } page) FreeAll(page);
+        while (TileBytes > Budget.Bytes && _retainedTiles < _index.Count) Free(LeastRecent(null));
+    }
 
-            LinkedListNode<Entry>? victim = null;
-            if (activeOver) victim = FindVictim(ActiveSource, protect);
-            if (victim is null && totalOver) victim = FindVictim(null, protect);
-            if (victim is null) return;
-            _freed.Add(victim.Value.Key);
-            RemoveNode(victim);
+    // The page a whole eviction empties: none of its tiles retained, the
+    // one used longest ago, then the one with the fewest tiles to lose.
+    private Group? LeastRecentFreePage()
+    {
+        Group? best = null;
+        foreach (var page in _pages.Values)
+        {
+            if (page.Retained > 0) continue;
+            if (best is null || page.LastUse < best.LastUse
+                || (page.LastUse == best.LastUse && page.Tiles < best.Tiles)) best = page;
+        }
+        return best;
+    }
+
+    // The least recently used tile that is not retained, of one source or
+    // of all; the caller knows there is one. Retained tiles are the most
+    // recently used, so it is found near the tail.
+    private LinkedListNode<Entry> LeastRecent(Group? source)
+    {
+        var node = _lru.Last!;
+        while ((source is not null && node.Value.Source != source) || _retained.Contains(node.Value.Key))
+            node = node.Previous!;
+        return node;
+    }
+
+    private void FreeAll(Group group)
+    {
+        var node = _lru.Last;
+        for (int left = group.Tiles; left > 0; )
+        {
+            var previous = node!.Previous;
+            if (node.Value.Source == group || node.Value.Page == group)
+            {
+                Free(node);
+                left--;
+            }
+            node = previous;
         }
     }
 
-    // Least recently used tile, optionally of one source, that is neither
-    // retained nor the protected key; the protected key is a last resort
-    // so the newest upload is not freed while older tiles remain.
-    private LinkedListNode<Entry>? FindVictim(int? source, TileKey? protect)
+    private void Free(LinkedListNode<Entry> node)
     {
-        LinkedListNode<Entry>? lastResort = null;
-        for (var node = _lru.Last; node is not null; node = node.Previous)
-        {
-            var key = node.Value.Key;
-            if (source is { } only && key.Source != only) continue;
-            if (_retained.Contains(key)) continue;
-            if (protect is { } p && key == p)
-            {
-                lastResort = node;
-                continue;
-            }
-            return node;
-        }
-        return lastResort;
+        _freed.Add(node.Value.Key);
+        RemoveNode(node);
     }
 
     private void RemoveNode(LinkedListNode<Entry> node)
     {
-        var e = node.Value;
+        var (key, bytes, source, page) = node.Value;
         _lru.Remove(node);
         _spareNodes.Push(node);
-        _index.Remove(e.Key);
-        TotalBytes -= e.Bytes;
-        long left = BytesOf(e.Key.Source) - e.Bytes;
-        if (left == 0) _bytesBySource.Remove(e.Key.Source);
-        else _bytesBySource[e.Key.Source] = left;
+        _index.Remove(key);
+        TileBytes -= bytes;
+        if (_retained.Contains(key)) CountRetained(source, page, -1);
+        source.Bytes -= bytes;
+        if (--source.Tiles == 0) Recycle(_sources, source);
+        if (--page.Tiles == 0)
+        {
+            AllocatedBytes -= page.Bytes;
+            Recycle(_pages, page);
+        }
+    }
+
+    private void CountRetained(Group source, Group page, int change)
+    {
+        source.Retained += change;
+        page.Retained += change;
+        _retainedTiles += change;
+    }
+
+    private Group GroupOf(Dictionary<int, Group> groups, int id)
+    {
+        if (groups.TryGetValue(id, out var group)) return group;
+        if (!_spareGroups.TryPop(out group)) group = new Group();
+        group.Id = id;
+        group.Bytes = 0;
+        return groups[id] = group;
+    }
+
+    private void Recycle(Dictionary<int, Group> groups, Group empty)
+    {
+        groups.Remove(empty.Id);
+        _spareGroups.Push(empty);
     }
 }

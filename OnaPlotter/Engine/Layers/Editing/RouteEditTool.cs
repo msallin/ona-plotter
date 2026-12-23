@@ -57,7 +57,7 @@ internal sealed class RouteEditTool : EditTool
     protected override bool ResolveColors()
     {
         var was = _color;
-        _color = Rgba.FromPacked(Host.Bridge.ResolveColor(EditLook.RouteToken));
+        _color = Host.Theme.Color(EditLook.RouteToken);
         return _color != was;
     }
 }

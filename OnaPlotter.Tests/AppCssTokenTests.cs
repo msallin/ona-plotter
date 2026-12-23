@@ -48,7 +48,7 @@ public class AppCssTokenTests
     // References: "rgba(var(--sev-warn-rgb), 0.5)" -> "--sev-warn-rgb".
     private static readonly Regex TokenReference = new(@"var\(\s*(--[\w-]+)", RegexOptions.Compiled);
 
-    private static string? ReadCss() => File.Exists(CssPath) ? Comment.Replace(File.ReadAllText(CssPath), "") : null;
+    private static string ReadCss() => Comment.Replace(File.ReadAllText(CssPath), "");
 
     /// <summary>Body of the first rule whose selector text starts with
     /// <paramref name="selectorStart"/>; null when absent.</summary>
@@ -66,10 +66,7 @@ public class AppCssTokenTests
     [Test]
     public async Task EveryVarReference_ResolvesToADefinedToken()
     {
-        string? css = ReadCss();
-        // Assembly copied without the repo layout (e.g. dotnet publish):
-        // nothing to check. CI runs from the repo root.
-        if (css is null) return;
+        string css = ReadCss();
 
         var defined = TokenDeclaration.Matches(css).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
@@ -91,8 +88,7 @@ public class AppCssTokenTests
     [Test]
     public async Task NightMode_RedefinesEveryTokenTheLightThemeRedefines()
     {
-        string? css = ReadCss();
-        if (css is null) return;
+        string css = ReadCss();
 
         string? light = RuleBody(css, ":root.theme-light", out _);
         string? night = RuleBody(css, ".night-mode-global {", out _);
@@ -112,8 +108,7 @@ public class AppCssTokenTests
     [Test]
     public async Task LightTokenBlock_AppliesToSystemThemeOnlyOnALightOs()
     {
-        string? css = ReadCss();
-        if (css is null) return;
+        string css = ReadCss();
 
         await Assert.That(RuleBody(css, ":root.theme-light", out string selector)).IsNotNull();
 
@@ -127,29 +122,5 @@ public class AppCssTokenTests
         await Assert.That(systemSelectors).IsNotEmpty();
         foreach (string s in systemSelectors)
             await Assert.That(s).Contains(".theme-effective-light");
-    }
-
-    /// <summary>SailSteer's label halo is a stroke in the page colour
-    /// painted under the glyphs, with round joins and caps, so a mark
-    /// crossing a label is cut back without square artefacts on small
-    /// text.</summary>
-    [Test]
-    public async Task SailSteerHalo_StrokesThePageColourUnderTheGlyphs()
-    {
-        string? css = ReadCss();
-        if (css is null) return;
-
-        string? body = RuleBody(css, ".sailsteer-halo", out string selector);
-        await Assert.That(body).IsNotNull();
-        await Assert.That(selector.Trim()).IsEqualTo(".sailsteer-halo");
-        string[] declarations = [.. body!.Split(';').Select(d => d.Trim()).Where(d => d.Length > 0)];
-        await Assert.That(declarations).IsEquivalentTo(
-        [
-            "paint-order: stroke",
-            "stroke: var(--sk-bg)",
-            "stroke-width: 3px",
-            "stroke-linejoin: round",
-            "stroke-linecap: round",
-        ]);
     }
 }

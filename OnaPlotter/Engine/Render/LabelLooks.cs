@@ -274,10 +274,10 @@ public sealed class LabelLooks
 
     /// <summary>Writes the renderer's look table (<see cref="Stride"/>
     /// doubles per look, in <see cref="LabelLook"/> order) into
-    /// <paramref name="table"/>, colours resolved against the live theme.</summary>
-    public void WriteTable(Span<double> table, IGlBridge bridge)
+    /// <paramref name="table"/>, in the colours of <paramref name="theme"/>.</summary>
+    public void WriteTable(Span<double> table, ChartTheme theme)
     {
-        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(theme);
         for (int look = 0; look < Count; look++)
         {
             var s = Of((LabelLook)look);
@@ -291,9 +291,9 @@ public sealed class LabelLooks
             d[6] = s.PaddingYPx;
             d[7] = s.BorderPx;
             d[8] = s.RadiusPx;
-            d[9] = Rgba.FromPacked(bridge.ResolveColor(s.Fill)).WithOpacity(s.FillOpacity).Packed;
-            d[10] = bridge.ResolveColor(s.Text);
-            d[11] = bridge.ResolveColor(s.Border);
+            d[9] = theme.Color(s.Fill).WithOpacity(s.FillOpacity).Packed;
+            d[10] = theme.Color(s.Text).Packed;
+            d[11] = theme.Color(s.Border).Packed;
         }
     }
 }

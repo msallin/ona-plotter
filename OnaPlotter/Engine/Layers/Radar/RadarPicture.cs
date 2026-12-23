@@ -136,9 +136,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// <summary>The range rings' batch.</summary>
     public BatchHandle Rings { get; }
 
-    /// <summary>Whether the picture is on the chart: anchored and drawable.</summary>
-    public bool IsPlaced => _placed;
-
     /// <summary>Where the picture is centred while placed (world units, the
     /// copy the camera shows).</summary>
     public WorldPoint Centre => _centre;

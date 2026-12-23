@@ -115,6 +115,9 @@ public sealed class ChartLayerController
     // Applied state.
     private readonly Dictionary<string, SignalkChart> _applied = new(StringComparer.Ordinal);
     private readonly HashSet<string> _drawn = new(StringComparer.Ordinal);
+    /// <summary>What each chart was called at its last add, for a toast
+    /// about a layer that is neither applied nor listed any more.</summary>
+    private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
     /// <summary>Ids whose layer JS may or may not hold: their loop was
     /// running when the engine reset, so a call it had out may have landed
     /// on either side of it. The loop removes the layer (a no-op in JS when
@@ -638,12 +641,13 @@ public sealed class ChartLayerController
                 {
                     if (adding)
                     {
-                        await AddLayerAsync(target!);
+                        _names[id] = target!.Name;
+                        await AddLayerAsync(target);
                         // An answer from before an engine reset says nothing
                         // about the layer now: the id is unknown since.
                         if (epoch == _resetEpoch)
                         {
-                            _applied[id] = target!;
+                            _applied[id] = target;
                             _addsSeen++;
                         }
                     }
@@ -670,7 +674,7 @@ public sealed class ChartLayerController
                     // layer type, etc.) must not bubble into Blazor's
                     // error UI and freeze the render pass.
                     if (InLine(id)) break;
-                    var name = (target ?? _applied.GetValueOrDefault(id))?.Name ?? id;
+                    var name = target?.Name ?? _names.GetValueOrDefault(id, id);
                     if (failures == RetrySchedule.Count)
                     {
                         string hint = verb == "disable"

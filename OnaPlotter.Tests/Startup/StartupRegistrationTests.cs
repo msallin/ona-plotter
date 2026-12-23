@@ -97,6 +97,7 @@ public class StartupRegistrationTests
         await Assert.That(hosted).IsSameReferenceAs(provider.GetRequiredService<UpdateChecker>());
     }
 
+    // Sees a request inside the clock advance that fires the check.
     private sealed class CountingHandler : HttpMessageHandler
     {
         public int Requests;
@@ -110,21 +111,6 @@ public class StartupRegistrationTests
         }
     }
 
-    /// <summary>Polls until <paramref name="cond"/> holds and throws when
-    /// the bound passes first. The bound is a safety net sized for a
-    /// loaded runner; a passing wait returns as soon as the condition
-    /// holds.</summary>
-    private static async Task WaitFor(Func<bool> cond)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!cond())
-        {
-            if (DateTime.UtcNow >= deadline)
-                throw new TimeoutException("Timed out waiting for the condition");
-            await Task.Delay(10);
-        }
-    }
-
     [Test]
     public async Task UpdateChecker_Timer_Starts_Only_In_StartAsync_And_Only_Once()
     {
@@ -134,14 +120,11 @@ public class StartupRegistrationTests
         using var checker = new UpdateChecker(http, time);
 
         time.Advance(TimeSpan.FromMinutes(10));
-        await Task.Delay(50);
         await Assert.That(handler.Requests).IsEqualTo(0);
 
         await checker.StartAsync(CancellationToken.None);
         await checker.StartAsync(CancellationToken.None);
         time.Advance(TimeSpan.FromSeconds(UpdateChecker.FirstCheckSeconds + 1));
-        await WaitFor(() => handler.Requests >= 1);
-        await Task.Delay(50);
 
         await Assert.That(handler.Requests).IsEqualTo(1);
     }
@@ -157,7 +140,6 @@ public class StartupRegistrationTests
         await checker.StartAsync(CancellationToken.None);
         var stop = checker.StopAsync(CancellationToken.None);
         time.Advance(TimeSpan.FromMinutes(10));
-        await Task.Delay(50);
 
         await Assert.That(stop.IsCompletedSuccessfully).IsTrue();
         await Assert.That(handler.Requests).IsEqualTo(0);

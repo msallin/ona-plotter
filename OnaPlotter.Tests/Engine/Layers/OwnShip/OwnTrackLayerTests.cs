@@ -15,8 +15,7 @@ namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 /// palette, capped at Leaflet's 1000 segments with a fix re-uploading at most
 /// two chunks; night mode's palette; the server track over it, clipped to the
 /// padded view and split again only once the view leaves the clip; "zoom to
-/// track" over the trail; nothing allocated per fix; and a restore drawing it
-/// all again.
+/// track" over the trail; and a restore drawing it all again.
 /// </summary>
 public class OwnTrackLayerTests
 {
@@ -31,8 +30,7 @@ public class OwnTrackLayerTests
             rig.Bridge.Colors[SpeedColor.NightBucketPalette[i]] = new Rgba((byte)(200 + i), 50, 50, 255).Packed;
         }
         // The palette was read when the layer was made: read it again.
-        Track(rig).SetNightModeAsync(true).GetAwaiter().GetResult();
-        Track(rig).SetNightModeAsync(false).GetAwaiter().GetResult();
+        rig.Host.Theme.Refresh();
         return rig;
     }
 

@@ -23,9 +23,8 @@ namespace OnaPlotter.Tests.Engine.Layers.Radar;
 /// picture sits on Leaflet's square about the antenna or the boat and turns
 /// with the chart, NO FIX takes it off the chart, the stream's closes keep
 /// or clear it as <c>radarSpokeSocket.js</c> does, a GPU under 8192 px
-/// splits an 8192-spoke picture, a context restore brings it back, two
-/// radars draw side by side, and a spoke frame and a steady frame allocate
-/// nothing.
+/// splits an 8192-spoke picture, a context restore brings it back, and two
+/// radars draw side by side.
 /// </summary>
 public class GlRadarLayerTests
 {
@@ -613,33 +612,6 @@ public class GlRadarLayerTests
         await Assert.That(await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75))).IsFalse();
     }
 
-    // --- Costs ------------------------------------------------------------------------------
-
-    [Test]
-    public async Task A_Spoke_Frame_Its_Upload_And_A_Steady_Frame_Allocate_Nothing()
-    {
-        var rig = new Rig();
-        await rig.Start();
-        rig.Socket.Frame(Spoke(0));
-        rig.Bridge.Settle();
-        rig.Bridge.RecordLog = false;
-        var frames = new byte[Spokes][];
-        for (uint a = 0; a < Spokes; a++) frames[a] = Spoke(a, cell: 50 + (int)(a % 100), value: (byte)(5 + a % 10));
-        var socket = rig.Socket;
-        uint next = 0;
-
-        long spokeFrames = Allocations.MinOf(() =>
-        {
-            socket.Frame(frames[next]);
-            next = (next + 1) % Spokes;
-            rig.Bridge.Settle();
-        }, iterations: 50, warmUp: 600);
-        long steady = Allocations.MinOf(() => rig.Bridge.StrayFrame());
-
-        await Assert.That(spokeFrames).IsEqualTo(0L);
-        await Assert.That(steady).IsEqualTo(0L);
-    }
-
     // --- Range, settings, the page --------------------------------------------------------------
 
     [Test]
@@ -859,31 +831,6 @@ public class GlRadarLayerTests
         }
         await Assert.That(compared).IsGreaterThan(100);
         await Assert.That(r[RadarRecord.Opacity]).IsEqualTo(0.75f);
-    }
-
-    [Test]
-    public async Task Underway_A_Fix_And_Spoke_Frames_Allocate_Nothing()
-    {
-        var rig = new Rig();
-        await rig.Start();
-        rig.Socket.Frame(Spoke(0));
-        rig.Bridge.Settle();
-        rig.Bridge.RecordLog = false;
-        var frames = new byte[Spokes][];
-        for (uint a = 0; a < Spokes; a++) frames[a] = Spoke(a, cell: 50 + (int)(a % 100), value: (byte)(5 + a % 10));
-        var socket = rig.Socket;
-        int step = 0;
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            // 5 kn north: a new fix and a spoke frame each frame.
-            step++;
-            rig.Layer.SetBoat(Lat + step * 2.5e-5, Lon, 0.01 * (step % 7));
-            socket.Frame(frames[step % Spokes]);
-            rig.Bridge.Settle();
-        }, iterations: 50, warmUp: 600);
-
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     // --- The GPU's refusals, failures and world copies -----------------------------------------

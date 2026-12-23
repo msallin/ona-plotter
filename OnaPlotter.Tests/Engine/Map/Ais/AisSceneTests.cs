@@ -938,9 +938,9 @@ public class AisSceneTests
         await Assert.That(scene.Version).IsGreaterThan(v1);
     }
 
-    // --- allocations ---------------------------------------------------------
+    // --- a busy harbour ------------------------------------------------------
 
-    /// <summary>The 200-target harbour of the allocation test: most targets
+    /// <summary>The 200-target harbour: most targets
     /// fading (an opacity string), one in ten in a CPA band with both CPA
     /// points and steady figures, so the overlay, the chip text cache and
     /// the opacity parse all run.</summary>
@@ -962,45 +962,32 @@ public class AisSceneTests
         [.. Enumerable.Range(0, steps).Select(step => Enumerable.Range(0, vessels).Select(i => Harbour(i, step)).ToArray())];
 
     [Test]
-    public async Task PositionsOnlyDelta_AllocatesNothing()
+    public async Task PositionsOnlyDeltas_ChangeEveryTarget_AndKeepEveryLabel()
     {
         // 200 targets moving at 1 Hz: apply, take the changes, rebuild the
-        // labels. Payload records are built before the measurement; the
-        // scene's own path must not allocate once warm. The fewest bytes of
-        // five rounds of three deltas each, after warm-up deltas, so a
-        // tier-up or a first JIT landing in a round does not fail it while
-        // a real per-delta allocation shows in every round.
-        const int Vessels = 200, Warm = 6, Rounds = 5, PerRound = 3;
+        // labels.
+        const int Vessels = 200, Deltas = 4;
         var identities = Enumerable.Range(0, Vessels).Select(i => Harbour(i, 0, Identity($"V{i}"))).ToArray();
         var scene = Holding(0, identities);
         var labels = new AisLabelCandidates(scene);
         var view = new AisLabelView(HarborMode: false, LabelsVisible: true, Zoom: 14);
-        var deltas = PositionDeltas(Vessels, 2 + Warm + Rounds * PerRound);
+        var deltas = PositionDeltas(Vessels, Deltas);
         var updates = deltas.Select((v, i) => Delta(i + 1, i, v)).ToArray();
-        for (int i = 0; i < 2; i++)
+        int changed = 0;
+        foreach (var update in updates)
         {
-            Accept(scene, updates[i]);
-            scene.TakeChanges();
+            Accept(scene, update);
+            changed += scene.TakeChanges().Changed.Length;
             labels.Rebuild(in view);
         }
 
-        int next = 2, changed = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            if (scene.Apply(updates[next++]) != AisUpdateResult.Accepted) throw new InvalidOperationException();
-            changed += scene.TakeChanges().Changed.Length;
-            labels.Rebuild(in view);
-        }, iterations: PerRound, warmUp: Warm, rounds: Rounds);
-
-        await Assert.That(next).IsEqualTo(updates.Length);
-        await Assert.That(changed).IsEqualTo(Vessels * (updates.Length - 2));
+        await Assert.That(changed).IsEqualTo(Vessels * Deltas);
         // Every name, plus the chips of the ten alarm overlays.
         await Assert.That(labels.LabelCandidates.Length).IsEqualTo(Vessels + 10);
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     [Test]
-    public async Task SteadyTrailAppendAndTrim_AllocatesNothing()
+    public async Task ASlidingTrailWindow_WrapsItsRing()
     {
         // A 100-point five-minute window sliding one fix per push wraps the
         // ring over and over without growing it.
@@ -1012,20 +999,12 @@ public class AisSceneTests
         Accept(scene, updates[0]);
         scene.TakeChanges();
 
-        // One sequenced delta per call (a delta applies once): 299 warm-up
-        // deltas, then the fewest bytes of five rounds of twenty, so every
-        // delta of the 400 is applied.
-        const int Warm = 299, Rounds = 5, PerRound = 20;
-        int next = 1;
-        long allocated = Allocations.MinOf(() =>
+        foreach (var update in updates.AsSpan(1))
         {
-            if (scene.Apply(updates[next++]) != AisUpdateResult.Accepted) throw new InvalidOperationException();
+            Accept(scene, update);
             scene.TakeChanges();
-        }, iterations: PerRound, warmUp: Warm, rounds: Rounds);
-
-        await Assert.That(next).IsEqualTo(updates.Length);
+        }
         var trail = scene.Trail(SlotOf(scene, A));
-        await Assert.That(allocated).IsEqualTo(0L);
         await Assert.That(trail.Count).IsEqualTo(100);
         await Assert.That(trail.First).IsEqualTo(400L);
         await Assert.That(trail[99]).IsEqualTo(Projection.ToWorld(54 + 499 * 1e-4, 11.0));

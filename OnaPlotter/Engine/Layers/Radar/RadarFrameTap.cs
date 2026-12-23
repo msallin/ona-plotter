@@ -29,5 +29,4 @@ public sealed class RadarFrameTap(GlRadarLayer radar, IOwnShipLayer inner) : IOw
     public Task ClearCourseLineAsync() => inner.ClearCourseLineAsync();
     public Task SetOwnMmsiAsync(string mmsi) => inner.SetOwnMmsiAsync(mmsi);
     public Task SetOwnCallsignAsync(string callsign) => inner.SetOwnCallsignAsync(callsign);
-    public Task RefreshPaletteAsync() => inner.RefreshPaletteAsync();
 }

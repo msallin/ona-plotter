@@ -235,19 +235,22 @@ public class RadarApiParseTests
     }
 
     [Test]
-    public async Task LegendPixel_Color_AcceptsHexStringForm()
+    [Arguments("#FF00FFFF", 0xFF, 0x00, 0xFF, 0xFF)]
+    [Arguments("#FF8040", 0xFF, 0x80, 0x40, 0xFF)]
+    [Arguments("#abcdef80", 0xAB, 0xCD, 0xEF, 0x80)]
+    [Arguments("#11223300", 0x11, 0x22, 0x33, 0x00)]
+    // Not a colour: transparent black.
+    [Arguments("", 0, 0, 0, 0)]
+    [Arguments("FF8040", 0, 0, 0, 0)]
+    [Arguments("#FF80", 0, 0, 0, 0)]
+    [Arguments("#FF80401122", 0, 0, 0, 0)]
+    [Arguments("#GGHHII", 0, 0, 0, 0)]
+    [Arguments("#FF8040Z0", 0, 0, 0, 0)]
+    public async Task LegendPixel_Color_AcceptsHexStringForm(string color, int r, int g, int b, int a)
     {
         // Spec-documented form.
-        const string json = """{ "type": "dopplerApproaching", "color": "#FF00FFFF" }""";
-
-        var p = JsonSerializer.Deserialize<LegendPixel>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
-        await Assert.That(p).IsNotNull();
-        await Assert.That(p!.Color.R).IsEqualTo((byte)0xFF);
-        await Assert.That(p.Color.G).IsEqualTo((byte)0x00);
-        await Assert.That(p.Color.B).IsEqualTo((byte)0xFF);
-        await Assert.That(p.Color.A).IsEqualTo((byte)0xFF);
+        var p = JsonSerializer.Deserialize<LegendPixel>($$"""{ "type": "normal", "color": "{{color}}" }""");
+        await Assert.That(p!.Color).IsEqualTo(new RadarColor((byte)r, (byte)g, (byte)b, (byte)a));
     }
 
     [Test]

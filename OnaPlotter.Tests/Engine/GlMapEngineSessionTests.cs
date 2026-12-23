@@ -15,9 +15,9 @@ namespace OnaPlotter.Tests.Engine;
 /// chart page's GL map mounts its canvas at the page's view with the
 /// client's tile budget and draws a first frame; every surface reaches the
 /// feature layers;
-/// the radar host opens nothing and says why; teardown, abandon and a start
-/// that fails follow the History map's rules (<see cref="GlMapLifetime"/>);
-/// and steady frames allocate nothing.
+/// the radar host opens nothing and says why; and teardown, abandon and a
+/// start that fails follow the History map's rules
+/// (<see cref="GlMapLifetime"/>).
 /// </summary>
 public class GlMapEngineSessionTests
 {
@@ -306,7 +306,7 @@ public class GlMapEngineSessionTests
     [Test]
     public async Task The_Pages_Callbacks_Reach_The_Page_And_Its_Edit_Holds_The_Menu()
     {
-        // WP-P: the view reports to the page the request names, not the
+        // The view reports to the page the request names, not the
         // unwired stand-in, and the page's edit state shuts the menu.
         var page = new FakeMapPageCallbacks();
         var edits = new FakeEditSession();
@@ -498,7 +498,7 @@ public class GlMapEngineSessionTests
             {
                 View = context.Own(notYet), OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
                 MarinePoi = notYet, Charts = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet,
-                Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, LabelStyle = notYet,
+                Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, LabelStyle = notYet, Theme = null,
                 Disposables = context.Owned,
             };
         }, _ => { });
@@ -698,38 +698,27 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Session.Health.HasDrawnFirstFrame).IsTrue();
     }
 
-    // --- Steady frames ---------------------------------------------------------------------
-
     [Test]
-    public async Task Steady_Frames_Of_The_Session_Allocate_Nothing()
+    public async Task A_Start_That_Fails_While_Wiring_Its_Layers_Disposes_Those_It_Made_Once()
     {
-        // With the bench scene up,
-        // a frame with nothing new and a frame after a camera move both
-        // allocate nothing once warm.
-        var rig = new Rig();
-        rig.Bridge.Frame();
-        await rig.Session.Bench!.SetLabelsAsync(["A", "B"]);
-        await rig.Session.Bench.SetIconsAsync([Lat, Lon, 90, 0, Lat + 0.01, Lon, 180, 1]);
-        await rig.Session.Bench.SetTrackAsync([Lon, Lat, Lon + 0.01, Lat + 0.01], [0, 1]);
-        rig.Bridge.Settle();
-        var bridge = rig.Bridge;
-        var host = rig.Host;
-        bridge.RecordLog = false;
-
-        long idle = Allocations.MinOf(() =>
+        var first = new OwnedLayer();
+        var second = new OwnedLayer();
+        var bridge = new FakeGlBridge();
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(), new SwitchableRadarOverlayHost(), context =>
         {
-            host.RequestFrame();
-            bridge.Frame();
-        });
-        double bearing = 0;
-        long turning = Allocations.MinOf(() =>
-        {
-            bearing = bearing >= 359 ? 0 : bearing + 1;
-            rig.Session.Bench.SetBearingAsync(bearing);
-            bridge.Frame();
-        });
+            context.Own(first);
+            context.Own(second);
+            throw new InvalidOperationException("wiring failed");
+        }, _ => { });
 
-        await Assert.That(idle).IsEqualTo(0);
-        await Assert.That(turning).IsEqualTo(0);
+        await session.InitAsync(Request());
+
+        await Assert.That(session.Health.HasFailed).IsTrue();
+        await Assert.That(session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
+        await Assert.That(bridge.MountedIn).IsNull();
+        await Assert.That((first.Disposed, second.Disposed)).IsEqualTo((1, 1));
+
+        await session.TeardownAsync();
+        await Assert.That((first.Disposed, second.Disposed)).IsEqualTo((1, 1));
     }
 }

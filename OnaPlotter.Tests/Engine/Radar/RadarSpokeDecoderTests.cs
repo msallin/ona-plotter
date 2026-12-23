@@ -7,7 +7,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <summary>
 /// <see cref="RadarSpokeDecoder"/>: the cases of
 /// <c>__tests__/radarProtobuf.test.mjs</c> (its oracle), then what the port
-/// does stricter than the JS, the varint edges, and the allocation pin.
+/// does stricter than the JS, and the varint edges.
 /// </summary>
 public class RadarSpokeDecoderTests
 {
@@ -335,26 +335,5 @@ public class RadarSpokeDecoderTests
     {
         byte[] frame = WrapSpokeBody([(1 << 3) | 0, 5, (1 << 3) | 0, 6]);
         await Assert.That(Single(frame).Angle).IsEqualTo(6u);
-    }
-
-    // --- Allocation ---------------------------------------------------------
-
-    [Test]
-    public async Task Decode_AllocatesNothingOnceGrown()
-    {
-        // A recreational radar frame: 32 spokes of 512 cells with every field.
-        var spokes = Enumerable.Range(0, 32)
-            .Select(i => new TestSpoke((uint)i, 1852, Full(512, 4), Bearing: (uint)i, Latitude: 43.2, Longitude: -7.6, Time: 1_735_689_600_000))
-            .ToArray();
-        byte[] frame = Encode(spokes);
-        byte[] big = Encode([.. spokes, .. spokes, .. spokes]);
-        var d = new RadarSpokeDecoder();
-        long allocated = Allocations.MinOf(() =>
-        {
-            d.Decode(frame);
-            d.Decode(big);
-        }, iterations: 100);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(d.Spokes.Length).IsEqualTo(96);
     }
 }

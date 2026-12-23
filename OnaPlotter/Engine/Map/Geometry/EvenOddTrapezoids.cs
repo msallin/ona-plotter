@@ -7,11 +7,19 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// filled there. A pair that goes on through several bands is one
 /// trapezoid, so a ring of n edges takes about n of them. The edges stay in
 /// their order from band to band, so a band costs the edges through it.
-/// Reuses its buffers; not thread safe.
+/// Goes as far as the work it is given allows and on from there the next
+/// time. Reuses its buffers; not thread safe.
 /// </summary>
 internal sealed class EvenOddTrapezoids
 {
     private double[] _ys = [];
+    private int _yCount;
+    // The band the sweep takes next, the edges through the one before, how
+    // many edges have entered and how many trapezoids are open.
+    private int _band;
+    private int _openCount;
+    private int _entered;
+    private int _filling;
     private int[] _open = [];
     private double[] _xs = [];
     // The trapezoid whose left edge each edge is, and the left edges of the
@@ -29,15 +37,13 @@ internal sealed class EvenOddTrapezoids
     /// next.</summary>
     public ReadOnlySpan<WorldPoint> Triangles => _triangles.AsSpan(0, _count);
 
-    /// <summary>Cuts the rings; false, having stopped, once
-    /// <paramref name="work"/> is used up.</summary>
+    /// <summary>Takes the rings to cut, for <see cref="Cut"/>.</summary>
     /// <param name="edges">The rings' edges by upper end.</param>
     /// <param name="crossingYs">The Y of every crossing of two edges.</param>
-    /// <param name="work">The edges it may still look at.</param>
-    public bool TryCut(ReadOnlySpan<RingEdge> edges, ReadOnlySpan<double> crossingYs, ref int work)
+    public void Start(ReadOnlySpan<RingEdge> edges, ReadOnlySpan<double> crossingYs)
     {
-        _count = 0;
-        var ys = Bands(edges, crossingYs);
+        _count = _band = _openCount = _entered = _filling = 0;
+        _yCount = Bands(edges, crossingYs);
         if (_open.Length < edges.Length)
         {
             int size = Math.Max(edges.Length, 2 * _open.Length);
@@ -47,9 +53,19 @@ internal sealed class EvenOddTrapezoids
             _lefts = new int[size / 2];
         }
         Array.Clear(_trapezoids, 0, edges.Length);
-        int open = 0, entered = 0, filling = 0;
-        for (int band = 0; band + 1 < ys.Length; band++)
+    }
+
+    /// <summary>Cuts the rings; false when <paramref name="work"/> is used up
+    /// first: call again to go on.</summary>
+    /// <param name="edges">The edges given to <see cref="Start"/>.</param>
+    /// <param name="work">The edges it may still look at.</param>
+    public bool Cut(ReadOnlySpan<RingEdge> edges, ref int work)
+    {
+        var ys = _ys.AsSpan(0, _yCount);
+        for (; _band + 1 < ys.Length; _band++)
         {
+            if (work <= 0) return false;
+            int band = _band, open = _openCount;
             double top = ys[band], bottom = ys[band + 1], middle = top + (bottom - top) / 2;
             // The edges through the band: those that end at its top leave,
             // those that start there enter. A horizontal edge bounds no band.
@@ -58,15 +74,15 @@ internal sealed class EvenOddTrapezoids
             {
                 if (edges[_open[k]].Bottom.Y >= bottom) _open[kept++] = _open[k];
             }
-            for (; entered < edges.Length && edges[entered].Top.Y <= top; entered++)
+            for (; _entered < edges.Length && edges[_entered].Top.Y <= top; _entered++)
             {
-                if (edges[entered].Bottom.Y >= bottom) _open[kept++] = entered;
+                if (edges[_entered].Bottom.Y >= bottom) _open[kept++] = _entered;
             }
-            if ((work -= open + kept + SortByX(edges, kept, middle)) < 0) return false;
-            open = kept;
-            filling = Continue(edges, filling, open / 2, top, band + 1);
+            work -= 1 + open + kept + SortByX(edges, kept, middle);
+            _openCount = kept;
+            _filling = Continue(edges, _filling, kept / 2, top, band + 1);
         }
-        if (ys.Length > 0) Continue(edges, filling, 0, ys[^1], ys.Length);
+        if (ys.Length > 0) Continue(edges, _filling, 0, ys[^1], ys.Length);
         return true;
     }
 
@@ -134,17 +150,18 @@ internal sealed class EvenOddTrapezoids
 
     private void Emit(WorldPoint a, WorldPoint b, WorldPoint c)
     {
-        if (_triangles.Length < _count + 3) Array.Resize(ref _triangles, Math.Max(96, 2 * _triangles.Length));
+        Buffers.EnsureCapacityKeeping(ref _triangles, _count + 3);
         _triangles[_count++] = a;
         _triangles[_count++] = b;
         _triangles[_count++] = c;
     }
 
-    // The distinct Ys of every edge's ends and every crossing, ascending.
-    private ReadOnlySpan<double> Bands(ReadOnlySpan<RingEdge> edges, ReadOnlySpan<double> crossingYs)
+    // Puts the distinct Ys of every edge's ends and every crossing in order;
+    // returns how many.
+    private int Bands(ReadOnlySpan<RingEdge> edges, ReadOnlySpan<double> crossingYs)
     {
         int need = 2 * edges.Length + crossingYs.Length;
-        if (_ys.Length < need) _ys = new double[Math.Max(need, 2 * _ys.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _ys, need);
         int n = 0;
         foreach (ref readonly var edge in edges)
         {
@@ -159,6 +176,6 @@ internal sealed class EvenOddTrapezoids
         {
             if (distinct == 0 || ys[i] != ys[distinct - 1]) ys[distinct++] = ys[i];
         }
-        return ys[..distinct];
+        return distinct;
     }
 }

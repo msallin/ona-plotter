@@ -1,0 +1,263 @@
+using System.Runtime.CompilerServices;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Interop;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Auth;
+using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Mob;
+using OnaPlotter.Services.Places;
+using OnaPlotter.Services.Pois;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Services.Resources;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Settings;
+using OnaPlotter.Services.State;
+using OnaPlotter.Services.Weather;
+using OnaPlotter.Tests.Bench;
+using OnaPlotter.Tests.Engine;
+using OnaPlotter.Tests.Services.Resources;
+using MapPage = OnaPlotter.Components.Pages.Map;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>
+/// The Map page as the app runs it, on a chart engine without a browser:
+/// the services of Program.cs over a server that has no plugin (every REST
+/// call neither the fakes below nor <see cref="Answer"/> answers is a 404),
+/// the settings in memory and
+/// a fake clock. The GL engine is the real one over a
+/// <see cref="FakeGlBridge"/>; on Leaflet every call of the page to its map
+/// module lands in <see cref="LeafletCalls"/>. Fill the fakes first, then
+/// <see cref="RenderAsync"/>.
+/// </summary>
+internal sealed class MapPageFixture : IAsyncDisposable
+{
+    private readonly BunitContext _ctx = new();
+    private readonly MapEngineKind _engine;
+    private readonly BunitJSModuleInterop _leaflet;
+    private IRenderedComponent<MapPage>? _cut;
+
+    public FakeGlBridge Bridge { get; } = new();
+    public FakeSettings Settings { get; } = new() { ServerTrackVisible = false };
+    public ToastService Toasts { get; }
+    public FakeConfirmationService Confirmations { get; } = new();
+    public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
+    public FakeRouteApi Routes { get; } = new();
+    public FakeWaypointApi Waypoints { get; } = new();
+    public FakeNoteApi Notes { get; } = new();
+    public FakeRegionApi Regions { get; } = new();
+    public List<SignalkChart> Charts { get; } = [];
+    public FakeTrackApi Track { get; } = new();
+    public MemoryKeyValueStore Storage { get; } = new()
+    {
+        // The first-visit cards were read on an earlier visit.
+        Values = { ["hints.welcome.v1.dismissed"] = "1", ["hints.mapLongPress.v1.dismissed"] = "1" },
+    };
+
+    /// <summary>The server's answer to a REST call no fake below answers;
+    /// null for a 404.</summary>
+    public Func<HttpRequestMessage, Task<HttpResponseMessage>?>? Answer { get; set; }
+
+    public MapPageFixture(MapEngineKind engine = MapEngineKind.Gl)
+    {
+        _engine = engine;
+        Toasts = new ToastService(Time);
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        _leaflet = _ctx.JSInterop.SetupModule(LeafletMapEngineSession.ModulePath);
+        _leaflet.Mode = JSRuntimeMode.Loose;
+        AddServices(_ctx.Services);
+    }
+
+    private void AddServices(IServiceCollection s)
+    {
+        s.AddLogging();
+        s.AddSingleton<TimeProvider>(Time);
+        s.AddSingleton(new HttpClient(new Server(this)));
+        s.AddSingleton<ISignalKBaseUrl>(ApiTestHelpers.FixedBaseUrl());
+        s.AddSingleton<IKeyValueStore>(Storage);
+        s.AddSingleton<IToastService>(Toasts);
+        s.AddSingleton<IConfirmationService>(Confirmations);
+        s.AddSingleton<ITokenStore, TokenStore>();
+        s.AddSingleton<ITabHolds, TabHolds>();
+        s.AddSingleton<IRouteDraftStore, RouteDraftStore>();
+        s.AddSingleton<IClientCapabilities, ClientCapabilitiesService>();
+
+        s.AddSingleton<IAppSettings>(Settings);
+        s.AddSingleton<IMapDisplaySettings>(Settings);
+        s.AddSingleton<INavPreferences>(Settings);
+        s.AddSingleton<IChartSettings>(Settings);
+        s.AddSingleton<IMarinePoiSettings>(Settings);
+        s.AddSingleton<IServerSettings>(Settings);
+        s.AddSingleton<IMapEngineSettings>(Settings);
+
+        s.AddSingleton<NavigationData>();
+        s.AddSingleton(new TrackBuffer(Time));
+        s.AddSingleton<AisStore>();
+        s.AddSingleton<AtonStore>();
+        s.AddSingleton<ServerNotificationStore>();
+        s.AddSingleton<RadarStateStore>();
+        s.AddSingleton<SignalkClient>();
+        s.AddSingleton<ISignalkClient>(sp => sp.GetRequiredService<SignalkClient>());
+        s.AddSingleton<INavigationAverages, NavigationAverages>();
+        s.AddSingleton<MapChromeState>();
+        s.AddSingleton<ShareService>();
+        s.AddSingleton<IPolarService, PolarService>();
+
+        s.AddSingleton<IChartApi>(_ => new FakeChartApi([.. Charts]));
+        s.AddSingleton<IRouteApi>(Routes);
+        s.AddSingleton<IWaypointApi>(Waypoints);
+        s.AddSingleton<INoteApi>(Notes);
+        s.AddSingleton<IRegionApi>(Regions);
+        s.AddSingleton<ICourseApi, CourseApi>();
+        s.AddSingleton<IAutopilotApi, AutopilotApi>();
+        s.AddSingleton<IAnchorAlarmApi, AnchorAlarmApi>();
+        s.AddSingleton<ICollisionAlertsApi, CollisionAlertsApi>();
+        s.AddSingleton<INotificationsApi, NotificationsApi>();
+        s.AddSingleton<ITrackApi>(Track);
+        s.AddSingleton<IRadarApi, RadarApi>();
+        s.AddSingleton<IBuddyListApi, BuddyListApi>();
+        s.AddSingleton<IWeatherApi, WeatherApi>();
+
+        s.AddSingleton<ResourceStore>();
+        s.AddSingleton<IWaypointReader>(sp => sp.GetRequiredService<ResourceStore>());
+        s.AddSingleton<OwnPlacesIndex>();
+        s.AddSingleton<ResolvedPositionStore>();
+        s.AddSingleton<IMobService, MobService>();
+        s.AddSingleton<MobRaiseTime>();
+        s.AddSingleton<AnchorDropFlow>();
+        s.AddSingleton(sp => new StopNavigationFlow(sp.GetRequiredService<ICourseApi>(),
+            sp.GetRequiredService<ISignalkClient>(), Toasts.Warning, Time));
+
+        s.AddSingleton<IAlarmManager, AlarmManager>();
+        s.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
+        s.AddSingleton<ICpaThreatEvaluator, CpaThreatEvaluator>();
+        s.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
+        s.AddSingleton<CollisionAlertsPauseService>();
+
+        s.AddSingleton<IMarinePoiService, OverpassPoiService>();
+        s.AddSingleton<MarinePoiCache>();
+        s.AddSingleton<PointForecastCache>();
+        s.AddSingleton<PointForecastSource>();
+        s.AddSingleton<WeatherForecastStore>();
+        s.AddSingleton(sp => new RouteForecastService(Routes, sp.GetRequiredService<PointForecastSource>(),
+            sp.GetRequiredService<ISignalkClient>(), () => null, Time,
+            sp.GetRequiredService<ILogger<RouteForecastService>>()));
+
+        s.AddSingleton<JsRadarOverlayHost>();
+        s.AddSingleton<SwitchableRadarOverlayHost>();
+        s.AddSingleton<IRadarOverlayHost>(sp => sp.GetRequiredService<SwitchableRadarOverlayHost>());
+        s.AddSingleton<RadarOverlayManager>();
+        s.AddSingleton<MapSurfacesHolder>();
+        s.AddSingleton(sp => new MapEngineFactory(sp.GetRequiredService<IJSRuntime>(), Settings, Toasts,
+            sp.GetRequiredService<ILogger<MapEngineFactory>>(), sp.GetRequiredService<NavigationManager>(),
+            sp.GetRequiredService<JsRadarOverlayHost>(), sp.GetRequiredService<SwitchableRadarOverlayHost>(),
+            sp.GetRequiredService<MapSurfacesHolder>(), sp.GetRequiredService<IClientCapabilities>(),
+            loadGl: _ => Task.FromResult<IGlBridge>(Bridge), Time));
+    }
+
+    public IRenderedComponent<MapPage> Cut => _cut ?? throw new InvalidOperationException("RenderAsync first.");
+    public SignalkClient Signalk => _ctx.Services.GetRequiredService<SignalkClient>();
+    public MapSurfaces Surfaces => _ctx.Services.GetRequiredService<MapSurfacesHolder>().Current!;
+
+    /// <summary>The engine's health as the engine raises it.</summary>
+    public MapEngineHealth Health => (MapEngineHealth)Surfaces.Health;
+
+    /// <summary>How often the page called each function of the Leaflet map
+    /// module. Read it on the page's dispatcher (<see cref="Until"/>).</summary>
+    public Dictionary<string, int> LeafletCalls => _leaflet.Invocations.CountBy(i => i.Identifier).ToDictionary();
+
+    /// <summary>Where the page reloaded the app to, oldest first.</summary>
+    public IReadOnlyList<string> Reloads =>
+        [.. _ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().History
+            .Where(h => h.Options.ForceLoad).Select(h => h.Uri).Reverse()];
+
+    /// <summary>Opens the page with the link to the server up and the
+    /// server's resources read, and returns once its start is through.</summary>
+    public async Task<MapPageFixture> RenderAsync()
+    {
+        Signalk.MarkConnectionOpened();
+        await _ctx.Services.GetRequiredService<ResourceStore>().RefreshAllAsync(cause: "startup");
+        _ctx.Services.GetRequiredService<NavigationManager>()
+            .NavigateTo(_engine == MapEngineKind.Gl ? "map?mapEngine=gl" : "map?mapEngine=leaflet");
+        _cut = _ctx.Render<MapPage>();
+        // The page is ready once its start is through and the chart drew.
+        await Until(() =>
+        {
+            if (_engine == MapEngineKind.Gl && Bridge.Events is not null) Bridge.Settle();
+            return _cut.FindAll("[data-map-ready='1']").Count == 1;
+        });
+        return this;
+    }
+
+    /// <summary>Waits until <paramref name="condition"/>, asked on the
+    /// page's dispatcher, is true; throws after a bound far beyond any real
+    /// wait.</summary>
+    public async Task Until(Func<bool> condition,
+        [CallerArgumentExpression(nameof(condition))] string what = "")
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!await Cut.InvokeAsync(condition))
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("not reached: " + what);
+            await Task.Delay(1);
+        }
+    }
+
+    /// <summary>Clicks the one button in <paramref name="within"/> whose
+    /// text or title is <paramref name="name"/>.</summary>
+    public Task ClickAsync(string name, string within = "")
+        => Cut.FindAll($"{within} button".Trim()).Single(b => b.TextContent.Trim() == name || b.GetAttribute("title") == name)
+            .ClickAsync(new());
+
+    /// <summary>Opens the chart's context menu, as a long press at 47 N 8 E.</summary>
+    public Task OpenContextMenuAsync() => Cut.InvokeAsync(() => Cut.Instance.OnMapContextMenu(47, 8, 100, 100, 768, 10));
+
+    /// <summary>The server sends <paramref name="context"/>'s values, each a
+    /// SignalK path and its JSON, stamped now.</summary>
+    public Task ReceiveAsync(string context, params (string Path, string Json)[] values) => Cut.InvokeAsync(() =>
+        Signalk.ProcessMessage($$"""
+            {"context":"{{context}}","updates":[{"$source":"test","timestamp":"{{Time.GetUtcNow():yyyy-MM-ddTHH:mm:ss.fffZ}}",
+             "values":[{{string.Join(',', values.Select(v => $$$"""{"path":"{{{v.Path}}}","value":{{{v.Json}}}}"""))}}]}]}
+            """));
+
+    /// <summary>Ticks or clears the checkbox row <paramref name="name"/> of
+    /// the Layers panel's <paramref name="section"/>, opening either when
+    /// closed.</summary>
+    public async Task ToggleLayerAsync(string section, string name, bool on)
+    {
+        if (Cut.FindAll(".chart-panel").Count == 0) await ClickAsync("Layers panel");
+        var header = Cut.FindAll(".section-toggle").Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == section));
+        if (header.GetAttribute("aria-expanded") == "false") await header.ClickAsync(new());
+        await Cut.FindAll(".chart-item").Single(r => r.QuerySelector(".chart-name")?.TextContent.Trim() == name)
+            .QuerySelector("input[type=checkbox]")!.ChangeAsync(new() { Value = on });
+    }
+
+    public ValueTask DisposeAsync() => _ctx.DisposeAsync();
+
+    private sealed class Server(MapPageFixture page) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            page.Answer?.Invoke(request) ?? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+
+    /// <summary>The server's position history: <see cref="Points"/>, whatever
+    /// was asked for.</summary>
+    internal sealed class FakeTrackApi : ITrackApi
+    {
+        public TrackPoint[]? Points { get; set; }
+        public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
+            => Task.FromResult(Points?.Select(p => new[] { p.Latitude, p.Longitude }).ToArray());
+        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
+            string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+            CancellationToken ct = default) => Task.FromResult(Points);
+    }
+}

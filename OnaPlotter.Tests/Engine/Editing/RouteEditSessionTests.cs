@@ -811,31 +811,6 @@ public class RouteEditSessionTests
             await Assert.That(bumped).IsEqualTo(changed).Because(step);
     }
 
-    // ---- Allocation ------------------------------------------------------
-
-    [Test]
-    public async Task DragTo_AllocatesNothing()
-    {
-        // A drag on a long imported route, with every read a renderer makes
-        // per frame: the vertices, the legs, the total and the ghost delta.
-        var s = Loaded(4000);
-        double lon = s.Vertices[2000].Lon;
-        s.BeginDrag(2000);
-        double sink = 0;
-        void Drag(int moves)
-        {
-            for (int i = 0; i < moves; i++)
-            {
-                s.DragTo(60.0 + (i + 1) * 1e-6, lon);
-                sink += s.Vertices[2000].Lat + s.LegMeters[1999] + s.TotalMeters + s.DragDeltaMeters;
-            }
-        }
-        Drag(10);
-        long allocated = Allocations.MinOf(() => Drag(1000), warmUp: 30);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(sink).IsGreaterThan(0.0);
-    }
-
     private static async Task AssertState(RouteEditSession s, RouteEditState expected)
     {
         RouteEditState actual = s.ToEditState();

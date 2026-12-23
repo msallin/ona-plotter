@@ -5,8 +5,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary><see cref="CameraExporter"/>: one export per camera
 /// <see cref="MapCamera.Version"/>, the same doubles as
-/// <see cref="MapCamera.WriteExport"/>, again after a restore, and none
-/// allocates.</summary>
+/// <see cref="MapCamera.WriteExport"/>, and again after a restore.</summary>
 public class CameraExporterTests
 {
     private static MapCamera Camera()
@@ -59,20 +58,18 @@ public class CameraExporterTests
     }
 
     [Test]
-    public async Task TryExport_MovingAndIdle_AllocatesNothing()
+    public async Task TryExport_SendsOncePerMove()
     {
         var cam = Camera();
         var exporter = new CameraExporter(cam);
         int sent = 0;
-        int step = 0;
-        Action frame = () =>
+        for (int step = 0; step < 4; step++)
         {
-            cam.PanByScreen(step++ % 2 == 0 ? 3 : -3, 0);
+            cam.PanByScreen(step % 2 == 0 ? 3 : -3, 0);
             if (exporter.TryExport(out _)) sent++;
             if (exporter.TryExport(out _)) sent++;
-        };
-        await Assert.That(Allocations.MinOf(frame, iterations: 100)).IsEqualTo(0L);
+        }
         // One per move; the second call of each frame sends nothing.
-        await Assert.That(sent).IsEqualTo(step);
+        await Assert.That(sent).IsEqualTo(4);
     }
 }

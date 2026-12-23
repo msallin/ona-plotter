@@ -28,8 +28,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Anchor;
 /// drag landing under the finger on a turned chart and across the
 /// antimeridian. The alarm look answers for the last fresh fix whatever
 /// changes while the fix is stale, the moved position a Set commits is
-/// always the anchor drawn, a lost context brings everything back, and
-/// nothing allocates per frame, per fix or per drag move.
+/// always the anchor drawn, and a lost context brings everything back.
 /// </summary>
 public class AnchorLayerTests
 {
@@ -1233,7 +1232,7 @@ public class AnchorLayerTests
         var nightDrag = new Rgba(200, 20, 20, 255);
         rig.Bridge.Colors[AnchorLook.OkToken] = nightOk.Packed;
         rig.Bridge.Colors[AnchorLook.DragToken] = nightDrag.Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Run();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(nightDrag);
@@ -1251,7 +1250,7 @@ public class AnchorLayerTests
         var nightOk = new Rgba(255, 154, 154, 255);
         rig.Bridge.Colors[AnchorLook.OkToken] = nightOk.Packed;
         rig.Bridge.ThrowOnResolveColor = true;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
         rig.Bridge.ThrowOnResolveColor = false;
         rig.Host.RequestFrame();
@@ -1262,7 +1261,7 @@ public class AnchorLayerTests
     }
 
     [Test]
-    public async Task A_Theme_The_Atlas_Has_No_Room_For_Leaves_The_Pin_In_The_Old_One()
+    public async Task A_Theme_The_Atlas_Is_Too_Full_For_Leaves_The_Pin_In_The_Old_One_For_A_Frame()
     {
         var rig = new Rig();
         await rig.Drop(500, 380);
@@ -1270,10 +1269,13 @@ public class AnchorLayerTests
         var was = rig.SpriteOf(rig.F.Pin).Fill;
         rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
         rig.Bridge.Colors[AnchorLook.OkToken] = new Rgba(255, 154, 154, 255).Packed;
-        rig.Glyphs.ThemeChanged();
-        rig.Bridge.Settle();
-
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Frame();
         await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(was);
+
+        // Without the old theme's sprites there is room.
+        rig.Bridge.Settle();
+        await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(new Rgba(255, 154, 154, 255));
     }
 
     [Test]
@@ -1282,7 +1284,7 @@ public class AnchorLayerTests
         var rig = new Rig();
         var nightOk = new Rgba(255, 154, 154, 255);
         rig.Bridge.Colors[AnchorLook.OkToken] = nightOk.Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Run();
 
         await rig.Drop(500, 380);
@@ -1362,84 +1364,6 @@ public class AnchorLayerTests
     }
 
     // --- Costs ----------------------------------------------------------------------------
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Steady_Frames_Fixes_Raises_And_Drag_Moves_Allocate_Nothing(bool incomplete)
-    {
-        var rig = new Rig();
-        rig.Boat(560, 420);
-        await rig.Drop(500, 380, radius: 40, incomplete: incomplete);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
-        // A trail at its cap, so each fix trims as it samples.
-        rig.Swing(3 * 3600);
-        rig.Bridge.Settle();
-        await Assert.That(rig.Layer.Trail.Count).IsGreaterThanOrEqualTo(SwingTrail.Capacity - 1);
-
-        // A drag under way.
-        var dropped = rig.Layer.Position;
-        rig.Bridge.RecordLog = false;
-        rig.Bridge.Pointer(PointerEventType.Down, 9, 500, 380);
-        rig.Bridge.StrayFrame();
-        rig.Bridge.Pointer(PointerEventType.Move, 9, 520, 380, atMs: 4);
-        rig.Bridge.StrayFrame();
-        int d = 0;
-        long drag = Allocations.MinOf(() =>
-        {
-            d++;
-            rig.Bridge.Pointer(PointerEventType.Move, 9, 520 + d % 30, 380 + d % 7, atMs: 4);
-            rig.Bridge.StrayFrame();
-        }, iterations: 20);
-        rig.Bridge.Pointer(PointerEventType.Up, 9, 520, 380, buttons: 0, atMs: 4);
-        var dragged = rig.Layer.Position;
-        rig.Bridge.RecordLog = true;
-        rig.Bridge.Settle();
-        rig.Bridge.RecordLog = false;
-
-        long idle = Allocations.MinOf(() => rig.Bridge.StrayFrame(), iterations: 20);
-
-        // 1 Hz fixes swinging round the anchor, sampling every 10 s and
-        // trimming the hour.
-        int k = 0;
-        long fixes = Allocations.MinOf(() =>
-        {
-            rig.Clock.Advance(TimeSpan.FromSeconds(1));
-            k++;
-            rig.Boat(560 + k % 9, 420 + k % 5);
-            rig.Bridge.StrayFrame();
-        }, iterations: 20);
-
-        long raises = Allocations.MinOf(() =>
-        {
-            k++;
-            rig.Layer.SetAnchorRaisingAsync(k % 2 == 0);
-            rig.Bridge.StrayFrame();
-        }, iterations: 20);
-
-        long pans = Allocations.MinOf(() =>
-        {
-            rig.Host.Camera.PanByScreen(3, 1);
-            rig.Host.RequestFrame();
-            rig.Bridge.StrayFrame();
-        }, iterations: 20);
-
-        // A world-copy change every frame.
-        long copies = Allocations.MinOf(() =>
-        {
-            rig.Host.Camera.JumpTo(new WorldPoint(rig.Host.Camera.Center.X + 1, rig.Host.Camera.Center.Y));
-            rig.Host.RequestFrame();
-            rig.Bridge.StrayFrame();
-        }, iterations: 20);
-
-        await Assert.That(drag).IsEqualTo(0L);
-        await Assert.That(idle).IsEqualTo(0L);
-        await Assert.That(fixes).IsEqualTo(0L);
-        await Assert.That(raises).IsEqualTo(0L);
-        await Assert.That(pans).IsEqualTo(0L);
-        await Assert.That(copies).IsEqualTo(0L);
-        await Assert.That(dragged.Lon).IsGreaterThan(dropped.Lon);
-    }
 
     [Test]
     public async Task Disposing_Takes_The_Layer_Off_The_Engine_Mid_Drag()

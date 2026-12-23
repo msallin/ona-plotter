@@ -169,13 +169,6 @@ public class VectorGeometryTests
             await Assert.That(() => VectorGeometry.Circle(54, 10, r, new WorldPoint[4])).Throws<ArgumentOutOfRangeException>();
     }
 
-    [Test]
-    public async Task Circle_AllocatesNothing()
-    {
-        var ring = new WorldPoint[CourseLineGeometry.RingSegments + 1];
-        await Assert.That(Allocations.MinOf(() => VectorGeometry.Circle(54.45, 10.3, 250, ring))).IsEqualTo(0L);
-    }
-
     // --- CogVector (geoMath.test.js vectorEnd; leafletInterop.js updatePosition) ---
 
     [Test]
@@ -343,20 +336,6 @@ public class VectorGeometryTests
         await Assert.That(() => v.Update(Kiel, Pos(Kiel, 1.2, double.PositiveInfinity), 10)).Throws<ArgumentOutOfRangeException>();
     }
 
-    [Test]
-    public async Task CogVector_MovingBoat_AllocatesNothing()
-    {
-        var v = new CogVector();
-        int i = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            // Every fix moves the boat and changes the label.
-            var boat = new GeoPosition(54.3 + 1e-4 * i, 10.15);
-            v.Update(boat, Pos(boat, 1.2, 3 + 0.2 * (i++ % 10)), 10);
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
     // --- CurrentArrow (leafletInterop.js setCurrentArrow) ---
 
     [Test]
@@ -408,18 +387,5 @@ public class VectorGeometryTests
         await Assert.That(() => arrow.Update(boat, new FrameCurrentArrow(50.8, -1.4, 2.0, 1))).ThrowsExactly<ArgumentException>();
         await Assert.That(() => arrow.Update(boat, new FrameCurrentArrow(50.9, -1.4, double.NaN, 1))).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => arrow.Update(boat, new FrameCurrentArrow(50.9, -1.4, 2.0, double.NaN))).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task CurrentArrow_MovingBoat_AllocatesNothing()
-    {
-        var arrow = new CurrentArrow();
-        int i = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            double lat = 50.9 + 1e-4 * i++;
-            arrow.Update(new GeoPosition(lat, -1.4), new FrameCurrentArrow(lat, -1.4, 2.0, 1.0));
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 }

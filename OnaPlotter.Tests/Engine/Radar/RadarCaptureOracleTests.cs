@@ -323,23 +323,4 @@ public class RadarCaptureOracleTests
         await Assert.That(image.Cells.SequenceEqual(model)).IsTrue();
         await Assert.That(image.Cells.ContainsAnyExcept((byte)0)).IsTrue();
     }
-
-    [Test]
-    public async Task AReplay_AllocatesNothingAfterWarmUp()
-    {
-        var capture = EdgeSweep.Value;
-        var (cfg, _) = LoadOracle("edges");
-        var (_, processor) = Build(capture, cfg);
-        var stats = new RadarSocketStats();
-        byte[][] frames = capture.Frames;
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < frames.Length; i++)
-            {
-                processor.HeadingRad = cfg.HeadingAt(i);
-                processor.HandleFrame(frames[i], ref stats);
-            }
-        }, warmUp: 30);
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
 }

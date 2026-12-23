@@ -4,10 +4,11 @@
 // instanced draw per run).
 //
 // Uploads come as MemoryViews over WASM memory. They are copied into one
-// reused staging array (grown, never shrunk) and handed to bufferData
-// with an explicit length; once the staging array has reached the
-// largest batch, an upload allocates nothing in this module (the
-// runtime's MemoryView.copyTo makes one view object per call). For a
+// reused staging array and handed to bufferData with an explicit length;
+// once the staging array has reached the largest batch, an upload
+// allocates nothing in this module (the runtime's MemoryView.copyTo makes
+// one view object per call). It shrinks again when the largest batch of
+// STAGING_REVIEW uploads needs less than a quarter of it. For a
 // quad batch the texture id of each tile record is replaced, in staging,
 // by its layer in the tile pool (glTilePool.js), and the runs are split
 // where the page changes. The draw path (pointAt) creates nothing, by
@@ -25,6 +26,11 @@ import { SLOT_COUNT } from './glColorMatrix.js';
 export const RUN_ATLAS = -1;
 /** Run page of tiles the pool no longer holds: not drawn. */
 export const RUN_MISSING = -2;
+
+/** Uploads between two looks at whether the staging array is far too large. */
+export const STAGING_REVIEW = 512;
+/** Bytes of staging that are always kept. */
+export const STAGING_KEEP = 65536;
 
 function grow(array, length, Type) {
     if (array.length >= length) return array;
@@ -101,10 +107,30 @@ export function recordCount(kind, bytes, programs) {
 export function createBatchStore(gl, programs, pool) {
     const batches = new Map();
     let staging = new Uint8Array(0);
+    let stagingPeak = 0;
+    let stagingUploads = 0;
     let stagingInts = new Int32Array(0);
     let stagingFloats = new Float32Array(0);
     let order = new Int32Array(64);
     let orderLength = 0;
+
+    function setStaging(bytes) {
+        staging = bytes;
+        stagingInts = new Int32Array(staging.buffer);
+        stagingFloats = new Float32Array(staging.buffer);
+    }
+
+    // Staging for an upload of `bytes`.
+    function stage(bytes) {
+        stagingPeak = Math.max(stagingPeak, bytes);
+        if (++stagingUploads >= STAGING_REVIEW) {
+            if (staging.length > STAGING_KEEP && staging.length > 4 * stagingPeak) staging = new Uint8Array(0);
+            stagingPeak = bytes;
+            stagingUploads = 0;
+        }
+        const sized = grow(staging, bytes, Uint8Array);
+        if (sized.buffer !== stagingInts.buffer) setStaging(sized);
+    }
 
     function bindInstanceAttributes(program, buffer, firstRecord, enable) {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -155,11 +181,7 @@ export function createBatchStore(gl, programs, pool) {
                 batches.set(handle, batch);
             }
             const bytes = view.byteLength;
-            staging = grow(staging, bytes, Uint8Array);
-            if (stagingInts.buffer !== staging.buffer) {
-                stagingInts = new Int32Array(staging.buffer);
-                stagingFloats = new Float32Array(staging.buffer);
-            }
+            stage(bytes);
             view.copyTo(staging);
             batch.kind = kind;
             batch.slot = slot;
@@ -173,6 +195,14 @@ export function createBatchStore(gl, programs, pool) {
             gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
             gl.bufferData(gl.ARRAY_BUFFER, staging, gl.DYNAMIC_DRAW, 0, bytes);
             if (batch.vaoKind !== kind) buildVao(batch);
+        },
+
+        /** Another origin for a batch whose records stay. */
+        move(handle, ox, oy) {
+            const batch = batches.get(handle);
+            if (!batch) return;
+            batch.ox = ox;
+            batch.oy = oy;
         },
 
         remove(handle) {
@@ -206,11 +236,12 @@ export function createBatchStore(gl, programs, pool) {
         forgetAll() {
             batches.clear();
             orderLength = 0;
+            setStaging(new Uint8Array(0));
         },
 
         destroy() {
             for (const handle of [...batches.keys()]) this.remove(handle);
-            orderLength = 0;
+            this.forgetAll();
         },
     };
 }
