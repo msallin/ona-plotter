@@ -71,7 +71,7 @@ public partial class Map
         // over its panel.
         fabMenuOpen = false;
         contextMenuVisible = false;
-        await SuspendAnchorPanelForEditAsync();
+        await _anchor.SuspendAsync();
         return await EndOpenEditsAsync() && !_disposing;
     }
 

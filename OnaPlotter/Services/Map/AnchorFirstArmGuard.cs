@@ -10,7 +10,7 @@ public enum AnchorSuperseded { SetElsewhere, RaisedElsewhere, MovedElsewhere }
 /// <summary>
 /// Decides whether a first-arm Set-radius panel (opened for an anchor
 /// dropped without a radius) may still send its move and radius PUTs.
-/// The page checks it right before each PUT. Signal K has no
+/// The flow checks it right before each PUT. Signal K has no
 /// compare-and-set, so an arm that lands between this check and the PUT
 /// still wins server-side; the check closes everything but that window.
 /// </summary>

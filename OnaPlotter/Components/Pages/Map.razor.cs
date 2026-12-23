@@ -531,8 +531,8 @@ public partial class Map
     //
     // Note on anchor / route relationship: route activation does NOT
     // auto-raise the anchor. The reverse direction stays (dropping the
-    // anchor clears any active course - see SyncServerAnchorAsync /
-    // ToggleAnchor) because anchoring is the more decisive intent: a
+    // anchor clears any active course - see
+    // AnchorWatchFlow.DropAsync) because anchoring is the more decisive intent: a
     // boat that just dropped the hook is unambiguously not under way.
     // Going the other direction (activating a route) does NOT mean the
     // helm has actually lifted the anchor yet - they may be planning

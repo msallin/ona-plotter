@@ -114,7 +114,7 @@
             ActiveRouteDistanceTotal="@(_activeRouteSync?.ActiveRouteDistanceTotal)"
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
-            OnAdjustAnchor="OpenAnchorSetRadiusPanel" />
+            OnAdjustAnchor="_anchor.OpenRadiusPanelAsync" />
 
     <MapControls Follow="follow"
                  OrientationLabel="@mapOrientationLabel"
@@ -137,7 +137,7 @@
                  OnToggleFollow="ToggleFollow"
                  OnCycleOrientation="CycleMapOrientation"
                  OnToggleNight="ToggleNightMode"
-                 OnToggleAnchor="ToggleAnchor"
+                 OnToggleAnchor="_anchor.ToggleAsync"
                  OnToggleMob="ToggleMob"
                  OnZoomToTrack="ZoomToTrack"
                  OnCentreOnBoat="CentreOnBoat"
@@ -234,39 +234,28 @@
         </div>
     }
 
-    @if (anchorEditMode)
+    @if (_anchor.Panel is { } anchorPanel)
     {
-        @* Two-state anchor panel. Mode switches off the current anchor
-           data state (set by ToggleAnchor):
-             - Drop:       no anchor active. Tap Drop -> POST
-                           /plugins/anchoralarm/dropAnchor (plugin
-                           reads current GPS).
-             - SetRadius:  pin set server-side, helm picking radius.
-                           Chip taps preview the ring on the chart
-                           via OnAnchorPanelPreviewRadius (no PUT);
-                           Set commits via OnAnchorPanelSet (PUT
-                           navigation.anchor.maxRadius).
-           v1.x plugin compatibility: PUTs return 405; OnAnchorPanel*
-           handlers surface a fail-loud "Anchor plugin v2.0.0+
-           required" toast and leave the panel open so the helm can
-           install / upgrade and try again. *@
-        <AnchorEditPanel Mode="@_anchorPanelMode"
-                         InitialRadiusMeters="@anchorEditInitialRadius"
-                         InitialPickIsAuto="@_anchorEditInitialPickIsAuto"
-                         SuggestionLabel="@AnchorEyebrowEffective()"
-                         Busy="@anchorEditBusy"
+        <AnchorEditPanel Mode="@(anchorPanel.Step == OnaPlotter.Services.Map.AnchorPanelStep.Drop
+                             ? OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop
+                             : OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius)"
+                         InitialRadiusMeters="@(anchorPanel.InitialRadiusMeters
+                             ?? OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius)"
+                         InitialPickIsAuto="@anchorPanel.IsAutoPicked"
+                         SuggestionLabel="@AnchorEyebrow(anchorPanel.Step)"
+                         Busy="@_anchor.IsBusy"
                          AutoPreviewRadius="@AutoRadiusPreview()"
                          AutoBreakdown="@AutoRadiusBreakdown()"
-                         ShowCloseButton="@_anchorPanelStandalone"
+                         ShowCloseButton="@anchorPanel.CanClose"
                          CanMove="@(_anchorSync?.ServerAnchorDrawn == true)"
-                         MoveActive="@_anchorMoveActive"
-                         OnToggleMove="OnAnchorPanelToggleMove"
+                         MoveActive="@_anchor.IsMoving"
+                         OnToggleMove="_anchor.SetMovingAsync"
                          ChainLengthMeters="@((int)Math.Round(Settings.AnchorChainLengthMeters))"
-                         OnChainLengthChanged="OnAnchorPanelChainChanged"
-                         OnDrop="OnAnchorPanelDrop"
-                         OnPreviewRadius="OnAnchorPanelPreviewRadius"
-                         OnSetRadius="OnAnchorPanelSet"
-                         OnCancel="OnAnchorPanelCancel" />
+                         OnChainLengthChanged="SetAnchorChainAsync"
+                         OnDrop="_anchor.DropAsync"
+                         OnPreviewRadius="_anchor.PreviewRadiusAsync"
+                         OnSetRadius="SetAnchorRadiusAsync"
+                         OnCancel="_anchor.CloseAsync" />
     }
 
     @if (ShapeEditing)
@@ -753,6 +742,7 @@
         _catalog = new OnaPlotter.Services.Map.ChartCatalog(
             ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
         _ = _catalog.StartAsync();
+        CreateAnchorFlow();
     }
 
     // OSM marine-POI overlay (Layers > Marine services). JS bridge +
@@ -1317,7 +1307,6 @@
     // ServerAnchorController; the page hands the controller per-tick deltas
     // and the manual-clear callback. Created in OnAfterRenderAsync once
     // the JS module is loaded.
-    private OnaPlotter.Services.Js.IMapAnchorJs? _anchorJs;
     private OnaPlotter.Services.Map.ServerAnchorController? _anchorSync;
 
     // Every Stop Navigation (the request guard, the course it clears, the
@@ -1361,7 +1350,7 @@
     {
         // MainLayout chrome (the alarm banner) makes room for the bottom
         // edit panels (route, region, anchor) and the anchor alarm card.
-        MapChrome.Set(ShapeEditing || anchorEditMode, AnchorDragging);
+        MapChrome.Set(ShapeEditing || AnchorPanelOpen, AnchorDragging);
         // An edit ends with a render: a reinit or a reload it held runs now.
         PollDeferredReinit();
         PollHeldFallback();
@@ -1456,12 +1445,7 @@
         // Constructed once the JS module is available; disposed
         // implicitly on page unload via the JS wrappers' MarkDisposed
         // hooks that the page calls in DisposeAsync.
-        _anchorJs = surfaces.Anchor;
-        _anchorSync = new OnaPlotter.Services.Map.ServerAnchorController(
-            _anchorJs,
-            isSignalKConnected: () => SignalkClient.IsConnected,
-            raiseTimeoutWarning: msg => Toasts.Warning(msg),
-            time: Time);
+        AttachAnchor(surfaces.Anchor);
         _routeJs = surfaces.Route;
         // A stop started before the chart opened (another page) dims at once.
         _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, _routeJs);
@@ -1979,9 +1963,9 @@
     {
         // A raise already sent: the watch stays "active" until the
         // delta lands, so a further A must not prompt for another raise.
-        if (_anchorRaiseInFlight) return Task.CompletedTask;
+        if (_anchor.IsRaising) return Task.CompletedTask;
         _anchorKeyConfirm ??= new TwoStepConfirm(Time);
-        if (_anchorKeyConfirm.Allows(destructive: Data.AnchorActive)) return ToggleAnchor();
+        if (_anchorKeyConfirm.Allows(destructive: Data.AnchorActive)) return _anchor.ToggleAsync();
         Toasts.Warning("Press A again to raise the anchor");
         return Task.CompletedTask;
     }
@@ -2268,21 +2252,7 @@
 
         try
         {
-            bool noAnchor = !Data.AnchorActive && !AnchorDrop.Pending;
-
-            // Anchor panel orphan-close: if the helm has the SetRadius
-            // panel open and the server-side anchor was cleared (raise
-            // came from a different plotter, plugin reset, etc.), the
-            // panel is staring at a non-existent anchor. Tapping Set in
-            // that state would PUT maxRadius against a cleared anchor
-            // and silently fail. Snap the panel shut + toast so the
-            // helm sees what changed without losing input mid-thought.
-            // (Drop mode does NOT need the same close: the state is
-            // identical to "no anchor active", which is exactly what
-            // Drop mode expects; it closes below when one is armed. Nor does
-            // our own drop whose position hasn't arrived yet.)
-            if (noAnchor && await CloseSetRadiusPanelWithoutAnchorAsync())
-                Toasts.Warning("Anchor was raised by another plotter or the server - panel closed");
+            await _anchor.CloseIfRaisedElsewhereAsync();
 
             // Keep the sticky last-heading field current for the HUD compass needle.
             if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
@@ -2381,78 +2351,7 @@
             // snapshot.
             if (_anchorSync is not null) await _anchorSync.SyncAsync(Data);
 
-            // First-arm panel superseded: another plotter armed the
-            // anchor while this one was picking a radius. A Set now would
-            // overwrite their radius as an "adjustment", so close and say
-            // why. Our own Set is in flight while busy and closes the
-            // panel itself.
-            if (SetRadiusPanelOpen && _anchorPanelFirstArm && !anchorEditBusy
-                && Data.AnchorActive && !Data.AnchorIncomplete)
-            {
-                // Our own Set that finished after its panel was replaced
-                // (suspended for an edit, then reopened) armed it: close
-                // quietly; anything else was armed elsewhere.
-                await CloseFirstArmPanelAsync(AnchorDrop.IsOwnRadiusActive
-                    ? null : AnchorSupersededText(OnaPlotter.Services.Map.AnchorSuperseded.SetElsewhere));
-                await InvokeAsync(StateHasChanged);
-            }
-
-            // Dropped and armed elsewhere while a Drop panel was open: a drop
-            // now would take that anchor's place. (One without a radius turns
-            // the panel into Set radius below.)
-            if (DropPanelOpen && !anchorEditBusy && !AnchorDrop.InProgress
-                && Data.AnchorActive && !Data.AnchorIncomplete)
-            {
-                CloseAnchorPanel();
-                Toasts.Warning(DroppedElsewhereMessage);
-                await InvokeAsync(StateHasChanged);
-            }
-
-            // Adjust panel (armed anchor) and the server changed under it.
-            // Lost its radius (re-dropped or cleared elsewhere): close it,
-            // as its Set would arm the new pin with a pick the chart no
-            // longer shows; the reminder below brings a first-arm panel.
-            // Radius changed elsewhere: the panel stays and the ring keeps
-            // showing its pick (what Set would send), so say what changed.
-            if (anchorEditMode && !_anchorPanelFirstArm && !anchorEditBusy
-                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
-                && Data.AnchorActive)
-            {
-                if (Data.AnchorIncomplete)
-                {
-                    await CloseFirstArmPanelAsync(AnchorRadiusClearedMessage);
-                    await InvokeAsync(StateHasChanged);
-                }
-                else if (Data.AnchorMaxRadius is double now
-                    && _anchorPanelServerRadius is double seen && Math.Abs(now - seen) >= 0.5)
-                {
-                    _anchorPanelServerRadius = now;
-                    // The first change after our own Set is its echo; any
-                    // later one, even back to our value, came from elsewhere.
-                    bool ours = _ownRadiusEchoPending is double mine && Math.Abs(mine - now) < 0.5;
-                    _ownRadiusEchoPending = null;
-                    if (!ours) Toasts.Warning($"Alarm radius changed elsewhere to {now:0} m");
-                }
-            }
-            else if (!anchorEditMode && _ownRadiusEchoPending is double sent
-                && Data.AnchorMaxRadius is double echoed && Math.Abs(sent - echoed) < 0.5)
-            {
-                _ownRadiusEchoPending = null;
-            }
-
-            // Anchor down without an alarm radius: reopen the Set-radius
-            // panel once per sighting (page opened mid-gap, another
-            // plotter dropped), so step 2 can't be lost with the panel.
-            // Only a Set-radius panel satisfies the reminder; an idle Drop
-            // panel switches to Set radius; while our own drop is in flight
-            // it waits (its success switches the panel).
-            if (_anchorReopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
-                    panelOpen: SetRadiusPanelOpen, otherEditOpen: ShapeEditing || AnchorDrop.RequestInFlight,
-                    raiseInFlight: _anchorRaiseInFlight))
-            {
-                await OpenAnchorSetRadiusPanel();
-                await InvokeAsync(StateHasChanged);
-            }
+            await _anchor.FollowServerAsync(ShapeEditing);
 
             // Anchor state transitions narrow the CPA classifier on
             // the next AIS push tick (AisLayerController reads
@@ -2481,9 +2380,9 @@
                 Data.AnchorActive,
                 Data.AnchorIncomplete,
                 AnchorDragging,
-                anchorEditMode ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
-                anchorEditMode ? AutoRadiusPreview() : null,
-                anchorEditMode ? AutoRadiusBreakdown() : null,
+                AnchorPanelOpen ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
+                AnchorPanelOpen ? AutoRadiusPreview() : null,
+                AnchorPanelOpen ? AutoRadiusBreakdown() : null,
                 RotationFallback);
             if (!pageSnap.Equals(_lastPageSnapshot))
             {
@@ -3548,750 +3447,6 @@
         {
             _mobOpInFlight = false;
         }
-    }
-
-    /// <summary>Re-entry guard for the anchor raise / clear path. With
-    /// the singleton HttpClient capped at 8 s, a flaky plugin response
-    /// can't take minutes, but the helm can still complete the
-    /// arm+confirm sequence twice while one RaiseAsync is in flight.
-    /// Without the guard, two POSTs land back-to-back; the helm sees
-    /// the anchor flag bounce in the HUD as both responses come back.
-    /// </summary>
-    private bool _anchorRaiseInFlight;
-
-    private async Task ToggleAnchor()
-    {
-        if (_anchorJs is null) return;
-        if (_anchorRaiseInFlight) return;
-
-        // Anchor button is the RAISE gesture once an anchor is
-        // active. Two-tap arm-then-confirm pattern lives on the
-        // button itself (MapControls.razor); by the time
-        // ToggleAnchor runs in this branch the helm has already
-        // confirmed. Adjusting the radius is a SEPARATE gesture -
-        // tap on the Anchor Watch HUD card - so the Anchor button
-        // stays unambiguously the "stop watching" action.
-        if (Data.AnchorActive)
-        {
-            _anchorRaiseInFlight = true;
-            // Arm the visual "raising" state + watchdog BEFORE the
-            // PUT so the helm sees feedback during the in-flight
-            // window. HttpClient.Timeout is 8 s; if we waited until
-            // after success the helm would stare at a frozen Anchor
-            // button + un-dimmed marker for up to 8 s on a slow
-            // server.
-            _anchorSync?.MarkRaisePending();
-            try { await _anchorJs.SetAnchorRaisingAsync(true); }
-            catch (Exception ex) { Toasts.LogException(ex, "Set anchor raising"); }
-            ApiResult r;
-            try
-            {
-                try { r = await AnchorAlarmApi.RaiseAsync(); }
-                catch (Exception ex) { Toasts.LogException(ex, "Raise anchor"); return; }
-
-                if (!r.Success)
-                {
-                    _anchorSync?.CancelRaisePending();
-                    try { await _anchorJs.SetAnchorRaisingAsync(false); }
-                    catch (Exception ex) { Toasts.LogException(ex, "Reset anchor raising"); }
-                    Toasts.Error(AnchorFailureMessage("Raise", r));
-                    return;
-                }
-                Toasts.Success("Anchor raised");
-            }
-            finally
-            {
-                _anchorRaiseInFlight = false;
-            }
-            return;
-        }
-
-        // Dropped, its position on its way: a second drop is not what this
-        // tap means, the radius is what is left to do.
-        // Opened anew when it is open already: from here it can be closed.
-        if (AnchorDrop.Pending)
-        {
-            Toasts.Info("Anchor drop sent - waiting for its position from the server");
-            await OpenAnchorSetRadiusPanel();
-            return;
-        }
-        if (AnchorDrop.RequestInFlight)
-        {
-            Toasts.Info("Anchor drop already in progress");
-            return;
-        }
-
-        // No anchor active - open the Drop panel.
-        if (Data.Latitude is null || Data.Longitude is null)
-        {
-            Toasts.Error("No GPS fix - can't drop anchor");
-            return;
-        }
-        await OpenAnchorDropPanel();
-    }
-
-    // --- Anchor panel state + callbacks --------------------------------
-    // Two-state panel matching v2.0.0+ workflow: helm drops the pin
-    // first (no radius), backs down, then sets the radius. The panel
-    // mounts above the bottom-action bar (same z-strip as
-    // RouteEditPanel / PolygonEditPanel). It owns no server state on
-    // its own; this section is the single seam between the helm-facing
-    // chrome and the plugin's PUT-handler surface.
-
-    private bool anchorEditMode;
-    /// <summary>When to reopen the Set-radius panel by itself for an
-    /// anchor dropped without a radius; see the class doc.</summary>
-    private readonly OnaPlotter.Services.Map.AnchorPanelReopenPolicy _anchorReopen = new();
-    private OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode _anchorPanelMode =
-        OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
-    private int anchorEditInitialRadius;
-    private bool anchorEditBusy;
-
-    /// <summary>True when the last Set committed via the Auto chip
-    /// (vs a numeric preset). Drives <c>InitialPickIsAuto</c> on a
-    /// subsequent Adjust reopen so the panel pre-selects Auto again
-    /// instead of snapping the saved radius to its closest numeric
-    /// chip - which the helm reads as "the panel picked a different
-    /// value than I committed". Session-local; a page reload resets
-    /// to false (fresh-arm path falls back to snap-to-preset, which
-    /// is the right behaviour when no prior intent is known).</summary>
-    private bool _anchorLastSetViaAuto;
-    private bool _anchorEditInitialPickIsAuto;
-
-    /// <summary>True while the helm has the on-map move handle armed
-    /// (tapped Move). Drives the panel's Move-button pressed state and
-    /// the JS drag handle. Reset on every panel open and on commit /
-    /// cancel. The position PUT only fires on Set; toggling this off
-    /// without a Set reverts the on-map pin to the server position.</summary>
-    private bool _anchorMoveActive;
-    /// <summary>True when the panel was opened standalone (helm tapped
-    /// "Adjust" on the anchor-watch HUD card) rather than as the
-    /// Drop -> SetRadius continuation. Drives whether the panel
-    /// renders a Close button in SetRadius mode - standalone opens
-    /// need an exit; the post-Drop continuation does not.</summary>
-    private bool _anchorPanelStandalone;
-    /// <summary>True when the open Set-radius panel is arming an anchor
-    /// that had no radius (Drop continuation, auto-reopen, amber card).
-    /// If the radius then arrives from another plotter the panel closes:
-    /// a Set would silently overwrite their choice. False for an Adjust
-    /// of an armed anchor, which keeps today's behaviour.</summary>
-    private bool _anchorPanelFirstArm;
-    /// <summary>Anchor pin when the first-arm panel opened; the Set path
-    /// re-checks it before sending a move or a radius.</summary>
-    private (double Lat, double Lon)? _anchorFirstArmPin;
-    /// <summary>Where a move from the open first-arm panel was sent without
-    /// an answer: the server may have put the anchor there.</summary>
-    private (double Lat, double Lon)? _anchorUnansweredMove;
-    /// <summary>Bumped on every panel open and close. A Drop / Set handler
-    /// captures it before its PUT and touches the panel afterwards only if
-    /// it is still the same panel.</summary>
-    private int _anchorPanelGen;
-
-    private static string AnchorSupersededText(OnaPlotter.Services.Map.AnchorSuperseded why) => why switch
-    {
-        OnaPlotter.Services.Map.AnchorSuperseded.SetElsewhere => "Alarm radius was set elsewhere - panel closed",
-        OnaPlotter.Services.Map.AnchorSuperseded.RaisedElsewhere => "Anchor was raised elsewhere - panel closed",
-        _ => "Anchor was moved elsewhere - panel closed",
-    };
-    private const string AnchorRadiusClearedMessage = "Alarm radius was cleared elsewhere - panel closed";
-    /// <summary>Server radius an Adjust panel last showed the helm (at
-    /// open, then each change elsewhere it reported).</summary>
-    private double? _anchorPanelServerRadius;
-    /// <summary>Radius our last Set sent whose echo hasn't come yet, also
-    /// when the server didn't answer. Consumed by the first change an open
-    /// Adjust panel sees, or by the echo while no panel is open.</summary>
-    private double? _ownRadiusEchoPending;
-
-    private void CloseAnchorPanel()
-    {
-        anchorEditMode = false;
-        _anchorPanelGen++;
-    }
-
-    private bool IsSamePanel(int gen) => anchorEditMode && gen == _anchorPanelGen;
-
-    private const string DroppedElsewhereMessage = "An anchor is down already, dropped elsewhere - panel closed";
-
-    private bool DropPanelOpen => anchorEditMode
-        && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
-
-    private bool SetRadiusPanelOpen => anchorEditMode
-        && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
-
-    /// <summary>Closes a Set-radius panel whose anchor is gone; false when
-    /// none is open. ServerAnchorController tears the on-map ring down
-    /// (clearAnchor also drops the JS move handle and the dragged position),
-    /// so only the move flag is left to clear for a clean reopen. The preview
-    /// is ended too: one held for a pin not drawn yet would otherwise show
-    /// with that pin's first draw, with no panel open.</summary>
-    private async Task<bool> CloseSetRadiusPanelWithoutAnchorAsync()
-    {
-        if (!SetRadiusPanelOpen) return false;
-        CloseAnchorPanel();
-        _anchorMoveActive = false;
-        await EndAnchorPreviewAsync();
-        return true;
-    }
-
-    // The drop flow tells the helm itself when the anchor never came.
-    private async void HandleAnchorDropChanged()
-    {
-        try
-        {
-            await InvokeAsync(async () =>
-            {
-                if (!Data.AnchorActive && !AnchorDrop.InProgress) await CloseSetRadiusPanelWithoutAnchorAsync();
-                StateHasChanged();
-            });
-        }
-        catch (ObjectDisposedException) { }
-    }
-
-    /// <summary>Close a first-arm panel that no longer arms anything:
-    /// drop a pending move, revert the preview, and say why (null = say
-    /// nothing).</summary>
-    private async Task CloseFirstArmPanelAsync(string? message)
-    {
-        CloseAnchorPanel();
-        await CancelAnchorMoveAsync();
-        await EndAnchorPreviewAsync();
-        if (message is not null) Toasts.Warning(message);
-    }
-
-    // While our own drop is on its way the server has the anchor already, so
-    // a radius may follow at once, unless one arrived that is not ours.
-    private OnaPlotter.Services.Map.AnchorSuperseded? FirstArmSuperseded(bool checkPin) => AnchorDrop.Pending
-        ? Data.AnchorMaxRadius is null || AnchorDrop.IsOwnRadiusActive ? null : OnaPlotter.Services.Map.AnchorSuperseded.SetElsewhere
-        : OnaPlotter.Services.Map.AnchorFirstArmGuard.Superseded(Data, _anchorFirstArmPin, checkPin, _anchorUnansweredMove);
-
-    private void MarkFirstArm()
-    {
-        _anchorPanelFirstArm = true;
-        _anchorUnansweredMove = null;
-        _anchorFirstArmPin = Data.AnchorLatitude is double lat && Data.AnchorLongitude is double lon
-            ? (lat, lon) : null;
-    }
-
-    /// <summary>A route / region edit takes the panel strip. Close the
-    /// anchor panel the way Close does (revert the preview, drop a pending
-    /// move) without counting it as a dismissal: for an anchor still not
-    /// armed the reminder re-arms and the panel comes back when the edit
-    /// ends. Meanwhile the editing chrome hides the HUD cards as for any
-    /// edit; the amber "Not armed" button and ANCHOR NOT ARMED stay.</summary>
-    private async Task SuspendAnchorPanelForEditAsync()
-    {
-        if (!anchorEditMode) return;
-        bool rearm = _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
-            && Data.AnchorIncomplete;
-        // Request ownership stays with the Drop / Set handler: a PUT in
-        // flight keeps anchorEditBusy (a reopened panel shows Busy and
-        // can't send a second one), and the panel generation stops its
-        // late completion from touching the replacement panel.
-        CloseAnchorPanel();
-        await CancelAnchorMoveAsync();
-        await EndAnchorPreviewAsync();
-        if (rearm) _anchorReopen.Rearm();
-    }
-
-    /// <summary>Eyebrow text the panel renders above its title. Mode-
-    /// switched: Drop shows a static reminder; SetRadius shows the
-    /// live Auto-formula breakdown so the helm sees what the Auto
-    /// chip is summing right now ("swing 38 m + tide drop 4 m + 5 m
-    /// margin"). Computed each render so the breakdown follows the
-    /// boat as AnchorPeakRadius grows and the tide ticks toward low
-    /// water; without that liveness the helm could read a stale
-    /// number under a live chip face and wonder which one to
-    /// trust.</summary>
-    private string AnchorEyebrowEffective() => _anchorPanelMode switch
-    {
-        OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop
-            => "Drop Anchor, let out chain, then set radius.",
-        OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
-            => AnchorEyebrowHint(),
-        _ => "",
-    };
-
-    /// <summary>Open the panel in Drop state (no anchor yet). The
-    /// plugin captures the GPS position at PUT time; the radius is
-    /// chosen later via OpenAnchorSetRadiusPanel.</summary>
-    private async Task OpenAnchorDropPanel()
-    {
-        // A move still open on the chart (handle, uncommitted drag) is
-        // dropped with the panel it belonged to.
-        await CancelAnchorMoveAsync();
-        anchorEditInitialRadius = OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius;
-        // Fresh-drop continuation lands in SetRadius mode with no
-        // prior radius and Auto as the default chip. The reseed in
-        // OnAnchorPanelDrop below leaves _anchorLastSetViaAuto alone
-        // (a re-drop after a previous Auto-commit still honours the
-        // helm's last intent).
-        _anchorEditInitialPickIsAuto = _anchorLastSetViaAuto;
-        _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
-        _anchorPanelFirstArm = false;
-        // Drop-mode Close is always rendered; the SetRadius-mode
-        // Close (which reads ShowCloseButton) is suppressed here so
-        // the post-Drop continuation doesn't offer a half-way exit.
-        _anchorPanelStandalone = false;
-        anchorEditMode = true;
-        _anchorPanelGen++;
-    }
-
-    /// <summary>Auto chip preview: the radius the next tap on Auto will
-    /// commit; null (chip renders as plain "Auto") when no signal is
-    /// available yet. Maths in <see cref="AnchorRadiusHeuristic"/>.</summary>
-    private int? AutoRadiusPreview() =>
-        AutoRadiusParts() is { } p
-            ? AnchorRadiusHeuristic.AutoRadiusMeters(p, Settings.AnchorAutoRadiusSafetyMargin)
-            : null;
-
-    /// <summary>Helm-readable breakdown behind <see cref="AutoRadiusPreview"/>
-    /// for the Auto chip tooltip and the panel eyebrow; null when no
-    /// preview is available.</summary>
-    private string? AutoRadiusBreakdown() =>
-        AutoRadiusParts() is { } p
-            ? AnchorRadiusHeuristic.DescribeAuto(p, Settings.AnchorAutoRadiusSafetyMargin)
-            : null;
-
-    private AnchorRadiusHeuristic.AutoParts? AutoRadiusParts() =>
-        AnchorRadiusHeuristic.ComputeAutoParts(new AnchorRadiusHeuristic.AutoInputs(
-            PeakRadius: Data.AnchorPeakRadius,
-            CurrentRadius: Data.AnchorCurrentRadius,
-            AnchorLat: Data.AnchorLatitude,
-            AnchorLon: Data.AnchorLongitude,
-            // A stale fix is where the boat was, not how far it lies from
-            // the anchor now: the heuristic goes without it.
-            OwnLat: Data.IsPositionStale ? null : Data.Latitude,
-            OwnLon: Data.IsPositionStale ? null : Data.Longitude,
-            ChainLengthMeters: Settings.AnchorChainLengthMeters,
-            DepthMeters: Data.Depth,
-            TideHeightNow: Data.TideHeightNow,
-            // Same low the ANCHOR TIDE alarm plans for, so the Auto
-            // radius holds through the whole stay it covers; the plain
-            // published low when the window holds none (no timeLow, or
-            // a short look-ahead), as the radius always used it.
-            TideHeightLow: OnaPlotter.Utilities.TidePrediction.LowestLowWater(
-                Data.TideHeightLow, Data.TideTimeLow, Data.TideForecast,
-                Time.GetUtcNow().UtcDateTime, Settings.AnchorTideHorizonHours)?.Level
-                ?? Data.TideHeightLow));
-
-    /// <summary>Open the panel in Set Radius state. When the anchor
-    /// is already armed (Data.AnchorMaxRadius published), pre-select
-    /// the current armed radius so the helm sees "you're at 50 m,
-    /// want to change?" instead of an Auto chip that would silently
-    /// commit a different value. When NOT armed (just dropped, or
-    /// helm closed without arming), default to Auto via the
-    /// UnseededInitialRadius sentinel - helm-driven preference for
-    /// the plugin-computed value on first arming.
-    /// <para>Also the HUD card's Adjust, which can land while a move is
-    /// open: that move is cancelled first (handle gone, pin back on the
-    /// server position), or the handle and an uncommitted drag would
-    /// stay on the chart with nothing left to commit or revert them.</para></summary>
-    private async Task OpenAnchorSetRadiusPanel()
-    {
-        await CancelAnchorMoveAsync();
-        anchorEditInitialRadius = Data.AnchorMaxRadius is double r && r > 0
-            ? (int)Math.Round(r)
-            : OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius;
-        // Carry forward the helm's last-known pick source so an
-        // Adjust reopen of an Auto-armed anchor keeps Auto selected
-        // (instead of snapping to the closest numeric chip and
-        // reading as a different choice).
-        _anchorEditInitialPickIsAuto = _anchorLastSetViaAuto;
-        _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
-        // Standalone open: helm tapped the anchor-watch HUD card (or
-        // the page reopened the panel for an anchor dropped without a
-        // radius). Show the Close button so they can back out
-        // without committing a new radius.
-        _anchorPanelStandalone = true;
-        if (Data.AnchorIncomplete || AnchorDrop.Pending) MarkFirstArm();
-        else _anchorPanelFirstArm = false;
-        _anchorPanelServerRadius = Data.AnchorMaxRadius;
-        anchorEditMode = true;
-        _anchorPanelGen++;
-    }
-
-    /// <summary>Eyebrow text shown above the radius chips in SetRadius
-    /// mode. Prefers the live Auto-formula breakdown
-    /// ("swing 38 m + tide drop 4 m + 5 m margin") so the panel's
-    /// helm-visible hint matches the calculation behind the Auto
-    /// chip. Falls back to the depth-based 5:1 scope description
-    /// from <see cref="AnchorRadiusHeuristic"/>
-    /// when no Auto breakdown is available yet (no anchor pin /
-    /// no GPS / no tide data combined with no published peak),
-    /// because a depth-only suggestion is still better than no
-    /// hint at all.</summary>
-    private string AnchorEyebrowHint() =>
-        AutoRadiusBreakdown()
-        ?? AnchorRadiusHeuristic.DescribeSuggestion(Data.Depth);
-
-    /// <summary>Render a helm-readable failure toast for an anchor PUT
-    /// based on the response status code. 401 / 403 = auth problem
-    /// (often a read-only helm role); 404 / 405 = endpoint missing
-    /// (plugin not installed or v1.x). Without this disambiguation
-    /// every failure read as "v2.0.0+ required" - a permission
-    /// problem sent the helm down the wrong rabbit hole.</summary>
-    private static string AnchorFailureMessage(string verb, ApiResult r) => r.StatusCode switch
-    {
-        401 or 403 => $"{verb} failed: permission denied - check your SignalK login role",
-        404 or 405 => $"{verb} failed: anchor plugin v2.0.0+ required (open SignalK admin -> App Store -> Anchor Alarm)",
-        _ => $"{verb} failed: {r.Error ?? "see browser console"}",
-    };
-
-    /// <summary>Step 1: POST <c>/plugins/anchoralarm/dropAnchor</c>
-    /// with empty body. Plugin captures current GPS as the anchor
-    /// position; <c>maxRadius</c> stays null (unarmed) until the
-    /// helm picks a chip in step 2. Panel auto-flips to SetRadius
-    /// mode on success so the helm doesn't tap Anchor twice.
-    /// <para>Plugin v2.0.0+ is required (see Paths page). Failure
-    /// surfaces a helm-readable toast via
-    /// <see cref="AnchorFailureMessage"/>; no client-side fallback.</para></summary>
-    private async Task OnAnchorPanelDrop()
-    {
-        // Parent-side busy guard. The child panel's Busy parameter is
-        // the primary defence but Blazor's render queue can let a fast
-        // double-tap fire OnDropClicked twice before StateHasChanged
-        // propagates Busy=true back to the child - two concurrent
-        // POSTs would land.
-        if (anchorEditBusy) return;
-        // Not seen by the data tick yet, which does the same.
-        if (Data.AnchorActive)
-        {
-            if (Data.AnchorIncomplete)
-            {
-                await OpenAnchorSetRadiusPanel();
-                return;
-            }
-            CloseAnchorPanel();
-            Toasts.Warning(DroppedElsewhereMessage);
-            return;
-        }
-        if (Data.Latitude is null || Data.Longitude is null)
-        {
-            Toasts.Error("No GPS fix - can't drop anchor");
-            return;
-        }
-        anchorEditBusy = true;
-        int gen = _anchorPanelGen;
-        _anchorReopen.ForgetDismissal();
-        try
-        {
-            if (await AnchorDrop.DropAsync() is not { } drop)
-            {
-                Toasts.Info("Anchor drop already in progress");
-                return;
-            }
-            if (drop.Outcome == OnaPlotter.Services.Map.AnchorDropOutcome.Unconfirmed)
-            {
-                // The flow says so when its position never comes, and the data
-                // tick opens Set radius when it does. The course stays: by
-                // then it may be another one.
-                Toasts.Warning((Data.AnchorActive
-                        ? DroppedElsewhereMessage
-                        : "No answer to the anchor drop - waiting to see whether it is down")
-                    + (Data.HasActiveCourse ? ". The course is still active" : ""));
-                if (IsSamePanel(gen)) CloseAnchorPanel();
-                return;
-            }
-            if (drop.Outcome == OnaPlotter.Services.Map.AnchorDropOutcome.NotDropped)
-            {
-                Toasts.Error(AnchorFailureMessage("Drop", drop.Result));
-                return;
-            }
-            // Armed already, from a page opened since, there is no step 2.
-            Toasts.Success(AnchorDrop.IsOwnRadiusActive
-                ? "Anchor dropped"
-                : "Anchor dropped - back down, then tap Auto or pick a radius");
-            // Panel closed or replaced meanwhile (a route edit took the
-            // strip): leave it; the not-armed reminder brings the
-            // Set-radius panel back once the edit ends.
-            if (IsSamePanel(gen))
-            {
-                // Flip the panel directly to SetRadius mode so the helm
-                // doesn't have to tap Anchor twice. Auto chip is the
-                // default selection (UnseededInitialRadius sentinel +
-                // an Auto-default seed, since the fresh-drop intent is
-                // "let the panel pick" - if the helm wants numeric they
-                // tap a chip).
-                anchorEditInitialRadius = OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius;
-                _anchorEditInitialPickIsAuto = true;
-                _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
-                // The pin may not have echoed back yet: null skips the pin
-                // check, as the first one seen is our own.
-                MarkFirstArm();
-            }
-        }
-        finally
-        {
-            anchorEditBusy = false;
-        }
-
-        // Course clear AFTER a successful drop; clearing first would leave
-        // the helm with a cleared course AND no anchor whenever the drop
-        // fails. The radius doesn't wait for it: the alarm comes first.
-        // Through StopFlow like every course clear, so it dims, is watched
-        // and warns the same way; a stop already out covers it. StopFlow
-        // never throws on the request.
-        if (!Data.HasActiveCourse) return;
-        StateHasChanged();
-        var cleared = await StopFlow.RequestStopAsync();
-        if (cleared.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
-            Toasts.Error($"Stop course failed: {cleared.ErrorMessage ?? "server rejected"} - still navigating");
-    }
-
-    /// <summary>Visual-only preview: helm tapped a chip (or Auto's
-    /// recomputed value changed mid-drift). Push the new radius to
-    /// the on-map alarm ring - NO PUT. <see cref="EndAnchorPreviewAsync"/>
-    /// puts the server's radius back when the helm closes the panel
-    /// without tapping Set. The helm-visible
-    /// effect: as they hover chips, the ring resizes; tapping Set
-    /// commits, and tapping Auto on a drifting boat grows the ring
-    /// in 5 m steps without spamming PUTs. The controller holds the
-    /// preview, so one that arrives before the anchor is drawn shows
-    /// with the anchor.</summary>
-    private async Task OnAnchorPanelPreviewRadius(int radiusMeters)
-    {
-        // A chip tap that lands while a close is awaiting would start a
-        // preview no panel ends.
-        if (_anchorSync is null || !anchorEditMode
-            || _anchorPanelMode != OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius) return;
-        try { await _anchorSync.PreviewRadiusAsync(radiusMeters); }
-        catch (Exception ex) { Toasts.LogException(ex, "Preview anchor radius"); }
-    }
-
-    /// <summary>Helm tapped Move on the panel. Enabling drops the JS
-    /// drag handle on the pin so the helm can reposition it (visual
-    /// only - the PUT rides along with the radius on Set). Disabling
-    /// (a second tap) reverts the pin to the server position via
-    /// <see cref="CancelAnchorMoveAsync"/>.</summary>
-    private async Task OnAnchorPanelToggleMove(bool enable)
-    {
-        if (anchorEditBusy || _anchorJs is null) return;
-        if (enable)
-        {
-            _anchorMoveActive = true;
-            try { await _anchorJs.SetAnchorMoveModeAsync(true); }
-            catch (Exception ex) { Toasts.LogException(ex, "Enable anchor move"); }
-        }
-        else
-        {
-            await CancelAnchorMoveAsync();
-        }
-    }
-
-    /// <summary>Helm edited the chain field. Persist it (so the next
-    /// drop's Auto starts from the same rode assumption); the
-    /// EventCallback dispatch re-renders so AutoRadiusPreview /
-    /// AutoRadiusBreakdown recompute. When Auto
-    /// is the panel's active pick, the panel re-emits OnPreviewRadius
-    /// off the new AutoPreviewRadius, so the on-map ring follows the
-    /// chain entry without a PUT.</summary>
-    private async Task OnAnchorPanelChainChanged(int meters)
-    {
-        await Settings.SetAnchorChainLengthMetersAsync(meters);
-    }
-
-    /// <summary>Commit a pending manual move as part of Set. Reads the
-    /// dragged position from JS and PUTs
-    /// <c>navigation.anchor.position</c> when the pin actually moved.
-    /// Returns Failed (and keeps move mode + the panel open) on a PUT
-    /// failure so the helm sees one clear error and can retry without
-    /// losing the dragged spot; Moved when the position PUT went through;
-    /// None for a no-op (nothing dragged / dragged back inside the
-    /// epsilon) or no JS module. The radius PUT in
-    /// <see cref="OnAnchorPanelSet"/> never runs after Failed, so a
-    /// failed move never silently re-centres the watch.</summary>
-    private async Task<AnchorMoveCommit> CommitAnchorMoveAsync()
-    {
-        if (_anchorJs is null) { _anchorMoveActive = false; return AnchorMoveCommit.None; }
-
-        OnaPlotter.Services.Js.AnchorLatLng? moved;
-        try { moved = await _anchorJs.GetAnchorMovedLatLngAsync(); }
-        catch (Exception ex) { Toasts.LogException(ex, "Read moved anchor position"); return AnchorMoveCommit.Failed; }
-
-        // Nothing dragged, or pin nudged back to within GPS-noise of
-        // the server position: treat as "no move", just drop the
-        // handle. 0.5 m epsilon is below a typical fix's scatter and
-        // far below any sane watch radius, so a skipped PUT here is
-        // invisible to the alarm.
-        bool moveIsRealistic =
-            moved is OnaPlotter.Services.Js.AnchorLatLng m
-            && Data.AnchorLatitude is double sLat
-            && Data.AnchorLongitude is double sLon
-            && OnaPlotter.Utilities.GeoMath.HaversineMeters(sLat, sLon, m.Lat, m.Lon) >= 0.5;
-
-        if (!moveIsRealistic)
-        {
-            _anchorMoveActive = false;
-            try { await _anchorJs.SetAnchorMoveModeAsync(false); }
-            catch (Exception ex) { Toasts.LogException(ex, "Clear anchor move handle"); }
-            return AnchorMoveCommit.None;
-        }
-
-        var moveTarget = (OnaPlotter.Services.Js.AnchorLatLng)moved!;
-        ApiResult r;
-        try { r = await AnchorAlarmApi.SetPositionAsync(moveTarget.Lat, moveTarget.Lon); }
-        catch (Exception ex) { r = ApiResult.Fail(ex.Message); }
-
-        if (!r.Success)
-        {
-            Toasts.Error(AnchorFailureMessage("Move anchor", r));
-            if (r.IsOutcomeUnknown) _anchorUnansweredMove = (moveTarget.Lat, moveTarget.Lon);
-            return AnchorMoveCommit.Failed;
-        }
-
-        Toasts.Success("Anchor moved");
-        // Our own move: the first-arm pin check follows it, so a retry of
-        // a radius that failed after this move isn't read as a move
-        // elsewhere.
-        if (_anchorPanelFirstArm) _anchorFirstArmPin = (moveTarget.Lat, moveTarget.Lon);
-        _anchorMoveActive = false;
-        try { await _anchorJs.SetAnchorMoveModeAsync(false); }
-        catch (Exception ex) { Toasts.LogException(ex, "Clear anchor move handle"); }
-        // The pin stays where the helm dragged it. A server that answers
-        // with the position it already had changes nothing the diff would
-        // see, so the next sync redraws the server's pin regardless. If
-        // the echo is still on its way, the pin shows the old position
-        // until it lands: the chart never runs ahead of the server.
-        _anchorSync?.InvalidateDrawn();
-        return AnchorMoveCommit.Moved;
-    }
-
-    /// <summary>Disable move mode WITHOUT committing: drop the JS drag
-    /// handle and snap the on-map pin back to the server position so a
-    /// half-finished drag doesn't linger on the chart. No-op when move
-    /// mode is off.</summary>
-    private async Task CancelAnchorMoveAsync()
-    {
-        if (!_anchorMoveActive) return;
-        _anchorMoveActive = false;
-        if (_anchorJs is null) return;
-        try
-        {
-            await _anchorJs.SetAnchorMoveModeAsync(false);
-            if (Data.AnchorLatitude is double lat && Data.AnchorLongitude is double lon)
-                await _anchorJs.SetAnchorPositionAsync(lat, lon);
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Cancel anchor move"); }
-    }
-
-    /// <summary>Step 2: PUT <c>navigation.anchor.maxRadius</c> with
-    /// the helm-chosen value. Plugin arms the alarm circle + starts
-    /// publishing currentRadius for drift monitoring. The radius
-    /// arg is the panel's effective pick (numeric chip face if
-    /// numeric is picked, AutoPreviewRadius if Auto is picked -
-    /// both routes land here so the wire path is uniform).
-    /// On success the panel auto-closes (helm picked, helm set,
-    /// done); on failure it stays open so the helm can retry or
-    /// pick a different chip.</summary>
-    private async Task OnAnchorPanelSet(OnaPlotter.Components.Map.AnchorEditPanel.AnchorSetCommit commit)
-    {
-        if (anchorEditBusy) return;     // double-tap guard, see OnAnchorPanelDrop
-        anchorEditBusy = true;
-        int gen = _anchorPanelGen;
-        bool firstArm = _anchorPanelFirstArm;
-        try
-        {
-            // First arm: don't move or arm an anchor that was armed, moved
-            // or raised elsewhere since the panel opened.
-            if (firstArm && FirstArmSuperseded(checkPin: true) is { } before)
-            {
-                if (IsSamePanel(gen)) await CloseFirstArmPanelAsync(AnchorSupersededText(before));
-                return;
-            }
-
-            // Commit a pending manual move first (a separate PUT from the
-            // radius). On failure CommitAnchorMoveAsync leaves move mode +
-            // the panel open and toasts; bail before the radius PUT so the
-            // helm gets one clear error and the watch isn't half-updated.
-            var move = _anchorMoveActive ? await CommitAnchorMoveAsync() : AnchorMoveCommit.None;
-            if (move == AnchorMoveCommit.Failed) return;
-            bool moved = move == AnchorMoveCommit.Moved;
-
-            if (firstArm && FirstArmSuperseded(checkPin: !moved) is { } between)
-            {
-                if (IsSamePanel(gen))
-                    await CloseFirstArmPanelAsync(moved
-                        ? "Anchor moved; " + LowerFirst(AnchorSupersededText(between)) : AnchorSupersededText(between));
-                return;
-            }
-
-            ApiResult r;
-            try { r = await AnchorAlarmApi.SetMaxRadiusAsync(commit.RadiusMeters); }
-            catch (Exception ex) { r = ApiResult.Fail(ex.Message); }
-
-            // Also without an answer: the server may have it, and what comes
-            // over the stream then is ours.
-            if (r.Success || r.IsOutcomeUnknown)
-                AnchorDrop.OwnRadius = _ownRadiusEchoPending = commit.RadiusMeters;
-            if (!r.Success)
-            {
-                Toasts.Error(moved
-                    ? "Anchor moved, but the alarm radius is NOT set - " + AnchorFailureMessage("Set radius", r)
-                    : AnchorFailureMessage("Set radius", r));
-                return;
-            }
-            // Persist the choice so the heuristic-default on a future
-            // depth-less drop still has a sensible value to suggest.
-            await Settings.SetManualAnchorRadiusMetersAsync(commit.RadiusMeters);
-            // Stash the pick source so a future Adjust reopen re-
-            // selects Auto when that's what the helm committed (and
-            // a numeric chip when they committed numeric).
-            _anchorLastSetViaAuto = commit.FromAuto;
-            // A replacement panel (this one was suspended meanwhile, which
-            // already ended its preview) is left alone; the first-arm check
-            // closes it quietly once the radius echoes back.
-            if (!IsSamePanel(gen)) return;
-            // The ring goes back to the server's radius now, whether or
-            // not the server changed it (it may answer with the radius it
-            // already had); the echo of the new one follows as a change.
-            await EndAnchorPreviewAsync();
-            // Another panel may have opened during that redraw.
-            if (IsSamePanel(gen)) CloseAnchorPanel();
-        }
-        finally
-        {
-            anchorEditBusy = false;
-        }
-    }
-
-    private static string LowerFirst(string s) =>
-        s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s[1..];
-
-    /// <summary>Outcome of committing a dragged anchor position.</summary>
-    private enum AnchorMoveCommit { None, Moved, Failed }
-
-    /// <summary>Close: dismiss the panel without dropping or setting.
-    /// Drop mode always shows Close; SetRadius mode shows it when opened
-    /// standalone (HUD card, reopen), not as the post-Drop continuation.
-    /// A pending move is cancelled and the preview ended so the on-map
-    /// pin and ring match the server's.</summary>
-    private async Task OnAnchorPanelCancel()
-    {
-        // Closed without setting a radius: don't auto-reopen for this pin
-        // again (the amber HUD card still offers the panel). Closed before
-        // the dropped pin is here, there is none to remember: the panel comes
-        // back with it, as a reminder of the radius.
-        if (_anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
-            && Data.AnchorIncomplete
-            && Data.AnchorLatitude is double dLat && Data.AnchorLongitude is double dLon)
-        {
-            _anchorReopen.MarkDismissed(dLat, dLon);
-        }
-        CloseAnchorPanel();
-        await CancelAnchorMoveAsync();
-        await EndAnchorPreviewAsync();
-    }
-
-    /// <summary>End the panel's ring preview: the controller redraws the
-    /// server's anchor (its radius, and the hidden ring of an anchor
-    /// without one) even if the server changed nothing. Called from Set
-    /// and from every path that closes the SetRadius panel without one.
-    /// No-op when no preview is live or the controller isn't up yet.</summary>
-    private async Task EndAnchorPreviewAsync()
-    {
-        if (_anchorSync is null) return;
-        try { await _anchorSync.EndPreviewAsync(Data); }
-        catch (Exception ex) { Toasts.LogException(ex, "End anchor preview"); }
     }
 
     /// <summary>"Fit track": the way sailed since the page opened or the
