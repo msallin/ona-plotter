@@ -1,0 +1,9 @@
+<Project>
+  <!-- RunAnalyzers=false builds faster (AGENTS.md, "Fast inner loop") and
+       shows no analyzer findings. MSBuild doesn't count the switch as an
+       input of the compile, so the next full build would take that output
+       as up to date and stay green over them; this makes it compile. -->
+  <ItemGroup>
+    <CoreCompileCache Include="RunAnalyzers=$([MSBuild]::ValueOrDefault('$(RunAnalyzers)', 'true'))" />
+  </ItemGroup>
+</Project>
