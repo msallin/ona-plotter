@@ -769,7 +769,7 @@ public class ResourceDataFuzzTests
             bool clip = Chance(0.3);
             Look(BaseLat, BaseLon, 10);
             var track = new ServerTrackController(Session.Overlays,
-                new TrackApi(Server(body), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance), _ => { },
+                new TrackApi(Server(body), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance), TimeProvider.System, _ => { },
                 initialWithinBounds: clip);
             await track.ToggleAsync(true);
             Settle();

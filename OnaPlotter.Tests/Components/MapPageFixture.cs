@@ -185,8 +185,23 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// module. Read it on the page's dispatcher (<see cref="Until"/>).</summary>
     public Dictionary<string, int> LeafletCalls => _leaflet.Invocations.CountBy(i => i.Identifier).ToDictionary();
 
-    /// <summary>The calls <see cref="LeafletCalls"/> counts, oldest first.</summary>
+    /// <summary>The calls <see cref="LeafletCalls"/> counts, grouped by
+    /// function; <see cref="RecordLeaflet"/> has them in order.</summary>
     public IReadOnlyList<JSRuntimeInvocation> LeafletLog => [.. _leaflet.Invocations];
+
+    /// <summary>The page's void calls to the Leaflet map module from here
+    /// on, in the order they are made (unlike
+    /// <see cref="LeafletLog"/>). Read it on the page's dispatcher.</summary>
+    public IReadOnlyList<JSRuntimeInvocation> RecordLeaflet()
+    {
+        var calls = new List<JSRuntimeInvocation>();
+        _leaflet.SetupVoid(call =>
+        {
+            calls.Add(call);
+            return false;
+        });
+        return calls;
+    }
 
     /// <summary>The Leaflet calls that took <paramref name="id"/> as their
     /// first argument, oldest first. Read it on the page's
@@ -264,12 +279,20 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public Task OpenContextMenuAsync() => Cut.InvokeAsync(() => Cut.Instance.OnMapContextMenu(47, 8, 100, 100, 768, 10));
 
     /// <summary>The server sends <paramref name="context"/>'s values, each a
-    /// SignalK path and its JSON, stamped now.</summary>
-    public Task ReceiveAsync(string context, params (string Path, string Json)[] values) => Cut.InvokeAsync(() =>
-        Signalk.ProcessMessage($$"""
+    /// SignalK path and its JSON, stamped now, and the page takes them up
+    /// (<see cref="PassDataTick"/>).</summary>
+    public async Task ReceiveAsync(string context, params (string Path, string Json)[] values)
+    {
+        await Cut.InvokeAsync(() => Signalk.ProcessMessage($$"""
             {"context":"{{context}}","updates":[{"$source":"test","timestamp":"{{Time.GetUtcNow():yyyy-MM-ddTHH:mm:ss.fffZ}}",
              "values":[{{string.Join(',', values.Select(v => $$$"""{"path":"{{{v.Path}}}","value":{{{v.Json}}}}"""))}}]}]}
             """));
+        PassDataTick();
+    }
+
+    /// <summary>Lets the page's data tick run that is held back because one
+    /// ran just before.</summary>
+    public void PassDataTick() => Time.Advance(TimeSpan.FromMilliseconds(150));
 
     /// <summary>Ticks or clears the checkbox row <paramref name="name"/> of
     /// the Layers panel's <paramref name="section"/>, opening either when
@@ -309,14 +332,17 @@ internal sealed class MapPageFixture : IAsyncDisposable
     }
 
     /// <summary>The server's position history: <see cref="Points"/>, whatever
-    /// was asked for.</summary>
+    /// was asked for, unless <see cref="Answer"/> looks at the timespan and
+    /// the resolution.</summary>
     internal sealed class FakeTrackApi : ITrackApi
     {
         public TrackPoint[]? Points { get; set; }
+        public Func<string?, string, TrackPoint[]?>? Answer { get; set; }
         public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
             => Task.FromResult(Points?.Select(p => new[] { p.Latitude, p.Longitude }).ToArray());
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
-            CancellationToken ct = default) => Task.FromResult(Points);
+            CancellationToken ct = default) =>
+            Task.FromResult(Answer is null ? Points : Answer(timespan, resolution));
     }
 }

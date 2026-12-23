@@ -71,9 +71,11 @@ public class MapPageStartTests
         await using var page = Page(MapEngineKind.Leaflet);
         page.Charts.AddRange(List("c1", "c2"));
 
+        var log = page.RecordLeaflet();
+
         await page.RenderAsync();
 
-        var calls = page.LeafletLog.Select(i => i.Identifier).ToList();
+        var calls = log.Select(i => i.Identifier).ToList();
         await Assert.That(calls.IndexOf("addWaypointMarker")).IsGreaterThanOrEqualTo(0);
         await Assert.That(calls.IndexOf("addChartLayer")).IsGreaterThan(calls.LastIndexOf("addWaypointMarker"));
     }
