@@ -54,7 +54,7 @@ public class BenchUrlsTests
     public async Task Settings_Lists_Each_Run_As_A_Full_Page_Load_For_The_Remembered_Device()
     {
         await using var ctx = new BunitContext();
-        var store = new MemoryKeyValueStore();
+        var store = new InMemoryKv();
         store.Values[BenchLinks.DeviceKey] = "helm-ipad";
         ctx.Services.AddSingleton<IKeyValueStore>(store);
 
@@ -74,7 +74,7 @@ public class BenchUrlsTests
     public async Task Without_A_Remembered_Device_Links_Say_Unknown()
     {
         await using var ctx = new BunitContext();
-        ctx.Services.AddSingleton<IKeyValueStore>(new MemoryKeyValueStore());
+        ctx.Services.AddSingleton<IKeyValueStore>(new InMemoryKv());
         var cut = ctx.Render<BenchLinks>(p => p.Add(x => x.Engines, [MapEngineKind.Leaflet]));
         await Assert.That(cut.FindAll("[data-bench-link]")[0].GetAttribute("href")).Contains("device=unknown");
     }

@@ -10,16 +10,16 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class CpaSettingsTests
 {
-    private static async Task<AppSettingsService> Load(InMemoryKeyValueStore kv)
+    private static async Task<AppSettingsService> Load(InMemoryKv kv)
     {
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
         return svc;
     }
 
-    private static async Task<InMemoryKeyValueStore> Kv(params (string Key, string Value)[] entries)
+    private static async Task<InMemoryKv> Kv(params (string Key, string Value)[] entries)
     {
-        var kv = new InMemoryKeyValueStore();
+        var kv = new InMemoryKv();
         foreach (var (k, v) in entries) await kv.SetAsync(k, v);
         return kv;
     }

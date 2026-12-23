@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Bench;
 using OnaPlotter.Services.Js;
@@ -221,18 +220,4 @@ internal sealed class FakeRadarStatus : IRadarStreamStatus
 internal sealed class FakeChartApi(params SignalkChart[] charts) : IChartApi
 {
     public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(charts.ToList());
-}
-
-internal sealed class MemoryKeyValueStore : IKeyValueStore
-{
-    public Dictionary<string, string> Values { get; } = [];
-    public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult(Values.GetValueOrDefault(key));
-    public Task SetAsync(string key, string value, CancellationToken ct = default) { Values[key] = value; return Task.CompletedTask; }
-    /// <summary>Runs before a key is removed.</summary>
-    public Func<string, Task>? RemoveHook { get; set; }
-    public async Task RemoveAsync(string key, CancellationToken ct = default)
-    {
-        if (RemoveHook is { } hook) await hook(key);
-        Values.Remove(key);
-    }
 }

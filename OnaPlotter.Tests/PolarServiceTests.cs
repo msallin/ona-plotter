@@ -11,7 +11,7 @@ public class PolarServiceTests
         "90,5.0,6.0,6.5,6.8\n" +
         "135,4.8,5.8,6.2,6.5";
 
-    private static PolarService NewService() => new(new InMemoryKeyValueStore());
+    private static PolarService NewService() => new(new InMemoryKv());
 
     [Test]
     public async Task HasPolar_FalseWhenEmpty()
@@ -138,7 +138,7 @@ public class PolarServiceTests
     [Test]
     public async Task InitializeAsync_LoadsFromStorage()
     {
-        var store = new InMemoryKeyValueStore();
+        var store = new InMemoryKv();
         await store.SetAsync(SettingKeys.Polar, SampleCsv);
 
         var svc = new PolarService(store);
@@ -151,7 +151,7 @@ public class PolarServiceTests
     public async Task InitializeAsync_MigratesUnversionedPolarKey()
     {
         // A helm who imported a polar before the key gained ".v1" keeps it.
-        var store = new InMemoryKeyValueStore();
+        var store = new InMemoryKv();
         await store.SetAsync("polar", SampleCsv);
 
         var svc = new PolarService(store);
@@ -160,17 +160,6 @@ public class PolarServiceTests
         await Assert.That(svc.HasPolar).IsTrue();
         await Assert.That(await store.GetAsync("polar")).IsNull();
         await Assert.That(await store.GetAsync(SettingKeys.Polar)).IsEqualTo(SampleCsv);
-    }
-
-    private sealed class InMemoryKeyValueStore : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _store = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(_store.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { _store[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { _store.Remove(key); return Task.CompletedTask; }
     }
 
     // --- Optimal VMG --------------------------------------------

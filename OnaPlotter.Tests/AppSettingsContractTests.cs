@@ -11,22 +11,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class AppSettingsContractTests
 {
-    private sealed class RecordingKv : IKeyValueStore
-    {
-        public readonly Dictionary<string, string> Data = [];
-        public readonly HashSet<string> Reads = [];
-        public readonly Dictionary<string, string> Writes = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-        {
-            Reads.Add(key);
-            return Task.FromResult(Data.TryGetValue(key, out var v) ? v : null);
-        }
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { Data[key] = value; Writes[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { Data.Remove(key); return Task.CompletedTask; }
-    }
-
     // Setters that persist without raising OnSettingsChanged. Each is
     // deliberate: the Map page owns the live value and applies it itself
     // (follow / layers toggles, server-track options), the value feeds no

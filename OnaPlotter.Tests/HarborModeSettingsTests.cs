@@ -13,38 +13,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class HarborModeSettingsTests
 {
-    private sealed class FakeKv : IKeyValueStore
-    {
-        public Dictionary<string, string> Storage { get; } = new();
-        // Tracking Get + Set call sites separately so we can pin the
-        // "no harbor key was even ATTEMPTED to be loaded" contract -
-        // a future regression that adds a LoadBool("harborMode.vN")
-        // would surface here even before the Storage dict shows
-        // anything.
-        public List<string> Gets { get; } = new();
-        public List<string> Sets { get; } = new();
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-        {
-            Gets.Add(key);
-            return Task.FromResult(Storage.TryGetValue(key, out var v) ? v : null);
-        }
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        {
-            Sets.Add(key);
-            Storage[key] = value;
-            return Task.CompletedTask;
-        }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        {
-            Storage.Remove(key);
-            return Task.CompletedTask;
-        }
-    }
-
     [Test]
     public async Task HarborMode_DefaultsFalse_OnFreshInitialize()
     {
-        var kv = new FakeKv();
+        var kv = new RecordingKv();
         var s = new AppSettingsService(kv);
         await s.InitializeAsync();
         await Assert.That(s.HarborMode).IsFalse();
@@ -53,7 +25,7 @@ public class HarborModeSettingsTests
     [Test]
     public async Task SetHarborModeAsync_FlipsFlag_WithoutPersisting()
     {
-        var kv = new FakeKv();
+        var kv = new RecordingKv();
         var s = new AppSettingsService(kv);
         await s.InitializeAsync();
 
@@ -64,7 +36,7 @@ public class HarborModeSettingsTests
         // mode should never come back on the next reload. Confirmed
         // by inspecting the fake KV: no key matching the harbor flag
         // should have been written.
-        bool anyHarborKey = kv.Storage.Keys.Any(k =>
+        bool anyHarborKey = kv.Values.Keys.Any(k =>
             k.Contains("harbor", StringComparison.OrdinalIgnoreCase));
         await Assert.That(anyHarborKey).IsFalse();
     }
@@ -77,7 +49,7 @@ public class HarborModeSettingsTests
         // OnSettingsChanged event. Without the fire, only the C#
         // flag would change; the rest of the bundle would lag until
         // the next unrelated settings tick.
-        var kv = new FakeKv();
+        var kv = new RecordingKv();
         var s = new AppSettingsService(kv);
         await s.InitializeAsync();
 
@@ -101,10 +73,10 @@ public class HarborModeSettingsTests
         // Simulate a previous run where someone (legitimately or via
         // a regression) wrote "true" under any plausible Harbor key.
         // After InitializeAsync the flag must still be false.
-        var kv = new FakeKv();
-        kv.Storage["harborMode"] = "true";
-        kv.Storage["harborMode.v1"] = "true";
-        kv.Storage["harbor"] = "true";
+        var kv = new RecordingKv();
+        kv.Values["harborMode"] = "true";
+        kv.Values["harborMode.v1"] = "true";
+        kv.Values["harbor"] = "true";
 
         var s = new AppSettingsService(kv);
         await s.InitializeAsync();
@@ -121,11 +93,11 @@ public class HarborModeSettingsTests
         // KV key the helm typed - catching that here means CI fails
         // the moment a load path appears, not after a helm complains
         // their forgotten Harbor mode came back on next sail.
-        var kv = new FakeKv();
+        var kv = new RecordingKv();
         var s = new AppSettingsService(kv);
         await s.InitializeAsync();
 
-        bool anyHarborKey = kv.Gets.Any(k =>
+        bool anyHarborKey = kv.Reads.Any(k =>
             k.Contains("harbor", StringComparison.OrdinalIgnoreCase));
         await Assert.That(anyHarborKey).IsFalse();
     }

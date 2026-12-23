@@ -119,7 +119,7 @@ public class ServiceClockTests
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(new FakeSettings());
-        services.AddSingleton<OnaPlotter.Services.IKeyValueStore>(new KeyValueStoreStub());
+        services.AddSingleton<OnaPlotter.Services.IKeyValueStore>(new InMemoryKv());
         services.AddSingleton<NavigationData>();
         services.AddSingleton<AisStore>();
         services.AddSingleton<TrackBuffer>();
@@ -145,16 +145,5 @@ public class ServiceClockTests
 
         await Assert.That(sp.GetRequiredService<TrackBuffer>()).IsNotNull();
         await Assert.That(sp.GetRequiredService<AppSettingsService>()).IsNotNull();
-    }
-
-    private sealed class KeyValueStoreStub : OnaPlotter.Services.IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _values = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default) =>
-            Task.FromResult(_values.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { _values[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { _values.Remove(key); return Task.CompletedTask; }
     }
 }

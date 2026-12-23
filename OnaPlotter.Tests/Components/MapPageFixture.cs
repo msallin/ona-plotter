@@ -65,7 +65,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public Task EngineGate { get; set; } = Task.CompletedTask;
 
     public FakeTrackApi Track { get; } = new();
-    public MemoryKeyValueStore Storage { get; } = new()
+    public HookedKv Storage { get; } = new()
     {
         // The first-visit cards were read on an earlier visit.
         Values = { ["hints.welcome.v1.dismissed"] = "1", ["hints.mapLongPress.v1.dismissed"] = "1" },
@@ -273,6 +273,17 @@ internal sealed class MapPageFixture : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _ctx.DisposeAsync();
+
+    internal sealed class HookedKv : InMemoryKv
+    {
+        /// <summary>Runs before a key is removed.</summary>
+        public Func<string, Task>? RemoveHook { get; set; }
+        public override async Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            if (RemoveHook is { } hook) await hook(key);
+            await base.RemoveAsync(key, ct);
+        }
+    }
 
     private sealed class Server(MapPageFixture page) : HttpMessageHandler
     {

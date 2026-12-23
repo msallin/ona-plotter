@@ -35,15 +35,4 @@ public class NightToggleTests
         await NightToggle.ToggleAsync(svc, "dusk");
         await Assert.That(svc.NightMode).IsFalse();
     }
-
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _d = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(_d.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { _d[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { _d.Remove(key); return Task.CompletedTask; }
-    }
 }

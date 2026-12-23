@@ -846,7 +846,7 @@ public class AlarmManagerTests
     {
         // The ledger is persisted: a page reload mid-snooze keeps the boat
         // quiet on the chart as well as on the banner.
-        var kv = new InMemoryKeyValueStore();
+        var kv = new InMemoryKv();
         var clock = new MutableClock();
         var time = new DelegateTimeProvider(() => clock.Now);
         var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
@@ -1029,17 +1029,6 @@ public class AlarmManagerTests
     }
 
     // --- Snooze persistence ----------------------------------------
-
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _s = [];
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(_s.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
-        { _s[k] = v; return Task.CompletedTask; }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { _s.Remove(k); return Task.CompletedTask; }
-    }
 
     private static AlarmManager NewMgrWithKv(IKeyValueStore kv, MutableClock clock, params IAlarmRule[] rules)
         => AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), kv: kv);
@@ -1406,7 +1395,7 @@ public class AlarmManagerTests
         // - otherwise the snooze list could double-up if a slow KV
         // read interleaved with a Snooze action between calls. The
         // _initialized flag guards this.
-        var kv = new CountingKv();
+        var kv = new RecordingKv();
         var clock = new MutableClock();
         var mgr = AlarmManagerFactory.Create(Array.Empty<IAlarmRule>(), new DelegateTimeProvider(() => clock.Now), kv: kv);
 
@@ -1414,24 +1403,7 @@ public class AlarmManagerTests
         await mgr.InitializeAsync();
         await mgr.InitializeAsync();
 
-        await Assert.That(kv.GetCount("alarmSnoozes.v1")).IsEqualTo(1);
-    }
-
-    // The InMemoryKv fake used here lives earlier in the file (around
-    // line 696) and is reused for the new InitializeAsync coverage above.
-    // Counting variant lives here because it's only needed for the
-    // idempotent-init test added in this round.
-    private sealed class CountingKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, int> _counts = [];
-        public int GetCount(string key) => _counts.GetValueOrDefault(key, 0);
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-        {
-            _counts[key] = _counts.GetValueOrDefault(key, 0) + 1;
-            return Task.FromResult<string?>(null);
-        }
-        public Task SetAsync(string key, string value, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RemoveAsync(string key, CancellationToken ct = default) => Task.CompletedTask;
+        await Assert.That(kv.Reads.Count(k => k == "alarmSnoozes.v1")).IsEqualTo(1);
     }
 
     // --- v2 server-side ack: DismissAsync fires AcknowledgeAsync ------

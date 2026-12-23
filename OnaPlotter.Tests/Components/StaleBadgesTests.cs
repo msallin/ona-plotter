@@ -155,17 +155,6 @@ public class StaleBadgesTests
         await Assert.That(cut.Markup).Contains("No live AWS");
     }
 
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _d = [];
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(_d.TryGetValue(key, out var v) ? v : null);
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        { _d[key] = value; return Task.CompletedTask; }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        { _d.Remove(key); return Task.CompletedTask; }
-    }
-
     private sealed class NullTrackApi : ITrackApi
     {
         public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)

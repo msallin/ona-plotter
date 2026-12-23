@@ -47,7 +47,7 @@ public class BenchProbesTests
     public async Task RunGuard_Marks_A_Run_And_Reports_The_Unfinished_One_Before_It()
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var store = new MemoryKeyValueStore();
+        var store = new InMemoryKv();
         var guard = new BenchRunGuard(store, time);
 
         await Assert.That(await guard.BeginAsync()).IsNull();
@@ -65,7 +65,7 @@ public class BenchProbesTests
     [Test]
     public async Task RunGuard_Reads_A_Mark_It_Cannot_Parse_As_None()
     {
-        var store = new MemoryKeyValueStore();
+        var store = new InMemoryKv();
         store.Values[BenchRunGuard.StorageKey] = "yesterday";
         var guard = new BenchRunGuard(store, new FakeTimeProvider(TestClock.FixedUtcNow));
         await Assert.That(await guard.BeginAsync()).IsNull();

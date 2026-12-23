@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Places;
 
 namespace OnaPlotter.Tests.Services.Places;
@@ -11,17 +10,6 @@ namespace OnaPlotter.Tests.Services.Places;
 /// </summary>
 public class CachingPlaceSearchServiceTests
 {
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _s = [];
-        public Task<string?> GetAsync(string k, CancellationToken ct = default)
-            => Task.FromResult(_s.TryGetValue(k, out var v) ? v : null);
-        public Task SetAsync(string k, string v, CancellationToken ct = default)
-        { _s[k] = v; return Task.CompletedTask; }
-        public Task RemoveAsync(string k, CancellationToken ct = default)
-        { _s.Remove(k); return Task.CompletedTask; }
-    }
-
     private sealed class CountingInner : IPlaceSearchService
     {
         public int CallCount { get; private set; }

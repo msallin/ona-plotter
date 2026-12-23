@@ -64,7 +64,7 @@ public class CpaScenarioTests
     {
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(TestClock.FixedUtcNow));
         public FakeSettings Settings { get; } = new();
-        public InMemoryKeyValueStore Kv { get; } = new();
+        public InMemoryKv Kv { get; } = new();
         public NavigationData Own { get; }
         public AisStore Ais { get; }
         public FakeCollisionAlertSource Source { get; } = new();

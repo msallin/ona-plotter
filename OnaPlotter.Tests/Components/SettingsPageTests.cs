@@ -50,7 +50,7 @@ public sealed class SettingsPageTests
     private static AppSettingsService AddServices(BunitContext ctx)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        var storage = new MemoryKeyValueStore();
+        var storage = new InMemoryKv();
         var settings = new AppSettingsService(storage);
         var s = ctx.Services;
         s.AddLogging();

@@ -1,6 +1,5 @@
 using System.Net;
 using Microsoft.Extensions.Time.Testing;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Auth;
 
 namespace OnaPlotter.Tests;
@@ -97,7 +96,7 @@ public class AuthHandlerTests
         // the next request goes anonymous (no doomed retry behind the
         // helm's back).
         await Assert.That(store.Token).IsNull();
-        await Assert.That(kv.Get("auth.token.v1")).IsNull();
+        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
     }
 
     // A login lands while a request is out, sent without a token (null) or
@@ -123,7 +122,7 @@ public class AuthHandlerTests
 
         await Assert.That(inner.LastRequest!.Headers.Authorization?.Parameter).IsEqualTo(sentWith);
         await Assert.That(store.Token).IsEqualTo("jwt-new");
-        await Assert.That(kv.Get("auth.token.v1")).IsEqualTo("jwt-new");
+        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsEqualTo("jwt-new");
     }
 
     // An expired token is not sent, so the 401 is an anonymous request's.
@@ -178,23 +177,6 @@ public class AuthHandlerTests
         {
             LastRequest = request;
             return Task.FromResult(respond(request));
-        }
-    }
-
-    private sealed class InMemoryKv : IKeyValueStore
-    {
-        private readonly Dictionary<string, string> _data = new();
-        public string? Get(string key) => _data.TryGetValue(key, out var v) ? v : null;
-        public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult(Get(key));
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-        {
-            _data[key] = value;
-            return Task.CompletedTask;
-        }
-        public Task RemoveAsync(string key, CancellationToken ct = default)
-        {
-            _data.Remove(key);
-            return Task.CompletedTask;
         }
     }
 }
