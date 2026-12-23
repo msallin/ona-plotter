@@ -215,7 +215,7 @@ public static class Cpa
             }
         }
 
-        return new Passage(cpa / 1852.0, t / 60.0, currentSepM / 1852.0,
+        return new Passage(cpa / Format.MetersPerNm, t / 60.0, currentSepM / Format.MetersPerNm,
             Math.Sqrt(a), bow, ownStationary, rx, ry);
     }
 

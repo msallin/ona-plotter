@@ -110,8 +110,7 @@ public static class BenchScript
     /// <summary>Track Lissajous half-extent, nautical miles.</summary>
     public const double TrackHalfNm = 2.5;
 
-    private const double MetresPerNm = 1852;
-    private const double MetresPerKn = 1852.0 / 3600.0;
+    private const double MetresPerKn = Format.MetersPerNm / 3600.0;
     private const double MetresPerDegLat = 111_320;
 
     /// <summary>Camera at <paramref name="t"/> since the loop started.
@@ -222,7 +221,7 @@ public static class BenchScript
     private static IconMotion[] BuildMotions()
     {
         var rng = new SplitMix64(Seed);
-        double halfM = IconBoxHalfNm * MetresPerNm;
+        double halfM = IconBoxHalfNm * Format.MetersPerNm;
         var motions = new IconMotion[IconCount];
         for (int i = 0; i < IconCount; i++)
         {
@@ -285,7 +284,7 @@ public static class BenchScript
     /// and one speed bucket per point.</summary>
     public static (double[] LonLat, byte[] Bucket) Track()
     {
-        double halfM = TrackHalfNm * MetresPerNm;
+        double halfM = TrackHalfNm * Format.MetersPerNm;
         double cosLat = Math.Cos(CentreLat * Math.PI / 180);
         var lonLat = new double[TrackPointCount * 2];
         var bucket = new byte[TrackPointCount];

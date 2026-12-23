@@ -102,11 +102,11 @@ else
     /// <summary>A short distance reads in metres: "50 m" below 0.1 nm,
     /// else "0.25 nm".</summary>
     private static string Distance(double nm) => nm < 0.1
-        ? $"{Math.Round(nm * 1852):F0} m"
+        ? $"{Math.Round(nm * Format.MetersPerNm):F0} m"
         : $"{Nm(nm)} nm";
 
     /// <summary>" (50 m)" after a custom value below 0.1 nm.</summary>
-    private static string MetresHint(double nm) => nm < 0.1 ? $" ({Math.Round(nm * 1852):F0} m)" : "";
+    private static string MetresHint(double nm) => nm < 0.1 ? $" ({Math.Round(nm * Format.MetersPerNm):F0} m)" : "";
     private static string Min(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
 
     /// <summary>Non-numeric input keeps the existing value; the service

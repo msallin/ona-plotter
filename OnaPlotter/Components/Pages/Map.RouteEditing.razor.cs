@@ -302,7 +302,7 @@ public partial class Map
     private static string RouteLabel(SignalkRoute route) => string.IsNullOrEmpty(route.Name) ? route.Id : route.Name;
 
     private static string RouteStats(double[][] coords) =>
-        $"{coords.Length} WP / {RouteProgress.TotalDistanceMeters(coords) / 1852.0:F1} nm";
+        $"{coords.Length} WP / {RouteProgress.TotalDistanceMeters(coords) / Format.MetersPerNm:F1} nm";
 
     /// <summary>Reads the drawing into the panel. False when it cannot be
     /// read, or its edit has ended. It keeps no draft: twice a second would be
