@@ -189,7 +189,9 @@ internal sealed class LabelPass
 
     // Whether the label cannot reach the viewport, whatever it measures: a
     // long name far left of the view may still end inside it, so the bound
-    // grows with the text. Never true for a label Place would show.
+    // grows with the text. The one label skipped that Place could show is one
+    // shown last pass whose text is now much shorter and not measured yet:
+    // Place would stand it in at the size of the longer text.
     private bool IsFarOutside(ScreenPoint anchor, in LabelCandidate c, ILabelMetrics metrics)
     {
         double outside = Math.Max(
