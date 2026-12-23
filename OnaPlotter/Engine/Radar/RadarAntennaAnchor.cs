@@ -18,6 +18,8 @@ namespace OnaPlotter.Engine.Radar;
 /// of own boat (both come from the same navigation feed; a larger gap is a
 /// stale or simulated radar position), or when own boat is unknown.</item>
 /// </list>
+/// Unlike the JS, the distance is the short way round, so an antenna across
+/// the antimeridian is believed.
 /// The JS also throttles antenna-driven moves (250 ms, and under one
 /// screen pixel at an unchanged range nothing moves); those are the map
 /// host's, which knows the pixel size. Nothing here allocates.
