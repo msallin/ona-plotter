@@ -1,0 +1,63 @@
+@* The wind rose's rings and labels, drawn inside its SVG. Without
+   parameters it renders once: nothing on it depends on the wind. *@
+
+@* Background circles. Stroke uses the theme token so the
+   grid follows night / light / high-contrast modes. *@
+@for (int i = 1; i <= WindRoseScale.RingCount; i++)
+{
+    double r = i * WindRoseScale.MaxRadius / WindRoseScale.RingCount;
+    <circle cx="@WindRoseScale.Center" cy="@WindRoseScale.Center" r="@r" fill="none"
+            style="stroke: var(--sk-border);" stroke-width="0.5" />
+}
+
+@* Compass direction lines + labels. Cardinals (N/E/S/W) are
+   emphasised: larger size, weight 600, full --sk-text colour
+   so the eye anchors on them at a glance. Numeric inter-
+   mediates stay muted. Standard compass-rose convention. *@
+@foreach (var deg in CompassDegrees)
+{
+    double rad = deg * Math.PI / 180.0;
+    var (x1, y1) = WindRoseScale.At(rad, 20);
+    var (x2, y2) = WindRoseScale.At(rad, WindRoseScale.MaxRadius);
+    var (lx, ly) = WindRoseScale.At(rad, WindRoseScale.MaxRadius + 14);
+    bool isCardinal = deg is 0 or 90 or 180 or 270;
+    <line x1="@x1" y1="@y1" x2="@x2" y2="@y2"
+          style="stroke: var(--sk-border);" stroke-width="0.5" />
+    @* Cardinals get an accent-tinted fill instead of plain
+       text colour so they pop under sun glare / polarised
+       lenses where bold weight alone disappears. Numeric
+       inter-mediates stay muted to keep the hierarchy. *@
+    @SvgText(lx, ly, CompassLabel(deg),
+        isCardinal ? "var(--sk-accent)" : "var(--sk-text-muted)",
+        isCardinal ? 14 : 10,
+        fontWeight: isCardinal ? "700" : null)
+}
+
+@* Speed ring labels (knots). Placed just INSIDE each ring at
+   the top so the outermost ("30 kn") doesn't crowd the
+   cardinal label sitting outside the ring. Token colour, no
+   hex literal. *@
+@for (int i = 1; i <= WindRoseScale.RingCount; i++)
+{
+    double r = i * WindRoseScale.MaxRadius / WindRoseScale.RingCount;
+    double kn = i * WindRoseScale.MaxSpeedKn / WindRoseScale.RingCount;
+    @SvgText(WindRoseScale.Center + 4, WindRoseScale.Center - r + 12, $"{kn:F0} kn",
+        "var(--sk-text-muted)", 10, anchor: "start")
+}
+
+@code {
+    private static readonly int[] CompassDegrees = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+
+    private static string CompassLabel(int deg) => deg switch
+    {
+        0 => "N", 90 => "E", 180 => "S", 270 => "W",
+        _ => deg.ToString()
+    };
+
+    /// <summary>Uses a style fill rather than the fill attribute so callers
+    /// can pass CSS var() tokens.</summary>
+    private static MarkupString SvgText(double x, double y, string content, string fill, int fontSize,
+        string? fontWeight = null, string anchor = "middle")
+        => new(OnaPlotter.Utilities.SvgText.Element(x, y, content, styleFill: fill, fontSize: fontSize,
+            fontWeight: fontWeight, anchor: anchor, coordFormat: null));
+}

@@ -1,0 +1,33 @@
+@* The wind rose's history dots, drawn inside its SVG. Up to a thousand
+   circles, which change only when a sample arrives or leaves the window:
+   the page renders with every wind reading, this component does not. *@
+
+@* Grouped so night mode can red-shift the viridis speed ramp in one place
+   (.wind-rose-speed in app.css); every other stroke on the rose is
+   token-driven. *@
+<g class="wind-rose-speed">
+    @foreach (long number in Range.Numbers)
+    {
+        var dot = Dots[number];
+        <circle @key="number" cx="@dot.X" cy="@dot.Y" r="2.5" fill="@dot.Color" opacity="0.6" />
+    }
+</g>
+
+@code {
+    [Parameter, EditorRequired] public required WindDotBuffer Dots { get; set; }
+
+    /// <summary>The dots of <see cref="Dots"/> to draw. The buffer itself
+    /// is one object for the life of the page, so a change shows here.</summary>
+    [Parameter, EditorRequired] public WindDotRange Range { get; set; }
+
+    private WindDotRange _drawn;
+    private bool _changed;
+
+    protected override void OnParametersSet()
+    {
+        _changed = Range != _drawn;
+        _drawn = Range;
+    }
+
+    protected override bool ShouldRender() => _changed;
+}
