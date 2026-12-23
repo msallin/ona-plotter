@@ -112,6 +112,27 @@ public class SignalkConnectSeedingTests
     }
 
     [Test]
+    public async Task VesselNames_AFailedRead_LeavesTheWaitAsItIs()
+    {
+        using var cts = new CancellationTokenSource();
+        var names = new NamesRead();
+        names.Track(Unnamed);
+        names.Seeding.StartOnConnect(cts.Token);
+        await names.WaitOutAsync(minutes: 2, occurrence: 1);
+        await names.Clock.WaitForTimerAsync(TimeSpan.FromMinutes(4), 1);
+
+        // It says nothing about the names the server has.
+        names.Answer = "not JSON";
+        names.Clock.Advance(TimeSpan.FromMinutes(4));
+        await names.Clock.WaitForTimerAsync(TimeSpan.FromMinutes(4), 2);
+
+        names.Answer = "{}";
+        names.Clock.Advance(TimeSpan.FromMinutes(4));
+        await names.Clock.WaitForTimerAsync(TimeSpan.FromMinutes(8), 1);
+        await cts.CancelAsync();
+    }
+
+    [Test]
     public async Task VesselNames_AreReadSoonAgain_AfterAReconnect()
     {
         using var first = new CancellationTokenSource();
