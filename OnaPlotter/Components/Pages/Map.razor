@@ -662,7 +662,7 @@
     private DotNetObjectReference<Map>? dotNetRef;
     private bool follow;
     private bool nightMode;
-    /// <summary>True while at least one notifications.mob.* entry is
+    /// <summary>True while at least one MOB notification is
     /// in the active set. Computed off the store, not a standalone
     /// field, so a remote MOB raised by another plotter (or a
     /// reload-recovered one) flips the bar-button state without us
@@ -670,7 +670,7 @@
     /// exist; this is purely a UI computed value.</summary>
     private bool mobActive => AnyMobShowing(NotificationStore.Active);
 
-    /// <summary>True when a <c>notifications.mob.*</c> entry is showing;
+    /// <summary>True when a MOB notification is showing;
     /// one hidden by an acknowledge (non-emergency MOB states only) does
     /// not count.</summary>
     internal static bool AnyMobShowing(IEnumerable<OnaPlotter.Services.ServerNotifications.ServerNotification> active)

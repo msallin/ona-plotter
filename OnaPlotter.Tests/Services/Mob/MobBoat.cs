@@ -33,7 +33,8 @@ internal sealed class MobBoat : IDisposable
     /// <c>Complete</c> answers it, acting first if it has not.</summary>
     public sealed record Request(string Verb, string Id, DateTimeOffset SentAt, Action Land, Action<Outcome> Complete);
 
-    /// <param name="Tail">The alarm is at notifications.mob.&lt;Tail&gt;.</param>
+    /// <param name="Tail">The alarm is at notifications.mob.&lt;Tail&gt;, or
+    /// at the path without a name (<see cref="Bare"/>).</param>
     /// <param name="RaisedAt">Null for a plugin's: the server only dates
     /// those raised through its API, and adds its own fix to them.</param>
     /// <param name="Data">Where the plotter that raised it says it
@@ -116,7 +117,7 @@ internal sealed class MobBoat : IDisposable
     // ---- What the helm sees ----------------------------------------
 
     public IEnumerable<string> ShownMobs => Store.Active
-        .Where(n => MobPath.Is(n.Path))
+        .Where(n => n.Path.StartsWith("notifications.mob", StringComparison.Ordinal))
         .Select(n => n.Message ?? "");
 
     public ServerNotification? ShownAt(string id) =>
@@ -145,16 +146,20 @@ internal sealed class MobBoat : IDisposable
     /// raised here and got no answer.</summary>
     public bool WasLeftInTheDark(string message) => _unread.Any(tail => RaisedAt(tail) == message);
 
-    /// <summary>Another plotter raises a MOB. Returns the tail of its
-    /// path.</summary>
-    public string RaiseElsewhere(string message)
+    /// <summary>Another plotter raises a MOB, at a path of its own unless
+    /// told where. Returns the tail of its path.</summary>
+    public string RaiseElsewhere(string message, string? tail = null)
     {
         var id = NextId();
-        return ServerRaise(message, id, MobEndpointOnly ? id : NextId(), Clock.GetUtcNow());
+        return ServerRaise(message, id, tail ?? (MobEndpointOnly ? id : NextId()), Clock.GetUtcNow());
     }
 
+    /// <summary>Stands for the tail of the path
+    /// <c>notifications.mob</c>.</summary>
+    public const string Bare = "notifications.mob";
+
     /// <summary>The tail of the path the plugin raises its MOBs on.</summary>
-    public const string PluginTail = "beacon";
+    public string PluginTail { get; init; } = "beacon";
     private string? _pluginAlarmId;
 
     /// <summary>A plugin raises a MOB: always at the same path, with the

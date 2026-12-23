@@ -19,9 +19,9 @@ public class MobServiceFaultTests
         await Assert.That(boat.ServerMobs.Select(m => m.Message).Order()).IsEquivalentTo(messages);
     }
 
-    private static MobBoat Online()
+    private static MobBoat Online(string pluginTail = "beacon")
     {
-        var boat = new MobBoat();
+        var boat = new MobBoat { PluginTail = pluginTail };
         boat.Connect();
         return boat;
     }
@@ -323,9 +323,11 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Alarm_That_Cannot_Be_Cleared_Stays_Hidden_And_The_Helm_Is_Told_Once()
+    [Arguments("beacon")]
+    [Arguments(MobBoat.Bare)]
+    public async Task Alarm_That_Cannot_Be_Cleared_Stays_Hidden_And_The_Helm_Is_Told_Once(string pluginTail)
     {
-        using var boat = Online();
+        using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         await boat.Service.ClearAllAsync();
@@ -340,7 +342,7 @@ public class MobServiceFaultTests
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
 
         // The plugin's next MOB comes at the same path with the same id.
-        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.ClearElsewhere(boat.PluginTail);
         boat.RaiseFromPlugin("Y");
         boat.DeliverStream();
         await Up(boat, "Y");
@@ -366,9 +368,11 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Second_Person_A_Plugin_Reports_Shows_After_The_First_Was_Cancelled()
+    [Arguments("beacon")]
+    [Arguments(MobBoat.Bare)]
+    public async Task Second_Person_A_Plugin_Reports_Shows_After_The_First_Was_Cancelled(string pluginTail)
     {
-        using var boat = Online();
+        using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("Anna overboard");
         boat.DeliverStream();
         await boat.Service.ClearAllAsync();
@@ -379,14 +383,16 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Next_Mob_Of_A_Plugin_Shows_When_The_End_Of_The_Cancelled_One_Was_Missed()
+    [Arguments("beacon")]
+    [Arguments(MobBoat.Bare)]
+    public async Task Next_Mob_Of_A_Plugin_Shows_When_The_End_Of_The_Cancelled_One_Was_Missed(string pluginTail)
     {
-        using var boat = Online();
+        using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         await boat.Service.ClearAllAsync();
         boat.Drop();
-        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.ClearElsewhere(boat.PluginTail);
         // Nothing tells it from the cancelled one.
         boat.RaiseFromPlugin("X");
         boat.Settle();
@@ -394,16 +400,18 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Waiting_Cancel_Leaves_The_Next_Mob_Of_A_Plugin_Alone(bool reload)
+    [Arguments("beacon", false)]
+    [Arguments("beacon", true)]
+    [Arguments(MobBoat.Bare, false)]
+    [Arguments(MobBoat.Bare, true)]
+    public async Task Waiting_Cancel_Leaves_The_Next_Mob_Of_A_Plugin_Alone(string pluginTail, bool reload)
     {
-        using var boat = Online();
+        using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         boat.Drop();
         await boat.Service.ClearAllAsync();
-        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.ClearElsewhere(boat.PluginTail);
         boat.RaiseFromPlugin("Y");
         if (reload) boat.Reload();
 
@@ -413,14 +421,16 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Next_Mob_Of_A_Plugin_Arms_After_A_Cancel_The_Server_Never_Got()
+    [Arguments("beacon")]
+    [Arguments(MobBoat.Bare)]
+    public async Task Next_Mob_Of_A_Plugin_Arms_After_A_Cancel_The_Server_Never_Got(string pluginTail)
     {
-        using var boat = Online();
+        using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         boat.FailingVerbs.Add("DELETE");
         await boat.Service.ClearAllAsync();
-        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.ClearElsewhere(boat.PluginTail);
         boat.DeliverStream();
         boat.Drop();
         boat.Reload();
@@ -682,14 +692,66 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Reload_Keeps_The_State_And_Alarm_Id_Of_A_Mob()
+    [Arguments("notifications.mob.beacon")]
+    [Arguments("notifications.mob")]
+    [Arguments("notifications.mob.")]
+    public async Task Lost_Link_And_Reload_Keep_The_State_And_Alarm_Id_Of_A_Mob_Until_It_Is_Cancelled(string path)
     {
         using var boat = Online();
-        boat.Store.Apply(MobPath.Of("beacon"), "alarm", "X", "alarm-id");
+        boat.Store.Apply(path, "alarm", "X", "alarm-id");
         boat.Drop();
+        await Assert.That(boat.Store.Contains(path)).IsTrue();
         boat.Reload();
-        await Assert.That(boat.ShownAt("beacon")!.State).IsEqualTo("alarm");
-        await Assert.That(boat.ShownAt("beacon")!.Id).IsEqualTo("alarm-id");
+        await Assert.That(boat.Store.TryGet(path, out var entry)).IsTrue();
+        await Assert.That(entry!.State).IsEqualTo("alarm");
+        await Assert.That(entry.Id).IsEqualTo("alarm-id");
+
+        await boat.Service.ClearAllAsync();
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+    }
+
+    [Test]
+    public async Task Mob_At_The_Bare_Path_Is_Taken_From_The_List_Cleared_On_The_Server_And_Arms_Again()
+    {
+        using var boat = new MobBoat();
+        boat.RaiseElsewhere("X", MobBoat.Bare);
+        boat.Connect();
+        // Nothing on the stream tells of it.
+        boat.LoseStream();
+        await Up(boat, "X");
+
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.ServerMobs).IsEmpty();
+        // The device's next one, before the end of the first is delivered.
+        boat.RaiseElsewhere("X", MobBoat.Bare);
+        boat.DeliverStream();
+        await Up(boat, "X");
+        await Assert.That(boat.Toasts.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Mob_At_The_Bare_Path_And_One_Raised_Here_End_Apart()
+    {
+        using var boat = Online(MobBoat.Bare);
+        await boat.Service.RaiseAsync("own", Lat, Lon);
+        boat.RaiseFromPlugin("X");
+        boat.DeliverStream();
+        await Up(boat, "X", "own");
+
+        boat.ClearElsewhere(MobBoat.Bare);
+        boat.DeliverStream();
+        await Up(boat, "own");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+
+        boat.RaiseFromPlugin("Y");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        boat.Settle();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        // Only the device ends its own on the server.
+        await Assert.That(boat.ServerMobs.Select(m => m.Message)).IsEquivalentTo(["Y"]);
     }
 
     [Test]
@@ -869,6 +931,7 @@ public class MobServiceFaultTests
         for (int i = 0; i < ServerNotificationStore.MaxActiveNotifications; i++)
             boat.Store.Apply($"notifications.junk.{i}", "alert", null);
         await boat.Service.RaiseAsync("A", null, null);
-        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+        boat.Store.Apply("notifications.mob", "emergency", "X");
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A", "X"]);
     }
 }

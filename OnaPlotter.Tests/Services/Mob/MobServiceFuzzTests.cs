@@ -8,7 +8,8 @@ namespace OnaPlotter.Tests.Services.Mob;
 /// requests fail, wait or lose their answer, storage fails, the page reloads
 /// and the server restarts. Some servers only have the MOB endpoint, some
 /// clear nothing, some pages have storage that hangs or a part that fails at
-/// every alarm. A MOB nobody cancelled shows at every step, one cancelled
+/// every alarm. The plugin raises at a named path or at
+/// <c>notifications.mob</c>. A MOB nobody cancelled shows at every step, one cancelled
 /// here does not, and once the link works the server, the alarms and the
 /// chart pins agree. ONA_FUZZ_SEEDS sets the number of runs.
 /// </summary>
@@ -63,9 +64,10 @@ public class MobServiceFuzzTests
             MobEndpointOnly = random.Next(4) == 0,
             ClearsNothing = random.Next(10) == 0,
             SubscriberThrows = random.Next(8) == 0,
+            PluginTail = random.Next(2) == 0 ? MobBoat.Bare : "beacon",
         };
         boat.Disk.Hanging = random.Next(10) == 0;
-        steps.Add($"MOB endpoint only {boat.MobEndpointOnly}, clears nothing {boat.ClearsNothing}, subscriber throws {boat.SubscriberThrows}, storage hangs {boat.Disk.Hanging}");
+        steps.Add($"plugin at {boat.PluginTail}, MOB endpoint only {boat.MobEndpointOnly}, clears nothing {boat.ClearsNothing}, subscriber throws {boat.SubscriberThrows}, storage hangs {boat.Disk.Hanging}");
         var mobs = new List<Mob>();
         var calls = new List<Task>();
         if (random.Next(2) == 0) boat.Connect();
@@ -105,7 +107,7 @@ public class MobServiceFuzzTests
             }
             case 3 or 4:
             {
-                var shown = boat.Store.Active.Where(n => MobPath.Is(n.Path))
+                var shown = boat.Store.Active.Where(n => n.Path.StartsWith("notifications.mob", StringComparison.Ordinal))
                     .OrderBy(n => n.Message).ToArray();
                 if (shown.Length == 0) return "-";
                 var entry = shown[random.Next(shown.Length)];
@@ -120,7 +122,7 @@ public class MobServiceFuzzTests
             case 6:
             {
                 // Where the server clears nothing, only the plugin ends its own.
-                var active = boat.ServerMobs.Where(m => !boat.ClearsNothing || m.Tail == MobBoat.PluginTail).ToArray();
+                var active = boat.ServerMobs.Where(m => !boat.ClearsNothing || m.Tail == boat.PluginTail).ToArray();
                 if (active.Length == 0) return "-";
                 var (id, message) = active[random.Next(active.Length)];
                 var mob = mobs.Find(m => m.Message == message)!;

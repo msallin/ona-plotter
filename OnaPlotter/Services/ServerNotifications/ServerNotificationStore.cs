@@ -166,7 +166,7 @@ public sealed class ServerNotificationStore
     /// path is not armed. Avoids the <see cref="Active"/> snapshot
     /// allocation that <c>MobService.ReconcileMobPath</c> + the MOB
     /// retry-loop's "is this path still active?" probe would otherwise
-    /// pay on every notifications.mob.* mutation (synthetic apply, server WS
+    /// pay on every MOB mutation (synthetic apply, server WS
     /// echo, clear, plus the reconcile re-firing OnPathChanged). Same
     /// dictionary the writers use; the contract is "the entry visible
     /// inside an OnPathChanged handler is the one just applied".</summary>

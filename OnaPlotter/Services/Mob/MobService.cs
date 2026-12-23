@@ -32,7 +32,10 @@ namespace OnaPlotter.Services.Mob;
 /// alarm's id, which the server makes up per POST. A server that refuses
 /// that request gets the MOB through <c>/notifications/mob</c>, which
 /// names the path after the alarm id. That entry is a twin of the
-/// synthetic until <see cref="ReconcileMobPath"/> drops the latter.</para>
+/// synthetic until <see cref="ReconcileMobPath"/> drops the latter. Other
+/// devices raise at a path they use again, among them
+/// <c>notifications.mob</c> itself. Everything here is kept by the key of
+/// the path (<see cref="MobPath"/>).</para>
 ///
 /// <para><b>What ends a MOB</b>: a cancel here, or the server's explicit
 /// word that its state is normal. A lost link, silence or a list without
@@ -855,7 +858,8 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <summary>Plotters name each MOB's path by a UUID of its own. Any
-    /// other tail is a plugin's, which raises all its MOBs there.</summary>
+    /// other is a plugin's or device's, which raises all its MOBs
+    /// there.</summary>
     private static bool NamesOneMob(string tail) => Guid.TryParse(tail, out _);
 
     /// <summary>Asked by the store before a MOB arms: whether this very one
@@ -1172,7 +1176,7 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>Reconciliation: any notifications.mob.* path mutated
+    /// <summary>Reconciliation: any MOB path mutated
     /// in the store. When an armed one is the server's entry for a pending
     /// raise, the raise is retired, and with it the synthetic if that is
     /// at another path (a raise through <c>/notifications/mob</c>), so the
@@ -1181,7 +1185,6 @@ public sealed class MobService : IMobService, IDisposable
     {
         if (!MobPath.Is(path)) return;
         var serverId = MobPath.KeyOf(path);
-        if (string.IsNullOrEmpty(serverId)) return;
         bool shown = _store.TryGet(path, out var entry);
         MarkChanged(serverId, over: !shown);
         if (!shown)

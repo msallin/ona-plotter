@@ -68,7 +68,7 @@ public sealed class GeoJsonProperties
     /// regular waypoint dot. The flag stays set forever after the
     /// MOB is raised so the helm has a persistent history. The
     /// audible alarm + banner pipeline is independent (driven by
-    /// the SignalK <c>notifications.mob.*</c> path); see
+    /// the MOB notification); see
     /// <see cref="MobAlarmId"/> for the correlation.</summary>
     [JsonPropertyName("isMob")]
     public bool? IsMob { get; set; }

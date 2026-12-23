@@ -141,7 +141,7 @@ public class SignalkDeltaDispatcherTests
     public async Task ResetOnDisconnect_DropsNotificationsAndAtons_KeepsAis()
     {
         var r = NewRig();
-        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"notifications.mob","value":{"state":"emergency"}}]}]}""");
+        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"notifications.fire","value":{"state":"emergency"}}]}]}""");
         Dispatch(r, """{"context":"atons.urn:mrn:imo:mmsi:992351234","updates":[{"values":[{"path":"name","value":"BUOY"}]}]}""");
         Dispatch(r, """{"context":"vessels.urn:mrn:imo:mmsi:444444444","updates":[{"values":[{"path":"name","value":"X"}]}]}""");
 
