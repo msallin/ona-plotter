@@ -4,6 +4,7 @@
 @using OnaPlotter.Services
 @using OnaPlotter.Services.Api
 @using OnaPlotter.Models
+@using OnaPlotter.Components.Wind
 @implements IDisposable
 @inject SignalkClient SignalkClient
 @inject IPolarService Polar
@@ -185,82 +186,14 @@
                         @emptyState.Detail
                     </div>
                 }
-                <svg class="wind-rose-svg" viewBox="0 0 @Size @Size">
-        @* Background circles. Stroke uses the theme token so the
-           grid follows night / light / high-contrast modes. *@
-        @for (int i = 1; i <= RingCount; i++)
-        {
-            double r = i * ringSpacing;
-            <circle cx="@Cx" cy="@Cy" r="@r" fill="none"
-                    style="stroke: var(--sk-border);" stroke-width="0.5" />
-        }
+                <svg class="wind-rose-svg" viewBox="0 0 @WindRoseScale.Size @WindRoseScale.Size">
+        <WindRoseDial />
 
-        @* Compass direction lines + labels. Cardinals (N/E/S/W) are
-           emphasised: larger size, weight 600, full --sk-text colour
-           so the eye anchors on them at a glance. Numeric inter-
-           mediates stay muted. Standard compass-rose convention. *@
-        @foreach (var deg in compassDegrees)
-        {
-            var (x1, y1) = Dial.Point(Cx, Cy, deg, 20);
-            var (x2, y2) = Dial.Point(Cx, Cy, deg, MaxRadius);
-            var (lx, ly) = Dial.Point(Cx, Cy, deg, MaxRadius + 14);
-            bool isCardinal = deg is 0 or 90 or 180 or 270;
-            <line x1="@x1" y1="@y1" x2="@x2" y2="@y2"
-                  style="stroke: var(--sk-border);" stroke-width="0.5" />
-            @* Cardinals get an accent-tinted fill instead of plain
-               text colour so they pop under sun glare / polarised
-               lenses where bold weight alone disappears. Numeric
-               inter-mediates stay muted to keep the hierarchy. *@
-            @SvgText(lx, ly, CompassLabel(deg),
-                isCardinal ? "var(--sk-accent)" : "var(--sk-text-muted)",
-                isCardinal ? 14 : 10,
-                fontWeight: isCardinal ? "700" : null)
-        }
-
-        @* Speed ring labels (knots). Placed just INSIDE each ring at
-           the top so the outermost ("30 kn") doesn't crowd the
-           cardinal label sitting outside the ring. Token colour, no
-           hex literal. *@
-        @for (int i = 1; i <= RingCount; i++)
-        {
-            double r = i * ringSpacing;
-            double kn = i * speedPerRing;
-            @SvgText(Cx + 4, Cy - r + 12, $"{kn:F0} kn",
-                "var(--sk-text-muted)", 10, anchor: "start")
-        }
-
-        @* Historical wind data points, filtered to the unified
-           window. The list is kept up to 24 h so picking a shorter
-           window (e.g. "10m") doesn't discard data that a re-widening
-           to "1h" would have to re-fetch.
-
-           Subsampled at render time: an 8 h / 16 h / 24 h pick would
-           otherwise spawn 5760 / 11520 / 17280 SVG circles per frame,
-           which Blazor's diff can't keep up with at the throttled 6.7
-           Hz render rate (page freezes within seconds of the pick).
-           Cap rendered dots at MaxRenderedRoseDots; the helm can't
-           visually distinguish denser scatter on the rose anyway. *@
-        @{
-            DateTime windowCutoff = DateTime.UtcNow - TimeSpan.FromMinutes(windowMinutes);
-            int visibleDotCount = 0;
-            for (int i = 0; i < windPoints.Count; i++)
-                if (windPoints[i].Time >= windowCutoff) visibleDotCount++;
-            int roseStride = visibleDotCount > MaxRenderedRoseDots
-                ? (int)Math.Ceiling(visibleDotCount / (double)MaxRenderedRoseDots)
-                : 1;
-            int dotIdx = 0;
-        }
-        @* Grouped so night mode can red-shift the viridis speed ramp
-           in one place (.wind-rose-speed in app.css); every other
-           stroke on this SVG is token-driven. *@
-        <g class="wind-rose-speed">
-            @foreach (var pt in windPoints)
-            {
-                if (pt.Time < windowCutoff) continue;
-                if (dotIdx++ % roseStride != 0) continue;
-                <circle cx="@pt.X" cy="@pt.Y" r="2.5" fill="@pt.Color" opacity="0.6" />
-            }
-        </g>
+        @* Filtered to the unified window. The buffer is kept up to 24 h so
+           picking a shorter window (e.g. "10m") doesn't discard data that
+           a re-widening to "1h" would have to re-fetch. *@
+        <WindRoseDots Dots="_dots"
+                      Range="_dots.Visible(DateTime.UtcNow - TimeSpan.FromMinutes(windowMinutes), MaxRenderedRoseDots)" />
 
         @* Polar curve overlay (when polar loaded and TWS available) *@
         @if (Polar.HasPolar && SignalkClient.Data.WindSpeedTrue is not null)
@@ -272,18 +205,14 @@
                 var sb = new System.Text.StringBuilder();
                 foreach (var (twa, spd) in curve)
                 {
-                    double frac = Math.Min(spd / MaxSpeedKn, 1.0);
-                    double r = frac * MaxRadius;
-                    var (px, py) = Dial.Point(Cx, Cy, twa, r);
+                    var (px, py) = WindRoseScale.At(twa * Math.PI / 180.0, WindRoseScale.RadiusOf(spd));
                     if (sb.Length > 0) sb.Append(' ');
                     sb.Append($"{px:F1},{py:F1}");
                 }
                 // Mirror for port side (negative angles).
                 for (int i = curve.Length - 1; i >= 0; i--)
                 {
-                    double frac = Math.Min(curve[i].Speed / MaxSpeedKn, 1.0);
-                    double r = frac * MaxRadius;
-                    var (px, py) = Dial.Point(Cx, Cy, -curve[i].Twa, r);
+                    var (px, py) = WindRoseScale.At(-curve[i].Twa * Math.PI / 180.0, WindRoseScale.RadiusOf(curve[i].Speed));
                     sb.Append($" {px:F1},{py:F1}");
                 }
                 <polyline fill="none" style="stroke: var(--sk-cyan);" stroke-width="2" opacity="0.7"
@@ -297,10 +226,8 @@
            text colour (--sk-text, red-shifted in night mode). *@
         @if (currentWind is not null)
         {
-            double speedFrac = Math.Min(currentWind.Value.SpeedKn / MaxSpeedKn, 1.0);
-            double len = speedFrac * MaxRadius;
-            var (tipX, tipY) = Dial.PointRad(Cx, Cy, currentWind.Value.Angle, len);
-            <line x1="@Cx" y1="@Cy" x2="@tipX" y2="@tipY"
+            var (tipX, tipY) = WindRoseScale.At(currentWind.Value.Angle, WindRoseScale.RadiusOf(currentWind.Value.SpeedKn));
+            <line x1="@WindRoseScale.Center" y1="@WindRoseScale.Center" x2="@tipX" y2="@tipY"
                   style="stroke: currentColor;" stroke-width="2.5" stroke-linecap="round" />
             <circle cx="@tipX" cy="@tipY" r="4" style="fill: currentColor;" />
         }
@@ -333,8 +260,7 @@
                        inside the SVG. *@
                     <svg width="44" height="188" aria-hidden="true">
                         <defs>
-                            @* Viridis stops - match SpeedColor() in the
-                               @code block. Perceptually uniform in
+                            @* Viridis stops - match WindRoseScale.SpeedColor. Perceptually uniform in
                                lightness so the legend reads the same
                                under colour-blindness and polarised sun. *@
                             <linearGradient id="@GradientId" x1="0" y1="1" x2="0" y2="0">
@@ -346,8 +272,8 @@
                             </linearGradient>
                         </defs>
                         <rect class="wind-rose-speed" x="0" y="0" width="16" height="180" fill="url(#@GradientId)" rx="2" />
-                        @SvgText(20, 12, $"{MaxSpeedKn:F0}", "currentColor", 10, anchor: "start")
-                        @SvgText(20, 95, $"{MaxSpeedKn / 2:F0}", "currentColor", 10, anchor: "start")
+                        @SvgText(20, 12, $"{WindRoseScale.MaxSpeedKn:F0}", "currentColor", 10, anchor: "start")
+                        @SvgText(20, 95, $"{WindRoseScale.MaxSpeedKn / 2:F0}", "currentColor", 10, anchor: "start")
                         @SvgText(20, 178, "0", "currentColor", 10, anchor: "start")
                     </svg>
                 </div>
@@ -379,8 +305,8 @@
        suppressed individually when their channel lacks >=5 samples
        or <30 s of span. *@
     @{
-        var visibleDir = GetHistorySeries(heroMode, "direction");
-        var visibleSpd = GetHistorySeries(heroMode, "speed");
+        var visibleDir = GetHistorySeries(heroMode, WindChartView.Direction);
+        var visibleSpd = GetHistorySeries(heroMode, WindChartView.Speed);
         bool hasDirHistory = visibleDir.Count >= 5 && visibleDir.Span.TotalSeconds >= 30;
         bool hasSpdHistory = visibleSpd.Count >= 5 && visibleSpd.Span.TotalSeconds >= 30;
         int totalHistoryCount = Avg.Twd.Count + Avg.Tws.Count
@@ -437,7 +363,7 @@
 
                 @if (hasDirHistory)
                 {
-                    @BuildHistoryChartSvg(visibleDir, "direction")
+                    <WindHistoryChart Series="visibleDir" View="WindChartView.Direction" />
                 }
                 else
                 {
@@ -460,7 +386,7 @@
 
                 @if (hasSpdHistory)
                 {
-                    @BuildHistoryChartSvg(visibleSpd, "speed")
+                    <WindHistoryChart Series="visibleSpd" View="WindChartView.Speed" />
                 }
                 else
                 {
@@ -480,26 +406,16 @@
     // same DOM (unlikely today but cheap defence).
     private readonly string GradientId = "speedGrad-" + Guid.NewGuid().ToString("N")[..8];
 
-    private const int Size = 420;
-    private const double Cx = Size / 2.0;
-    private const double Cy = Size / 2.0;
-    private const double MaxRadius = 170;
-    private const int RingCount = 5;
-    private const double MaxSpeedKn = 30;
     private const double MsToKnots = Format.MsToKnots;
 
-    private readonly double ringSpacing = MaxRadius / RingCount;
-    private readonly double speedPerRing = MaxSpeedKn / RingCount;
-    private static readonly int[] compassDegrees = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-
-    // Polar-scatter samples for the rose. The page owns this list -
+    // Polar-scatter samples for the rose. The page owns this buffer -
     // historical samples come from the SignalK history API
     // (SeedWindAsync) and live samples from SignalkClient.OnDataChanged
-    // throttled to 5s grain. The list retains up to PolarRetention
+    // throttled to 5s grain. The buffer retains up to PolarRetention
     // (matches the longest unified window) so the helm can scrub
     // 1m -> 24h -> 1m -> 24h without re-fetching every time the window
     // shrinks. Render-side filtering trims to the current windowMinutes.
-    private List<WindPoint> windPoints = [];
+    private readonly WindDotBuffer _dots = new();
     private (double Angle, double SpeedKn)? currentWind;
     private (double TwdRad, double TwsKn)? currentTrueWind;
 
@@ -508,11 +424,10 @@
     /// re-widening the window doesn't lose data the page already has.</summary>
     private static readonly TimeSpan PolarRetention = TimeSpan.FromHours(24);
 
-    /// <summary>Per-frame cap on rendered SVG circles in the rose.
-    /// At a 24 h × 5 s grain the buffer holds 17 280 dots; rendering
-    /// every one of them through Blazor's diff at the 6.7 Hz throttle
-    /// rate locks the WASM thread (the page freezes within seconds
-    /// of picking 2 h+). Set above 1 h's ~720 dot count so the 1 h
+    /// <summary>Cap on rendered SVG circles in the rose.
+    /// At a 24 h × 5 s grain the buffer holds 17 280 dots, more than
+    /// the browser lays out and Blazor diffs without the page
+    /// freezing. Set above 1 h's ~720 dot count so the 1 h
     /// view (which works) renders at full density; longer windows
     /// stride-subsample to stay under this cap. The helm can't
     /// visually distinguish denser scatter than this on a 420×420
@@ -561,15 +476,6 @@
     private bool helpMode;
 
     private void ToggleHelpMode() => helpMode = !helpMode;
-
-    // Windplot: TWD + TWS over time. Samples come from the shared
-    // NavigationAverages buffers so the chart, the AwsStats chips,
-    // and the HUD smoothed readouts all read the same series.
-    private const int WpWidth = 420;
-    private const int WpHeight = 180;
-    private const int WpPad = 40;
-    private const int WpPlotW = WpWidth - WpPad - 10;
-    private const int WpPlotH = WpHeight - WpPad - 20;
 
     // Page-level trailing window. Drives the rose's visible dots,
     // the history chart span, and the variability chips. Default 1 h
@@ -633,7 +539,7 @@
     private bool HasAnyWind =>
         currentWind is not null
         || currentTrueWind is not null
-        || windPoints.Count > 0
+        || _dots.Count > 0
         || Avg.Twd.Count > 0
         || Avg.Tws.Count > 0
         || Avg.Awa.Count > 0
@@ -654,18 +560,26 @@
     {
         get
         {
-            // warmupRatio: 0 here because chips happily surface
-            // partial-window data on first connect - a 30s partial
-            // fill of a 60-min window is still useful, and the chip
-            // strip lives alongside the sample count so the helm can
-            // read coverage themselves.
             var source = heroMode == "true" ? Avg.Tws : Avg.Aws;
-            var stats = source.Stats(TimeSpan.FromMinutes(windowMinutes), warmupRatio: 0);
-            if (stats is null) return null;
-            var s = stats.Value;
-            return (s.Gust * MsToKnots, s.Lull * MsToKnots, s.Mean * MsToKnots, s.Sigma * MsToKnots);
+            var key = KeyFor(source, source.Version);
+            if (key != _statsKey)
+            {
+                // warmupRatio: 0 here because chips happily surface
+                // partial-window data on first connect - a 30s partial
+                // fill of a 60-min window is still useful, and the chip
+                // strip lives alongside the sample count so the helm can
+                // read coverage themselves.
+                _stats = source.Stats(TimeSpan.FromMinutes(windowMinutes), warmupRatio: 0) is { } s
+                    ? (s.Gust * MsToKnots, s.Lull * MsToKnots, s.Mean * MsToKnots, s.Sigma * MsToKnots)
+                    : null;
+                _statsKey = key;
+            }
+            return _stats;
         }
     }
+
+    private HistorySeriesKey _statsKey;
+    private (double Gust, double Lull, double Mean, double Sigma)? _stats;
 
     /// <summary>Short human-readable label for the active window
     /// (e.g. "1h", "30m"), used in chip tooltips so the helm doesn't
@@ -801,26 +715,14 @@
 
             _seededMinutes = Math.Max(_seededMinutes, windowMin);
 
-            // Merge seeded historical samples into the polar list:
-            // only add points OLDER than the oldest existing entry, so
-            // a re-seed for a larger window extends the buffer
-            // backwards without duplicating the overlap region.
-            DateTime cutoff = windPoints.Count > 0 ? windPoints[0].Time : DateTime.MaxValue;
-            var merged = new List<WindPoint>(seeded.Length + windPoints.Count);
-            foreach (var pt in seeded)
-            {
-                if (pt.Timestamp >= cutoff) continue;
-                if (TryBuildWindPoint(
-                        pt.WindAngleApparent, pt.WindSpeedApparent, pt.Timestamp, out var wp))
-                {
-                    merged.Add(wp);
-                }
-            }
-            merged.AddRange(windPoints);
-            // Defensive sort: handles clock skew where a live sample
-            // carries a ts older than the seed's most recent.
-            merged.Sort(static (a, b) => a.Time.CompareTo(b.Time));
-            windPoints = merged;
+            // The buffer takes only what is older than its first sample, so
+            // a re-seed for a larger window extends it backwards without
+            // duplicating the overlap region.
+            _dots.Prepend(
+                from pt in seeded
+                where pt is { WindAngleApparent: not null, WindSpeedApparent: not null }
+                select WindRoseScale.Dot(pt.Timestamp, pt.WindAngleApparent.GetValueOrDefault(),
+                    pt.WindSpeedApparent.GetValueOrDefault() * MsToKnots));
             EvictStaleSamples();
 
             await InvokeAsync(StateHasChanged);
@@ -891,41 +793,10 @@
         var now = DateTime.UtcNow;
         if ((now - _lastLiveSampleUtc).TotalMilliseconds < LiveSampleIntervalMs) return;
         _lastLiveSampleUtc = now;
-        if (TryBuildWindPoint(angle, speedMs, now, out var wp))
-            windPoints.Add(wp);
+        _dots.Add(WindRoseScale.Dot(now, angle, speedMs * MsToKnots));
     }
 
-    /// <summary>Drops the leading prefix of <see cref="windPoints"/>
-    /// older than <see cref="PolarRetention"/>. Cheap because the list
-    /// is monotonic-ascending so a single walk finds the cut point.</summary>
-    private void EvictStaleSamples()
-    {
-        if (windPoints.Count == 0) return;
-        var cutoff = DateTime.UtcNow - PolarRetention;
-        int firstKept = 0;
-        while (firstKept < windPoints.Count && windPoints[firstKept].Time < cutoff)
-            firstKept++;
-        if (firstKept > 0)
-            windPoints.RemoveRange(0, firstKept);
-    }
-
-    /// <summary>Projects an AWA radian / AWS m-per-s pair into the
-    /// rose's SVG coordinate space. Centralised here so seed + live
-    /// share the same projection (no drift between dot positions).</summary>
-    private static bool TryBuildWindPoint(double? angleRad, double? speedMs, DateTime ts, out WindPoint wp)
-    {
-        if (angleRad is null || speedMs is null)
-        {
-            wp = default;
-            return false;
-        }
-        double speedKn = speedMs.Value * MsToKnots;
-        double frac = Math.Min(speedKn / MaxSpeedKn, 1.0);
-        double r = frac * MaxRadius;
-        var (x, y) = Dial.PointRad(Cx, Cy, angleRad.Value, r);
-        wp = new WindPoint(ts, x, y, SpeedColor(frac));
-        return true;
-    }
+    private void EvictStaleSamples() => _dots.EvictBefore(DateTime.UtcNow - PolarRetention);
 
     /// <summary>
     /// Picks a state-aware empty-state message for the rose overlay.
@@ -957,66 +828,6 @@
         => new(OnaPlotter.Utilities.SvgText.Element(x, y, content, styleFill: fill, fontSize: fontSize,
             fontWeight: fontWeight, anchor: anchor, coordFormat: null));
 
-    /// <summary>
-    /// Formats a "seconds ago" value as a short human-readable label
-    /// for the chart's time axis. Adapts to the magnitude:
-    ///   &lt; 60 s  -> "-Ns" (e.g. "-15s")
-    ///   otherwise -> "-Nm" (e.g. "-10m")
-    /// At the rightmost tick (now) returns "now" rather than "-0s".
-    /// <para>Once the value crosses 1 min the decimal is dropped:
-    /// "-9.9m" on a 15-min axis reads as false precision. Whole-
-    /// minute ticks parse faster ("-15m / -10m / -5m / now").</para>
-    /// </summary>
-    private static string FormatAgo(double secsAgo)
-    {
-        if (secsAgo < 0.5) return "now";
-        if (secsAgo < 60)  return $"-{(int)Math.Round(secsAgo)}s";
-        return $"-{(int)Math.Round(secsAgo / 60.0)}m";
-    }
-
-    /// <summary>
-    /// Maps a 0..1 fraction to a viridis colour (purple -> blue ->
-    /// teal -> green -> yellow) rather than a blue->yellow->red
-    /// ramp, which (a) fails for ~8% of male sailors with deutera-
-    /// nomaly in the yellow-green band, and (b) washes out under
-    /// polarised sunglasses where yellow disappears. Viridis is
-    /// perceptually uniform in lightness so it preserves ordering
-    /// under both colour-deficient vision and bright sun.
-    /// </summary>
-    private static string SpeedColor(double frac)
-    {
-        frac = Math.Clamp(frac, 0, 1);
-        // Five-stop viridis approximation - the canonical 256-step
-        // matplotlib colormap is overkill for a polar-rose dot scatter,
-        // and linear interpolation between stops at 0 / 0.25 / 0.5 /
-        // 0.75 / 1.0 is indistinguishable to the eye from the full
-        // table at the dot size we render.
-        ReadOnlySpan<(double Stop, int R, int G, int B)> stops = stackalloc (double, int, int, int)[]
-        {
-            (0.00,  68,   1,  84),  // dark purple
-            (0.25,  59,  82, 139),  // blue
-            (0.50,  33, 145, 140),  // teal
-            (0.75,  94, 201,  98),  // green
-            (1.00, 253, 231,  37),  // yellow
-        };
-        int i = 0;
-        while (i < stops.Length - 1 && frac > stops[i + 1].Stop) i++;
-        var a = stops[i];
-        var b = i + 1 < stops.Length ? stops[i + 1] : a;
-        double span = b.Stop - a.Stop;
-        double t = span > 1e-6 ? (frac - a.Stop) / span : 0;
-        int r = (int)(a.R + t * (b.R - a.R));
-        int g = (int)(a.G + t * (b.G - a.G));
-        int bl = (int)(a.B + t * (b.B - a.B));
-        return $"rgb({r},{g},{bl})";
-    }
-
-    private static string CompassLabel(int deg) => deg switch
-    {
-        0 => "N", 90 => "E", 180 => "S", 270 => "W",
-        _ => deg.ToString()
-    };
-
     public void Dispose()
     {
         SignalkClient.OnDataChanged -= HandleSignalkDataThrottled;
@@ -1025,238 +836,17 @@
         _seedCts?.Dispose();
     }
 
-    /// <summary>
-    /// Computes y-axis bounds + mean for the history chart, snapping
-    /// the bounds to a "nice" step so the four interior tick labels
-    /// land on round numbers (10°, 30°, etc.) instead of awkward
-    /// 32° increments that come from naïve range/4 division.
-    /// <para>Direction view clamps the bounds to [0, 360] so labels
-    /// stay on a real compass scale; we preserve the chosen range
-    /// width up to the 360 ceiling by shifting the OPPOSITE bound
-    /// when clamping. Speed view uses smaller min-range + pad since
-    /// 1 kn variations matter visually.</para>
-    /// </summary>
-    private static (double Min, double Max, double Mean) ComputeYAxis(
-        OnaPlotter.Utilities.ChartSeries series, string view)
-    {
-        double vMin = series.Min, vMax = series.Max;
-        double vMid = (vMin + vMax) / 2;
-        double minRange = view == "speed" ? 4 : 20;
-        double pad = view == "speed" ? 1 : 5;
-        double range = Math.Max(vMax - vMin, minRange);
-        double minBound = vMid - range / 2 - pad;
-        double maxBound = vMid + range / 2 + pad;
-        if (view == "direction")
-        {
-            if (minBound < 0) { maxBound = Math.Min(360, maxBound - minBound); minBound = 0; }
-            if (maxBound > 360) { minBound = Math.Max(0, minBound - (maxBound - 360)); maxBound = 360; }
-        }
-        // Snap to a nice step so the 4 interior tick labels read
-        // 180/200/220/240/260 (step 20) instead of 180/212/244/276/308
-        // (step 32). The clamp for direction may have produced a
-        // 360-wide range here; the snap still yields a nice step
-        // (e.g. 90) at that extreme.
-        (minBound, maxBound) = SnapToNiceAxis(minBound, maxBound, view);
-        return (minBound, maxBound, series.Mean);
-    }
-
-    /// <summary>
-    /// Picks an axis (min, max) where the implied tick step (max-min)/4
-    /// is a "nice" round number. Selects the smallest step from the
-    /// preferred set that fits the raw range; then floors min and
-    /// ceils max to multiples of that step.
-    /// <para>Direction view: prefers 5/10/15/20/30/45/60/90 (compass-
-    /// friendly). Speed view: prefers 1/2/5/10/20 (knot-friendly).</para>
-    /// Raw input:  (212, 308) -> step 24 -> rounded step 30 -> (210, 330).
-    /// Raw input:  (180, 308) -> step 32 -> rounded step 50 -> (150, 350).
-    /// </summary>
-    private static (double Min, double Max) SnapToNiceAxis(double rawMin, double rawMax, string view)
-    {
-        ReadOnlySpan<double> stepsDir = stackalloc double[] { 5, 10, 15, 20, 30, 45, 60, 90 };
-        ReadOnlySpan<double> stepsSpd = stackalloc double[] { 1, 2, 5, 10, 20 };
-        var steps = view == "speed" ? stepsSpd : stepsDir;
-        double rawSpan = rawMax - rawMin;
-        if (rawSpan <= 0) return (rawMin, rawMax);
-        double rawStep = rawSpan / 4.0;
-        double chosen = steps[^1];   // fallback: largest
-        foreach (var s in steps)
-        {
-            if (s >= rawStep) { chosen = s; break; }
-        }
-        double snappedMin = Math.Floor(rawMin / chosen) * chosen;
-        double snappedMax = snappedMin + chosen * 4;
-        if (view == "direction")
-        {
-            // Re-clamp to [0, 360] after the snap; if the snap pushed
-            // past either edge, slide the whole range inside.
-            if (snappedMin < 0) { snappedMax -= snappedMin; snappedMin = 0; }
-            if (snappedMax > 360)
-            {
-                double over = snappedMax - 360;
-                snappedMin = Math.Max(0, snappedMin - over);
-                snappedMax = 360;
-            }
-        }
-        return (snappedMin, snappedMax);
-    }
-
-    /// <summary>
-    /// Builds the history-chart SVG as a single MarkupString rather
-    /// than 30+ individual Razor elements. Two reasons:
-    /// <list type="bullet">
-    ///   <item>We render the chart TWICE (direction + speed) so the
-    ///   helper avoids markup duplication.</item>
-    ///   <item>One MarkupString is a single diff for Blazor; the
-    ///   per-element diff cost of 5 grid lines + axis labels + mean
-    ///   line + polyline + 4 time labels added up under the throttled
-    ///   render rate.</item>
-    /// </list>
-    /// Input already projected (kn or deg) by <see cref="GetHistorySeries"/>.
-    /// <para>Speed view fills the area below the polyline so the
-    /// helm distinguishes the two charts from peripheral vision -
-    /// without that the direction and speed charts look identical
-    /// (same blue line on same dark background) and require reading
-    /// the axis unit label to tell apart.</para>
-    /// </summary>
-    private MarkupString BuildHistoryChartSvg(
-        OnaPlotter.Utilities.ChartSeries series,
-        string view)
-    {
-        var (yMin, yMax, yMean) = ComputeYAxis(series, view);
-        var samples = series.Vertices;
-        DateTime oldest = samples[0].Time;
-        DateTime newest = samples[^1].Time;
-        double timeSpanSecs = Math.Max((newest - oldest).TotalSeconds, 1);
-        double yRange = yMax - yMin;
-        string axisUnit = view == "speed" ? "kn" : "°";
-        string axisFmt = view == "speed" ? "F1" : "F0";
-        bool isSpeed = view == "speed";
-        var ci = System.Globalization.CultureInfo.InvariantCulture;
-
-        var sb = new System.Text.StringBuilder(8192);
-        sb.Append("<svg class=\"wind-history-svg\" viewBox=\"0 0 ").Append(WpWidth)
-          .Append(' ').Append(WpHeight).Append("\">");
-
-        // Grid lines + Y-axis tick labels.
-        for (int i = 0; i <= 4; i++)
-        {
-            double y = WpPad + (WpPlotH * i / 4.0);
-            double yVal = yMax - yRange * i / 4.0;
-            sb.Append("<line x1=\"").Append(WpPad).Append("\" y1=\"").Append(y.ToString("F1", ci))
-              .Append("\" x2=\"").Append(WpWidth - 10).Append("\" y2=\"").Append(y.ToString("F1", ci))
-              .Append("\" style=\"stroke: var(--sk-border);\" stroke-width=\"0.5\" />");
-            AppendSvgText(sb, WpPad - 4, y, yVal.ToString(axisFmt, ci),
-                "var(--sk-text-muted)", AxisFontSize, anchor: "end");
-        }
-
-        // Y-axis unit label (top-left corner).
-        AppendSvgText(sb, WpPad - 4, WpPad - 14, axisUnit, "var(--sk-text-muted)", AxisFontSize, anchor: "end");
-
-        // Mean line.
-        double meanY = WpPad + WpPlotH * (1 - (yMean - yMin) / yRange);
-        sb.Append("<line x1=\"").Append(WpPad).Append("\" y1=\"").Append(meanY.ToString("F1", ci))
-          .Append("\" x2=\"").Append(WpWidth - 10).Append("\" y2=\"").Append(meanY.ToString("F1", ci))
-          .Append("\" style=\"stroke: var(--sev-ok);\" stroke-width=\"1.5\" stroke-dasharray=\"6,4\" opacity=\"0.7\" />");
-
-        // Data line: speed view paints a filled area under the curve
-        // for peripheral-vision differentiation; direction view stays
-        // as a polyline because a filled area under a wraparound
-        // compass scale would mean "azimuth area" which has no
-        // physical meaning.
-        string polyline = HistoryPolylinePoints(samples, yMin, yMax, oldest, timeSpanSecs);
-        if (isSpeed)
-        {
-            // polygon points: line vertices + bottom-right corner +
-            // bottom-left corner, closing back to the first vertex.
-            double bottomY = WpPad + WpPlotH;
-            // The polyline string starts with the leftmost (oldest)
-            // sample's x value. Reconstruct the leftmost x from the
-            // first comma-separated token.
-            int firstComma = polyline.IndexOf(',');
-            double firstX = firstComma > 0
-                ? double.Parse(polyline.AsSpan(0, firstComma), ci)
-                : WpPad;
-            // Reconstruct the rightmost (newest) sample's x. Easier:
-            // it's pinned to (WpPad + WpPlotW * (lastT/timeSpanSecs)).
-            double lastX = WpPad + WpPlotW;   // last sample is at t=timeSpanSecs
-            // 0.28 opacity commits to area-chart semantics; 0.15 was
-            // a half-measure that read as visual noise rather than a
-            // meaningful visual differentiator.
-            sb.Append("<polygon style=\"fill: var(--sk-accent); opacity: 0.28;\" points=\"")
-              .Append(polyline).Append(' ')
-              .Append(lastX.ToString("F1", ci)).Append(',').Append(bottomY.ToString("F1", ci))
-              .Append(' ')
-              .Append(firstX.ToString("F1", ci)).Append(',').Append(bottomY.ToString("F1", ci))
-              .Append("\" />");
-        }
-        sb.Append("<polyline fill=\"none\" style=\"stroke: var(--sk-accent);\" stroke-width=\"1.5\" opacity=\"0.9\" points=\"")
-          .Append(polyline).Append("\" />");
-
-        // X-axis time labels.
-        for (int i = 0; i <= 3; i++)
-        {
-            double x = WpPad + (WpPlotW * i / 3.0);
-            double secsAgo = timeSpanSecs * (1 - i / 3.0);
-            AppendSvgText(sb, x, WpHeight - 4, FormatAgo(secsAgo), "var(--sk-text-muted)", AxisFontSize);
-        }
-
-        // Inline "mean" legend (top-right).
-        sb.Append("<line x1=\"").Append(WpWidth - 80).Append("\" y1=\"14\" x2=\"").Append(WpWidth - 64)
-          .Append("\" y2=\"14\" style=\"stroke: var(--sev-ok);\" stroke-width=\"1.5\" stroke-dasharray=\"4,3\" opacity=\"0.7\" />");
-        AppendSvgText(sb, WpWidth - 60, 14, "mean", "var(--sk-text-muted)", AxisFontSize, anchor: "start");
-
-        sb.Append("</svg>");
-        return new MarkupString(sb.ToString());
-    }
-
-    /// <summary>Chart axis-label font size. 10 px was too small to
-    /// read on a helm tablet in sunlight; 12 px adds enough weight
-    /// to glance-read tick values without forcing a chrome change.
-    /// Centralised so all three label sites (Y ticks, Y unit, time
-    /// axis, mean legend) stay in sync.</summary>
-    private const int AxisFontSize = 12;
-
-    /// <summary>String-builder equivalent of <see cref="SvgText"/> for
-    /// the chart helper; a stylesheet rule targeting
-    /// "wind-history-svg text" applies uniformly.</summary>
-    private static void AppendSvgText(System.Text.StringBuilder sb,
-        double x, double y, string content, string fill, int fontSize,
-        string? fontWeight = null, string anchor = "middle")
-        => OnaPlotter.Utilities.SvgText.Append(sb, x, y, content, styleFill: fill, fontSize: fontSize,
-            fontWeight: fontWeight, anchor: anchor);
-
-    /// <summary>
-    /// Generates the SVG polyline points string for the history chart
-    /// from the already-decimated vertices of a <see cref="GetHistorySeries"/>
-    /// result. Axis bounds and the mean line come from the series' stats
-    /// over every in-window sample (see <see cref="ComputeYAxis"/>), so
-    /// only the drawn vertices are subsampled.
-    /// </summary>
-    private static string HistoryPolylinePoints(
-        IReadOnlyList<OnaPlotter.Utilities.TimeSeriesSample> vertices,
-        double yMin, double yMax, DateTime oldest, double timeSpanSecs)
-    {
-        var sb = new System.Text.StringBuilder(vertices.Count * 12);
-        var ci = System.Globalization.CultureInfo.InvariantCulture;
-        double range = yMax - yMin;
-        foreach (var s in vertices)
-        {
-            double t = (s.Time - oldest).TotalSeconds;
-            double x = WpPad + WpPlotW * (t / timeSpanSecs);
-            double y = WpPad + WpPlotH * (1 - (s.Value - yMin) / range);
-            if (sb.Length > 0) sb.Append(' ');
-            sb.Append(x.ToString("F1", ci)).Append(',').Append(y.ToString("F1", ci));
-        }
-        return sb.ToString();
-    }
-
-    /// <summary>Cache key for a projected history series. The window's
+    /// <summary>Cache key for what is computed over a wind buffer's
+    /// window: the chart series and the variability figures. The window's
     /// trailing edge slides with the clock even when no sample lands, so
     /// the second bucket forces a rebuild at most once a second while the
     /// buffer is idle; otherwise a rebuild happens only when the buffer
     /// changed (Version), the source flipped (apparent / true) or the helm
     /// picked another window.</summary>
     private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Second);
+
+    private HistorySeriesKey KeyFor(object source, long version)
+        => new(source, version, windowMinutes, Environment.TickCount64 / 1000);
 
     private HistorySeriesKey _dirSeriesKey;
     private HistorySeriesKey _spdSeriesKey;
@@ -1274,14 +864,13 @@
     ///   true     + direction -> TWD
     /// Cached per <see cref="HistorySeriesKey"/>: at the 3 Hz render rate
     /// most renders reuse the previous projection.</summary>
-    private OnaPlotter.Utilities.ChartSeries GetHistorySeries(string mode, string view)
+    private OnaPlotter.Utilities.ChartSeries GetHistorySeries(string mode, WindChartView view)
     {
         var window = TimeSpan.FromMinutes(windowMinutes);
-        long second = Environment.TickCount64 / 1000;
-        if (view == "speed")
+        if (view == WindChartView.Speed)
         {
             var source = mode == "true" ? Avg.Tws : Avg.Aws;
-            var key = new HistorySeriesKey(source, source.Version, windowMinutes, second);
+            var key = KeyFor(source, source.Version);
             if (key != _spdSeriesKey)
             {
                 _spdSeries = source.ChartIn(window, MaxRenderedChartPoints, MsToKnotsProjection);
@@ -1290,7 +879,7 @@
             return _spdSeries;
         }
         var dirSource = mode == "true" ? Avg.Twd : Avg.Awa;
-        var dirKey = new HistorySeriesKey(dirSource, dirSource.Version, windowMinutes, second);
+        var dirKey = KeyFor(dirSource, dirSource.Version);
         if (dirKey != _dirSeriesKey)
         {
             _dirSeries = dirSource.ChartIn(window, MaxRenderedChartPoints, CompassDegreesProjection);
@@ -1308,9 +897,4 @@
         double deg = rad * 180.0 / Math.PI;
         return deg < 0 ? deg + 360 : deg;
     }
-
-    /// <summary>One projected polar dot. <see cref="Time"/> is the
-    /// sample's UTC timestamp - drives eviction past
-    /// <see cref="PolarRetention"/>.</summary>
-    private readonly record struct WindPoint(DateTime Time, double X, double Y, string Color);
 }

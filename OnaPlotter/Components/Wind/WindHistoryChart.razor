@@ -1,0 +1,259 @@
+@* Line chart of one wind quantity over time. It is drawn anew only for
+   another series: the page renders with every wind reading. *@
+
+@_svg
+
+@code {
+    /// <summary>In the display unit of <see cref="View"/>, at least two
+    /// vertices.</summary>
+    [Parameter, EditorRequired] public required ChartSeries Series { get; set; }
+    [Parameter, EditorRequired] public WindChartView View { get; set; }
+
+    private MarkupString _svg;
+    private ChartSeries? _drawnSeries;
+    private WindChartView _drawnView;
+    private bool _changed;
+
+    protected override void OnParametersSet()
+    {
+        _changed = !ReferenceEquals(Series, _drawnSeries) || View != _drawnView;
+        if (!_changed) return;
+        _drawnSeries = Series;
+        _drawnView = View;
+        _svg = BuildHistoryChartSvg(Series, View);
+    }
+
+    protected override bool ShouldRender() => _changed;
+
+    private const int Width = 420;
+    private const int Height = 180;
+    private const int Pad = 40;
+    private const int PlotW = Width - Pad - 10;
+    private const int PlotH = Height - Pad - 20;
+
+    /// <summary>
+    /// Formats a "seconds ago" value as a short human-readable label
+    /// for the chart's time axis. Adapts to the magnitude:
+    ///   &lt; 60 s  -> "-Ns" (e.g. "-15s")
+    ///   otherwise -> "-Nm" (e.g. "-10m")
+    /// At the rightmost tick (now) returns "now" rather than "-0s".
+    /// <para>Once the value crosses 1 min the decimal is dropped:
+    /// "-9.9m" on a 15-min axis reads as false precision. Whole-
+    /// minute ticks parse faster ("-15m / -10m / -5m / now").</para>
+    /// </summary>
+    private static string FormatAgo(double secsAgo)
+    {
+        if (secsAgo < 0.5) return "now";
+        if (secsAgo < 60)  return $"-{(int)Math.Round(secsAgo)}s";
+        return $"-{(int)Math.Round(secsAgo / 60.0)}m";
+    }
+
+    /// <summary>
+    /// Computes y-axis bounds + mean for the history chart, snapping
+    /// the bounds to a "nice" step so the four interior tick labels
+    /// land on round numbers (10°, 30°, etc.) instead of awkward
+    /// 32° increments that come from naïve range/4 division.
+    /// <para>Direction view clamps the bounds to [0, 360] so labels
+    /// stay on a real compass scale; we preserve the chosen range
+    /// width up to the 360 ceiling by shifting the OPPOSITE bound
+    /// when clamping. Speed view uses smaller min-range + pad since
+    /// 1 kn variations matter visually.</para>
+    /// </summary>
+    private static (double Min, double Max, double Mean) ComputeYAxis(
+        ChartSeries series, WindChartView view)
+    {
+        double vMin = series.Min, vMax = series.Max;
+        double vMid = (vMin + vMax) / 2;
+        double minRange = view == WindChartView.Speed ? 4 : 20;
+        double pad = view == WindChartView.Speed ? 1 : 5;
+        double range = Math.Max(vMax - vMin, minRange);
+        double minBound = vMid - range / 2 - pad;
+        double maxBound = vMid + range / 2 + pad;
+        if (view == WindChartView.Direction)
+        {
+            if (minBound < 0) { maxBound = Math.Min(360, maxBound - minBound); minBound = 0; }
+            if (maxBound > 360) { minBound = Math.Max(0, minBound - (maxBound - 360)); maxBound = 360; }
+        }
+        // Snap to a nice step so the 4 interior tick labels read
+        // 180/200/220/240/260 (step 20) instead of 180/212/244/276/308
+        // (step 32). The clamp for direction may have produced a
+        // 360-wide range here; the snap still yields a nice step
+        // (e.g. 90) at that extreme.
+        (minBound, maxBound) = SnapToNiceAxis(minBound, maxBound, view);
+        return (minBound, maxBound, series.Mean);
+    }
+
+    /// <summary>
+    /// Picks an axis (min, max) where the implied tick step (max-min)/4
+    /// is a "nice" round number. Selects the smallest step from the
+    /// preferred set that fits the raw range; then floors min and
+    /// ceils max to multiples of that step.
+    /// <para>Direction view: prefers 5/10/15/20/30/45/60/90 (compass-
+    /// friendly). Speed view: prefers 1/2/5/10/20 (knot-friendly).</para>
+    /// Raw input:  (212, 308) -> step 24 -> rounded step 30 -> (210, 330).
+    /// Raw input:  (180, 308) -> step 32 -> rounded step 50 -> (150, 350).
+    /// </summary>
+    private static (double Min, double Max) SnapToNiceAxis(double rawMin, double rawMax, WindChartView view)
+    {
+        ReadOnlySpan<double> stepsDir = stackalloc double[] { 5, 10, 15, 20, 30, 45, 60, 90 };
+        ReadOnlySpan<double> stepsSpd = stackalloc double[] { 1, 2, 5, 10, 20 };
+        var steps = view == WindChartView.Speed ? stepsSpd : stepsDir;
+        double rawSpan = rawMax - rawMin;
+        if (rawSpan <= 0) return (rawMin, rawMax);
+        double rawStep = rawSpan / 4.0;
+        double chosen = steps[^1];   // fallback: largest
+        foreach (var s in steps)
+        {
+            if (s >= rawStep) { chosen = s; break; }
+        }
+        double snappedMin = Math.Floor(rawMin / chosen) * chosen;
+        double snappedMax = snappedMin + chosen * 4;
+        if (view == WindChartView.Direction)
+        {
+            // Re-clamp to [0, 360] after the snap; if the snap pushed
+            // past either edge, slide the whole range inside.
+            if (snappedMin < 0) { snappedMax -= snappedMin; snappedMin = 0; }
+            if (snappedMax > 360)
+            {
+                double over = snappedMax - 360;
+                snappedMin = Math.Max(0, snappedMin - over);
+                snappedMax = 360;
+            }
+        }
+        return (snappedMin, snappedMax);
+    }
+
+    /// <summary>
+    /// Builds the history-chart SVG as a single MarkupString rather
+    /// than 30+ individual Razor elements. Two reasons:
+    /// <list type="bullet">
+    ///   <item>Both views share it without duplicated markup.</item>
+    ///   <item>One MarkupString is a single diff for Blazor instead of
+    ///   one per grid line, label and polyline.</item>
+    /// </list>
+    /// The series is in the view's display unit (kn or deg) already.
+    /// <para>Speed view fills the area below the polyline so the
+    /// helm distinguishes the two charts from peripheral vision -
+    /// without that the direction and speed charts look identical
+    /// (same blue line on same dark background) and require reading
+    /// the axis unit label to tell apart.</para>
+    /// </summary>
+    private static MarkupString BuildHistoryChartSvg(ChartSeries series, WindChartView view)
+    {
+        var (yMin, yMax, yMean) = ComputeYAxis(series, view);
+        var samples = series.Vertices;
+        DateTime oldest = samples[0].Time;
+        DateTime newest = samples[^1].Time;
+        double timeSpanSecs = Math.Max((newest - oldest).TotalSeconds, 1);
+        double yRange = yMax - yMin;
+        string axisUnit = view == WindChartView.Speed ? "kn" : "°";
+        string axisFmt = view == WindChartView.Speed ? "F1" : "F0";
+        bool isSpeed = view == WindChartView.Speed;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+
+        var sb = new System.Text.StringBuilder(8192);
+        sb.Append("<svg class=\"wind-history-svg\" viewBox=\"0 0 ").Append(Width)
+          .Append(' ').Append(Height).Append("\">");
+
+        // Grid lines + Y-axis tick labels.
+        for (int i = 0; i <= 4; i++)
+        {
+            double y = Pad + (PlotH * i / 4.0);
+            double yVal = yMax - yRange * i / 4.0;
+            sb.Append("<line x1=\"").Append(Pad).Append("\" y1=\"").Append(y.ToString("F1", ci))
+              .Append("\" x2=\"").Append(Width - 10).Append("\" y2=\"").Append(y.ToString("F1", ci))
+              .Append("\" style=\"stroke: var(--sk-border);\" stroke-width=\"0.5\" />");
+            AppendSvgText(sb, Pad - 4, y, yVal.ToString(axisFmt, ci),
+                "var(--sk-text-muted)", AxisFontSize, anchor: "end");
+        }
+
+        // Y-axis unit label (top-left corner).
+        AppendSvgText(sb, Pad - 4, Pad - 14, axisUnit, "var(--sk-text-muted)", AxisFontSize, anchor: "end");
+
+        // Mean line.
+        double meanY = Pad + PlotH * (1 - (yMean - yMin) / yRange);
+        sb.Append("<line x1=\"").Append(Pad).Append("\" y1=\"").Append(meanY.ToString("F1", ci))
+          .Append("\" x2=\"").Append(Width - 10).Append("\" y2=\"").Append(meanY.ToString("F1", ci))
+          .Append("\" style=\"stroke: var(--sev-ok);\" stroke-width=\"1.5\" stroke-dasharray=\"6,4\" opacity=\"0.7\" />");
+
+        // Data line: speed view paints a filled area under the curve
+        // for peripheral-vision differentiation; direction view stays
+        // as a polyline because a filled area under a wraparound
+        // compass scale would mean "azimuth area" which has no
+        // physical meaning.
+        string polyline = HistoryPolylinePoints(samples, yMin, yMax, oldest, timeSpanSecs);
+        if (isSpeed)
+        {
+            // The line's vertices, then the plot's bottom-right and
+            // bottom-left corners. The line spans the whole width: its
+            // time axis runs from the oldest sample to the newest.
+            double bottomY = Pad + PlotH;
+            // 0.28 opacity reads as an area chart; much fainter reads
+            // as visual noise.
+            sb.Append("<polygon style=\"fill: var(--sk-accent); opacity: 0.28;\" points=\"")
+              .Append(polyline).Append(' ')
+              .Append(((double)(Pad + PlotW)).ToString("F1", ci)).Append(',').Append(bottomY.ToString("F1", ci))
+              .Append(' ')
+              .Append(((double)Pad).ToString("F1", ci)).Append(',').Append(bottomY.ToString("F1", ci))
+              .Append("\" />");
+        }
+        sb.Append("<polyline fill=\"none\" style=\"stroke: var(--sk-accent);\" stroke-width=\"1.5\" opacity=\"0.9\" points=\"")
+          .Append(polyline).Append("\" />");
+
+        // X-axis time labels.
+        for (int i = 0; i <= 3; i++)
+        {
+            double x = Pad + (PlotW * i / 3.0);
+            double secsAgo = timeSpanSecs * (1 - i / 3.0);
+            AppendSvgText(sb, x, Height - 4, FormatAgo(secsAgo), "var(--sk-text-muted)", AxisFontSize);
+        }
+
+        // Inline "mean" legend (top-right).
+        sb.Append("<line x1=\"").Append(Width - 80).Append("\" y1=\"14\" x2=\"").Append(Width - 64)
+          .Append("\" y2=\"14\" style=\"stroke: var(--sev-ok);\" stroke-width=\"1.5\" stroke-dasharray=\"4,3\" opacity=\"0.7\" />");
+        AppendSvgText(sb, Width - 60, 14, "mean", "var(--sk-text-muted)", AxisFontSize, anchor: "start");
+
+        sb.Append("</svg>");
+        return new MarkupString(sb.ToString());
+    }
+
+    /// <summary>Chart axis-label font size. 12 px is
+    /// readable at a glance on a helm tablet in sunlight, 10 px is not.
+    /// Shared so all label sites (Y ticks, Y unit, time
+    /// axis, mean legend) stay in sync.</summary>
+    private const int AxisFontSize = 12;
+
+    /// <summary>String-builder equivalent of <see cref="SvgText"/> for
+    /// the chart helper; a stylesheet rule targeting
+    /// "wind-history-svg text" applies uniformly.</summary>
+    private static void AppendSvgText(System.Text.StringBuilder sb,
+        double x, double y, string content, string fill, int fontSize,
+        string? fontWeight = null, string anchor = "middle")
+        => OnaPlotter.Utilities.SvgText.Append(sb, x, y, content, styleFill: fill, fontSize: fontSize,
+            fontWeight: fontWeight, anchor: anchor);
+
+    /// <summary>
+    /// Generates the SVG polyline points string for the history chart
+    /// from the series' already-decimated vertices. Axis bounds and the
+    /// mean line come from the series' stats over every in-window sample
+    /// (see <see cref="ComputeYAxis"/>), so only the drawn vertices are
+    /// subsampled.
+    /// </summary>
+    private static string HistoryPolylinePoints(
+        IReadOnlyList<TimeSeriesSample> vertices,
+        double yMin, double yMax, DateTime oldest, double timeSpanSecs)
+    {
+        var sb = new System.Text.StringBuilder(vertices.Count * 12);
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        double range = yMax - yMin;
+        foreach (var s in vertices)
+        {
+            double t = (s.Time - oldest).TotalSeconds;
+            double x = Pad + PlotW * (t / timeSpanSecs);
+            double y = Pad + PlotH * (1 - (s.Value - yMin) / range);
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(x.ToString("F1", ci)).Append(',').Append(y.ToString("F1", ci));
+        }
+        return sb.ToString();
+    }
+}
