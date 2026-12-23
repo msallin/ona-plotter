@@ -654,20 +654,11 @@ public sealed class MobService : IMobService, IDisposable
     /// <inheritdoc/>
     public Task ClearAsync(string id, CancellationToken ct = default)
     {
-        // The name of a path several devices share stands for every MOB
-        // there.
-        var there = ShownKeys(path => MobPath.IsAt(path, MobPath.Of(id)));
-        if (there.Length == 0) CancelMob(id);
-        foreach (var key in there) CancelMob(key);
+        CancelMob(id);
         // The local clear is done; the server follows in the clear loop,
         // which nobody waits for.
         return Task.CompletedTask;
     }
-
-    /// <summary>The keys of the MOBs in the store, copied: a cancel changes
-    /// it.</summary>
-    private string[] ShownKeys(Func<string, bool> at) =>
-        _store.Active.Where(n => at(n.Path)).Select(n => MobPath.KeyOf(n.Path)).ToArray();
 
     /// <summary>Ends one MOB on this plotter and queues what the server has
     /// to be told.</summary>
@@ -915,7 +906,7 @@ public sealed class MobService : IMobService, IDisposable
         // the store: every MOB up at this moment, whoever raised it. Keys
         // are copied before the first clear changes the collection.
         foreach (var id in _pending.Where(p => !p.Value.Raise.ClearRequested).Select(p => p.Key).ToArray()) CancelMob(id);
-        foreach (var key in ShownKeys(MobPath.Is)) CancelMob(key);
+        foreach (var path in _store.Active.Select(n => n.Path).Where(MobPath.Is).ToArray()) CancelMob(MobPath.KeyOf(path));
         return Task.CompletedTask;
     }
 
@@ -1038,7 +1029,7 @@ public sealed class MobService : IMobService, IDisposable
             var name = MobPath.KeyOf(path);
             var raiser = new MobRaiser(mob.AlarmId ?? (MobPath.NamesOneMob(name) ? name : null), mob.Source);
             // The stream was faster.
-            if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(name, raiser).Any(IsOver)) continue;
+            if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
             _store.Apply(path, mob.State ?? "emergency", mob.Message, raiser.Id,
                 new NotificationStatus(false, false, false, true, true),
                 mob.Latitude, mob.Longitude, mob.CreatedAt, source: raiser.Source);
@@ -1157,12 +1148,12 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>The keys a MOB raised at the path <paramref name="name"/> may
+    /// <summary>The keys a MOB raised at <paramref name="serverPath"/> may
     /// have: one saved before a server restart has another alarm id, but the
     /// same source.</summary>
-    private static string[] KeysOf(string name, MobRaiser raiser)
+    private static string[] KeysOf(string serverPath, MobRaiser raiser)
     {
-        string Key(MobRaiser by) => MobPath.ForRaiser(name, by);
+        string Key(MobRaiser by) => MobPath.KeyOf(MobPath.ForRaiser(serverPath, by));
         return raiser is { Id: not null, Device: { } device }
             ? [Key(raiser), Key(new(null, device))]
             : [Key(raiser)];
@@ -1175,7 +1166,7 @@ public sealed class MobService : IMobService, IDisposable
     /// synthetic.</summary>
     private void EndMob(string serverId, MobRaiser raiser = default)
     {
-        foreach (var key in KeysOf(serverId, raiser)) DropShown(key);
+        foreach (var key in KeysOf(MobPath.Of(serverId), raiser)) DropShown(key);
         var state = StateOf(serverId);
         state.Dismissed.RemoveAll(alarm => raiser.Is(alarm.Raiser));
         // The cancel of this one must not touch the device's next.

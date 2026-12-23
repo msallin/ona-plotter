@@ -100,7 +100,7 @@ public class MobsAtOnePathTests
         using var boat = Online(pluginTail);
         Raise(boat, "A");
         Raise(boat, "B");
-        await boat.Service.ClearAsync(pluginTail);
+        await boat.Service.ClearAllAsync();
         boat.RepeatStream();
         boat.DeliverStream();
         await Assert.That(boat.ShownMobs).IsEmpty();
@@ -196,15 +196,14 @@ public class MobsAtOnePathTests
     }
 
     [Test]
-    [Arguments("beacon", "notifications.mob.beacon")]
-    [Arguments(MobBoat.Bare, "notifications.mob")]
-    public async Task State_Saved_Without_The_Raiser_Loads(string key, string path)
+    public async Task State_Saved_Without_The_Raiser_Loads()
     {
-        using var boat = new MobBoat { PluginTail = key };
+        using var boat = new MobBoat { PluginTail = "beacon" };
+        const string path = "notifications.mob.beacon";
         await boat.Disk.SetAsync("mob.active.v1",
-            $$"""[{"Id":"{{key}}","Message":"A","Latitude":null,"Longitude":null,"CreatedAt":null,"AlarmId":"a","State":"emergency"}]""");
+            """[{"Id":"beacon","Message":"A","Latitude":null,"Longitude":null,"CreatedAt":null,"AlarmId":"a","State":"emergency"}]""");
         await boat.Disk.SetAsync("mob.pendingClear.v1",
-            $$"""[{"NotificationId":"{{key}}","NotificationDeletePending":true,"WaypointDeactivatePending":false,"AlarmId":"b","AlarmMessage":"B"}]""");
+            """[{"NotificationId":"beacon","NotificationDeletePending":true,"WaypointDeactivatePending":false,"AlarmId":"b","AlarmMessage":"B"}]""");
         boat.Reload();
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
 
