@@ -160,19 +160,6 @@ public class SignalkClientCourseTests
         await Assert.That(c.Data.ActiveRouteHref).IsNull();
     }
 
-    private sealed class JsonHandler(string body, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
-    {
-        public Uri? LastUri { get; private set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            LastUri = request.RequestUri;
-            return Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
-            });
-        }
-    }
-
     private static SignalkClient NewClientWithHttp(HttpClient http)
     {
         var c = new SignalkClient(
@@ -219,8 +206,12 @@ public class SignalkClientCourseTests
           }
         }
         """;
-        var handler = new JsonHandler(body);
-        var c = NewClientWithHttp(new HttpClient(handler));
+        Uri? requested = null;
+        var c = NewClientWithHttp(ApiTestHelpers.JsonClient(req =>
+        {
+            requested = req.RequestUri;
+            return body;
+        }));
         bool fired = false;
         c.OnDataChanged += () => fired = true;
 
@@ -236,7 +227,7 @@ public class SignalkClientCourseTests
         await Assert.That(c.Data.CoursePreviousPointLongitude).IsEqualTo(-5.83);
         await Assert.That(c.Data.HasActiveCourse).IsTrue();
         await Assert.That(fired).IsTrue();
-        await Assert.That(handler.LastUri!.AbsolutePath)
+        await Assert.That(requested!.AbsolutePath)
             .IsEqualTo("/signalk/v2/api/vessels/self/navigation/course");
     }
 
@@ -254,7 +245,7 @@ public class SignalkClientCourseTests
         {"activeRoute":{"href":"/resources/routes/x","name":"X","pointIndex":0,"pointTotal":2},
          "nextPoint":{"position":{"latitude":1.0,"longitude":2.0}}}
         """;
-        var c = NewClientWithHttp(new HttpClient(new JsonHandler(body)));
+        var c = NewClientWithHttp(ApiTestHelpers.JsonClient(_ => body));
 
         await c.SeedSelfCourseFromRestAsync(CancellationToken.None);
 
@@ -274,7 +265,7 @@ public class SignalkClientCourseTests
         // course endpoint when no route is active. The seed must
         // tolerate this silently - no exception, no spurious
         // OnDataChanged that would trigger redraw work.
-        var c = NewClientWithHttp(new HttpClient(new JsonHandler("", HttpStatusCode.NotFound)));
+        var c = NewClientWithHttp(ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.NotFound));
         bool fired = false;
         c.OnDataChanged += () => fired = true;
 

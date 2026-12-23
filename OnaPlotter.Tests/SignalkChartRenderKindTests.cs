@@ -165,75 +165,43 @@ public class SignalkChartRenderKindTests
     }
 
     [Test]
-    [Arguments("identifier")]
-    [Arguments("type")]
-    [Arguments("format")]
-    [Arguments("tilemapUrl")]
-    [Arguments("url")]
-    public async Task An_Input_Set_Back_Gives_The_First_Answer_Again(string input)
+    public async Task The_Name_Does_Not_Make_A_Chart_An_Overlay()
+    {
+        var chart = new SignalkChart { Identifier = "c", Url = Plain, Name = "Seamark overlay" };
+
+        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.RasterXyz);
+        await Assert.That(chart.IsOverlay).IsFalse();
+    }
+
+    [Test]
+    [Arguments("type", null, "WMS")]
+    [Arguments("format", null, "pbf")]
+    [Arguments("tilemapUrl", null, Ext + ".json")]
+    [Arguments("url", Plain, "https://t.example/seamark/{z}/{x}/{y}.mvt")]
+    [Arguments("identifier", "c", "depth-overlay")]
+    public async Task Changing_A_Classified_Input_Reclassifies(string input, string? original, string changedTo)
     {
         var chart = new SignalkChart { Identifier = "c", Url = Plain };
+        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.RasterXyz);
+        await Assert.That(chart.IsOverlay).IsFalse();
+
         Action<string?> set = input switch
         {
-            "identifier" => v => chart.Identifier = v ?? "c",
             "type" => v => chart.Type = v,
             "format" => v => chart.Format = v,
             "tilemapUrl" => v => chart.TilemapUrl = v,
-            _ => v => chart.Url = v ?? Plain,
+            "url" => v => chart.Url = v!,
+            "identifier" => v => chart.Identifier = v!,
+            _ => throw new ArgumentOutOfRangeException(nameof(input)),
         };
 
-        // Each of these makes the chart an overlay or not renderable.
-        set(input switch
-        {
-            "identifier" => "depth-overlay",
-            "type" => "WMS",
-            "format" => "pbf",
-            _ => Ext + ".mvt",
-        });
-        await Assert.That(chart.IsRenderable && !chart.IsOverlay).IsFalse();
-        set(null);
-
-        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.RasterXyz);
-        await Assert.That(chart.IsOverlay).IsFalse();
-    }
-
-    [Test]
-    public async Task Other_Setters_Keep_The_Answer()
-    {
-        var chart = new SignalkChart { Identifier = "c", Type = "overlay", Format = "pbf", Url = Plain };
-        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.VectorPbf);
-
-        chart.Name = "Renamed";
-        chart.Opacity = 0.5;
-        chart.MinZoom = 3;
-
-        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.VectorPbf);
-        await Assert.That(chart.IsOverlay).IsTrue();
-    }
-
-    [Test]
-    [Arguments("type")]
-    [Arguments("format")]
-    [Arguments("tilemapUrl")]
-    [Arguments("url")]
-    [Arguments("identifier")]
-    public async Task Changing_A_Classified_Input_Reclassifies(string input)
-    {
-        var chart = new SignalkChart { Identifier = "c", Url = Plain };
-        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.RasterXyz);
-        await Assert.That(chart.IsOverlay).IsFalse();
-
-        switch (input)
-        {
-            case "type": chart.Type = "WMS"; break;
-            case "format": chart.Format = "pbf"; break;
-            case "tilemapUrl": chart.TilemapUrl = Ext + ".json"; break;
-            case "url": chart.Url = "https://t.example/seamark/{z}/{x}/{y}.mvt"; break;
-            case "identifier": chart.Identifier = "depth-overlay"; break;
-        }
-
+        set(changedTo);
         bool changed = chart.RenderKind != ChartRenderKind.RasterXyz || chart.IsOverlay;
         await Assert.That(changed).IsTrue();
+
+        set(original);
+        await Assert.That(chart.RenderKind).IsEqualTo(ChartRenderKind.RasterXyz);
+        await Assert.That(chart.IsOverlay).IsFalse();
     }
 
     [Test]

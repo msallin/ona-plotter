@@ -245,7 +245,7 @@ public class MarinePoiCacheTests
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
         await cache.ClearAsync();
-        // ClearAsync uses RemoveAsync, not SetAsync, so SetCalls=0.
+        // ClearAsync removes the key, it doesn't write.
         await Assert.That(kv.Writes.Count).IsEqualTo(0);
 
         // A subsequent Flush is a no-op (clear cleaned up dirty flag).
