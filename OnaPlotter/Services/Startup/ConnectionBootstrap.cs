@@ -20,7 +20,8 @@ namespace OnaPlotter.Services.Startup;
 /// <item>The WebSocket receive loop starts.</item>
 /// <item>The initial REST reconcile of resources starts in the
 /// background; pages poll <c>IsLoaded</c> or subscribe to
-/// <c>OnReloaded</c>.</item>
+/// <c>OnReloaded</c>. After the socket: the lists then belong to its first
+/// attempt, and are read again only if that fails or is replaced.</item>
 /// </list>
 /// Must be registered after <see cref="SettingsBootstrap"/>, because
 /// auto-login reads the loaded settings. The injected dependencies

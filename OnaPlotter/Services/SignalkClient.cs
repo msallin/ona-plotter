@@ -494,6 +494,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     public NavigationData Data => _data;
     public bool IsConnected { get; private set; }
 
+    /// <inheritdoc/>
+    public int LinkAttempt { get; private set; }
+
     /// <summary>
     /// UTC ticks of the last websocket message received (any type, including heartbeats)
     /// that proves the link (<see cref="OnResumed"/>).
@@ -721,6 +724,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             // reconnects, we pick up the new auth state without
             // touching this code path.
             Volatile.Write(ref _reconnectRequested, false);
+            LinkAttempt++;
             _watchdog = watchdog;
             var wsUri = AppendTokenIfPresent(_baseUrl.StreamUri());
             try
@@ -980,12 +984,13 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
     /// <summary>Mirror of <see cref="MarkConnectionOpened"/> for the
     /// disconnect side. Sets <see cref="IsConnected"/> to false
-    /// without touching the WS pump. Tests pair it with
+    /// without touching the WS pump, and counts the attempt that follows. Tests pair it with
     /// <see cref="RaiseConnectionChanged"/> to drive reconnect-reconcile
     /// flows deterministically.</summary>
     internal void MarkConnectionClosed()
     {
         IsConnected = false;
+        LinkAttempt++;
     }
 
     /// <summary>Fire the public <see cref="OnConnectionChanged"/>

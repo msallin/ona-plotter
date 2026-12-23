@@ -1,5 +1,18 @@
 namespace OnaPlotter.Services.Resources;
 
+/// <summary>How old a list may be that somebody asks for.</summary>
+internal enum ListAge
+{
+    /// <summary>One that is being read will do.</summary>
+    Running,
+
+    /// <summary>One read since the attempt to connect began that made the link.</summary>
+    OfThisLink,
+
+    /// <summary>It is read from now on.</summary>
+    Anew,
+}
+
 /// <summary>
 /// Reads the server's list of one resource type into its cache, one read at a
 /// time. Each type has its own, so a slow or failing list holds back no other.
@@ -11,6 +24,7 @@ namespace OnaPlotter.Services.Resources;
 /// <param name="onFailedLoadsUpdated">Called with <paramref name="label"/>
 /// after each read that failed, and when one takes it out of
 /// <paramref name="failedLoads"/>. Must not throw.</param>
+/// <param name="linkAttempt"><see cref="ISignalkClient.LinkAttempt"/> now.</param>
 /// <param name="onReRead">Called after each read that
 /// <see cref="RequestReRead"/> asked for, also one that failed.</param>
 internal sealed class ResourceListReader<T>(
@@ -20,6 +34,7 @@ internal sealed class ResourceListReader<T>(
     Func<T, string?> idSelector,
     HashSet<string> failedLoads,
     Action<string> onFailedLoadsUpdated,
+    Func<int> linkAttempt,
     Action onReRead,
     ILogger logger,
     TimeProvider time) : IAsyncDisposable where T : class
@@ -31,6 +46,7 @@ internal sealed class ResourceListReader<T>(
     private readonly CancellationTokenSource _disposed = new();
     private Task<ResourceTypeCache<T>.ReplaceCounts>? _running;
     private Task<ResourceTypeCache<T>.ReplaceCounts>? _queued;
+    private int? _attemptAtRead;
     private Task? _reRead;
     private long? _reReadAt;
     private bool _isReReadDue;
@@ -42,18 +58,37 @@ internal sealed class ResourceListReader<T>(
     /// what deltas brought.</summary>
     public bool HasBeenRead { get; private set; }
 
+    /// <summary>The list, not older than <paramref name="age"/>.</summary>
+    public Task<ResourceTypeCache<T>.ReplaceCounts> ReadAsync(ListAge age) => age switch
+    {
+        ListAge.Running => ReadAsync(),
+        ListAge.OfThisLink => ReadForLinkAsync(),
+        _ => ReadAnewAsync(),
+    };
+
     /// <summary>The list as a read brings it that starts now, or runs
     /// already. When the list cannot be read the cache stays as it is, and it
     /// is read again a minute later.</summary>
-    public Task<ResourceTypeCache<T>.ReplaceCounts> ReadAsync() =>
+    private Task<ResourceTypeCache<T>.ReplaceCounts> ReadAsync() =>
         _running is { IsCompleted: false } running ? running
         : _disposed.IsCancellationRequested ? Task.FromResult(default(ResourceTypeCache<T>.ReplaceCounts))
         : _running = ReadCoreAsync();
 
     /// <summary>The list as a read brings it that starts now or later: one
     /// that runs already may have what was there before.</summary>
-    public Task<ResourceTypeCache<T>.ReplaceCounts> ReadAnewAsync() =>
+    private Task<ResourceTypeCache<T>.ReplaceCounts> ReadAnewAsync() =>
         _running is { IsCompleted: false } running ? _queued ??= ReadAfterAsync(running) : ReadAsync();
+
+    /// <summary>The list for a link that has just connected. One read since
+    /// that attempt began will do, unless it failed: the same server answered
+    /// it, and that repeats on subscribing every change since its start. An
+    /// older one is read anew.</summary>
+    private async Task<ResourceTypeCache<T>.ReplaceCounts> ReadForLinkAsync()
+    {
+        if (_attemptAtRead != linkAttempt()) return await ReadAnewAsync();
+        var counts = _running is { IsCompleted: false } running ? await running : default;
+        return failedLoads.Contains(label) ? await ReadAsync() : counts;
+    }
 
     private async Task<ResourceTypeCache<T>.ReplaceCounts> ReadAfterAsync(Task running)
     {
@@ -67,6 +102,7 @@ internal sealed class ResourceListReader<T>(
     {
         // This read is as good as the one that was asked for before it.
         _isReReadDue = false;
+        _attemptAtRead = linkAttempt();
         cache.BeginRefresh();
         try
         {

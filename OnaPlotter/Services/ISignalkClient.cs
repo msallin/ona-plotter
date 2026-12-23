@@ -17,6 +17,10 @@ public interface ISignalkClient
 
     bool IsConnected { get; }
 
+    /// <summary>Counts the attempts to connect. While it stays the same, the
+    /// server, its address and the login are those of when the attempt began.</summary>
+    int LinkAttempt { get; }
+
     /// <summary>Connected, but no message for more than 5 seconds, not
     /// counting what the browser had queued during a sleep.</summary>
     bool IsDataStale { get; }

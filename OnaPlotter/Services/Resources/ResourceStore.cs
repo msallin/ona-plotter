@@ -14,8 +14,8 @@ namespace OnaPlotter.Services.Resources;
 /// typed change events and write through it.
 ///
 /// <para>The WS delta changes the cache as another client saves; the
-/// REST lists, read at the start and on every reconnect, bring what
-/// changed while no delta could arrive.</para>
+/// REST lists, read at the start and for every link that is not the one
+/// of the last read, bring what changed while no delta could arrive.</para>
 ///
 /// <para><b>Wire shape</b> per signalk-server's
 /// <c>buildDeltaMsg</c>: path = <c>resources.&lt;type&gt;.&lt;id&gt;</c>,
@@ -134,10 +134,10 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
         CountChangesOf(_noteCache);
         CountChangesOf(_regionCache);
 
-        _routeLists = new("routes", _routeCache, routes.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
-        _waypointLists = new("waypoints", _waypointCache, waypoints.GetAllAsync, w => w.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
-        _noteLists = new("notes", _noteCache, notes.GetAllAsync, n => n.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
-        _regionLists = new("regions", _regionCache, regions.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
+        _routeLists = new("routes", _routeCache, routes.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, LinkAttempt, TellReloaded, logger, _time);
+        _waypointLists = new("waypoints", _waypointCache, waypoints.GetAllAsync, w => w.Id, _failedLoads, FireFailedLoadsUpdated, LinkAttempt, TellReloaded, logger, _time);
+        _noteLists = new("notes", _noteCache, notes.GetAllAsync, n => n.Id, _failedLoads, FireFailedLoadsUpdated, LinkAttempt, TellReloaded, logger, _time);
+        _regionLists = new("regions", _regionCache, regions.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, LinkAttempt, TellReloaded, logger, _time);
 
         _routeWrites = new(_routeLists, routes.GetAsync, routes.DeleteAsync, _time);
         _waypointWrites = new(_waypointLists, waypoints.GetAsync, waypoints.DeleteAsync, _time);
@@ -411,9 +411,9 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     /// ids dropped from the server, and a final <see cref="OnReloaded"/>
     /// at the end.
     ///
-    /// <para>Called at app startup and by the Resources page. A reconnect
-    /// reads the lists too, but anew, to backfill the deltas missed during the
-    /// disconnect window (<see cref="HandleConnectionChange"/>). Per-type
+    /// <para>Called at app startup and by the Resources page. A link that
+    /// connects has the lists read too that are from before it, for the deltas
+    /// missed until then (<see cref="HandleConnectionChange"/>). Per-type
     /// failures (one API down) degrade gracefully: that type keeps its
     /// previous cache and is read again a minute later; other types
     /// refresh normally. A resource that a
@@ -421,37 +421,38 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     /// version, the newer of the two.</para>
     ///
     /// <param name="cause">Free-form tag describing why the reconcile
-    /// fired - "startup", "reconnect", "page-mount", "manual",
+    /// fired - "startup", "connect", "page-mount", "manual",
     /// or whatever the caller wants. Surfaces in the structured
     /// reconcile-complete log so a helm reading the journal can tell
-    /// "ah, the reconcile that just landed was the reconnect-edge
+    /// "ah, the reconcile that just landed was the connect-edge
     /// one" without correlating timestamps.</param>
     /// </summary>
     public Task RefreshAllAsync(string cause = "manual")
     {
         // The cause of the one that runs is what gets logged.
         if (_inFlightRefresh is { IsCompleted: false } running) return running;
-        return _inFlightRefresh = RefreshAllCoreAsync(cause, isAnew: false);
+        return _inFlightRefresh = RefreshAllCoreAsync(cause, ListAge.Running);
     }
 
     /// <summary><see cref="RefreshAllAsync"/> with lists that are read from
     /// now on: one that is being read may be older than what the caller knows
     /// of. Each type waits for its own at most.</summary>
     public Task RefreshAllAnewAsync(string cause) =>
-        _inFlightRefresh = RefreshAllCoreAsync(cause, isAnew: true);
+        _inFlightRefresh = RefreshAllCoreAsync(cause, ListAge.Anew);
 
-    // isAnew: with lists that are read from now on, not ones being read.
-    private async Task RefreshAllCoreAsync(string cause, bool isAnew)
+    private int LinkAttempt() => _signalk.LinkAttempt;
+
+    private async Task RefreshAllCoreAsync(string cause, ListAge age)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         _logger.LogInformation("[resources] reconcile started cause={Cause}", cause);
 
         // Each type as soon as its own list is in: the hazard areas do not
         // wait for a slow list of notes.
-        var routesTask = isAnew ? _routeLists.ReadAnewAsync() : _routeLists.ReadAsync();
-        var waypointsTask = isAnew ? _waypointLists.ReadAnewAsync() : _waypointLists.ReadAsync();
-        var notesTask = isAnew ? _noteLists.ReadAnewAsync() : _noteLists.ReadAsync();
-        var regionsTask = isAnew ? _regionLists.ReadAnewAsync() : _regionLists.ReadAsync();
+        var routesTask = _routeLists.ReadAsync(age);
+        var waypointsTask = _waypointLists.ReadAsync(age);
+        var notesTask = _noteLists.ReadAsync(age);
+        var regionsTask = _regionLists.ReadAsync(age);
         await Task.WhenAll(routesTask, waypointsTask, notesTask, regionsTask);
         if (_isDisposed) return;
         var (routeCounts, waypointCounts, noteCounts, regionCounts) =
@@ -620,11 +621,11 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     private void LogUnread(Exception ex, string kind, string id) =>
         _logger.LogWarning(ex, "[resources] {Kind} delta parse failed for id '{Id}'", kind, id);
 
-    // --- Reconnect reconcile -----------------------------------------
+    // --- Reconcile on connect ----------------------------------------
 
     private bool _wasConnected;
 
-    /// <summary>The most recently kicked reconcile-on-reconnect Task,
+    /// <summary>The most recently kicked reconcile-on-connect Task,
     /// or <c>null</c> if none has fired yet. Exposed internally so
     /// tests can <c>await</c> the reconcile to completion before
     /// asserting on the post-reconcile cache state. Production never
@@ -634,36 +635,35 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     private void HandleConnectionChange()
     {
         // The OnConnectionChanged event doesn't carry old/new state, so
-        // we track edges ourselves: false -> true means "just (re)connected"
-        // and is when we want to backfill any deltas missed during the
-        // disconnect window via REST.
+        // we track edges ourselves: false -> true means "just connected"
+        // and is when we want to backfill via REST any deltas that this
+        // link does not bring.
         var nowConnected = _signalk.IsConnected;
         var transitionedToConnected = !_wasConnected && nowConnected;
         var transitionedToDisconnected = _wasConnected && !nowConnected;
         _wasConnected = nowConnected;
         // Log both edges - the disconnect log lets a helm reading the
         // journal correlate "lost connection at HH:MM:SS" with "deltas
-        // stopped showing up", and the reconnect log paired with the
+        // stopped showing up", and the connect log paired with the
         // reconcile-complete line tells the same story for recovery.
         if (transitionedToDisconnected)
         {
             _logger.LogInformation("[resources] WS disconnected - deltas paused, cache stale until reconnect");
         }
         if (!transitionedToConnected) return;
-        _logger.LogInformation("[resources] WS reconnected - kicking REST reconcile to backfill missed deltas");
+        _logger.LogInformation("[resources] WS connected - reading the lists that are from before this link");
 
         // Runs inline up to its first await, on the receive loop: that only
-        // starts the four requests.
-        LastReconcileTask = ReconcileOnReconnectAsync();
+        // starts the requests.
+        LastReconcileTask = ReconcileOnConnectAsync();
     }
 
-    private async Task ReconcileOnReconnectAsync()
+    private async Task ReconcileOnConnectAsync()
     {
-        // Anew: a refresh that runs may have lists from before the link was lost.
-        try { await RefreshAllAnewAsync("reconnect"); }
+        try { await (_inFlightRefresh = RefreshAllCoreAsync("connect", ListAge.OfThisLink)); }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[resources] reconcile-on-reconnect failed");
+            _logger.LogWarning(ex, "[resources] reconcile-on-connect failed");
         }
     }
 

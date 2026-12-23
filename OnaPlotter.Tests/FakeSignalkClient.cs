@@ -14,6 +14,7 @@ internal sealed class FakeSignalkClient : ISignalkClient
 {
     public NavigationData Data { get; } = new();
     public bool IsConnected { get; private set; }
+    public int LinkAttempt { get; private set; }
     public bool IsDataStale { get; set; }
     public string? OwnMmsi { get; set; }
     public string? OwnCallsign { get; set; }
@@ -41,6 +42,7 @@ internal sealed class FakeSignalkClient : ISignalkClient
     public void Disconnect()
     {
         IsConnected = false;
+        LinkAttempt++;
         OnConnectionChanged?.Invoke();
     }
 
