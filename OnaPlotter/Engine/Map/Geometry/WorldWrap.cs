@@ -37,16 +37,17 @@ public static class WorldWrap
     /// that must agree with what is drawn (labels, hit tests, the layers'
     /// first points) takes its copy here.
     ///
-    /// <para>Zoomed in (<see cref="ShowsOneCopyAtMost"/>) only the near copy
-    /// can be on screen, so it is the answer without a projection. For a
-    /// point off screen that is the copy nearest the centre, which can be
-    /// another one than the nearest to the viewport only about half a world
-    /// away. Zoomed out it takes three projections at most.</para>
+    /// <para>Most points are so much nearer the centre than their other
+    /// copies that no projection is needed to tell
+    /// (<see cref="IsNearestTheView"/>). The others, zoomed out or about half
+    /// a world away, take three projections at most. The rule holds off
+    /// screen too: a wide region or a long line takes its copy from one
+    /// point, and may reach into the view from there.</para>
     /// </summary>
     public static WorldPoint NearView(WorldPoint p, MapCamera camera)
     {
         var near = Near(p, camera.Center.X);
-        if (ShowsOneCopyAtMost(camera)) return near;
+        if (IsNearestTheView(near, camera)) return near;
         double best = OutsideSquared(camera.WorldToScreen(near), camera);
         if (best == 0) return near;
         var chosen = near;
@@ -63,12 +64,18 @@ public static class WorldWrap
         return chosen;
     }
 
-    // Whether every copy but the near one is off screen, at any bearing:
-    // those are at least half a world from the centre, and no point on
-    // screen is farther from it than half the diagonal, which is less than
-    // half of width plus height.
-    private static bool ShowsOneCopyAtMost(MapCamera camera) =>
-        camera.Scale >= camera.ViewportWidth + camera.ViewportHeight;
+    // Whether the near copy is certainly as near the viewport as any other,
+    // at any bearing; false when only the projections can tell. In worlds,
+    // the near copy is r = |(dx, dy)| from the centre and the next one
+    // r' = |(1 - dx, dy)|. The near one is at most r from the viewport, the
+    // next at least r' less half the diagonal, and half the diagonal is at
+    // most half of width plus height. So r' - r has to be that much, and
+    // r' - r = (1 - 2dx) / (r' + r), where r' + r is at most 1 + 2dy.
+    private static bool IsNearestTheView(WorldPoint near, MapCamera camera)
+    {
+        double dx = Math.Abs(near.X - camera.Center.X), dy = Math.Abs(near.Y - camera.Center.Y);
+        return (1 - 2 * dx) * camera.Scale >= (1 + 2 * dy) * (camera.ViewportWidth + camera.ViewportHeight) / 2;
+    }
 
     // Squared distance from a screen point to the viewport, 0 inside.
     private static double OutsideSquared(ScreenPoint s, MapCamera camera)

@@ -589,6 +589,32 @@ public class RegionLayerTests
         }
     }
 
+    [Test]
+    public async Task A_Wide_Region_Whose_Middle_Is_Off_Screen_Is_Drawn_Where_Its_End_Reaches_Into_A_Turned_View()
+    {
+        // A third of the world wide, its middle about half a world away: the
+        // copy with its middle nearer the centre is not on screen at all.
+        var rig = new AnnotationRig();
+        rig.Host.MoveCamera(static (cam, _) =>
+        {
+            cam.SetViewport(1366, 768, 1);
+            cam.JumpTo(new WorldPoint(0.995, 0.295), 3.08, 45);
+        }, 0);
+        double[] At(double x, double y)
+        {
+            var (lat, lon) = Projection.ToLatLon(new WorldPoint(x, y));
+            return [lat, lon];
+        }
+        rig.Add("wide", [At(0.313, 0.19), At(0.488, 0.19), At(0.663, 0.19), At(0.663, 0.21), At(0.488, 0.21), At(0.313, 0.21)]);
+        rig.Bridge.Settle();
+
+        var end = rig.Host.Camera.WorldToScreen(new WorldPoint(0.655, 0.2));
+        await Assert.That(end.X).IsBetween(0, 1366);
+        await Assert.That(end.Y).IsBetween(0, 768);
+        await Assert.That(rig.Cover(rig.Regions.Batches("wide").Fill, end.X, end.Y)).IsEqualTo(1);
+        await Assert.That(rig.RegionAt(end.X, end.Y)).IsEqualTo("wide");
+    }
+
     // --- Theme and context ---------------------------------------------------------------------
 
     [Test]

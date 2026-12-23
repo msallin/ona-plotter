@@ -422,9 +422,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 ### 3.4 World copies
 
 - A feature's first point resolves through `WorldWrap.NearView(p, camera)`,
-  the world copy on screen. Once the world is wider on screen than the
-  viewport's width plus height, only the copy nearest the centre can be on
-  screen, and it is taken without a look at the others. Later points follow `WorldWrap.Continue`.
+  the world copy on screen, else the one nearest the viewport. Later points
+  follow `WorldWrap.Continue`.
 - Labels, popups, the hit tester and every layer share this rule. A source
   that placed its anchor itself says so (`LabelCandidate.AnchorIsPlaced`,
   `IPopupFeature.AnchorIsPlaced`), and it is taken as it is: zoomed out, a
