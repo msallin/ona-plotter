@@ -23,7 +23,7 @@ public interface IViewLayer
     Task SetFollowAsync(bool follow);
     Task PanToAsync(double lat, double lon);
     Task ShowFirstFixAsync(double lat, double lon, double zoom);
-    Task ZoomToTrackAsync(FitInsets insets);
+    Task ZoomToBoatAsync();
     Task ZoomByStepAsync(bool zoomIn);
     Task ZoomByLevelsAsync(bool zoomIn, double levels);
     Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);

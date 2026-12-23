@@ -61,7 +61,7 @@ public sealed class StateRecordingControls(IMapControlsJs inner, MapControlState
     public Task ClearLaylinesAsync() => _inner.ClearLaylinesAsync();
     public Task PanToAsync(double lat, double lon) => _inner.PanToAsync(lat, lon);
     public Task ShowFirstFixAsync(double lat, double lon, double zoom) => _inner.ShowFirstFixAsync(lat, lon, zoom);
-    public Task ZoomToTrackAsync(FitInsets insets) => _inner.ZoomToTrackAsync(insets);
+    public Task ZoomToBoatAsync() => _inner.ZoomToBoatAsync();
     public Task ZoomByStepAsync(bool zoomIn) => _inner.ZoomByStepAsync(zoomIn);
     public Task ZoomByLevelsAsync(bool zoomIn, double levels) => _inner.ZoomByLevelsAsync(zoomIn, levels);
 

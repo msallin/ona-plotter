@@ -163,7 +163,7 @@ public class ActiveRouteControllerTests
         public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Task.CompletedTask;
         public Task PanToAsync(double lat, double lon) => Task.CompletedTask;
         public Task ShowFirstFixAsync(double lat, double lon, double zoom) => Task.CompletedTask;
-        public Task ZoomToTrackAsync(OnaPlotter.Engine.FitInsets insets) => Task.CompletedTask;
+        public Task ZoomToBoatAsync() => Task.CompletedTask;
         public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, OnaPlotter.Engine.FitInsets insets) => Task.CompletedTask;
         public Task ZoomByStepAsync(bool zoomIn) => Task.CompletedTask;
         public Task ZoomByLevelsAsync(bool zoomIn, double levels) => Task.CompletedTask;

@@ -70,16 +70,24 @@ public sealed class ServerTrackController
     // picks "5m" on the History page sees the same sampling here.
     private string _resolution;
     private bool _withinBounds;
-    // The coordinates last pushed, as the same array the renderer was
-    // handed: a reset re-pushes them without a re-fetch (which could
-    // fail offline and clear the track). Null while nothing is drawn.
-    // Holding the reference costs nothing beyond the push itself.
-    private double[][]? _drawnTriples;
+    // Null while nothing is drawn.
+    private DrawnTrack? _drawn;
     // Counts the loads (and the hiding): an answer that isn't the last
     // one's belongs to a window the helm has left.
     private int _load;
     private DateTimeOffset _loadedAt;
     private TimeSpan _refreshAfter;
+    // The wait a hole in the live trail asks for, from the last load's
+    // start on, until a load that starts after it.
+    private TimeSpan _holeWait = TimeSpan.MaxValue;
+
+    /// <param name="Triples">The coordinates pushed, as the same array the
+    /// renderer was handed: a reset re-pushes them without a re-fetch (which
+    /// could fail offline and clear the track).</param>
+    /// <param name="End">The last point.</param>
+    /// <param name="EndStep">The time between two points where the track
+    /// ends.</param>
+    private sealed record DrawnTrack(double[][] Triples, TrackPoint End, TimeSpan EndStep);
 
     /// <summary>Whether the server-track layer is currently on the
     /// map. Bound by the Layers panel.</summary>
@@ -104,12 +112,14 @@ public sealed class ServerTrackController
 
     /// <summary>The last point of the drawn track, timed by the server's
     /// clock; null while nothing is drawn.</summary>
-    public TrackPoint? DrawnEnd { get; private set; }
+    public TrackPoint? DrawnEnd => _drawn?.End;
 
     /// <summary>Longest time a straight line may join
-    /// <see cref="DrawnEnd"/> to the live trail: one step of the track,
-    /// which is drawn with straight lines that long itself.</summary>
-    public TimeSpan MaxJoin => Longer(SpanOf(_resolution), CoarseFrom) + OwnTrackRecorder.MaxTrailGap;
+    /// <see cref="DrawnEnd"/> to the live trail: one step of the track
+    /// where it ends (a minute for a finer one), as it is drawn with
+    /// straight lines that long there itself. A longer hole stays
+    /// open.</summary>
+    public TimeSpan MaxJoin => Longer(_drawn?.EndStep ?? TimeSpan.Zero, CoarseFrom) + OwnTrackRecorder.MaxTrailGap;
 
     public ServerTrackController(
         IMapOverlaysJs overlaysJs,
@@ -147,8 +157,8 @@ public sealed class ServerTrackController
     /// with the current clip flag, when the layer is on and holds points.
     /// No fetch and no allocation. Idempotent.</summary>
     public Task ResetAsync() =>
-        _visible && _drawnTriples is { } triples
-            ? _overlaysJs.SetServerTrackAsync(triples, _withinBounds)
+        _visible && _drawn is { } drawn
+            ? _overlaysJs.SetServerTrackAsync(drawn.Triples, _withinBounds)
             : Task.CompletedTask;
 
     /// <summary>Helm changed the duration dropdown; re-fetch when the
@@ -179,7 +189,8 @@ public sealed class ServerTrackController
     /// resolution after the last load (within
     /// <see cref="MinRefreshInterval"/> and <see cref="MaxRefreshInterval"/>);
     /// before that there is no new point to draw. Cheap to call on every
-    /// tick. Without points the drawn track stays and nothing is said: the
+    /// tick. Without points, or without the fine end the drawn track has,
+    /// the drawn track stays and nothing is said: the
     /// helm didn't ask, and an empty answer doesn't mean the past is gone.
     /// The boat's recorded track doesn't vanish while it sails, but a
     /// history provider that restarts or lost its database answers empty,
@@ -187,18 +198,15 @@ public sealed class ServerTrackController
     /// Returns whether a new track was drawn.
     /// </summary>
     public Task<bool> RefreshIfDueAsync() =>
-        _visible && _time.GetUtcNow() - _loadedAt >= _refreshAfter
+        _visible && _time.GetUtcNow() - _loadedAt >= Shorter(_refreshAfter, _holeWait)
             ? ReloadAsync(askedByHelm: false)
             : Task.FromResult(false);
 
     /// <summary>The live trail has a hole of <paramref name="missed"/>
     /// (the tab was frozen, the link or the GPS was down): brings the next
     /// refresh forward, as the server may have recorded that time.</summary>
-    public void CatchUp(TimeSpan missed)
-    {
-        var wait = missed >= CatchUpInterval ? CatchUpInterval : MinRefreshInterval;
-        if (wait < _refreshAfter) _refreshAfter = wait;
-    }
+    public void CatchUp(TimeSpan missed) =>
+        _holeWait = Shorter(_holeWait, missed >= CatchUpInterval ? CatchUpInterval : MinRefreshInterval);
 
     /// <summary>Helm flipped the within-current-view toggle. No
     /// re-fetch: the JS module owns the cached coord array and
@@ -230,7 +238,9 @@ public sealed class ServerTrackController
         int load = ++_load;
         _loadedAt = _time.GetUtcNow();
         _refreshAfter = MinRefreshInterval;
-        var points = await FetchAsync();
+        _holeWait = TimeSpan.MaxValue;
+        var step = SpanOf(_resolution);
+        var (points, endStep) = await FetchAsync(step);
         if (load != _load) return false;
 
         if (points.Count == 0)
@@ -244,6 +254,11 @@ public sealed class ServerTrackController
             return false;
         }
 
+        // A coarse track without its fine end: the next try comes soon, and
+        // a drawn track that has one is better.
+        bool complete = endStep <= CoarseFrom;
+        if (!complete && !askedByHelm && _drawn?.EndStep <= CoarseFrom) return false;
+
         // [lat, lon, speedBucket] triples for the speed-colour renderer.
         var triples = new double[points.Count][];
         for (int i = 0; i < triples.Length; i++)
@@ -251,28 +266,27 @@ public sealed class ServerTrackController
             triples[i] = [points[i].Latitude, points[i].Longitude,
                           SpeedBuckets.Bucket(points[i].SpeedOverGround)];
         }
-        _refreshAfter = Shorter(Longer(SpanOf(_resolution), MinRefreshInterval), MaxRefreshInterval);
-        _drawnTriples = triples;
-        DrawnEnd = points[^1];
+        if (complete) _refreshAfter = Shorter(Longer(step, MinRefreshInterval), MaxRefreshInterval);
+        _drawn = new(triples, points[^1], endStep);
         await _overlaysJs.SetServerTrackAsync(triples, _withinBounds);
         return true;
     }
 
     /// <summary>
-    /// The window's points; empty when there are none or the request
-    /// failed. The last two steps of a coarse track come at
-    /// <see cref="RecentResolution"/> instead, so it ends at the boat:
+    /// The window's points, empty when there are none or the request
+    /// failed, and the time between two of them at the end. The last two
+    /// steps of a coarse track come at <see cref="RecentResolution"/>
+    /// instead, so it ends at the boat:
     /// <code>
     /// 15 min steps:      |     |     |     |     |        now
     /// drawn:             |     |     |   |.......................|
     /// </code>
     /// Both requests name a duration, not times: the server counts it back
-    /// on its own clock, which may be off this device's. Without an answer
-    /// to the second the coarse track stands alone.
+    /// on its own clock, which may be off this device's. Without points from
+    /// the second the coarse track stands alone.
     /// </summary>
-    private async Task<List<TrackPoint>> FetchAsync()
+    private async Task<(List<TrackPoint> Points, TimeSpan EndStep)> FetchAsync(TimeSpan step)
     {
-        var step = SpanOf(_resolution);
         var whole = GetAsync(_duration == "all" ? XmlConvert.ToString(Everything) : _duration, _resolution);
         var recent = step > CoarseFrom
             ? GetAsync(XmlConvert.ToString(Shorter(2 * step, SpanOf(_duration))), RecentResolution)
@@ -283,8 +297,9 @@ public sealed class ServerTrackController
             int kept = points.FindIndex(p => p.Timestamp >= end[0].Timestamp);
             if (kept >= 0) points.RemoveRange(kept, points.Count - kept);
             points.AddRange(end);
+            step = SpanOf(RecentResolution);
         }
-        return points;
+        return (points, step);
     }
 
     // MapTrack path set: position + SOG only. The renderer colours by
@@ -295,8 +310,7 @@ public sealed class ServerTrackController
 
     private Task ClearAsync()
     {
-        _drawnTriples = null;
-        DrawnEnd = null;
+        _drawn = null;
         return _overlaysJs.ClearServerTrackAsync();
     }
 

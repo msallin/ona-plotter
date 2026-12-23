@@ -180,26 +180,6 @@ public class OwnTrackLayerTests
     }
 
     [Test]
-    public async Task Zoom_To_Track_Fits_The_Trail()
-    {
-        var rig = NewRig(zoom: 10);
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(1, [Lat, Lon], [Lat + 0.01, Lon + 0.02])]);
-        rig.Run();
-
-        await rig.Session.Controls.ZoomToTrackAsync(default);
-        rig.Run(60);
-
-        var a = rig.ScreenOf(Lat, Lon);
-        var b = rig.ScreenOf(Lat + 0.01, Lon + 0.02);
-        foreach (var p in new[] { a, b })
-        {
-            await Assert.That(p.X).IsGreaterThanOrEqualTo(39.9).And.IsLessThanOrEqualTo(rig.Camera.ViewportWidth - 39.9);
-            await Assert.That(p.Y).IsGreaterThanOrEqualTo(39.9).And.IsLessThanOrEqualTo(rig.Camera.ViewportHeight - 39.9);
-        }
-        await Assert.That(rig.Camera.Zoom).IsGreaterThan(10);
-    }
-
-    [Test]
     public async Task A_Malformed_Seed_Or_Fix_Is_Logged_Once_And_Leaves_The_Trail_Consistent()
     {
         var rig = NewRig();

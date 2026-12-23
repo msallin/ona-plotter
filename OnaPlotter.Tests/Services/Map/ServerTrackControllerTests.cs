@@ -93,7 +93,8 @@ public class ServerTrackControllerTests
         /// <summary>The requests for the recent end of a coarse track, and
         /// their answer.</summary>
         public List<(string span, string resolution)> RecentCalls { get; } = [];
-        public TrackPoint[]? Recent { get; set; }
+        public TrackPoint[]? Recent { get; set; } =
+            [new(DateTime.UtcNow, 54.7, 11.4, 2, null, null, null, null, null, null)];
 
         /// <summary>Holds the answers from here on back.</summary>
         public TaskCompletionSource<TrackPoint[]?>? Pending { get; set; }
@@ -267,8 +268,7 @@ public class ServerTrackControllerTests
         var (ctrl, _, api, _) = New();
         api.Result = [];
         bool got = await ctrl.ToggleAsync(true);
-        await Assert.That(got).IsFalse()
-;
+        await Assert.That(got).IsFalse();
     }
 
     [Test]
@@ -601,6 +601,99 @@ public class ServerTrackControllerTests
         await Assert.That(js.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
             [1, 2, 2.5, 4, 5], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
+    }
+
+    private static readonly TimeSpan FineJoin = TimeSpan.FromMinutes(1) + OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap;
+
+    /// <summary>A 4 h track whose coarse part ends 3 h ago.</summary>
+    private async Task<(ServerTrackController ctrl, FakeOverlaysJs js, FakeTrackApi api, List<string> infos)> NewCoarseAsync(bool fineEnd)
+    {
+        var made = New();
+        made.api.Result = [At(TimeSpan.FromHours(7), 1), At(TimeSpan.FromHours(3), 2)];
+        made.api.Recent = fineEnd ? [At(TimeSpan.FromHours(6), 1.5), At(TimeSpan.Zero, 3)] : null;
+        await made.ctrl.SetResolutionAsync("4h");
+        await made.ctrl.ToggleAsync(true);
+        return made;
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Refresh_Without_The_Fine_End_Is_A_Failed_One(bool failed)
+    {
+        var (ctrl, js, api, infos) = await NewCoarseAsync(fineEnd: true);
+        var end = ctrl.DrawnEnd;
+        api.Recent = failed ? null : [];
+
+        await Assert.That(await RefreshAsync(ctrl)).IsFalse();
+
+        await Assert.That(js.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(js.Clears).IsEqualTo(0);
+        await Assert.That(ctrl.DrawnEnd).IsEqualTo(end);
+        await Assert.That(infos).IsEmpty();
+        _time.Advance(ServerTrackController.MinRefreshInterval);
+        await ctrl.RefreshIfDueAsync();
+        await Assert.That(api.Calls.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task A_Load_The_Helm_Asked_For_Draws_The_Coarse_Track_Alone_And_Soon_Tries_Again()
+    {
+        var (ctrl, js, api, infos) = await NewCoarseAsync(fineEnd: false);
+        await Assert.That(js.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo([1.0, 2.0]);
+        await Assert.That(infos).IsEmpty();
+        api.Recent = [At(TimeSpan.Zero, 3)];
+
+        _time.Advance(ServerTrackController.MinRefreshInterval);
+
+        await Assert.That(await ctrl.RefreshIfDueAsync()).IsTrue();
+        await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task A_Refresh_Draws_The_Coarse_Track_When_Nothing_Is_Drawn()
+    {
+        var (ctrl, js, api, _) = New();
+        api.Result = null;
+        await ctrl.SetResolutionAsync("4h");
+        await ctrl.ToggleAsync(true);
+        api.Result = [At(TimeSpan.FromHours(7), 1), At(TimeSpan.FromHours(3), 2)];
+
+        await Assert.That(await RefreshAsync(ctrl)).IsTrue();
+
+        await Assert.That(js.ServerSets.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Straight_Join_Is_No_Longer_Than_A_Step_Of_The_Part_That_Ends_The_Track()
+    {
+        var (fine, _, _, _) = await NewCoarseAsync(fineEnd: true);
+        await Assert.That(fine.MaxJoin).IsEqualTo(FineJoin);
+
+        var (coarse, _, _, _) = await NewCoarseAsync(fineEnd: false);
+        await Assert.That(coarse.MaxJoin).IsEqualTo(TimeSpan.FromHours(4) + OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap);
+
+        var (minute, _, _, _) = New();
+        await minute.ToggleAsync(true);
+        await Assert.That(minute.MaxJoin).IsEqualTo(FineJoin);
+    }
+
+    [Test]
+    public async Task A_Hole_Noticed_While_A_Load_Runs_Is_Filled_After_It()
+    {
+        var (ctrl, _, api, _) = await NewCoarseAsync(fineEnd: true);
+        api.Pending = new();
+        var refresh = RefreshAsync(ctrl);
+
+        ctrl.CatchUp(TimeSpan.FromMinutes(10));
+        api.Pending.SetResult(api.Result);
+        api.Pending = null;
+        await Assert.That(await refresh).IsTrue();
+        _time.Advance(ServerTrackController.CatchUpInterval);
+        await Assert.That(await ctrl.RefreshIfDueAsync()).IsTrue();
+
+        _time.Advance(ServerTrackController.CatchUpInterval);
+        await Assert.That(await ctrl.RefreshIfDueAsync()).IsFalse().Because("the hole was asked for once");
     }
 
     [Test]

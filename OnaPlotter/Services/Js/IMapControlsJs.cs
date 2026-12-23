@@ -7,7 +7,7 @@ namespace OnaPlotter.Services.Js;
 /// Typed C# wrapper over the leafletInterop.js "imperative map state"
 /// surface. Covers the global map flags (follow / orientation / night
 /// mode / SK base URL), the camera moves (panTo / fitBounds /
-/// zoomToTrack), the keyboard-shortcut bridge, the laylines + guard
+/// zoomToBoat), the keyboard-shortcut bridge, the laylines + guard
 /// zone push, the per-tick frame channel, and the MOB pin. These are
 /// the calls a helm wires from a button or settings flip; they mutate
 /// global map state rather than draw a specific resource (those live
@@ -109,11 +109,9 @@ public interface IMapControlsJs
     /// stays as it is, and so does a waiting one.</summary>
     Task ShowFirstFixAsync(double lat, double lon, double zoom);
 
-    /// <summary>Zoom + pan to the bounding box of the local own-track
-    /// polyline, in the part of the chart <paramref name="insets"/> leaves
-    /// (<see cref="HudLayout.FreeAreaAsync"/>). Bound to the keyboard-shortcut
-    /// "t".</summary>
-    Task ZoomToTrackAsync(FitInsets insets);
+    /// <summary>Shows the boat, zoomed in to level 13 at least.
+    /// Follow stays as it is.</summary>
+    Task ZoomToBoatAsync();
 
     /// <summary>One zoom step (the map's zoom delta, half a level) in or
     /// out. Keyboard +/-.</summary>
@@ -126,7 +124,7 @@ public interface IMapControlsJs
     /// <summary>Pan + zoom to fit the given bounding box, in the part of the
     /// chart <paramref name="insets"/> leaves
     /// (<see cref="HudLayout.FreeAreaAsync"/>). Used by the FocusRoute deep
-    /// link.</summary>
+    /// link and "Fit track".</summary>
     Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);
 
     /// <summary>Fly to a place-search result and drop the search pin

@@ -338,11 +338,18 @@ internal sealed class MapPageFixture : IAsyncDisposable
     {
         public TrackPoint[]? Points { get; set; }
         public Func<string?, string, TrackPoint[]?>? Answer { get; set; }
+        /// <summary>Holds the answers to the requests made from here on back
+        /// until it is done.</summary>
+        public Task Gate { get; set; } = Task.CompletedTask;
         public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
             => Task.FromResult(Points?.Select(p => new[] { p.Latitude, p.Longitude }).ToArray());
-        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
+        public async Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
-            CancellationToken ct = default) =>
-            Task.FromResult(Answer is null ? Points : Answer(timespan, resolution));
+            CancellationToken ct = default)
+        {
+            var points = Answer is null ? Points : Answer(timespan, resolution);
+            await Gate;
+            return points;
+        }
     }
 }

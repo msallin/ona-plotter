@@ -40,7 +40,7 @@ public class MapFacadeLifetimeTests
                     () => sut.SetFollowAsync(true),
                     () => sut.SetNightModeAsync(true),
                     () => sut.PanToAsync(0, 0),
-                    () => sut.ZoomToTrackAsync(default),
+                    () => sut.ZoomToBoatAsync(),
                 ]);
             }
             case nameof(MapAisJs):
