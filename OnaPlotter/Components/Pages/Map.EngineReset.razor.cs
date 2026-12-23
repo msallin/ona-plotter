@@ -209,7 +209,7 @@ public partial class Map : IMapResetPage
         plot.Begin(RelativePlotOwnShip.From(Data, rotation),
             _surfaces?.ControlState.Orientation ?? mapOrientation, Time.GetUtcNow().UtcDateTime);
         if (_aisController is not null) plot.AddTargets(_aisController.LatestTargets);
-        RelativePlotMobs.AddTo(plot, loadedWaypoints, NotificationStore);
+        RelativePlotMobs.AddTo(plot, _waypoints.Items, NotificationStore);
         plot.SetLeg(course);
         plot.SetAnchor(_anchorSync?.RingFor(Data));
         plot.End();
@@ -229,7 +229,7 @@ public partial class Map : IMapResetPage
     bool IMapResetPage.IsLive => !_disposing && mapInitialized && _surfaces is not null;
 
     Task IMapResetPage.ResetActiveMobsAsync() =>
-        _resources?.ResetActiveMobsAsync(loadedWaypoints) ?? Task.CompletedTask;
+        _resources?.ResetActiveMobsAsync(_waypoints.Items) ?? Task.CompletedTask;
 
     Task IMapResetPage.ResetAisAsync() => _aisController?.ResetAsync(Data) ?? Task.CompletedTask;
 
@@ -254,7 +254,7 @@ public partial class Map : IMapResetPage
     bool IMapResetPage.ActiveRouteDraws(string routeId) => _activeRouteSync?.SuppressesSavedRoute(routeId) == true;
 
     Task IMapResetPage.AddSavedRouteAsync(string routeId) =>
-        availableRoutes.Find(r => r.Id == routeId) is { } route ? AddRouteToMap(route) : Task.CompletedTask;
+        _routes.Find(routeId) is { } route ? AddRouteToMap(route) : Task.CompletedTask;
 
     bool IMapResetPage.ActiveOverlayHidden => _activeOverlayHidden;
 
@@ -264,7 +264,7 @@ public partial class Map : IMapResetPage
     Task IMapResetPage.ResetActiveRouteAsync() => _activeRouteSync?.ResetAsync() ?? Task.CompletedTask;
 
     Task IMapResetPage.ResetOtherResourcesAsync() =>
-        _resources?.ResetRestAsync(loadedWaypoints, loadedNotes, loadedRegions) ?? Task.CompletedTask;
+        _resources?.ResetRestAsync(_waypoints.Items, _notes.Items, _regions.Items) ?? Task.CompletedTask;
 
     bool IMapResetPage.CirclePreviewShown => regionDialogVisible && newRegionMode == "circle";
 

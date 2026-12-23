@@ -99,4 +99,24 @@ public class MapPageResourcesTests
 
         await page.Until(() => page.LeafletCalls.GetValueOrDefault("clearActiveRoute") > cleared);
     }
+
+    [Test]
+    public async Task A_Waypoint_Deleted_While_The_Page_Draws_Its_First_Snapshot_Is_Taken_Off_After_It()
+    {
+        await using var page = new MapPageFixture(MapEngineKind.Leaflet);
+        foreach (var id in new[] { "w1", "w2" })
+            page.Waypoints.Waypoints.Add(new() { Id = id, Name = id, Latitude = 47, Longitude = 8 });
+        var drawing = page.HoldLeaflet("addWaypointMarker");
+        var rendered = page.RenderAsync();
+        await page.Until(() => page.LeafletCallsFor("w1").Count == 1);
+
+        await page.Cut.InvokeAsync(() =>
+            page.Resources.HandleResourceDelta("waypoints", "w2", JsonDocument.Parse("null").RootElement));
+        await page.Cut.InvokeAsync(() => drawing.SetVoidResult());
+        await rendered;
+
+        await page.Until(() => page.LeafletCallsFor("w2") is [.., "removeWaypointMarker"]);
+        await Assert.That(await page.Cut.InvokeAsync(() => page.LeafletCallsFor("w2")))
+            .IsEquivalentTo(["addWaypointMarker", "removeWaypointMarker"]);
+    }
 }

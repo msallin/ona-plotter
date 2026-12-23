@@ -187,6 +187,16 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>The calls <see cref="LeafletCalls"/> counts, oldest first.</summary>
     public IReadOnlyList<JSRuntimeInvocation> LeafletLog => [.. _leaflet.Invocations];
 
+    /// <summary>The Leaflet calls that took <paramref name="id"/> as their
+    /// first argument, oldest first. Read it on the page's
+    /// dispatcher.</summary>
+    public IReadOnlyList<string> LeafletCallsFor(string id) =>
+        [.. _leaflet.Invocations.Where(i => i.Arguments.Count > 0 && Equals(i.Arguments[0], id)).Select(i => i.Identifier)];
+
+    /// <summary>Keeps every call of this Leaflet function waiting for the
+    /// returned handler's result.</summary>
+    public JSRuntimeInvocationHandler HoldLeaflet(string function) => _leaflet.SetupVoid(function, _ => true);
+
     /// <summary>Where the page reloaded the app to, oldest first.</summary>
     public IReadOnlyList<string> Reloads =>
         [.. _ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().History

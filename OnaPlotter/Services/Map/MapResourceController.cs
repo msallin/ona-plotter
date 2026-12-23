@@ -206,7 +206,7 @@ public sealed class MapResourceController
     /// <summary>
     /// Show / hide the notes layer. Hide tears down every marker via
     /// <c>clearNotes</c>; show re-pushes the supplied collection (the
-    /// page passes its current loadedNotes since the controller
+    /// page passes its current notes since the controller
     /// doesn't own that state).
     /// </summary>
     public async Task SetNotesVisibleAsync(bool visible, IEnumerable<SignalkNote> notes)
