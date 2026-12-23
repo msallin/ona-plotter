@@ -165,6 +165,32 @@ public class MapPageStartTests
         await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
     }
 
+    // The helm adds a buddy while the start's read is still out.
+    [Test]
+    public async Task An_Older_Buddy_List_Does_Not_Replace_A_Newer_One()
+    {
+        const string friend = "vessels.urn:mrn:imo:mmsi:123456789";
+        await using var page = Page(MapEngineKind.Leaflet);
+        var first = new TaskCompletionSource<HttpResponseMessage>();
+        int reads = 0;
+        page.Answer = request =>
+            request.RequestUri!.AbsolutePath != SignalKUrls.BuddiesPath ? null
+            : request.Method == HttpMethod.Get && ++reads == 1 ? first.Task
+            : Task.FromResult(Json("{\"" + friend["vessels.".Length..] + "\":{}}"));
+        await page.RenderAsync();
+        await page.ReceiveAsync(friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy(friend, "123456789", "Friend", currentlyBuddy: false));
+        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsTrue();
+
+        first.SetResult(Json("{}"));
+        await page.Cut.InvokeAsync(() => { });
+
+        await Assert.That(reads).IsEqualTo(2);
+        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsTrue();
+    }
+
+    private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]
