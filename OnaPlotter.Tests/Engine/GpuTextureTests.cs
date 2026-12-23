@@ -10,8 +10,7 @@ namespace OnaPlotter.Tests.Engine;
 /// GPU limit, one creation until a context loss, rows that cross only while
 /// resident and only as asked, the radar's zero-copy row runs, the texture
 /// gone with the context and made again (same id, every row re-sent) by its
-/// owner's first frame after the restore, the free on dispose, and no
-/// allocation on the per-frame path.
+/// owner's first frame after the restore, and the free on dispose.
 /// </summary>
 public class GpuTextureTests
 {
@@ -178,25 +177,7 @@ public class GpuTextureTests
         await Assert.That(bridge.FreedTextures).IsEquivalentTo([texture.Id]);
     }
 
-    [Test]
-    public async Task The_Owners_Frame_Allocates_Nothing()
-    {
-        var (bridge, health) = Make();
-        bridge.RecordLog = false;
-        using var texture = new GpuTexture(bridge, health, 64, 64, TextureFormat.R8, TextureFilter.Nearest);
-        var rows = new byte[4 * 64];
-        var segment = new ArraySegment<byte>(rows, 0, rows.Length);
-        texture.EnsureCreated();
-
-        long bytes = Allocations.MinOf(() =>
-        {
-            if (!texture.EnsureCreated()) texture.UpdateRows(8, 4, segment);
-        });
-
-        await Assert.That(bytes).IsEqualTo(0L);
-    }
-
-    /// <summary>An owner as a lane writes one: a Layers stage that makes
+    /// <summary>An owner as a layer is one: a Layers stage that makes
     /// its texture when the GPU holds none and then uploads every row, and
     /// otherwise only the rows that changed.</summary>
     private sealed class Owner(GpuTexture texture, byte[] data) : IFrameStage

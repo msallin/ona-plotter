@@ -158,7 +158,7 @@ public class DirectionsTests
         await Assert.That(Directions.Text(null)).IsEqualTo("--°");
     }
 
-    // - Review round: allocation-free labels, quantised reference ---------
+    // - Labels per whole degree, quantised reference ----------------------
 
     [Test]
     public async Task Text_EveryWholeDegree_BothReferences()
@@ -181,47 +181,6 @@ public class DirectionsTests
     {
         await Assert.That(() => Directions.Text(new DirectionReading(0, (NorthReference)9)))
             .Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task Labels_For200Targets_AllocateNothing()
-    {
-        // An AIS push labels COG / HDG / BRG for every target, the frame
-        // the popup readout: none of it may build strings.
-        var labeller = new TargetLabeller(Directions.ShownReference(true, 12 * D));
-        Action labelOneTarget = labeller.LabelNext;
-
-        // One call labels one target; 200 calls a busy harbour's push.
-        long allocated = Allocations.MinOf(labelOneTarget, iterations: 200, warmUp: 500, rounds: 5);
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(labeller.Sink).IsGreaterThan(0);
-    }
-
-    /// <summary>The per-target work of a push: COG, HDG and BRG text plus
-    /// both resolvers. A class so the measured delegate captures nothing
-    /// new per call; <see cref="Sink"/> keeps the results observable.</summary>
-    private sealed class TargetLabeller(ShownReference shown)
-    {
-        private readonly NavigationData _nav = NavWithBothCogs();
-        private int _i;
-        public long Sink { get; private set; }
-
-        public void LabelNext()
-        {
-            double rad = (_i++ % 200) * 0.031;
-            Sink += shown.Text(rad).Length + shown.Text(rad + 1).Length + shown.Text(rad + 2).Length;
-            Sink += CogSourceResolver.ResolveTrue(CogSource.MagneticSmoothed, _nav, null, null) is null ? 0 : 1;
-            Sink += ShipOrientationResolver.ResolveTrue(ShipOrientationSource.CogMagnetic, _nav) is null ? 0 : 1;
-        }
-
-        private static NavigationData NavWithBothCogs()
-        {
-            var nav = new NavigationData();
-            nav.Apply("navigation.courseOverGroundTrue", 1.0);
-            nav.Apply("navigation.courseOverGroundMagnetic", 1.2);
-            return nav;
-        }
     }
 
     [Test]

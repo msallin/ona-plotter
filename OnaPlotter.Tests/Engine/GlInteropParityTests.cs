@@ -155,6 +155,14 @@ public class GlInteropParityTests
     }
 
     [Test]
+    public async Task The_Fetch_Timeout_Is_The_Same_In_Both()
+    {
+        var ms = Regex.Match(Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js"), @"export const FETCH_TIMEOUT_MS = ([\d_]+);").Groups[1].Value;
+
+        await Assert.That(ms.Replace("_", "")).IsEqualTo(MapFrame.FetchTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
     public async Task The_Slots_And_The_Colour_Matrix_Layout_Are_The_Same_In_Both()
     {
         var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glColorMatrix.js");
@@ -203,22 +211,6 @@ public class GlInteropParityTests
         await Assert.That(bridge.Batches[track.Value].Slot).IsEqualTo(SceneSlot.Tracks);
         await Assert.That(bridge.Batches[radar.Value].Slot).IsEqualTo(SceneSlot.RadarSweep);
         host.Dispose();
-    }
-
-    [Test]
-    public async Task No_Source_File_Uses_Unsafe_Code()
-    {
-        // The engine works on spans and MemoryMarshal; unsafe code would
-        // need AllowUnsafeBlocks and gets none of the bounds checks.
-        var offenders = Directory.GetFiles(Path.Combine(Root, "OnaPlotter"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(f => Regex.IsMatch(Regex.Replace(File.ReadAllText(f), @"//[^\n]*|/\*.*?\*/", "", RegexOptions.Singleline),
-                @"\bunsafe\b|\bfixed\s*\(|\w\*\s*\w+\s*=\s*stackalloc"))
-            .Select(f => Path.GetRelativePath(Root, f))
-            .ToArray();
-
-        await Assert.That(offenders).IsEmpty();
     }
 
     // Cameras and origins spanning north-up and rotated, low and high

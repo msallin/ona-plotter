@@ -58,6 +58,21 @@ public class GlBenchTests
     }
 
     [Test]
+    public async Task No_Icons_Take_The_Icons_And_Their_Labels_Off_The_Chart()
+    {
+        var (host, bridge, bench) = Make();
+        await bench.SetLabelsAsync(["Alpha"]);
+        await bench.SetIconsAsync([BenchScript.CentreLat, BenchScript.CentreLon, 90, 0]);
+        bridge.Settle();
+        await Assert.That(host.Scene.InDrawOrder().Length).IsEqualTo(2);
+
+        await bench.SetIconsAsync([]);
+        bridge.Settle();
+
+        await Assert.That(host.Scene.InDrawOrder().Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task The_Track_Is_Coloured_Per_Speed_Bucket_Like_The_Own_Track()
     {
         var (host, bridge, bench) = Make();

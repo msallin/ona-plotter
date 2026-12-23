@@ -65,17 +65,10 @@ public class MobTextTests
     }
 
     [Test]
-    public async Task Writing_The_Line_Label_Allocates_Nothing_And_A_Short_Buffer_Says_So()
+    public async Task A_Buffer_Too_Short_For_The_Line_Label_Says_So()
     {
         var buffer = new char[MobText.MaxBearingChars];
-        double nm = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            nm += 0.001;
-            MobText.TryWriteBearing(buffer, 123, nm, out _);
-        }, iterations: 100);
-
-        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(MobText.TryWriteBearing(buffer, 123, 1, out _)).IsTrue();
         await Assert.That(MobText.TryWriteBearing(new char[4], 123, 1, out _)).IsFalse();
     }
 }

@@ -1,5 +1,6 @@
 // Tests for gl/glTiles.js: URL templates, the load path (fetch with the
-// page's credentials rule, decode, an upload under the request id),
+// page's credentials rule, decode, an upload under the request id by a
+// frame), the bounds of one frame's uploads and of the bitmaps held,
 // unknown sources (a failure on a later task), cancel (abort, no reply, a
 // decode that finishes later dropped), the fetch timeout (abort and
 // status 0), HTTP failures (status, body cancelled, no Error), a failing
@@ -9,7 +10,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, OFFLINE_HEADER } from '../gl/glTiles.js';
+import {
+    createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, OFFLINE_HEADER,
+} from '../gl/glTiles.js';
 
 function deferred() {
     let resolve, reject;
@@ -19,7 +22,10 @@ function deferred() {
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-function rig({ uploadThrows = false } = {}) {
+// The pool page the fake upload reports.
+const PAGE = { id: 4, layers: 64 };
+
+function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false, decoding = null } = {}) {
     const fetches = [];
     const timers = new Map();
     let nextTimer = 1;
@@ -28,6 +34,8 @@ function rig({ uploadThrows = false } = {}) {
     const released = [];
     const closed = [];
     let now = 100;
+    let decodes = 0;
+    let frames = 0;
     const loader = createTileLoader({
         fetch: (url, init) => {
             const d = deferred();
@@ -35,14 +43,17 @@ function rig({ uploadThrows = false } = {}) {
             fetches.push({ url, init, ...d });
             return d.promise;
         },
-        decode: async () => ({ width: 256, height: 256, close() { closed.push(this); } }),
+        decode: async () => { decodes++; await decoding; return { width: size, height: size, close() { closed.push(this); } }; },
         upload: (id, bitmap) => {
             if (uploadThrows) throw new Error('out of memory');
+            if (noContext) return null;
+            now += uploadMs;
             uploaded.push([id, bitmap.width]);
-            return true;
+            return PAGE;
         },
         release: (id) => released.push(id),
-        onLoaded: (id, w, h, t) => replies.push(['loaded', id, w, h, t]),
+        onReady: () => { frames++; },
+        onLoaded: (id, w, h, page, t) => replies.push(['loaded', id, w, h, page, t]),
         onFailed: (id, status, t) => replies.push(['failed', id, status, t]),
         now: () => now,
         setTimeout: (fn, ms, arg) => { const h = nextTimer++; timers.set(h, { fn, ms, arg }); return h; },
@@ -51,7 +62,15 @@ function rig({ uploadThrows = false } = {}) {
     loader.addSource(1, 'https://t.example/{z}/{x}/{y}.png');
     return {
         loader, fetches, timers, replies, uploaded, released, closed,
+        get decodes() { return decodes; },
+        get frames() { return frames; },
         setNow: (t) => { now = t; },
+        /** Loads tiles 1..n of source 1 as far as the upload queue. */
+        async loadTiles(n) {
+            this.request(...Array.from({ length: n }, (_, i) => [i + 1, 1, 9, i, 0]));
+            for (const f of fetches) f.resolve(this.ok());
+            await flush();
+        },
         request: (...records) => loader.request(Int32Array.from(records.flat()), records.length * 5),
         ok: () => ({ ok: true, status: 200, blob: async () => ({}) }),
         fireTimers() {
@@ -82,8 +101,13 @@ test('a load uploads under the request id and replies once', async () => {
     r.setNow(250);
     r.fetches[0].resolve(r.ok());
     await flush();
+    assert.deepEqual(r.replies, [], 'the next frame uploads it');
+    assert.equal(r.frames, 1);
+    assert.equal(r.timers.size, 0, 'only the fetch has a timeout');
 
-    assert.deepEqual(r.replies, [['loaded', 41, 256, 256, 250]]);
+    assert.equal(r.loader.uploadReady(260), false);
+
+    assert.deepEqual(r.replies, [['loaded', 41, 256, 256, PAGE, 260]]);
     assert.deepEqual(r.uploaded, [[41, 256]]);
     assert.ok(r.loader.holds(41));
     assert.equal(r.timers.size, 0);
@@ -127,11 +151,15 @@ test('an id already in flight is not fetched again', () => {
 });
 
 test('cancel aborts, replies nothing, and drops a decode that completes afterwards', async () => {
-    const r = rig();
+    const decode = deferred();
+    const r = rig({ decoding: decode.promise });
     r.request([7, 1, 5, 1, 1], [8, 1, 5, 2, 1]);
     r.fetches[1].resolve(r.ok());
-    r.loader.cancel(Int32Array.of(7, 8), 2);
     await flush();
+    r.loader.cancel(Int32Array.of(7, 8), 2);
+    decode.resolve();
+    await flush();
+    assert.equal(r.loader.uploadReady(110), false);
 
     assert.equal(r.fetches[0].init.signal.aborted, true);
     assert.deepEqual(r.replies, []);
@@ -208,9 +236,85 @@ test('an upload that throws is a failure with status 0', async () => {
     r.request([5, 1, 5, 1, 1]);
     r.fetches[0].resolve(r.ok());
     await flush();
+    r.loader.uploadReady(110);
 
     assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 5, 0]]);
     assert.equal(r.loader.inflight, 0);
+    assert.equal(r.closed.length, 1);
+});
+
+test('one frame uploads tiles in order up to its share of bytes and says that more wait', async () => {
+    const r = rig();
+    const share = FRAME_UPLOAD_BYTES / (256 * 256 * 4);
+    await r.loadTiles(share + 2);
+
+    assert.equal(r.loader.uploadReady(110), true);
+    assert.deepEqual(r.uploaded.map(([id]) => id), Array.from({ length: share }, (_, i) => i + 1));
+
+    assert.equal(r.loader.uploadReady(120), false);
+    assert.equal(r.uploaded.length, share + 2);
+    assert.equal(r.closed.length, share + 2);
+});
+
+test('slow uploads end the frame\'s share early; one tile always goes, however large', async () => {
+    const slow = rig({ uploadMs: FRAME_UPLOAD_MS });
+    await slow.loadTiles(2);
+    assert.equal(slow.loader.uploadReady(110), true);
+    assert.equal(slow.uploaded.length, 1);
+
+    const large = rig({ size: 2048 });
+    await large.loadTiles(2);
+    assert.equal(large.loader.uploadReady(110), true);
+    assert.equal(large.uploaded.length, 1);
+});
+
+test('the queue holds a bounded number of bitmaps and refills as they go', async () => {
+    const r = rig();
+    await r.loadTiles(MAX_DECODED + 10);
+    assert.equal(r.decodes, MAX_DECODED);
+
+    // A cancelled tile makes room as an uploaded one does.
+    r.loader.cancel(Int32Array.of(1, 2, MAX_DECODED + 1), 3);
+    await flush();
+    assert.equal(r.closed.length, 2);
+    assert.equal(r.decodes, MAX_DECODED + 2);
+
+    while (r.loader.uploadReady(110)) await flush();
+    await flush();
+    r.loader.uploadReady(120);
+    assert.equal(r.uploaded.length, MAX_DECODED + 7);
+    assert.equal(r.closed.length, MAX_DECODED + 9);
+    assert.equal(r.loader.inflight, 0);
+});
+
+test('`all` uploads the whole queue at once', async () => {
+    const r = rig();
+    await r.loadTiles(20);
+    assert.equal(r.loader.uploadReady(110, true), false);
+    assert.equal(r.uploaded.length, 20);
+});
+
+test('reset and destroy close the bitmaps that wait and reply nothing', async () => {
+    for (const end of ['reset', 'destroy']) {
+        const r = rig();
+        await r.loadTiles(MAX_DECODED + 3);
+        r.loader[end]();
+        await flush();
+
+        assert.equal(r.closed.length, MAX_DECODED);
+        assert.equal(r.loader.uploadReady(110), false);
+        assert.deepEqual(r.replies, []);
+        assert.deepEqual(r.uploaded, []);
+        assert.equal(r.decodes, MAX_DECODED);
+    }
+});
+
+test('an upload without a context replies nothing and holds nothing', async () => {
+    const r = rig({ noContext: true });
+    await r.loadTiles(1);
+    r.loader.uploadReady(110);
+    assert.deepEqual(r.replies, []);
+    assert.equal(r.loader.resident, 0);
     assert.equal(r.closed.length, 1);
 });
 
@@ -219,6 +323,7 @@ test('free releases held tiles; an id it does not hold is a no-op', async () => 
     r.request([5, 1, 5, 1, 1]);
     r.fetches[0].resolve(r.ok());
     await flush();
+    r.loader.uploadReady(110);
 
     r.loader.free(Int32Array.of(5, 77), 2);
 
@@ -231,6 +336,7 @@ test('reset (context lost) aborts everything, forgets tiles without releasing, r
     r.request([5, 1, 5, 1, 1], [6, 1, 5, 2, 1]);
     r.fetches[0].resolve(r.ok());
     await flush();
+    r.loader.uploadReady(110);
     r.replies.length = 0;
 
     r.loader.reset();
@@ -248,6 +354,7 @@ test('destroy releases and aborts; a removed source fetches nothing more', async
     r.request([5, 1, 5, 1, 1], [6, 1, 5, 2, 1]);
     r.fetches[0].resolve(r.ok());
     await flush();
+    r.loader.uploadReady(110);
 
     r.loader.destroy();
     r.request([7, 1, 5, 3, 1]);

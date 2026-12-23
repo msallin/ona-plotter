@@ -195,7 +195,7 @@ public readonly record struct PulseRing(double OuterRadiusPx, double StrokeWidth
 ///
 /// <para>The page sizes every box border-box (Bootstrap's
 /// <c>*, ::before, ::after</c> rule), so the 24 px marker is a disc in the
-/// bearing colour of radius <see cref="DotFillRadiusPx"/> with a 2 px
+/// bearing colour of radius 10 px with a 2 px
 /// white border out to <see cref="DotRadiusPx"/>. Over it a ring (the
 /// <c>::before</c>, <c>inset: -2px</c> on the marker's 20 px padding box)
 /// starts on that border (outer radius 12 px, 2 px stroke) and pings: each
@@ -214,9 +214,6 @@ public readonly record struct PulseRing(double OuterRadiusPx, double StrokeWidth
 /// </summary>
 public static class DestinationPulse
 {
-    /// <summary>Radius of the marker's filled disc.</summary>
-    public const double DotFillRadiusPx = 10.0;
-
     /// <summary>Outer radius of the marker, white border included.</summary>
     public const double DotRadiusPx = 12.0;
 

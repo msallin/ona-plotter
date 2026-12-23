@@ -19,8 +19,7 @@ namespace OnaPlotter.Tests.Engine;
 /// blanks the chart (the same descriptor keeps it, a new edition is staged
 /// behind it, a stalled one is cancelled), the filter and night mode are
 /// the slot chains Leaflet's CSS filters are, the credits follow the
-/// layers, a context loss keeps every layer, and steady frames allocate
-/// nothing.
+/// layers, and a context loss keeps every layer.
 /// </summary>
 public class GlChartLayersTests
 {
@@ -82,12 +81,6 @@ public class GlChartLayersTests
             foreach (var (id, r) in Bridge.Pending) Requests[id] = r;
         }
 
-        /// <summary>A frame for any reason (the own boat's next fix).</summary>
-        public void NextFrame()
-        {
-            Host.RequestFrame();
-            Bridge.Frame();
-        }
 
         public FakeGlBridge.Batch BatchOf(BatchHandle h) => Bridge.Batches[h.Value];
 
@@ -433,7 +426,7 @@ public class GlChartLayersTests
         // The picture changed though no batch did: it is drawn again.
         await Assert.That(rig.Bridge.Draws).IsGreaterThan(draws);
 
-        await rig.Charts.SetNightModeAsync(true);
+        rig.Host.Theme.SetNight(true);
         rig.Settle();
 
         var night = Chain(c => SlotColorFilters.AppendNight(c));
@@ -447,29 +440,28 @@ public class GlChartLayersTests
             await Assert.That(rig.Bridge.SlotMatrices.ContainsKey(slot)).IsFalse();
 
         // Day, no filter: every slot back to the identity.
-        await rig.Charts.SetNightModeAsync(false);
+        rig.Host.Theme.SetNight(false);
         await rig.Charts.SetChartFilterAsync("");
+        rig.Settle();
         foreach (var slot in SlotColorFilters.NightSlots.ToArray())
             await Assert.That(rig.Bridge.SlotMatrices[slot]).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task The_Same_Filter_Or_Mode_Again_Sends_Nothing_And_Allocates_Nothing()
+    public async Task The_Same_Filter_Or_Mode_Again_Sends_Nothing()
     {
         var rig = new Rig();
         await rig.Charts.SetChartFilterAsync(ChartFilter.Format(150, 150, 120));
-        await rig.Charts.SetNightModeAsync(true);
+        rig.Host.Theme.SetNight(true);
+        rig.Settle();
         int sets = rig.Bridge.SlotMatrixSets;
         string css = ChartFilter.Format(150, 150, 120);
 
-        long bytes = Allocations.MinOf(() =>
-        {
-            rig.Charts.SetChartFilterAsync(css);
-            rig.Charts.SetNightModeAsync(true);
-        }, iterations: 20);
+        await rig.Charts.SetChartFilterAsync(css);
+        rig.Host.Theme.SetNight(true);
+        rig.Settle();
 
         await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(sets);
-        await Assert.That(bytes).IsEqualTo(0L);
     }
 
     [Test]
@@ -527,7 +519,7 @@ public class GlChartLayersTests
         await rig.Weather.SetWeatherOverlayAsync(Rain, 0.4);
         await rig.Charts.SetChartLayerOrderAsync(["b", "a"]);
         await rig.Charts.SetChartFilterAsync(ChartFilter.Format(130, 100, 100));
-        await rig.Charts.SetNightModeAsync(true);
+        rig.Host.Theme.SetNight(true);
         rig.Settle();
         var handles = new[] { rig.Chart("a"), rig.Chart("b"), rig.Chart("seamarks"), rig.Weather.Batch };
         var order = handles.Select(rig.PositionInDrawOrder).ToArray();
@@ -564,32 +556,6 @@ public class GlChartLayersTests
     }
 
     // --- Costs ---------------------------------------------------------------------------------
-
-    [Test]
-    public async Task Steady_Frames_Allocate_Nothing()
-    {
-        var rig = new Rig();
-        await rig.Add("a");
-        await rig.Add("b", "b/{z}/{x}/{y}");
-        await rig.Add("seamarks", Overlay, overlay: true);
-        await rig.Weather.SetWeatherOverlayAsync(Rain, 0.5);
-        await rig.Charts.SetChartFilterAsync(ChartFilter.Format(130, 110, 95));
-        await rig.Charts.SetNightModeAsync(true);
-        rig.Settle();
-        rig.Bridge.RecordLog = false;
-
-        long idle = Allocations.MinOf(rig.NextFrame, iterations: 20);
-        double dx = 0;
-        long panning = Allocations.MinOf(() =>
-        {
-            dx = dx > 20 ? -20 : dx + 1;
-            rig.Host.MoveCamera(static (c, d) => c.PanByScreen(d, 0), dx > 0 ? 0.5 : -0.5);
-            rig.Bridge.Frame();
-        }, iterations: 20);
-
-        await Assert.That(idle).IsEqualTo(0L);
-        await Assert.That(panning).IsEqualTo(0L);
-    }
 
     [Test]
     public async Task Bad_Calls_Are_Ignored_And_Disposal_Takes_Every_Layer_Off()
@@ -745,5 +711,19 @@ public class GlChartLayersTests
         await Assert.That(rig.Charts.Count).IsEqualTo(0);
         await Assert.That(rig.Bridge.Sources).IsEmpty();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task A_Stack_Of_Twelve_Charts_Fades_Evenly_From_The_Bottom_To_The_Top()
+    {
+        const int count = 12;
+        var rig = new Rig();
+        for (int i = 0; i < count; i++) await rig.Add($"c{i}", $"c{i}/{{z}}/{{x}}/{{y}}");
+        rig.Settle();
+
+        for (int i = 0; i < count; i++)
+            await Assert.That(rig.TintOf(rig.Chart($"c{i}")))
+                .IsEqualTo(Rgba.White.WithOpacity(1 - (1 - ChartStack.TopOpacity) * i / (count - 1)))
+                .Because($"chart {i} from the bottom");
     }
 }

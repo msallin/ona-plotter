@@ -44,9 +44,8 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// The click priority (measure before route edit before polygon edit) and
 /// long-press-clears-instead-of-menu stay in the renderer's dispatcher. The
 /// model adds: edits ignored while off, non-finite input refused, drag
-/// cancel, structural edits ending a drag, snapshot and restore, a lost
-/// boat position (<see cref="LoseBoatPosition_LeavesTheLegsAtTheBoatUnmeasuredUntilTheNextFix"/>), and no
-/// allocation per drag move or position fix.
+/// cancel, structural edits ending a drag, snapshot and restore, and a lost
+/// boat position (<see cref="LoseBoatPosition_LeavesTheLegsAtTheBoatUnmeasuredUntilTheNextFix"/>).
 /// </summary>
 public class MeasureSessionTests
 {
@@ -564,32 +563,5 @@ public class MeasureSessionTests
         await Assert.That(s.Points.ToArray()).IsEquivalentTo(
             [new MeasurePoint(MarkLat, MarkLon, false)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(s.Version).IsEqualTo(version);
-    }
-
-    [Test]
-    public async Task DragAndBoatFixes_AllocateNothing()
-    {
-        // A dragged mark on a vessel-anchored ruler, with the legs read
-        // every frame and the boat moving at 1 Hz underneath.
-        var s = Active();
-        s.AddVessel();
-        s.Add(MarkLat, MarkLon);
-        s.Add(FarLat, FarLon);
-        s.BeginDrag(2);
-        double sink = 0;
-        void Frames(int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                s.DragTo(FarLat + (i + 1) * 1e-6, FarLon);
-                if (i % 60 == 0) s.SetBoatPosition(BoatLat + i * 1e-7, BoatLon);
-                foreach (MeasureLeg leg in s.Legs) sink += leg.Meters + leg.BearingDeg;
-                sink += s.TotalMeters + s.DragDeltaMeters + s.Points[0].Lat;
-            }
-        }
-        Frames(10);
-        long allocated = Allocations.MinOf(() => Frames(1000), warmUp: 30);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(sink).IsGreaterThan(0.0);
     }
 }

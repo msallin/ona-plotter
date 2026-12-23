@@ -2634,6 +2634,28 @@ public class ChartLayerControllerTests
     }
 
     [Test]
+    public async Task A_Chart_That_Won_t_Go_After_A_Reset_Is_Told_Of_By_Its_Name()
+    {
+        // The reset came with the remove out, and the new list no longer
+        // carries the chart: nothing but its last add says what it is called.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
+        var gate = new TaskCompletionSource();
+        js.RemoveGates["sk-a"] = gate;
+        var gone = ctrl.RestoreAsync([]);
+        var reset = ctrl.ResetAsync();
+        js.RemoveGates.Remove("sk-a");
+        js.FailRemoves = int.MaxValue;
+        gate.SetResult();
+        await DriveAsync(Task.WhenAll(gone, reset));
+        FlushToasts();
+
+        await Assert.That(errors.Select(e => e.name).Distinct()).IsEquivalentTo(["Alpha"]);
+        await Assert.That(errors[^1].msg).StartsWith("still could not disable");
+    }
+
+    [Test]
     public async Task A_Tap_Is_Judged_By_The_Listed_Descriptor()
     {
         // A chip rendered before the list re-described the chart as vector

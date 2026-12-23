@@ -156,9 +156,13 @@ public sealed class SceneBatch
     /// writing through it would bypass the change tracking.</summary>
     internal Span<byte> VertexBytes => MemoryMarshal.AsBytes(_buffer.AsSpan(0, Length));
 
-    // Position in SceneBuffers._dirty while set since the last
-    // TakeChanges, else -1; lets Remove take it out in O(1).
+    // Position in SceneBuffers._dirty, else -1; lets Remove take it out in
+    // O(1). A batch is in there while it is shown and has something pending.
     internal int DirtyIndex = -1;
+    // What the renderer's copy of the batch lacks.
+    internal PendingUpload Pending;
+    // Whether the batch is drawn while it is in the scene (SceneBuffers.Show).
+    internal bool Shown = true;
     // The consumer knows this batch (it took an upsert of it, or the batch
     // was removed and set again before the next take), so its removal must
     // be reported: the renderer holds a buffer for it, and a context loss
@@ -168,9 +172,15 @@ public sealed class SceneBatch
     // Bitwise comparison of the used floats: vectorised (float's own
     // Equals is not bitwise, so SequenceEqual over floats is an
     // element loop), and "same bits" is exactly "same upload".
-    internal bool Matches(WorldPoint origin, int order, ReadOnlySpan<float> vertices) =>
-        Origin == origin && Order == order && Length == vertices.Length
-        && MemoryMarshal.AsBytes(Vertices).SequenceEqual(MemoryMarshal.AsBytes(vertices));
+    internal bool Matches(ReadOnlySpan<float> vertices) =>
+        Length == vertices.Length && MemoryMarshal.AsBytes(Vertices).SequenceEqual(MemoryMarshal.AsBytes(vertices));
+
+    // The same vertices at another place or order.
+    internal void Place(WorldPoint origin, int order)
+    {
+        Origin = origin;
+        Order = order;
+    }
 
     // Storage length, for the shrink tests.
     internal int Capacity => _buffer.Length;
@@ -195,8 +205,7 @@ public sealed class SceneBatch
             // CopyTo is a memmove, so a source overlapping the storage is fine.
             vertices.CopyTo(_buffer);
         }
-        Origin = origin;
-        Order = order;
+        Place(origin, order);
         Length = vertices.Length;
     }
 
@@ -220,14 +229,25 @@ public sealed class SceneBatch
     }
 }
 
+/// <summary>What the renderer's copy of a batch lacks, least first.</summary>
+internal enum PendingUpload
+{
+    Nothing,
+    /// <summary>The origin; the vertices are the ones it holds.</summary>
+    Origin,
+    /// <summary>The whole batch.</summary>
+    Data,
+}
+
 /// <summary>What changed since the last <see cref="SceneBuffers.TakeChanges"/>:
-/// batches to (re)upload, handles to free, and whether the draw order
+/// batches to (re)upload or move, handles to free, and whether the draw order
 /// changed. One instance is reused per <see cref="SceneBuffers"/>; its
 /// spans are valid until the next <see cref="SceneBuffers.TakeChanges"/>.
 /// Spans, so iterating them allocates no enumerator.</summary>
 public sealed class SceneChanges
 {
     private readonly List<SceneBatch> _upserts = [];
+    private readonly List<SceneBatch> _moves = [];
     private readonly List<BatchHandle> _removals = [];
 
     /// <summary>Batches whose data changed, in no particular order: the
@@ -235,18 +255,23 @@ public sealed class SceneChanges
     /// <see cref="SceneBuffers.InDrawOrder"/>.</summary>
     public ReadOnlySpan<SceneBatch> Upserts => CollectionsMarshal.AsSpan(_upserts);
 
+    /// <summary>Batches the GPU holds with these very vertices, at a new
+    /// <see cref="SceneBatch.Origin"/>.</summary>
+    public ReadOnlySpan<SceneBatch> Moves => CollectionsMarshal.AsSpan(_moves);
+
     /// <summary>Batches the GPU holds and must free.</summary>
     public ReadOnlySpan<BatchHandle> Removals => CollectionsMarshal.AsSpan(_removals);
 
-    /// <summary>A batch was added, removed or reordered (or the scene was
-    /// marked dirty): the renderer takes the new
+    /// <summary>A batch was added, removed, reordered, shown or hidden (or
+    /// the scene was marked dirty): the renderer takes the new
     /// <see cref="SceneBuffers.InDrawOrder"/>. False otherwise, so the draw
     /// list crosses only when it changed.</summary>
     public bool DrawOrderChanged { get; internal set; }
 
-    public bool IsEmpty => _upserts.Count == 0 && _removals.Count == 0 && !DrawOrderChanged;
+    public bool IsEmpty => _upserts.Count == 0 && _moves.Count == 0 && _removals.Count == 0 && !DrawOrderChanged;
 
     internal List<SceneBatch> UpsertBuffer => _upserts;
+    internal List<SceneBatch> MoveBuffer => _moves;
     internal List<BatchHandle> RemovalBuffer => _removals;
 }
 
@@ -270,7 +295,9 @@ public sealed class SceneChanges
 /// layer builds every version into one reused, growable buffer of its
 /// own (or a scratch buffer shared by its batches) and passes the used
 /// part, <c>buffer.AsSpan(0, length)</c>. Identical data is a no-op, so a
-/// layer can rebuild on every tick without re-uploading; changed data is
+/// layer can rebuild on every tick without re-uploading; the same
+/// vertices at another origin or order move the batch and upload nothing
+/// (<see cref="SceneChanges.Moves"/>); changed data is
 /// a compare plus a copy of the used floats, no allocation once the
 /// batch has grown to its working size. The copy is what makes the
 /// compare possible at all (a buffer rewritten in place has nothing left
@@ -281,11 +308,16 @@ public sealed class SceneChanges
 /// track that grows by a fix re-uploads its last chunk, not the whole
 /// track.</para>
 ///
+/// <para><b>Hidden batches.</b> A layer whose features are mostly out of
+/// view hides those batches (<see cref="Show"/>): they keep their data here
+/// and in the renderer and cost no draw, and what changed of them uploads
+/// only when they are shown.</para>
+///
 /// <para><b>Draw order</b> is (slot, <see cref="SceneBatch.Order"/>,
 /// coverage group, handle), so a group's batches are contiguous within
 /// their slot and order, and otherwise batches draw in the order they were
-/// made; sorted only when a batch was added, removed or reordered
-/// (<see cref="SceneChanges.DrawOrderChanged"/>).</para>
+/// made; sorted only when a batch was added, removed, reordered, shown or
+/// hidden (<see cref="SceneChanges.DrawOrderChanged"/>).</para>
 /// </summary>
 public sealed class SceneBuffers
 {
@@ -303,8 +335,8 @@ public sealed class SceneBuffers
     /// <summary>Batches in the scene (with data).</summary>
     public int Count => _inScene;
 
-    /// <summary>Batches made and not destroyed, in the scene or not.</summary>
-    public int HandleCount => _batches.Count;
+    /// <summary>Batches made and not destroyed, in the scene or not (tests).</summary>
+    internal int HandleCount => _batches.Count;
 
     /// <summary>
     /// Makes a batch of <paramref name="kind"/> in <paramref name="slot"/>;
@@ -370,8 +402,8 @@ public sealed class SceneBuffers
 
     /// <summary>
     /// Stores a batch's data, putting it in the scene; returns false when it
-    /// equals what is stored (origin, order and the bits of every float) and
-    /// nothing will be uploaded. <paramref name="vertices"/> is copied, so
+    /// equals what is stored (origin, order and the bits of every float).
+    /// <paramref name="vertices"/> is copied, so
     /// the caller may rewrite its buffer as soon as this returns.
     /// </summary>
     /// <param name="order">Draw order within the slot (see
@@ -382,8 +414,16 @@ public sealed class SceneBuffers
         var batch = Live(handle);
         if (batch.InScene)
         {
-            if (batch.Matches(origin, order, vertices)) return false;
-            if (batch.Order != order) DrawOrderChanged();
+            bool moved = batch.Origin != origin, reordered = batch.Order != order;
+            bool same = batch.Matches(vertices);
+            if (same && !moved && !reordered) return false;
+            if (reordered) DrawOrderChanged(batch);
+            if (same)
+            {
+                batch.Place(origin, order);
+                if (moved) Pend(batch, PendingUpload.Origin);
+                return true;
+            }
         }
         else
         {
@@ -393,15 +433,63 @@ public sealed class SceneBuffers
             // the GPU's copy, so no removal goes out and a later Remove
             // must report one.
             batch.Announced = _removed.Remove(handle.Value);
-            DrawOrderChanged();
+            DrawOrderChanged(batch);
         }
         batch.Write(origin, order, vertices);
-        if (batch.DirtyIndex < 0)
-        {
-            batch.DirtyIndex = _dirty.Count;
-            _dirty.Add(batch);
-        }
+        Pend(batch, PendingUpload.Data);
         return true;
+    }
+
+    /// <summary>
+    /// Shows or hides a batch (shown when made): hidden, it stays in the
+    /// scene with its data, is left out of <see cref="InDrawOrder"/>, and what
+    /// is set on it uploads when it is shown again. For a feature out of
+    /// view, which comes back without an upload unless it changed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The handle is not live.</exception>
+    public void Show(BatchHandle handle, bool shown)
+    {
+        var batch = Live(handle);
+        if (batch.Shown == shown) return;
+        batch.Shown = shown;
+        if (!batch.InScene) return;
+        _drawOrderStale = _drawOrderUnsent = true;
+        if (!shown) Undirty(batch);
+        else if (batch.Pending != PendingUpload.Nothing) Dirty(batch);
+    }
+
+    private void Pend(SceneBatch batch, PendingUpload what)
+    {
+        if (batch.Pending < what) batch.Pending = what;
+        if (batch.Shown && batch.DirtyIndex < 0) Dirty(batch);
+    }
+
+    private void Dirty(SceneBatch batch)
+    {
+        batch.DirtyIndex = _dirty.Count;
+        _dirty.Add(batch);
+    }
+
+    // Swap-remove, so a frame of add-and-remove churn (or many frames of it
+    // with no TakeChanges, in a hidden tab) leaves no dead entries behind.
+    private void Undirty(SceneBatch batch)
+    {
+        if (batch.DirtyIndex < 0) return;
+        int last = _dirty.Count - 1;
+        var moved = _dirty[last];
+        _dirty[batch.DirtyIndex] = moved;
+        moved.DirtyIndex = batch.DirtyIndex;
+        _dirty.RemoveAt(last);
+        batch.DirtyIndex = -1;
+    }
+
+    /// <summary><see cref="Set"/>, or <see cref="Remove"/> when there is
+    /// nothing to draw: for a layer that writes what it has.</summary>
+    /// <exception cref="InvalidOperationException">The handle is not live.</exception>
+    public void SetOrRemove(BatchHandle handle, WorldPoint origin, ReadOnlySpan<float> vertices, int order = 0)
+    {
+        if (vertices.IsEmpty) Remove(handle);
+        else Set(handle, origin, vertices, order);
     }
 
     /// <summary>Takes a batch out of the scene and returns its storage to
@@ -445,20 +533,10 @@ public sealed class SceneBuffers
         // A batch set and removed in the same frame never reached the GPU.
         if (batch.Announced) _removed.Add(batch.Handle.Value);
         batch.Announced = false;
-        if (batch.DirtyIndex >= 0)
-        {
-            // Swap-remove, so a frame of add-and-remove churn (or many
-            // frames of it with no TakeChanges, in a hidden tab) leaves no
-            // dead entries behind.
-            int last = _dirty.Count - 1;
-            var moved = _dirty[last];
-            _dirty[batch.DirtyIndex] = moved;
-            moved.DirtyIndex = batch.DirtyIndex;
-            _dirty.RemoveAt(last);
-            batch.DirtyIndex = -1;
-        }
+        batch.Pending = PendingUpload.Nothing;
+        Undirty(batch);
         batch.Detach(keepStorage);
-        DrawOrderChanged();
+        DrawOrderChanged(batch);
         return true;
     }
 
@@ -467,17 +545,20 @@ public sealed class SceneBuffers
     public SceneChanges TakeChanges()
     {
         var upserts = _changes.UpsertBuffer;
+        var moves = _changes.MoveBuffer;
         var removals = _changes.RemovalBuffer;
         upserts.Clear();
+        moves.Clear();
         removals.Clear();
         _changes.DrawOrderChanged = _drawOrderUnsent;
         _drawOrderUnsent = false;
         if (_dirty.Count == 0 && _removed.Count == 0) return _changes;
         foreach (var b in _dirty)
         {
+            (b.Pending == PendingUpload.Data ? upserts : moves).Add(b);
             b.DirtyIndex = -1;
+            b.Pending = PendingUpload.Nothing;
             b.Announced = true;
-            upserts.Add(b);
         }
         _dirty.Clear();
         foreach (int r in _removed) removals.Add(new BatchHandle(r));
@@ -485,7 +566,8 @@ public sealed class SceneBuffers
         return _changes;
     }
 
-    /// <summary>Marks every batch in the scene for upload again (the GPU
+    /// <summary>Marks every batch in the scene for upload again, a hidden one
+    /// for when it is shown (the GPU
     /// context was restored and holds nothing). Removals still to be
     /// reported stay: freeing a handle the GPU does not hold is a no-op.</summary>
     public void MarkAllDirty()
@@ -494,24 +576,23 @@ public sealed class SceneBuffers
         _dirty.Clear();
         foreach (var b in _batches.Values)
         {
-            if (!b.InScene) continue;
-            b.DirtyIndex = _dirty.Count;
-            _dirty.Add(b);
+            if (b.InScene) Pend(b, PendingUpload.Data);
         }
         _drawOrderUnsent = _inScene > 0;
     }
 
-    /// <summary>The batches in the scene in draw order (slot, order,
-    /// coverage group, handle), re-sorted only after a batch was added, removed or
-    /// reordered. Valid until the next <see cref="Set"/>,
-    /// <see cref="Remove"/> or <see cref="Destroy"/>.</summary>
+    /// <summary>The batches drawn (in the scene and shown) in draw order
+    /// (slot, order, coverage group, handle), re-sorted only after a batch was
+    /// added, removed, reordered, shown or hidden. Valid until the next
+    /// <see cref="Set"/>, <see cref="Show"/>, <see cref="Remove"/> or
+    /// <see cref="Destroy"/>.</summary>
     public ReadOnlySpan<SceneBatch> InDrawOrder()
     {
         if (_drawOrderStale)
         {
             _drawOrder.Clear();
             foreach (var b in _batches.Values)
-                if (b.InScene) _drawOrder.Add(b);
+                if (b.InScene && b.Shown) _drawOrder.Add(b);
             _drawOrder.Sort(BatchDrawOrder);
             _drawOrderStale = false;
         }
@@ -522,10 +603,10 @@ public sealed class SceneBuffers
         _batches.TryGetValue(handle.Value, out var batch) ? batch
         : throw new InvalidOperationException($"{handle} is not a live batch of this scene");
 
-    private void DrawOrderChanged()
+    // A hidden batch is in no draw order, whatever becomes of it.
+    private void DrawOrderChanged(SceneBatch batch)
     {
-        _drawOrderStale = true;
-        _drawOrderUnsent = true;
+        if (batch.Shown) _drawOrderStale = _drawOrderUnsent = true;
     }
 
     // A cached Comparison: List.Sort(IComparer) allocates a delegate per call.

@@ -1,0 +1,60 @@
+using OnaPlotter.Engine.Interop;
+
+namespace OnaPlotter.Engine.Render;
+
+/// <summary>
+/// The page's theme as one chart draws it: the colours of its CSS tokens,
+/// light or dark, and night mode. One per engine
+/// (<see cref="GlEngineHost.Theme"/>). The page says when it changed
+/// (<see cref="Refresh"/>, <see cref="SetNight"/>); everything drawn in its
+/// colours follows <see cref="Version"/>, a layer through
+/// <see cref="Layers.ThemeColors"/>. A colour costs the page a computed
+/// style, so each is read once per version, whoever asks.
+/// </summary>
+public sealed class ChartTheme
+{
+    private readonly IGlBridge _bridge;
+    private readonly Dictionary<string, Rgba> _colors = new(StringComparer.Ordinal);
+    private bool? _light;
+
+    public ChartTheme(IGlBridge bridge) => _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+
+    /// <summary>Counts the changes.</summary>
+    public long Version { get; private set; }
+
+    /// <summary>The page is in its light theme
+    /// (<see cref="IGlBridge.IsLightTheme"/>).</summary>
+    public bool IsLight => _light ??= _bridge.IsLightTheme();
+
+    /// <summary>Night mode, as last <see cref="SetNight">set</see>.</summary>
+    public bool IsNight { get; private set; }
+
+    /// <summary>The theme changed, directly after <see cref="Version"/>.</summary>
+    public event Action? Changed;
+
+    /// <summary>The colour <paramref name="css"/> has in the theme, e.g. of
+    /// <c>var(--sk-accent, #38bdf8)</c>.</summary>
+    public Rgba Color(string css)
+    {
+        if (_colors.TryGetValue(css, out var color)) return color;
+        color = Rgba.FromPacked(_bridge.ResolveColor(css));
+        _colors.Add(css, color);
+        return color;
+    }
+
+    /// <summary>The page's theme changed: its colours are read again.</summary>
+    public void Refresh()
+    {
+        _colors.Clear();
+        _light = null;
+        Version++;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Night mode on or off, which redefines colours too.</summary>
+    public void SetNight(bool night)
+    {
+        IsNight = night;
+        Refresh();
+    }
+}

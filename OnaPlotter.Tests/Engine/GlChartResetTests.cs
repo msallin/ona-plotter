@@ -66,7 +66,7 @@ public class GlChartResetTests
         bridge.Pending.Clear();
         int requestsBefore = bridge.Log.Count(e => e == "request");
         bridge.RestoreContext();
-        // The page's reset protocol (contract §9, the plan's F4b).
+        // The page's reset protocol (contract §9.1).
         await controller.ResetAsync();
         bridge.Settle();
 

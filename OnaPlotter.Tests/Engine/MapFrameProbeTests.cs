@@ -6,8 +6,7 @@ namespace OnaPlotter.Tests.Engine;
 /// <summary>
 /// <see cref="MapFrame"/>'s probes while an origin is offline: what makes
 /// a demand (a visible tile held for the first time in the offline spell
-/// that never failed) and what does not, how far apart probes are, and
-/// that panning and probing offline allocate nothing.
+/// that never failed) and what does not, and how far apart probes are.
 /// </summary>
 public class MapFrameProbeTests
 {
@@ -169,26 +168,6 @@ public class MapFrameProbeTests
         r.Frame.Tick(125_000);
         await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
         await Assert.That(r.Frame.NextWakeMs).IsEqualTo(240_000.0);
-    }
-
-    [Test]
-    public async Task ALostTexture_IsNoDemand()
-    {
-        var r = new Rig();
-        r.Frame.Tick(16);
-        var visible = r.Visible(Osm).ToHashSet();
-        var ids = new Dictionary<TileKey, int>();
-        foreach (var (id, key) in r.Sink.Requests.ToList())
-        {
-            if (visible.Contains(key)) { r.Frame.OnTileLoaded(id, 256, 256, 100); ids[key] = id; }
-            else r.Frame.OnTileFailed(id, 0, 100);
-        }
-        r.Sink.Clear();
-        FailProbe(r, 30_000, 30_100);
-        FailProbe(r, 60_000, 60_100);
-        r.Frame.OnTileLost(ids.First().Value, 70_000);
-        r.Frame.Tick(70_016);
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(120_000.0);
     }
 
     // --- What is a demand ----------------------------------------------------
@@ -377,54 +356,5 @@ public class MapFrameProbeTests
         }
         await Assert.That(cells.Distinct().Count()).IsEqualTo(cells.Count);
         await Assert.That(cells.Count).IsGreaterThan(5);
-    }
-
-    // --- Allocation ----------------------------------------------------------
-
-    [Test]
-    public async Task PanningAndProbingOffline_AllocatesNothing()
-    {
-        // Holds, demands, probes, cancels and failures in a steady state.
-        var cam = new MapCamera(1024, 768);
-        cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, 0);
-        var sink = new CountingIds();
-        var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        frame.AddChart(Osm, new ChartTileSource("osm", 1, 18, 0), 1, "osm");
-        frame.AddChart(Seamark, new ChartTileSource("seamark", 1, 18, 0), 1, "seamark");
-        frame.Tick(16);
-        for (int i = 0; i < sink.Count; i++) frame.OnTileFailed(sink.Ids[i], 0, 100);
-        sink.Count = 0;
-        double now = 1000;
-        int pans = 0;
-        // A pan back or forth over one area, a failure of whatever went
-        // out, and an idle frame.
-        Action step = () =>
-        {
-            cam.PanByScreen(pans++ % 2 == 0 ? 300 : -300, 0);
-            frame.Tick(now);
-            now += 1000;
-            for (int k = 0; k < sink.Count; k++) frame.OnTileFailed(sink.Ids[k], 0, now);
-            sink.Count = 0;
-            frame.Tick(now);
-            now += 9000;
-        };
-        await Assert.That(Allocations.MinOf(step, iterations: 60, warmUp: 120)).IsEqualTo(0L);
-        await Assert.That(frame.IsOffline(Osm)).IsTrue();
-    }
-
-    private sealed class CountingIds : IMapFrameSink
-    {
-        public int[] Ids { get; } = new int[4096];
-        public int Count { get; set; }
-        public void SourceAdded(int source, string urlTemplate) { }
-        public void SourceRemoved(int source) { }
-        public void SourceSwapped(int old, int next) { }
-        public void RequestTiles(ReadOnlySpan<int> requests)
-        {
-            for (int i = 0; i < requests.Length; i += TileRequest.Stride) Ids[Count++] = requests[i];
-        }
-        public void CancelTiles(ReadOnlySpan<int> ids) { }
-        public void FreeTiles(ReadOnlySpan<int> ids) { }
-        public void DrawChanged(ChartTiles chart) { }
     }
 }

@@ -1,7 +1,7 @@
 // Per-test ceiling. A test parked on an un-advanced fake timer or a
 // never-completed task otherwise hangs the whole run with no hint of
 // which test it was; with the ceiling it fails by name. The slowest
-// test takes ~2 s, so a minute only trips on a genuine hang.
+// test takes ~2 s by itself, so a minute only trips on a genuine hang.
 [assembly: Timeout(60_000)]
 
 namespace OnaPlotter.Tests;

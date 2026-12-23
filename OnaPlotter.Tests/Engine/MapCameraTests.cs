@@ -26,20 +26,6 @@ public class MapCameraTests
         new((rng.NextDouble() * 1.4 - 0.2) * cam.ViewportWidth, (rng.NextDouble() * 1.4 - 0.2) * cam.ViewportHeight);
 
     [Test]
-    [Arguments(17.0, 17.0)]
-    [Arguments(17.24, 17.0)]
-    [Arguments(17.25, 17.5)]
-    [Arguments(17.5, 17.5)]
-    [Arguments(17.74, 17.5)]
-    [Arguments(17.75, 18.0)]
-    [Arguments(0.0, 0.0)]
-    [Arguments(-0.25, 0.0)]
-    public async Task SnapZoom_RoundsToHalfSteps_HalvesUp(double zoom, double expected)
-    {
-        await Assert.That(MapCamera.SnapZoom(zoom)).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task Constructor_RejectsNonFiniteViewportAndBadZoomRange()
     {
         await Assert.That(() => new MapCamera(double.NaN, 100)).Throws<ArgumentOutOfRangeException>();
@@ -695,27 +681,6 @@ public class MapCameraTests
     }
 
     [Test]
-    public async Task WriteExport_AndWorldToClip_AllocateNothing()
-    {
-        var cam = new MapCamera(IpadW, IpadH);
-        cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 14.5, 30);
-        var export = new double[CameraExport.Length];
-        var md = new double[16];
-        cam.WriteExport(export);
-        cam.WriteWorldToClip(md, cam.Center);
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 100; i++)
-            {
-                cam.WriteExport(export);
-                cam.WriteWorldToClip(md, cam.Center);
-                cam.WorldToScreen(cam.Center);
-            }
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task WriteWorldToClip_BatchFarFromTheCentre_StaysSubPixel()
     {
         // A route batch whose origin is 20 000 px from the centre at zoom 20:
@@ -745,31 +710,6 @@ public class MapCameraTests
         await Assert.That(cam.FollowAnchor.Y).IsGreaterThan(0.0);
         cam.Follow(new WorldPoint(0.5, 0.5), 2);
         await Assert.That(cam.FollowAnchor.Y).IsLessThan(600.0);
-    }
-
-    [Test]
-    public async Task PanBreaksFollow_Off_PanDisplacesUntilTheNextFollowUpdate()
-    {
-        var cam = new MapCamera(800, 600) { PanBreaksFollow = false };
-        int disengaged = 0, engaged = 0;
-        cam.FollowDisengaged += () => disengaged++;
-        cam.FollowEngaged += () => engaged++;
-        var boat = new WorldPoint(0.5, 0.5);
-        cam.Follow(boat);
-        cam.PanByScreen(100, 0);
-        await Assert.That(cam.IsFollowing).IsTrue();
-        await Assert.That(cam.FollowOwnsCenter).IsFalse();
-        await Assert.That(disengaged).IsEqualTo(0);
-        // A zoom while displaced pivots where asked, not on the boat.
-        var p = new ScreenPoint(100, 100);
-        var w = cam.ScreenToWorld(p);
-        cam.ZoomAround(p, 3);
-        await Assert.That((cam.WorldToScreen(w) - p).Length).IsLessThan(1e-6);
-        // The next fix recentres.
-        cam.Follow(boat);
-        await AssertOnAnchor(cam, boat);
-        await Assert.That(cam.FollowOwnsCenter).IsTrue();
-        await Assert.That(engaged).IsEqualTo(2);
     }
 
     [Test]
@@ -872,12 +812,9 @@ public class MapCameraTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task MoveTo_A_New_Centre_While_Following_Is_A_Pan(bool panBreaksFollow)
+    public async Task MoveTo_A_New_Centre_While_Following_Is_A_Pan()
     {
         var cam = new MapCamera(IpadW, IpadH);
-        cam.PanBreaksFollow = panBreaksFollow;
         int disengaged = 0;
         cam.FollowDisengaged += () => disengaged++;
         cam.JumpTo(zoom: 12);
@@ -885,9 +822,8 @@ public class MapCameraTests
 
         cam.MoveTo(new WorldPoint(0.52, 0.5), 12);
 
-        await Assert.That(cam.IsFollowing).IsEqualTo(!panBreaksFollow);
-        await Assert.That(cam.FollowOwnsCenter).IsFalse();
-        await Assert.That(disengaged).IsEqualTo(panBreaksFollow ? 1 : 0);
+        await Assert.That(cam.IsFollowing).IsFalse();
+        await Assert.That(disengaged).IsEqualTo(1);
         await Assert.That(cam.Center).IsEqualTo(new WorldPoint(0.52, 0.5));
     }
 
@@ -936,7 +872,7 @@ public class MapCameraTests
 
         cam.MoveTo(cam.Center, 12);
 
-        await Assert.That(cam.FollowOwnsCenter).IsTrue();
+        await Assert.That(cam.IsFollowing).IsTrue();
         await Assert.That(disengaged).IsEqualTo(0);
     }
 

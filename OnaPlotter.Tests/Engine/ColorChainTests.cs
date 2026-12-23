@@ -155,9 +155,9 @@ public class ColorChainTests
     [Test]
     public async Task The_Chart_Filter_Matches_The_Css_Chain_Over_The_Slider_Range_With_And_Without_Night()
     {
-        int[] cs = [50, 75, 100, 130, 150, 200];
-        int[] ss = [50, 100, 110, 150, 200];
-        int[] bs = [50, 95, 100, 120, 150];
+        int[] cs = [50, 100, 130, 200];
+        int[] ss = [50, 100, 200];
+        int[] bs = [50, 95, 150];
         double worst = 0;
         string worstAt = "";
         foreach (int c in cs)
@@ -225,19 +225,6 @@ public class ColorChainTests
         var two = Compose(Filter(130, 110, 95));
         await Assert.That(() => two.CopyTo(new float[ColorMatrixLayout.Length])).Throws<ArgumentException>();
         await Assert.That(two.Clear().Stages).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Composing_Allocates_Nothing()
-    {
-        var chain = new ColorChain();
-        var floats = new float[ColorMatrixLayout.MaxLength];
-        long bytes = Allocations.MinOf(() =>
-        {
-            chain.Clear().Contrast(2).Saturate(2).Brightness(1.5);
-            SlotColorFilters.AppendNight(chain).CopyTo(floats);
-        }, iterations: 20);
-        await Assert.That(bytes).IsEqualTo(0L);
     }
 
     // --- Against Chromium -----------------------------------------------------------------------

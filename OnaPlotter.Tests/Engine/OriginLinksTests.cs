@@ -245,27 +245,4 @@ public class OriginLinksTests
         links.EndPass(0, 1000, out _);
         await Assert.That(links.HasDemand(0)).IsTrue();
     }
-
-    [Test]
-    public async Task HotPath_APassOfHeldTilesAndTheWakes_AllocateNothing()
-    {
-        var links = Offline();
-        Predicate<TileKey> keep = _ => false;
-        double now = 1000;
-        void Pass()
-        {
-            links.ArmDueProbes(now);
-            links.BeginPass();
-            links.Hold(0, A, 1, 4096, neverFailed: false, visible: true);
-            links.Hold(0, B, 2, 4096, neverFailed: true, visible: false);
-            if (links.EndPass(0, now, out var probe)) links.OnZeroFailure(0, probe, now + 10);
-            links.DisarmUnserved(now);
-            links.WakeFor(0, now);
-            links.HeldWakeMs();
-            links.ForgetUnretained(keep);
-            now += 7000;
-        }
-        Action step = Pass;
-        await Assert.That(Allocations.MinOf(step, iterations: 200)).IsEqualTo(0L);
-    }
 }

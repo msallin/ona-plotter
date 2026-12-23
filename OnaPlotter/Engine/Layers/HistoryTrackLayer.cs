@@ -133,10 +133,20 @@ internal sealed class HistoryTrackLayer : IHitSource
                 continue;
             }
             int need = (s.World.Length - 1) * LineRecord.Floats;
-            if (_scratch.Length < need) _scratch = new float[Math.Max(need, _scratch.Length * 2)];
+            Buffers.EnsureCapacityDiscarding(ref _scratch, need);
             int n = Polylines.WriteRecords(s.World, origin, s.WidthPx, s.DashPx, s.DashPx > 0 ? StationaryGapPx : 0, s.Color, _scratch);
             scene.Set(s.Batch, origin, _scratch.AsSpan(0, n * LineRecord.Floats), s.Order);
         }
+    }
+
+    /// <summary>Shows the segments the viewport touches and hides the rest
+    /// (<see cref="SceneBuffers.Show"/>), after a write or a camera
+    /// change.</summary>
+    public void Cull(SceneBuffers scene, MapCamera camera)
+    {
+        var view = new ViewBox(camera);
+        // One px more: the smoothed edge.
+        foreach (var s in _segments) scene.Show(s.Batch, view.Touches(s.Min, s.Max, s.HalfWidthPx + 1));
     }
 
     /// <summary>Moves every segment by whole worlds (the camera re-based).</summary>

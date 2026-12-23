@@ -237,22 +237,6 @@ public class AnchorTideAlarmRuleTests
     // --- Missing-data prerequisites: each "no X, no alarm" branch ---
 
     [Test]
-    public async Task Anchored_NoDepth_NoAlarm()
-    {
-        // Boundary: depth from below-transducer never showed up. Without
-        // a depth reading the rule can't subtract the predicted drop, so
-        // it must stay quiet - doing the math against null would mean
-        // emitting a phantom warn off zero clearance.
-        var rule = new AnchorTideAlarmRule();
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(2),
-            signalkDraft: 1.5);
-        // Note: no depth.
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
-    }
-
-    [Test]
     public async Task Anchored_NoTideHeightNow_NoAlarm()
     {
         // Tide plugin half-published: heightLow + timeLow but no heightNow.

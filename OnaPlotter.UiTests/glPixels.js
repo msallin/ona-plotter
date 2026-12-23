@@ -6,7 +6,7 @@
 
 import zlib from 'node:zlib';
 import { expect } from './fixtures.js';
-import { CORS_HEADERS, seedMapView } from './helpers.js';
+import { CORS_HEADERS, seedMapView, serverGet } from './helpers.js';
 
 /** Style: only the GL canvas shows, for the chrome over it would read as drawn. */
 export const CANVAS_ONLY = 'body * { visibility: hidden !important; } canvas.ona-gl-canvas { visibility: visible !important; }';
@@ -199,7 +199,7 @@ const finiteOr0 = (v) => (Number.isFinite(v) ? v : 0);
 
 /** A server resource as JSON; fails the test when the server refuses it. */
 async function serverJson(request, skUrl, path) {
-    const res = await request.get(`${skUrl}${path}`);
+    const res = await serverGet(request, `${skUrl}${path}`);
     expect(res.ok(), path).toBe(true);
     return res.json();
 }

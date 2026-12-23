@@ -65,7 +65,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     private WorldPoint _center;
     private double _regionHalf, _scale;
     private long _sessionVersion = -1, _cameraVersion = -1, _labelVersion;
-    private long _colorsVersion, _metricsVersion = -1, _atlasVersion = -1;
+    private long _themeVersion, _metricsVersion = -1, _atlasVersion = -1;
     // The geometry, the region or a text changed (labels and batches); or
     // only batches are to be written: the lines and what is below them, the
     // sprites and labels.
@@ -86,7 +86,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
         LineBatch = host.Scene.Create(SceneSlot.CpaOverlays, BatchKind.Lines);
         GuideBatch = host.Scene.Create(slot, BatchKind.Lines);
         MarkBatch = host.Scene.Create(slot, BatchKind.TexturedQuads);
-        _colorsVersion = glyphs.Version;
+        _themeVersion = host.Theme.Version;
         glyphs.AddSource(this);
     }
 
@@ -194,12 +194,15 @@ internal abstract class EditTool : ILabelSource, IDisposable
     /// <summary>Writes the batches when something they show changed.</summary>
     public void Draw()
     {
-        if (_glyphs.Version != _colorsVersion)
+        if (Host.Theme.Version != _themeVersion)
         {
-            _colorsVersion = _glyphs.Version;
             // New sprites are built in the next frame.
-            if (ResolveColors()) Host.RequestFrame();
-            _redrawLines = _redrawMarks = true;
+            if (ResolveColors())
+            {
+                Host.RequestFrame();
+                _redrawLines = _redrawMarks = true;
+            }
+            _themeVersion = Host.Theme.Version;
         }
         if (Host.Atlas.Version != _atlasVersion || _glyphs.MetricsVersion != _metricsVersion)
         {

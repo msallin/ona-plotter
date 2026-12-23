@@ -20,7 +20,7 @@
 
 import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { collectErrors } from './helpers.js';
+import { collectErrors, serverGet } from './helpers.js';
 import { destination, drawnCamera, freshTargets, serverVessels } from './glPixels.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, OVERLAY_OPACITY, SCENE, SPOKES, STRONG_ECHO,
@@ -39,9 +39,9 @@ test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'the GL chart\'s radar (MAP_ENGINE=gl)'
 
 /** The radar's legend colours (#rrggbb, each once), from its capabilities. */
 async function legendColours(page) {
-    const list = await (await page.request.get(`${SK_URL}/signalk/v2/api/vessels/self/radars`)).json();
+    const list = await (await serverGet(page.request, `${SK_URL}/signalk/v2/api/vessels/self/radars`)).json();
     const [id] = Object.keys(list.radars);
-    const caps = await (await page.request.get(`${SK_URL}/signalk/v2/api/vessels/self/radars/${id}/capabilities`)).json();
+    const caps = await (await serverGet(page.request, `${SK_URL}/signalk/v2/api/vessels/self/radars/${id}/capabilities`)).json();
     return [...new Set(caps.legend.pixels.map((p) => p.color).filter((c) => !c.endsWith('00')).map((c) => c.slice(0, 7)))];
 }
 
@@ -243,7 +243,7 @@ test.describe('radar on the GL chart', () => {
             // The radar list names a same-origin spoke URL with a token the
             // server refuses (HTTP 401 on the upgrade); with no session token
             // the app adds none.
-            const list = await (await page.request.get(`${SK_URL}/signalk/v2/api/vessels/self/radars`)).json();
+            const list = await (await serverGet(page.request, `${SK_URL}/signalk/v2/api/vessels/self/radars`)).json();
             const [id] = Object.keys(list.radars);
             const ws = new URL(`${SK_URL}/signalk/v2/api/vessels/self/radars/${id}/spokes?token=bogus`);
             ws.protocol = ws.protocol === 'https:' ? 'wss:' : 'ws:';

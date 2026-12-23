@@ -51,6 +51,11 @@ public interface IGlBridge
     /// in (-1 for none; consecutive batches of one group share it).</summary>
     void UploadBatch(int handle, BatchKind kind, SceneSlot slot, int coverageGroup, WorldPoint origin, ReadOnlySpan<byte> records);
 
+    /// <summary>Gives batch <paramref name="handle"/> another origin; its
+    /// records stay as uploaded. A handle the GPU does not hold is a
+    /// no-op.</summary>
+    void MoveBatch(int handle, WorldPoint origin);
+
     void RemoveBatch(int handle);
 
     /// <summary>The handles to draw, bottom to top.</summary>
@@ -79,10 +84,13 @@ public interface IGlBridge
     void FreeTiles(ReadOnlySpan<int> ids);
 
     /// <summary>Rasterises the sprites (<see cref="Render.SpriteSpec.Stride"/>
-    /// doubles each) into the sprite atlas texture, replacing it, and writes
+    /// doubles each) into the sprite atlas texture and writes
     /// <c>[atlasW, atlasH, then x, y, w, h per sprite]</c> in device px into
-    /// <paramref name="rectsOut"/>; a sprite that did not fit is all zero.</summary>
-    void BuildSprites(double devicePixelRatio, ReadOnlySpan<double> sprites, Span<double> rectsOut);
+    /// <paramref name="rectsOut"/>. <paramref name="reset"/>: into a new
+    /// texture, where a sprite that did not fit is all zero. Otherwise into
+    /// the free room of the one there; false, and nothing drawn, when that
+    /// does not hold them all or there is no texture.</summary>
+    bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut);
 
     /// <summary>The largest side the label atlas texture may have: 4096,
     /// or the GPU's <c>MAX_TEXTURE_SIZE</c> when that is smaller.</summary>
@@ -259,7 +267,10 @@ public interface IGlRendererEvents
     /// <summary>A zoom button: +1 in, -1 out.</summary>
     void OnZoomButton(double direction);
 
-    void OnTileLoaded(int id, int widthPx, int heightPx, double nowMs);
+    /// <summary>A tile was uploaded, as a layer of the texture page
+    /// <paramref name="page"/> of <paramref name="pageLayers"/> layers
+    /// (what <see cref="Tiles.TileCache"/> counts).</summary>
+    void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs);
 
     void OnTileFailed(int id, int httpStatus, double nowMs);
 

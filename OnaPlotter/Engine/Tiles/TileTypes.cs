@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
@@ -12,20 +10,6 @@ namespace OnaPlotter.Engine.Tiles;
 /// </summary>
 public readonly record struct TileId(int Z, int X, int Y)
 {
-    /// <summary>Longest <c>z/x/y</c> key: two 10-digit indices, a 2-digit zoom
-    /// and two slashes.</summary>
-    public const int MaxKeyLength = 24;
-
-    /// <summary>Writes the <c>z/x/y</c> form (URL templates of that shape,
-    /// logs) without allocating. Example: <c>TileId(12, 2170, 1310)</c>
-    /// writes <c>"12/2170/1310"</c>.</summary>
-    public bool TryFormatKey(Span<char> destination, out int written) =>
-        destination.TryWrite(CultureInfo.InvariantCulture, $"{Z}/{X}/{Y}", out written);
-
-    /// <summary>The <c>z/x/y</c> key as a new string; for diagnostics and
-    /// tests, not per-frame paths (use <see cref="TryFormatKey"/>).</summary>
-    public string FormatKey() => string.Create(CultureInfo.InvariantCulture, $"{Z}/{X}/{Y}");
-
     /// <summary>Number of tiles along one axis at this zoom.</summary>
     public int Dimension => 1 << Z;
 

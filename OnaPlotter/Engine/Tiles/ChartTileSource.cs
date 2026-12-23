@@ -53,6 +53,7 @@ public sealed record ChartTileSource
         UpscaleLevels = Math.Max(0, upscaleLevels);
         MaxZoom = MaxNativeZoom + UpscaleLevels;
         Bounds = bounds;
+        WorldBounds = bounds is { } b && IsValid(b) ? Project(b) : null;
         TileSizePx = tileSizePx == RetinaTileSizePx ? RetinaTileSizePx : StandardTileSizePx;
     }
 
@@ -77,6 +78,12 @@ public sealed record ChartTileSource
 
     public GeoBounds? Bounds { get; }
 
+    /// <summary><see cref="Bounds"/> in world units, the north west and the
+    /// south east corner; null for none or malformed ones. X is unwrapped,
+    /// so an antimeridian chart is one box: West 170, East -170 goes from
+    /// lon 170 to lon 190.</summary>
+    internal (WorldPoint NorthWest, WorldPoint SouthEast)? WorldBounds { get; }
+
     /// <summary>Pixel edge of one tile image.</summary>
     public int TileSizePx { get; }
 
@@ -88,4 +95,13 @@ public sealed record ChartTileSource
     /// <see cref="MinZoom"/>..<see cref="MaxZoom"/>; the visible band is unchanged.</summary>
     public ChartTileSource WithMaxNativeZoom(int maxNativeZoom) =>
         this with { MaxNativeZoom = Math.Clamp(maxNativeZoom, MinZoom, MaxZoom) };
+
+    // Same acceptance rule as chartBoundsBoxes in geoMath.js.
+    private static bool IsValid(GeoBounds b) =>
+        double.IsFinite(b.West) && double.IsFinite(b.South) && double.IsFinite(b.East) && double.IsFinite(b.North)
+        && b.South >= -90 && b.North <= 90 && b.South <= b.North
+        && Math.Abs(b.West) <= 540 && Math.Abs(b.East) <= 540;
+
+    private static (WorldPoint, WorldPoint) Project(GeoBounds b) =>
+        (Projection.ToWorld(b.North, b.West), Projection.ToWorld(b.South, b.West <= b.East ? b.East : b.East + 360.0));
 }

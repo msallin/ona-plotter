@@ -35,6 +35,15 @@ public class EditGeometryTests
             .IsEqualTo(SegmentMath.DistanceSquaredToSegment(p, b, c));
     }
 
+    // From the date line up to 80 N: a tap on the equator lies past the leg's
+    // far side, nearer to where it starts in the next world.
+    [Test]
+    public async Task NearestLeg_CountsALongLegInTheWorldCopyItIsNearestIn()
+    {
+        V[] route = [new(0, -180), new(80.8, -36), new(80.8, 0)];
+        await Assert.That(EditGeometry.NearestLeg<V>(route, 0, 36)).IsEqualTo(0);
+    }
+
     [Test]
     public async Task NearestLeg_TwoVerticesIsLegZero()
     {

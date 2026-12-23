@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.JSInterop;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Services.Radar;
@@ -57,6 +58,29 @@ public class JsRadarOverlayHostTests
         await Assert.That((bool)Field(payload, "clutterFilter")!).IsTrue();
         var callback = (DotNetObjectReference<JsRadarOverlayHost>)Field(payload, "host")!;
         await Assert.That(ReferenceEquals(callback.Value, host)).IsTrue();
+    }
+
+    [Test]
+    public async Task Start_Sends_The_Legend_As_The_Script_Reads_It()
+    {
+        var js = new RecordingJsRef();
+        js.Returns["startRadarOverlay"] = true;
+        using var host = new JsRadarOverlayHost();
+        host.SetModule(js);
+        var legend = new RadarLegend
+        {
+            Pixels = [new LegendPixel { Type = "normal", Color = new RadarColor(0x12, 0xAB, 0x03, 0x80) }],
+            MediumReturn = 7,
+        };
+
+        await host.StartOverlayAsync(Cfg() with { Legend = legend });
+
+        // JS interop serialises its arguments with the web defaults.
+        var sent = JsonSerializer.SerializeToElement(Field(js.Calls.Single().args[0]!, "legend"), JsonSerializerOptions.Web);
+        await Assert.That(sent.GetProperty("mediumReturn").GetInt32()).IsEqualTo(7);
+        var pixel = sent.GetProperty("pixels")[0];
+        await Assert.That(pixel.GetProperty("type").GetString()).IsEqualTo("normal");
+        await Assert.That(pixel.GetProperty("color").GetString()).IsEqualTo("#12AB0380");
     }
 
     [Test]

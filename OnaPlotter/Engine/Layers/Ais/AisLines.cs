@@ -106,8 +106,8 @@ internal sealed class AisLines
             Line(ref _overlayRecords, ref lines, origin, own, cpa, SegmentWidthPx, 0, 0, lineColor.WithOpacity(SegmentOpacity));
         }
         DrewOwnProjection = drewOwn;
-        SetOrRemove(Vectors, origin, _vectorRecords, vectors, VectorOrder);
-        SetOrRemove(Overlays, origin, _overlayRecords, lines, OverlayOrder);
+        _scene.SetOrRemove(Vectors, origin, _vectorRecords.AsSpan(0, vectors * LineRecord.Floats), VectorOrder);
+        _scene.SetOrRemove(Overlays, origin, _overlayRecords.AsSpan(0, lines * LineRecord.Floats), OverlayOrder);
     }
 
     /// <summary>Offers every closest-approach segment near the query, its
@@ -151,16 +151,9 @@ internal sealed class AisLines
     private static void Line(ref float[] records, ref int count, WorldPoint origin, WorldPoint a, WorldPoint b,
         float widthPx, float dashPx, float gapPx, Rgba color)
     {
-        int need = (count + 1) * LineRecord.Floats;
-        if (records.Length < need) Array.Resize(ref records, Math.Max(need, records.Length * 2));
+        Buffers.EnsureCapacityKeeping(ref records, (count + 1) * LineRecord.Floats);
         LineRecord.Write(records.AsSpan(count * LineRecord.Floats), (float)(a.X - origin.X), (float)(a.Y - origin.Y),
             (float)(b.X - origin.X), (float)(b.Y - origin.Y), 0, widthPx, dashPx, gapPx, color);
         count++;
-    }
-
-    private void SetOrRemove(BatchHandle batch, WorldPoint origin, float[] records, int count, int order)
-    {
-        if (count == 0) _scene.Remove(batch);
-        else _scene.Set(batch, origin, records.AsSpan(0, count * LineRecord.Floats), order);
     }
 }

@@ -45,9 +45,10 @@ namespace OnaPlotter.Engine.Facades;
 /// above it (<see cref="PopupPlacement.AutoPan"/>), as Leaflet's
 /// <c>_adjustPan</c> on open. It waits for a camera move or turn under way
 /// (the focus that opened it) and gives way to the helm's hand on the chart
-/// and to following the boat, where the popup sits where it can. Never
-/// again for the same box: a live popup's new size must not undo a pan of
-/// the helm's own.</item>
+/// and to following the boat, where the popup sits where it can. It comes
+/// again only when the box is opened again (a tap elsewhere on the same
+/// route): a live popup's new size must not undo a pan of the helm's
+/// own.</item>
 /// <item><b>The page</b> closes a popup (<see cref="IMapPopupControl.Closed"/>)
 /// and moves the chart for a MOB's GO
 /// (<see cref="IMapPopupControl.ShowPosition"/>).</item>
@@ -196,10 +197,11 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
             Close(box);
             box.Id = ++_lastId;
             box.Width = box.Height = -1;
-            box.Placed = null;
-            box.Side = null;
-            box.PanDue = false;
         }
+        // Placed as a new one, also at another point of the same feature.
+        box.Placed = null;
+        box.Side = null;
+        box.PanDue = !box.IsTooltip && box.Width >= 0;
         box.Feature = feature;
         Post(box.Id, content);
         _host.RequestFrame();

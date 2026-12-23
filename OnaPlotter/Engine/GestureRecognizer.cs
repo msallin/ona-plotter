@@ -23,12 +23,13 @@ public enum PointerKind
 }
 
 /// <summary>
-/// Layout of the packed pointer batch <c>glInput.js</c> sends once per
-/// frame: <see cref="Stride"/> doubles per DOM event, in event order.
+/// Layout of the pointer events gathered for a frame: <see cref="Stride"/>
+/// doubles per DOM event, in event order. <c>glInput.js</c> sends each event
+/// as it comes and <see cref="GlEngineHost.OnPointer"/> packs it.
 /// Example, a touch at (120, 80) at t = 1500 ms followed by a move:
 /// <c>[0, 7, 120, 80, 0, 0, 1500, 1, 1,  1, 7, 124, 83, 4, 3, 1516, 1, 1]</c>.
 ///
-/// <para><b>JS obligations</b> (the recognizer cannot see these events itself):
+/// <para><b>Obligations of the caller</b> (the recognizer cannot see these events itself):
 /// <list type="bullet">
 ///   <item>Send <see cref="PointerEventType.Cancel"/> for every pointer down
 ///   on <c>lostpointercapture</c>, window <c>blur</c> and
@@ -371,7 +372,7 @@ public sealed class GestureRecognizer
     }
 
     /// <summary>Whether a layer holds the pointer down (<see cref="TryCapture"/>).</summary>
-    public bool IsCaptured => _captured;
+    internal bool IsCaptured => _captured;
 
     /// <summary>Feeds one packed batch (see <see cref="PointerBatch"/>).
     /// Never throws for bad input: a malformed record is skipped and the
@@ -430,29 +431,14 @@ public sealed class GestureRecognizer
         }
     }
 
-    /// <summary>Forgets all state without raising anything or touching
-    /// the camera (engine reinit, context restore).</summary>
-    public void Reset()
-    {
-        _pointerCount = 0;
-        _phase = Phase.Idle;
-        _interacting = false;
-        _longPressDeadline = null;
-        _wheelDeadline = null;
-        _wheelDelta = 0;
-        _lastTap = null;
-        _doubleTapCandidate = false;
-        _pressCaughtInertia = false;
-        _captured = false;
-        ClearSamples();
-    }
-
     /// <summary>Stops a coast. Called when follow engages
     /// (<see cref="MapCamera.FollowEngaged"/>) and by the host before any
     /// programmatic camera move the coast must not fight. Fingers that are
     /// down keep their gesture.</summary>
     public void CancelMotion()
     {
+        // A finger still panning coasts only on what it does from here.
+        ClearSamples();
         if (_phase != Phase.Inertia) return;
         _phase = Phase.Idle;
         EndInteractionIfIdle(_lastT);
@@ -606,8 +592,7 @@ public sealed class GestureRecognizer
         {
             case Phase.Pressed:
             {
-                double slop = p.Kind == PointerKind.Mouse ? MouseDragThresholdPx : _touchPanSlopPx;
-                if ((pos - p.Start).Length <= slop) return;
+                if (InSlop(p, pos)) return;
                 _longPressDeadline = null;
                 _lastTap = null;
                 if (_captured)
@@ -667,7 +652,7 @@ public sealed class GestureRecognizer
             : _camera.Zoom;
         // While following the camera owns the centre: no translation, and
         // the zoom pivots on the follow anchor.
-        if (_camera.FollowOwnsCenter) _camera.ZoomAround(c, zoom);
+        if (_camera.IsFollowing) _camera.ZoomAround(c, zoom);
         else _camera.ZoomPlacing(zoom, _pinchStartWorld, c);
     }
 
@@ -692,9 +677,14 @@ public sealed class GestureRecognizer
             case Phase.Pressed:
                 _longPressDeadline = null;
                 _phase = Phase.Idle;
-                if (captured && cancelled)
+                // Lifted somewhere else with no move on the way (a lift the
+                // page missed, told by a move much later): neither a tap
+                // there nor a drag.
+                if (!InSlop(removed, pos)) cancelled = true;
+                if (captured && (cancelled || _pressCaughtInertia))
                 {
-                    // The capture ends without a drag: its layer hears it.
+                    // The capture ends without a drag or a tap: its layer
+                    // hears it.
                     _eventPointer = removed.Kind;
                     Emit(GestureKind.DragEnd, pos, t, removed.Id, cancelled: true);
                 }
@@ -868,6 +858,9 @@ public sealed class GestureRecognizer
         var b = _pointers[1].Last;
         return (new ScreenPoint((a.X + b.X) / 2, (a.Y + b.Y) / 2), (a - b).Length);
     }
+
+    private bool InSlop(in Pointer p, ScreenPoint pos) =>
+        (pos - p.Start).Length <= (p.Kind == PointerKind.Mouse ? MouseDragThresholdPx : _touchPanSlopPx);
 
     private int Find(int id)
     {

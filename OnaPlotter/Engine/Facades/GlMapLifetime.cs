@@ -230,8 +230,7 @@ public sealed class GlMapLifetime
                 try { detach(host); }
                 catch (Exception ex) { Logged("detaching", ex); }
             }
-            try { _glyphs?.Dispose(); }
-            catch (Exception ex) { Logged("disposing the label atlas", ex); }
+            _glyphs?.Dispose();
             try { host.Dispose(); }
             catch (Exception ex) { Logged("dispose", ex); }
         }

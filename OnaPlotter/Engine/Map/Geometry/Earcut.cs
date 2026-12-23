@@ -23,6 +23,9 @@
 //     first one out.
 //   - The nodes are in one reused array and linked by index.
 //   - It stops after a given number of vertices looked at.
+//   - Rings that meet are not its input: it neither cuts off the loops of crossing
+//     edges nor orders holes that share their leftmost point, nor looks for a hole's point
+//     on the outer ring or a diagonal of no length.
 
 using OnaPlotter.Engine.Render;
 
@@ -38,7 +41,7 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// a caller may bound the vertices looked at.
 ///
 /// <para>Rings may run either way round, may repeat their first point and
-/// may hold duplicate or collinear points. Rings that cross or overlap
+/// may hold duplicate or collinear points. Rings that cross or touch
 /// (themselves or each other) give some triangles, not the right ones:
 /// <see cref="PolygonFill"/> sends those elsewhere. Every triangle's
 /// corners are input points. Not thread safe.</para>
@@ -109,7 +112,7 @@ public sealed class Earcut
             double size = Math.Max(max.X - min.X, max.Y - min.Y);
             _invSize = size > 0 ? CurveCells / size : 0;
         }
-        Clip(outer, pass: 0);
+        Clip(outer, filtered: false);
         return _work < 0 ? [] : _triangles.AsSpan(0, _triangleCount);
     }
 
@@ -171,12 +174,11 @@ public sealed class Earcut
     }
 
     // Cuts ears off the ring until a triangle is left; when no ear is found,
-    // tries again without the degenerate points (pass 1), then without local
-    // crossings (pass 2), then in two halves.
-    private void Clip(int ear, int pass)
+    // tries again without the degenerate points, then in two halves.
+    private void Clip(int ear, bool filtered)
     {
         if (ear == None) return;
-        if (pass == 0 && _invSize > 0) IndexCurve(ear);
+        if (!filtered && _invSize > 0) IndexCurve(ear);
         int stop = ear;
         while (_nodes[ear].Prev != _nodes[ear].Next)
         {
@@ -194,9 +196,8 @@ public sealed class Earcut
             }
             ear = next;
             if (ear != stop) continue;
-            if (pass == 0) Clip(Filter(ear), 1);
-            else if (pass == 1) Clip(CureLocalCrossings(Filter(ear)), 2);
-            else SplitAndClip(ear);
+            if (filtered) SplitAndClip(ear);
+            else Clip(Filter(ear), filtered: true);
             return;
         }
     }
@@ -242,27 +243,6 @@ public sealed class Earcut
         return corner.HoldsExceptFirst(node.X, node.Y) && Area(node.Prev, p, node.Next) >= 0;
     }
 
-    // Cuts off the small loops two crossing edges two apart make.
-    private int CureLocalCrossings(int start)
-    {
-        int p = start;
-        do
-        {
-            _work--;
-            int a = _nodes[p].Prev, next = _nodes[p].Next, b = _nodes[next].Next;
-            if (!Same(a, b) && Crosses(a, p, next, b) && LocallyInside(a, b) && LocallyInside(b, a))
-            {
-                Emit(a, p, b);
-                Unlink(p);
-                Unlink(next);
-                p = start = b;
-            }
-            p = _nodes[p].Next;
-        }
-        while (p != start);
-        return Filter(p);
-    }
-
     // Splits the ring along the first valid diagonal and clips both halves.
     private void SplitAndClip(int start)
     {
@@ -276,8 +256,8 @@ public sealed class Earcut
                 int c = Split(a, b);
                 a = Filter(a, _nodes[a].Next);
                 c = Filter(c, _nodes[c].Next);
-                Clip(a, 0);
-                Clip(c, 0);
+                Clip(a, filtered: false);
+                Clip(c, filtered: false);
                 return;
             }
             a = _nodes[a].Next;
@@ -288,7 +268,7 @@ public sealed class Earcut
     // Joins every hole to the outer ring by a bridge, from left to right.
     private int EliminateHoles(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> holeStarts, int outer)
     {
-        if (_holes.Length < holeStarts.Length) _holes = new int[Math.Max(holeStarts.Length, 2 * _holes.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _holes, holeStarts.Length);
         int count = 0;
         for (int i = 0; i < holeStarts.Length; i++)
         {
@@ -312,23 +292,18 @@ public sealed class Earcut
         return outer;
     }
 
-    // By leftmost point; holes that share it by the slope of their next edge.
+    // By leftmost point.
     private int CompareLeftmost(int a, int b)
     {
         ref readonly var p = ref _nodes[a];
         ref readonly var q = ref _nodes[b];
         int order = p.X.CompareTo(q.X);
-        if (order == 0) order = p.Y.CompareTo(q.Y);
-        if (order != 0) return order;
-        ref readonly var pn = ref _nodes[p.Next];
-        ref readonly var qn = ref _nodes[q.Next];
-        return ((pn.Y - p.Y) / (pn.X - p.X)).CompareTo((qn.Y - q.Y) / (qn.X - q.X));
+        return order != 0 ? order : p.Y.CompareTo(q.Y);
     }
 
     // David Eberly's bridge: the outer vertex the hole's leftmost point sees.
     private int HoleBridge(int hole, int outer)
     {
-        if (Same(hole, outer)) return outer;
         double hx = _nodes[hole].X, hy = _nodes[hole].Y;
         double qx = double.NegativeInfinity;
         int m = None;
@@ -338,7 +313,6 @@ public sealed class Earcut
         {
             ref readonly var from = ref _nodes[p];
             ref readonly var to = ref _nodes[from.Next];
-            if (Same(hole, from.Next)) return from.Next;
             if (hy <= from.Y && hy >= to.Y && to.Y != from.Y)
             {
                 double x = from.X + (hy - from.Y) * (to.X - from.X) / (to.Y - from.Y);
@@ -475,16 +449,15 @@ public sealed class Earcut
         return leftmost;
     }
 
-    // Whether a to b is a diagonal inside the polygon.
+    // Whether a to b, at two points, is a diagonal inside the polygon.
     private bool IsDiagonal(int a, int b)
     {
         ref readonly var p = ref _nodes[a];
         ref readonly var q = ref _nodes[b];
         if (_nodes[p.Next].Point == q.Point || _nodes[p.Prev].Point == q.Point || CrossesRing(a, b)) return false;
-        // Inside at both ends and no part of it degenerate, or of no length.
-        return (LocallyInside(a, b) && LocallyInside(b, a) && MiddleInside(a, b)
-                && (Area(p.Prev, a, q.Prev) != 0 || Area(a, q.Prev, b) != 0))
-            || (Same(a, b) && Area(p.Prev, a, p.Next) > 0 && Area(q.Prev, b, q.Next) > 0);
+        // Inside at both ends and no part of it degenerate.
+        return LocallyInside(a, b) && LocallyInside(b, a) && MiddleInside(a, b)
+            && (Area(p.Prev, a, q.Prev) != 0 || Area(a, q.Prev, b) != 0);
     }
 
     // Twice the signed area of the triangle p q r.
@@ -596,7 +569,7 @@ public sealed class Earcut
 
     private int Add(int point, double x, double y)
     {
-        if (_nodeCount == _nodes.Length) Array.Resize(ref _nodes, 2 * _nodes.Length);
+        Buffers.EnsureCapacityKeeping(ref _nodes, _nodeCount + 1);
         _nodes[_nodeCount] = new Node { Point = point, X = x, Y = y };
         return _nodeCount++;
     }
@@ -612,7 +585,7 @@ public sealed class Earcut
 
     private void Emit(int a, int b, int c)
     {
-        if (_triangles.Length < _triangleCount + 3) Array.Resize(ref _triangles, Math.Max(96, 2 * _triangles.Length));
+        Buffers.EnsureCapacityKeeping(ref _triangles, _triangleCount + 3);
         _triangles[_triangleCount++] = _nodes[a].Point;
         _triangles[_triangleCount++] = _nodes[b].Point;
         _triangles[_triangleCount++] = _nodes[c].Point;

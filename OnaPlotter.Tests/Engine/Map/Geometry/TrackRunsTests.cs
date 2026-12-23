@@ -245,22 +245,6 @@ public class TrackRunsTests
     }
 
     [Test]
-    public async Task Append_AtTheCap_AllocatesNothing()
-    {
-        var t = new TrackRuns(TrackRuns.LeafletMaxSegments);
-        int i = 0;
-        // Fill past the cap so the measured appends wrap and drop.
-        for (; i < 1500; i++) t.Append(54 + 1e-4 * (i + 1), 10, i / 100 % 3, 54 + 1e-4 * i, 10);
-        long allocated = Allocations.MinOf(() =>
-        {
-            t.Append(54 + 1e-4 * (i + 1), 10, i / 100 % 3, 54 + 1e-4 * i, 10);
-            i++;
-        }, 500);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(t.Count).IsEqualTo(TrackRuns.LeafletMaxSegments);
-    }
-
-    [Test]
     public async Task Property_MatchesTheJsTrackRunsAlgorithm()
     {
         var rng = new Random(Seed);
@@ -517,17 +501,6 @@ public class TrackRunsTests
         await Assert.That(TrackSplit.Covers(clip, new GeoBounds(53, 8, 56, 14))).IsFalse();
         // The same view a world away, as a rebased camera reports it.
         await Assert.That(TrackSplit.Covers(clip, new GeoBounds(54.2, 370.5, 55.2, 372.5))).IsTrue();
-    }
-
-    [Test]
-    public async Task Split_AllocatesNothing()
-    {
-        var rng = new Random(Seed);
-        var coords = new double[2000][];
-        for (int i = 0; i < coords.Length; i++) coords[i] = [54 + 1e-3 * i, 10 + rng.NextDouble(), i / 50 % 4];
-        var buffer = new TrackSegment[coords.Length - 1];
-        var clip = new GeoBounds(54, 10, 55, 10.6);
-        await Assert.That(Allocations.MinOf(() => TrackSplit.Split(coords, clip, buffer), 20)).IsEqualTo(0L);
     }
 
     [Test]

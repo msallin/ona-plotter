@@ -140,18 +140,17 @@ test('a hidden tooltip is not placed', () => {
     chrome.placeTooltip(3, 4);
 
     assert.equal(sets.length, 0);
-    assert.equal(chrome.tooltipShown, false);
 });
 
 test('glInterop: a call for a handle that is not live does nothing and answers its neutral value', () => {
     const view = { length: 0, byteLength: 0, copyTo() {}, set() {}, slice: () => new Float64Array(0) };
     const calls = {
         mount: [99, 'map'], unmount: [99], measureViewport: [99, view], setCamera: [99, 0, 0, 1, 0, 1, 1, 1],
-        uploadBatch: [99, 1, 0, 0, 0, 0, 0, view], removeBatch: [99, 1],
+        uploadBatch: [99, 1, 0, 0, 0, 0, 0, view], moveBatch: [99, 1, 0, 0], removeBatch: [99, 1],
         updateTextureRows: [99, 1, 0, 0, view], freeTexture: [99, 1], setSlotColorMatrix: [99, 0, view], setDrawOrder: [99, view], draw: [99],
         requestFrame: [99], armWake: [99, 10], clearWake: [99], addSource: [99, 1, 't'], removeSource: [99, 1],
         requestTiles: [99, view], cancelTiles: [99, view], freeTiles: [99, view],
-        buildSprites: [99, 1, view, view], measureLabels: [99, 1, 'f', view, [], view, 0, view],
+        buildSprites: [99, 1, true, view, view], measureLabels: [99, 1, 'f', view, [], view, 0, view],
         drawLabels: [99, 1, 'f', view, [], view, 0, 0, 0, true], setTooltip: [99, null], placeTooltip: [99, 0, 0],
         setInteractive: [99, true], setAttribution: [99, ''], setZoomButtons: [99, true, true],
     };

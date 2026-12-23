@@ -133,7 +133,7 @@ export function createFakeGl({
         },
         attachShader: (p, s) => p.shaders.push(s),
         linkProgram: (p) => calls.push(['linkProgram', p.id]),
-        getProgramParameter: () => true,
+        getProgramParameter: (p) => p.shaders.every((s) => gl.getShaderParameter(s)),
         getProgramInfoLog: () => '',
         deleteProgram: () => {},
         getUniformLocation: (p, name) => (declares(p, 'uniform', name) ? { program: p.id, name } : null),

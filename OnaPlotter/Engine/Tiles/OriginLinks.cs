@@ -255,9 +255,9 @@ internal sealed class OriginLinks
     }
 
     /// <summary>A visible tile of an offline origin came back pending
-    /// without the view bringing it (a lost texture, a context restore, a
-    /// failure the restore forgot): when it is held, it makes no
-    /// demand. Nothing for an online origin.</summary>
+    /// without the view bringing it (a context restore, or a failure the
+    /// restore forgot): when it is held, it makes no demand. Nothing for an
+    /// online origin.</summary>
     public void NoteHeldInView(int origin, TileKey key)
     {
         var link = _links[origin];

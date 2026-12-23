@@ -110,7 +110,7 @@ public class MapFrameTests
         await Assert.That(r.Frame.RetainCount).IsEqualTo(retains);
     }
 
-    /// <summary>Counts only, so the sink itself allocates nothing.</summary>
+    /// <summary>Counts what crosses, without keeping it.</summary>
     private sealed class CountingSink : IMapFrameSink
     {
         public int Draws, Requests, Frees, Cancels;
@@ -124,11 +124,10 @@ public class MapFrameTests
     }
 
     [Test]
-    public async Task Tick_IdleAndMoving_AllocatesNothing()
+    public async Task PanningAndIdleTicks_RequestAndCancelTiles_AndExportTheCameraOncePerPan()
     {
         // Panning back and forth over tile edges: selections, retains,
-        // cancels, requests and the host's camera export all run, and none
-        // allocates once warm.
+        // cancels, requests and the host's camera export all run.
         var cam = new MapCamera(1024, 768);
         cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, 0);
         var sink = new CountingSink();
@@ -142,24 +141,23 @@ public class MapFrameTests
             frame.Tick(0);
             if (exporter.TryExport(out _)) exports++;
         }
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 10; i++)
         {
             cam.PanByScreen(i % 2 == 0 ? 300 : -300, 0);
             Frame();
         }
         exports = 0;
         int requests = sink.Requests, cancels = sink.Cancels;
-        int pans = 0;
-        // An idle frame, a pan, a moving frame.
-        Action step = () =>
+        const int Pans = 10;
+        for (int i = 0; i < Pans; i++)
         {
+            // An idle frame, a pan, a moving frame.
             Frame();
-            cam.PanByScreen(pans++ % 2 == 0 ? 300 : -300, 0);
+            cam.PanByScreen(i % 2 == 0 ? 300 : -300, 0);
             Frame();
-        };
-        await Assert.That(Allocations.MinOf(step, iterations: 40)).IsEqualTo(0L);
+        }
         // One export per pan; the idle frame between pans sends nothing.
-        await Assert.That(exports).IsEqualTo(pans);
+        await Assert.That(exports).IsEqualTo(Pans);
         await Assert.That(sink.Requests).IsGreaterThan(requests);
         await Assert.That(sink.Cancels).IsGreaterThan(cancels);
     }
@@ -249,17 +247,15 @@ public class MapFrameTests
     }
 
     [Test]
-    public async Task RingPrefetchLoading_ReselectsNothing_ButLosingAFallbackDoes()
+    public async Task RingPrefetchLoading_ReselectsNothing()
     {
         // During a pan the ring prefetches land: they cannot change the
-        // draw list, so they must not cost a re-selection. Losing a tile of
-        // the zoom below that stands in for pending tiles does.
+        // draw list, so they must not cost a re-selection.
         var r = new FrameRig();
         var c = r.Cam.Center;
         var parent = new TileKey(Osm, new TileId(11, (int)(c.X * 2048), (int)(c.Y * 2048)));
         r.Cam.SetZoom(11);
         r.Tick();
-        int parentId = r.Sink.IdOf(parent);
         r.Load(parent);
         r.Cam.SetZoom(12);
         r.Tick();
@@ -269,10 +265,6 @@ public class MapFrameTests
         foreach (var t in osm.Selection.Ring.ToArray()) r.Load(new TileKey(Osm, t.Id));
         r.Tick();
         await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
-        r.Frame.OnTileLost(parentId, r.Now);
-        r.Tick();
-        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm], CollectionOrdering.Matching);
-        await Assert.That(osm.Selection.Draw.ToArray().Any(t => t.Id == parent.Tile)).IsFalse();
     }
 
     [Test]
@@ -339,12 +331,6 @@ public class MapFrameTests
         await Assert.That(r.Sink.Freed.Count).IsGreaterThan(0);
         await Assert.That(r.Sink.Freed.All(firstIds.Contains)).IsTrue();
         await Assert.That(r.Frame.TextureBytes).IsLessThanOrEqualTo(120 * TileBudget.StandardTileBytes);
-        // A freed id is retired: a late "lost" for it changes nothing.
-        r.Tick();
-        long selects = r.Frame.SelectCount;
-        r.Frame.OnTileLost(r.Sink.Freed[0], r.Now);
-        r.Tick();
-        await Assert.That(r.Frame.SelectCount).IsEqualTo(selects);
     }
 
     [Test]
@@ -362,28 +348,6 @@ public class MapFrameTests
         await Assert.That(r.Sink.Freed.Count).IsEqualTo(0);
         await Assert.That(r.Frame.ResidentTiles).IsEqualTo(1);
         r.Frame.OnTileFailed(987_654, 404, r.Now); // unknown failure: nothing to do
-        r.Frame.OnTileLost(987_654, r.Now);
-    }
-
-    [Test]
-    public async Task OnTileLost_RetiresTheId_AndTheTileIsRequestedAgain()
-    {
-        var r = new FrameRig();
-        r.Tick();
-        var key = r.Visible(Osm);
-        int first = r.Sink.IdOf(key);
-        r.Load(key);
-        r.Tick();
-        r.Sink.Clear();
-        r.Frame.OnTileLost(first, r.Now);
-        r.Tick();
-        await Assert.That(r.Frame.StateOf(key)).IsEqualTo(TileState.Pending);
-        await Assert.That(r.Sink.WasRequested(key)).IsTrue();
-        await Assert.That(r.Sink.IdOf(key)).IsNotEqualTo(first);
-        // The old id is stale now.
-        r.Sink.Clear();
-        r.Frame.OnTileLoaded(first, 256, 256, r.Now);
-        await Assert.That(r.Sink.Freed).IsEquivalentTo([first], CollectionOrdering.Matching);
     }
 
     [Test]

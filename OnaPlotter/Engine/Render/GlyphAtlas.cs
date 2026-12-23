@@ -205,27 +205,11 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     // one the holders first, then reading order. So a compaction in this
     // order gives no label's slot to one of its priority or lower that had
     // none, and a waiting lower label that fits only in place of one on the
-    // chart keeps no other out. (The orders by size may swap one urgent label
-    // for others of its priority, so that fewer are out.)
+    // chart keeps no other out.
     private static readonly Comparison<Entry> RoomOrder = static (a, b) =>
         a.Resident != b.Resident && (a.Priority == b.Priority || !(a.Priority.IsNeverDropped() || b.Priority.IsNeverDropped()))
             ? (a.Resident ? -1 : 1)
             : RebuildOrder(a, b);
-
-    // The empty pills, then the tallest first, then the widest: it packs
-    // closer than by priority, and a label left out still has its pill.
-    private static readonly Comparison<Entry> BySizeOrder = static (a, b) =>
-        a.Pill != b.Pill ? (a.Pill ? -1 : 1) : a.H != b.H ? b.H - a.H : a.W != b.W ? b.W - a.W : RoomOrder(a, b);
-
-    // Distress and Danger as one, by size, then the rest: tried when
-    // RoomOrder leaves one of them out.
-    private static readonly Comparison<Entry> UrgentBySizeOrder = static (a, b) =>
-        a.Priority.IsNeverDropped() && b.Priority.IsNeverDropped() ? BySizeOrder(a, b) : RoomOrder(a, b);
-
-    // Distress by size, then Danger by size, then the rest: tried when a
-    // Distress label is still out.
-    private static readonly Comparison<Entry> DistressBySizeOrder = static (a, b) =>
-        a.Priority == b.Priority && a.Priority.IsNeverDropped() ? BySizeOrder(a, b) : RoomOrder(a, b);
 
     private readonly IGlBridge _bridge;
     private readonly ILogger _logger;
@@ -311,8 +295,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
 
     /// <summary>Of <see cref="LeftOutCount"/>, the Distress and Danger ones.
     /// 0 unless one is wider or taller than the largest atlas, the renderer
-    /// measures one as nothing, or no packing tried (by priority, by size)
-    /// holds them all.</summary>
+    /// measures one as nothing, or they alone overflow it (over a hundred at
+    /// once on a phone).</summary>
     public int LeftOutDangerCount { get; private set; }
 
     /// <summary>The texture size in device px; 0 x 0 while none is held.</summary>
@@ -372,8 +356,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     }
 
     /// <summary>The theme's tokens changed (night mode, a high-contrast
-    /// switch) under the same looks: the next frame rebuilds, resolving
-    /// the colours (<c>--sev-danger</c>, <c>--sev-warn</c>) anew.</summary>
+    /// switch) under the same looks: the next frame rebuilds in the
+    /// <see cref="ChartTheme"/>'s colours.</summary>
     public void ThemeChanged() => Invalidate();
 
     private void Invalidate()
@@ -774,8 +758,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     //  - It compacts when the repack is worth it (Trial), when the schedule
     //    allows; a trial or a compaction held back is due then, the host
     //    waking for it.
-    //  - No hold for a waiting Distress label, nor for a Danger one that the
-    //    repack takes in with every other.
+    //  - No hold while a Distress or Danger label waits.
     private void ConsiderRoom(MapCamera camera)
     {
         bool due = _room.IsDue(_frameMs);
@@ -786,7 +769,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             _room.Cancel();
             return;
         }
-        if (!due && _room.IsHeld(_frameMs) && waiting.Distress == 0 && !(waiting.Danger > 0 && UrgentFit()))
+        if (!due && _room.IsHeld(_frameMs) && !waiting.AnyUrgent)
         {
             _room.WaitForHold();
             return;
@@ -804,64 +787,19 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         if (missed.All > 0) _room.TryAgain();
     }
 
-    // Packs the live labels on the spare shelves, in RoomOrder and, while
-    // that leaves Distress or Danger labels out, with these by size, keeping
-    // the order that leaves the fewest out. `missed`: what a compaction in it
-    // leaves out. Whether it is worth one: no label holding a slot loses it
-    // and one more gets in, or fewer Distress or Danger labels are out, over
-    // lower ones too; _order then holds the labels in that order.
+    // Packs the live labels on the spare shelves, in RoomOrder. `missed`: what
+    // a compaction leaves out. Whether it is worth one: no label holding a
+    // slot loses it and one more gets in, or fewer Distress or Danger labels
+    // are out, over lower ones too; _order then holds the labels as packed.
     private bool Trial(LabelTally waiting, out LabelTally missed)
     {
         OrderLive(RoomOrder);
         missed = Pack(_trial, assign: false, out int heldMissed);
-        Comparison<Entry> best = RoomOrder, last = RoomOrder;
-        if (missed.AnyUrgent) TryOrder(UrgentBySizeOrder, ref missed, ref heldMissed);
-        if (missed.Distress > 0) TryOrder(DistressBySizeOrder, ref missed, ref heldMissed);
-        if (!missed.FewerUrgentThan(waiting) && (heldMissed > 0 || missed.All >= waiting.All)) return false;
-        if (last != best) _order.Sort(best);
-        return true;
-
-        void TryOrder(Comparison<Entry> order, ref LabelTally missed, ref int heldMissed)
-        {
-            last = order;
-            _order.Sort(order);
-            var tally = Pack(_trial, assign: false, out int held);
-            if (!tally.FewerUrgentThan(missed)) return;
-            (missed, heldMissed, best) = (tally, held, order);
-        }
-    }
-
-    // Whether a repack takes in every live Distress and Danger label, pills
-    // included: these alone, packed as Trial packs them ahead of the rest.
-    private bool UrgentFit()
-    {
-        UrgentFitChecks++;
-        _order.Clear();
-        long area = 0;
-        for (int i = 0; i < _entries.Count; i++)
-        {
-            var e = _entries[i];
-            if (e.LastSeen != _generation || !e.Priority.IsNeverDropped() || !Packable(e)) continue;
-            _order.Add(e);
-            area += (long)e.NeededW * e.NeededH;
-        }
-        bool fit = area <= (long)_width * _height && (FitIn(RoomOrder) || FitIn(UrgentBySizeOrder));
-        _order.Clear();
-        return fit;
-
-        bool FitIn(Comparison<Entry> order)
-        {
-            _order.Sort(order);
-            return Pack(_trial, assign: false, out _).All == 0;
-        }
+        return missed.FewerUrgentThan(waiting) || (heldMissed == 0 && missed.All < waiting.All);
     }
 
     /// <summary>Repacks tried for the stale room (tests).</summary>
     internal int RoomTrials { get; private set; }
-
-    /// <summary>Times the Distress and Danger labels were packed alone, to
-    /// know whether they all fit (tests).</summary>
-    internal int UrgentFitChecks { get; private set; }
 
     /// <summary>Whether a repack tried now would compact, regardless of
     /// intervals; for tests that check no such state is left at rest.
@@ -1083,7 +1021,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         // Read at every rebuild but one a trial packed for: the GPU may
         // differ after a restore, and a renderer that is not live answers 0.
         if (order is not null) _maxSize = Math.Max(MinHeightPx, _bridge.MaxAtlasSize());
-        _looks.WriteTable(_lookTable, _bridge);
+        _looks.WriteTable(_lookTable, _host!.Theme);
         if (remeasureAll)
         {
             for (int i = 0; i < _order.Count; i++) _order[i].W = _order[i].H = 0;

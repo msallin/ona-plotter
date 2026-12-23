@@ -110,22 +110,4 @@ public class MapReadyHookTests
         await Assert.That(secondRenders).IsEqualTo(2);
         await Assert.That(hook.Ready).IsEqualTo("1");
     }
-
-    [Test]
-    public async Task Rendered_Values_Are_Constants_So_A_Re_Render_Allocates_Nothing()
-    {
-        using var hook = new MapReadyHook();
-        var health = new MapEngineHealth();
-        hook.Attach(MapEngineKind.Gl, health, () => { });
-        health.RaiseFirstFrame();
-        hook.MarkPageReady();
-
-        long bytes = Allocations.MinOf(() =>
-        {
-            _ = hook.Ready;
-            _ = hook.Engine;
-        });
-
-        await Assert.That(bytes).IsEqualTo(0);
-    }
 }

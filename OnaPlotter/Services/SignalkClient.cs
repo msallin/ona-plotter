@@ -808,6 +808,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                         messageBuffer.ResetWrittenCount();
                     }
                 }
+                // A socket the watchdog aborted while a message was worked on
+                // ends the loop by its state, with no receive to throw.
+                watchdog.Token.ThrowIfCancellationRequested();
             }
             // Whatever the exception: a cancelled connect or receive throws
             // what its socket makes of the abort.

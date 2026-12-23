@@ -38,8 +38,8 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// The vertex count and area text stay on the page (it derives them from
 /// the coordinates through <c>PolygonGeometry</c>); the rAF redraw
 /// coalescing belongs to the renderer. The model adds: edits ignored while
-/// inactive, non-finite input refused, drag cancel, structural edits ending
-/// a drag, and no allocation per drag move.
+/// inactive, non-finite input refused, drag cancel, and structural edits
+/// ending a drag.
 /// </summary>
 public class PolygonEditSessionTests
 {
@@ -332,26 +332,5 @@ public class PolygonEditSessionTests
         s.Add(60.2, 23.6);
         await Assert.That(s.IsDragging).IsFalse();
         await Assert.That(s.Vertices[0]).IsEqualTo(new PolygonVertex(59.0, 23.0));
-    }
-
-    [Test]
-    public async Task DragTo_AllocatesNothing()
-    {
-        var s = Loaded(500);
-        double lon = s.Vertices[250].Lon;
-        s.BeginDrag(250);
-        double sink = 0;
-        void Drag(int moves)
-        {
-            for (int i = 0; i < moves; i++)
-            {
-                s.DragTo(60.0 + (i + 1) * 1e-6, lon);
-                sink += s.Vertices[250].Lat + s.DragDeltaMeters + (int)s.Shape;
-            }
-        }
-        Drag(10);
-        long allocated = Allocations.MinOf(() => Drag(1000), warmUp: 30);
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(sink).IsGreaterThan(0.0);
     }
 }

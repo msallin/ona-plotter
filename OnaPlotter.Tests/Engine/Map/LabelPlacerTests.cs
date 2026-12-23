@@ -11,8 +11,8 @@ namespace OnaPlotter.Tests.Engine.Map;
 /// protected symbols, culling and validation, the schedule (what starts a
 /// pass, the interval, a pass that always publishes), composition after
 /// camera moves, rotation and pixel ratio, the budget and its
-/// deterministic deferral. The Danger rule is in <c>DangerLabelsTests</c>,
-/// timings and allocations in <c>LabelPlacerPerfTests</c>.
+/// deterministic deferral. The Danger rule is in
+/// <c>DangerLabelsTests</c>.
 /// </summary>
 public class LabelPlacerTests
 {

@@ -1,7 +1,7 @@
 // Tests for gl/glCamera.js: the renderer's world-to-clip matrix against
 // C#'s oracle MapCamera.WriteWorldToClip (fixtures/cameraParity.json,
-// written and pinned by GlInteropParityTests), before narrowing, at the
-// Appendix E tolerance; the narrowing; and the test handle's camera read.
+// written and pinned by GlInteropParityTests), before narrowing, within
+// a tolerance; the narrowing; and the test handle's camera read.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glCamera.test.mjs
 
 import { test } from 'node:test';

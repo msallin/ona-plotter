@@ -68,8 +68,7 @@ internal sealed class RecordBuffer
     /// it.</summary>
     public void Commit(SceneBuffers scene, BatchHandle batch, int order)
     {
-        if (_length == 0) scene.Remove(batch);
-        else scene.Set(batch, _origin, _data.AsSpan(0, _length), order);
+        scene.SetOrRemove(batch, _origin, _data.AsSpan(0, _length), order);
     }
 
     private float X(double x) => (float)(x - _origin.X);
@@ -78,7 +77,7 @@ internal sealed class RecordBuffer
 
     private Span<float> Next(int floats)
     {
-        if (_length + floats > _data.Length) Array.Resize(ref _data, 2 * _data.Length);
+        Buffers.EnsureCapacityKeeping(ref _data, _length + floats);
         _length += floats;
         return _data.AsSpan(_length - floats, floats);
     }

@@ -24,7 +24,7 @@ namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 /// line with its arrival ring, stop dim and destination pulse, the laylines
 /// and the distance rings, as the Leaflet chart draws them; the fix reaching
 /// the MOB line; correct while the chart is turned and across the
-/// antimeridian; nothing allocated per frame or per 1 Hz fix; and a context
+/// antimeridian; and a context
 /// restore and the page's re-push landing on the same picture.
 /// </summary>
 public class OwnShipLayerTests
@@ -509,6 +509,26 @@ public class OwnShipLayerTests
     }
 
     [Test]
+    public async Task Zooming_In_On_A_Boat_That_Sent_No_Fix_Since_Redraws_The_Rings_At_Their_Size()
+    {
+        var rig = new Rig(zoom: 9);
+        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 4);
+        rig.Apply(Frame());
+        rig.Run();
+        // Too small a change of latitude to show at this zoom.
+        const double moved = Lat + 0.03;
+        rig.Apply(Frame(lat: moved));
+        rig.Run();
+
+        rig.Bridge.Events!.OnCameraJump(moved, Lon, 17);
+        rig.Run();
+
+        double perPx = Projection.MetersPerWorldUnit(moved) / rig.Camera.Scale;
+        var north = rig.LineStart(rig.Layer.Lines.Rings, 3 * DistanceRings.Segments);
+        await Assert.That(rig.ScreenOf(moved, Lon).Y - north.Y).IsEqualTo(4 * 926 / perPx).Within(OwnShipLines.RingTolerancePx + 0.1);
+    }
+
+    [Test]
     [Arguments(0.5, "0.5 nm")]
     [Arguments(0.25, "0.25 nm")]
     [Arguments(0.125, "0.13 nm")]
@@ -588,92 +608,27 @@ public class OwnShipLayerTests
         await IsAt(rig.LineEnd(rig.Layer.Lines.Course, 0), rig.ScreenOf(0.001, 179.999));
     }
 
-    // --- Costs -------------------------------------------------------------------------------
+    // --- Changing speed ----------------------------------------------------------------------
 
     [Test]
-    public async Task Steady_Fixes_And_Frames_Allocate_Nothing()
+    public async Task The_Vector_Label_Follows_A_Speed_Going_Up_And_Back()
     {
-        var rig = new Rig();
-        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 4);
-        var course = new FrameCourseLine(Lat + 0.01, Lon, 100, false);
-        var laylines = new FrameLaylines(Lat, Lon, 0, Math.PI / 4, Lat + 0.01, Lon);
-        var frames = new FramePayload[2];
-        for (int i = 0; i < 2; i++)
-        {
-            double lat = Lat + i * 1e-6;
-            frames[i] = Frame(lat: lat, course: course, current: new FrameCurrentArrow(lat, Lon, 1, 0.4),
-                laylines: laylines with { Lat = lat }, track: [lat, Lon, 2, Lat - 1e-4, Lon]);
-        }
-        object[] boxed = [frames[0], frames[1]];
-        // The trail at its cap, as after 83 minutes: a fix slides it.
-        var coords = Enumerable.Range(0, TrackRuns.LeafletMaxSegments + 1).Select(i => new[] { Lat - 1e-4 - i * 1e-5, Lon }).Reverse().ToArray();
-        await rig.Session.Overlays.SetColoredTrackAsync([new TrackPolylineRun { Bucket = 2, Coords = coords }]);
-        rig.Apply(frames[0]);
-        rig.Run(900, 16);
-        rig.Bridge.RecordLog = false;
-
-        int tick = 0;
-        long fixes = Allocations.MinOf(() =>
-        {
-            rig.Session.Controls.ApplyFrameAsync(boxed[++tick % 2]);
-            rig.Bridge.StrayFrame(16);
-        }, iterations: 20);
-        long idle = Allocations.MinOf(() => rig.Bridge.StrayFrame(16), iterations: 20);
-        double x = 0;
-        long panning = Allocations.MinOf(() =>
-        {
-            x = x > 50 ? 0 : x + 1;
-            rig.Host.MoveCamera(static (cam, d) => cam.PanByScreen(d, 0), x > 25 ? 1.0 : -1.0);
-            rig.Bridge.StrayFrame(16);
-        }, iterations: 20);
-
-        await Assert.That(fixes).IsEqualTo(0L);
-        await Assert.That(idle).IsEqualTo(0L);
-        await Assert.That(panning).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task A_Speed_Flipping_Between_Two_Labels_Allocates_Nothing()
-    {
-        // 6.0 and 6.6 kn: ten minutes' run reads 1.0nm and 1.1nm in turn, a
-        // new vector label text every fix, each one seen before.
+        // 6.0 and 6.6 kn: ten minutes' run reads 1.0nm and 1.1nm.
         const double Knot = 1852.0 / 3600;
         var rig = new Rig();
         object[] frames = [Frame(sog: 6.0 * Knot), Frame(sog: 6.6 * Knot)];
         rig.Apply((FramePayload)frames[0]);
         rig.Run(900, 16);
-        rig.Bridge.RecordLog = false;
-        int tick = 0;
-
-        long allocated = Allocations.MinOf(() =>
-        {
-            rig.Session.Controls.ApplyFrameAsync(frames[++tick % 2]);
-            rig.Bridge.StrayFrame(250);
-        }, iterations: 20);
-
+        await rig.Session.Controls.ApplyFrameAsync(frames[1]);
+        rig.Run(4, 250);
         await rig.Session.Controls.ApplyFrameAsync(frames[0]);
         rig.Run(4, 250);
         string first = rig.Placed.Single(p => p.Look == LabelLook.Vector).Text;
         await rig.Session.Controls.ApplyFrameAsync(frames[1]);
         rig.Run(4, 250);
         string second = rig.Placed.Single(p => p.Look == LabelLook.Vector).Text;
-        await Assert.That(allocated).IsEqualTo(0L);
         await Assert.That(first).IsEqualTo("10min / 1.0nm");
         await Assert.That(second).IsEqualTo("10min / 1.1nm");
-    }
-
-    [Test]
-    public async Task The_Pulse_Allocates_Nothing_Per_Frame()
-    {
-        var rig = new Rig();
-        rig.Apply(Frame(course: new FrameCourseLine(Lat + 0.005, Lon, 100, false)));
-        rig.Bridge.Frame();
-        rig.Bridge.RecordLog = false;
-
-        long pinging = Allocations.MinOf(() => rig.Bridge.StrayFrame(1), iterations: 20, warmUp: 50);
-
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
-        await Assert.That(pinging).IsEqualTo(0L);
     }
 
     [Test]

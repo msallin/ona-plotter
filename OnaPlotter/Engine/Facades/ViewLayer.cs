@@ -32,7 +32,7 @@ public interface ITrackExtent
 /// <para><b>Follow.</b> With follow on, every frame with a fix puts the own
 /// position on the follow anchor (<see cref="MapCamera.Follow"/>), unless it
 /// is within <see cref="FollowPanMinPx"/> of it already. A pan breaks follow
-/// (<see cref="MapCamera.PanBreaksFollow"/>: a drag, a fling, an arrow key,
+/// (<see cref="MapCamera.FollowDisengaged"/>: a drag, a fling, an arrow key,
 /// an animated move of the centre) and the page hears it
 /// (<see cref="IMapPageCallbacks.SetFollowFromJs"/> false); pinch, wheel,
 /// double-tap and the zoom steps pivot on the anchor and keep it. A
@@ -53,9 +53,10 @@ public interface ITrackExtent
 /// Follow never rests: it reports at once when it has moved the chart
 /// <see cref="FollowReportFraction"/> of the view since the last report.
 /// While the chart may turn (course-up, head-up) the bounds are those of
-/// every bearing (<see cref="MapCamera.CircumscribedBounds"/>), so a turn
-/// needs no new report; a mode switch between north up and a turning mode
-/// reports at once, since the kind of bounds changed.</para>
+/// every bearing (<see cref="MapCamera.CircumscribedBounds"/>), so a small
+/// turn needs no new report; a mode switch between north up and a turning
+/// mode reports at once, since the kind of bounds changed, and an eased turn
+/// where it ends (<see cref="CameraAnimator.TurnTo"/>).</para>
 ///
 /// <para>Per frame, and per 1 Hz frame from the page, nothing is
 /// allocated.</para>
@@ -210,7 +211,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     {
         if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return Task.CompletedTask;
         var target = Near(Projection.ToWorld(lat, lon));
-        if (_camera.FollowOwnsCenter && IsOnAnchor(target)) return Task.CompletedTask;
+        if (_camera.IsFollowing && IsOnAnchor(target)) return Task.CompletedTask;
         _animator.PanTo(target);
         return Task.CompletedTask;
     }
@@ -233,7 +234,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
             double zoom = Math.Max(_animator.TargetZoom, TrackFallbackMinZoom);
             // Following, the boat is on the anchor already: zoom about it and
             // keep follow.
-            if (_camera.FollowOwnsCenter) _animator.ZoomAbout(zoom, _camera.FollowAnchor);
+            if (_camera.IsFollowing) _animator.ZoomAbout(zoom, _camera.FollowAnchor);
             else _animator.SetView(Near(Projection.ToWorld(_frame.Lat, _frame.Lon)), zoom);
         }
         return Task.CompletedTask;
@@ -357,7 +358,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     private void FollowFix(bool force)
     {
         var target = Near(Projection.ToWorld(_frame.Lat, _frame.Lon));
-        if (!force && _camera.FollowOwnsCenter && IsOnAnchor(target)) return;
+        if (!force && _camera.IsFollowing && IsOnAnchor(target)) return;
         _camera.Follow(target);
         _host.RequestFrame();
         // At once: a debounce would be restarted by every fix.

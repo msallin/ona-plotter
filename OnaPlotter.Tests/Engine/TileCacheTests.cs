@@ -6,9 +6,9 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="TileBudget"/> and <see cref="TileCache"/>: the budget drives
-/// the rings (not the other way round), LRU eviction by bytes, the
-/// retained set, the active chart's share, and a seeded random-operation
-/// property over the invariants.
+/// the rings (not the other way round), LRU eviction, the
+/// retained set, the active chart's share, whole texture pages, and a
+/// seeded random-operation property over the invariants.
 /// </summary>
 public class TileCacheTests
 {
@@ -38,7 +38,7 @@ public class TileCacheTests
     // --- Budget and rings ----------------------------------------------------
 
     [Test]
-    public async Task For_ClientClasses_MatchThePlan()
+    public async Task For_Gives_Each_Client_Class_Its_Budget()
     {
         var normal = TileBudget.For(isSlowClient: false);
         var slow = TileBudget.For(isSlowClient: true);
@@ -105,20 +105,6 @@ public class TileCacheTests
     }
 
     [Test]
-    public async Task RingsFor_AllocatesNothing()
-    {
-        var b = TileBudget.For(false);
-        var cam = new MapCamera(IpadW, IpadH);
-        cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 14.5, 30);
-        b.RingsFor(3, cam, WholeWorld);
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 10; i++) b.RingsFor(3, cam, WholeWorld);
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task RingsFor_RealIpadViewports_RetainedSetFitsTheBudget()
     {
         // Three charts on the helm iPad, course-up at a half step and a turn
@@ -163,7 +149,7 @@ public class TileCacheTests
         c.Add(K(A, 1), 256, 256);
         c.Add(K(A, 2), 512, 512);
         c.Add(K(B, 1), 256, 256);
-        await Assert.That(c.TotalBytes).IsEqualTo(6 * Tile);
+        await Assert.That(c.TileBytes).IsEqualTo(6 * Tile);
         await Assert.That(c.BytesOf(A)).IsEqualTo(5 * Tile);
         await Assert.That(c.BytesOf(B)).IsEqualTo(Tile);
         await Assert.That(c.BytesOf(None)).IsEqualTo(0L);
@@ -177,7 +163,7 @@ public class TileCacheTests
         c.Add(K(A, 1), 256, 256);
         c.Add(K(A, 1), 512, 512);
         await Assert.That(c.Count).IsEqualTo(1);
-        await Assert.That(c.TotalBytes).IsEqualTo(4 * Tile);
+        await Assert.That(c.TileBytes).IsEqualTo(4 * Tile);
     }
 
     [Test]
@@ -198,7 +184,7 @@ public class TileCacheTests
         var evicted = c.Add(K(A, 4), 256, 256).ToArray();
         await Assert.That(evicted).IsEquivalentTo([K(A, 1)], CollectionOrdering.Matching);
         await Assert.That(c.Contains(K(A, 1))).IsFalse();
-        await Assert.That(c.TotalBytes).IsEqualTo(3 * Tile);
+        await Assert.That(c.TileBytes).IsEqualTo(3 * Tile);
     }
 
     [Test]
@@ -315,39 +301,32 @@ public class TileCacheTests
     }
 
     [Test]
-    public async Task Clear_KeepsTheNodes_SoReloadingTheWorkingSetAllocatesNothing()
+    public async Task Clear_ThenTheSameTilesAgain_CountsEachOnce()
     {
         // Context restore: every texture is gone and the same view loads
         // again.
         var c = Cache(200, activeShare: 1.0);
         for (int i = 0; i < 150; i++) c.Add(K(A, i), 256, 256);
-        // Each run is another restore: clear, then load the view again.
-        long allocated = Allocations.MinOf(() =>
-        {
-            c.Clear();
-            for (int i = 0; i < 150; i++) c.Add(K(A, i), 256, 256);
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
+        c.Clear();
+        for (int i = 0; i < 150; i++) c.Add(K(A, i), 256, 256);
         await Assert.That(c.Count).IsEqualTo(150);
-        await Assert.That(c.TotalBytes).IsEqualTo(150 * Tile);
+        await Assert.That(c.TileBytes).IsEqualTo(150 * Tile);
     }
 
     [Test]
-    public async Task Remove_RemoveSource_Clear()
+    public async Task RemoveSource_Clear()
     {
         var c = Cache(10);
         c.Add(K(A, 1), 256, 256);
         c.Add(K(B, 1), 256, 256);
         c.Add(K(A, 2), 256, 256);
-        await Assert.That(c.Remove(K(A, 1))).IsTrue();
-        await Assert.That(c.Remove(K(A, 1))).IsFalse();
         var removed = c.RemoveSource(A).ToArray();
-        await Assert.That(removed).IsEquivalentTo([K(A, 2)], CollectionOrdering.Matching);
+        await Assert.That(removed).IsEquivalentTo([K(A, 1), K(A, 2)]);
         await Assert.That(c.BytesOf(A)).IsEqualTo(0L);
-        await Assert.That(c.TotalBytes).IsEqualTo(Tile);
+        await Assert.That(c.TileBytes).IsEqualTo(Tile);
         c.Clear();
         await Assert.That(c.Count).IsEqualTo(0);
-        await Assert.That(c.TotalBytes).IsEqualTo(0L);
+        await Assert.That(c.TileBytes).IsEqualTo(0L);
     }
 
     [Test]
@@ -400,102 +379,151 @@ public class TileCacheTests
     }
 
     [Test]
-    public async Task RetainAndAdd_SteadyState_AllocateNothing()
-    {
-        var c = Cache(200, activeShare: 1.0);
-        var keys = Enumerable.Range(0, 150).Select(i => K(A, i)).ToArray();
-        foreach (var k in keys) c.Add(k, 256, 256);
-        c.Retain(keys);
-        c.Retain(keys);
-        c.Add(keys[3], 256, 256);
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 20; i++)
-            {
-                c.Retain(keys);
-                c.Contains(keys[i]);
-            }
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task Add_FullCacheEvictingAsItLoads_AllocatesNothing()
+    public async Task Add_FullCache_EvictsOneTilePerLoad()
     {
         // Panning along with a full cache: every tile load evicts the
-        // oldest tile. The evicted tile's list node carries the new one,
-        // so a load costs no allocation.
+        // oldest tile.
         var c = Cache(100, activeShare: 1.0);
         int x = 0;
-        for (; x < 120; x++) c.Add(K(A, x), 256, 256);
-        // Each run loads 500 more tiles along the pan.
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 500; i++)
-            {
-                if (c.Add(K(A, x++), 256, 256).Length != 1) throw new InvalidOperationException("expected one eviction per load");
-            }
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
+        for (; x < 100; x++) c.Add(K(A, x), 256, 256);
+        for (; x < 150; x++) await Assert.That(c.Add(K(A, x), 256, 256).Length).IsEqualTo(1);
         await Assert.That(c.Count).IsEqualTo(100);
         await Assert.That(c.KeysByRecency()[0]).IsEqualTo(K(A, x - 1));
     }
 
+    // --- Pages -------------------------------------------------------------
+
+    // The renderer's page allocation (glTilePool.js): pages of a few layers
+    // per tile size, a new tile on the fullest page with room, a page gone
+    // when it empties.
+    private sealed class Pool(int layers)
+    {
+        private sealed record Page(int Id, int Size, HashSet<TileKey> Tiles);
+
+        private readonly List<Page> _pages = [];
+        private int _next;
+
+        public long Allocated => _pages.Sum(p => (long)p.Size * p.Size * 4 * layers);
+
+        public TileKey[] Load(TileCache cache, TileKey key, int size = 256)
+        {
+            Free(key);
+            var page = _pages.Where(p => p.Size == size && p.Tiles.Count < layers).MaxBy(p => p.Tiles.Count);
+            if (page is null) _pages.Add(page = new Page(++_next, size, []));
+            page.Tiles.Add(key);
+            return Freed(cache.Add(key, size, size, page.Id, layers));
+        }
+
+        public TileKey[] Freed(ReadOnlySpan<TileKey> keys)
+        {
+            foreach (var key in keys) Free(key);
+            return keys.ToArray();
+        }
+
+        public bool EveryPageHolds(HashSet<TileKey> keys) => _pages.All(p => p.Tiles.Overlaps(keys));
+
+        private void Free(TileKey key)
+        {
+            foreach (var p in _pages) p.Tiles.Remove(key);
+            _pages.RemoveAll(p => p.Tiles.Count == 0);
+        }
+    }
+
     [Test]
-    public async Task RandomOperations_KeepInvariants()
+    public async Task Pages_CountWhole_AndTheOldestUnusedOneIsEvictedWhole()
+    {
+        var c = Cache(8, activeShare: 1.0);
+        var pool = new Pool(layers: 4);
+        pool.Load(c, K(A, 1));
+        await Assert.That(c.AllocatedBytes).IsEqualTo(4 * Tile);
+        await Assert.That(c.TileBytes).IsEqualTo(Tile);
+        for (int i = 2; i <= 8; i++) pool.Load(c, K(A, i));
+        // Tile 1 is the oldest, but its page holds a tile in use.
+        c.Retain([K(A, 2)]);
+
+        var evicted = pool.Load(c, K(A, 9));
+
+        await Assert.That(evicted).IsEquivalentTo([K(A, 5), K(A, 6), K(A, 7), K(A, 8)]);
+        await Assert.That(c.AllocatedBytes).IsEqualTo(8 * Tile);
+        await Assert.That(c.IsOverBudget).IsFalse();
+    }
+
+    [Test]
+    public async Task Pages_EachWithATileInUse_KeepTheirTiles_AndGoWhenItLeaves()
+    {
+        var c = Cache(8, activeShare: 1.0);
+        var pool = new Pool(layers: 4);
+        c.Retain([K(A, 1), K(A, 5), K(A, 9)]);
+        for (int i = 1; i <= 8; i++) pool.Load(c, K(A, i));
+        // The third page: only the one tile beyond the budget goes, since
+        // evicting more would give no memory back.
+        await Assert.That(pool.Load(c, K(A, 9))).IsEquivalentTo([K(A, 2)]);
+        await Assert.That(c.IsOverBudget).IsTrue();
+        await Assert.That(pool.Freed(c.Retain([K(A, 1), K(A, 5), K(A, 9)]))).IsEmpty();
+
+        var evicted = pool.Freed(c.Retain([K(A, 1), K(A, 9)]));
+
+        await Assert.That(evicted).IsEquivalentTo([K(A, 5), K(A, 6), K(A, 7), K(A, 8)]);
+        await Assert.That(c.AllocatedBytes).IsEqualTo(pool.Allocated);
+        await Assert.That(c.IsOverBudget).IsFalse();
+    }
+
+    [Test]
+    public async Task Pages_RandomOperations_KeepInvariants()
     {
         // Invariants after every operation:
-        //  - total = sum of per-source bytes = sum of resident tiles,
+        //  - the allocated bytes are the pool's, the tile bytes the sum of
+        //    the resident tiles and of the per-source bytes,
         //  - a retained tile is never evicted,
-        //  - over budget only if every resident tile is retained (or is the
-        //    newest add, which Add frees last),
+        //  - over budget only with a retained tile on every page, and with
+        //    tiles beyond the budget only when all are retained,
         //  - the active source over its share only if all its tiles are retained.
         var rng = new Random(0x7C_AC4E);
         var c = Cache(40, activeShare: 0.7);
+        var pool = new Pool(layers: 4);
         var sources = new[] { Base, Overlay, Weather };
         var resident = new Dictionary<TileKey, long>();
         var retained = new HashSet<TileKey>();
-        int evictions = 0;
+        int evictions = 0, overBudget = 0;
         for (int step = 0; step < 5000; step++)
         {
+            TileKey[] freed;
             int op = rng.Next(10);
             if (op < 6)
             {
-                var key = K(sources[rng.Next(3)], rng.Next(60));
+                var key = K(sources[rng.Next(3)], rng.Next(25));
                 int size = rng.Next(4) == 0 ? 512 : 256;
-                foreach (var e in c.Add(key, size, size))
-                {
-                    evictions++;
-                    if (retained.Contains(e)) throw new InvalidOperationException($"evicted retained {e}");
-                    resident.Remove(e);
-                }
-                if (c.Contains(key)) resident[key] = (long)size * size * 4;
-            }
-            else if (op < 9)
-            {
-                retained = Enumerable.Range(0, rng.Next(30)).Select(_ => K(sources[rng.Next(3)], rng.Next(60))).ToHashSet();
-                foreach (var e in c.Retain(retained.ToArray()))
-                {
-                    if (retained.Contains(e)) throw new InvalidOperationException($"evicted retained {e}");
-                    resident.Remove(e);
-                }
+                resident[key] = (long)size * size * 4;
+                freed = pool.Load(c, key, size);
             }
             else
             {
-                c.ActiveSource = rng.Next(4) == 0 ? null : sources[rng.Next(3)];
-                foreach (var e in c.Retain(retained.ToArray())) resident.Remove(e);
+                if (op < 9) retained = Enumerable.Range(0, rng.Next(50)).Select(_ => K(sources[rng.Next(3)], rng.Next(25))).ToHashSet();
+                else c.ActiveSource = rng.Next(4) == 0 ? null : sources[rng.Next(3)];
+                freed = pool.Freed(c.Retain(retained.ToArray()));
+            }
+            foreach (var e in freed)
+            {
+                evictions++;
+                if (retained.Contains(e)) throw new InvalidOperationException($"evicted retained {e}");
+                resident.Remove(e);
             }
 
             long sum = resident.Values.Sum();
-            if (c.TotalBytes != sum || sources.Sum(c.BytesOf) != sum || c.Count != resident.Count)
+            if (c.TileBytes != sum || sources.Sum(c.BytesOf) != sum || c.Count != resident.Count || c.AllocatedBytes != pool.Allocated)
                 throw new InvalidOperationException($"accounting drift at step {step}");
-            if (c.IsOverBudget && resident.Keys.Count(k => !retained.Contains(k)) > 1)
+            if (c.IsOverBudget)
+            {
+                overBudget++;
+                if (!pool.EveryPageHolds(retained)) throw new InvalidOperationException($"over budget with a page to free at step {step}");
+            }
+            if (c.TileBytes > c.Budget.Bytes && !resident.Keys.All(retained.Contains))
                 throw new InvalidOperationException($"over budget with evictable tiles at step {step}");
             if (c.ActiveSource is { } a && c.BytesOf(a) > c.Budget.ActiveBytes
-                && resident.Keys.Count(k => k.Source == a && !retained.Contains(k)) > 1)
+                && resident.Keys.Any(k => k.Source == a && !retained.Contains(k)))
                 throw new InvalidOperationException($"active over share with evictable tiles at step {step}");
         }
-        // The budget of 40 tiles against 180 keys must have forced evictions.
         await Assert.That(evictions).IsGreaterThan(100);
+        await Assert.That(overBudget).IsGreaterThan(100);
     }
 }

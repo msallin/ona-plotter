@@ -35,10 +35,10 @@ public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
     public NotesRegionsLayer(GlEngineHost host, GlyphAtlas glyphs, ViewLayer view, ILogger logger, Action<string> notify)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        Regions = new RegionLayer(host, glyphs, logger, notify);
-        _preview = new CirclePreviewLayer(host, glyphs);
+        Regions = new RegionLayer(host, logger, notify);
+        _preview = new CirclePreviewLayer(host);
         Notes = new NoteLayer(host, glyphs, logger);
-        _searchPin = new SearchPinLayer(host, glyphs, view);
+        _searchPin = new SearchPinLayer(host, view);
     }
 
     internal NoteLayer Notes { get; }

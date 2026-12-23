@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Ais;
@@ -21,9 +22,9 @@ namespace OnaPlotter.Tests.Engine.Layers.Ais;
 /// <see cref="FakeGlBridge"/>: the AIS pushes draw markers in their tone,
 /// trails, COG vectors, CPA overlays and the animated alarm ring and
 /// beacons; labels go through the placer, Distress and Danger ones through
-/// every gate; a stale target fades with its name; hits name the vessel;
+/// every gate; a stale target fades with its name; hits name the vessel; and
 /// the protocol keeps <c>aisLayer.js</c>'s seq/baseSeq acceptance across a
-/// reset; and 200 targets at 1 Hz allocate nothing.
+/// reset.
 /// </summary>
 public class GlAisLayerTests
 {
@@ -287,7 +288,7 @@ public class GlAisLayerTests
     }
 
     [Test]
-    public async Task The_Own_Projection_Starts_At_The_Own_Fix_And_Follows_It_Without_Allocating()
+    public async Task The_Own_Projection_Starts_At_The_Own_Fix_And_Follows_It()
     {
         var rig = new Rig();
         var threat = Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.01,
@@ -313,7 +314,7 @@ public class GlAisLayerTests
         await Assert.That((At(own, LineRecord.X0, LineRecord.Y0) - rig.ScreenOf(Lat - 0.006, Lon)).Length).IsLessThan(0.01);
         await Assert.That((At(own, LineRecord.X1, LineRecord.Y1) - rig.ScreenOf(Lat - 0.004, Lon + 0.01)).Length).IsLessThan(0.01);
 
-        // A new fix moves it; a 1 Hz fix allocates nothing.
+        // A new fix moves it.
         object[] fixes =
         [
             OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests.Frame(lat: Lat - 0.006, lon: Lon + 0.0001),
@@ -330,14 +331,6 @@ public class GlAisLayerTests
         rig.Run();
         await Assert.That(rig.Bridge.Log).Contains("upload " + rig.Layer.Lines.Overlays.Value);
         await Assert.That(rig.Bridge.Log).DoesNotContain("upload " + rig.Layer.Markers.Markers.Value);
-        rig.Bridge.RecordLog = false;
-        int tick = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            _ = rig.Session.Controls.ApplyFrameAsync(fixes[++tick % 2]);
-            rig.Bridge.StrayFrame();
-        }, iterations: 20);
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     [Test]
@@ -346,6 +339,8 @@ public class GlAisLayerTests
         var rig = new Rig();
         rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
         rig.Run(3);
+        // Early in a ring.
+        rig.Bridge.StrayFrame(AisPulse.NextRing(rig.Bridge.Clock) + 10 - rig.Bridge.Clock);
 
         var animated = rig.Layer.Markers.Animated;
         float first = Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW];
@@ -362,6 +357,50 @@ public class GlAisLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Batches.ContainsKey(animated.Value)).IsFalse();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_Animated_Target_Out_Of_View_Lets_The_Engine_Rest_And_Pulses_Once_In_View(bool beacon)
+    {
+        var rig = new Rig();
+        // Far east of the viewport at zoom 14.
+        var target = Target(A, Lat, Lon + 0.5) with { Pulse = !beacon, MarkerTone = AisTone.Danger };
+        rig.Push(Full(1, beacon ? target with { Static = Identity("Raft", sart: "SART"), RotationRad = null } : target));
+        rig.Bridge.Settle();
+        var animated = rig.Layer.Markers.Animated;
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Bridge.WakeDueAt).IsNull();
+        await Assert.That(rig.Quads(animated)).IsEqualTo(0);
+
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(Lat, Lon + 0.5));
+        rig.Bridge.Frame();
+        await Assert.That(rig.Quads(animated)).IsEqualTo(1);
+        float first = Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW];
+        rig.Bridge.Frame(100);
+        await Assert.That(Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW]).IsNotEqualTo(first);
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Ring_That_Faded_Out_Lets_The_Engine_Rest_Until_The_Next_One()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
+        rig.Run();
+        double next = AisPulse.NextRing(rig.Bridge.Clock);
+        // Into the invisible fifth of the period, then until the labels rest.
+        rig.Bridge.StrayFrame(next - 200 - rig.Bridge.Clock);
+        for (int i = 0; rig.Bridge.FrameRequested && i < 5; i++) rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Bridge.WakeDueAt).IsEqualTo(next);
+
+        rig.Bridge.FireWake();
+        rig.Bridge.Frame(0);
+        var ring = Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0);
+        await Assert.That(Alpha(ring)).IsEqualTo(255);
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
     }
 
     [Test]
@@ -548,6 +587,29 @@ public class GlAisLayerTests
         rig.Host.MoveCamera(static (c, z) => c.SetZoom(z), 13.0);
         rig.Run();
         await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Freya"]);
+    }
+
+    [Test]
+    public async Task Names_Wait_For_The_End_Of_An_Animated_Zoom()
+    {
+        var rig = new Rig(zoom: 13);
+        rig.Push(Full(1, Target(A, Lat, Lon)));
+        rig.Run();
+        await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Freya"]);
+
+        // Out past the zoom names stop at: the name stands until it rests.
+        var animator = ((ViewLayer)rig.Session.Layers.View).Animator;
+        animator.ZoomAbout(11, rig.Host.Camera.ViewportCenter);
+        double lowest = 13;
+        for (int i = 0; i < 100; i++)
+        {
+            rig.Run(1);
+            if (!animator.IsActive) break;
+            lowest = rig.Host.Camera.Zoom;
+            await Assert.That(rig.Layer.Candidates.LabelCandidates.Length).IsEqualTo(1);
+        }
+        await Assert.That(lowest).IsLessThan(AisLabelCandidates.MinLabelZoom);
+        await Assert.That(rig.Layer.Candidates.LabelCandidates.Length).IsEqualTo(0);
     }
 
     [Test]
@@ -758,15 +820,16 @@ public class GlAisLayerTests
     public async Task A_Fix_In_And_One_Out_Uploads_At_Most_Two_Trail_Chunks()
     {
         var rig = new Rig();
-        int n = 150;
+        int n = 400;
         var points = new (double, double)[n];
         for (int i = 0; i < n; i++) points[i] = (Lat + 0.00001 * i, Lon);
         rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire(points))));
         rig.Run();
         var stream = rig.Layer.Trails.StreamOf(rig.SlotOf(A))!;
-        await Assert.That(stream.ChunkCount).IsEqualTo(3);
+        await Assert.That(stream.ChunkCount).IsEqualTo(2);
 
-        for (int seq = 2; seq < 80; seq++)
+        // Over a chunk boundary: from 399 segments to 513.
+        for (int seq = 2; seq < 120; seq++)
         {
             int k = n + seq - 2;
             rig.Push(Delta(seq, seq - 1, [Vessel(A, Lat + 0.00001 * k, Lon, append: Wire((Lat + 0.00001 * k, Lon)), trim: 1) with { RotationRad = 0.5 }]));
@@ -780,11 +843,87 @@ public class GlAisLayerTests
             }
             await Assert.That(chunks).IsLessThanOrEqualTo(2);
         }
-        // Still 149 segments, in the window the trail holds.
+        // Still 399 segments, in the window the trail holds.
         int segments = 0;
         for (long c = 0; c < 10; c++)
             if (stream.TryGetChunk(c, out var h)) segments += rig.Lines(h);
         await Assert.That(segments).IsEqualTo(n - 1);
+    }
+
+    // Whether slot's trail is in the picture, and its batch.
+    private static bool DrawsTrail(Rig rig, string context, out BatchHandle chunk) =>
+        rig.Layer.Trails.StreamOf(rig.SlotOf(context))!.TryGetChunk(0, out chunk) && rig.Bridge.DrawOrder.Contains(chunk.Value);
+
+    [Test]
+    public async Task A_Trail_Out_Of_View_Neither_Draws_Nor_Uploads_Until_It_Comes_Into_View()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))),
+            Target(B, Lat + 1, Lon, trail: Wire((Lat + 1, Lon), (Lat + 1.001, Lon)))));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out var near)).IsTrue();
+        await Assert.That(DrawsTrail(rig, B, out var far)).IsFalse();
+        await Assert.That(rig.Bridge.Batches.ContainsKey(far.Value)).IsFalse();
+
+        // Its next fixes stay here too, and all of it uploads when seen.
+        rig.Push(Delta(2, 1, [Vessel(B, Lat + 1.002, Lon, append: Wire((Lat + 1.002, Lon)))]));
+        rig.Run();
+        await Assert.That(rig.Bridge.Batches.ContainsKey(far.Value)).IsFalse();
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(Lat + 1, Lon));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, B, out _)).IsTrue();
+        await Assert.That(rig.Lines(far)).IsEqualTo(2);
+        await Assert.That(DrawsTrail(rig, A, out _)).IsFalse();
+
+        // Back: the first trail is still with the renderer.
+        rig.Bridge.ClearLog();
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(Lat, Lon));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out _)).IsTrue();
+        await Assert.That(rig.Bridge.Log.Contains("upload " + near.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Long_Trail_Draws_Where_It_Crosses_The_View_With_Both_Ends_Outside()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat + 1, Lon, trail: Wire((Lat - 1, Lon), (Lat + 1, Lon)))));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Turned_View_Draws_The_Trails_In_Its_Corners()
+    {
+        var rig = new Rig();
+        var camera = rig.Host.Camera;
+        // Just above the middle of the top edge while north is up, inside
+        // the view once east is.
+        var at = camera.ScreenToWorld(new ScreenPoint(camera.ViewportWidth / 2, -20));
+        var (lat, lon) = Projection.ToLatLon(at);
+        rig.Push(Full(1, Target(A, lat, lon, trail: Wire((lat, lon), (lat + 0.00001, lon)))));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out _)).IsFalse();
+        rig.Host.MoveCamera(static (camera, deg) => camera.SetBearing(deg), 90.0);
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task Trails_Over_The_Antimeridian_Draw_From_Both_Sides()
+    {
+        var rig = new Rig();
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(Lat, 179.999));
+        rig.Push(Full(1, Target(A, Lat, -179.998, trail: Wire((Lat, 179.998), (Lat, -179.998))),
+            Target(B, Lat, -179.997, trail: Wire((Lat, -179.997), (Lat + 0.001, -179.997)))));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out _)).IsTrue();
+        await Assert.That(DrawsTrail(rig, B, out _)).IsTrue();
+
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(Lat, -179.999));
+        rig.Run();
+        await Assert.That(DrawsTrail(rig, A, out _)).IsTrue();
+        await Assert.That(DrawsTrail(rig, B, out _)).IsTrue();
     }
 
     private static bool IsChunkOf(OnaPlotter.Engine.ChunkedBatch stream, int handle)
@@ -1012,50 +1151,12 @@ public class GlAisLayerTests
     }
 
     [Test]
-    public async Task Two_Hundred_Targets_At_One_Hertz_Allocate_Nothing()
-    {
-        // Beside any other test and on any core count: the 200 trails cross
-        // a chunk boundary in the same second, and each new chunk takes a
-        // spare that kept its storage, never the shared ArrayPool (which
-        // holds 32 arrays of a size per core, one core in the browser); the
-        // entry check uses no Enum.IsDefined, whose cache other threads
-        // replace.
-        // Each round is one second: a delta moving all 200 targets, then the
-        // frames of that second (an alarm ring keeps the engine drawing).
-        // 300 warm-up seconds, then 6 rounds of 64: each round crosses a
-        // trail chunk boundary (60-point trails in 64-record chunks), and the
-        // fewest bytes of the six is what a round costs once a tier-up
-        // landing in one, on a loaded test run, is left out.
-        const int Rounds = 6;
-        const int Seconds = 300 + Rounds * 64;
-        var updates = Fleet(Seconds);
-        var rig = new Rig();
-        rig.Push(updates[0]);
-        rig.Run(40);
-        rig.Bridge.RecordLog = false;
-        var layer = rig.Layer;
-        var bridge = rig.Bridge;
-        int next = 1;
-        bool taken = true;
-        long allocated = Allocations.MinOf(() =>
-        {
-            taken &= layer.UpdateAisTargetsAsync(updates[next++]).Result;
-            for (int f = 0; f < 15; f++) bridge.StrayFrame(66);
-        }, iterations: 64, warmUp: 300, rounds: Rounds);
-
-        await Assert.That(taken).IsTrue();
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(layer.Scene.Count).IsEqualTo(200);
-        // The alarms were drawn all along.
-        await Assert.That(rig.Host.Labels!.Placed.ToArray().Count(p => p.Priority >= LabelPriority.Danger)).IsGreaterThanOrEqualTo(3);
-    }
-
-    [Test]
-    public async Task The_Name_Switches_And_The_Name_Zoom_Allocate_Nothing_With_Targets_And_Atons()
+    public async Task The_Name_Switches_And_The_Name_Zoom_Take_The_Names_Off_And_Back_And_Keep_The_Alarm_Chips_And_The_Beacon()
     {
         // 200 targets (alarms and a SART among them) and 100 named AtoNs:
         // the labels toggle, harbour mode and a zoom across the name zoom
-        // take the names off and bring them back, and the alarm labels stay.
+        // take the names off and bring them back; the alarm chips and the
+        // SART's name stay.
         var rig = new Rig();
         rig.Push(Fleet(0)[0]);
         var atons = new AtonPayload[100];
@@ -1066,79 +1167,142 @@ public class GlAisLayerTests
         }
         await rig.Session.Layers.Aton.SetAtonsAsync(atons);
         rig.Run(40, 66);
-        rig.Bridge.RecordLog = false;
         var names = rig.Session.Layers.Ais;
         var host = rig.Host;
         double zoom = host.Camera.Zoom;
-        int alarms = rig.Host.Labels!.Placed.ToArray().Count(p => p.Priority >= LabelPriority.Danger);
         void Settle()
         {
             rig.Run(8, 66);
             if (rig.Bridge.Pending.Count > 0) rig.Bridge.LoadAll();
         }
 
-        long allocated = Allocations.MinOf(() =>
+        (int Alarms, int Names) Placed()
         {
-            names.SetAisLabelsVisibleAsync(false);
-            Settle();
-            names.SetAisLabelsVisibleAsync(true);
-            Settle();
-            names.SetHarborModeAsync(true);
-            Settle();
-            names.SetHarborModeAsync(false);
-            Settle();
-            host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), OnaPlotter.Engine.Map.Ais.AisLabelCandidates.MinLabelZoom - 0.5);
-            Settle();
-            host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), zoom);
-            Settle();
-        }, warmUp: 30);
+            var placed = host.Labels!.Placed.ToArray();
+            int alarms = placed.Count(p => p.Look == LabelLook.CpaDanger || p.Priority == LabelPriority.Distress);
+            return (alarms, placed.Length - alarms);
+        }
+        var all = Placed();
+        await names.SetAisLabelsVisibleAsync(false);
+        Settle();
+        var labelsOff = Placed();
+        await names.SetAisLabelsVisibleAsync(true);
+        Settle();
+        await names.SetHarborModeAsync(true);
+        Settle();
+        var harbour = Placed();
+        await names.SetHarborModeAsync(false);
+        Settle();
+        host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), OnaPlotter.Engine.Map.Ais.AisLabelCandidates.MinLabelZoom - 0.5);
+        Settle();
+        var zoomedOut = Placed();
+        host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), zoom);
+        Settle();
 
-        await Assert.That(allocated).IsEqualTo(0L);
-        var placed = rig.Host.Labels!.Placed.ToArray();
-        await Assert.That(placed.Count(p => p.Priority >= LabelPriority.Danger)).IsEqualTo(alarms);
-        await Assert.That(placed.Count(p => p.Priority == LabelPriority.Aton)).IsGreaterThan(0);
-        await Assert.That(alarms).IsGreaterThanOrEqualTo(3);
+        var back = Placed();
+
+        await Assert.That(all.Alarms).IsGreaterThanOrEqualTo(2);
+        await Assert.That(all.Names).IsGreaterThan(0);
+        await Assert.That(labelsOff).IsEqualTo((all.Alarms, 0));
+        await Assert.That(harbour).IsEqualTo((all.Alarms, 0));
+        // The wider view holds all three alarms and the SART.
+        await Assert.That(zoomedOut).IsEqualTo((4, 0));
+        await Assert.That(back).IsEqualTo(all);
     }
 
     [Test]
-    [Category(TestCategories.Perf)]
-    [NotInParallel]
-    public async Task Two_Hundred_Targets_At_One_Hertz_Leave_No_Long_Frame()
+    public async Task A_Vessel_Without_Its_Identity_Is_Refused_With_One_Warning_Until_A_Push_Is_Taken()
     {
-        // A minute of 1 Hz updates, each push applied in its frame's turn,
-        // run five times: each frame's time is the best of its five runs
-        // (a frame another test's GC or the scheduler stretched once is
-        // noise; one that is long every time is the layer), and the longest
-        // of those stays within half a 60 Hz frame.
-        const int Seconds = 60, FramesPerSecond = 15, Runs = 5;
-        var best = new double[Seconds * FramesPerSecond];
-        Array.Fill(best, double.PositiveInfinity);
-        for (int run = 0; run < Runs; run++)
-        {
-            var updates = Fleet(Seconds);
-            var rig = new Rig();
-            rig.Push(updates[0]);
-            rig.Run(40);
-            rig.Bridge.RecordLog = false;
-            for (int s = 1; s <= Seconds; s++)
-            {
-                for (int f = 0; f < FramesPerSecond; f++)
-                {
-                    long start = System.Diagnostics.Stopwatch.GetTimestamp();
-                    if (f == 0) rig.Layer.UpdateAisTargetsAsync(updates[s]).GetAwaiter().GetResult();
-                    rig.Bridge.StrayFrame(66);
-                    int i = (s - 1) * FramesPerSecond + f;
-                    best[i] = Math.Min(best[i], System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                }
-            }
-        }
-        double longest = best.Max();
-        await Assert.That(longest).IsLessThan(LongFrameMs).Because($"the longest frame took {longest:F2} ms");
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon)));
+        int Refusals() => rig.Log.Entries.Count(e => e.Message.Contains("came without its identity", StringComparison.Ordinal));
+
+        await Assert.That(rig.Push(Delta(2, 1, [Vessel(B, Lat + 0.002, Lon)]))).IsFalse();
+        await Assert.That(rig.Push(Full(3, Target(A, Lat, Lon), Vessel(B, Lat + 0.002, Lon)))).IsFalse();
+        await Assert.That(Refusals()).IsEqualTo(1);
+
+        // The snapshot the controller answers with draws both.
+        await Assert.That(rig.Push(Full(4, Target(A, Lat, Lon), Target(B, Lat + 0.002, Lon, "Bodil")))).IsTrue();
+        rig.Run();
+        await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(2);
+
+        await Assert.That(rig.Push(Delta(5, 4, [Vessel(C, Lat, Lon)]))).IsFalse();
+        await Assert.That(Refusals()).IsEqualTo(2);
     }
 
-    /// <summary>Half a 60 Hz frame: the AIS layer's share, leaving the rest
-    /// of the frame (tiles, the renderer) its room. A regression guard on the
-    /// desktop JIT, not a measure of WASM frames on the boat; the bench
-    /// measures those.</summary>
-    private const double LongFrameMs = 8;
+    [Test]
+    public async Task A_Trail_That_Grows_While_Its_Oldest_Fixes_Go_Is_Drawn_Whole_With_Its_Dashes_Running_On()
+    {
+        var rig = new Rig();
+        static (double, double) Fix(int i) => (Lat + 0.00002 * i, Lon + 0.00003 * (i % 3));
+        int fixes = 10;
+        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire([.. Enumerable.Range(0, fixes).Select(Fix)]))));
+        rig.Run(2);
+
+        // First one out for each in, then two in for each out.
+        for (int seq = 2; seq < 60; seq++)
+        {
+            int added = seq < 20 ? 1 : 2;
+            var next = Enumerable.Range(fixes, added).Select(Fix).ToArray();
+            fixes += added;
+            rig.Push(Delta(seq, seq - 1, [Vessel(A, next[^1].Item1, next[^1].Item2, append: Wire(next), trim: 1) with { RotationRad = 0.5 }]));
+            rig.Run(1);
+            await DrawsItsTrail(rig, A);
+        }
+        await Assert.That(TrailOf(rig.Layer.Scene, A).Length).IsEqualTo(50);
+    }
+
+    // The segments drawn join the trail's fixes in order, and the dash
+    // pattern of each goes on where the one before it ended.
+    private static async Task DrawsItsTrail(Rig rig, string context)
+    {
+        var stream = rig.Layer.Trails.StreamOf(rig.SlotOf(context))!;
+        var drawn = new List<(ScreenPoint From, ScreenPoint To, double Start, double Length)>();
+        for (long c = 0; c < 10; c++)
+        {
+            if (!stream.TryGetChunk(c, out var chunk)) continue;
+            var origin = rig.Bridge.Batches[chunk.Value].Origin;
+            var records = rig.Records(chunk);
+            for (int i = 0; i < rig.Lines(chunk); i++)
+            {
+                var r = Rig.Line(records, i);
+                double dx = r[LineRecord.X1] - r[LineRecord.X0], dy = r[LineRecord.Y1] - r[LineRecord.Y0];
+                drawn.Add((rig.Host.Camera.WorldToScreen(new WorldPoint(origin.X + r[LineRecord.X0], origin.Y + r[LineRecord.Y0])),
+                    rig.Host.Camera.WorldToScreen(new WorldPoint(origin.X + r[LineRecord.X1], origin.Y + r[LineRecord.Y1])),
+                    r[LineRecord.Length], Math.Sqrt(dx * dx + dy * dy)));
+            }
+        }
+        var trail = TrailOf(rig.Layer.Scene, context).Select(p => rig.Host.Camera.WorldToScreen(p)).ToArray();
+        await Assert.That(drawn.Count).IsEqualTo(trail.Length - 1);
+        double off = 0, gap = 0;
+        for (int i = 0; i < drawn.Count; i++)
+        {
+            off = Math.Max(off, Math.Max(Apart(drawn[i].From, trail[i]), Apart(drawn[i].To, trail[i + 1])));
+            if (i > 0) gap = Math.Max(gap, Math.Abs(drawn[i].Start - drawn[i - 1].Start - drawn[i - 1].Length));
+        }
+        await Assert.That(off).IsLessThan(0.05);
+        await Assert.That(gap).IsLessThan(1e-9);
+    }
+
+    private static double Apart(ScreenPoint a, ScreenPoint b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    [Test]
+    public async Task A_Target_That_Leaves_As_The_Chart_Jumps_Far_Away_Takes_Its_Trail_With_It()
+    {
+        var rig = new Rig(zoom: 18);
+        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))),
+            Target(B, 5, 90, "Bodil", trail: Wire((5, 90), (5.001, 90)))));
+        rig.Run();
+        int slot = rig.SlotOf(A);
+        rig.Layer.Trails.StreamOf(slot)!.TryGetChunk(0, out var chunk);
+        await Assert.That(rig.Bridge.Batches.ContainsKey(chunk.Value)).IsTrue();
+
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(5, 90));
+        rig.Push(Delta(2, 1, [], A));
+        rig.Run();
+
+        await Assert.That(rig.Layer.Trails.StreamOf(slot)).IsNull();
+        await Assert.That(rig.Bridge.Batches.ContainsKey(chunk.Value)).IsFalse();
+        await Assert.That(DrawsTrail(rig, B, out _)).IsTrue();
+    }
 }

@@ -69,8 +69,8 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 
     /// <summary>The work of cutting rings (<see cref="PolygonFill.Work"/>)
     /// after which a frame leaves the rest to the next: a few milliseconds.
-    /// One ring is always cut.</summary>
-    public const long MaxFrameWork = 1_000_000;
+    /// A ring that takes more is cut over several frames.</summary>
+    public const int MaxFrameWork = 1_000_000;
 
     /// <summary>The warning glyph (<c>.region-hazard-glyph</c>).</summary>
     public static readonly SpriteSpec HazardGlyph =
@@ -98,6 +98,9 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     private long _lastKey;
 
     private float[] _records = [];
+    // While a ring is cut over several frames: the ring, and what cuts it.
+    private Ring? _cutting;
+    private PolygonFill? _fill;
     // A region was unlisted: its batches go in the next frame unless it is
     // added again.
     private bool _purgeDue;
@@ -108,15 +111,14 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
-    /// <param name="glyphs">The label atlas attached to it (theme changes).</param>
     /// <param name="logger">Where a region that cannot be drawn is reported.</param>
     /// <param name="notify">Tells the helm that a hazard is not filled.</param>
-    public RegionLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, Action<string> notify)
+    public RegionLayer(GlEngineHost host, ILogger logger, Action<string> notify)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
-        _colors = new ThemeColors(host, glyphs, OnColors, ColorToken);
+        _colors = new ThemeColors(host, OnColors, ColorToken);
         _glyphs = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
         // Up front, so the first hazard has its glyph in its first frame.
         _glyphSprite = host.Atlas.Sprite(HazardGlyph);
@@ -419,9 +421,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     // into its triangles first; false when some are left for the next frame.
     private bool WriteRings()
     {
-        // For this frame alone: its buffers are of the largest ring's size,
-        // and a ring is cut once.
-        PolygonFill? fill = null;
+        long work = _fill?.Work ?? 0;
         bool all = true;
         foreach (var region in _regions)
         {
@@ -430,19 +430,40 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
                 if (!ring.IsDirty || !ring.IsNear) continue;
                 if (ring.Triangles is null)
                 {
-                    if (fill?.Work >= MaxFrameWork)
+                    if (!Cut(ring, MaxFrameWork - (int)Math.Min(MaxFrameWork, (_fill?.Work ?? 0) - work)))
                     {
                         all = false;
                         continue;
                     }
-                    ring.Cut(fill ??= new PolygonFill());
                     ReportTangled(region);
                 }
                 Write(ring, region.IsHazard);
                 ring.IsDirty = false;
             }
         }
+        // Its buffers are of the largest ring's size, and a ring is cut once.
+        if (all) (_fill, _cutting) = (null, null);
         return all;
+    }
+
+    // Cuts a ring, going on where the frame before left it; false when the
+    // work left in this frame is used up first.
+    private bool Cut(Ring ring, int work)
+    {
+        if (work == 0) return false;
+        _fill ??= new PolygonFill();
+        // Taken again only once this part went well: one that throws starts
+        // over.
+        bool started = _cutting == ring;
+        _cutting = null;
+        if (!started) _fill.Start(ring.Corners, []);
+        if (_fill.Continue(ring.Corners, [], work))
+        {
+            ring.Take(_fill);
+            return true;
+        }
+        _cutting = ring;
+        return false;
     }
 
     // Says once that a region has a ring too tangled to fill, until every
@@ -528,7 +549,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 
     private Span<float> Records(int floats)
     {
-        if (_records.Length < floats) _records = new float[Math.Max(floats, 2 * _records.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _records, floats);
         return _records.AsSpan(0, floats);
     }
 
@@ -612,9 +633,10 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
             IsWide = max.X - min.X > 0.5;
         }
 
-        public void Cut(PolygonFill fill)
+        public void Take(PolygonFill fill)
         {
-            var triangles = fill.Triangulate(Corners, [], out IsTangled);
+            IsTangled = fill.TooTangled;
+            var triangles = fill.Triangles;
             Triangles = new float[2 * triangles.Length];
             for (int i = 0; i < triangles.Length; i++)
             {

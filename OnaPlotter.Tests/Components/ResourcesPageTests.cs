@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using Bunit;
 using Microsoft.AspNetCore.Components.Forms;
@@ -156,7 +157,7 @@ public class ResourcesPageTests
         using var f = new Fixture(waypoints, new FakeNoteApi(), "");
         var cut = await f.RenderAsync();
 
-        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("""
+        await ImportAsync(cut, ("""
             <gpx xmlns="http://www.topografix.com/GPX/1/1">
               <wpt lat="47.1" lon="8.1"><name>Rock</name></wpt>
               <wpt lat="47.2" lon="8.2"><name>Buoy</name></wpt>
@@ -166,7 +167,6 @@ public class ResourcesPageTests
             </gpx>
             """, "marks.gpx"));
 
-        cut.WaitForState(() => f.Toasts.Active.Count > 0);
         await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(
             "Imported 0 routes, 1 waypoint, 0 notes, 0 regions. 4 failed: "
             + "its position is missing or not on the chart (waypoint 'Star'); not logged in (waypoint 'Rock', waypoint 'Pier'); no JSON (waypoint 'Wreck')");
@@ -201,11 +201,10 @@ public class ResourcesPageTests
               "geometry": { "type": "Polygon", "coordinates": [[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]] } }
             """;
 
-        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(
+        await ImportAsync(cut, (
             $$"""{ "type": "FeatureCollection", "features": [{{Buoy}}, {{Region("Reef", true)}}, {{Region("Bank", false)}}, {{Region("Bay", true)}}] }""",
             "regions.geojson"));
 
-        cut.WaitForState(() => f.Toasts.Active.Count > 0);
         await Assert.That(string.Join(" ", sent)).IsEqualTo("Reef:True Bank:False Bay:True");
         var told = f.Toasts.Active.Single().Message;
         await Assert.That(told).Contains("no answer for 1 waypoint, 1 region, which may have been saved");
@@ -221,14 +220,13 @@ public class ResourcesPageTests
         var cut = await f.RenderAsync();
         waypoints.Waypoints.Add(new SignalkWaypoint { Id = "w1", Name = "Rock from the server" });
 
-        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("""
+        await ImportAsync(cut, ("""
             <gpx xmlns="http://www.topografix.com/GPX/1/1">
               <wpt lat="47.1" lon="8.1"><name>Rock</name></wpt>
               <wpt lat="47.2" lon="8.2"><name>Buoy</name></wpt>
             </gpx>
             """, "marks.gpx"));
 
-        cut.WaitForState(() => f.Toasts.Active.Count > 0);
         await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(
             "Imported 0 routes, 0 waypoints, 0 notes, 0 regions; no answer for 1 waypoint, which may have been saved"
             + " (cancelled at 0 of 2). Importing the file again from this page does not double them.");
@@ -241,24 +239,38 @@ public class ResourcesPageTests
         var server = new FakeResourceServer("waypoints") { BeforeAnswer = () => throw new HttpRequestException("reset") };
         using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
         var cut = await f.RenderAsync();
-        var file = InputFileContent.CreateFromText("""
+        var file = ("""
             <gpx xmlns="http://www.topografix.com/GPX/1/1">
               <wpt lat="47.1" lon="8.1"><name>Rock</name></wpt>
               <wpt lat="47.2" lon="8.2"><name>Buoy</name></wpt>
             </gpx>
             """, "marks.gpx");
 
-        cut.FindComponent<InputFile>().UploadFiles(file);
-        cut.WaitForState(() => f.Toasts.Active.Count == 1);
+        await ImportAsync(cut, file);
         await Assert.That(f.Toasts.Active.Single().Message).Contains("no answer for 2 waypoints");
         server.BeforeAnswer = null;
-        cut.FindComponent<InputFile>().UploadFiles(file);
-        cut.WaitForState(() => f.Toasts.Active.Any(t => t.Message.Contains("Imported 0 routes, 2 waypoints")));
+        await ImportAsync(cut, file);
+        await Assert.That(f.Toasts.Active.Any(t => t.Message.Contains("Imported 0 routes, 2 waypoints"))).IsTrue();
 
         await Assert.That(server.Server.Count).IsEqualTo(2);
         // Once all of it is stored, the file imported again is a new import.
-        cut.FindComponent<InputFile>().UploadFiles(file);
-        cut.WaitForState(() => server.Server.Count == 4);
+        await ImportAsync(cut, file);
+        await Assert.That(server.Server.Count).IsEqualTo(4);
+    }
+
+    /// <summary>Picks a file and waits until the page is done with it.</summary>
+    private static Task ImportAsync(IRenderedComponent<Resources> cut, (string Text, string Name) file) =>
+        cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new TextFile(file.Text, file.Name)])));
+
+    private sealed class TextFile(string text, string name) : IBrowserFile
+    {
+        private readonly byte[] _content = Encoding.UTF8.GetBytes(text);
+        public string Name => name;
+        public DateTimeOffset LastModified => default;
+        public long Size => _content.Length;
+        public string ContentType => "";
+        public Stream OpenReadStream(long maxAllowedSize, CancellationToken cancellationToken = default) => new MemoryStream(_content);
     }
 
     private static WaypointApi WaypointsOf(FakeResourceServer server) =>

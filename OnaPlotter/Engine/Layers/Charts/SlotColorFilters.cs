@@ -12,7 +12,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// container) is on the chart slots, <see cref="SceneSlot.BaseCharts"/> and
 /// <see cref="SceneSlot.ChartOverlays"/>, never on the weather or the radar.</item>
 /// <item><b>Night mode</b> (<c>setNightMode</c>'s
-/// <see cref="NightChain"/> on the tile, weather, chart-overlay and radar
+/// <see cref="AppendNight"/> chain on the tile, weather, chart-overlay and radar
 /// panes) is on <see cref="SceneSlot.BaseCharts"/>,
 /// <see cref="SceneSlot.WeatherTiles"/>, <see cref="SceneSlot.ChartOverlays"/>
 /// and <see cref="SceneSlot.RadarSweep"/>, after the chart filter as the
@@ -25,10 +25,6 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// </summary>
 public sealed class SlotColorFilters
 {
-    /// <summary>The Leaflet chart's night filter: <c>brightness(0.35)
-    /// sepia(1) hue-rotate(-30deg) saturate(3)</c>.</summary>
-    public const string NightChain = "brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)";
-
     /// <summary>The slots night mode filters, in the order they are set.</summary>
     public static ReadOnlySpan<SceneSlot> NightSlots =>
         [SceneSlot.BaseCharts, SceneSlot.WeatherTiles, SceneSlot.ChartOverlays, SceneSlot.RadarSweep];
@@ -96,7 +92,8 @@ public sealed class SlotColorFilters
         if (Night) AppendNight(chain);
     }
 
-    /// <summary>Appends <see cref="NightChain"/>.</summary>
+    /// <summary>Appends the Leaflet chart's night filter: <c>brightness(0.35)
+    /// sepia(1) hue-rotate(-30deg) saturate(3)</c>.</summary>
     public static ColorChain AppendNight(ColorChain chain) =>
         chain.Brightness(0.35).Sepia(1).HueRotate(-30).Saturate(3);
 

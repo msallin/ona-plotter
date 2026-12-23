@@ -132,7 +132,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
         _calls = new PageCalls(page, logger);
         _saved = new SavedRoutes(host.Scene);
         _active = new ActiveRoute(host);
-        _colors = new ThemeColors(host, glyphs, OnColors, RouteToken, OwnShipColors.BearingToken, PassedToken);
+        _colors = new ThemeColors(host, OnColors, RouteToken, OwnShipColors.BearingToken, PassedToken);
         _active.SetColors(Bearing, _colors[2]);
         // The placer never moves an OwnShip label, so it has no leader.
         _label = new PlacedLabelBatch(host, glyphs, this, LabelOrder, leaderWidthPx: 0, Rgba.Transparent, this);
@@ -244,12 +244,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
         if (_disposed || !_active.SetStopping(stopping)) return Task.CompletedTask;
         _activeDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
-    }
-
-    public Task RefreshPaletteAsync()
-    {
-        if (!_disposed) _colors.Refresh();
         return Task.CompletedTask;
     }
 

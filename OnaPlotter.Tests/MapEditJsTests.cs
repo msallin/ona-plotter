@@ -8,8 +8,9 @@ namespace OnaPlotter.Tests;
 /// Pins the MapEditJs wrapper around the leafletInterop.js
 /// route-edit, polygon-edit, and measure-tool surface. Mirrors
 /// <see cref="MapAnchorJsTests"/> in shape: representative happy
-/// paths via the recording fake, dispose gate via MarkDisposed,
-/// swallow / propagate via the throw-next flags. Doesn't pin every
+/// paths via the recording fake, results and propagation via its
+/// throw-next flags; a page that goes away:
+/// <see cref="MapFacadeLifetimeTests"/>. Doesn't pin every
 /// no-arg method individually since the lifecycle calls share the
 /// same InvokeSafe path.
 /// </summary>
@@ -139,43 +140,6 @@ public class MapEditJsTests
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("removePolygonEditVertex");
         await Assert.That(fake.Calls[0].args[0]).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapEditJs(fake);
-
-        sut.MarkDisposed();
-        await sut.StartRouteEditAsync();
-        await sut.StopRouteEditAsync();
-        await sut.StartPolygonEditAsync();
-        await sut.StopPolygonEditAsync();
-        await sut.UndoLastPolygonVertexAsync();
-        await sut.SetMeasureModeAsync(true);
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapEditJs(fake);
-
-        await sut.SetMeasureModeAsync(true);
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapEditJs(fake);
-
-        await sut.UndoLastPolygonVertexAsync();
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
 
     [Test]

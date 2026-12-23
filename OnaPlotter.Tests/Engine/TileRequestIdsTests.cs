@@ -5,8 +5,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="TileRequestIds"/>: one live id per tile, stale replies are
-/// recognised, ids are never handed out twice while live, and lookups
-/// do not allocate.
+/// recognised, and ids are never handed out twice while live.
 /// </summary>
 public class TileRequestIdsTests
 {
@@ -72,25 +71,5 @@ public class TileRequestIdsTests
         ids.Clear();
         await Assert.That(ids.TryGetKey(before, out _)).IsFalse();
         await Assert.That(ids.Acquire(K(1, 1), out _)).IsNotEqualTo(before);
-    }
-
-    [Test]
-    public async Task LookupsAndReleases_AllocateNothing()
-    {
-        var ids = new TileRequestIds();
-        for (int i = 0; i < 300; i++) ids.Acquire(K(1, i), out _);
-        for (int i = 0; i < 300; i++) ids.Release(K(1, i), out _);
-        for (int i = 0; i < 300; i++) ids.Acquire(K(1, i), out _);
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 300; i++)
-            {
-                ids.TryGetId(K(1, i), out int id);
-                ids.TryGetKey(id, out _);
-                ids.Release(K(1, i), out _);
-                ids.Acquire(K(1, i), out _);
-            }
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 }

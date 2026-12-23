@@ -20,7 +20,8 @@ internal readonly record struct RingEdge(WorldPoint Top, WorldPoint Bottom, int 
 /// The edges of a polygon's rings, and where edges that are not neighbours
 /// meet: a sweep down the edges in order of their upper end, testing each
 /// against those still open beside it. The rings are simple when there is
-/// no such place. Reuses its buffers; not thread safe.
+/// no such place. Goes as far as the work it is given allows and on from
+/// there the next time. Reuses its buffers; not thread safe.
 /// </summary>
 internal sealed class RingContacts
 {
@@ -41,7 +42,10 @@ internal sealed class RingContacts
     private RingEdge[] _edges = [];
     private int _edgeCount;
     private int[] _ringEdges = [];
+    // The edges open where the sweep is, and the next edge it takes.
     private int[] _open = [];
+    private int _openCount;
+    private int _next;
     private double[] _crossingYs = [];
     private int _crossingCount;
 
@@ -54,22 +58,33 @@ internal sealed class RingContacts
     /// <summary>The Y of every point where two edges cross inside both.</summary>
     public ReadOnlySpan<double> CrossingYs => _crossingYs.AsSpan(0, _crossingCount);
 
-    /// <summary>Reads the polygon's edges and finds where they meet; false,
-    /// having stopped, beyond <see cref="MaxCrossings"/> or once
-    /// <paramref name="work"/>, the edges it may look at, is used up.</summary>
-    public bool Find(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
+    /// <summary>Whether the polygon has more than <see cref="MaxCrossings"/>;
+    /// the sweep stopped there.</summary>
+    public bool TooMany { get; private set; }
+
+    /// <summary>Reads the polygon's edges, for <see cref="Find"/>.</summary>
+    public void Start(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
-        Any = false;
-        _crossingCount = 0;
+        Any = TooMany = false;
+        _crossingCount = _openCount = _next = 0;
         ReadEdges(points, ringStarts);
-        var edges = _edges.AsSpan(0, _edgeCount);
-        edges.Sort(ByTop);
+        _edges.AsSpan(0, _edgeCount).Sort(ByTop);
         if (_open.Length < _edgeCount) _open = new int[_edges.Length];
-        int open = 0;
-        for (int i = 0; i < edges.Length; i++)
+    }
+
+    /// <summary>Finds where the edges meet; false when
+    /// <paramref name="work"/>, the edges it may look at, is used up first:
+    /// call again to go on.</summary>
+    public bool Find(ref int work)
+    {
+        var edges = Edges;
+        int open = _openCount;
+        for (; _next < edges.Length; _next++)
         {
+            if (work <= 0) return false;
+            work -= open + 1;
+            int i = _next;
             ref readonly var edge = ref edges[i];
-            if ((work -= open) < 0) return false;
             double left = Math.Min(edge.Top.X, edge.Bottom.X), right = Math.Max(edge.Top.X, edge.Bottom.X);
             int kept = 0;
             for (int k = 0; k < open; k++)
@@ -84,12 +99,12 @@ internal sealed class RingContacts
                 if (Neighbours(edge, other) || !Meet(edge, other, out double crossingY)) continue;
                 Any = true;
                 if (double.IsNaN(crossingY)) continue;
-                if (_crossingCount == MaxCrossings) return false;
-                if (_crossingCount == _crossingYs.Length) Array.Resize(ref _crossingYs, Math.Max(16, 2 * _crossingCount));
+                if (_crossingCount == MaxCrossings) return TooMany = true;
+                Buffers.EnsureCapacityKeeping(ref _crossingYs, _crossingCount + 1);
                 _crossingYs[_crossingCount++] = crossingY;
             }
             _open[kept++] = i;
-            open = kept;
+            _openCount = open = kept;
         }
         return true;
     }
@@ -97,7 +112,7 @@ internal sealed class RingContacts
     private void ReadEdges(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
         _edgeCount = 0;
-        if (_edges.Length < points.Length) _edges = new RingEdge[Math.Max(points.Length, 2 * _edges.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _edges, points.Length);
         int rings = ringStarts.Length + 1;
         if (_ringEdges.Length < rings) _ringEdges = new int[rings];
         for (int r = 0; r < rings; r++)

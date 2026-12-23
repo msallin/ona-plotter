@@ -441,6 +441,37 @@ public class RegionLayerTests
         await Assert.That(rig.Warnings).IsEmpty();
     }
 
+    [Test]
+    public async Task A_Ring_That_Takes_More_Than_A_Frame_Is_Filled_Over_Several_And_Holds_Up_No_Drawn_One()
+    {
+        var rig = new AnnotationRig();
+        rig.Add("box", rig.Box(300, 500, 200, 100));
+        rig.Bridge.Settle();
+        const int teeth = 2400;
+        var comb = new List<(double, double)> { (200, 100), (800, 100) };
+        for (int i = teeth; i >= 0; i--) comb.Add((200 + 600.0 * i / teeth, i % 2 == 0 ? 300 : 120));
+        rig.Add("comb", rig.Ring([.. comb]));
+        int frames = 0;
+        while (!rig.Has(rig.Regions.Batches("comb").Fill) && frames < 100)
+        {
+            rig.Bridge.Frame();
+            frames++;
+            await Assert.That(rig.Has(rig.Regions.Batches("box").Fill)).IsTrue();
+        }
+        await Assert.That(frames).IsBetween(3, 20);
+        await Assert.That(rig.Warnings).IsEmpty();
+
+        // One taken off half cut leaves the chart to the next.
+        rig.Regions.Remove("comb");
+        rig.Bridge.Settle();
+        rig.Add("half", rig.Ring([.. comb]));
+        rig.Bridge.Frame();
+        rig.Regions.Remove("half");
+        rig.Add("after", rig.Box(300, 200, 200, 100));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(rig.Regions.Batches("after").Fill)).IsTrue();
+    }
+
     // --- Off the view --------------------------------------------------------------------------
 
     [Test]
@@ -465,7 +496,7 @@ public class RegionLayerTests
 
         // What changed meanwhile shows on the way back.
         rig.Bridge.Colors[RegionLayer.ColorToken] = new Rgba(90, 40, 20, 255).Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Bridge.Settle();
         rig.Pan(3000, 0);
         rig.Bridge.Settle();
@@ -569,7 +600,7 @@ public class RegionLayerTests
         rig.Bridge.Settle();
         var night = new Rgba(90, 40, 20, 255);
         rig.Bridge.Colors[RegionLayer.ColorToken] = night.Packed;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         rig.Bridge.Settle();
 
         await Assert.That(rig.FillColor("r")).IsEqualTo(night.WithOpacity(RegionLayer.FillOpacity));
@@ -586,7 +617,7 @@ public class RegionLayerTests
         var night = new Rgba(90, 40, 20, 255);
         rig.Bridge.Colors[RegionLayer.ColorToken] = night.Packed;
         rig.Bridge.ThrowOnResolveColor = true;
-        rig.Glyphs.ThemeChanged();
+        rig.Host.Theme.Refresh();
         await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
         rig.Bridge.ThrowOnResolveColor = false;
         rig.Host.RequestFrame();

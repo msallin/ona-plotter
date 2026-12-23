@@ -46,7 +46,7 @@ internal sealed class RegionRings
     {
         Count = Dropped = _length = 0;
         First = [];
-        if (_ends.Length < rings.Count) _ends = new int[Math.Max(rings.Count, 2 * _ends.Length)];
+        Buffers.EnsureCapacityDiscarding(ref _ends, rings.Count);
         for (int i = 0; i < rings.Count; i++)
         {
             int start = _length;
@@ -87,7 +87,7 @@ internal sealed class RegionRings
 
     private void Append(WorldPoint p)
     {
-        if (_points.Length == _length) Array.Resize(ref _points, Math.Max(64, 2 * _points.Length));
+        Buffers.EnsureCapacityKeeping(ref _points, _length + 1);
         _points[_length++] = p;
     }
 }

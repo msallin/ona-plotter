@@ -2,7 +2,7 @@ namespace OnaPlotter.Engine;
 
 /// <summary>
 /// The fixed phases of an Engine A frame, in the order they run
-/// (Appendix E 1 of the plan, <c>docs/engine/contract.md</c>). The host does
+/// (<c>docs/engine/contract.md</c> §2.1). The host does
 /// its own work at the start of a phase, then runs the stages registered for
 /// it, in the order they were added.
 /// <list type="number">
@@ -35,7 +35,7 @@ public enum FramePhase
 }
 
 /// <summary>
-/// One step a lane adds to the frame (a layer's update, the glyph atlas, a
+/// One step added to the frame (a layer's update, the glyph atlas, a
 /// label layer), registered on the host for a <see cref="FramePhase"/>
 /// instead of editing the host. <see cref="Run"/> is called once per frame
 /// with the frame time <c>t</c> (JS <c>performance.now()</c>, ms); it must

@@ -16,7 +16,7 @@ namespace OnaPlotter.Engine;
 /// <see cref="IGlBridge"/>. Facades build on it; they set batches, move the
 /// camera and call <see cref="RequestFrame"/>.
 ///
-/// <para><b>Composition.</b> Lanes do not edit the host: a layer registers
+/// <para><b>Composition.</b> A layer does not edit the host; it registers
 /// an <see cref="IFrameStage"/> for a <see cref="FramePhase"/>
 /// (<see cref="AddStage"/>), its features as an <see cref="IHitSource"/>
 /// (<see cref="AddHitSource"/>) and its labels as an
@@ -42,7 +42,7 @@ namespace OnaPlotter.Engine;
 ///   camera moved (<see cref="CameraExporter"/>);</item>
 ///   <item>Upload: <see cref="SceneBuffers.TakeChanges"/> and the uploads;</item>
 ///   <item>Draw: <see cref="IGlBridge.Draw"/>, only when something changed;</item>
-///   <item>the one wake timer, re-armed from <see cref="MapFrame.NextWakeMs"/>
+///   <item>the one wake timer, set from <see cref="MapFrame.NextWakeMs"/>
 ///   (and the tile-stall deadline, and the label pass the placer's interval
 ///   holds back, <see cref="LabelPlacer.NextWorkMs"/>).</item>
 /// </list>
@@ -71,7 +71,7 @@ namespace OnaPlotter.Engine;
 /// tiles' stall window and a lost context's restore deadline start again
 /// when the page shows.</para>
 ///
-/// <para><b>Context loss</b> (Appendix E 14): while lost nothing ticks, the
+/// <para><b>Context loss</b> (contract §9): while lost nothing ticks, the
 /// wake timer only holds the restore deadline
 /// (<see cref="ContextRestoreTimeoutMs"/>), pointer records and tile replies
 /// are dropped. A context still lost at the deadline gets one restore
@@ -116,6 +116,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     // The records before this offset no longer hover: the pointer left after them.
     private int _hoverFrom;
     private double _clockMs;
+    // When a frame is next wanted though nothing asks for one, and what the
+    // timer is set to: never later, and earlier when the deadline moved away
+    // since (the timer is then set again when it fires, without a frame).
+    private double? _wakeDueMs;
     private double? _armedWakeMs;
     private double _progressMs;
     private bool _stallReported;
@@ -168,6 +172,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Camera = new MapCamera(0, 0, 1, minZoom, maxZoom);
         Gestures = new GestureRecognizer(Camera);
         Scene = new SceneBuffers();
+        Theme = new ChartTheme(bridge);
+        Theme.Changed += OnThemeChanged;
         Frame = new MapFrame(Camera, budget, this, gridPhaseMs);
         _cameraExport = new CameraExporter(Camera);
         Tiles = new TileLayers(Frame, Scene, Camera, budget, RequestFrame);
@@ -188,6 +194,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public SpriteAtlas Atlas { get; } = new();
 
+    /// <summary>The page's theme, which everything drawn follows.</summary>
+    public ChartTheme Theme { get; }
+
     /// <summary>The label placer, ticked in <see cref="FramePhase.Labels"/>;
     /// null for a map built without label metrics.</summary>
     public LabelPlacer? Labels { get; }
@@ -201,13 +210,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <summary>The renderer, for facades that need its page chrome
     /// (tooltip, attribution, zoom buttons, colours).</summary>
     public IGlBridge Bridge => _bridge;
-
-    /// <summary>The latest frame time seen (monotonic). For a time to hand
-    /// the engine now, read <see cref="IGlBridge.Now"/>: this one is as old
-    /// as the last frame or reply.</summary>
-    public double ClockMs => _clockMs;
-
-    public bool IsMounted => _mounted;
 
     /// <summary>Whether <see cref="Mount"/> was called (it may have thrown):
     /// from then on <see cref="Dispose"/> releases the renderer.</summary>
@@ -292,7 +294,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// or a wake source has work due at; null with none. What the wake timer
     /// is armed for besides the tile frame once no frame follows.
     /// </summary>
-    public double? NextStageWakeMs(double t) => StageWake(t, Labels?.NextWorkMs(t));
+    internal double? NextStageWakeMs(double t) => StageWake(t, Labels?.NextWorkMs(t));
 
     // NextStageWakeMs with the placer's answer for t already read.
     private double? StageWake(double t, double? labelsAt)
@@ -475,6 +477,12 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         }
     }
 
+    private void OnThemeChanged()
+    {
+        Atlas.ThemeChanged();
+        RequestFrame();
+    }
+
     private void ScheduleNext(double t)
     {
         double? labelsAt = Labels?.NextWorkMs(t);
@@ -582,6 +590,15 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             for (; removed < removals.Length; removed++) _bridge.RemoveBatch(removals[removed].Value);
             foreach (var b in changes.Upserts)
                 _bridge.UploadBatch(b.Handle.Value, b.Kind, b.Slot, b.CoverageGroup, b.Origin, b.VertexBytes);
+            foreach (var b in changes.Moves) _bridge.MoveBatch(b.Handle.Value, b.Origin);
+            if (changes.DrawOrderChanged)
+            {
+                var order = Scene.InDrawOrder();
+                if (_drawOrder.Length < order.Length) _drawOrder = new int[Math.Max(order.Length, _drawOrder.Length * 2)];
+                for (int i = 0; i < order.Length; i++) _drawOrder[i] = order[i].Handle.Value;
+                Debug.Assert(GroupsAreContiguous(order), "a coverage group is split in the draw order (FakeGlBridge checks it in every test build)");
+                _bridge.SetDrawOrder(_drawOrder.AsSpan(0, order.Length));
+            }
         }
         catch
         {
@@ -594,14 +611,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             _dirty = true;
             RequestFrame();
             throw;
-        }
-        if (changes.DrawOrderChanged)
-        {
-            var order = Scene.InDrawOrder();
-            if (_drawOrder.Length < order.Length) _drawOrder = new int[Math.Max(order.Length, _drawOrder.Length * 2)];
-            for (int i = 0; i < order.Length; i++) _drawOrder[i] = order[i].Handle.Value;
-            Debug.Assert(GroupsAreContiguous(order), "a coverage group is split in the draw order (FakeGlBridge checks it in every test build)");
-            _bridge.SetDrawOrder(_drawOrder.AsSpan(0, order.Length));
         }
         _dirty = true;
     }
@@ -646,14 +655,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             }
             else wake = wake is { } w ? Math.Min(w, stallAt) : stallAt;
         }
+        _wakeDueMs = wake;
         if (wake is { } due)
         {
-            if (_armedWakeMs == due) return;
-            _armedWakeMs = due;
-            // From the clock now, not the frame's timestamp, which trails it
-            // by up to a frame. Never zero: a deadline the tick just served
-            // must not spin.
-            _bridge.ArmWake(Math.Max(1, due - _bridge.Now()));
+            if (!(_armedWakeMs <= due)) SetTimer(due);
         }
         else if (_armedWakeMs is not null)
         {
@@ -662,8 +667,21 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         }
     }
 
-    /// <summary>The wake timer fired: it is no longer armed (the next frame
-    /// re-arms it if its deadline still stands) and a frame is wanted.</summary>
+    /// <summary>The deadline the last frame left; the timer may fire
+    /// before it (tests).</summary>
+    internal double? WakeDueMs => _wakeDueMs;
+
+    // From the clock now, not a frame's timestamp, which trails it by up to
+    // a frame. Never zero: a deadline the tick just served must not spin.
+    private void SetTimer(double due)
+    {
+        _armedWakeMs = due;
+        _bridge.ArmWake(Math.Max(1, due - _bridge.Now()));
+    }
+
+    /// <summary>The wake timer fired: a frame is wanted, or, before the
+    /// deadline (it moved away since, or the browser ran the timer early),
+    /// the timer again for the rest.</summary>
     public void OnWake(double nowMs)
     {
         if (_disposed) return;
@@ -674,7 +692,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             OnRestoreDeadline(_clockMs);
             return;
         }
-        RequestFrame();
+        if (_wakeDueMs is { } due && _clockMs < due) SetTimer(due);
+        else RequestFrame();
     }
 
     // The one wake a lost context keeps: its restore deadline.
@@ -784,10 +803,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         RequestFrame();
     }
 
-    public void OnTileLoaded(int id, int widthPx, int heightPx, double nowMs)
+    public void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
     {
         if (_lost || _disposed) return;
-        Frame.OnTileLoaded(id, widthPx, heightPx, nowMs);
+        Frame.OnTileLoaded(id, widthPx, heightPx, page, pageLayers, nowMs);
         _progressMs = Math.Max(_progressMs, nowMs);
         RequestFrame();
     }
@@ -840,7 +859,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// Rebuilds every GPU resource from the engine's state (the reset hook
     /// for <see cref="IMapEngineHealth.TilesStalled"/>): the renderer drops
     /// its context on purpose and restores it after the loss event, so the
-    /// one restore path (Appendix E 14) runs and the context events are
+    /// one restore path (contract §9) runs and the context events are
     /// raised as for a real loss. Returns false when the renderer cannot
     /// (no <c>WEBGL_lose_context</c>) and nothing happened. No-op while lost.
     /// <para>The Map page calls it on <see cref="IMapEngineHealth.TilesStalled"/>

@@ -11,8 +11,8 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins the IMapControlsJs wrapper around the leafletInterop.js
 /// imperative-map-state surface. Mirrors <see cref="MapAnchorJsTests"/>
-/// in shape: representative happy paths, dispose gate, swallow /
-/// propagate behaviour. Doesn't pin every no-arg method individually
+/// in shape: representative happy paths and the swallowed JS errors;
+/// a page that goes away: <see cref="MapFacadeLifetimeTests"/>. Doesn't pin every no-arg method individually
 /// since they share the same InvokeSafe path.
 /// </summary>
 public class MapControlsJsTests
@@ -172,41 +172,6 @@ public class MapControlsJsTests
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("applyFrame");
         await Assert.That(fake.Calls[0].args[0]).IsSameReferenceAs(frame);
-    }
-
-    [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
-
-        sut.MarkDisposed();
-        await sut.SetFollowAsync(true);
-        await sut.SetNightModeAsync(true);
-        await sut.PanToAsync(0, 0);
-        await sut.ZoomToTrackAsync(default);
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
-
-        await sut.SetFollowAsync(true);
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
-
-        await sut.SetNightModeAsync(true);
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
 
     [Test]

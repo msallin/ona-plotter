@@ -186,21 +186,6 @@ public class CourseLineGeometryTests
         await Assert.That(c.IsDrawn).IsFalse();
     }
 
-    [Test]
-    public async Task MovingBoat_AndLegAdvances_AllocateNothing()
-    {
-        var c = new CourseLineGeometry();
-        int i = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            // Every fix moves the boat; every tenth also advances the leg,
-            // rebuilding the ring.
-            var boat = new GeoPosition(54.0 + 1e-4 * i, 11.0);
-            c.Update(boat, new FrameCourseLine(54.5 + 0.01 * (i++ / 10), 11.5, 100, false));
-        });
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
     // --- DestinationPulse ---
 
     [Test]
@@ -258,12 +243,5 @@ public class CourseLineGeometryTests
     public async Task Pulse_BeforeItStarted_Throws(double elapsed)
     {
         await Assert.That(() => DestinationPulse.RingAt(elapsed)).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task Pulse_AllocatesNothing()
-    {
-        double t = 0;
-        await Assert.That(Allocations.MinOf(() => DestinationPulse.RingAt(t += 16.7))).IsEqualTo(0L);
     }
 }

@@ -21,8 +21,6 @@ namespace OnaPlotter.Tests.Engine;
 /// is the explicit exception (a frame the engine did not ask for, to show
 /// it does nothing). The wake timer fires only when armed
 /// (<see cref="FireWake"/>), at the time it was armed for.</para>
-/// <para><see cref="RecordLog"/> off keeps the steady-state paths free of
-/// test allocations, for the allocation asserts.</para>
 /// </summary>
 internal sealed class FakeGlBridge : IGlBridge
 {
@@ -38,13 +36,12 @@ internal sealed class FakeGlBridge : IGlBridge
         public TextureFormat Format { get; } = format;
         public TextureFilter Filter { get; } = filter;
         public byte[] Bytes { get; } = new byte[width * height * GpuTexture.BytesPer(format)];
-        /// <summary>(first row, row count) per upload, with <see cref="RecordLog"/>.</summary>
+        /// <summary>(first row, row count) per upload.</summary>
         public List<(int First, int Count)> Uploads { get; } = [];
         public int UploadCount { get; set; }
     }
 
     public List<string> Log { get; } = [];
-    public bool RecordLog { get; set; } = true;
     /// <summary>The one export target GlExports routes to, shared by the
     /// bridges of one app (null: this bridge is its own).</summary>
     internal sealed class ExportRouter
@@ -81,7 +78,11 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool Interactive { get; private set; }
     public string? Attribution { get; private set; }
     public (bool In, bool Out)? ZoomButtons { get; private set; }
+    /// <summary>Whole builds of the sprite atlas.</summary>
     public int AtlasBuilds { get; private set; }
+    /// <summary>Additions to the sprite atlas's free room.</summary>
+    public int AtlasAdditions { get; private set; }
+    /// <summary>The specs of the sprites in the atlas, by place.</summary>
     public double[] AtlasSprites { get; private set; } = [];
     /// <summary>Device px size the fake gives every sprite.</summary>
     public double AtlasEntryPx { get; set; } = 20;
@@ -97,7 +98,7 @@ internal sealed class FakeGlBridge : IGlBridge
     /// not live, a text with no glyphs).</summary>
     public Func<string, bool>? MeasuresAsNothing { get; set; }
     public int MeasureCalls { get; private set; }
-    /// <summary>Texts measured, in the order sent (with <see cref="RecordLog"/>).</summary>
+    /// <summary>Texts measured, in the order sent.</summary>
     public List<string> MeasuredTexts { get; } = [];
     public int LabelDrawCalls { get; private set; }
     /// <summary>Label texture resets (a new texture, one upload of everything).</summary>
@@ -110,7 +111,7 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>The label texture's size; (0, 0) for none.</summary>
     public (int Width, int Height) LabelTexture { get; private set; }
     /// <summary>What the label texture holds: text and look per slot
-    /// (x, y, w, h), with <see cref="RecordLog"/>; a reset empties it.</summary>
+    /// (x, y, w, h); a reset empties it.</summary>
     public List<(string Text, int Look, int X, int Y, int W, int H)> LabelSlots { get; } = [];
     /// <summary>The texts drawn by the last draw call, in its order.</summary>
     public List<string> LastDrawnTexts { get; } = [];
@@ -127,30 +128,29 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool RaisesContextEvents { get; set; } = true;
     /// <summary>The last tooltip position.</summary>
     public (double X, double Y)? TooltipAt { get; private set; }
-    /// <summary>Atlas entries that fit, in the order sent (sprites, then
-    /// labels); the rest come back empty, as from a full atlas.</summary>
+    /// <summary>Sprites that fit, in the order sent; the rest come back
+    /// empty, as from a full atlas.</summary>
     public int AtlasCapacity { get; set; } = int.MaxValue;
     /// <summary>Failure injection: the next calls of these throw.</summary>
     public bool ThrowOnBuildAtlas { get; set; }
     public bool ThrowOnUpload { get; set; }
     public bool ThrowOnRemove { get; set; }
+    public bool ThrowOnDrawOrder { get; set; }
     public bool ThrowOnDraw { get; set; }
     public bool ThrowOnMount { get; set; }
+    public bool ThrowOnUnmount { get; set; }
+    public bool ThrowOnRestoreContext { get; set; }
     public bool ThrowOnResolveColor { get; set; }
     public bool ThrowOnRequestFrame { get; set; }
     /// <summary>When the armed wake is due, on <see cref="Clock"/>.</summary>
     public double? WakeDueAt { get; private set; }
 
-    private void Record(string entry)
-    {
-        if (RecordLog) Log.Add(entry);
-    }
 
     public void Connect(IGlRendererEvents events)
     {
         _events = events;
         if (Router is { } r) r.Target = events;
-        Record("connect");
+        Log.Add("connect");
     }
 
     // GlBridge's rule: clear the shared target only while it is still ours.
@@ -158,21 +158,22 @@ internal sealed class FakeGlBridge : IGlBridge
     {
         if (Router is { } r && ReferenceEquals(r.Target, _events)) r.Target = null;
         _events = null;
-        Record("disconnect");
+        Log.Add("disconnect");
     }
 
     public void Mount(string elementId)
     {
         if (ThrowOnMount) throw new InvalidOperationException("no element #" + elementId);
         MountedIn = elementId;
-        if (RecordLog) Log.Add("mount " + elementId);
+        Log.Add("mount " + elementId);
     }
 
     public void Unmount()
     {
         MountedIn = null;
         Batches.Clear();
-        Record("unmount");
+        Log.Add("unmount");
+        if (ThrowOnUnmount) throw new InvalidOperationException("unmount failed");
     }
 
     public void MeasureViewport(Span<double> sizeOut)
@@ -180,38 +181,44 @@ internal sealed class FakeGlBridge : IGlBridge
         sizeOut[0] = Width;
         sizeOut[1] = Height;
         sizeOut[2] = Dpr;
-        Record("measure");
+        Log.Add("measure");
     }
 
     public void SetCamera(ReadOnlySpan<double> export)
     {
         export.CopyTo(Camera);
         CameraSets++;
-        Record("camera");
+        Log.Add("camera");
     }
 
     public void UploadBatch(int handle, BatchKind kind, SceneSlot slot, int coverageGroup, WorldPoint origin, ReadOnlySpan<byte> records)
     {
         if (ThrowOnUpload) throw new InvalidOperationException("upload failed");
-        if (RecordLog) Batches[handle] = new Batch(kind, slot, coverageGroup, origin, MemoryMarshal.Cast<byte, float>(records).ToArray());
-        if (RecordLog) Log.Add("upload " + handle.ToString(CultureInfo.InvariantCulture));
+        Batches[handle] = new Batch(kind, slot, coverageGroup, origin, MemoryMarshal.Cast<byte, float>(records).ToArray());
+        Log.Add("upload " + handle.ToString(CultureInfo.InvariantCulture));
+    }
+
+    // The host moves only what it uploaded.
+    public void MoveBatch(int handle, WorldPoint origin)
+    {
+        if (ThrowOnUpload) throw new InvalidOperationException("upload failed");
+        Batches[handle] = Batches[handle] with { Origin = origin };
+        Log.Add("move " + handle.ToString(CultureInfo.InvariantCulture));
     }
 
     public void RemoveBatch(int handle)
     {
         if (ThrowOnRemove) throw new InvalidOperationException("remove failed");
         Batches.Remove(handle);
-        if (RecordLog) Log.Add("remove " + handle.ToString(CultureInfo.InvariantCulture));
+        Log.Add("remove " + handle.ToString(CultureInfo.InvariantCulture));
     }
 
     public void SetDrawOrder(ReadOnlySpan<int> handles)
     {
-        if (RecordLog)
-        {
-            DrawOrder = handles.ToArray();
-            ThrowIfAGroupIsSplit();
-        }
-        Record("order");
+        if (ThrowOnDrawOrder) throw new InvalidOperationException("setDrawOrder failed");
+        DrawOrder = handles.ToArray();
+        ThrowIfAGroupIsSplit();
+        Log.Add("order");
     }
 
     // glDraw.js gives each coverage group one depth slice, and any other
@@ -238,7 +245,7 @@ internal sealed class FakeGlBridge : IGlBridge
     {
         if (ThrowOnDraw) throw new InvalidOperationException("draw failed");
         Draws++;
-        Record("draw");
+        Log.Add("draw");
     }
 
     public void RequestFrame()
@@ -246,40 +253,40 @@ internal sealed class FakeGlBridge : IGlBridge
         if (ThrowOnRequestFrame) throw new InvalidOperationException("requestFrame failed");
         FrameRequests++;
         FrameRequested = true;
-        Record("requestFrame");
+        Log.Add("requestFrame");
     }
 
     public void ArmWake(double delayMs)
     {
         WakeDelayMs = delayMs;
         WakeDueAt = Clock + delayMs;
-        if (RecordLog) Log.Add("armWake " + delayMs.ToString(CultureInfo.InvariantCulture));
+        Log.Add("armWake " + delayMs.ToString(CultureInfo.InvariantCulture));
     }
 
     public void ClearWake()
     {
         WakeDelayMs = null;
         WakeDueAt = null;
-        Record("clearWake");
+        Log.Add("clearWake");
     }
 
     public void AddSource(int source, string urlTemplate)
     {
         Sources[source] = urlTemplate;
-        if (RecordLog) Log.Add("addSource " + source.ToString(CultureInfo.InvariantCulture));
+        Log.Add("addSource " + source.ToString(CultureInfo.InvariantCulture));
     }
 
     public void RemoveSource(int source)
     {
         Sources.Remove(source);
-        if (RecordLog) Log.Add("removeSource " + source.ToString(CultureInfo.InvariantCulture));
+        Log.Add("removeSource " + source.ToString(CultureInfo.InvariantCulture));
     }
 
     public void RequestTiles(ReadOnlySpan<int> requests)
     {
         for (int i = 0; i < requests.Length; i += TileRequest.Stride)
             Pending[requests[i]] = (requests[i + 1], requests[i + 2], requests[i + 3], requests[i + 4]);
-        Record("request");
+        Log.Add("request");
     }
 
     public void CancelTiles(ReadOnlySpan<int> ids)
@@ -287,9 +294,9 @@ internal sealed class FakeGlBridge : IGlBridge
         foreach (int id in ids)
         {
             Pending.Remove(id);
-            if (RecordLog) Cancelled.Add(id);
+            Cancelled.Add(id);
         }
-        Record("cancel");
+        Log.Add("cancel");
     }
 
     public void FreeTiles(ReadOnlySpan<int> ids)
@@ -297,9 +304,9 @@ internal sealed class FakeGlBridge : IGlBridge
         foreach (int id in ids)
         {
             Textures.Remove(id);
-            if (RecordLog) Freed.Add(id);
+            Freed.Add(id);
         }
-        Record("free");
+        Log.Add("free");
     }
 
     public int MaxAtlasSize() => MaxAtlasSizePx;
@@ -330,7 +337,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public bool CreateTexture(int texture, int width, int height, TextureFormat format, TextureFilter filter)
     {
-        if (RecordLog) Log.Add("createTexture " + texture.ToString(CultureInfo.InvariantCulture));
+        Log.Add("createTexture " + texture.ToString(CultureInfo.InvariantCulture));
         if (IsLost || width < 1 || height < 1 || width > MaxTextureSizePx || height > MaxTextureSizePx) return false;
         if (RefuseR8Textures && format == TextureFormat.R8) return false;
         CreatedTextures[texture] = new Texture(width, height, format, filter);
@@ -357,13 +364,13 @@ internal sealed class FakeGlBridge : IGlBridge
             throw new InvalidOperationException($"{pixels.Length} bytes for {rowCount} rows of {rowBytes}");
         pixels.CopyTo(t.Bytes.AsSpan(firstRow * rowBytes));
         t.UploadCount++;
-        if (RecordLog) t.Uploads.Add((firstRow, rowCount));
+        t.Uploads.Add((firstRow, rowCount));
     }
 
     public void FreeTexture(int texture)
     {
         CreatedTextures.Remove(texture);
-        if (RecordLog) FreedTextures.Add(texture);
+        FreedTextures.Add(texture);
     }
 
     public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> matrix)
@@ -372,7 +379,7 @@ internal sealed class FakeGlBridge : IGlBridge
             throw new InvalidOperationException($"a slot colour chain is 1 to {ColorMatrixLayout.MaxStages} stages of {ColorMatrixLayout.Length} floats, not {matrix.Length} floats");
         SlotMatrices[slot] = matrix.ToArray();
         SlotMatrixSets++;
-        Record("slotColorMatrix");
+        Log.Add("slotColorMatrix");
     }
 
     // glAtlas.js measureLabel with a fixed advance per character: the
@@ -387,7 +394,7 @@ internal sealed class FakeGlBridge : IGlBridge
         {
             var look = looks.Slice((int)lookOf[i] * LabelLooks.Stride, LabelLooks.Stride);
             string text = texts[i];
-            if (RecordLog) MeasuredTexts.Add(text);
+            MeasuredTexts.Add(text);
             if (MeasuresAsNothing?.Invoke(text) == true)
             {
                 sizesOut[2 * i] = sizesOut[2 * i + 1] = 0;
@@ -407,7 +414,7 @@ internal sealed class FakeGlBridge : IGlBridge
             sizesOut[2 * i] = Math.Ceiling((longest * LabelCharPx + 2 * (look[5] + look[7])) * devicePixelRatio);
             sizesOut[2 * i + 1] = Math.Ceiling((height + 2 * (look[6] + look[7])) * devicePixelRatio);
         }
-        Record("measureLabels");
+        Log.Add("measureLabels");
     }
 
     public void DrawLabels(double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
@@ -415,7 +422,7 @@ internal sealed class FakeGlBridge : IGlBridge
     {
         if (ThrowOnDrawLabels) throw new InvalidOperationException("draw labels failed");
         LabelDrawCalls++;
-        if (RecordLog) LastDrawnTexts.Clear();
+        LastDrawnTexts.Clear();
         if (reset)
         {
             LabelResets++;
@@ -437,13 +444,11 @@ internal sealed class FakeGlBridge : IGlBridge
             if (x - GlyphAtlas.PaddingPx < 0 || y - GlyphAtlas.PaddingPx < 0
                 || x + w + GlyphAtlas.PaddingPx > LabelTexture.Width || y + h + GlyphAtlas.PaddingPx > LabelTexture.Height)
                 throw new InvalidOperationException($"label '{texts[i]}' at {x},{y} {w}x{h} is outside the {LabelTexture} texture");
-            if (RecordLog) DrawSlot(texts[i], (int)p[0], x, y, w, h);
+            DrawSlot(texts[i], (int)p[0], x, y, w, h);
         }
-        Record(reset ? "drawLabels reset" : "drawLabels");
+        Log.Add(reset ? "drawLabels reset" : "drawLabels");
     }
 
-    // A method of its own: a lambda capturing the loop's locals would
-    // allocate its closure on every iteration, logging or not.
     private void DrawSlot(string text, int look, int x, int y, int w, int h)
     {
         LastDrawnTexts.Add(text);
@@ -453,22 +458,26 @@ internal sealed class FakeGlBridge : IGlBridge
         LabelSlots.Add((text, look, x, y, w, h));
     }
 
-    public void BuildSprites(double devicePixelRatio, ReadOnlySpan<double> sprites, Span<double> rectsOut)
+    public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut)
     {
         if (ThrowOnBuildAtlas) throw new InvalidOperationException("atlas failed");
-        AtlasBuilds++;
-        AtlasSprites = sprites.ToArray();
+        int held = reset ? 0 : AtlasSprites.Length / SpriteSpec.Stride;
         int entries = sprites.Length / SpriteSpec.Stride;
+        if (!reset && (held == 0 || held + entries > AtlasCapacity)) return false;
+        if (reset) AtlasBuilds++;
+        else AtlasAdditions++;
+        AtlasSprites = reset ? sprites.ToArray() : [.. AtlasSprites, .. sprites];
         rectsOut[0] = 1024;
         rectsOut[1] = 1024;
         for (int i = 0; i < Math.Min(entries, AtlasCapacity); i++)
         {
-            rectsOut[2 + i * 4] = (i % 32) * 32;
-            rectsOut[3 + i * 4] = (i / 32) * 32;
+            rectsOut[2 + i * 4] = ((held + i) % 32) * 32;
+            rectsOut[3 + i * 4] = ((held + i) / 32) * 32;
             rectsOut[4 + i * 4] = AtlasEntryPx;
             rectsOut[5 + i * 4] = AtlasEntryPx;
         }
-        Record("atlas");
+        Log.Add("atlas");
+        return true;
     }
 
     /// <summary>What <see cref="IsLightTheme"/> answers.</summary>
@@ -476,7 +485,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public bool IsLightTheme()
     {
-        Record("isLightTheme");
+        Log.Add("isLightTheme");
         return LightTheme;
     }
 
@@ -485,51 +494,51 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public bool PrefersReducedMotion()
     {
-        Record("prefersReducedMotion");
+        Log.Add("prefersReducedMotion");
         return ReducedMotion;
     }
 
     public int ResolveColor(string cssColor)
     {
         if (ThrowOnResolveColor) throw new InvalidOperationException("resolveColor failed");
-        if (RecordLog) Log.Add("color " + cssColor);
+        Log.Add("color " + cssColor);
         return Colors.TryGetValue(cssColor, out int c) ? c : new Rgba(10, 20, 30, 255).Packed;
     }
 
     public void SetTooltip(string? html)
     {
         Tooltip = html;
-        Record("tooltip");
+        Log.Add("tooltip");
     }
 
     public void PlaceTooltip(double x, double y)
     {
         TooltipAt = (x, y);
-        Record("placeTooltip");
+        Log.Add("placeTooltip");
     }
 
     public void SetInteractive(bool interactive)
     {
         Interactive = interactive;
-        if (RecordLog) Log.Add("interactive " + interactive);
+        Log.Add("interactive " + interactive);
     }
 
     public void SetAttribution(string html)
     {
         Attribution = html;
-        Record("attribution");
+        Log.Add("attribution");
     }
 
     public void SetZoomButtons(bool canZoomIn, bool canZoomOut)
     {
         ZoomButtons = (canZoomIn, canZoomOut);
-        Record("zoomButtons");
+        Log.Add("zoomButtons");
     }
 
     public bool LoseContext()
     {
         ContextLosses++;
-        Record("loseContext");
+        Log.Add("loseContext");
         if (!CanLoseContext) return false;
         if (RaisesContextEvents)
         {
@@ -544,7 +553,8 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool RestoreContext()
     {
         ContextRestores++;
-        Record("restoreContext");
+        Log.Add("restoreContext");
+        if (ThrowOnRestoreContext) throw new InvalidOperationException("restore failed");
         if (!CanLoseContext) return false;
         if (RaisesContextEvents)
         {
@@ -557,7 +567,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool Reinit()
     {
         Reinits++;
-        Record("reinit");
+        Log.Add("reinit");
         return CanLoseContext;
     }
 
@@ -613,9 +623,9 @@ internal sealed class FakeGlBridge : IGlBridge
                 frames++;
             }
             else if (Pending.Count > 0) LoadAll();
-            else if (WakeDueAt is { } due
+            else if (Events is GlEngineHost { WakeDueMs: { } due } host
                 && due - Clock <= Math.Max(OnaPlotter.Engine.Map.LabelPlacer.DefaultMinPassInterval.TotalMilliseconds, AtlasRoomSchedule.MinRoomCompactionIntervalMs)
-                && Events is GlEngineHost host && host.NextStageWakeMs(Clock) == due) FireWake();
+                && host.NextStageWakeMs(Clock) == due) FireWake();
             else return frames;
         }
         throw new InvalidOperationException("the engine did not come to rest in " + max + " rounds");
@@ -638,24 +648,12 @@ internal sealed class FakeGlBridge : IGlBridge
         int buttons = 1, double atMs = 0) =>
         Events!.OnPointer((int)type, id, x, y, 0, 0, Clock + atMs, buttons, (int)kind);
 
-    // Reused so answering requests allocates nothing (allocation asserts).
-    private int[] _answer = new int[256];
-
-    private int SnapshotPending()
-    {
-        if (_answer.Length < Pending.Count) _answer = new int[Pending.Count * 2];
-        int n = 0;
-        foreach (var id in Pending.Keys) _answer[n++] = id;
-        return n;
-    }
 
     /// <summary>Answers every pending request as loaded (256 px).</summary>
     public void LoadAll()
     {
-        int n = SnapshotPending();
-        for (int i = 0; i < n; i++)
+        foreach (int id in Pending.Keys.ToArray())
         {
-            int id = _answer[i];
             Pending.Remove(id);
             Textures.Add(id);
             Events!.OnTileLoaded(id, 256, 256, Clock);
@@ -665,10 +663,8 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>Answers every pending request as failed with <paramref name="status"/>.</summary>
     public void FailAll(int status)
     {
-        int n = SnapshotPending();
-        for (int i = 0; i < n; i++)
+        foreach (int id in Pending.Keys.ToArray())
         {
-            int id = _answer[i];
             Pending.Remove(id);
             Events!.OnTileFailed(id, status, Clock);
         }

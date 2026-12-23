@@ -19,7 +19,7 @@ npm run install:deps    # downloads chromium and webkit; WebKit also needs
 # Smoke: every page loads, every control button clicks, no crash banner.
 npm run test:smoke
 
-# Fuzz: 40 random clicks on the map page with a seeded PRNG. Re-run a
+# Fuzz: 40 random steps on the map page with a seeded PRNG. Re-run a
 # specific seed to reproduce a failure:
 FUZZ_SEED=12345 npm run test:fuzz
 
@@ -31,7 +31,7 @@ BASE_URL=http://localhost:5282 npm test
 
 Every spec's header says what it covers and what it needs. The
 `e2e` job in `.github/workflows/ci.yml` lists the ones CI runs, on the
-dev SignalK stack, whose fake radar runs on the GL leg; the rest are run
+dev SignalK stack, whose fake radar runs on the Chromium GL leg; the rest are run
 by hand, the bench and chart-tile specs among them because they need a
 bigger stack. The main ones:
 
@@ -40,9 +40,9 @@ bigger stack. The main ones:
   (`#blazor-error-ui`) ever becomes visible, or the page raises errors.
   The MOB its click raises on the server is cleared after the test, as for
   every spec (`fixtures.js`).
-- **fuzz.spec.js**: a seeded-PRNG walk over safe interactive selectors
-  (`.ctrl-btn`, `.chart-quick-chip`, `.vessel-row`, etc.). Deliberately
-  avoids destructive actions like starting route edit or activating MOB.
+- **fuzz.spec.js**: a seeded-PRNG walk over the chart page: buttons, keys,
+  gestures, edits, dialogs and, on Engine A, a lost GPU context. It answers
+  every write to the server itself, so none reaches it.
 - **dom-hooks.spec.js**: the DOM hook contract below on a live map
   (needs the dev SignalK stack for the own position and AIS targets). On
   a canvas engine it taps the own boat and an AIS target where the engine
@@ -55,9 +55,12 @@ bigger stack. The main ones:
 - **hung-tiles.spec.js** (neither engine, a server of its own): after a
   show and after a reload, tiles load past the service worker's requests
   that hang in a dead link. Chromium only, as it counts on that browser's
-  connection limit; CI runs it once, with the Leaflet leg.
+  connection limit; CI runs it once, on Leaflet.
 - **hazard-notice.spec.js** (both engines): a hazard area whose outline the
   server has wrong is not drawn and a notice names it; a valid one is drawn.
+- **charts-gl.spec.js** (`MAP_ENGINE=gl`): chart tiles land on their exact
+  pixels, and night mode and the chart filters look as the CSS filters on
+  Leaflet do. No SignalK server.
 - **popups-gl.spec.js** (`MAP_ENGINE=gl`): a tap on an AIS target and on
   an AtoN opens their popups over them; the popup follows a pan; a tap on
   open chart, a second tap on the mark and Escape close it.
@@ -92,9 +95,8 @@ bigger stack. The main ones:
   reports is drawn where it is, in its ship type's colour.
 - **phone-hud.spec.js**, **hud-layout.spec.js**, **layout-matrix.spec.js**:
   the chart page's overlays neither overlap nor leave the map, on phones up
-  to the helm. CI runs the last two on Chromium only, because WebKit takes
-  many minutes for them, and layout-matrix on Leaflet only: no engine
-  changes what it looks at.
+  to the helm. CI runs the last two on Leaflet in Chromium only: no engine
+  changes what they look at, and WebKit takes many minutes for them.
 - **weather.spec.js** (CI: Chromium on Leaflet): the weather card, the
   Dashboard's forecast, the WEATHER alarm and "Forecast here", with and
   without a provider. No SignalK server.
@@ -111,9 +113,7 @@ Traces, screenshots, and video are kept for failed runs under
 `gl`; anything else throws): every `page.goto` then carries
 `?mapEngine=<engine>`, the app's one-boot override, which never persists
 (`mapEngine.js`). Unset, the app boots the persisted engine, as a helm's
-would. CI runs a Leaflet leg every time, and a GL leg, whose failure does
-not fail the run yet, on a manual dispatch and on pushes to
-`feat/map-engine`.
+would. CI runs a leg per engine and browser every time.
 
 ```sh
 MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npm test

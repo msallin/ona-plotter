@@ -1,5 +1,5 @@
 // Tests for gl/glInput.js: pointer capture (and a refused capture) and the
-// 9-field records (Appendix D 2), positions from clientX/Y and the cached
+// 9-field records (contract §3.1), positions from clientX/Y and the cached
 // canvas box, the rAF start on pointerdown, wheel scaling as Leaflet
 // 1.9.4's getWheelDelta and wheelPxFactor, preventDefault on wheel /
 // touchmove / contextmenu, Cancel on lostpointercapture, CancelAll on blur

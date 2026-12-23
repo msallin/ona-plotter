@@ -48,7 +48,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     private const int DefaultRingsCount = 4;
 
     private readonly GlEngineHost _host;
-    private readonly GlyphAtlas _glyphs;
+    private readonly ThemeColors _colors;
     private readonly ILogger _logger;
     private readonly IRadarSpokeTransport _transport;
     private readonly TimeProvider _time;
@@ -62,7 +62,6 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     private int _candidateCount;
     private long _labelVersion;
     private bool _candidatesDirty;
-    private long _glyphsVersion = -1;
     private long _nextKeyBase;
     private bool _paused;
     private bool _disposed;
@@ -77,11 +76,11 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
         TimeProvider? time = null, IPageVisibility? visibility = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _glyphs = glyphs ?? throw new ArgumentNullException(nameof(glyphs));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _time = time ?? TimeProvider.System;
         _transport = transport ?? new RadarSpokeStream(logger, _time);
-        RingColor = Rgba.FromPacked(host.Bridge.ResolveColor(RingToken));
+        // Every picture reads its rings' colour in each frame.
+        _colors = new ThemeColors(host, static () => { }, RingToken);
         // No leaders: ring labels are never Danger, the placer never moves them.
         _labels = new PlacedLabelBatch(host, glyphs, this, LabelOrder, 0, Rgba.Transparent);
         _labelsStage = new LabelsStage(this);
@@ -112,10 +111,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
 
     public int RingsCount { get; private set; } = DefaultRingsCount;
 
-    public Rgba RingColor { get; private set; }
-
-    /// <summary>The page is hidden: no spoke sockets.</summary>
-    public bool IsPaused => _paused;
+    public Rgba RingColor => _colors[0];
 
     /// <summary>The open pictures, in the order they were started (tests).</summary>
     internal IReadOnlyList<RadarPicture> Pictures => _pictures;
@@ -151,16 +147,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
             cfg.UseWireBearing, _paused, _transport, _time, _logger);
         _nextKeyBase += RadarRings.MaxCount;
         _pictures.Add(picture);
-        try
-        {
-            picture.Connect();
-        }
-        catch
-        {
-            _pictures.Remove(picture);
-            picture.Dispose();
-            throw;
-        }
+        picture.Connect();
         _candidatesDirty = true;
         _host.RequestFrame();
         return Started;
@@ -272,23 +259,6 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
         return Task.CompletedTask;
     }
 
-    /// <summary>The theme or night mode changed: the rings' colour is read again.</summary>
-    public Task RefreshPaletteAsync()
-    {
-        ResolveColor();
-        return Task.CompletedTask;
-    }
-
-    // The rings take a new colour in the next frame; their labels' ink is
-    // their look's.
-    private void ResolveColor()
-    {
-        var color = Rgba.FromPacked(_host.Bridge.ResolveColor(RingToken));
-        if (color == RingColor) return;
-        RingColor = color;
-        if (_pictures.Count > 0) _host.RequestFrame();
-    }
-
     // --- The frame ---------------------------------------------------------------------------------
 
     /// <summary>The Layers stage: every picture places itself, uploads and
@@ -296,7 +266,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     public void Run(double t)
     {
         var camera = _host.Camera;
-        if (_offeredVersions.Length < _pictures.Count) Array.Resize(ref _offeredVersions, _pictures.Count * 2);
+        Buffers.EnsureCapacityKeeping(ref _offeredVersions, _pictures.Count);
         for (int i = 0; i < _pictures.Count; i++)
         {
             var p = _pictures[i];
@@ -311,7 +281,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     {
         _candidatesDirty = false;
         int needed = _pictures.Count * RadarRings.MaxCount;
-        if (_candidates.Length < needed) Array.Resize(ref _candidates, needed);
+        Buffers.EnsureCapacityKeeping(ref _candidates, needed);
         int n = 0;
         for (int i = 0; i < _pictures.Count; i++)
         {
@@ -337,15 +307,9 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     // Ring labels are never Danger.
     int ILabelSource.DangerCount => 0;
 
-    // The Labels phase: the colours again after a label atlas rebuild (a theme
-    // or night-mode change), then the placed labels.
+    // The Labels phase: the placed labels.
     private void WriteLabels()
     {
-        if (_glyphs.Version != _glyphsVersion)
-        {
-            _glyphsVersion = _glyphs.Version;
-            ResolveColor();
-        }
         _origin.Update(_host.Camera);
         _labels.Write(_origin.Value);
     }
@@ -367,5 +331,6 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
         _host.RemoveStage(FramePhase.Labels, _labelsStage);
         _host.RemoveLabelSource(this);
         _labels.Dispose();
+        _colors.Dispose();
     }
 }

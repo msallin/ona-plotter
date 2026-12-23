@@ -10,9 +10,11 @@
 // timer (armWake); a pointerdown starts the loop at once. Each animation
 // frame calls C#'s Frame(t), which runs the engine and calls draw() when
 // something changed; C# stops asking at rest, so an idle map costs
-// nothing. The wake timer calls C#'s Wake(now), which decides whether
-// anything is due; the browser's `online` event calls NetworkOnline(now).
-// The work per frame is measured for the bench.
+// nothing. A frame first uploads a few of the decoded tiles that wait
+// (glTiles.js), and asks for the next itself while more do. The wake
+// timer calls C#'s Wake(now), which decides whether anything is due; the
+// browser's `online` event calls NetworkOnline(now). The work per frame
+// is measured for the bench.
 //
 // Context loss. On webglcontextlost the default is prevented (so the
 // browser restores), the loop and the wake timer stop, every request is
@@ -20,7 +22,7 @@
 // their owners make them again), and C# is told; on
 // webglcontextrestored everything on the GPU is built again as at the
 // start, its limits read again (another GPU or a software rasteriser may
-// have taken over), and C# re-uploads everything (Appendix E 14). While
+// have taken over), and C# re-uploads everything. While
 // lost the wake timer still runs for the one timer C# arms then, its
 // restore deadline: a context that does not come back is asked to restore
 // once, then C# reports the engine failed. A restore whose rebuild throws
@@ -45,7 +47,7 @@ import { createTilePool } from './glTilePool.js';
 import { createTextureStore } from './glTextures.js';
 import { createSlotMatrices } from './glColorMatrix.js';
 import { createTileLoader } from './glTiles.js';
-import { rasterizeSprites, measureLabels, rasterizeLabels, drawLabel, PADDING, PLACEMENT_STRIDE } from './glAtlas.js';
+import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, drawLabel, PADDING, PLACEMENT_STRIDE } from './glAtlas.js';
 import { UNIT_ATLAS, UNIT_GLYPHS } from './glPrograms.js';
 import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
@@ -154,6 +156,8 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     let restoreId = 0;
     let frameCostMs = NaN;
     let atlas = null;
+    // The sprite atlas texture's { width, height, end } (rasterizeSprites).
+    let sheet = null;
     let glyphs = null;
     let glyphWidth = 0;
     let glyphHeight = 0;
@@ -163,6 +167,8 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     let chrome = null;
     let observer = null;
     let ratioQuery = null;
+    // Its matches follows the system.
+    const reducedMotion = env.window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let targetWidth = 1;
     let targetHeight = 1;
     let interactive = false;
@@ -177,10 +183,15 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     const loader = createTileLoader({
         fetch: env.fetch,
         decode: (blob) => env.createImageBitmap(blob, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }),
-        upload: (id, bitmap) => !lost && pool.add(id, bitmap),
+        upload: (id, bitmap) => (lost ? null : pool.add(id, bitmap)),
         release: (id) => { if (!lost) pool.free(id); },
-        onLoaded: (id, w, h, t) => net.TileLoaded(id, w, h, t),
+        onLoaded: (id, w, h, page, t) => net.TileLoaded(id, w, h, page.id, page.layers, t),
         onFailed: (id, status, t) => net.TileFailed(id, status, t),
+        // A hidden page runs no frames, and has none an upload could hold up.
+        onReady: () => {
+            if (env.document.hidden) loader.uploadReady(env.now(), true);
+            else requestFrame();
+        },
         now: env.now,
         setTimeout: env.setTimeout,
         clearTimeout: env.clearTimeout,
@@ -190,6 +201,9 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         rafId = 0;
         if (lost) return;
         const start = env.now();
+        // Before the engine's frame, which then draws them. The next frame
+        // takes the rest, also on a chart that is otherwise still.
+        if (loader.uploadReady(t)) requestFrame();
         net.Frame(t);
         frameCostMs = env.now() - start;
     };
@@ -201,8 +215,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     const onOnline = () => net.NetworkOnline(env.now());
     const frameCost = () => frameCostMs;
     // What the GPU holds: the tile pages (with their slack) and the atlases.
-    let atlasBytes = 0;
-    const textureBytes = () => pool.allocatedBytes + atlasBytes + glyphWidth * glyphHeight * 4 + textures.bytes;
+    const textureBytes = () => pool.allocatedBytes + (sheet ? sheet.width * sheet.height * 4 : 0) + glyphWidth * glyphHeight * 4 + textures.bytes;
     const pendingTiles = () => net.PendingTiles();
 
     function requestFrame() {
@@ -228,16 +241,16 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         return texture;
     }
 
-    // Uploads a canvas into the bound 2D texture at (x, y), premultiplied,
-    // then lets the canvas's backing store go now (up to 64 MB at 4096 px,
-    // and iOS counts every canvas against one small budget) rather than at
-    // garbage collection.
+    // Uploads a canvas into the bound 2D texture at (x, y), premultiplied.
     function uploadCanvas(canvas, x, y) {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     }
 
+    // Lets a canvas's backing store go now (up to 64 MB at 4096 px, and iOS
+    // counts every canvas against one small budget) rather than at garbage
+    // collection.
     function release(canvas) {
         canvas.width = 0;
         canvas.height = 0;
@@ -270,7 +283,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         textures.forgetAll();
         store.forgetAll();
         atlas = null;
-        atlasBytes = 0;
+        sheet = null;
         forgetGlyphs();
         net.ContextLost(env.now());
         if (reiniting) {
@@ -436,7 +449,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
                 if (glyphs) gl.deleteTexture(glyphs);
             }
             atlas = null;
-            atlasBytes = 0;
+            sheet = null;
             forgetGlyphs();
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
@@ -463,6 +476,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         uploadBatch(handleId, kind, slot, group, ox, oy, view) {
             if (!lost) store.upload(handleId, kind, slot, group, ox, oy, view);
         },
+        moveBatch(handleId, ox, oy) { if (!lost) store.move(handleId, ox, oy); },
         removeBatch(handleId) { if (!lost) store.remove(handleId); },
         setDrawOrder(view) { if (!lost) store.setOrder(view); },
 
@@ -501,23 +515,42 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             loader.free(buffer, view.length);
         },
 
-        buildSprites(dpr, specsView, outView) {
-            if (lost) return;
+        /**
+         * Sprites into the sprite atlas, their rects into outView (see
+         * IGlBridge.BuildSprites). reset: a new texture of them all, uploaded
+         * once. Otherwise each is uploaded alone into the free room; false
+         * when that does not hold them all.
+         */
+        buildSprites(dpr, reset, specsView, outView) {
+            if (lost) return false;
             const specs = specsView.slice();
-            const result = rasterizeSprites(env.createCanvas, atlasMax, dpr, specs);
-            if (atlas) gl.deleteTexture(atlas);
-            atlas = createAtlasTexture(UNIT_ATLAS);
-            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, result.canvas);
-            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-            atlasBytes = result.width * result.height * 4;
-            release(result.canvas);
-            const length = 2 + result.rects.length;
+            let rects;
+            if (reset) {
+                if (atlas) gl.deleteTexture(atlas);
+                sheet = null;
+                atlas = createAtlasTexture(UNIT_ATLAS);
+                const built = rasterizeSprites(env.createCanvas, atlasMax, dpr, specs);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, built.width, built.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                uploadCanvas(built.canvas, 0, 0);
+                release(built.canvas);
+                sheet = { width: built.width, height: built.height, end: built.end };
+                rects = built.rects;
+            } else {
+                if (!sheet) return false;
+                gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
+                gl.bindTexture(gl.TEXTURE_2D, atlas);
+                const slot = env.createCanvas(1, 1);
+                rects = addSprites(sheet, slot, dpr, specs, uploadCanvas);
+                release(slot);
+                if (!rects) return false;
+            }
+            const length = 2 + rects.length;
             if (rectsScratch.length < length) rectsScratch = new Float64Array(length);
-            rectsScratch[0] = result.width;
-            rectsScratch[1] = result.height;
-            rectsScratch.set(result.rects, 2);
+            rectsScratch[0] = sheet.width;
+            rectsScratch[1] = sheet.height;
+            rectsScratch.set(rects, 2);
             outView.set(rectsScratch.subarray(0, Math.min(length, outView.length)));
+            return true;
         },
 
         /** The largest label atlas side (GlyphAtlas sizes its texture within it). */
@@ -563,7 +596,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
                 glyphWidth = width;
                 glyphHeight = height;
-                const canvas = rasterizeLabels(env.createCanvas, width, dpr, family, looks, texts, placements, count);
+                const canvas = rasterizeLabels(env.createCanvas, dpr, family, looks, texts, placements, count);
                 if (canvas) {
                     uploadCanvas(canvas, 0, 0);
                     release(canvas);
@@ -595,7 +628,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */
         prefersReducedMotion() {
-            return env.window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+            return reducedMotion?.matches === true;
         },
 
         resolveColor(spec) {

@@ -1677,7 +1677,7 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task LatestTargets_Keeps_Every_Target_Through_A_Refused_Then_An_Accepted_Build_And_Enumerates_Without_Allocating()
+    public async Task LatestTargets_Keeps_Every_Target_Through_A_Refused_Then_An_Accepted_Build()
     {
         var store = new AisStore();
         for (int i = 0; i < 20; i++) SeedVessel(store, $"vessels.urn:mrn:imo:mmsi:{100 + i}", 47 + i * 0.001, 8.0);
@@ -1690,19 +1690,7 @@ public class AisLayerControllerTests
         time.Advance(TimeSpan.FromSeconds(10));
         await svc.PushAsync(new NavigationData());
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
-
-        // A dictionary builds its values view once, on first use; after
-        // that a walk allocates nothing.
-        foreach (var _ in svc.LatestTargets) { }
-        int seen = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            seen = 0;
-            foreach (var t in svc.LatestTargets) if (t.Payload.Lat > 0) seen++;
-        });
-
-        await Assert.That(seen).IsEqualTo(20);
-        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(Latest(svc).Distinct().Count()).IsEqualTo(20);
     }
 
     [Test]

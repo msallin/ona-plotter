@@ -1,4 +1,4 @@
-// Engine A's input capture (plan 2.3, Appendix D 2): every pointer and
+// Engine A's input capture (contract §3.1): every pointer and
 // wheel event on the canvas goes to C# as one 9-field record
 // [type, pointerId, x, y, dx, dy, t, buttons, pointerKind] (C#'s
 // PointerBatch) the moment it happens; C# batches them and feeds the

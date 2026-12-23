@@ -171,22 +171,27 @@ public readonly record struct SpriteSpec(SpriteShape Shape, double SizePx, doubl
 }
 
 /// <summary>
-/// The fixed set of sprites the layers draw (markers, vessel chevrons,
-/// dots, AtoN and marine POI symbols), rasterised into one texture by the renderer, and where each
-/// landed. Labels are not here: they live in the <see cref="GlyphAtlas"/>,
-/// which adds and evicts strings one at a time, while this set is small,
-/// changes rarely and is rebuilt whole.
+/// The sprites the layers draw (markers, vessel chevrons, dots, AtoN and
+/// marine POI symbols), rasterised into one texture by the renderer, and
+/// where each landed. Labels are not here: they live in the
+/// <see cref="GlyphAtlas"/>, which evicts strings one at a time.
 ///
-/// <para><b>Room.</b> The texture is at most 4096 px a side (less where
-/// the GPU's textures are smaller); a sprite that does not fit comes back
-/// empty and is not drawn.</para>
+/// <para><b>Room.</b> A new sprite is drawn into the texture's free room; the
+/// ones there stay where they are. With no room left the texture is built
+/// again, whole, with room to spare. It is at most 4096 px a side (less
+/// where the GPU's textures are smaller); a sprite that does not fit comes
+/// back empty and is not drawn.</para>
 ///
-/// <para><b>Lifecycle.</b> The atlas is rebuilt, whole, when a sprite is
-/// added, when the device pixel ratio changes
-/// (<see cref="MapCamera.PixelRatioVersion"/>) and after a context restore
-/// (<see cref="Invalidate"/>). <see cref="Version"/> counts builds; a layer
-/// that wrote atlas rects into its records rebuilds them when it sees a new
-/// version.</para>
+/// <para><b>Themes.</b> A whole build leaves out the sprites nobody asked
+/// for or read since the theme changed (<see cref="ThemeChanged"/>): the
+/// ones in another theme's colours. One that is asked for or read again
+/// comes back in the next frame, under the same index.</para>
+///
+/// <para><b>Lifecycle.</b> The texture is built whole for a new device pixel
+/// ratio (<see cref="MapCamera.PixelRatioVersion"/>) and after a context
+/// restore (<see cref="Invalidate"/>) too. <see cref="Version"/> counts
+/// builds and additions; a layer that wrote atlas rects into its records
+/// rewrites them when it sees a new version.</para>
 /// </summary>
 public sealed class SpriteAtlas
 {
@@ -195,61 +200,145 @@ public sealed class SpriteAtlas
     private const int RectHeader = 2;
     private const int RectStride = 4;
 
-    private readonly List<SpriteSpec> _sprites = [];
-    private readonly Dictionary<SpriteSpec, int> _spriteIndex = [];
-    private AtlasRect[] _rects = [];
-    private double[] _specs = [];
-    private double[] _rectBuffer = [];
-    private long _builtForPixelRatioVersion = -1;
-    // Sprites the last build laid out.
-    private int _builtSprites;
-    private bool _stale = true;
+    private enum Place : byte
+    {
+        /// <summary>To be drawn into the texture.</summary>
+        Wanted,
+        /// <summary>In the texture, or left out of it for want of room (its
+        /// rect is empty).</summary>
+        Drawn,
+        /// <summary>Left out as another theme's.</summary>
+        Dropped,
+    }
 
-    /// <summary>Builds done; a new value means every rect may have moved.</summary>
+    private struct Entry
+    {
+        public SpriteSpec Spec;
+        public AtlasRect Rect;
+        public Place Place;
+        // The theme it was last asked for or read in.
+        public int Theme;
+    }
+
+    private Entry[] _entries = new Entry[32];
+    private int _count;
+    private readonly Dictionary<SpriteSpec, int> _index = [];
+    private double[] _specs = [];
+    private double[] _rects = [];
+    private int[] _sent = [];
+    private long _builtForPixelRatioVersion = -1;
+    private bool _wanted;
+    private bool _invalid = true;
+    private int _theme;
+    // The layers have read their rects since the theme changed: a sprite
+    // that has not been read is another theme's.
+    private bool _settled = true;
+
+    /// <summary>Builds and additions done; a new value means every rect may
+    /// have moved.</summary>
     public long Version { get; private set; }
 
-    public int SpriteCount => _sprites.Count;
+    internal int SpriteCount => _count;
 
-    /// <summary>The index of a sprite, adding it (and marking the atlas
-    /// for a rebuild) the first time it is asked for.</summary>
+    /// <summary>The index of a sprite, for good; it is drawn into the
+    /// atlas in the next frame when it is not there.</summary>
     public int Sprite(in SpriteSpec spec)
     {
-        if (_spriteIndex.TryGetValue(spec, out int index)) return index;
-        index = _sprites.Count;
-        _sprites.Add(spec);
-        _spriteIndex.Add(spec, index);
-        _stale = true;
+        if (!_index.TryGetValue(spec, out int index))
+        {
+            index = _count++;
+            if (index == _entries.Length) Array.Resize(ref _entries, 2 * index);
+            _entries[index].Spec = spec;
+            _index.Add(spec, index);
+            _wanted = true;
+        }
+        Use(ref _entries[index]);
         return index;
     }
 
-    /// <summary>Forces a rebuild (the context was restored and the atlas
+    /// <summary>Where sprite <paramref name="index"/> is, empty before it
+    /// was drawn or when it did not fit.</summary>
+    public AtlasRect SpriteRect(int index)
+    {
+        if ((uint)index >= (uint)_count) return default;
+        ref var entry = ref _entries[index];
+        Use(ref entry);
+        return entry.Rect;
+    }
+
+    /// <summary>Whether sprite <paramref name="index"/> is in the texture,
+    /// asked without wanting to draw it.</summary>
+    public bool Holds(int index) => (uint)index < (uint)_count && !_entries[index].Rect.IsEmpty;
+
+    private void Use(ref Entry entry)
+    {
+        entry.Theme = _theme;
+        if (entry.Place != Place.Dropped) return;
+        entry.Place = Place.Wanted;
+        _wanted = true;
+    }
+
+    /// <summary>The theme changed: the sprites not asked for or read from
+    /// here on go with the next whole build.</summary>
+    public void ThemeChanged()
+    {
+        _theme++;
+        _settled = false;
+    }
+
+    /// <summary>Forces a whole build (the context was restored and the atlas
     /// texture is gone).</summary>
-    public void Invalidate() => _stale = true;
+    public void Invalidate() => _invalid = true;
 
-    /// <summary>Whether the next <see cref="EnsureBuilt"/> will rebuild.</summary>
-    public bool NeedsBuild(long pixelRatioVersion) => _stale || pixelRatioVersion != _builtForPixelRatioVersion;
+    /// <summary>Whether the next <see cref="EnsureBuilt"/> has something to do.</summary>
+    public bool NeedsBuild(long pixelRatioVersion) =>
+        _wanted || _invalid || pixelRatioVersion != _builtForPixelRatioVersion;
 
-    /// <summary>Rebuilds the atlas through the bridge when it is stale;
-    /// returns whether it did. With no sprite nothing crosses to the
-    /// renderer.</summary>
+    /// <summary>Brings the texture up to date through the bridge; returns
+    /// whether it had to. With no sprite nothing crosses to the renderer.</summary>
     public bool EnsureBuilt(IGlBridge bridge, double devicePixelRatio, long pixelRatioVersion)
     {
         ArgumentNullException.ThrowIfNull(bridge);
         if (!NeedsBuild(pixelRatioVersion)) return false;
-        int sprites = _sprites.Count;
-        if (sprites == 0)
+        bool complete = true;
+        if (_invalid || pixelRatioVersion != _builtForPixelRatioVersion
+            || !Send(bridge, devicePixelRatio, whole: false, out _))
         {
-            _builtSprites = 0;
-            MarkBuilt(pixelRatioVersion);
-            return true;
+            // Until the renderer has taken it: a build that throws is tried
+            // again on the next frame, with the old rects.
+            _invalid = true;
+            Send(bridge, devicePixelRatio, whole: true, out complete);
         }
+        _wanted = false;
+        // A sprite was left out for want of room while the last theme's were
+        // still in: the next frame's build is without them.
+        _invalid = !complete && !_settled;
+        _settled = true;
+        _builtForPixelRatioVersion = pixelRatioVersion;
+        Version++;
+        return true;
+    }
 
-        int specLength = sprites * SpriteSpec.Stride;
-        if (_specs.Length < specLength) _specs = new double[specLength];
-        for (int i = 0; i < sprites; i++)
+    // Has the renderer draw the wanted sprites into the free room, or (whole)
+    // every sprite of this theme into a new texture. False when there was no
+    // room for the wanted ones, and nothing was drawn; `complete`: every
+    // sprite sent fitted.
+    private bool Send(IGlBridge bridge, double devicePixelRatio, bool whole, out bool complete)
+    {
+        complete = true;
+        if (_sent.Length < _entries.Length)
         {
-            var s = _sprites[i];
-            var d = _specs.AsSpan(i * SpriteSpec.Stride, SpriteSpec.Stride);
+            _sent = new int[_entries.Length];
+            _specs = new double[_entries.Length * SpriteSpec.Stride];
+            _rects = new double[RectHeader + _entries.Length * RectStride];
+        }
+        int count = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            ref readonly var entry = ref _entries[i];
+            if (whole ? _settled && entry.Theme != _theme && entry.Place != Place.Wanted : entry.Place != Place.Wanted) continue;
+            var s = entry.Spec;
+            var d = _specs.AsSpan(count * SpriteSpec.Stride, SpriteSpec.Stride);
             d[0] = (int)s.Shape;
             d[1] = s.SizePx;
             d[2] = s.StrokePx;
@@ -257,41 +346,32 @@ public sealed class SpriteAtlas
             d[4] = s.Stroke.Packed;
             d[5] = (int)s.Variant;
             d[6] = (int)s.Category;
+            _sent[count++] = i;
         }
-        int rectLength = RectHeader + sprites * RectStride;
-        if (_rectBuffer.Length < rectLength) _rectBuffer = new double[rectLength];
-        var rects = _rectBuffer.AsSpan(0, rectLength);
+        var rects = _rects.AsSpan(0, RectHeader + count * RectStride);
         rects.Clear();
-        // Marked built only once the renderer has taken it: a build that
-        // throws is tried again on the next frame, with the old rects.
-        bridge.BuildSprites(devicePixelRatio, _specs.AsSpan(0, specLength), rects);
-        MarkBuilt(pixelRatioVersion);
+        if (count > 0 && !bridge.BuildSprites(devicePixelRatio, whole, _specs.AsSpan(0, count * SpriteSpec.Stride), rects) && !whole)
+            return false;
 
-        if (_rects.Length < sprites) _rects = new AtlasRect[sprites];
-        Array.Clear(_rects);
-        _builtSprites = sprites;
-        double atlasW = rects[0], atlasH = rects[1];
-        if (!(atlasW > 0) || !(atlasH > 0)) return true;
-        double dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
-        for (int i = 0; i < sprites; i++)
+        if (whole)
         {
-            var r = rects.Slice(RectHeader + i * RectStride, RectStride);
+            for (int i = 0; i < _count; i++) (_entries[i].Rect, _entries[i].Place) = (default, Place.Dropped);
+        }
+        double atlasW = rects[0], atlasH = rects[1];
+        double dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
+        for (int k = 0; k < count; k++)
+        {
+            var r = rects.Slice(RectHeader + k * RectStride, RectStride);
             double x = r[0], y = r[1], w = r[2], h = r[3];
-            if (!(w > 0) || !(h > 0)) continue;
-            _rects[i] = new AtlasRect((float)(x / atlasW), (float)(y / atlasH),
-                (float)((x + w) / atlasW), (float)((y + h) / atlasH), (float)(w / dpr), (float)(h / dpr));
+            bool fits = atlasW > 0 && atlasH > 0 && w > 0 && h > 0;
+            complete &= fits;
+            ref var entry = ref _entries[_sent[k]];
+            entry.Place = Place.Drawn;
+            entry.Rect = fits
+                ? new AtlasRect((float)(x / atlasW), (float)(y / atlasH),
+                    (float)((x + w) / atlasW), (float)((y + h) / atlasH), (float)(w / dpr), (float)(h / dpr))
+                : default;
         }
         return true;
     }
-
-    private void MarkBuilt(long pixelRatioVersion)
-    {
-        _stale = false;
-        _builtForPixelRatioVersion = pixelRatioVersion;
-        Version++;
-    }
-
-    /// <summary>Where sprite <paramref name="index"/> is, empty before the
-    /// first build that included it or when it did not fit.</summary>
-    public AtlasRect SpriteRect(int index) => index >= 0 && index < _builtSprites ? _rects[index] : default;
 }

@@ -52,7 +52,7 @@ internal sealed class AisSceneChangeLog
         // its removal is not news; anything else is.
         if (!_what[slot].Has(AisSceneChange.Added))
         {
-            if (_removedCount == _removed.Length) Array.Resize(ref _removed, Math.Max(16, _removedCount * 2));
+            Buffers.EnsureCapacityKeeping(ref _removed, _removedCount + 1);
             _removed[_removedCount++] = new AisSlotRemoval(slot, context);
         }
         _what[slot] = AisSceneChange.None;
@@ -63,7 +63,7 @@ internal sealed class AisSceneChangeLog
     /// reports its trail's end. The spans are valid until the next call.</summary>
     public AisSceneChanges Take(ReadOnlySpan<AisTrail?> trails)
     {
-        if (_takenChanged.Length < _count) _takenChanged = new AisSlotChange[Math.Max(_count, _takenChanged.Length * 2)];
+        Buffers.EnsureCapacityDiscarding(ref _takenChanged, _count);
         int changed = 0;
         for (int i = 0; i < _count; i++)
         {
@@ -82,7 +82,7 @@ internal sealed class AisSceneChangeLog
         _count = 0;
 
         int removed = _removedCount;
-        if (_takenRemoved.Length < removed) _takenRemoved = new AisSlotRemoval[Math.Max(removed, _takenRemoved.Length * 2)];
+        Buffers.EnsureCapacityDiscarding(ref _takenRemoved, removed);
         _removed.AsSpan(0, removed).CopyTo(_takenRemoved);
         _removed.AsSpan(0, removed).Clear();
         _removedCount = 0;

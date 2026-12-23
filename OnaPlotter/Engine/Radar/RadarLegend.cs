@@ -17,15 +17,10 @@ namespace OnaPlotter.Engine.Radar;
 /// </summary>
 public sealed class RadarLegend
 {
-    /// <summary>Byte threshold for "low return" smoothing.</summary>
-    [JsonPropertyName("lowReturn")]
-    public int LowReturn { get; set; }
-
+    /// <summary>The first byte value above the weak band, 0 when the
+    /// server sends none. Its lowReturn and strongReturn are not read.</summary>
     [JsonPropertyName("mediumReturn")]
     public int MediumReturn { get; set; }
-
-    [JsonPropertyName("strongReturn")]
-    public int StrongReturn { get; set; }
 
     /// <summary>Byte value that marks the edge of a tracked ARPA
     /// target in the spoke stream. Null when the provider doesn't
@@ -152,10 +147,10 @@ internal sealed class LegendColorConverter : JsonConverter<RadarColor>
         return new RadarColor(r, g, b, a);
     }
 
-    public override void Write(Utf8JsonWriter writer, RadarColor value, JsonSerializerOptions options)
-    {
+    // "#RRGGBBAA", the form radarPaint.js reads: the Leaflet radar host hands
+    // its script the legend.
+    public override void Write(Utf8JsonWriter writer, RadarColor value, JsonSerializerOptions options) =>
         writer.WriteStringValue($"#{value.R:X2}{value.G:X2}{value.B:X2}{value.A:X2}");
-    }
 
     // Parses "#RRGGBB" or "#RRGGBBAA"; empty / malformed -> transparent black.
     private static RadarColor ParseHex(string? hex)

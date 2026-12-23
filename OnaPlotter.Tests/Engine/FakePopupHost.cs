@@ -9,6 +9,8 @@ internal sealed class FakePopupHost : IMapPopupHost
     public List<(int Id, MapAnchored Content)> Shown { get; } = [];
     public List<int> Hidden { get; } = [];
     public int Detaches { get; private set; }
+    /// <summary>Thrown by every call but <see cref="Attach"/> while set.</summary>
+    public Exception? Throws { get; set; }
 
     public void Attach(IMapPopupControl control) => Control = control;
 
@@ -16,11 +18,20 @@ internal sealed class FakePopupHost : IMapPopupHost
     {
         if (ReferenceEquals(Control, control)) Control = null;
         Detaches++;
+        if (Throws is { } ex) throw ex;
     }
 
-    public void Show(int id, MapAnchored content) => Shown.Add((id, content));
+    public void Show(int id, MapAnchored content)
+    {
+        if (Throws is { } ex) throw ex;
+        Shown.Add((id, content));
+    }
 
-    public void Hide(int id) => Hidden.Add(id);
+    public void Hide(int id)
+    {
+        if (Throws is { } ex) throw ex;
+        Hidden.Add(id);
+    }
 
     public (int Id, MapAnchored Content) Last => Shown[^1];
 }

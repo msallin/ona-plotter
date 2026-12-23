@@ -102,24 +102,30 @@ public sealed partial class GlKeyboard : IKeyboardInput
     /// <summary>Module path below the app base.</summary>
     public const string ModulePath = "./js/gl/glKeyboard.js";
 
+    // The listener's id in the module; 0 for none.
+    private int _id;
+
     public async Task AttachAsync(string[] keys, Action<string, bool> onKey)
     {
         await PageModules.Import(ModuleName, ModulePath);
-        Attach(keys, onKey);
+        await DetachAsync();
+        _id = Attach(keys, onKey);
     }
 
     public Task DetachAsync()
     {
-        if (PageModules.IsLoaded(ModuleName)) Detach();
+        int id = _id;
+        _id = 0;
+        if (id != 0) Detach(id);
         return Task.CompletedTask;
     }
 
     [JSImport("attach", ModuleName)]
-    private static partial void Attach(string[] keys,
+    private static partial int Attach(string[] keys,
         [JSMarshalAs<JSType.Function<JSType.String, JSType.Boolean>>] Action<string, bool> onKey);
 
     [JSImport("detach", ModuleName)]
-    private static partial void Detach();
+    private static partial void Detach(int id);
 }
 
 /// <summary>

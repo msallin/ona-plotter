@@ -77,8 +77,8 @@ public static class CameraExport
 /// anchor follows a resize). Every zoom and turn pivots on that anchor
 /// regardless of where the pinch or the cursor is, otherwise the next
 /// fix would yank the view back and the helm sees the chart jump. A pan
-/// breaks follow and raises <see cref="FollowDisengaged"/>
-/// (<see cref="PanBreaksFollow"/>).</para>
+/// breaks follow and raises <see cref="FollowDisengaged"/>, so the helm can
+/// look ahead without the next fix pulling the chart back.</para>
 ///
 /// <para><b>Viewport.</b> A non-positive width or height (a collapsed
 /// panel, a hidden tab, a layout pass before the canvas has a size)
@@ -125,9 +125,6 @@ public sealed class MapCamera
     /// release.</summary>
     public const double ZoomSnap = 0.5;
 
-    /// <summary>Zoom change of one zoom-button press or double-tap.</summary>
-    public const double ZoomDelta = 0.5;
-
     /// <summary>Follow offset the Leaflet chart uses (<c>followPan</c>): the
     /// boat 10 % of the viewport height above centre, so more chart lies
     /// ahead than astern.</summary>
@@ -146,7 +143,6 @@ public sealed class MapCamera
     private double _zoom;
     private double _bearingDeg;
     private long _settledVersion;
-    private bool _followDisplaced;
 
     // Derived from _zoom and _bearingDeg; recomputed whenever either
     // changes so per-frame reads (export, hit tests) do no trigonometry.
@@ -197,7 +193,7 @@ public sealed class MapCamera
     public event Action? FollowDisengaged;
 
     /// <summary>Raised when <see cref="Follow"/> takes over the centre from
-    /// a camera that was not following (or whose view a pan displaced).
+    /// a camera that was not following, or is armed (<see cref="ArmFollow"/>).
     /// The <see cref="GestureRecognizer"/> stops any coast here, so
     /// inertia from an earlier fling cannot break the follow it just
     /// engaged.</summary>
@@ -211,16 +207,6 @@ public sealed class MapCamera
 
     public double MinZoom { get; }
     public double MaxZoom { get; }
-
-    /// <summary>
-    /// Whether a pan turns follow mode off (true) or only displaces the
-    /// view until the next <see cref="Follow"/> update recentres it
-    /// (false, the Leaflet chart's behaviour).
-    /// Decided product behaviour (user decision 2026-12-20): a pan turns
-    /// follow off, so the helm can look ahead without the next fix pulling
-    /// the chart back.
-    /// </summary>
-    public bool PanBreaksFollow { get; set; } = true;
 
     /// <summary>World point at the viewport centre.</summary>
     public WorldPoint Center => _center;
@@ -263,6 +249,7 @@ public sealed class MapCamera
     /// current viewport (screen axes).</summary>
     public ScreenPoint FollowOffset => new(0, FollowOffsetFraction * ViewportHeight);
 
+    /// <summary>The follow target owns the centre.</summary>
     public bool IsFollowing => FollowTarget.HasValue;
 
     /// <summary>Follow is wanted but has no target yet (<see cref="ArmFollow"/>):
@@ -273,20 +260,16 @@ public sealed class MapCamera
     /// <summary>
     /// Wants follow before there is a target (follow on, no fix yet), so a
     /// pan in the meantime breaks it as it would break follow
-    /// (<see cref="PanBreaksFollow"/>, <see cref="FollowDisengaged"/>) and the
+    /// (<see cref="FollowDisengaged"/>) and the
     /// first fix does not pull the chart back. No-op while following.
     /// Changes nothing on screen.
     /// </summary>
     public void ArmFollow()
     {
-        if (!FollowTarget.HasValue) IsFollowArmed = true;
+        if (FollowTarget.HasValue || IsFollowArmed) return;
+        IsFollowArmed = true;
+        FollowEngaged?.Invoke();
     }
-
-    /// <summary>True while following and the follow target owns the
-    /// centre; false when a pan displaced the view
-    /// (<see cref="PanBreaksFollow"/> off) until the next
-    /// <see cref="Follow"/>.</summary>
-    public bool FollowOwnsCenter => FollowTarget.HasValue && !_followDisplaced;
 
     /// <summary>Monotonic counter bumped once per mutation that changed
     /// the picture; consumers cache per version (see the class remarks).</summary>
@@ -300,11 +283,6 @@ public sealed class MapCamera
 
     /// <summary>The screen point every zoom and turn pivots on while following.</summary>
     public ScreenPoint FollowAnchor => ViewportCenter + FollowOffset;
-
-    /// <summary>Rounds a zoom to the nearest <see cref="ZoomSnap"/> step,
-    /// halves rounding up as JavaScript's <c>Math.round</c> does (17.25
-    /// gives 17.5, 17.24 gives 17.0).</summary>
-    public static double SnapZoom(double zoom) => Math.Floor(zoom / ZoomSnap + 0.5) * ZoomSnap;
 
     /// <summary>
     /// The zoom step this camera's gestures land on: the wheel, the end of
@@ -337,13 +315,13 @@ public sealed class MapCamera
     {
         var before = Capture();
         SetViewportCore(width, height, devicePixelRatio);
-        if (FollowOwnsCenter) _center = CenterForAnchor(FollowTarget!.Value, FollowAnchor);
+        if (FollowTarget is { } target) _center = CenterForAnchor(target, FollowAnchor);
         Commit(before);
     }
 
     /// <summary>Moves the camera without animation. Null arguments keep
-    /// the current value. Does not touch follow mode: while the follow
-    /// target owns the centre, the centre argument is ignored.</summary>
+    /// the current value. Does not touch follow mode: while
+    /// following, the centre argument is ignored.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A given value is NaN
     /// or infinite.</exception>
     public void JumpTo(WorldPoint? center = null, double? zoom = null, double? bearingDeg = null)
@@ -356,7 +334,7 @@ public sealed class MapCamera
         var before = Capture();
         if (zoom is { } z) SetZoomCore(ClampZoom(z));
         SetBearingCore(bearing);
-        if (FollowOwnsCenter) _center = CenterForAnchor(FollowTarget!.Value, FollowAnchor);
+        if (FollowTarget is { } target) _center = CenterForAnchor(target, FollowAnchor);
         else if (center is { } c) _center = ClampCenter(c);
         Commit(before);
     }
@@ -368,27 +346,24 @@ public sealed class MapCamera
         double bearing = NormalizeBearing(bearingDeg);
         var before = Capture();
         SetBearingCore(bearing);
-        if (FollowOwnsCenter) _center = CenterForAnchor(FollowTarget!.Value, FollowAnchor);
+        if (FollowTarget is { } target) _center = CenterForAnchor(target, FollowAnchor);
         Commit(before);
     }
 
     /// <summary>
     /// Moves the map content by a screen vector, as a finger drag does:
     /// the world point under screen point <c>p</c> ends up under
-    /// <c>p + (dx, dy)</c>. Breaks follow mode (<see cref="PanBreaksFollow"/>).
+    /// <c>p + (dx, dy)</c>. Breaks follow mode
+    /// (<see cref="FollowDisengaged"/>).
     /// </summary>
     public void PanByScreen(double dx, double dy)
     {
         if (dx == 0 && dy == 0) return;
         if (!double.IsFinite(dx) || !double.IsFinite(dy)) throw new ArgumentOutOfRangeException(nameof(dx), "pan delta must be finite");
         var before = Capture();
-        bool disengage = (FollowTarget.HasValue || IsFollowArmed) && PanBreaksFollow;
-        if (disengage)
-        {
-            FollowTarget = null;
-            IsFollowArmed = false;
-        }
-        else if (FollowTarget.HasValue) _followDisplaced = true;
+        bool disengage = FollowTarget.HasValue || IsFollowArmed;
+        FollowTarget = null;
+        IsFollowArmed = false;
         var v = ScreenVectorToWorld(dx, dy);
         _center = ClampCenter(_center - v);
         Commit(before);
@@ -397,8 +372,8 @@ public sealed class MapCamera
 
     /// <summary>
     /// Changes the zoom keeping the world point under <paramref name="pivot"/>
-    /// fixed on screen. While the follow target owns the centre the pivot
-    /// is the <see cref="FollowAnchor"/> instead, so the boat stays put.
+    /// fixed on screen. While following the pivot is the
+    /// <see cref="FollowAnchor"/> instead, so the boat stays put.
     /// A zoom that clamps to the current value changes nothing (no
     /// <see cref="Version"/> bump, no bounds report).
     /// </summary>
@@ -408,10 +383,10 @@ public sealed class MapCamera
         double newZoom = ClampZoom(zoom);
         if (newZoom == _zoom) return;
         var before = Capture();
-        if (FollowOwnsCenter)
+        if (FollowTarget is { } target)
         {
             SetZoomCore(newZoom);
-            _center = CenterForAnchor(FollowTarget!.Value, FollowAnchor);
+            _center = CenterForAnchor(target, FollowAnchor);
         }
         else
         {
@@ -425,13 +400,13 @@ public sealed class MapCamera
     /// <summary>
     /// Sets the zoom and places <paramref name="world"/> under
     /// <paramref name="screen"/> in one change: the pinch's path, which
-    /// measures from the gesture start. While the follow target owns the
-    /// centre it zooms about the anchor instead.
+    /// measures from the gesture start. While following it zooms about the
+    /// anchor instead.
     /// </summary>
     public void ZoomPlacing(double zoom, WorldPoint world, ScreenPoint screen)
     {
         if (!double.IsFinite(zoom)) throw new ArgumentOutOfRangeException(nameof(zoom), zoom, "zoom must be finite");
-        if (FollowOwnsCenter)
+        if (IsFollowing)
         {
             ZoomAround(FollowAnchor, zoom);
             return;
@@ -440,18 +415,6 @@ public sealed class MapCamera
         var before = Capture();
         SetZoomCore(newZoom);
         _center = ClampCenter(CenterForAnchor(world, screen));
-        if (_center == before.Center && _zoom == before.Zoom) return;
-        if (FollowTarget.HasValue && _center != before.Center)
-        {
-            if (PanBreaksFollow)
-            {
-                FollowTarget = null;
-                Commit(before);
-                FollowDisengaged?.Invoke();
-                return;
-            }
-            _followDisplaced = true;
-        }
         Commit(before);
     }
 
@@ -463,10 +426,8 @@ public sealed class MapCamera
     /// Sets the centre and zoom in one change: a programmatic move such as
     /// one step of a pan, fit or fly animation. While following, a centre
     /// other than the one the follow target gives at that zoom is a pan:
-    /// it breaks follow (<see cref="PanBreaksFollow"/>, raising
-    /// <see cref="FollowDisengaged"/>) or displaces the view. A move that
-    /// leaves the follow target where it is (a zoom about the anchor) keeps
-    /// follow.
+    /// it breaks follow (<see cref="FollowDisengaged"/>). A move that leaves
+    /// the follow target where it is (a zoom about the anchor) keeps follow.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is NaN or infinite.</exception>
     public void MoveTo(WorldPoint center, double zoom)
@@ -477,21 +438,13 @@ public sealed class MapCamera
         var before = Capture();
         SetZoomCore(ClampZoom(zoom));
         var c = ClampCenter(center);
-        bool disengage = false;
-        if (FollowTarget is { } target && !(FollowOwnsCenter && c == CenterForAnchor(target, FollowAnchor)))
+        bool disengage = FollowTarget is { } target
+            ? c != CenterForAnchor(target, FollowAnchor)
+            : IsFollowArmed && c != before.Center;
+        if (disengage)
         {
-            if (PanBreaksFollow)
-            {
-                FollowTarget = null;
-                _followDisplaced = false;
-                disengage = true;
-            }
-            else _followDisplaced = true;
-        }
-        else if (IsFollowArmed && PanBreaksFollow && c != before.Center)
-        {
+            FollowTarget = null;
             IsFollowArmed = false;
-            disengage = true;
         }
         _center = c;
         Commit(before);
@@ -510,14 +463,13 @@ public sealed class MapCamera
     {
         if (!double.IsFinite(target.X) || !double.IsFinite(target.Y)) throw new ArgumentOutOfRangeException(nameof(target), "follow target must be finite");
         if (!double.IsFinite(offsetFraction)) throw new ArgumentOutOfRangeException(nameof(offsetFraction), offsetFraction, "follow offset must be finite");
-        bool engaging = !FollowOwnsCenter;
+        bool engaging = !IsFollowing;
         var before = Capture();
         // Keep the target continuous with the camera across the antimeridian.
         var unwrapped = new WorldPoint(Projection.UnwrapNear(target.X, _center.X), Math.Clamp(target.Y, 0.0, 1.0));
         FollowTarget = unwrapped;
         IsFollowArmed = false;
         FollowOffsetFraction = Math.Clamp(offsetFraction, -MaxFollowOffsetFraction, MaxFollowOffsetFraction);
-        _followDisplaced = false;
         _center = CenterForAnchor(unwrapped, FollowAnchor);
         Commit(before);
         if (engaging) FollowEngaged?.Invoke();
@@ -531,7 +483,6 @@ public sealed class MapCamera
         if (FollowTarget is null) return;
         var before = Capture();
         FollowTarget = null;
-        _followDisplaced = false;
         Commit(before);
     }
 

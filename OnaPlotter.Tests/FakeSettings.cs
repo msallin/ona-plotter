@@ -108,8 +108,8 @@ internal sealed class FakeSettings : IAppSettings
     public bool MarinePoiChandleryEnabled { get; set; } = false;
     public bool MarinePoiDrinkingWaterEnabled { get; set; } = false;
     public bool MarinePoiPumpOutEnabled { get; set; } = false;
-    public IReadOnlySet<string> EnabledChartIds => new HashSet<string>();
-    public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
+    public IReadOnlySet<string> EnabledChartIds { get; set; } = new HashSet<string>();
+    public IReadOnlySet<string> EnabledRouteIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> QuickBarChartIds => new HashSet<string>();
     public IReadOnlyList<string> ChartOrder => [];
     // Mutable backing so tests can pre-seed disabled rules; kept as
@@ -154,7 +154,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetMapOrientationAsync(string v) => Task.CompletedTask;
     public Task SetShipOrientationSourceAsync(string v) { ShipOrientationSource = v; return Task.CompletedTask; }
     public Task SetFollowBoatAsync(bool v) => Task.CompletedTask;
-    public Task SetLaylinesVisibleAsync(bool v) => Task.CompletedTask;
+    public Task SetLaylinesVisibleAsync(bool v) { LaylinesVisible = v; return Task.CompletedTask; }
     public Task SetShipLinesVisibleAsync(bool v) { ShipLinesVisible = v; return Task.CompletedTask; }
     public Task SetServerTrackVisibleAsync(bool v) { ServerTrackVisible = v; return Task.CompletedTask; }
     public Task SetServerTrackDurationAsync(string v) { ServerTrackDuration = v; return Task.CompletedTask; }
@@ -210,7 +210,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetDeadmanTimeoutMinutesAsync(double v) { DeadmanTimeoutMinutes = v; return Task.CompletedTask; }
     public Task SetDeadmanNightMinutesAsync(double v) { DeadmanNightMinutes = v; return Task.CompletedTask; }
     public Task SetSnoozeDurationMinutesAsync(int v) { SnoozeDurationMinutes = v; return Task.CompletedTask; }
-    public Task SetBigTypeAsync(bool v) => Task.CompletedTask;
+    public Task SetBigTypeAsync(bool v) { BigType = v; return Task.CompletedTask; }
     public Task SetExpandAllHudAsync(bool v) { ExpandAllHud = v; return Task.CompletedTask; }
     public Task SetSailingModeAsync(string v) => Task.CompletedTask;
     public Task SetOwnVesselTypeAsync(string v) { OwnVesselType = v; return Task.CompletedTask; }

@@ -18,8 +18,8 @@ internal interface IGeoVertex
 /// that plane scaled, rotated and shifted uniformly, so the leg nearest
 /// in world units is the leg nearest on screen at every zoom and bearing,
 /// and no camera is needed to pick it. Each leg goes the short way round
-/// the world, as it is drawn, and is compared in the world copy whose middle
-/// the position is nearest.</para>
+/// the world, as it is drawn, and counts in whichever world copy the position
+/// is nearest.</para>
 /// </summary>
 internal static class EditGeometry
 {
@@ -46,12 +46,18 @@ internal static class EditGeometry
             // as far from the tap in both its legs: a tie, to the bit.
             double worlds = Math.Round(b.X - a.X);
             double shift = Math.Round((a.X + b.X - worlds) / 2);
-            double d2 = SegmentMath.DistanceSquaredToSegment(default, new WorldPoint(a.X - shift, a.Y),
-                new WorldPoint(b.X - (worlds + shift), b.Y));
-            if (d2 < bestDistance2)
+            // The copy whose middle is nearest, and its neighbours: a slanted
+            // leg across the oceans can end closer to the tap in one of them.
+            for (int copy = -1; copy <= 1; copy++)
             {
-                bestDistance2 = d2;
-                best = k;
+                double x = shift + copy;
+                double d2 = SegmentMath.DistanceSquaredToSegment(default, new WorldPoint(a.X - x, a.Y),
+                    new WorldPoint(b.X - (worlds + x), b.Y));
+                if (d2 < bestDistance2)
+                {
+                    bestDistance2 = d2;
+                    best = k;
+                }
             }
             a = b;
         }

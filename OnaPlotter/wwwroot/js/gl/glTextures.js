@@ -13,8 +13,8 @@
 //
 // Uploads. Rows arrive as a MemoryView over WASM memory (a GpuTexture's
 // caller's span, e.g. RadarPolarImage.RowRun). They are copied into one
-// reused staging array (grown, never shrunk) and handed to texSubImage2D
-// with an offset, rows tightly packed (UNPACK_ALIGNMENT 1 for the call),
+// reused staging array (let go with the last texture) and handed to
+// texSubImage2D with an offset, rows tightly packed (UNPACK_ALIGNMENT 1 for the call),
 // uploaded as given (no premultiplication). Once the staging array has
 // reached the largest upload nothing here allocates per call. The staging
 // array is CPU memory (up to twice the largest upload), not in the bench's
@@ -62,6 +62,7 @@ export function createTextureStore(gl, maxSize) {
         gl.deleteTexture(entry.texture);
         textures.delete(id);
         bytes -= entry.width * entry.height * entry.bpp;
+        if (textures.size === 0) staging = new Uint8Array(0);
     }
 
     return {
@@ -151,6 +152,7 @@ export function createTextureStore(gl, maxSize) {
         forgetAll() {
             textures.clear();
             bytes = 0;
+            staging = new Uint8Array(0);
         },
 
         destroy() {

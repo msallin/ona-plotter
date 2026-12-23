@@ -449,6 +449,19 @@ test('write rule: a priority tie goes to the earlier byte, for history and for d
     assert.equal(wordAt(p, 10, 8), p.byteToRgba32[4]);
 });
 
+test('RadarPainter: an echo in the last cell is painted at any spoke length', () => {
+    stubDocument();
+    const lost = [];
+    for (let len = 4; len <= 1024; len++) {
+        const p = new RadarPainter(painterCfg({ maxSpokeLength: len }));
+        const data = new Uint8Array(len);
+        data[len - 1] = 10;
+        p.paintSpoke({ angle: 16, data }, 0, false, 0);
+        if (!p.imageData32.some(word => word !== 0)) lost.push(len);
+    }
+    assert.deepEqual(lost, []);
+});
+
 test('write rule: the sparse fill bridges a gap under n/32 and never one of exactly n/32', () => {
     stubDocument();
     const p = new RadarPainter(painterCfg({ spokesPerRevolution: 1024, maxSpokeLength: 512, hasSparseSpokes: true }));

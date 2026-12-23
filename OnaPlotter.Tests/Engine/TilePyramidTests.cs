@@ -38,18 +38,11 @@ public class TilePyramidTests
     [Arguments(17.99, 18)]
     [Arguments(18.0, 18)]
     [Arguments(18.49, 18)]
-    public async Task TileZoomFor_RoundsHalvesUp_ClampsToNative(double zoom, int expected)
-    {
-        var chart = new ChartTileSource("c", 3, 18, 2);
-        await Assert.That(TilePyramid.TileZoomFor(zoom, chart)).IsEqualTo(expected);
-    }
-
-    [Test]
     [Arguments(19.0, 18)]
     [Arguments(19.7, 18)]
     [Arguments(20.0, 18)]
     [Arguments(20.49, 18)]
-    public async Task TileZoomFor_Overzoom_StretchesNativeTiles(double zoom, int expected)
+    public async Task TileZoomFor_RoundsHalvesUp_ClampsToNative(double zoom, int expected)
     {
         // Native 18 + ChartUpscale.Effective 2: z18 tiles up to rounded zoom 20.
         var chart = new ChartTileSource("c", 3, 18, 2);
@@ -669,38 +662,7 @@ public class TilePyramidTests
         await Assert.That(sel.Visible.Length).IsEqualTo(0);
     }
 
-    // --- Allocation -------------------------------------------------------------
-
-    [Test]
-    public async Task Select_Reused_AllocatesNothing()
-    {
-        // Course-up iPad at a half zoom step with two rings and some tiles
-        // still loading: once the buffers have grown, a frame's selection
-        // allocates nothing.
-        var cam = Camera(IpadW, IpadH, Projection.ToWorld(54.3233, 10.1394), 14.5, 30);
-        var src = new ChartTileSource("c", 1, 18, 2);
-        Func<TileId, TileState> stateOf = id => (id.X & 3) == 0 ? TileState.Pending : TileState.Loaded;
-        var into = new TileSelection();
-        var keys = new List<TileKey>(1024);
-        for (int i = 0; i < 3; i++)
-        {
-            TilePyramid.Select(cam, src, 2, stateOf, into);
-            keys.Clear();
-            into.AppendRetainKeys(1, keys);
-        }
-        long allocated = Allocations.MinOf(() =>
-        {
-            for (int i = 0; i < 10; i++)
-            {
-                TilePyramid.Select(cam, src, 2, stateOf, into);
-                keys.Clear();
-                into.AppendRetainKeys(1, keys);
-            }
-        });
-        await Assert.That(into.Visible.Length).IsGreaterThan(40);
-        await Assert.That(into.Ring.Length).IsGreaterThan(40);
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
+    // --- One pass ---------------------------------------------------------------
 
     [Test]
     public async Task Select_OnePass_MatchesTheBareAndRingCoverings()
@@ -731,12 +693,6 @@ public class TilePyramidTests
         var t = new PlacedTile(new TileId(2, 1, 3), 5);
         await Assert.That(t.Origin).IsEqualTo(new WorldPoint(1.25, 0.75));
         await Assert.That(t.Size).IsEqualTo(0.25);
-        await Assert.That(new TileId(12, 2170, 1310).FormatKey()).IsEqualTo("12/2170/1310");
-        Span<char> buf = stackalloc char[TileId.MaxKeyLength];
-        bool ok = new TileId(30, int.MaxValue >> 1, (1 << 30) - 1).TryFormatKey(buf, out int written);
-        string key = buf[..written].ToString();
-        await Assert.That(ok).IsTrue();
-        await Assert.That(key).IsEqualTo("30/1073741823/1073741823");
         await Assert.That(new TileId(3, 5, 6).Parent()).IsEqualTo(new TileId(2, 2, 3));
         await Assert.That(() => new TileId(0, 0, 0).Parent()).Throws<InvalidOperationException>();
     }

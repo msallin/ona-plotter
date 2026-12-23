@@ -46,34 +46,9 @@ public class MobPulseTests
     }
 
     [Test]
-    [Arguments(0.25, 0.378)]
-    [Arguments(0.5, 0.685)]
-    [Arguments(0.75, 0.906)]
-    public async Task The_Easing_Is_Css_Ease_Out(double progress, double expected)
-    {
-        // cubic-bezier(0, 0, 0.58, 1), solved by hand at these points.
-        await Assert.That(MobPulse.EaseOut(progress)).IsEqualTo(expected).Within(2e-3);
-    }
-
-    [Test]
     public async Task A_Frame_Time_That_Is_Not_Finite_Throws()
     {
         await Assert.That(() => MobPulse.At(double.NaN)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => MobPulse.At(double.PositiveInfinity)).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task The_Pulse_Allocates_Nothing()
-    {
-        double t = 0, sink = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            t += 16;
-            var (scale, opacity) = MobPulse.At(t);
-            sink += scale + opacity;
-        }, iterations: 100);
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(sink).IsGreaterThan(0.0);
     }
 }

@@ -309,30 +309,6 @@ public class MapFrameSwapTests
     }
 
     [Test]
-    public async Task ReplaceSource_PastTheDeadline_TheDrawnChartLosingCoverage_LetsItIn()
-    {
-        // A reply for the drawn chart re-checks too: once its coverage falls
-        // to the staged one's (a texture lost), the swap goes through.
-        var r = new FrameRig();
-        r.Cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
-        r.Tick();
-        var osm = r.Chart(Osm).Selection.Visible.ToArray();
-        r.Load(new TileKey(Osm, osm[0].Id));
-        r.Load(new TileKey(Osm, osm[1].Id));
-        r.Tick();
-        var v2 = r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now);
-        r.Tick();
-        // The staged chart has the drawn chart's tile 1, not its tile 0.
-        r.Load(new TileKey(OsmV2, osm[1].Id));
-        r.Now += MapFrame.SwapTimeoutMs;
-        r.Tick();
-        await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
-        r.Frame.OnTileLost(r.Sink.IdOf(new TileKey(Osm, osm[0].Id)), r.Now);
-        r.Tick();
-        await Assert.That(r.Sink.Swaps).IsEquivalentTo([(Osm, OsmV2)], CollectionOrdering.Matching);
-    }
-
-    [Test]
     public async Task ReplaceSource_ARepublishWhoseTilesAll404_KeepsTheDrawnChart()
     {
         // A broken path in a republish: every staged tile 404s. Complete,
@@ -568,7 +544,7 @@ public class MapFrameSwapTests
     [Test]
     public async Task IsSwapStalled_NotAfterTheFourthFailure_AfterTheFifth()
     {
-        // The threshold is a contract value (Appendix E): pinned literally.
+        // The threshold is a contract value (§8.4): pinned literally.
         var (four, _) = StuckSwap(4);
         await Assert.That(four.Frame.IsSwapStalled(Osm)).IsFalse();
         var (five, _) = StuckSwap(5);

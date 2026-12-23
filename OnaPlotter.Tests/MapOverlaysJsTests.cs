@@ -182,43 +182,6 @@ public class MapOverlaysJsTests
     }
 
     [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapOverlaysJs(fake);
-
-        sut.MarkDisposed();
-        await sut.AddChartLayerAsync("c", "u", 1, 18, 1.0, null, 0, "", false);
-        await sut.RemoveChartLayerAsync("c");
-        await sut.SetWeatherOverlayAsync("u", 1.0);
-        await sut.ClearWeatherOverlayAsync();
-        await sut.SetColoredTrackAsync(Array.Empty<OnaPlotter.Utilities.TrackPolylineRun>());
-        await sut.ClearServerTrackAsync();
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapOverlaysJs(fake);
-
-        await sut.ClearWeatherOverlayAsync();
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapOverlaysJs(fake);
-
-        await sut.SetServerTrackClipToBoundsAsync(true);
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task JsException_Propagates()
     {
         var fake = new RecordingJsRef { ThrowJsExceptionNext = true };

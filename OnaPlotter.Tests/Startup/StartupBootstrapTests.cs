@@ -96,7 +96,6 @@ public class StartupBootstrapTests
             new CapturingLogger());
 
         var start = sut.StartAsync(CancellationToken.None);
-        await Task.Delay(50);
         await Assert.That(start.IsCompleted).IsFalse();
         await Assert.That(order.Contains("activate")).IsFalse();
 
@@ -131,7 +130,6 @@ public class StartupBootstrapTests
         var sut = new SettingsBootstrap(settings);
 
         var start = sut.StartAsync(CancellationToken.None);
-        await Task.Delay(50);
         await Assert.That(start.IsCompleted).IsFalse();
 
         init.SetResult();

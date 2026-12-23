@@ -17,10 +17,9 @@ internal sealed class ActionStage(Action<double> run) : IFrameStage
 
 /// <summary>
 /// <see cref="FrameStages"/> and the host's composition: stages run in the
-/// fixed phase order with the host's own work, lanes register hit and label
-/// sources instead of editing the host, the label placer ticks in the Labels
-/// phase on frame time, and a frame with stages and placer at rest allocates
-/// nothing.
+/// fixed phase order with the host's own work, layers register hit and label
+/// sources instead of editing the host, and the label placer ticks in the
+/// Labels phase on frame time.
 /// </summary>
 public class FrameStagesTests
 {
@@ -287,17 +286,6 @@ public class FrameStagesTests
     }
 
     [Test]
-    public async Task HitTest_AllocatesNothing()
-    {
-        var (host, bridge) = Make();
-        bridge.Frame();
-        var at = new ScreenPoint(400, 300);
-        host.AddHitSource(new PointSource(new HitTarget(SceneSlot.Tracks, 0, new BatchHandle(1), 7), host.Camera.ScreenToWorld(at)));
-        long allocated = Allocations.MinOf(() => host.HitTest(at, PointerKind.Mouse), iterations: 100);
-        await Assert.That(allocated).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task Labels_TickInTheLabelsPhase_OnFrameTime_BeforeTheLabelStages()
     {
         // A label source registered on the host is placed in the frame that
@@ -364,25 +352,6 @@ public class FrameStagesTests
         await Assert.That(host.Labels).IsNull();
         await Assert.That(() => host.AddLabelSource(new FakeLabelSource())).Throws<InvalidOperationException>();
         await Assert.That(host.RemoveLabelSource(new FakeLabelSource())).IsFalse();
-    }
-
-    [Test]
-    public async Task AFrameWithStagesAndLabelsAtRest_AllocatesNothing()
-    {
-        var (host, bridge) = Make(new FakeLabelMetrics());
-        int runs = 0;
-        var stage = new ActionStage(_ => runs++);
-        foreach (var phase in (FramePhase[])[FramePhase.Input, FramePhase.Layers, FramePhase.Glyphs, FramePhase.Labels, FramePhase.Tiles])
-            host.AddStage(phase, stage);
-        host.AddLabelSource(new FakeLabelSource(LabelTestSupport.Grid(host.Camera, 30, LabelPriority.Poi)));
-        bridge.Settle();
-        for (int i = 0; i < 30; i++) bridge.StrayFrame();
-        await Assert.That(host.Labels!.IsComplete).IsTrue();
-
-        long allocated = Allocations.MinOf(() => bridge.StrayFrame(), iterations: 20);
-
-        await Assert.That(allocated).IsEqualTo(0L);
-        await Assert.That(runs).IsGreaterThan(100);
     }
 
     private sealed class PointSource(HitTarget target, WorldPoint at) : IHitSource

@@ -41,14 +41,23 @@ public class MainLayoutMapTopbarTests
         public Task LogoutAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class NoCourseApi : ICourseApi
+    /// <summary>A server without a course, or on <see cref="ActiveRoute"/>.</summary>
+    private sealed class FakeCourseApi : ICourseApi
     {
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public ActiveRoutePoint? ActiveRoute { get; set; }
+        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default)
+            => Task.FromResult(ApiResult<ActiveRoutePoint?>.Ok(ActiveRoute));
         private static readonly Task<ApiResult> Ok = Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => Ok;
         public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => Ok;
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => Ok;
-        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default) => Ok;
+        /// <summary>The next waypoints asked for, oldest first.</summary>
+        public List<int> PointIndexes { get; } = [];
+        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
+        {
+            PointIndexes.Add(pointIndex);
+            return Ok;
+        }
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Ok;
     }
 
@@ -63,6 +72,7 @@ public class MainLayoutMapTopbarTests
         public required BunitJSModuleInterop Theme { get; init; }
         public required SignalkClient Signalk { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
+        public required FakeCourseApi Course { get; init; }
 
         public IEnumerable<string> MapCalls(string id)
             => Map.Calls.Where(c => c.id == id).Select(c => c.id);
@@ -91,6 +101,7 @@ public class MainLayoutMapTopbarTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var settings = new FakeSettings { Theme = theme };
         var toasts = new FakeToastService();
+        var course = new FakeCourseApi();
         var notifications = new ServerNotificationStore();
         var alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance,
             NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create())], time, settings);
@@ -105,7 +116,7 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IAlarmManager>(alarms);
-        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, new NoCourseApi(), alarms, notifications, toasts, time));
+        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, course, alarms, notifications, toasts, time));
         ctx.Services.AddSingleton(new UpdateChecker(new HttpClient(), time));
         ctx.Services.AddSingleton(new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance));
         ctx.Services.AddSingleton(new StaleDataMonitor(signalk, time));
@@ -130,7 +141,7 @@ public class MainLayoutMapTopbarTests
         {
             Ctx = ctx, Settings = settings, Cut = cut,
             Map = mapJs.Modules[LeafletMapEngineSession.ModulePath], Theme = themeModule,
-            Signalk = signalk, Notifications = notifications,
+            Signalk = signalk, Notifications = notifications, Course = course,
         };
     }
 
@@ -139,6 +150,27 @@ public class MainLayoutMapTopbarTests
 
     private static Task FlipOsSchemeAsync(Rig rig, bool dark)
         => rig.Cut.InvokeAsync(() => rig.Cut.Instance.OnSystemColorSchemeChanged(dark));
+
+    [Test]
+    public async Task Next_WP_On_The_Arrival_Banner_Moves_The_Route_On_And_Takes_The_Banner_Away()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        rig.Settings.AutoAdvanceWaypoints = false;
+        rig.Course.ActiveRoute = new("/resources/routes/a", 3, false);
+        rig.Signalk.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+        rig.Signalk.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        rig.Signalk.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        rig.Signalk.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
+        await rig.Cut.InvokeAsync(rig.Ctx.Services.GetRequiredService<AutoAdvanceService>().OnDataChanged);
+        await rig.Cut.InvokeAsync(() =>
+            rig.Notifications.Apply("notifications.navigation.arrivalCircleEntered", "alert", "arrived"));
+        await Assert.That(rig.Course.PointIndexes).IsEmpty();
+
+        await rig.Cut.Find("button.alarm-action").ClickAsync(new());
+
+        await Assert.That(rig.Course.PointIndexes).IsEquivalentTo([4]);
+        await Assert.That(rig.Cut.FindAll(".alarm-body")).IsEmpty();
+    }
 
     [Test]
     public async Task Next_WP_On_A_Server_Banner_Is_Redrawn_With_The_Leg()
@@ -165,6 +197,23 @@ public class MainLayoutMapTopbarTests
         await rig.Cut.InvokeAsync(() => rig.Notifications.Clear(path));
         await rig.Cut.InvokeAsync(() => rig.Notifications.Apply(path, "alert", "arrived"));
         await Assert.That(Buttons()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task The_Banner_At_The_Last_Waypoint_Offers_No_Next_One()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        rig.Signalk.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+        rig.Signalk.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        rig.Signalk.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        rig.Signalk.Data.Apply("navigation.course.activeRoute.pointIndex", 8);
+        await rig.Cut.InvokeAsync(rig.Ctx.Services.GetRequiredService<AutoAdvanceService>().OnDataChanged);
+
+        await rig.Cut.InvokeAsync(() =>
+            rig.Notifications.Apply("notifications.navigation.arrivalCircleEntered", "alert", "arrived"));
+
+        await Assert.That(rig.Cut.FindAll(".alarm-body")).Count().IsEqualTo(1);
+        await Assert.That(rig.Cut.FindAll("button.alarm-action").Select(b => b.TextContent.Trim())).DoesNotContain("Next WP");
     }
 
     [Test]

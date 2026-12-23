@@ -1,8 +1,8 @@
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// The easing curves of the Leaflet chart's camera animations, so a GL
-/// chart moves as the helm's hands know it. Each maps progress
+/// The easing curves of the Leaflet chart's camera animations and its CSS
+/// pulses, so a GL chart moves as the helm's hands know it. Each maps progress
 /// <c>p</c> in [0, 1] to eased progress, with 0 at 0 and 1 at 1 exactly.
 /// Allocation free.
 /// </summary>
@@ -57,6 +57,25 @@ public static class Easing
 
     /// <summary>CSS <c>ease-out</c>, the chart's turn.</summary>
     public static double EaseOut(double p) => CubicBezier(p, 0, 0, 0.58, 1);
+
+    /// <summary>CSS <c>ease-in-out</c>, <c>cubic-bezier(0.42, 0, 0.58, 1)</c>.</summary>
+    public static double EaseInOut(double p) => CubicBezier(p, 0.42, 0, 0.58, 1);
+
+    /// <summary>A keyframe reached half way and left again, as a CSS pulse
+    /// with one <c>50%</c> keyframe and <c>ease-in-out</c> runs: 0 at both
+    /// ends of <paramref name="p"/>, 1 at a half, each half eased in and
+    /// out.</summary>
+    public static double ThereAndBack(double p) => EaseInOut(p < 0.5 ? 2 * p : 2 - 2 * p);
+
+    /// <summary>Where time <paramref name="t"/> falls in an animation that
+    /// repeats every <paramref name="period"/> (both in one unit), in
+    /// [0, 1); a period starts at every multiple of it, before 0
+    /// too.</summary>
+    public static double Phase(double t, double period)
+    {
+        double p = t % period / period;
+        return p < 0 ? p + 1 : p;
+    }
 
     // One coordinate of the curve with end points 0 and 1.
     private static double Bezier(double s, double c1, double c2)

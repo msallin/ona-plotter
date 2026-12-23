@@ -189,8 +189,7 @@ public class NotesSectionTests
                 this, n => deleted = n)));
         Expand(cut);
 
-        cut.FindAll("button[title='Delete note']")[0].Click();
-        await Task.Delay(10);
+        await cut.FindAll("button[title='Delete note']")[0].ClickAsync(new());
 
         await Assert.That(deleted).IsNotNull();
         await Assert.That(deleted!.Id).IsEqualTo("n1");
@@ -209,8 +208,7 @@ public class NotesSectionTests
                 this, n => deleted = n)));
         Expand(cut);
 
-        cut.FindAll("button[title='Delete note']")[0].Click();
-        await Task.Delay(10);
+        await cut.FindAll("button[title='Delete note']")[0].ClickAsync(new());
 
         await Assert.That(deleted).IsNull();
     }

@@ -26,8 +26,11 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <see cref="LengthRestartWorld"/>, the trail is rewritten from length 0,
 /// so the float the shader scales by the zoom never loses the dash
 /// pattern's precision.</para>
+/// <para><b>Out of view.</b> A trail whose box the viewport does not touch
+/// is hidden (<see cref="Cull"/>): it draws nothing and uploads nothing until
+/// it comes into view.</para>
 /// <para>A target that leaves frees its stream for the next vessel in its
-/// slot. Steady appends and trims allocate nothing.</para>
+/// slot, and its records. Steady appends and trims allocate nothing.</para>
 /// </summary>
 internal sealed class AisTrails
 {
@@ -35,9 +38,13 @@ internal sealed class AisTrails
     public const float DashPx = 2;
     public const float GapPx = 4;
 
-    /// <summary>Records per chunk: a five-minute trail is a few chunks, and
-    /// a fix re-uploads at most two of them.</summary>
-    public const int RecordsPerChunk = 64;
+    /// <summary>Records per chunk: a five-minute trail is one chunk, or two
+    /// while it slides across a boundary, so it takes that many draws, and
+    /// uploads of at most 9 KB each per fix.</summary>
+    public const int RecordsPerChunk = 256;
+
+    // Half the line, and the pixel its edge is smoothed over.
+    private const double ReachPx = WidthPx / 2 + 1;
 
     /// <summary>Path length (world units, about 2.5 km) past which a trail's
     /// lengths restart from 0: at zoom 24 its float32 then errs by under a
@@ -53,11 +60,17 @@ internal sealed class AisTrails
         public long First;
         public long End;
         public WorldPoint Origin;
+        // The box around the records, where they are drawn.
+        public WorldPoint Min;
+        public WorldPoint Max;
         public bool Live;
     }
 
     private readonly SceneBuffers _scene;
     private Stream?[] _streams = [];
+    // The camera version the trails were last culled for; -1 after a trail
+    // changed.
+    private long _culledFor = -1;
 
     public AisTrails(SceneBuffers scene) => _scene = scene;
 
@@ -114,7 +127,20 @@ internal sealed class AisTrails
         }
         stream.First = first;
         stream.End = end;
+        Bound(stream);
         Publish(stream, from);
+        _culledFor = -1;
+    }
+
+    /// <summary>Shows the trails the viewport touches and hides the rest;
+    /// free while neither the camera nor a trail changed.</summary>
+    public void Cull(MapCamera camera)
+    {
+        if (camera.Version == _culledFor) return;
+        var view = new ViewBox(camera);
+        foreach (var stream in _streams)
+            if (stream is { Live: true }) stream.Batch.Show(view.Touches(stream.Min, stream.Max, ReachPx));
+        _culledFor = camera.Version;
     }
 
     /// <summary>Drops slot <paramref name="slot"/>'s trail; the stream waits
@@ -123,7 +149,6 @@ internal sealed class AisTrails
     {
         if ((uint)slot < (uint)_streams.Length && _streams[slot] is { } stream) Clear(stream);
     }
-
 
     /// <summary>Takes every stream out of the scene for good.</summary>
     public void Destroy()
@@ -134,7 +159,7 @@ internal sealed class AisTrails
 
     private Stream StreamFor(int slot)
     {
-        if (_streams.Length <= slot) Array.Resize(ref _streams, Math.Max(slot + 1, Math.Max(16, _streams.Length * 2)));
+        Buffers.EnsureCapacityKeeping(ref _streams, slot + 1);
         return _streams[slot] ??= new Stream(new ChunkedBatch(_scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats,
             RecordsPerChunk));
     }
@@ -145,6 +170,8 @@ internal sealed class AisTrails
         stream.Batch.Remove();
         stream.Live = false;
         stream.First = stream.End = 0;
+        stream.Ring = [];
+        stream.Mask = -1;
     }
 
     // The length a held record starts at, 0 for one not held.
@@ -181,6 +208,23 @@ internal sealed class AisTrails
         }
         stream.Ring = ring;
         stream.Mask = grown - 1;
+    }
+
+    // The box around the records held, every point of which starts or ends one.
+    private static void Bound(Stream stream)
+    {
+        float minX = float.PositiveInfinity, minY = minX, maxX = float.NegativeInfinity, maxY = maxX;
+        for (long k = stream.First; k < stream.End; k++)
+        {
+            var r = stream.Ring.AsSpan((int)(k & stream.Mask) * LineRecord.Floats, LineRecord.Floats);
+            float x0 = r[LineRecord.X0], y0 = r[LineRecord.Y0], x1 = r[LineRecord.X1], y1 = r[LineRecord.Y1];
+            minX = Math.Min(minX, Math.Min(x0, x1));
+            minY = Math.Min(minY, Math.Min(y0, y1));
+            maxX = Math.Max(maxX, Math.Max(x0, x1));
+            maxY = Math.Max(maxY, Math.Max(y0, y1));
+        }
+        stream.Min = new WorldPoint(stream.Origin.X + minX, stream.Origin.Y + minY);
+        stream.Max = new WorldPoint(stream.Origin.X + maxX, stream.Origin.Y + maxY);
     }
 
     // Hands the records [First, End) to the stream as the ring's two halves.

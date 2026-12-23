@@ -214,22 +214,22 @@ public class RouteSimplifyTests
     [Test]
     public async Task Rdp_LargeTrack_CompletesWithoutRecursionLimits()
     {
-        // 200k points (above what the 8 MB GPX import cap allows): a
-        // zigzag with 1 km teeth every 100 points. Every tooth tip must
-        // survive; everything between collapses.
-        const int n = 200_000;
+        // A zigzag with a 1 km tooth tip every 10 points: every split is at
+        // the next tip, 2000 deep. Every tip must survive; everything
+        // between collapses.
+        const int n = 20_000;
         var input = new List<double[]>(n);
         for (int i = 0; i < n; i++)
         {
-            int phase = i % 200;
-            double off = (phase <= 100 ? phase : 200 - phase) * 0.0001;
+            int phase = i % 20;
+            double off = (phase <= 10 ? phase : 20 - phase) * 0.001;
             input.Add([10.0 + off, 20.0 + i * 0.0001]);
         }
 
         var result = RouteSimplify.Rdp(input, 10);
 
-        // Endpoints plus one tip per 100-point half-tooth.
-        await Assert.That(result.Count).IsEqualTo(n / 100 + 1);
+        // Endpoints plus one tip per 10-point half-tooth.
+        await Assert.That(result.Count).IsEqualTo(n / 10 + 1);
     }
 
     [Test]

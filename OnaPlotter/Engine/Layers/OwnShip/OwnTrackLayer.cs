@@ -55,7 +55,7 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
     private readonly CameraOrigin _origin = new();
     private readonly float[] _trailRing = new float[TrackRuns.LeafletMaxSegments * LineRecord.Floats];
     private Rgba[] _palette = [];
-    private bool _night;
+    private long _themeVersion;
 
     // The trail encoded in _trailRing: segments up to _encodedEnd, relative
     // to _encodedOrigin. A segment never changes once stored, so only the
@@ -80,7 +80,6 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
     private readonly Action<GeoBounds> _onBounds;
     private LogGate _seedFailed = LogGate.UntilRecovered();
     private LogGate _appendFailed = LogGate.UntilRecovered();
-    private LogGate _serverFailed = LogGate.UntilRecovered();
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
@@ -108,9 +107,6 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
     /// <summary>The trail and server-track streams (tests).</summary>
     internal ChunkedBatch TrailBatch => _trail;
     internal ChunkedBatch ServerBatch => _server;
-
-    /// <summary>The server-track segments drawn (tests).</summary>
-    internal int ServerSegments => _serverCount;
 
     /// <summary>Server-track splits done (tests).</summary>
     internal int SplitCount { get; private set; }
@@ -191,17 +187,6 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
         return Task.CompletedTask;
     }
 
-    public Task SetNightModeAsync(bool enabled)
-    {
-        if (_disposed || enabled == _night) return Task.CompletedTask;
-        _night = enabled;
-        ResolvePalette();
-        _trailReencode = true;
-        _serverEncodeDirty = true;
-        TrailChanged();
-        return Task.CompletedTask;
-    }
-
     // --- ITrackExtent ------------------------------------------------------------------------
 
     /// <summary>The trail's bounding box (Leaflet's <c>trackLayer.getBounds()</c>);
@@ -237,6 +222,8 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
 
     void IFrameStage.Run(double t)
     {
+        if (_host.Theme.Version != _themeVersion && ResolvePalette())
+            _trailReencode = _trailDirty = _serverEncodeDirty = true;
         var camera = _host.Camera;
         // A clipped track follows the view once it rests or a follow pan
         // moves it (Leaflet's moveend): split again when it left the clip.
@@ -320,24 +307,21 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
         SplitCount++;
         _clip = null;
         _serverCount = 0;
-        if (_serverCoords is not { } coords) return;
+        if (_serverCoords is not { } coords)
+        {
+            // A day's track is megabytes: not kept for the next one.
+            _serverSegments = [];
+            _serverRecords = [];
+            return;
+        }
         if (_serverSegments.Length < coords.Length - 1) _serverSegments = new TrackSegment[coords.Length - 1];
-        try
+        if (_clipToBounds)
         {
-            if (_clipToBounds)
-            {
-                var clip = TrackSplit.ClipFor(camera.VisibleBounds());
-                _clip = clip;
-                _serverCount = TrackSplit.Split(coords, clip, _serverSegments);
-            }
-            else _serverCount = TrackSplit.Split(coords, _serverSegments);
-            _serverFailed.Recover();
+            var clip = TrackSplit.ClipFor(camera.VisibleBounds());
+            _clip = clip;
+            _serverCount = TrackSplit.Split(coords, clip, _serverSegments);
         }
-        catch (ArgumentException ex)
-        {
-            _serverCount = 0;
-            if (_serverFailed.ShouldLog()) _logger.LogWarning(ex, "[map] server track refused: {Reason}", ex.Message);
-        }
+        else _serverCount = TrackSplit.Split(coords, _serverSegments);
     }
 
     private void WriteServer()
@@ -367,11 +351,18 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
             (float)(s.End.Y - origin.Y), 0, WidthPx, 0, 0, color);
     }
 
-    private void ResolvePalette()
+    // Reads the speed colours off the theme, night mode's or the day's; true
+    // when they changed.
+    private bool ResolvePalette()
     {
-        var css = SpeedColor.PaletteFor(_night);
-        if (_palette.Length != css.Length) _palette = new Rgba[css.Length];
-        for (int i = 0; i < css.Length; i++) _palette[i] = Rgba.FromPacked(_host.Bridge.ResolveColor(css[i])).WithOpacity(Opacity);
+        var theme = _host.Theme;
+        var css = SpeedColor.PaletteFor(theme.IsNight);
+        var palette = new Rgba[css.Length];
+        for (int i = 0; i < css.Length; i++) palette[i] = theme.Color(css[i]).WithOpacity(Opacity);
+        _themeVersion = theme.Version;
+        if (palette.AsSpan().SequenceEqual(_palette)) return false;
+        _palette = palette;
+        return true;
     }
 
     /// <summary>Takes the layer off the engine and its batches out of the

@@ -6,12 +6,11 @@
 // Pages are a fixed number of layers (about 16 MB each at 256 px), added
 // when a size class is full and deleted when one empties, so a layer never
 // moves and a batch's layer indices stay valid while its tiles are
-// resident (the engine never evicts a tile it draws). The engine's texture
-// accounting (MapFrame.TextureBytes) counts the tiles; `allocatedBytes` is
-// what the pages hold on the GPU, which the bench reports. A page goes only
-// once it is empty, so after evictions a size class can hold up to all but
-// one layer of every page as slack: allocatedBytes is the honest number,
-// the tile count the lower bound.
+// resident (the engine never evicts a tile it draws). A new tile goes to
+// the fullest page with room, so the others can empty. The engine budgets
+// on whole pages (TileCache.cs): each reply names the tile's page and the
+// page's layers. `allocatedBytes` is what the pages hold on the GPU, which
+// the bench reports.
 //
 // A slot is one number: page id * 65536 + layer. Pages bind on their own
 // unit (UNIT_TILES), whatever unit an upload before left active.
@@ -43,7 +42,7 @@ export function createTilePool(gl, maxLayers) {
         gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, cls.w, cls.h, cls.layers);
         const free = new Int32Array(cls.layers);
         for (let i = 0; i < cls.layers; i++) free[i] = cls.layers - 1 - i;
-        const page = { id: nextPage++, cls, texture, free, freeCount: cls.layers };
+        const page = { id: nextPage++, layers: cls.layers, cls, texture, free, freeCount: cls.layers };
         pages.set(page.id, page);
         cls.pages.push(page);
         allocated += cls.w * cls.h * 4 * cls.layers;
@@ -62,12 +61,12 @@ export function createTilePool(gl, maxLayers) {
         get allocatedBytes() { return allocated; },
         get resident() { return slots.size; },
 
-        /** Uploads a decoded tile as the layer of request `id`; false when
-         *  the context is gone. The bitmap is premultiplied already, and
+        /** Uploads a decoded tile as the layer of request `id`; its page
+         *  ({ id, layers }), or null when the context is gone. The bitmap is premultiplied already, and
          *  UNPACK_PREMULTIPLY_ALPHA is set as well for browsers that apply
          *  it to ImageBitmap sources. */
         add(id, bitmap) {
-            if (gl.isContextLost()) return false;
+            if (gl.isContextLost()) return null;
             // A reload of a tile the pool holds: its old layer goes first.
             if (slots.has(id)) this.free(id);
             const w = bitmap.width;
@@ -79,7 +78,9 @@ export function createTilePool(gl, maxLayers) {
                 classes.set(key, cls);
             }
             let page = null;
-            for (let i = 0; i < cls.pages.length && page === null; i++) if (cls.pages[i].freeCount > 0) page = cls.pages[i];
+            for (const p of cls.pages) {
+                if (p.freeCount > 0 && (page === null || p.freeCount < page.freeCount)) page = p;
+            }
             page ??= addPage(cls);
             const layer = page.free[--page.freeCount];
             gl.activeTexture(gl.TEXTURE0 + UNIT_TILES);
@@ -97,7 +98,7 @@ export function createTilePool(gl, maxLayers) {
                 gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
             }
             slots.set(id, page.id * SLOT_PAGE + layer);
-            return true;
+            return page;
         },
 
         /** The slot of request `id`, or -1 when it holds none. */

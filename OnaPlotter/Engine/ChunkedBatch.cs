@@ -10,7 +10,7 @@ namespace OnaPlotter.Engine;
 /// record ever written (absolute indices, so a ring buffer that drops its
 /// oldest point keeps every other record's number). Chunk <c>k</c> holds
 /// records <c>k * RecordsPerChunk .. (k + 1) * RecordsPerChunk - 1</c> and
-/// is a batch of its own (<see cref="TryGetChunk"/>), taken when a record
+/// is a batch of its own, taken when a record
 /// first reaches it and taken out of the scene when its records are gone;
 /// every chunk draws in the coverage group of the stream's
 /// <see cref="Handle"/>, so their joins are painted once. Chunks share nothing, so every record must be self
@@ -75,6 +75,7 @@ public sealed class ChunkedBatch
     private long _chunk1;
     private WorldPoint _origin;
     private int _order;
+    private bool _shown = true;
 
     /// <param name="scene">The scene the chunks live in; bound for the
     /// stream's life, since skipping unchanged chunks relies on what this
@@ -190,7 +191,7 @@ public sealed class ChunkedBatch
         for (long c = _chunk0; c < _chunk1; c++)
         {
             if (c >= chunk0 && c < chunk1) continue;
-            if (leaving == _leaving.Length) Array.Resize(ref _leaving, Math.Max(4, _leaving.Length * 2));
+            Buffers.EnsureCapacityKeeping(ref _leaving, leaving + 1);
             _leaving[leaving++] = _chunks[c - _chunk0];
         }
         long keep0 = Math.Max(chunk0, _chunk0), keep1 = Math.Min(chunk1, _chunk1);
@@ -204,6 +205,7 @@ public sealed class ChunkedBatch
             next[c - chunk0] = leaving > 0 ? _leaving[--leaving]
                 : _spareCount > 0 ? _spare[--_spareCount]
                 : _scene.Create(_slot, _kind, Handle);
+            _scene.Show(next[c - chunk0], _shown);
         }
         while (leaving > 0) Spare(_leaving[--leaving], keepStorage: true);
         next.AsSpan(count).Clear();
@@ -216,8 +218,17 @@ public sealed class ChunkedBatch
     {
         if (keepStorage) _scene.Park(chunk);
         else _scene.Remove(chunk);
-        if (_spareCount == _spare.Length) Array.Resize(ref _spare, Math.Max(4, _spare.Length * 2));
+        Buffers.EnsureCapacityKeeping(ref _spare, _spareCount + 1);
         _spare[_spareCount++] = chunk;
+    }
+
+    /// <summary><see cref="SceneBuffers.Show"/> for the whole stream, the
+    /// chunks it starts later included.</summary>
+    public void Show(bool shown)
+    {
+        if (shown == _shown) return;
+        _shown = shown;
+        for (int i = 0; i < ChunkCount; i++) _scene.Show(_chunks[i], shown);
     }
 
     /// <summary>Removes every chunk from the scene (they stay as spares for
@@ -243,8 +254,8 @@ public sealed class ChunkedBatch
     }
 
     /// <summary>The batch of chunk <paramref name="chunk"/>, while it is in
-    /// the stream.</summary>
-    public bool TryGetChunk(long chunk, out BatchHandle handle)
+    /// the stream (tests).</summary>
+    internal bool TryGetChunk(long chunk, out BatchHandle handle)
     {
         bool live = chunk >= _chunk0 && chunk < _chunk1;
         handle = live ? _chunks[chunk - _chunk0] : BatchHandle.None;

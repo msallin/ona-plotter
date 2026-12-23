@@ -55,10 +55,9 @@ internal sealed class AtlasRoomSchedule
     /// <summary>Time from one trial to the next for a change: texts that
     /// change every frame repack at most once a second, and once more when a
     /// compaction held back is due. After a rebuild it is
-    /// <see cref="MinRoomCompactionIntervalMs"/>. A waiting Distress label is
-    /// not held, nor is a Danger one when the Distress and Danger labels all
-    /// fit; for Danger labels it is then the shortest time between two
-    /// compactions that still leave some out.</summary>
+    /// <see cref="MinRoomCompactionIntervalMs"/>. A waiting Distress or
+    /// Danger label is not held; for Danger labels it is the shortest time
+    /// between two compactions that still leave some out.</summary>
     public const double RoomTrialHoldMs = 1000;
 
     /// <summary>Time past the holds without a trial that makes a spell

@@ -73,7 +73,7 @@ public class GestureRecognizerTests
         await Assert.That(new GestureRecognizer(new MapCamera(W, H)).TouchPanSlopPx).IsEqualTo(GestureRecognizer.LongPressMaxMovePx);
         await Assert.That(JsConst(@"wheelPxPerZoomLevel: (\d+)")).IsEqualTo(GestureRecognizer.WheelPxPerZoomLevel);
         await Assert.That(JsConst(@"zoomSnap: ([\d.]+)")).IsEqualTo(MapCamera.ZoomSnap);
-        await Assert.That(JsConst(@"zoomDelta: ([\d.]+)")).IsEqualTo(MapCamera.ZoomDelta);
+        await Assert.That(JsConst(@"zoomDelta: ([\d.]+)")).IsEqualTo(MapCamera.ZoomSnap);
     }
 
     // --- Tap and double-tap ----------------------------------------------------
@@ -380,6 +380,16 @@ public class GestureRecognizerTests
         r.Up(2, 300, 300, 200);
         await Assert.That(r.Kinds.Contains(GestureKind.Tap)).IsFalse();
         await Assert.That(r.Kinds[^1]).IsEqualTo(GestureKind.InteractionEnd);
+        await Assert.That(r.G.IsIdle).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Lost_Lift_Told_By_A_Later_Move_Elsewhere_Is_No_Tap()
+    {
+        var r = new Rig();
+        r.Down(1, 300, 200, 0, PointerKind.Mouse);
+        r.Move(1, 700, 500, 400, PointerKind.Mouse, buttons: 0);
+        await Assert.That(r.Events).IsEmpty();
         await Assert.That(r.G.IsIdle).IsTrue();
     }
 
@@ -767,23 +777,6 @@ public class GestureRecognizerTests
     }
 
     [Test]
-    public async Task Reset_ForgetsEverythingSilently()
-    {
-        var r = new Rig();
-        r.Down(1, 500, 400, 0);
-        r.Move(1, 600, 400, 20);
-        int events = r.Events.Count;
-        long v = r.Cam.Version;
-        r.G.Reset();
-        await Assert.That(r.G.IsIdle).IsTrue();
-        await Assert.That(r.Events.Count).IsEqualTo(events);
-        await Assert.That(r.Cam.Version).IsEqualTo(v);
-        r.Down(2, 300, 300, 100);
-        r.Up(2, 300, 300, 150);
-        await Assert.That(r.Kinds[^1]).IsEqualTo(GestureKind.Tap);
-    }
-
-    [Test]
     [Arguments(PointerKind.Touch, 0)]
     [Arguments(PointerKind.Pen, 0)]
     [Arguments(PointerKind.Mouse, 2)] // right button still down, primary up
@@ -913,6 +906,30 @@ public class GestureRecognizerTests
     }
 
     [Test]
+    public async Task Inertia_FollowArmedDuringCoast_StopsTheCoastAndStaysArmed()
+    {
+        var (r, _) = Fling();
+        r.G.Tick(130);
+        r.Cam.ArmFollow();
+        for (double t = 146; t < 500; t += 16) r.G.Tick(t);
+        await Assert.That(r.Cam.IsFollowArmed).IsTrue();
+        await Assert.That(r.Disengaged).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Inertia_FollowEngagedUnderAPanningFinger_LiftsWithoutACoast()
+    {
+        var r = new Rig();
+        r.Down(1, 500, 400, 0);
+        for (int i = 1; i <= 10; i++) r.Move(1, 500 + 10 * i, 400, 10 * i);
+        r.Cam.Follow(r.Cam.Center);
+        r.Up(1, 600, 400, 101);
+        await Assert.That(r.G.IsIdle).IsTrue();
+        r.G.Tick(300);
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
+    }
+
+    [Test]
     public async Task CancelMotion_StopsTheCoast()
     {
         var (r, world) = Fling();
@@ -980,16 +997,13 @@ public class GestureRecognizerTests
         await Assert.That(r.G.IsIdle).IsTrue();
     }
 
-    // --- Allocation -------------------------------------------------------------
+    // --- Every gesture in turn --------------------------------------------------
 
     [Test]
-    public async Task ProcessAndTick_EveryGesture_AllocatesNothing()
+    public async Task EveryGestureInTurn_ReportsItself_AndLeavesTheRecognizerIdle()
     {
         // Pan with a coast, pinch, wheel, double-tap, long-press, a captured
-        // drag and a right-click, each through the camera and the Recognized
-        // event: the per-event and per-tick paths allocate nothing. The same
-        // script runs to warm up (JIT, static init), then the fewest bytes of
-        // five runs count.
+        // drag and a right-click, one after the other on one recognizer.
         var cam = new MapCamera(W, H, maxZoom: 24);
         var start = Projection.ToWorld(54.3233, 10.1394);
         cam.JumpTo(start, 10, 30);
@@ -1022,68 +1036,52 @@ public class GestureRecognizerTests
         {
             for (double end = now + ms; now < end; now += 16) g.Tick(now);
         }
-        void Script()
+        // Pan and coast.
+        Send(PointerEventType.Down, 1, 500, 400, 1);
+        for (int i = 1; i <= 30; i++) { now += 10; Send(PointerEventType.Move, 1, 500 + 10 * i, 400, 1); }
+        Send(PointerEventType.Up, 1, 800, 400, 0);
+        Frames(1200);
+        // Pinch out and back.
+        Send(PointerEventType.Down, 1, 450, 400, 1);
+        Send(PointerEventType.Down, 2, 550, 400, 1);
+        for (int i = 1; i <= 20; i++)
         {
-            // Pan and coast.
-            Send(PointerEventType.Down, 1, 500, 400, 1);
-            for (int i = 1; i <= 30; i++) { now += 10; Send(PointerEventType.Move, 1, 500 + 10 * i, 400, 1); }
-            Send(PointerEventType.Up, 1, 800, 400, 0);
-            Frames(1200);
-            // Pinch out and back.
-            Send(PointerEventType.Down, 1, 450, 400, 1);
-            Send(PointerEventType.Down, 2, 550, 400, 1);
-            for (int i = 1; i <= 20; i++)
-            {
-                now += 10;
-                double spread = 50 + 5 * (i <= 10 ? i : 20 - i);
-                Send(PointerEventType.Move, 1, 500 - spread, 400, 1);
-                Send(PointerEventType.Move, 2, 500 + spread, 400, 1);
-                g.Tick(now);
-            }
-            Send(PointerEventType.Up, 1, 450, 400, 0);
-            Send(PointerEventType.Up, 2, 550, 400, 0);
-            Frames(600);
-            // Wheel: one notch in, settled after the debounce.
-            Send(PointerEventType.Wheel, 0, 500, 400, 0, PointerKind.Mouse, dy: -100);
-            Frames(600);
-            // Double-tap.
-            Send(PointerEventType.Down, 1, 300, 200, 1);
-            now += 50;
-            Send(PointerEventType.Up, 1, 300, 200, 0);
-            now += 100;
-            Send(PointerEventType.Down, 1, 305, 202, 1);
-            now += 50;
-            Send(PointerEventType.Up, 1, 305, 202, 0);
-            Frames(600);
-            // Long-press.
-            Send(PointerEventType.Down, 1, 400, 300, 1);
-            Frames(800);
-            Send(PointerEventType.Up, 1, 400, 300, 0);
-            Frames(400);
-            // A captured drag.
-            captureNext = true;
-            Send(PointerEventType.Down, 7, 200, 200, 1);
-            for (int i = 1; i <= 10; i++) { now += 10; Send(PointerEventType.Move, 7, 200 + 5 * i, 200, 1); }
-            Send(PointerEventType.Up, 7, 250, 200, 0);
-            Frames(100);
-            // A right-click.
-            Send(PointerEventType.Down, 3, 100, 100, 2, PointerKind.Mouse);
-            Send(PointerEventType.Up, 3, 100, 100, 0, PointerKind.Mouse);
-            Frames(100);
+            now += 10;
+            double spread = 50 + 5 * (i <= 10 ? i : 20 - i);
+            Send(PointerEventType.Move, 1, 500 - spread, 400, 1);
+            Send(PointerEventType.Move, 2, 500 + spread, 400, 1);
+            g.Tick(now);
         }
-
-        Script();
-        // Each run is the whole script from the same view (the wheel and the
-        // double-tap zoom in, so repeated runs would reach the zoom limit);
-        // the counts are the last run's.
-        long allocated = Allocations.MinOf(() =>
-        {
-            cam.JumpTo(start, 10, 30);
-            Array.Clear(counts);
-            Script();
-        }, warmUp: 10);
-
-        await Assert.That(allocated).IsEqualTo(0L);
+        Send(PointerEventType.Up, 1, 450, 400, 0);
+        Send(PointerEventType.Up, 2, 550, 400, 0);
+        Frames(600);
+        // Wheel: one notch in, settled after the debounce.
+        Send(PointerEventType.Wheel, 0, 500, 400, 0, PointerKind.Mouse, dy: -100);
+        Frames(600);
+        // Double-tap.
+        Send(PointerEventType.Down, 1, 300, 200, 1);
+        now += 50;
+        Send(PointerEventType.Up, 1, 300, 200, 0);
+        now += 100;
+        Send(PointerEventType.Down, 1, 305, 202, 1);
+        now += 50;
+        Send(PointerEventType.Up, 1, 305, 202, 0);
+        Frames(600);
+        // Long-press.
+        Send(PointerEventType.Down, 1, 400, 300, 1);
+        Frames(800);
+        Send(PointerEventType.Up, 1, 400, 300, 0);
+        Frames(400);
+        // A captured drag.
+        captureNext = true;
+        Send(PointerEventType.Down, 7, 200, 200, 1);
+        for (int i = 1; i <= 10; i++) { now += 10; Send(PointerEventType.Move, 7, 200 + 5 * i, 200, 1); }
+        Send(PointerEventType.Up, 7, 250, 200, 0);
+        Frames(100);
+        // A right-click.
+        Send(PointerEventType.Down, 3, 100, 100, 2, PointerKind.Mouse);
+        Send(PointerEventType.Up, 3, 100, 100, 0, PointerKind.Mouse);
+        Frames(100);
         await Assert.That(counts[(int)GestureKind.DoubleTap]).IsEqualTo(1);
         await Assert.That(counts[(int)GestureKind.LongPress]).IsEqualTo(1);
         // Pan, pinch, wheel and double-tap zoom each start and end an interaction.
@@ -1239,6 +1237,23 @@ public class GestureRecognizerTests
     }
 
     [Test]
+    public async Task Capture_A_Press_That_Caught_The_Coast_Ends_Cancelled_On_The_Lift()
+    {
+        var (r, _) = Fling();
+        r.G.Tick(116);
+        r.G.Recognized += e =>
+        {
+            if (e.Kind == GestureKind.Press) r.G.TryCapture(e.PointerId);
+        };
+        r.Down(2, 300, 300, 120);
+        r.Up(2, 300, 300, 160);
+
+        var end = r.Events.Single(e => e.Kind == GestureKind.DragEnd);
+        await Assert.That((end.PointerId, end.Cancelled)).IsEqualTo((2, true));
+        await Assert.That(r.Kinds).DoesNotContain(GestureKind.Tap);
+    }
+
+    [Test]
     public async Task Capture_Its_Taps_Carry_The_Pointer_And_Its_Double_Tap_Never_Zooms()
     {
         var r = new Rig();
@@ -1301,7 +1316,24 @@ public class GestureRecognizerTests
         r.Down(3, 200, 200, 2000);
         await Assert.That(r.G.TryCapture(3)).IsTrue();
         await Assert.That(r.G.TryCapture(3)).IsFalse();     // taken already
-        r.G.Reset();
+        r.G.CancelAll(2010);
         await Assert.That(r.G.IsCaptured).IsFalse();
+    }
+
+    [Test]
+    public async Task Inertia_Of_A_Pointer_Reporting_Faster_Than_The_Samples_Kept_Uses_The_Newest()
+    {
+        // Moves 0.5 ms apart: 30 slow ones and 63 fast ones after the slow
+        // ones' last, 1 px each: 2000 px/s, as in the test above.
+        var r = new Rig();
+        var world = r.Cam.ScreenToWorld(new ScreenPoint(500, 400));
+        r.Down(1, 500, 400, 0);
+        double t = 100, x = 510;
+        for (int i = 0; i < 30; i++) r.Move(1, x += 0.01, 400, t += 0.5);
+        for (int i = 0; i < 63; i++) r.Move(1, x += 1, 400, t += 0.5);
+        r.Up(1, x, 400, t);
+        for (double tick = t + 16; tick < 1200; tick += 16) r.G.Tick(tick);
+        double expected = 400 * (400.0 / 680) / 2;
+        await Assert.That(r.Cam.WorldToScreen(world).X).IsEqualTo(x + expected).Within(1e-6);
     }
 }

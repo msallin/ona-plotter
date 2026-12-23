@@ -7,9 +7,8 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins the IMapAnchorJs wrapper around the leafletInterop.js
 /// anchor-watch surface. Tests hit the four happy paths via a
-/// recording fake JSObjectReference (<see cref="RecordingJsRef"/>); the JSDisconnected /
-/// ObjectDisposed swallows are pinned via the <c>MarkDisposed</c>
-/// path (subsequent calls become no-ops without throwing).
+/// recording fake JSObjectReference (<see cref="RecordingJsRef"/>). What the facades do when the
+/// page goes away is in <see cref="MapFacadeLifetimeTests"/>.
 /// </summary>
 public class MapAnchorJsTests
 {
@@ -122,49 +121,6 @@ public class MapAnchorJsTests
 
         await Assert.That(result).IsNull();
         await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task MarkDisposed_SubsequentCallsAreNoOps()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        sut.MarkDisposed();
-        await sut.SetAnchorAsync(1, 2, 3, false);
-        await sut.ClearAnchorAsync();
-        await sut.SetAnchorRaisingAsync(true);
-        await sut.UpdateAnchorRadiusAsync(10);
-        await sut.SetAnchorMoveModeAsync(true);
-        await sut.SetAnchorPositionAsync(1, 2);
-
-        // Without the MarkDisposed gate every method would have hit
-        // the JS module reference; with it, all become silent.
-        await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsDisconnectedException_IsSwallowed()
-    {
-        // Page is unmounting - the wrapper must not bubble
-        // JSDisconnectedException to the caller, since every call
-        // site would need the same try/catch otherwise.
-        var fake = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var sut = new MapAnchorJs(fake);
-
-        await sut.SetAnchorAsync(1, 2, 3, false);
-        // No exception propagated; first call recorded.
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ObjectDisposedException_IsSwallowed()
-    {
-        var fake = new RecordingJsRef { ThrowDisposedNext = true };
-        var sut = new MapAnchorJs(fake);
-
-        await sut.ClearAnchorAsync();
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
     }
 
     [Test]

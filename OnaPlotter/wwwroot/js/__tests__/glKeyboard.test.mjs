@@ -1,7 +1,7 @@
 // Tests for gl/glKeyboard.js: what a keydown hands C# (arrows with Shift and
 // repeats, bound keys lower-cased without repeats, nothing while typing or
 // with Ctrl / Cmd / Alt, nor Escape inside a popup), preventDefault only on a handed-over key, the
-// document marker, one listener at a time, and detach.
+// document marker, and a chart's detach that leaves another chart's listener.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glKeyboard.test.mjs
 
 import { test } from 'node:test';
@@ -58,21 +58,34 @@ test('Escape inside a popup is the popup\'s; elsewhere, and any other key there,
     assert.deepEqual(keyAction({ key: 'f', target: inside }, ['f']), { key: 'f', shift: false });
 });
 
-test('attach listens once, prevents only what it hands over, and marks the document', () => {
+test('attach prevents only what it hands over and marks the document until its detach', () => {
     const doc = new Doc();
     const got = [];
-    attach(['f'], (k, s) => got.push([k, s]), doc);
-    attach(['f', 'n'], (k, s) => got.push([k, s]), doc);
+    const id = attach(['n'], (k, s) => got.push([k, s]), doc);
 
-    assert.equal(doc.listeners.size, 1);
     assert.equal(doc.documentElement.attrs.get('data-ona-key-shortcuts'), 'on');
     assert.equal(doc.key({ key: 'N' }), true);
     assert.equal(doc.key({ key: 'ArrowDown', shiftKey: true }), true);
     assert.equal(doc.key({ key: 'x' }), false);
     assert.deepEqual(got, [['n', false], ['ArrowDown', true]]);
 
-    detach();
+    detach(id);
     assert.equal(doc.listeners.size, 0);
     assert.equal(doc.documentElement.attrs.has('data-ona-key-shortcuts'), false);
-    detach();
+    detach(id);
+});
+
+test('a chart torn down late leaves the next chart its keys', () => {
+    const doc = new Doc();
+    const got = [];
+    const old = attach(['f'], () => got.push('old'), doc);
+    const next = attach(['f'], () => got.push('next'), doc);
+
+    detach(old);
+
+    assert.equal(doc.documentElement.attrs.get('data-ona-key-shortcuts'), 'on');
+    doc.key({ key: 'f' });
+    assert.deepEqual(got, ['next']);
+    detach(next);
+    assert.equal(doc.documentElement.attrs.has('data-ona-key-shortcuts'), false);
 });

@@ -34,7 +34,7 @@ public sealed class TileLayers
     private readonly TileBudget _budget;
     private readonly Action _requestFrame;
     private readonly List<TileLayer> _layers = [];
-    private float[] _records = new float[64 * QuadRecord.Floats];
+    private float[] _records = NewRecords();
     private int _lastSource;
     private int _lastLayer;
     private bool _ringsStale;
@@ -69,6 +69,9 @@ public sealed class TileLayers
     {
         ArgumentNullException.ThrowIfNull(urlTemplate);
         if (!SceneBuffers.IsTileSlot(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a tile slot");
+        // First, as it may throw: a caller without the batch could never
+        // remove the layer.
+        _requestFrame();
         string id = string.Create(CultureInfo.InvariantCulture, $"tiles-{++_lastLayer}");
         var source = new ChartTileSource(id, minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx);
         int handle = ++_lastSource;
@@ -81,7 +84,6 @@ public sealed class TileLayers
         });
         _ringsStale = true;
         _activeStale = true;
-        _requestFrame();
         return batch;
     }
 
@@ -89,7 +91,7 @@ public sealed class TileLayers
     /// <see cref="IMapFrameSink.SourceRemoved"/> in the same call.</summary>
     public bool Remove(BatchHandle batch)
     {
-        var layer = ByBatch(batch);
+        var layer = Find(batch);
         if (layer is null) return false;
         _frame.RemoveChart(layer.Source);
         _requestFrame();
@@ -103,7 +105,7 @@ public sealed class TileLayers
     /// new edition's zooms or bounds); without, it keeps the drawn one's.</summary>
     public bool ReplaceUrl(BatchHandle batch, string urlTemplate, double nowMs, ChartTileSource? chart = null)
     {
-        var layer = ByBatch(batch);
+        var layer = Find(batch);
         if (layer is null) return false;
         _frame.ReplaceSource(layer.Source, ++_lastSource, urlTemplate, nowMs, chart);
         _requestFrame();
@@ -111,15 +113,20 @@ public sealed class TileLayers
     }
 
     /// <summary>The layer with this batch, or null.</summary>
-    public TileLayer? Find(BatchHandle batch) => ByBatch(batch);
+    public TileLayer? Find(BatchHandle batch)
+    {
+        foreach (var layer in _layers)
+            if (layer.Batch == batch) return layer;
+        return null;
+    }
 
     /// <summary>The drawn source handle of a layer, or null.</summary>
-    public int? SourceOf(BatchHandle batch) => ByBatch(batch)?.Source;
+    internal int? SourceOf(BatchHandle batch) => Find(batch)?.Source;
 
     /// <summary>Changes a layer's opacity; its batch is rewritten now.</summary>
     public bool SetOpacity(BatchHandle batch, double opacity)
     {
-        var layer = ByBatch(batch);
+        var layer = Find(batch);
         if (layer is null) return false;
         layer.Opacity = opacity;
         layer.Tint = Rgba.White.WithOpacity(opacity);
@@ -132,7 +139,7 @@ public sealed class TileLayers
     /// rewritten now and the active chart re-picked.</summary>
     public bool SetOrder(BatchHandle batch, int order)
     {
-        var layer = ByBatch(batch);
+        var layer = Find(batch);
         if (layer is null) return false;
         layer.Order = order;
         _activeStale = true;
@@ -145,23 +152,23 @@ public sealed class TileLayers
     /// (<see cref="MapFrame.CancelReplacement"/>); false with none.</summary>
     public bool CancelReplacement(BatchHandle batch)
     {
-        if (ByBatch(batch) is not { } layer || !_frame.CancelReplacement(layer.Source)) return false;
+        if (Find(batch) is not { } layer || !_frame.CancelReplacement(layer.Source)) return false;
         _requestFrame();
         return true;
     }
 
     /// <summary>Whether a replacement of the layer is loading behind it.</summary>
-    public bool IsSwapPending(BatchHandle batch) => ByBatch(batch)?.Tiles.ReplacedBy is not null;
+    public bool IsSwapPending(BatchHandle batch) => Find(batch)?.Tiles.ReplacedBy is not null;
 
     /// <summary><see cref="MapFrame.IsSwapStalled"/> for the layer.</summary>
-    public bool IsSwapStalled(BatchHandle batch) => ByBatch(batch) is { } layer && _frame.IsSwapStalled(layer.Source);
+    public bool IsSwapStalled(BatchHandle batch) => Find(batch) is { } layer && _frame.IsSwapStalled(layer.Source);
 
     /// <summary>The share of the layer's staged replacement that is loaded
     /// (progress for a weather step), or of the drawn chart when nothing is
     /// staged; null for an unknown layer.</summary>
     public double? CoverageOf(BatchHandle batch)
     {
-        var layer = ByBatch(batch);
+        var layer = Find(batch);
         if (layer is null) return null;
         return _frame.CoverageOf(layer.Tiles.ReplacedBy?.Source ?? layer.Source);
     }
@@ -261,21 +268,19 @@ public sealed class TileLayers
         if (layer is null) return;
         _layers.Remove(layer);
         _scene.Destroy(layer.Batch);
+        if (_layers.Count == 0) _records = NewRecords();
         _ringsStale = true;
         _activeStale = true;
     }
+
+    // Room for a screen's usual tiles; it grows for more and is let go
+    // with the last layer.
+    private static float[] NewRecords() => new float[64 * QuadRecord.Floats];
 
     private TileLayer? BySource(int source)
     {
         foreach (var layer in _layers)
             if (layer.Source == source) return layer;
-        return null;
-    }
-
-    private TileLayer? ByBatch(BatchHandle batch)
-    {
-        foreach (var layer in _layers)
-            if (layer.Batch == batch) return layer;
         return null;
     }
 }

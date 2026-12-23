@@ -1,5 +1,5 @@
 // Engine A's keyboard listener (C# GlKeyboard, KeyboardLayer): one
-// document keydown listener that hands C# the arrow keys and the bound
+// document keydown listener per chart that hands C# the arrow keys and the bound
 // shortcut keys, as the Leaflet chart's enableKeyboardShortcuts does. JS
 // decides nothing about what a key does: C# pans the camera for an arrow
 // and forwards a shortcut to the page.
@@ -35,12 +35,14 @@ export function keyAction(e, keys) {
     return key && keys.includes(key) ? { key, shift: !!e.shiftKey } : null;
 }
 
-let listening = null;
+// The listeners by the id attach gave out: a chart torn down after the next
+// one attached takes only its own away.
+const listening = new Map();
+let lastId = 0;
 
-/** Listens on `doc` for `keys` and the arrows, replacing any earlier
- *  listener; `onKey(key, shift)` is C#'s callback. */
+/** Listens on `doc` for `keys` and the arrows; `onKey(key, shift)` is C#'s
+ *  callback. Returns the id for {@link detach}. */
 export function attach(keys, onKey, doc = globalThis.document) {
-    detach();
     const bound = Array.from(keys ?? []);
     const handler = (e) => {
         const action = keyAction(e, bound);
@@ -50,14 +52,15 @@ export function attach(keys, onKey, doc = globalThis.document) {
     };
     doc.addEventListener('keydown', handler);
     doc.documentElement.setAttribute('data-ona-key-shortcuts', 'on');
-    listening = { doc, handler };
+    listening.set(++lastId, { doc, handler });
+    return lastId;
 }
 
-/** Stops listening; a no-op when not listening. */
-export function detach() {
-    if (!listening) return;
-    const { doc, handler } = listening;
-    listening = null;
-    doc.removeEventListener('keydown', handler);
-    doc.documentElement.removeAttribute('data-ona-key-shortcuts');
+/** Stops the listener `id`; a no-op when it has stopped. */
+export function detach(id) {
+    const entry = listening.get(id);
+    if (!entry) return;
+    listening.delete(id);
+    entry.doc.removeEventListener('keydown', entry.handler);
+    if (listening.size === 0) entry.doc.documentElement.removeAttribute('data-ona-key-shortcuts');
 }

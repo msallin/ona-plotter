@@ -11,26 +11,6 @@ namespace OnaPlotter.Tests.Engine.Layers.Ais;
 public class AisPulseTests
 {
     [Test]
-    [Arguments(0.0, 0.0)]
-    [Arguments(0.25, 0.378138)]
-    [Arguments(0.5, 0.684643)]
-    [Arguments(1.0, 1.0)]
-    public async Task EaseOut_Is_The_Css_Curve(double x, double expected)
-    {
-        await Assert.That(AisPulse.EaseOut(x)).IsEqualTo(expected).Within(1e-5);
-    }
-
-    [Test]
-    [Arguments(0.0, 0.0)]
-    [Arguments(0.25, 0.129162)]
-    [Arguments(0.5, 0.5)]
-    [Arguments(1.0, 1.0)]
-    public async Task EaseInOut_Is_The_Css_Curve(double x, double expected)
-    {
-        await Assert.That(AisPulse.EaseInOut(x)).IsEqualTo(expected).Within(1e-5);
-    }
-
-    [Test]
     public async Task The_Ring_Grows_And_Fades_Over_Four_Fifths_Of_Its_Period_Then_Rests()
     {
         await Assert.That(AisPulse.Ring(0)).IsEqualTo((1.0, 1.0));
@@ -42,6 +22,17 @@ public class AisPulseTests
         // Periodic, and frame times before 0 are in range too.
         await Assert.That(AisPulse.Ring(440 + 3 * AisPulse.RingPeriodMs).Scale).IsEqualTo(scale).Within(1e-9);
         await Assert.That(AisPulse.Ring(440 - AisPulse.RingPeriodMs).Scale).IsEqualTo(scale).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments(0.0, 1100.0)]
+    [Arguments(900.0, 1100.0)]
+    [Arguments(1100.0, 2200.0)]
+    [Arguments(-1.0, 0.0)]
+    public async Task The_Next_Ring_Starts_At_The_Next_Period(double t, double expected)
+    {
+        await Assert.That(AisPulse.NextRing(t)).IsEqualTo(expected);
+        await Assert.That(AisPulse.Ring(expected)).IsEqualTo((1.0, 1.0));
     }
 
     [Test]

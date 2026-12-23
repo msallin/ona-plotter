@@ -8,7 +8,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <c>leafletInterop.js</c>), so a theme or night-mode change recolours both
 /// engines alike (<see cref="ThemeColors"/>).
 /// </summary>
-internal sealed class OwnShipColors(GlEngineHost host, GlyphAtlas glyphs, Action changed) : IDisposable
+internal sealed class OwnShipColors(GlEngineHost host, Action changed) : IDisposable
 {
     /// <summary>The own boat, its COG vector and the vector's tip
     /// (<c>MapColors.own</c>).</summary>
@@ -30,7 +30,7 @@ internal sealed class OwnShipColors(GlEngineHost host, GlyphAtlas glyphs, Action
     /// <summary>The distance rings, a fixed grey (<c>aisLayer.js</c>).</summary>
     public const string RingToken = "#888";
 
-    private readonly ThemeColors _theme = new(host, glyphs, changed, OwnToken, CurrentToken, BearingToken, StarboardToken,
+    private readonly ThemeColors _theme = new(host, changed, OwnToken, CurrentToken, BearingToken, StarboardToken,
         PortToken, RingToken);
 
     public Rgba Own => _theme[0];
@@ -39,9 +39,6 @@ internal sealed class OwnShipColors(GlEngineHost host, GlyphAtlas glyphs, Action
     public Rgba Starboard => _theme[3];
     public Rgba Port => _theme[4];
     public Rgba Ring => _theme[5];
-
-    /// <inheritdoc cref="ThemeColors.Refresh"/>
-    public void Refresh() => _theme.Refresh();
 
     public void Dispose() => _theme.Dispose();
 }

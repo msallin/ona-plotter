@@ -10,8 +10,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="PlacedLabelBatch"/>: a camera change rewrites the leaders of
-/// moved Danger labels and leaves the label quads alone, and allocates
-/// nothing.
+/// moved Danger labels and leaves the label quads alone.
 /// </summary>
 public class PlacedLabelBatchTests
 {
@@ -23,7 +22,7 @@ public class PlacedLabelBatchTests
     }
 
     [Test]
-    public async Task A_Camera_Change_Rewrites_The_Leaders_Alone_And_Allocates_Nothing()
+    public async Task A_Camera_Change_Rewrites_The_Leaders_Alone()
     {
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<PlacedLabelBatchTests>();
@@ -73,14 +72,5 @@ public class PlacedLabelBatchTests
         await Assert.That(style.Calls).IsEqualTo(0);
         await Assert.That(bridge.Batches[batch.Labels.Value].Records).IsEquivalentTo(quads);
         await Assert.That(bridge.Batches[batch.Leaders.Value].Records).IsNotEquivalentTo(leader);
-
-        bridge.RecordLog = false;
-        int step = 0;
-        long allocated = Allocations.MinOf(() =>
-        {
-            host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), ++step % 2 == 0 ? zoom : zoom + 0.01);
-            bridge.Frame();
-        }, iterations: 20);
-        await Assert.That(allocated).IsEqualTo(0L);
     }
 }

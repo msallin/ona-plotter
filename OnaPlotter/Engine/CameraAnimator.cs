@@ -21,14 +21,13 @@ namespace OnaPlotter.Engine;
 /// does follow engaging (<see cref="MapCamera.FollowEngaged"/>); the turn
 /// goes on. When a move ends or stops, the camera settles
 /// (<see cref="MapCamera.Settle"/>, the bounds report) once the gestures
-/// are idle. A turn does not settle. A program placing the camera itself
+/// are idle, and at the end of an eased turn. A program placing the camera itself
 /// stops the move, and the turn when it sets the bearing
 /// (<see cref="Release"/>).</para>
 ///
 /// <para><b>Follow.</b> A zoom pivots on the follow anchor while following
 /// and keeps follow; a move of the centre steps through
-/// <see cref="MapCamera.MoveTo"/>, so it breaks follow by the camera's
-/// <see cref="MapCamera.PanBreaksFollow"/> rule.</para>
+/// <see cref="MapCamera.MoveTo"/>, so it breaks follow.</para>
 ///
 /// <para>Per frame nothing is allocated.</para>
 /// </summary>
@@ -125,13 +124,14 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
         _gestures.Recognized += OnGesture;
         _camera.FollowEngaged += CancelMove;
+        _camera.WorldRebased += OnWorldRebased;
     }
 
     /// <summary>A pan, zoom, fit or fly is running.</summary>
     public bool IsMoving => _move != Move.None;
 
     /// <summary>A turn is running.</summary>
-    public bool IsTurning => _turning;
+    internal bool IsTurning => _turning;
 
     public bool IsActive => IsMoving || _turning;
 
@@ -251,7 +251,9 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// Turns the chart to <paramref name="bearingDeg"/> the short way: eased
     /// over <see cref="TurnDurationMs"/> (CSS <c>ease-out</c>) when it is
     /// <see cref="SmoothTurnMinDeg"/> or more from the last target, else at
-    /// once, or by moving the end of the running turn there.
+    /// once, or by moving the end of the running turn there. An eased turn
+    /// settles the camera where it ends: it shows another box, about another
+    /// centre while following.
     /// </summary>
     public void TurnTo(double bearingDeg)
     {
@@ -322,6 +324,13 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     {
         _gestures.Recognized -= OnGesture;
         _camera.FollowEngaged -= CancelMove;
+        _camera.WorldRebased -= OnWorldRebased;
+    }
+
+    private void OnWorldRebased(double worlds)
+    {
+        _fromCenter = new WorldPoint(_fromCenter.X - worlds, _fromCenter.Y);
+        _toCenter = new WorldPoint(_toCenter.X - worlds, _toCenter.Y);
     }
 
     private void OnGesture(GestureEvent e)
@@ -340,6 +349,9 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
 
     private void StartMove(Move kind, WorldPoint target, double zoom, double durationMs)
     {
+        // Before the coast stops: the settle after it may move the camera by
+        // whole worlds, and the target with it.
+        _toCenter = target;
         _gestures.CancelMotion();
         // A move that replaces a running one starts at the last frame, so
         // the next frame already moves (a held arrow key restarts the pan
@@ -348,7 +360,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _move = kind;
         _moveDurationMs = durationMs;
         _fromCenter = _camera.Center;
-        _toCenter = target;
         _fromZoom = _camera.Zoom;
         _toZoom = zoom;
         _requestFrame();
@@ -449,6 +460,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         {
             _camera.SetBearing(_fromBearing + _turnDelta);
             _turning = false;
+            _settlePending = true;
             return;
         }
         if (p <= 0) return;

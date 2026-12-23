@@ -88,6 +88,7 @@ export function setCamera(id, cx, cy, scale, sin, cos, w, h) { live(id)?.setCame
 export function uploadBatch(id, handle, kind, slot, group, ox, oy, view) {
     live(id)?.uploadBatch(handle, kind, slot, group, ox, oy, view);
 }
+export function moveBatch(id, handle, ox, oy) { live(id)?.moveBatch(handle, ox, oy); }
 export function removeBatch(id, handle) { live(id)?.removeBatch(handle); }
 export function setDrawOrder(id, view) { live(id)?.setDrawOrder(view); }
 export function draw(id) { live(id)?.draw(); }
@@ -100,7 +101,7 @@ export function requestTiles(id, view) { live(id)?.requestTiles(view); }
 export function cancelTiles(id, view) { live(id)?.cancelTiles(view); }
 export function freeTiles(id, view) { live(id)?.freeTiles(view); }
 
-export function buildSprites(id, dpr, sprites, out) { live(id)?.buildSprites(dpr, sprites, out); }
+export function buildSprites(id, dpr, reset, sprites, out) { return live(id)?.buildSprites(dpr, reset, sprites, out) ?? false; }
 export function maxAtlasSize(id) { return live(id)?.maxAtlasSize() ?? 0; }
 
 export function measureLabels(id, dpr, family, looks, texts, lookOf, count, out) {

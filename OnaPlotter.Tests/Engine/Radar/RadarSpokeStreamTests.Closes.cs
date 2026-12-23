@@ -51,7 +51,11 @@ public partial class RadarSpokeStreamTests
 
         public readonly TaskCompletionSource<WebSocketCloseStatus> CloseReplied = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool HangCloseReply { get; init; }
+        /// <summary>An abort disposes the socket under a waiting receive
+        /// before its cancellation is seen.</summary>
+        public bool AbortDisposesReceive { get; init; }
         public Exception? CloseReplyThrows { get; init; }
 
         public override WebSocketCloseStatus? CloseStatus => _status;
@@ -64,6 +68,11 @@ public partial class RadarSpokeStreamTests
             await Task.Yield();
             if (!_steps.TryDequeue(out var step))
             {
+                if (AbortDisposesReceive)
+                {
+                    await _aborted.Task;
+                    throw new ObjectDisposedException(nameof(WebSocket));
+                }
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 throw new InvalidOperationException("unreachable");
             }
@@ -98,7 +107,11 @@ public partial class RadarSpokeStreamTests
             _state = WebSocketState.Closed;
         }
 
-        public override void Abort() => _state = WebSocketState.Aborted;
+        public override void Abort()
+        {
+            _state = WebSocketState.Aborted;
+            _aborted.TrySetResult();
+        }
 
         public override void Dispose() => Disposed.TrySetResult();
 
@@ -302,6 +315,36 @@ public partial class RadarSpokeStreamTests
         await started.Task.WaitAsync(Bound);
         connection.Close();
         await cancelled.Task.WaitAsync(Bound);
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task ACloseFromTheOwner_UnderAWaitingReceive_IsNoLostLink()
+    {
+        var log = new RecordingLogger<RadarSpokeStream>();
+        var ws = new ScriptedWebSocket(new FrameStep([1])) { AbortDisposesReceive = true };
+        var (connection, listener) = Open(FakeUrl, Scripted(ws, logger: log));
+        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
+        await Assert.That(await listener.NextAsync()).IsEqualTo("frame 1");
+        connection.Close();
+        await ws.Disposed.Task.WaitAsync(Bound);
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+        await Assert.That(log.Entries.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AnOwnerThatFailsOnTheClose_IsLogged_AndTheSocketIsLetGo()
+    {
+        var log = new RecordingLogger<RadarSpokeStream>();
+        var ws = new ScriptedWebSocket(new CloseMessageStep(WebSocketCloseStatus.NormalClosure, "bye"));
+        var stream = Scripted(ws, logger: log);
+        var listener = new Listener { OnClosedThrows = new InvalidOperationException("owner failed") };
+        stream.Open(FakeUrl, listener);
+        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
+        await Assert.That(await listener.NextAsync()).IsEqualTo("close 1000 bye");
+        await ws.Disposed.Task.WaitAsync(Bound);
+        await Assert.That(ws.CloseReplied.Task.IsCompleted).IsTrue();
+        await Assert.That(log.Entries.Single(e => e.Level == LogLevel.Error).Message).IsEqualTo("Radar spoke socket close handler failed");
         await Assert.That(listener.TryNext(out _)).IsFalse();
     }
 }

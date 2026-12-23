@@ -242,7 +242,7 @@ public sealed class LabelPlacer : IDisposable
     /// neither stage behind the camera or the data as of the last
     /// <see cref="Tick"/>.</summary>
     /// <remarks><see cref="NextWorkMs"/> is null exactly then.</remarks>
-    public bool IsComplete => !HasFrameWork() && !PassWanted();
+    internal bool IsComplete => !HasFrameWork() && !PassWanted();
 
     /// <summary>When the placer next has work, in frame time, as of the
     /// frame at <paramref name="t"/>: <paramref name="t"/> itself when the
@@ -256,7 +256,7 @@ public sealed class LabelPlacer : IDisposable
 
     /// <summary>Candidates the running pass has not decided yet; 0 when
     /// none is running.</summary>
-    public int DeferredCount => _pass.Deferred;
+    internal int DeferredCount => _pass.Deferred;
 
     /// <summary>Passes completed and published since the placer was made,
     /// for health and the bench (and the tests that pin when a pass
@@ -278,7 +278,7 @@ public sealed class LabelPlacer : IDisposable
     /// <summary>Danger labels shown at a reused or estimated size, pending
     /// the atlas (<see cref="PlacedLabel.IsPending"/>); for health and the
     /// bench, it should stay at 0 beyond the odd frame.</summary>
-    public int UnmeasuredDanger => _danger.PendingCount;
+    internal int UnmeasuredDanger => _danger.PendingCount;
 
     /// <summary>Candidates skipped as invalid: in the sources' Danger
     /// prefixes by the last Danger stage, after them by the last completed
@@ -429,6 +429,8 @@ public sealed class LabelPlacer : IDisposable
             foreach (ref readonly var p in lower)
             {
                 if (!_sources.Contains(p.Source)) continue;
+                // Raised to Danger since that pass: one label is enough.
+                if (_danger.HasPlaced(p.Source, p.Key)) continue;
                 var anchor = LabelLayout.DrawnAnchor(p.Anchor, p.AnchorIsPlaced, _camera);
                 var screen = _camera.WorldToScreen(anchor);
                 double left = screen.X + p.OffsetX, top = screen.Y + p.OffsetY;

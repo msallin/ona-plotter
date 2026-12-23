@@ -93,7 +93,7 @@ internal sealed class MeasureTool : EditTool
     protected override bool ResolveColors()
     {
         var was = _color;
-        _color = Rgba.FromPacked(Host.Bridge.ResolveColor(EditLook.MeasureToken));
+        _color = Host.Theme.Color(EditLook.MeasureToken);
         if (_color == was) return false;
         _dot.Ask(new SpriteSpec(SpriteShape.Circle, DotPx, 0, _color, Rgba.Transparent));
         _vessel.Ask(new SpriteSpec(SpriteShape.Circle, DotPx - VesselRingPx, VesselRingPx, Rgba.Transparent, _color));

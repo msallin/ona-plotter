@@ -172,4 +172,14 @@ public class LabelGridTests
         await Assert.That(grid.BlockedInColumn(985, 995, 0, 1024, -1).ToArray().Select(b => b.Start)).Contains(780.0);
         await Assert.That(grid.Overlaps(new LabelBox(11, 11, 19, 19, -1), -1)).IsFalse();
     }
+
+    [Test]
+    public async Task BlockedInColumn_A_Leader_Beside_The_Column_Blocks_Nothing_Of_It()
+    {
+        // Within the same cell: one slanting down to x 20, one straight down
+        // at x 50, the column between them.
+        var grid = Grid(LabelBox.Segment(5, 5, 20, 40, 0), LabelBox.Segment(50, 5, 50, 40, 1));
+        await Assert.That(grid.BlockedInColumn(25, 45, 0, 60, -1).Length).IsEqualTo(0);
+        await Assert.That(grid.BlockedInColumn(15, 45, 0, 60, -1).Length).IsEqualTo(1);
+    }
 }

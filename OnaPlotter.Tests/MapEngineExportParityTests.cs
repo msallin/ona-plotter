@@ -215,18 +215,4 @@ public class MapEngineExportParityTests
         await Assert.That(RawMapModuleUse.IsMatch("await visibilityEdgesModule.DisposeQuietlyAsync();")).IsFalse();
         await Assert.That(RawMapModuleUse.IsMatch("// leafletInterop.js routes data-ona-colregs clicks")).IsFalse();
     }
-
-    [Test]
-    public async Task Camera_Contract_States_The_Same_Zoom_Conversion_On_Both_Sides()
-    {
-        // cameraInto's zoom is the 256-px zoom; both descriptions of the
-        // contract must say so, with the formula.
-        string js = Regex.Replace(Read("wwwroot", "js", "mapTestHandle.js"), @"\s+", " ");
-        string cs = Regex.Replace(Read("Services", "Js", "IMapTestApi.cs").Replace("///", ""), @"\s+", " ");
-        foreach (var doc in new[] { js, cs })
-        {
-            await Assert.That(doc).Contains("log2(worldWidthCssPx / 256)");
-            await Assert.That(doc).Contains("log2(scale / 256)");
-        }
-    }
 }

@@ -49,7 +49,6 @@ public interface IOwnShipLayer
     Task ClearCourseLineAsync();
     Task SetOwnMmsiAsync(string mmsi);
     Task SetOwnCallsignAsync(string callsign);
-    Task RefreshPaletteAsync();
 }
 
 /// <summary>The speed-coloured own track and the server track.</summary>
@@ -59,11 +58,6 @@ public interface ITrackLayer
     Task SetServerTrackAsync(double[][] coords, bool clipToBounds);
     Task SetServerTrackClipToBoundsAsync(bool enabled);
     Task ClearServerTrackAsync();
-
-    /// <summary>Night mode swaps the speed palette
-    /// (<see cref="SpeedColor.PaletteFor"/>), as Leaflet's
-    /// <c>setNightMode</c> does.</summary>
-    Task SetNightModeAsync(bool enabled);
 }
 
 /// <summary>AIS targets, their labels, harbor mode and their popups'
@@ -84,8 +78,7 @@ public interface IAtonLayer
     Task SetAtonsVisibleAsync(bool visible);
 }
 
-/// <summary>Chart tile layers, their order and filter, and night
-/// mode.</summary>
+/// <summary>Chart tile layers, their order and filter.</summary>
 public interface IChartLayers
 {
     Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
@@ -93,7 +86,6 @@ public interface IChartLayers
     Task RemoveChartLayerAsync(string id);
     Task SetChartLayerOrderAsync(string[] orderedIds);
     Task SetChartFilterAsync(string cssFilter);
-    Task SetNightModeAsync(bool enabled);
 }
 
 /// <summary>The weather radar tiles.</summary>
@@ -139,7 +131,6 @@ public interface IRouteLayer
     Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels);
     Task SetActiveOverlayHiddenAsync(bool hidden);
     Task SetActiveRouteStoppingAsync(bool stopping);
-    Task RefreshPaletteAsync();
 }
 
 /// <summary>The radar overlay's display settings, and the overlays
@@ -155,7 +146,6 @@ public interface IRadarLayer
     Task SetRadarUseWireBearingAsync(bool value);
     Task SetRadarClutterFilterAsync(bool enabled);
     Task SetRadarBearingCorrectionAsync(double degrees);
-    Task RefreshPaletteAsync();
 }
 
 /// <summary>How every chart label is drawn: the theme's looks and big
@@ -164,10 +154,6 @@ public interface ILabelStyleLayer
 {
     /// <summary>The <c>.map-container.big-type</c> size, on or off.</summary>
     Task SetBigTypeAsync(bool enabled);
-
-    /// <summary>The theme or night mode changed: the looks and their
-    /// colour tokens are read again.</summary>
-    Task RefreshPaletteAsync();
 }
 
 /// <summary>
@@ -236,6 +222,9 @@ public sealed class GlMapLayers
     public required IRadarLayer Radar { get; init; }
     public required ILabelStyleLayer LabelStyle { get; init; }
 
+    /// <summary>The theme the layers draw in; null without an engine.</summary>
+    public required ChartTheme? Theme { get; init; }
+
     /// <summary>The layers' teardowns (<see cref="GlMapLayerContext.Owned"/>).</summary>
     public IReadOnlyList<IDisposable> Disposables { get; init; } = [];
 
@@ -243,7 +232,7 @@ public sealed class GlMapLayers
     {
         View = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
         Charts = layers, Weather = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
-        Anchor = layers, Edit = layers, Radar = layers, LabelStyle = layers,
+        Anchor = layers, Edit = layers, Radar = layers, LabelStyle = layers, Theme = null,
     };
 }
 

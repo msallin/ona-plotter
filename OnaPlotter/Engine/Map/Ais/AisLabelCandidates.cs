@@ -286,7 +286,7 @@ public sealed class AisLabelCandidates : ILabelSource
         // with them.
         bool changed = n != _count;
         DangerCount = danger;
-        if (_candidates.Length < n) Array.Resize(ref _candidates, Math.Max(n, _candidates.Length * 2));
+        Buffers.EnsureCapacityKeeping(ref _candidates, n);
         for (int i = 0; i < n; i++)
         {
             if (i < _count && _candidates[i] == _built[i]) continue;

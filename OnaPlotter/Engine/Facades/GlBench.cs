@@ -167,7 +167,11 @@ public sealed class GlBench : IBenchApi, IFrameStage, ILabelSource
         if (!_iconsDirty && atlas.Version == _atlasVersion) return;
         _iconsDirty = false;
         _atlasVersion = atlas.Version;
-        if (_iconCount == 0) return;
+        if (_iconCount == 0)
+        {
+            _host.Scene.Remove(_iconBatch);
+            return;
+        }
         var vessel = atlas.SpriteRect(atlas.Sprite(VesselSprite));
         int need = _iconCount * QuadRecord.Floats;
         if (_iconRecords.Length < need) _iconRecords = new float[need];
@@ -190,7 +194,11 @@ public sealed class GlBench : IBenchApi, IFrameStage, ILabelSource
         if (!_labelsDirty && _glyphs.MetricsVersion == _glyphVersion) return;
         _labelsDirty = false;
         _glyphVersion = _glyphs.MetricsVersion;
-        if (_iconCount == 0) return;
+        if (_iconCount == 0)
+        {
+            _host.Scene.Remove(_labelBatch);
+            return;
+        }
         int need = _iconCount * QuadRecord.Floats;
         if (_labelRecords.Length < need) _labelRecords = new float[need];
         var origin = Origin();

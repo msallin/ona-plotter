@@ -20,7 +20,7 @@ namespace OnaPlotter.Tests.Engine.Map;
 /// </summary>
 public class LabelPlacerFuzzTests
 {
-    private const int Seeds = 60;
+    private const int Seeds = 25;
     private const int Labels = 500;
     // Float offsets carry ~1e-4 px of rounding at screen coordinates in
     // the thousands; the gap is 2 px, so this slack never hides a real

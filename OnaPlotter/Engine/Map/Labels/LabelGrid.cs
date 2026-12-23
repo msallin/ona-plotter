@@ -90,8 +90,8 @@ internal sealed class LabelGrid
     private int _entryCount;
     private LabelBox[] _boxes = [];
     private int _boxCount;
-    // Per obstacle, the query that last visited it: one spanning several
-    // cells is tested once per query.
+    // Per obstacle, the query since the reset that last visited it (0 for
+    // none): one spanning several cells is tested once per query.
     private int[] _visited = [];
     private int _query;
     private BlockedInterval[] _column = [];
@@ -112,6 +112,7 @@ internal sealed class LabelGrid
         _cellHead.AsSpan(0, cells).Fill(-1);
         _entryCount = 0;
         _boxCount = 0;
+        _query = 0;
     }
 
     /// <summary>Adds an obstacle to every cell it touches.</summary>
@@ -155,7 +156,7 @@ internal sealed class LabelGrid
     /// label beside its own symbol).</summary>
     public bool Overlaps(in LabelBox box, int ignoreOwner)
     {
-        NextQuery();
+        _query++;
         CellRange(box.Left, box.Top, box.Right, box.Bottom, out int c0, out int r0, out int c1, out int r1);
         for (int r = r0; r <= r1; r++)
         {
@@ -186,7 +187,7 @@ internal sealed class LabelGrid
     /// </summary>
     public ReadOnlySpan<BlockedInterval> BlockedInColumn(double left, double right, double top, double bottom, int ignoreOwner)
     {
-        NextQuery();
+        _query++;
         int n = 0;
         CellRange(left, top, right, bottom, out int c0, out int r0, out int c1, out int r1);
         for (int r = r0; r <= r1; r++)
@@ -219,15 +220,6 @@ internal sealed class LabelGrid
         var result = _column.AsSpan(0, n);
         result.Sort();
         return result;
-    }
-
-    private void NextQuery()
-    {
-        if (++_query == int.MaxValue)
-        {
-            Array.Clear(_visited);
-            _query = 1;
-        }
     }
 
     // A padded box against an obstacle: boxes by shared interior, a

@@ -94,6 +94,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     private long _labelVersion;
 
     private float[] _records = [];
+    private DrawnCopies _copies;
     private bool _visible;
     private bool _namesAtZoom;
     private bool _namesShown = true;
@@ -310,6 +311,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     // one it was written in.
     private bool CopiesMoved(MapCamera camera)
     {
+        if (!_copies.MayMove(camera)) return false;
         for (int i = 0; i < _marks.Count; i++)
         {
             var mark = _marks[i];
@@ -329,6 +331,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         }
         var origin = _origin.Value;
         int n = 0;
+        _copies.Clear();
         for (int i = 0; i < _marks.Count; i++)
         {
             var mark = _marks[i];
@@ -336,14 +339,13 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
             mark.IsDrawn = !rect.IsEmpty;
             if (!mark.IsDrawn) continue;
             var drawn = mark.Drawn = WorldWrap.NearView(mark.World, camera);
-            int need = (n + 1) * QuadRecord.Floats;
-            if (_records.Length < need) Array.Resize(ref _records, Math.Max(need, 2 * _records.Length));
+            _copies.Add(drawn.X);
+            Buffers.EnsureCapacityKeeping(ref _records, (n + 1) * QuadRecord.Floats);
             QuadRecord.WriteSprite(_records.AsSpan(n * QuadRecord.Floats), (float)(drawn.X - origin.X),
                 (float)(drawn.Y - origin.Y), rect, 0, -mark.Look.LiftPx, 0, northUp: false, Rgba.White);
             n++;
         }
-        if (n == 0) _host.Scene.Remove(_batch);
-        else _host.Scene.Set(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), _order);
+        _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), _order);
     }
 
     // The candidates: from MinLabelZoom while names are shown, the danger
@@ -353,7 +355,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         int n = 0;
         if (_visible && _namesShown && _namesAtZoom)
         {
-            if (_candidates.Length < _marks.Count) _candidates = new LabelCandidate[Math.Max(_marks.Count, 2 * _candidates.Length)];
+            Buffers.EnsureCapacityDiscarding(ref _candidates, _marks.Count);
             n = OfferNames(n, danger: true);
             n = OfferNames(n, danger: false);
         }

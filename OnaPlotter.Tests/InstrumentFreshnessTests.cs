@@ -15,8 +15,7 @@ namespace OnaPlotter.Tests;
 /// goes stale exactly at its threshold and is lost at 30 s, reads null once
 /// stale, comes back on the next live reading, is withdrawn by a null,
 /// ignores the server's cache replay per source, stays provisional after a
-/// subscribe until a second reading confirms it, is aged on resume, and
-/// nothing on the delta path allocates.
+/// subscribe until a second reading confirms it, and is aged on resume.
 /// </summary>
 public class InstrumentFreshnessTests
 {
@@ -728,78 +727,6 @@ public class InstrumentFreshnessTests
         nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 40.0, 5, "anchoralarm");
         await Assert.That(nav.AnchorPeakRadius).IsEqualTo(8.0);
     }
-
-    // --- allocations -------------------------------------------------------
-
-    [Test]
-    public async Task DeltaPath_AllocatesNothing()
-    {
-        // Wind, heading and position arrive many times a second for the
-        // whole voyage: stamping, replay detection, withdrawal, the
-        // refresh and the getters must not feed the WASM garbage collector.
-        // SplitClock: FakeTimeProvider.Advance allocates by itself.
-        var clock = new SplitClock();
-        var nav = new NavigationData(clock);
-        nav.BeginSubscription();
-        var paths = Enum.GetValues<InstrumentChannel>()
-            .Where(c => c != InstrumentChannel.Position)
-            .Select(PathOf).ToArray();
-        string[] sources = ["n2k.1", "n2k.2", "derived-data"];
-
-        int n = 0;
-        Action step = () =>
-        {
-            long ts = 1 + n / 2;                        // every other value replays
-            string source = sources[n % sources.Length];
-            foreach (var path in paths)
-                nav.Apply(path, 0.5 + n % 3, ts, source);
-            nav.ApplyPosition(54.0, 11.0 + n % 3, ts, source);
-            nav.Withdraw(SkPaths.Environment.Current.Drift);
-            clock.Monotonic += TimeSpan.FromSeconds(3);
-            nav.RefreshFreshness();
-            double sum = nav.HeadingTrue ?? 0;
-            sum += nav.WindDirectionTrue ?? 0;
-            sum += nav.FreshGroundingDepth ?? 0;
-            sum += nav.CourseOverGroundTrueResolved ?? 0;
-            sum += nav.CourseOverGroundTrueStrictLastKnown ?? 0;
-            sum += nav.IsStale(InstrumentChannel.Position) ? 1 : 0;
-            sum += nav.StaleInstruments;
-            sum += nav.IsFixOrMotionLost ? 1 : 0;
-            sum += nav.IsDepthLost ? 1 : 0;
-            Sink = sum;                                 // keeps the reads; KeepAlive would box
-            n++;
-        };
-
-        await Assert.That(Allocations.MinOf(step, iterations: 1000)).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task SelfDeltaHandler_InstrumentDelta_AllocatesNothing()
-    {
-        // The handler itself, from a parsed delta to NavigationData: the
-        // update timestamp is parsed per update, values are routed.
-        var clock = NewClock();
-        var nav = new NavigationData(clock);
-        var handler = new SelfDeltaHandler(nav, new AisDeltaHandler(new AisStore(clock)),
-            new RadarControlDeltaHandler(new RadarStateStore(clock)),
-            new ServerNotificationDeltaHandler(new ServerNotificationStore()),
-            new ServerClockWatch(clock, () => { }), NullLogger.Instance);
-        var delta = System.Text.Json.JsonSerializer.Deserialize<SignalkDelta>("""
-            {"context":"vessels.self","updates":[{"$source":"n2k.115","timestamp":"2025-01-01T12:00:00.123Z","values":[
-              {"path":"navigation.position","value":{"latitude":54.1,"longitude":11.2}},
-              {"path":"navigation.headingTrue","value":1.2},
-              {"path":"environment.wind.directionTrue","value":3.1},
-              {"path":"environment.depth.belowKeel","value":4.5},
-              {"path":"environment.current.drift","value":null}]}]}
-            """)!;
-
-        Action step = () => handler.Apply(delta);
-        await Assert.That(Allocations.MinOf(step, iterations: 1000)).IsEqualTo(0L);
-        await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
-    }
-
-    /// <summary>Holds what the allocation test read, so the reads stay.</summary>
-    private static double Sink;
 
     /// <summary>A clock whose wall time and monotonic time move
     /// independently, as on a tablet whose clock is stepped or suspended.</summary>

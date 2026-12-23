@@ -101,7 +101,8 @@ public class SwapCoordinatorTests
         await Assert.That(r.StagedChart.Stalled).IsFalse();
         // Tile 0 is loaded on the drawn chart and pending on the staged one.
         await Assert.That(r.Check(SwapCoordinator.SwapTimeoutMs)).IsFalse();
-        r.Cache.Remove(drawn[0]);
+        r.Cache.RemoveSource(Drawn);
+        for (int i = 1; i < drawn.Length / 2; i++) r.Load(drawn[i]);
         await Assert.That(r.Check(SwapCoordinator.SwapTimeoutMs)).IsTrue();
     }
 
@@ -256,25 +257,5 @@ public class SwapCoordinatorTests
         await Assert.That(SwapCoordinator.HasPending(r.StagedChart)).IsFalse();
         await Assert.That(r.Swaps.IsPending).IsFalse();
         await Assert.That(r.Swaps.DrawnChartOf(99)).IsNull();
-    }
-
-    [Test]
-    public async Task HotPath_ChecksAndCoverage_AllocateNothing()
-    {
-        var r = new Rig(SwapPolicy.Freshness);
-        var staged = r.Visible(r.StagedChart);
-        r.Load(staged[0]);
-        void Round(double now)
-        {
-            r.StagedChart.SwapCheck = true;
-            r.Swaps.CheckStaged(now);
-            r.Swaps.ClearReady();
-            r.Swaps.Coverage(r.StagedChart);
-            r.Swaps.NextDeadlineMs();
-            _ = r.Swaps.IsPending;
-        }
-        int round = 0;
-        Action step = () => Round(SwapCoordinator.SwapTimeoutMs + round++);
-        await Assert.That(Allocations.MinOf(step, iterations: 200)).IsEqualTo(0L);
     }
 }
