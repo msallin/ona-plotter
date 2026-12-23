@@ -22,7 +22,8 @@ namespace OnaPlotter.Services.Mob;
 /// <para><b>Never give up</b>: a loop retries on
 /// <see cref="BackoffSchedule"/> until the server has the MOB, has or
 /// refuses the cancel, or the MOB ends. A connect edge retries at once.
-/// The helm is told of the first failure of each loop only.</para>
+/// The helm is told once per raise, cancel or pin that the server did not
+/// take it; the rest is logged.</para>
 ///
 /// <para><b>Path</b>: the raise goes to the synthetic's own path,
 /// <c>notifications.mob.&lt;localId&gt;</c>: the server's entry replaces
@@ -93,7 +94,8 @@ public sealed class MobService : IMobService, IDisposable
     private readonly IToastService _toasts;
 
     /// <summary>Raises made here, by localId, each until the server's entry
-    /// for it arrives or the MOB ends.</summary>
+    /// for it arrives or the MOB ends; one cancelled while its POST is out
+    /// stays until the answer (<see cref="PendingRaise.ClearRequested"/>).</summary>
     private readonly Dictionary<string, LivePending> _pending =
         new(StringComparer.Ordinal);
 
@@ -284,7 +286,8 @@ public sealed class MobService : IMobService, IDisposable
         PersistPending();
 
         // The alarm does not depend on the pin: a pin that fails leaves the
-        // raise alone. Without a position there is nothing to pin.
+        // raise alone. Without a position there is nothing to pin. Before the
+        // raise loop: it gives the pin the server's id (RecordServerId).
         if (latitude is double mobLat && longitude is double mobLon)
         {
             StartWaypointCreate(new PendingPin(
