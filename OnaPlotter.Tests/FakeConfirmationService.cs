@@ -24,7 +24,7 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public bool Destructive { get; private set; }
     public string? ConfirmLabel { get; private set; }
     public string? CancelLabel { get; private set; }
-    public bool IsPending => false;
+    public bool IsPending { get; set; }
     public bool IsTextPrompt { get; private set; }
     public bool IsChoice { get; private set; }
     public bool IsMultiChoice { get; private set; }

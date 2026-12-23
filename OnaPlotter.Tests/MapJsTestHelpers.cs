@@ -105,6 +105,9 @@ internal sealed class ImportRecordingJsRuntime : IJSRuntime
     public Dictionary<string, RecordingJsRef> Modules => _recorder.Modules;
     public HashSet<string> Failing => _recorder.Failing;
 
+    /// <summary>The answer to <see cref="OnaPlotter.Services.Js.MapEngineFactory.ReloadProbe"/>.</summary>
+    public bool ReloadWouldFail { get => _recorder.ReloadWouldFail; set => _recorder.ReloadWouldFail = value; }
+
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         => new(_recorder.Import<TValue>(identifier, args));
 
@@ -119,8 +122,11 @@ internal sealed class ImportRecordingJsRuntime : IJSRuntime
         public Dictionary<string, RecordingJsRef> Modules { get; } = [];
         public HashSet<string> Failing { get; } = [];
 
+        public bool ReloadWouldFail { get; set; }
+
         public TValue Import<TValue>(string identifier, object?[]? args)
         {
+            if (identifier == OnaPlotter.Services.Js.MapEngineFactory.ReloadProbe) return (TValue)(object)ReloadWouldFail;
             if (identifier != "import") throw new InvalidOperationException(identifier);
             var path = (string)args![0]!;
             Imports.Add(path);

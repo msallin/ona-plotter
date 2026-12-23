@@ -1,0 +1,874 @@
+using OnaPlotter.Services.Mob;
+using OnaPlotter.Services.ServerNotifications;
+
+namespace OnaPlotter.Tests.Services.Mob;
+
+/// <summary>
+/// MOB alarms through dropped links, lost requests, broken storage and
+/// page reloads: a MOB that is up stays up and reaches the server, a
+/// cancelled one stays cancelled everywhere.
+/// </summary>
+public class MobServiceFaultTests
+{
+    private const double Lat = 54.5, Lon = 10.2;
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
+    private static async Task Up(MobBoat boat, params string[] messages)
+    {
+        await Assert.That(boat.ShownMobs.Order()).IsEquivalentTo(messages);
+        await Assert.That(boat.ServerMobs.Select(m => m.Message).Order()).IsEquivalentTo(messages);
+    }
+
+    private static MobBoat Online()
+    {
+        var boat = new MobBoat();
+        boat.Connect();
+        return boat;
+    }
+
+    // ---- Link lost --------------------------------------------------
+
+    [Test]
+    public async Task Offline_Mob_Stays_Up_Through_Failed_Reconnects_And_Reaches_The_Server()
+    {
+        using var boat = new MobBoat();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Drop();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+
+        boat.Settle();
+        await Up(boat, "A");
+    }
+
+    [Test]
+    public async Task ClearAll_After_A_Failed_Reconnect_Ends_An_Offline_Mob()
+    {
+        using var boat = new MobBoat();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Drop();
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ClearAll_Ends_A_Mob_Whose_Alarm_Entry_Is_Missing()
+    {
+        using var boat = new MobBoat();
+        var id = await boat.Service.RaiseAsync("A", null, null);
+        boat.Store.Clear(MobService.MobPathPrefix + id);
+        await boat.Service.ClearAllAsync();
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Mob_From_Another_Plotter_Stays_Up_While_The_Link_Is_Down()
+    {
+        using var boat = Online();
+        boat.RaiseElsewhere("B");
+        boat.DeliverStream();
+        boat.Drop();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+
+        // Still up while the server cannot be asked, across a reload too.
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+        boat.Settle();
+        await Up(boat, "B");
+    }
+
+    [Test]
+    public async Task Mob_Cleared_Elsewhere_While_The_Link_Was_Down_Ends_Once_The_Server_Says_So()
+    {
+        using var boat = Online();
+        var id = boat.RaiseElsewhere("B");
+        boat.DeliverStream();
+        boat.Drop();
+        boat.ClearElsewhere(id);
+        // Longer than the server lists a cleared alarm.
+        boat.Clock.Advance(3 * Minute);
+
+        boat.Connect();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+        boat.DeliverStream();
+        await Up(boat);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Server_Restart_Ends_No_Mob(bool mobEndpointOnly)
+    {
+        using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
+        boat.Connect();
+        boat.RaiseElsewhere("B");
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        // The server goes down before the echo of this one.
+        await boat.Service.RaiseAsync("C", Lat, Lon);
+        boat.RestartServer();
+        boat.Settle();
+        await Assert.That(boat.ShownMobs.Order()).IsEquivalentTo(["A", "B", "C"]);
+        await Assert.That(boat.ServerPins.Count(p => p.IsMobActive)).IsEqualTo(2);
+
+        boat.Reload();
+        boat.Settle();
+        await Assert.That(boat.ShownMobs.Order()).IsEquivalentTo(["A", "B", "C"]);
+        await Assert.That(boat.ServerPins.Count(p => p.IsMobActive)).IsEqualTo(2);
+
+        await boat.Service.ClearAllAsync();
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Any(p => p.IsMobActive)).IsFalse();
+    }
+
+    [Test]
+    public async Task Mob_Known_From_The_List_Is_Where_The_Plotter_That_Raised_It_Says()
+    {
+        using var boat = Online();
+        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        // Another helm: nothing of this one's storage.
+        boat.Disk.Unreadable = true;
+        boat.Reload();
+        await boat.Startup;
+        await Assert.That(boat.ShownAt(id)!.Latitude).IsEqualTo(Lat);
+        await Assert.That(boat.ShownAt(id)!.Longitude).IsEqualTo(Lon);
+    }
+
+    [Test]
+    public async Task Server_Is_Asked_Again_For_Its_Mobs_After_A_Short_Drop()
+    {
+        using var boat = new MobBoat { HoldRequests = true };
+        boat.Connect();
+        boat.InFlight.Single(r => r.Verb == "LIST").Complete(MobBoat.Outcome.Fail);
+        boat.Clock.Advance(Minute);
+        var old = boat.InFlight.Single(r => r.Verb == "LIST");
+        boat.DropStream();
+        boat.RaiseElsewhere("B");
+        boat.Connect();
+        // The plotter has the list alone to tell.
+        boat.LoseStream();
+        boat.InFlight.Single(r => r.Verb == "LIST" && r != old).Complete(MobBoat.Outcome.Fail);
+        old.Complete(MobBoat.Outcome.Fail);
+
+        boat.Settle();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+    }
+
+    [Test]
+    public async Task Own_Mob_Cleared_Elsewhere_Before_Its_Echo_Arrived_Ends_On_Reconnect()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        var id = boat.ServerMobs.Single().Tail;
+        boat.Drop();
+        boat.ClearElsewhere(id);
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Reconnect_Sends_A_Waiting_Raise_And_A_Waiting_Clear_At_Once()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", null, null);
+        boat.DeliverStream();
+        boat.Drop();
+        await boat.Service.ClearAllAsync();
+        await boat.Service.RaiseAsync("B", null, null);
+        boat.Clock.Advance(5 * Minute);
+
+        boat.Connect();
+        await Assert.That(boat.ServerMobs.Select(m => m.Message)).IsEquivalentTo(["B"]);
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+    }
+
+    // ---- Raise ------------------------------------------------------
+
+    [Test]
+    public async Task Lost_Answer_Leaves_One_Mob_And_One_Alarm()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Drop(_ => MobBoat.Outcome.AnswerLost);
+
+        boat.HoldRequests = false;
+        boat.Settle();
+        await Up(boat, "A");
+        await Assert.That(boat.ServerAlarmCount).IsEqualTo(1);
+        await Assert.That(boat.ServerPins.Single().MobAlarmId).IsEqualTo(boat.ServerMobs.Single().Tail);
+    }
+
+    [Test]
+    [Arguments(0)]
+    // Longer than the server lists a cleared alarm.
+    [Arguments(3)]
+    public async Task Mob_Cleared_Elsewhere_Before_Its_Lost_Answer_Is_Made_Up_For_Is_Not_Raised_Again(int minutesOffline)
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Drop(_ => MobBoat.Outcome.AnswerLost);
+        boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
+        boat.HoldRequests = false;
+        boat.Clock.Advance(minutesOffline * Minute);
+        int sent = boat.SentCount("POST");
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(sent);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Helm_Is_Told_Once_That_A_Mob_Is_Not_On_The_Server()
+    {
+        using var boat = Online();
+        boat.FailingVerbs.Add("POST");
+        await boat.Service.RaiseAsync("A", null, null);
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("MOB not on the server yet");
+        for (int i = 0; i < 3; i++) boat.Clock.Advance(Minute);
+        await Assert.That(boat.SentCount("POST")).IsGreaterThan(2);
+        await Assert.That(boat.Toasts.Warnings.Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Part_That_Fails_At_Every_Alarm_Keeps_No_Mob_And_No_Cancel_From_The_Server()
+    {
+        using var boat = new MobBoat { SubscriberThrows = true };
+        boat.RaiseElsewhere("B");
+        boat.RaiseElsewhere("C");
+        boat.Connect();
+        // The two are known from the list alone.
+        boat.LoseStream();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        await Up(boat, "A", "B", "C");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+
+        await boat.Service.ClearAllAsync();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Raise_And_Cancel_Go_On_After_An_Unexpected_Error()
+    {
+        using var boat = Online();
+        boat.RequestsThrow = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Clock.Advance(Minute);
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+        // At the usual pace.
+        await Assert.That(boat.SentCount("POST")).IsBetween(2, 10);
+        boat.RequestsThrow = false;
+        boat.Clock.Advance(Minute);
+        await Up(boat, "A");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+
+        boat.RequestsThrow = true;
+        await boat.Service.ClearAllAsync();
+        boat.Clock.Advance(Minute);
+        boat.RequestsThrow = false;
+        boat.Clock.Advance(Minute);
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    // ---- Clear ------------------------------------------------------
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cancel_Of_A_Mob_Whose_Raise_Lost_Its_Answer_Reaches_The_Server(bool cancelFirst)
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        var id = await boat.Service.RaiseAsync("A", null, null);
+        var post = boat.InFlight.Single(r => r.Verb == "POST");
+        if (cancelFirst) await boat.Service.ClearAsync(id);
+        post.Complete(MobBoat.Outcome.AnswerLost);
+        if (!cancelFirst) await boat.Service.ClearAsync(id);
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Cancel_Deletes_Every_Alarm_The_Raise_Left()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        var id = await boat.Service.RaiseAsync("A", null, null);
+        // Neither the answer nor the list gets through, so it is sent twice.
+        boat.FailingVerbs.Add("LIST");
+        boat.InFlight.Single(r => r.Verb == "POST").Complete(MobBoat.Outcome.AnswerLost);
+        boat.HoldRequests = false;
+        boat.Clock.Advance(Minute);
+        await Assert.That(boat.ServerAlarmCount).IsEqualTo(2);
+        boat.DeliverStream();
+        await Up(boat, "A");
+
+        await boat.Service.ClearAsync(id);
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Alarm_That_Cannot_Be_Cleared_Stays_Hidden_And_The_Helm_Is_Told_Once()
+    {
+        using var boat = Online();
+        boat.RaiseFromPlugin("X");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        for (int i = 0; i < 3; i++)
+        {
+            boat.RepeatStream();
+            boat.DeliverStream();
+            boat.Clock.Advance(Minute);
+            await Assert.That(boat.ShownMobs).IsEmpty();
+        }
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("still active on the server");
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
+
+        // The plugin's next MOB comes at the same path with the same id.
+        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.RaiseFromPlugin("Y");
+        boat.DeliverStream();
+        await Up(boat, "Y");
+    }
+
+    [Test]
+    public async Task Cancel_On_A_Server_That_Clears_Nothing_Holds_Here_And_The_Helm_Is_Told_Once()
+    {
+        using var boat = new MobBoat { ClearsNothing = true };
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", null, null);
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        for (int i = 0; i < 3; i++)
+        {
+            boat.RepeatStream();
+            boat.DeliverStream();
+            boat.Clock.Advance(Minute);
+            await Assert.That(boat.ShownMobs).IsEmpty();
+        }
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("still active on the server");
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Second_Person_A_Plugin_Reports_Shows_After_The_First_Was_Cancelled()
+    {
+        using var boat = Online();
+        boat.RaiseFromPlugin("Anna overboard");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        // Nothing ends the first one in between.
+        boat.RaiseFromPlugin("Bob overboard");
+        boat.DeliverStream();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["Bob overboard"]);
+    }
+
+    [Test]
+    public async Task Next_Mob_Of_A_Plugin_Shows_When_The_End_Of_The_Cancelled_One_Was_Missed()
+    {
+        using var boat = Online();
+        boat.RaiseFromPlugin("X");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        boat.Drop();
+        boat.ClearElsewhere(MobBoat.PluginTail);
+        // Nothing tells it from the cancelled one.
+        boat.RaiseFromPlugin("X");
+        boat.Settle();
+        await Up(boat, "X");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Waiting_Cancel_Leaves_The_Next_Mob_Of_A_Plugin_Alone(bool reload)
+    {
+        using var boat = Online();
+        boat.RaiseFromPlugin("X");
+        boat.DeliverStream();
+        boat.Drop();
+        await boat.Service.ClearAllAsync();
+        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.RaiseFromPlugin("Y");
+        if (reload) boat.Reload();
+
+        boat.Settle();
+        await Up(boat, "Y");
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Next_Mob_Of_A_Plugin_Arms_After_A_Cancel_The_Server_Never_Got()
+    {
+        using var boat = Online();
+        boat.RaiseFromPlugin("X");
+        boat.DeliverStream();
+        boat.FailingVerbs.Add("DELETE");
+        await boat.Service.ClearAllAsync();
+        boat.ClearElsewhere(MobBoat.PluginTail);
+        boat.DeliverStream();
+        boat.Drop();
+        boat.Reload();
+
+        boat.RaiseFromPlugin("Y");
+        boat.Connect();
+        boat.DeliverStream();
+        await Up(boat, "Y");
+    }
+
+    [Test]
+    public async Task Repeated_Raise_That_Lands_After_A_Clear_Elsewhere_Is_Deleted()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Drop(_ => MobBoat.Outcome.AnswerLost);
+        boat.FailingVerbs.UnionWith(["LIST", "STATE"]);
+        boat.Connect();
+        boat.LoseStream();
+        var repeated = boat.InFlight.Single(r => r.Verb == "POST");
+        boat.ClearElsewhere(boat.ServerMobs.First().Tail);
+        boat.DeliverStream();
+        await Up(boat);
+
+        repeated.Land();
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Helm_Is_Told_Once_That_A_Cancel_Is_Not_On_The_Server()
+    {
+        using var boat = Online();
+        boat.RaiseElsewhere("B");
+        boat.DeliverStream();
+        boat.FailingVerbs.Add("DELETE");
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("MOB cancel not on the server yet");
+        for (int i = 0; i < 3; i++) boat.Clock.Advance(Minute);
+        await Assert.That(boat.SentCount("DELETE")).IsGreaterThan(2);
+        await Assert.That(boat.Toasts.Warnings.Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Delete_Queued_While_The_Pin_Deactivate_Waits_To_Retry_Is_Sent()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
+        boat.HoldRequests = false;
+        boat.FailingVerbs.Add("UNPIN");
+        await boat.Service.ClearAsync(id);
+        boat.InFlight.Single(r => r.Verb == "POST").Complete(MobBoat.Outcome.Ok);
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Mob_Cleared_Between_Two_Attempts_Is_Not_Raised_Again()
+    {
+        using var boat = new MobBoat();
+        var id = await boat.Service.RaiseAsync("A", null, null);
+        await boat.Service.ClearAsync(id);
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Clear_By_Local_Id_Before_The_Echo_Deletes_The_Server_Alarm()
+    {
+        using var boat = Online();
+        var id = await boat.Service.RaiseAsync("A", null, null);
+        await boat.Service.ClearAsync(id);
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Clear_Of_An_Alarm_The_Server_Has_Forgotten_Is_Not_Repeated()
+    {
+        using var boat = Online();
+        var id = boat.RaiseElsewhere("B");
+        boat.DeliverStream();
+        boat.ClearElsewhere(id);
+        boat.Clock.Advance(3 * Minute);
+        await boat.Service.ClearAsync(id);
+
+        boat.Settle();
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Cancelled_Mob_Does_Not_Come_Back_While_Its_Delete_Fails()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        boat.FailingVerbs.Add("DELETE");
+        await boat.Service.ClearAllAsync();
+
+        boat.RepeatStream();
+        boat.DeliverStream();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        boat.Drop();
+        boat.Connect();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    // ---- Storage ----------------------------------------------------
+
+    [Test]
+    public async Task Full_Storage_Does_Not_Keep_A_Raise_Or_A_Clear_From_The_Server()
+    {
+        using var boat = Online();
+        boat.Disk.Failing = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        await Up(boat, "A");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+
+        await boat.Service.ClearAllAsync();
+        boat.DeliverStream();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Hanging_Storage_Holds_Up_Neither_A_Mob_Nor_Its_Cancel()
+    {
+        using var boat = Online();
+        boat.Disk.Hanging = true;
+        boat.FailingVerbs.UnionWith(["POST", "PIN"]);
+        var raise = boat.Service.RaiseAsync("A", Lat, Lon);
+        await Assert.That(raise.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsTrue();
+        boat.FailingVerbs.Clear();
+        boat.Clock.Advance(Minute);
+        boat.DeliverStream();
+        await Up(boat, "A");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+
+        boat.FailingVerbs.UnionWith(["DELETE", "UNPIN"]);
+        var clear = boat.Service.ClearAllAsync();
+        await Assert.That(clear.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsFalse();
+        boat.FailingVerbs.Clear();
+        boat.Clock.Advance(Minute);
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Unreadable_Storage_Does_Not_Keep_The_Servers_Mobs_From_The_Helm()
+    {
+        using var boat = Online();
+        boat.RaiseElsewhere("B");
+        boat.Disk.Unreadable = true;
+        boat.Reload();
+        await boat.Startup;
+        await Up(boat, "B");
+    }
+
+    // ---- Reload -----------------------------------------------------
+
+    [Test]
+    public async Task Reload_Finds_The_Raise_That_Landed_Without_An_Answer()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Reload(applied: _ => true);
+
+        boat.Settle();
+        await Up(boat, "A");
+        await Assert.That(boat.ServerAlarmCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Reload_Sends_What_Waited_Long_At_Once()
+    {
+        using var boat = Online();
+        boat.RaiseElsewhere("B");
+        boat.DeliverStream();
+        boat.DropHttp();
+        await boat.Service.ClearAllAsync();
+        await boat.Service.RaiseAsync("A", null, null);
+        for (int i = 0; i < 10; i++) boat.Clock.Advance(Minute);
+        boat.DropStream();
+        boat.RestoreHttp();
+
+        boat.Reload();
+        await Up(boat, "A");
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    public async Task Mob_Cleared_Elsewhere_While_The_Page_Was_Closed_Is_Not_Raised_Again(int minutesClosed)
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", null, null);
+        boat.InFlight.Single(r => r.Verb == "POST").Land();
+        boat.Service.Dispose();
+        boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
+        boat.Clock.Advance(minutesClosed * Minute);
+
+        boat.HoldRequests = false;
+        boat.Reload();
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.WasRaisedAfterClear("A")).IsFalse();
+    }
+
+    [Test]
+    public async Task Reload_Finishes_The_Cancel_Of_A_Raise_That_Landed_Without_An_Answer()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", null, null);
+        boat.Drop(_ => MobBoat.Outcome.AnswerLost);
+        await boat.Service.ClearAllAsync();
+        boat.Reload();
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Reload_Does_Not_Bring_Back_A_Cancelled_Raise_That_Lands_After_The_Server_Was_Asked()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", null, null);
+        var raise = boat.InFlight.Single(r => r.Verb == "POST");
+        boat.HoldRequests = false;
+        await boat.Service.ClearAllAsync();
+        boat.Reload();
+        boat.DropStream();
+        raise.Land();
+        boat.Reload();
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Reload_Keeps_The_State_And_Alarm_Id_Of_A_Mob()
+    {
+        using var boat = Online();
+        boat.Store.Apply(MobService.MobPathPrefix + "beacon", "alarm", "X", "alarm-id");
+        boat.Drop();
+        boat.Reload();
+        await Assert.That(boat.ShownAt("beacon")!.State).IsEqualTo("alarm");
+        await Assert.That(boat.ShownAt("beacon")!.Id).IsEqualTo("alarm-id");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Reload_Does_Not_Bring_Back_A_Mob_Cancelled_While_Its_Raise_Was_Out(bool landed)
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
+        await boat.Service.ClearAsync(id);
+        boat.Reload(applied: r => landed && r.Verb == "POST");
+        await Assert.That(boat.ShownMobs).IsEmpty();
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Reload_Finishes_The_Clear_Of_A_Cancelled_Raise_Whose_Server_Id_Is_Known()
+    {
+        using var boat = Online();
+        var serverId = boat.RaiseElsewhere("A");
+        await boat.Disk.SetAsync("mob.pendingRaise.v1",
+            $$"""[{"LocalId":"local","Message":"A","Latitude":1,"Longitude":2,"AttemptCount":1,"ServerId":"{{serverId}}","ClearRequested":true}]""");
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Reload_Does_Not_Raise_A_Mob_The_Server_Has_Already_Taken()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.FailingVerbs.Add("LIST");
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+        boat.Clock.Advance(Minute);
+
+        boat.Settle();
+        await Up(boat, "A");
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Pin_Gets_The_Server_Id_When_The_Page_Reloads_Before_The_Raise_Got_Through(bool mobEndpointOnly)
+    {
+        using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
+        boat.Connect();
+        boat.FailingVerbs.Add("POST");
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Reload();
+
+        boat.Settle();
+        await Up(boat, "A");
+        await Assert.That(boat.ServerPins.Single().MobAlarmId).IsEqualTo(boat.ServerMobs.Single().Tail);
+        // Or the pin would stay after its removal on the server.
+        await Assert.That(boat.Chart.Unconfirmed).IsEmpty();
+    }
+
+    [Test]
+    public async Task Pin_The_Server_Has_Shows_After_A_Reload_Without_A_Link()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Settle();
+        boat.Drop();
+        boat.Reload();
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsTrue();
+        // One removed elsewhere meanwhile goes with the server's next list.
+        await Assert.That(boat.Chart.Unconfirmed).IsEmpty();
+    }
+
+    [Test]
+    public async Task Pin_Gets_The_Server_Id_When_The_First_Rewrite_Fails()
+    {
+        using var boat = new MobBoat { MobEndpointOnly = true };
+        boat.Connect();
+        boat.FailingVerbs.Add("REPIN");
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+
+        boat.Settle();
+        await Assert.That(boat.ServerPins.Single().MobAlarmId).IsEqualTo(boat.ServerMobs.Single().Tail);
+    }
+
+    [Test]
+    public async Task Pin_Still_Reaches_The_Server_When_The_Page_Reloads_After_The_Echo()
+    {
+        using var boat = Online();
+        boat.FailingVerbs.Add("PIN");
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        boat.Reload();
+
+        boat.Settle();
+        var pin = boat.ServerPins.Single();
+        await Assert.That(pin.IsMobActive).IsTrue();
+        await Assert.That(pin.MobAlarmId).IsEqualTo(boat.ServerMobs.Single().Tail);
+    }
+
+    // ---- Position ---------------------------------------------------
+
+    [Test]
+    public async Task Mob_Cancelled_Offline_After_A_Reload_Still_Has_Its_Pin_Deactivated()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        boat.Drop();
+        boat.Reload();
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsTrue();
+
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsFalse();
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("PIN")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Mob_Cancelled_While_Its_Raise_Is_Being_Saved_Leaves_No_Active_Pin()
+    {
+        using var boat = Online();
+        boat.Disk.Slow = true;
+        var raise = boat.Service.RaiseAsync("A", Lat, Lon);
+        var clear = boat.Service.ClearAllAsync();
+        boat.Disk.ReleaseAll();
+        await Task.WhenAll(raise, clear);
+
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.Chart.Waypoints.Any(w => w.IsMobActive)).IsFalse();
+        await Assert.That(boat.ServerPins.Any(w => w.IsMobActive)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Position_Survives_An_Echo_Ahead_Of_The_Response_And_Later_Updates(bool mobEndpointOnly)
+    {
+        using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
+        boat.Connect();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        var post = boat.InFlight.Single(r => r.Verb == "POST");
+        post.Land();
+        boat.DeliverStream();
+        post.Complete(MobBoat.Outcome.Ok);
+        var id = boat.ServerMobs.Single().Tail;
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+        await Assert.That(boat.ShownAt(id)!.Latitude).IsEqualTo(Lat);
+        await Assert.That(boat.ShownAt(id)!.MethodIncludesSound).IsTrue();
+
+        boat.RepeatStream();
+        boat.DeliverStream();
+        await Assert.That(boat.ShownAt(id)!.Latitude).IsEqualTo(Lat);
+
+        boat.HoldRequests = false;
+        boat.Reload();
+        await Assert.That(boat.ShownAt(id)!.Latitude).IsEqualTo(Lat);
+    }
+
+    [Test]
+    public async Task Mob_Shows_When_The_Notification_Store_Is_Full()
+    {
+        using var boat = new MobBoat();
+        for (int i = 0; i < ServerNotificationStore.MaxActiveNotifications; i++)
+            boat.Store.Apply($"notifications.junk.{i}", "alert", null);
+        await boat.Service.RaiseAsync("A", null, null);
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+    }
+}

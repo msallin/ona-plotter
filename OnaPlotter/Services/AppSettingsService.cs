@@ -1344,11 +1344,12 @@ public sealed class AppSettingsService : IAppSettings
 
     // --- storage helpers: swallow read errors (missing key = default), propagate write errors ---
 
-    private async Task Save(string key, string value)
+    /// <summary>Whether the value was stored; most settings go on without.</summary>
+    private async Task<bool> Save(string key, string value)
     {
-        try { await _store.SetAsync(key, value); }
-        catch (Microsoft.JSInterop.JSException) { /* storage disabled - user sees nothing persisted; acceptable. */ }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down race; tab closing while a settings toggle is in flight. */ }
+        try { await _store.SetAsync(key, value); return true; }
+        catch (Microsoft.JSInterop.JSException) { return false; /* storage full or disabled - user sees nothing persisted; acceptable. */ }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { return false; /* page tear-down race; tab closing while a settings toggle is in flight. */ }
     }
 
     private async Task RemoveKey(string key)
@@ -1522,8 +1523,8 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetStoredPasswordAsync(string value) => SetQuietAsync(_storedPassword, value ?? "");
 
-    // Stored as text ("leaflet", "gl"); anything else is
-    // pinned to "leaflet" on load so a value from a newer build never
+    // Stored as text ("gl"; no key, or "leaflet", is Leaflet); anything
+    // else is pinned to "leaflet" on load so a value from a newer build never
     // strands the chart.
     public OnaPlotter.Services.Js.MapEngineKind MapEngine => OnaPlotter.Services.Js.MapEngine.Parse(_mapEngine.Value);
     private readonly Setting<string> _mapEngine = Setting.Text(
@@ -1534,13 +1535,29 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<int> _mapEngineBootAttempts = Setting.Whole(
         SettingKeys.MapEngineBootAttempts, 0, normalize: v => Math.Max(0, v));
 
-    public Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind value)
-        => SetAsync(_mapEngine, OnaPlotter.Services.Js.MapEngine.ToStored(value));
+    public async Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind value)
+    {
+        await SetMapEngineQuietAsync(value);
+        OnSettingsChanged?.Invoke();
+    }
 
-    public Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind value)
-        => SetQuietAsync(_mapEngine, OnaPlotter.Services.Js.MapEngine.ToStored(value));
+    // Leaflet is the missing key: removing it works on a full storage too,
+    // so the way back to Leaflet always sticks.
+    public async Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind value)
+    {
+        _mapEngine.Assign(OnaPlotter.Services.Js.MapEngine.ToStored(value));
+        if (value == OnaPlotter.Services.Js.MapEngine.Fallback) await RemoveKey(_mapEngine.Key);
+        else await Persist(_mapEngine);
+    }
 
-    public Task SetMapEngineBootAttemptsAsync(int value) => SetQuietAsync(_mapEngineBootAttempts, value);
+    public async Task<bool> SetMapEngineBootAttemptsAsync(int value)
+    {
+        int stored = _mapEngineBootAttempts.Value;
+        _mapEngineBootAttempts.Assign(value);
+        if (await Save(_mapEngineBootAttempts.Key, _mapEngineBootAttempts.Stored)) return true;
+        _mapEngineBootAttempts.Assign(stored);
+        return false;
+    }
 
     /// <summary>Normalise a helm-supplied SignalK server URL into
     /// scheme + host + port (no path, no query, no fragment, host

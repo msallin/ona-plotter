@@ -25,8 +25,8 @@ namespace OnaPlotter.Services.Map;
 /// <see cref="SamePlaceMeters"/> of a waypoint taken for it, and each pin
 /// stands for one notification at most. Two people in the water close
 /// together each keep their own entry and elapsed time.
-/// While MobService moves an alarm from its local to its server id the
-/// two can briefly show twice at one spot; never fewer.</para>
+/// A MOB the server puts at a path of its own can briefly show twice at
+/// one spot while MobService replaces the local alarm; never fewer.</para>
 /// <para>A MOB with no position is listed ("position unknown"), never
 /// dropped. Allocates nothing.</para>
 /// </summary>

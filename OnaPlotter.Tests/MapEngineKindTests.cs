@@ -59,10 +59,10 @@ public class MapEngineKindTests
     }
 
     [Test]
-    [Arguments("https://boat.local/map?focus=route:1&mapEngine=gl&glSoftware=1", true, "https://boat.local/map?focus=route%3a1&mapEngine=leaflet")]
-    [Arguments("https://boat.local/map?mapEngine=gl", true, "https://boat.local/map?mapEngine=leaflet")]
-    [Arguments("https://boat.local/map", false, "https://boat.local/map?mapEngine=leaflet&rollback=1")]
-    [Arguments("https://boat.local/map?focus=a", false, "https://boat.local/map?focus=a&mapEngine=leaflet&rollback=1")]
+    [Arguments("https://boat.local/map?focus=route:1&mapEngine=gl&glSoftware=1", true, "https://boat.local/map?focus=route%3a1&mapEngine=leaflet&engineFailed=1")]
+    [Arguments("https://boat.local/map?mapEngine=gl", true, "https://boat.local/map?mapEngine=leaflet&engineFailed=1")]
+    [Arguments("https://boat.local/map", false, "https://boat.local/map?mapEngine=leaflet&rollback=1&engineFailed=1")]
+    [Arguments("https://boat.local/map?focus=a", false, "https://boat.local/map?focus=a&mapEngine=leaflet&rollback=1&engineFailed=1")]
     public async Task The_Leaflet_Fallback_Address_Always_Asks_For_Leaflet(string uri, bool fromOverride, string expected)
     {
         string fallback = MapEngine.LeafletFallbackUri(uri, fromOverride);
@@ -70,7 +70,7 @@ public class MapEngineKindTests
         await Assert.That(fallback).IsEqualTo(expected);
         // Leaflet by name, so a saved GL choice cannot loop; only a failed
         // saved choice rolls the setting back.
-        await Assert.That(MapEngine.FromQuery(fallback)).IsEqualTo(new MapEngineOverride(MapEngineKind.Leaflet, Rollback: !fromOverride));
+        await Assert.That(MapEngine.FromQuery(fallback)).IsEqualTo(new MapEngineOverride(MapEngineKind.Leaflet, Rollback: !fromOverride, AfterFailure: true));
     }
 
     [Test]
@@ -90,7 +90,7 @@ public class MapEngineKindTests
     [Arguments("https://boat.local/map?mapEngine=leaflet&rollback=true", false)]
     public async Task Rollback_Is_Only_The_Explicit_Flag_On_Leaflet(string uri, bool rollback)
     {
-        await Assert.That(MapEngine.FromQuery(uri)).IsEqualTo(new MapEngineOverride(MapEngineKind.Leaflet, rollback));
+        await Assert.That(MapEngine.FromQuery(uri)).IsEqualTo(new MapEngineOverride(MapEngineKind.Leaflet, rollback, AfterFailure: false));
     }
 
     [Test]
@@ -105,11 +105,12 @@ public class MapEngineKindTests
     [Arguments("https://boat.local/map?mapEngine=leaflet&rollback=1", "https://boat.local/map?mapEngine=leaflet")]
     [Arguments("https://boat.local/signalk-onaplotter/map?rollback=1&mapEngine=leaflet&focus=route%3A1",
         "https://boat.local/signalk-onaplotter/map?mapEngine=leaflet&focus=route%3a1")]
+    [Arguments("https://boat.local/map?mapEngine=leaflet&engineFailed=1", "https://boat.local/map?mapEngine=leaflet")]
     [Arguments("https://boat.local/map?mapEngine=leaflet", "https://boat.local/map?mapEngine=leaflet")]
     [Arguments("not a uri", "not a uri")]
-    public async Task WithoutRollback_Drops_Only_The_Flag(string uri, string expected)
+    public async Task WithoutOneStartFlags_Drops_Only_The_Flags(string uri, string expected)
     {
-        await Assert.That(MapEngine.WithoutRollback(uri)).IsEqualTo(expected);
+        await Assert.That(MapEngine.WithoutOneStartFlags(uri)).IsEqualTo(expected);
     }
 
     [Test]

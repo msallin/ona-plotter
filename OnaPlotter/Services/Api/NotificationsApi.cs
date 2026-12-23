@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace OnaPlotter.Services.Api;
 
 /// <summary>
@@ -80,15 +82,16 @@ public sealed class NotificationsApi : INotificationsApi
         // and message as top-level properties; a body that nests them
         // under `value` is rejected with 400 ("Notification `state` or
         // `message` properties are missing!").
-        // Server derives the id from (context, path, $source) so
-        // re-raising the same path overlays rather than duplicating
-        // (the cross-plotter sync property the publisher relies on).
         // PostCreateAsync handles the {id} response shape; if a
         // future server change drops the id from the response we get
         // a clean Fail rather than a half-applied state.
+        // The server puts the boat's own fix in `position` and ignores one
+        // sent there; `data` comes back as it was sent.
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(CallTimeout);
-        var envelope = new { path, state = body.State, method = body.Method, message = body.Message };
+        object envelope = body.Position is { } position
+            ? new { path, state = body.State, method = body.Method, message = body.Message, data = new { position } }
+            : new { path, state = body.State, method = body.Method, message = body.Message };
         try
         {
             return await ResourceHttp.PostCreateAsync(_http,
@@ -132,6 +135,30 @@ public sealed class NotificationsApi : INotificationsApi
             return await ResourceHttp.PostCreateAsync(_http,
                 _baseUrl.Combine(SignalKUrls.NotificationMobRaise),
                 body, cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return TimedOutValueResult<string>();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(CallTimeout);
+        try
+        {
+            return await ResourceHttp.GetJsonAsync(_http,
+                _baseUrl.Combine(SignalKUrls.SelfNotification(path)), _logger,
+                static root => root.ValueKind == JsonValueKind.Object
+                    && root.TryGetProperty("value", out var value)
+                    && value.ValueKind == JsonValueKind.Object
+                    && value.TryGetProperty("state", out var state)
+                    && state.ValueKind == JsonValueKind.String
+                        ? state.GetString()!
+                        : throw new JsonException("no state"),
+                cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

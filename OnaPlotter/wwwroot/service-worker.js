@@ -2106,7 +2106,9 @@ const CONFIG_TIMEOUT_MS = 2500;
 const MISS_TIMEOUT_MS = 30000;
 // After a fetch to the host fails or times out, later requests skip the
 // network for this long and answer from the caches at once, so a boot on
-// a dead host does not wait out one timeout after another.
+// a dead host does not wait out one timeout after another. A request with
+// cache 'no-store' (index.html's onaReloadWouldFail) asks the host anyway:
+// it wants to know whether the host is back.
 const HOST_RETRY_MS = 30000;
 let hostUnreachableUntil = 0;
 
@@ -2126,9 +2128,10 @@ const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 /** Fetches request from the host within ms, body included: the timer
  *  runs until the last byte, so a host that sends headers and then
  *  stalls cannot hang the page. Throws on a network error, a timeout,
- *  or while the host counts as unreachable (HOST_RETRY_MS). */
+ *  or, unless the request is a 'no-store' one, while the host counts as
+ *  unreachable (HOST_RETRY_MS). */
 async function fetchFromHost(request, ms) {
-    if (Date.now() < hostUnreachableUntil) throw new Error('host unreachable');
+    if (request.cache !== 'no-store' && Date.now() < hostUnreachableUntil) throw new Error('host unreachable');
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), ms);
     try {

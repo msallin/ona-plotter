@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
@@ -99,8 +100,17 @@ internal sealed class ServerNotificationDeltaHandler
         // collision). Server may emit `null` if it had no fix at
         // trigger time; any shape without both coordinates means "no
         // position" so the chart marker layer simply doesn't draw one.
+        // On a MOB that is where the boat was when the server heard of it;
+        // the plotter that raised it says where the person is in `data`.
         double? lat = null, lon = null;
-        if (el.TryGetProperty("position", out var posEl)
+        if (path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal)
+            && el.TryGetProperty("data", out var mobData)
+            && mobData.TryGetLatLon(out var mobLat, out var mobLon))
+        {
+            lat = mobLat;
+            lon = mobLon;
+        }
+        else if (el.TryGetProperty("position", out var posEl)
             && posEl.TryGetLatLon(out var pLat, out var pLon))
         {
             lat = pLat;
@@ -187,7 +197,7 @@ internal sealed class ServerNotificationDeltaHandler
             ? s
             : null;
 
-    /// <summary>Drops every cached notification. While disconnected we
+    /// <summary>Drops every cached notification but the MOBs. While disconnected we
     /// can't see the server clear one, and a stale "ANCHOR DRAGGING"
     /// banner from before the drop would mislead; the server
     /// re-publishes the active set on reconnect.</summary>

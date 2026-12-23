@@ -7,7 +7,9 @@
 //     the chart, the own vessel, the AIS targets, the AtoNs, the anchor watch's
 //     pin and the MOB pin with its label back, the watch stays armed on the
 //     page, and nothing reaches the console or the error UI;
-//   - the active route is back too (a scene of its own, without a server).
+//   - the active route is back too (a scene of its own, without a server);
+//   - a context that never comes back reloads the page into Leaflet, but
+//     only once the server answers, and the reloaded page says why.
 // The canvas has no per-feature DOM, so the spec reads the pixels
 // (glPixels.js) where the server and the spec put things.
 //
@@ -21,7 +23,7 @@
 //   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test context-loss-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE } from './fixtures.js';
+import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
 import { CORS_HEADERS, collectErrors, waitForMapReady } from './helpers.js';
 import {
@@ -267,5 +269,45 @@ test.describe('context loss on Engine A', () => {
         await loseAndRestoreContext(page);
         await expectActiveRoute(page);
         await assertBlazorErrorNotVisible();
+    });
+
+    test.describe('without a service worker, as over plain http', () => {
+        test.use({ serviceWorkers: 'block' });
+
+        test('a loss for good starts Leaflet once the server answers', async ({ page, browserName }) => {
+            test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet has no GPU context');
+            chromiumOnly(browserName, SHORT_GL_RUN);
+            test.setTimeout(120_000);
+            // The engine asks for a restore itself: it gets none.
+            await page.addInitScript(() => {
+                const getExtension = WebGL2RenderingContext.prototype.getExtension;
+                WebGL2RenderingContext.prototype.getExtension = function (name) {
+                    const extension = getExtension.call(this, name);
+                    return name === 'WEBGL_lose_context' && extension
+                        ? { loseContext: () => extension.loseContext(), restoreContext() { } }
+                        : extension;
+                };
+            });
+            await page.goto('map');
+            await waitForMapReady(page);
+            // The server falls silent: the app's page can't be fetched. A
+            // reload would still be let through, and show as Leaflet too early.
+            const appPage = await page.evaluate(() => document.baseURI);
+            const pageFetch = (url) => url.href === appPage;
+            await page.route(pageFetch, (route) =>
+                (route.request().isNavigationRequest() ? route.fallback() : route.abort()));
+
+            expect(await page.evaluate(() => window.__onaMap.loseContext())).toBe(true);
+            const toasts = page.locator('.toast-message');
+            await expect(toasts.filter({ hasText: 'The server does not answer' })).toBeVisible({ timeout: 40_000 });
+            await expect(page.locator('#mapDiv')).toHaveAttribute('data-map-engine', ENGINE.gl);
+
+            await page.unroute(pageFetch);
+            await expect(page.locator('#mapDiv')).toHaveAttribute('data-map-engine', ENGINE.leaflet, { timeout: 40_000 });
+            await expect(toasts.filter({ hasText: 'switched to the standard engine' })).toBeVisible();
+            // A reload by the helm must not tell it again.
+            expect(new URL(page.url()).search).toBe('?mapEngine=leaflet');
+            await expect(page.locator('#blazor-error-ui')).toBeHidden();
+        });
     });
 });

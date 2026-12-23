@@ -103,7 +103,8 @@ public sealed class AlarmPublisher : IAsyncDisposable
         if (_store is not null) _store.OnPathChanged += HandleServerPathChanged;
         // Reset our owned-paths view on WebSocket disconnect. After a
         // reconnect, ServerNotificationStore.Reset() has already dropped
-        // the consume side; if we held onto _raised, the bridge rule
+        // the consume side (all but the MOBs, which are never ours); if
+        // we held onto _raised, the bridge rule
         // would suppress the re-replay of our own paths and a subsequent
         // local-rule clear could DELETE a stale id while leaving the
         // live one (sticky banner across plotters). Letting the next

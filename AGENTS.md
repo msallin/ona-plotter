@@ -213,15 +213,18 @@ it, and a contract change changes that page in the same commit.
   that throws raises `Failed`, and a page that leaves before the engine
   had its chance (never started, never shown) takes its boot attempt
   back; the attempt clears once the engine has settled (20 s after its
-  first frame, or the page hidden or left after it). `MapEngineFactory` makes the renderer and GPU context in its
+  first frame, or the page hidden or left after it), and a page hidden or
+  reloaded within 5 s of being shown takes it back
+  (`MapEngineBootAttempt`). `MapEngineFactory` makes the renderer and GPU context in its
   create step, within `GlLoadTimeout`, so a failure or hang there falls
   back to Leaflet for the session. On `Failed` after that (a start that
   throws, frames that keep failing, a renderer or a lost context that
   does not come back within `ContextRestoreTimeoutMs` and one restore
   request) it applies the boot guard's rule (`RecordFailureAsync`); the
-  chart then toasts and reloads straight into Leaflet
-  (`MapEngine.LeafletFallbackUri`, never twice), after an open edit is
-  saved or discarded; History only says so.
+  page, chart or History, then reloads straight into Leaflet
+  (`MapEngine.LeafletFallbackUri`, never twice), once nothing it would lose
+  is open or being written and, where no service worker controls the page,
+  the server answers. The start after the reload says why.
 - *Chart features.* Each `IMap*Js` surface is a facade
   (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
   that forwards every call to the one feature contract owning it
@@ -471,11 +474,12 @@ dotnet test OnaPlotter.Tests/OnaPlotter.Tests.csproj   # same runner
 Add when the function under test has algebraic invariants
 (commutativity, monotonicity, bounded output range) that a hand-picked
 case set wouldn't catch. Seed the PRNG so failures reproduce.
-`ChartLayerControllerFuzzTests` runs 200 seeds locally and 600 in CI
-(`ONA_FUZZ_SEEDS`), each count run twice: plain, and hostile (a chart
-flipping between vector and raster, engine resets, answers that land or
-are refused late). Tests that drive single-threaded app code through
-interleavings (the chart controller) run on `SingleThreadedExecutor`
+`ChartLayerControllerFuzzTests` and `MobServiceFuzzTests` run 200 seeds
+locally and 600 in CI (`ONA_FUZZ_SEEDS`), the chart one each count twice:
+plain, and hostile (a chart flipping between vector and raster, engine
+resets, answers that land or are refused late). Tests that drive
+single-threaded app code through interleavings (the chart controller)
+run on `SingleThreadedExecutor`
 (`[TestExecutor<SingleThreadedExecutor>]`), one logical thread as in the
 browser: TUnit's thread pool otherwise runs the extra continuations of a
 task several callers await beside the test.

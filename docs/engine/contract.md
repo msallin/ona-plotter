@@ -1336,7 +1336,7 @@ Nothing allocates per call. Spans are valid only during the call.
     (`MapEngineBootGuard.RecordSettledAsync`), so an engine that draws and
     then takes the tab down (memory) still counts as a failed boot. The
     chart and History share the one counter: a good boot of either clears
-    the other's failed ones;
+    the other's failed ones. What counts as a failed boot is below;
   - `ContextLost`/`ContextRestored` once the engine has stopped or
     restored itself;
   - `TilesStalled` once, when requests are in flight and none completed
@@ -1351,26 +1351,63 @@ Nothing allocates per call. Spans are valid only during the call.
   `GlMapLifetime.Start`, `MaxFailedFrames`, `OnRendererFailed`, the
   restore deadline) is recorded by `MapEngineBootGuard.RecordFailureAsync`:
   a persisted choice reverts to Leaflet for the next boot; an override
-  boot changes nothing.
-  - **Chart:** `MapSurfaces.OnFallback` gets the reload. The Map page
-    makes it at once, unless a route or region is being edited or its save
-    is under way (`EditHoldsReload`): then a pinned toast says that the
-    chart has stopped, the edit can still be saved or discarded, and the
-    reload follows it (`EngineFallbackHold`). It toasts
-    `MapEngineFactory.FellBackMessage` and reloads straight into Leaflet (`MapEngine.LeafletFallbackUri`): an
-    override boot through `?mapEngine=leaflet`, which changes no setting,
-    a saved choice through `?mapEngine=leaflet&rollback=1`. Both name
-    Leaflet, so a saved GL can't start again there; a second failure
-    in the same run reloads nothing, and a page that already left reloads
-    nothing.
-  - **History:** a toast ("failed to start" when it never drew, else
-    "stopped drawing"); the next boot of a saved choice is Leaflet.
+  boot changes nothing. The page then reloads straight into Leaflet, the
+  chart and History alike:
+  - **When.** The page gets the reload (`MapSurfaces.OnFallback`; History
+    passes its handler to `CreateHistoryMapAsync`) and makes it at once,
+    unless it would lose something. Then a pinned toast says that the chart
+    has stopped, and the reload follows once that is finished or closed
+    (`EngineFallbackHold`). The Map page holds it (`HoldsReload`) for an
+    open route or region edit, waypoint, note, region or confirm dialog or
+    anchor panel; for a write under way (route, region, waypoint, note,
+    anchor, MOB); and, on a live link, for a drop or stop the stream has yet
+    to confirm. An open measurement doesn't hold it. History holds it while
+    a route is being named or saved.
+  - **Whether the page would load.** A page that no service worker holds
+    (plain http), or whose document the worker's cache has lost, comes from
+    the server alone: reloading while it is down ends on an error page for
+    good. `onaReloadWouldFail` (index.html) first asks for the page the way
+    a reload gets it; while the server is silent a pinned toast says
+    so, and it is asked again every `ServerRetryInterval` (5 s). Once it
+    answers the page decides anew as above, as the helm may have opened
+    something meanwhile; the reload is made if it comes within
+    `ServerAnswerHolds` (2 s) of the answer, else the server is asked again.
+  - **Where to** (`MapEngine.LeafletFallbackUri`): an override boot goes to
+    `?mapEngine=leaflet&engineFailed=1`, which changes no setting, a saved
+    choice to `?mapEngine=leaflet&rollback=1&engineFailed=1`. Both name
+    Leaflet, so a saved GL can't start again there. `engineFailed` has the
+    start after the reload show `MapEngineFactory.FellBackMessage`, pinned;
+    the error bar's link, the helm's own choice, doesn't carry it. That
+    start drops both flags from the address.
+  - A second failure in the same run reloads nothing, and neither does a
+    page that already left.
 
   See `MapEngineFactoryTests` and `GlMapEngineSessionTests`.
 - What persists Leaflet: the helm's choice in Settings, the rollback
-  address (`?mapEngine=leaflet&rollback=1`: the error bar's link and the
+  address (`?mapEngine=leaflet` with `rollback=1`: the error bar's link and the
   reload above), `RecordFailureAsync`, and a start after `MaxFailedBoots`
-  (2) boots that never settled. A plain `?mapEngine=leaflet` doesn't.
+  (2) failed boots. A plain `?mapEngine=leaflet` doesn't. Leaflet is
+  stored by removing the key, which works on a full storage too.
+- **What counts as a failed boot** (`MapEngineBootAttempt`). A boot of the
+  saved choice counts from before the engine starts, so one that kills the
+  page is counted. Until it settles, fails or is left inside the app, the
+  page's visibility decides:
+  - a hidden page doesn't count: tabs opened in the background and never
+    looked at are no failed boots. Showing the page counts it;
+  - hidden, closed or reloaded within `ForgiveTime` (5 s) of being shown, it
+    is taken back: the helm didn't wait for the chart, as with quick
+    reloads during a slow load;
+  - shown for longer than that, it stays counted: the helm looked at a
+    blank chart and left it. That is what the guard is for.
+
+  A page left inside the app while its engine still loads is taken back,
+  at the latest when the next one begins. Left later, before the first
+  frame, it stays counted if the engine was ever visible.
+
+  The browser reports a reload as hiding the page, and a crash not at all.
+  A boot whose attempt can't be stored (a full storage) starts Leaflet
+  with a pinned toast and keeps the choice: uncounted, a boot that kills
+  the page would repeat for good.
 
 ### 9.1 The Map page's reset (`MapEngineReset`, `Map.EngineReset.razor.cs`)
 

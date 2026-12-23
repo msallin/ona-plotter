@@ -924,6 +924,32 @@ public class AppSettingsServiceTests
         await Assert.That(svc.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
     }
 
+    /// <summary>A storage with no room left: writes fail, removals work.</summary>
+    private sealed class FullKv(string engine) : IKeyValueStore
+    {
+        private readonly Dictionary<string, string> _d = new() { [SettingKeys.MapEngine] = engine };
+        public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult(_d.GetValueOrDefault(key));
+        public Task SetAsync(string key, string value, CancellationToken ct = default)
+            => throw new Microsoft.JSInterop.JSException("QuotaExceededError");
+        public Task RemoveAsync(string key, CancellationToken ct = default) { _d.Remove(key); return Task.CompletedTask; }
+    }
+
+    [Test]
+    public async Task A_Full_Storage_Still_Takes_The_Way_Back_To_Leaflet_And_Tells_That_A_Boot_Was_Not_Counted()
+    {
+        var kv = new FullKv("gl");
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await Assert.That(await svc.SetMapEngineBootAttemptsAsync(1)).IsFalse();
+        await Assert.That(svc.MapEngineBootAttempts).IsEqualTo(0);
+        await svc.SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
+
+        var next = new AppSettingsService(kv);
+        await next.InitializeAsync();
+        await Assert.That(next.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
+    }
+
     [Test]
     [Arguments("-3", 0)]
     [Arguments("garbage", 0)]

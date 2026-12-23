@@ -42,12 +42,11 @@ public interface INotificationsApi
     Task<ApiResult> SilenceAsync(string notificationId, CancellationToken ct = default);
 
     /// <summary>Raise a new server-side notification at the given
-    /// path. Server assigns a UUID derived from
-    /// <c>(context, path, $source)</c>, so re-raising the same path +
-    /// $source overlays the existing entry rather than duplicating.
-    /// Returns the server-assigned id on success (used by the
-    /// publisher to track "I raised this" for later
-    /// <see cref="ClearAsync"/>).</summary>
+    /// path, given without <c>notifications.</c>. The server makes up a
+    /// new id for every call, so raising twice leaves two alarms at the
+    /// path, and adds the boat's position beside the one in
+    /// <paramref name="body"/>. Returns the id on success, for
+    /// a later <see cref="ClearAsync"/>.</summary>
     Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default);
 
     /// <summary>Clear a server notification by id (state ->
@@ -69,6 +68,13 @@ public interface INotificationsApi
     /// path / state / method.</para></summary>
     Task<ApiResult<string>> RaiseMobAsync(string? message, CancellationToken ct = default);
 
+    /// <summary>The state last stated at a path of this vessel, given
+    /// without <c>notifications.</c>. A cleared notification reads
+    /// <c>normal</c> until the server restarts, long after it is gone from
+    /// <see cref="ListActiveAsync"/>; a path never written fails with 404.
+    /// Of two notifications at one path the last write shows.</summary>
+    Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default);
+
     /// <summary>GET <c>/signalk/v2/api/notifications</c>. Returns
     /// the active notification map keyed by id, or null on transport
     /// failure / 4xx / 5xx. Used at SignalkClient connect-time so
@@ -86,7 +92,7 @@ public interface INotificationsApi
 
 /// <summary>Envelope SignalK wraps each /notifications entry in:
 /// <c>{ context, path, value: { state, message, status, position,
-/// createdAt, id } }</c>. Match the actual wire shape so the
+/// data, createdAt, id } }</c>. Match the actual wire shape so the
 /// deserialiser doesn't drop the whole payload onto the floor.</summary>
 public sealed record ServerNotificationEnvelope(
     string? Context,
@@ -96,7 +102,7 @@ public sealed record ServerNotificationEnvelope(
 /// <summary>
 /// Wire shape for a single notification entry in the list-active
 /// response. Mirrors the WS-delta value block (state / method /
-/// message / id / status / position / createdAt). Only the fields
+/// message / id / status / position / data / createdAt). Only the fields
 /// the MOB pipeline actually consumes are typed; extra fields the
 /// server may add stay un-bound.
 /// </summary>
@@ -110,7 +116,9 @@ public sealed record ServerNotificationDto(
     // Lenient: a malformed createdAt reads as null instead of failing
     // the whole active list, which is the MOB recovery path.
     [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
-    DateTime? CreatedAt);
+    DateTime? CreatedAt,
+    // Whatever the publisher put there.
+    System.Text.Json.JsonElement? Data = null);
 
 public sealed record NotificationStatusDto(
     bool Silenced,
@@ -137,7 +145,10 @@ public sealed record NotificationPositionDto(
 /// <c>sound</c>. Empty array = silent visual only.</param>
 /// <param name="Message">Helm-readable message body. Long enough to
 /// say what's wrong, short enough to fit in a banner.</param>
+/// <param name="Position">Where it happened, sent as
+/// <c>data.position</c>. Null: not sent.</param>
 public sealed record NotificationPayload(
     string State,
     IReadOnlyList<string> Method,
-    string Message);
+    string Message,
+    NotificationPositionDto? Position = null);

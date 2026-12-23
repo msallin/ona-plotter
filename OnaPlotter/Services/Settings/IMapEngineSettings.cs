@@ -30,6 +30,8 @@ public interface IMapEngineSettings
 
     /// <summary>Persist the attempt counter without notifying: no
     /// subscriber reads it live, and a settings fan-out during the
-    /// Map page's boot would re-apply every map setting.</summary>
-    Task SetMapEngineBootAttemptsAsync(int value);
+    /// Map page's boot would re-apply every map setting. False when it
+    /// could not be stored (a full storage); the counter then keeps its
+    /// value.</summary>
+    Task<bool> SetMapEngineBootAttemptsAsync(int value);
 }

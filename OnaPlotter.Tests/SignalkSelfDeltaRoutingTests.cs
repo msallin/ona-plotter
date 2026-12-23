@@ -476,6 +476,21 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.DataChanged).IsEqualTo(2);
     }
 
+    [Test]
+    [Arguments("notifications.mob.a", 54.5)]
+    [Arguments("notifications.collision.a", 54.6)]
+    public async Task Mob_IsWhereThePlotterThatRaisedItSays_NotWhereTheBoatWas(string path, double latitude)
+    {
+        var r = NewRig();
+        r.Self(path, """
+            {"state":"emergency","message":"A","position":{"latitude":54.6,"longitude":10.3},
+             "data":{"position":{"latitude":54.5,"longitude":10.2}}}
+            """);
+
+        await Assert.That(r.Notifications.TryGet(path, out var entry)).IsTrue();
+        await Assert.That(entry!.Latitude).IsEqualTo(latitude);
+    }
+
     // --- radar ----------------------------------------------------------
 
     [Test]

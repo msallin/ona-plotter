@@ -7,12 +7,15 @@ internal sealed class FakePageVisibility : IPageVisibility
 {
     public Action<bool>? OnHidden;
     public bool Stopped;
+    /// <summary>The state a watch reports at once; null reports none.</summary>
+    public bool? Initially { get; init; }
     /// <summary>Failure injection: ending the watch throws.</summary>
     public bool ThrowOnStop;
 
     public IDisposable Watch(Action<bool> onHidden)
     {
         OnHidden = onHidden;
+        if (Initially is { } hidden) onHidden(hidden);
         return new Stop(this);
     }
 

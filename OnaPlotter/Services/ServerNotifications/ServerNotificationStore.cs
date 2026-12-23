@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Mob;
 
 namespace OnaPlotter.Services.ServerNotifications;
 
@@ -10,9 +12,8 @@ namespace OnaPlotter.Services.ServerNotifications;
 ///   them here via <see cref="Apply"/> (server-emitted entries).</item>
 ///   <item>MobService synthesises a local notifications.mob.&lt;localId&gt;
 ///   entry on raise so the alarm pipeline + chart marker fire
-///   immediately, even when the SK server is unreachable. The local
-///   synthetic is removed when the server's WS echo of the same MOB
-///   lands at notifications.mob.&lt;serverId&gt; (reconciliation lives in
+///   immediately, even when the SK server is unreachable. The server's
+///   entry replaces it (reconciliation lives in
 ///   <see cref="OnaPlotter.Services.Mob.MobService"/>).</item>
 /// </list>
 /// The store does NOT distinguish between the two surfaces in its
@@ -37,7 +38,8 @@ public sealed class ServerNotificationStore
     /// less than a dozen active paths in practice. When the cap is hit
     /// we refuse the new entry rather than evict an existing one; the
     /// next clean delta will overwrite the placeholder so a transient
-    /// flood doesn't permanently mask real alarms.</summary>
+    /// flood doesn't permanently mask real alarms. MOB alarms may fill
+    /// the store to twice this, so other paths cannot crowd one out.</summary>
     public const int MaxActiveNotifications = 256;
 
     private readonly Dictionary<string, ServerNotification> _byPath
@@ -62,15 +64,32 @@ public sealed class ServerNotificationStore
         = new(StringComparer.Ordinal);
 
     private readonly TimeProvider _time;
+    private readonly ILogger<ServerNotificationStore> _logger;
 
-    /// <summary>System clock.</summary>
-    public ServerNotificationStore() : this(TimeProvider.System) { }
+    /// <summary>Tells whether the MOB at a path was cancelled here. It does
+    /// not arm, whatever the server still says about it: it may not know
+    /// yet, or an older delta may arrive late. Set by
+    /// <see cref="OnaPlotter.Services.Mob.MobService"/>.</summary>
+    internal Func<string, MobAlarm, bool>? RefuseMob { get; set; }
 
-    /// <summary>DI and clock-sensitive tests pass the clock that stamps
-    /// <see cref="DataChangedAtUtc"/>.</summary>
-    public ServerNotificationStore(TimeProvider time)
+    /// <summary>Told the tail of a MOB path the server states as normal,
+    /// armed here or not: a MOB can end before its entry gets here. Set by
+    /// <see cref="OnaPlotter.Services.Mob.MobService"/>.</summary>
+    internal Action<string>? MobOver { get; set; }
+
+    /// <summary>For tests: system clock, no log.</summary>
+    internal ServerNotificationStore() : this(TimeProvider.System) { }
+
+    /// <summary>For tests: no log.</summary>
+    internal ServerNotificationStore(TimeProvider time)
+        : this(time, NullLogger<ServerNotificationStore>.Instance) { }
+
+    /// <summary><paramref name="time"/> stamps
+    /// <see cref="DataChangedAtUtc"/> and its like.</summary>
+    public ServerNotificationStore(TimeProvider time, ILogger<ServerNotificationStore> logger)
     {
         _time = time;
+        _logger = logger;
     }
 
     /// <summary>Fires when <see cref="Apply"/> mutates the active set
@@ -89,7 +108,9 @@ public sealed class ServerNotificationStore
     /// just-applied entry, then issues a follow-up Apply. Any change
     /// that introduces awaits between the mutation and the event fire
     /// (or batches notifications) breaks that contract - handlers
-    /// would read stale state and the reconcile would mis-fire.</para></summary>
+    /// would read stale state and the reconcile would mis-fire.</para>
+    /// <para>A handler that throws is logged; the others still run and the
+    /// writer sees nothing of it.</para></summary>
     public event Action<string>? OnPathChanged;
 
     /// <summary>The armed notifications, walked without allocating, for a
@@ -222,10 +243,9 @@ public sealed class ServerNotificationStore
         CollisionAlertData? collision = null, string? targetRef = null, string? source = null)
     {
         var severity = MapSeverity(state);
-        if (severity is null)
-        {
-            return Remove(path);
-        }
+        bool isMob = IsMobPath(path);
+        if (severity is null) return Clear(path);
+        if (isMob && RefuseMob?.Invoke(path, new MobAlarm(id, message, createdAt)) == true) return Drop(path);
         _byPath.TryGetValue(path, out var existing);
 
         // V2 server-side ack: consumers hide an acknowledged entry, so
@@ -252,7 +272,8 @@ public sealed class ServerNotificationStore
         // new paths past the cap; existing paths can still update
         // (re-arm with new severity, clear) so a real condition
         // trapped inside the cap window can still resolve.
-        if (_byPath.Count >= MaxActiveNotifications && !_byPath.ContainsKey(path))
+        int limit = isMob ? 2 * MaxActiveNotifications : MaxActiveNotifications;
+        if (_byPath.Count >= limit && existing is null)
         {
             return false;
         }
@@ -281,41 +302,68 @@ public sealed class ServerNotificationStore
             since[path] = now;
             other.Remove(path);
         }
-        Version++;
-        OnPathChanged?.Invoke(path);
+        Changed(path);
         return true;
     }
+
+    // One failing subscriber must not keep an alarm from the others, nor stop
+    // the writer: a MOB raise or cancel goes on to the server after this.
+    private void Changed(string path)
+    {
+        Version++;
+        if (OnPathChanged is not { } handlers) return;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { handler(path); }
+            catch (Exception ex) { _logger.LogError(ex, "[notifications] a subscriber failed on {Path}", path); }
+        }
+    }
+
+    private static bool IsMobPath(string path) =>
+        path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal);
 
     private static bool IsEmergencyState(string? state) =>
         string.Equals(state, "emergency", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Remove a path explicitly. Used when a delta arrives with
-    /// a JSON null value (server cleared the notification). Returns
+    /// <summary>The server cleared the notification: its state is normal,
+    /// or a delta arrived with a JSON null value. Returns
     /// true when something was actually removed.</summary>
-    public bool Clear(string path) => Remove(path);
+    public bool Clear(string path)
+    {
+        bool removed = Drop(path);
+        if (IsMobPath(path)) MobOver?.Invoke(path[MobService.MobPathPrefix.Length..]);
+        return removed;
+    }
 
-    private bool Remove(string path)
+    /// <summary>Removes a path on this plotter's own account; the server
+    /// did not say that it is over.</summary>
+    internal bool Drop(string path)
+    {
+        if (!Forget(path)) return false;
+        Changed(path);
+        return true;
+    }
+
+    private bool Forget(string path)
     {
         bool removed = _byPath.Remove(path);
         _dataChangedAt.Remove(path);
         _hiddenSince.Remove(path);
         _shownSince.Remove(path);
-        if (!removed) return false;
-        Version++;
-        OnPathChanged?.Invoke(path);
-        return true;
+        return removed;
     }
 
-    /// <summary>Drop everything. Used on websocket disconnect so a
-    /// stale cached notification doesn't haunt the alarm stack while
-    /// we're offline (server might already have cleared it but we
-    /// can't see).</summary>
+    /// <summary>Drops everything but the MOB alarms. Used on websocket
+    /// disconnect so a stale cached notification doesn't haunt the alarm
+    /// stack while we're offline (server might already have cleared it
+    /// but we can't see). A MOB stays up: a lost link must never silence
+    /// it, and the helm can still cancel it.</summary>
     public void Reset()
     {
-        _byPath.Clear();
-        _dataChangedAt.Clear();
-        _hiddenSince.Clear();
-        _shownSince.Clear();
+        foreach (var path in _byPath.Keys)
+        {
+            if (!IsMobPath(path)) Forget(path);
+        }
         Version++;
     }
 
@@ -344,4 +392,15 @@ public sealed class ServerNotificationStore
             return AlarmSeverity.Warn;
         return AlarmSeverity.Danger;   // alarm, emergency, and unknown (see above)
     }
+}
+
+/// <summary>What the server says of a MOB that tells it from another one at
+/// the same path: a plugin's path and alarm id stay the same from one person
+/// to the next.</summary>
+internal readonly record struct MobAlarm(string? Id, string? Message, DateTime? CreatedAt)
+{
+    /// <summary>An id only one of the two has says nothing.</summary>
+    public bool Is(MobAlarm other) =>
+        Message == other.Message && CreatedAt == other.CreatedAt
+        && (Id is null || other.Id is null || Id == other.Id);
 }

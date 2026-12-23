@@ -172,7 +172,7 @@ builder.Services.AddScoped(sp =>
 builder.Services.AddScoped<OnaPlotter.Services.Map.AnchorDropFlow>();
 builder.Services.AddSingleton<INotificationsApi, NotificationsApi>();
 
-// Survives a reload so the MOB chart marker reappears (signalk-server drops the POSTed position).
+// Survives a reload so the MOB chart marker reappears when the server's alarm carries no position.
 builder.Services.AddSingleton<ResolvedPositionStore>();
 
 builder.Services.AddSingleton<IWaypointReader>(

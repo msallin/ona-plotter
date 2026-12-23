@@ -14,8 +14,8 @@ namespace OnaPlotter.Services.Alarms;
 /// as soon as new data lands;</item>
 /// <item>a <see cref="TickInterval"/> timer, so time-based rules keep
 /// running when no data arrives. Without it DEADMAN would never fire while
-/// the WebSocket is down, and server alarms dropped on disconnect
-/// (<see cref="ServerNotificationStore.Reset"/> fires no event) would stay
+/// the WebSocket is down, and server alarms (other than MOBs) dropped on
+/// disconnect (<see cref="ServerNotificationStore.Reset"/> fires no event) would stay
 /// on the banner until the next delta.</item>
 /// </list>
 /// The manager throttles to one evaluation per

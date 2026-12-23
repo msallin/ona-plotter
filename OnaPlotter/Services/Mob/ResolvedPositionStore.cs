@@ -3,21 +3,17 @@ using System.Text.Json;
 namespace OnaPlotter.Services.Mob;
 
 /// <summary>
-/// Persistable cache of resolved MOB positions keyed by serverId.
+/// Persistable cache of MOB positions keyed by the tail of the MOB's
+/// path.
 ///
-/// <para>signalk-server's POST /signalk/v2/api/notifications/mob
-/// endpoint discards the request body's <c>position</c> field. The
-/// WS echo (and the GET /notifications recovery) therefore arrive
-/// without coords, so the chart marker would silently disappear on
-/// any session boundary that loses the local synthetic. This store
-/// is the recovery path: <see cref="MobService"/> writes here when
-/// reconcile copies the helm-recorded position onto the server twin,
-/// and reads here on init when the server's list returns a position-
-/// less server twin.</para>
+/// <para>signalk-server puts the boat's own position on a raise, or none
+/// when it has no fix. <see cref="MobService"/> writes the helm-recorded
+/// position here when the server's entry arrives, and shows the MOB there
+/// for as long as it is up, over a reload too.</para>
 ///
 /// <para>localStorage-backed via <see cref="IKeyValueStore"/>. The
 /// in-memory dictionary is the source of truth between persists;
-/// each mutation fires a fire-and-forget write so the next session
+/// each mutation is saved in the background so the next session
 /// (or tab, on shared localStorage) can recover. KV failure is
 /// tolerated: the cache degrades to "session-scoped only".</para>
 /// </summary>
@@ -25,39 +21,41 @@ public sealed class ResolvedPositionStore
 {
     internal const string StorageKey = "mob.resolvedPositions.v1";
 
-    private readonly IKeyValueStore _kv;
+    private readonly RecordSaver _saver;
     private readonly Dictionary<string, (double Lat, double Lon)> _cache =
         new(StringComparer.Ordinal);
 
     public ResolvedPositionStore(IKeyValueStore kv)
     {
-        _kv = kv ?? throw new ArgumentNullException(nameof(kv));
+        // Full or blocked storage: the cache lasts for this session.
+        _saver = new RecordSaver(kv, static (_, _) => { });
     }
 
     /// <summary>Hydrate the in-memory cache from localStorage.
     /// Call once at app start (before <see cref="MobService.InitializeAsync"/>'s
     /// list-recovery loop reads). Corrupt JSON is treated as empty
     /// rather than thrown - a stale cache is recoverable; a startup
-    /// crash isn't.</summary>
+    /// crash isn't. Unreadable storage counts as empty too.</summary>
     public async Task LoadAsync(CancellationToken ct = default)
     {
-        var json = await _kv.GetAsync(StorageKey, ct).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(json)) return;
         try
         {
+            var json = await _saver.ReadAsync(StorageKey, ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(json)) return;
             var arr = JsonSerializer.Deserialize(json,
                 OnaPlotter.Services.Json.OnaJsonContext.Default.ResolvedMobPositionArray);
             if (arr is null) return;
             foreach (var p in arr)
             {
                 if (string.IsNullOrEmpty(p.ServerId)) continue;
-                _cache[p.ServerId] = (p.Latitude, p.Longitude);
+                // A position saved while the read was out is newer.
+                _cache.TryAdd(p.ServerId, (p.Latitude, p.Longitude));
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Schema skew / corruption: drop the cache and start
-            // clean. The next reconcile will repopulate.
+            // Schema skew, corruption or blocked storage: start clean.
+            // The next reconcile will repopulate.
         }
     }
 
@@ -83,7 +81,7 @@ public sealed class ResolvedPositionStore
     public void Save(string serverId, double lat, double lon)
     {
         _cache[serverId] = (lat, lon);
-        _ = PersistAsync(CancellationToken.None);
+        Persist();
     }
 
     /// <summary>Drop the entry for <paramref name="serverId"/>.
@@ -93,23 +91,13 @@ public sealed class ResolvedPositionStore
     {
         if (_cache.Remove(serverId))
         {
-            _ = PersistAsync(CancellationToken.None);
+            Persist();
         }
     }
 
-    private Task PersistAsync(CancellationToken ct)
-    {
-        if (_cache.Count == 0)
-        {
-            return _kv.RemoveAsync(StorageKey, ct);
-        }
-        var arr = _cache
-            .Select(kv => new ResolvedMobPosition(kv.Key, kv.Value.Lat, kv.Value.Lon))
-            .ToArray();
-        var json = JsonSerializer.Serialize(arr,
-            OnaPlotter.Services.Json.OnaJsonContext.Default.ResolvedMobPositionArray);
-        return _kv.SetAsync(StorageKey, json, ct);
-    }
+    private void Persist() => _saver.Save(StorageKey, _cache.Count == 0 ? null
+        : JsonSerializer.Serialize(_cache.Select(kv => new ResolvedMobPosition(kv.Key, kv.Value.Lat, kv.Value.Lon)).ToArray(),
+            OnaPlotter.Services.Json.OnaJsonContext.Default.ResolvedMobPositionArray));
 }
 
 /// <summary>Persistable map entry for the resolved-position cache.

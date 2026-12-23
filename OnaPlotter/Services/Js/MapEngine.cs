@@ -40,6 +40,11 @@ public static class MapEngine
     /// later choice. It means nothing beside any other engine.</summary>
     public const string RollbackParameter = "rollback";
 
+    /// <summary>Query flag beside a Leaflet override (<c>&amp;engineFailed=1</c>)
+    /// that tells the start after a failed engine's reload from the helm's
+    /// own choice: the app says why the standard engine is on.</summary>
+    public const string EngineFailedParameter = "engineFailed";
+
     /// <summary>The engine every unknown, missing or failed choice
     /// resolves to.</summary>
     public const MapEngineKind Fallback = MapEngineKind.Leaflet;
@@ -78,7 +83,8 @@ public static class MapEngine
     /// <summary>The <c>?mapEngine=</c> override in <paramref name="uri"/>,
     /// or null when the parameter is absent or names no engine (the
     /// persisted choice applies). <see cref="MapEngineOverride.Rollback"/>
-    /// is set only for Leaflet with <c>rollback=1</c>.
+    /// and <see cref="MapEngineOverride.AfterFailure"/> are set only for
+    /// Leaflet, with <c>rollback=1</c> and <c>engineFailed=1</c>.
     /// <code>
     /// "https://boat.local/map?mapEngine=leaflet"              -> (Leaflet, no rollback)
     /// "https://boat.local/map?mapEngine=leaflet&amp;rollback=1"   -> (Leaflet, rollback)
@@ -91,7 +97,9 @@ public static class MapEngine
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return null;
         var query = System.Web.HttpUtility.ParseQueryString(parsed.Query);
         if (!TryParse(query[QueryParameter], out var kind)) return null;
-        return new MapEngineOverride(kind, Rollback: kind == Fallback && query[RollbackParameter] == "1");
+        return new MapEngineOverride(kind,
+            Rollback: kind == Fallback && query[RollbackParameter] == "1",
+            AfterFailure: kind == Fallback && query[EngineFailedParameter] == "1");
     }
 
     /// <summary>Query flag that lets Engine A start on a software WebGL
@@ -108,14 +116,15 @@ public static class MapEngine
         return System.Web.HttpUtility.ParseQueryString(parsed.Query)[SoftwareGlParameter] == "1";
     }
 
-    /// <summary>Where the chart page reloads after its GL engine failed: the
-    /// same address asking for Leaflet. After an override boot that is an
+    /// <summary>Where the page reloads after its GL engine failed: the
+    /// same address asking for Leaflet, with the flag that has the next start
+    /// say so. After an override boot that is an
     /// override too and the setting stays; after a boot of the saved choice
     /// it is the rollback link, which persists Leaflet. The address always
     /// names Leaflet, whatever is saved, so the fallback never loops.
     /// <code>
-    /// ("https://boat.local/map?focus=1&amp;mapEngine=gl", true)  -> "https://boat.local/map?focus=1&amp;mapEngine=leaflet"
-    /// ("https://boat.local/map", false)                       -> "https://boat.local/map?mapEngine=leaflet&amp;rollback=1"
+    /// ("https://boat.local/map?focus=1&amp;mapEngine=gl", true)  -> "https://boat.local/map?focus=1&amp;mapEngine=leaflet&amp;engineFailed=1"
+    /// ("https://boat.local/map", false)                       -> "https://boat.local/map?mapEngine=leaflet&amp;rollback=1&amp;engineFailed=1"
     /// </code></summary>
     public static string LeafletFallbackUri(string uri, bool fromOverride)
     {
@@ -125,24 +134,30 @@ public static class MapEngine
         query.Remove(SoftwareGlParameter);
         if (fromOverride) query.Remove(RollbackParameter);
         else query[RollbackParameter] = "1";
+        query[EngineFailedParameter] = "1";
         return new UriBuilder(parsed) { Query = query.ToString() }.Uri.AbsoluteUri;
     }
 
-    /// <summary><paramref name="uri"/> without the <see cref="RollbackParameter"/>
-    /// flag, every other parameter kept; the same string when it has none.
+    /// <summary><paramref name="uri"/> without the flags for one start
+    /// (<see cref="RollbackParameter"/>, <see cref="EngineFailedParameter"/>),
+    /// every other parameter kept; the same string when it has neither.
     /// <para>Example: "https://boat.local/map?mapEngine=leaflet&amp;rollback=1"
     /// -> "https://boat.local/map?mapEngine=leaflet".</para></summary>
-    public static string WithoutRollback(string uri)
+    public static string WithoutOneStartFlags(string uri)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return uri;
         var query = System.Web.HttpUtility.ParseQueryString(parsed.Query);
-        if (query[RollbackParameter] is null) return uri;
+        if (query[RollbackParameter] is null && query[EngineFailedParameter] is null) return uri;
         query.Remove(RollbackParameter);
+        query.Remove(EngineFailedParameter);
         return new UriBuilder(parsed) { Query = query.ToString() }.Uri.AbsoluteUri;
     }
 }
 
 /// <summary>A <c>?mapEngine=</c> boot override. <paramref name="Rollback"/>
-/// marks the error bar's "Chart: use Leaflet" link, the one override that
-/// persists (see <see cref="MapEngine.RollbackParameter"/>).</summary>
-public readonly record struct MapEngineOverride(MapEngineKind Kind, bool Rollback = false);
+/// marks the one that persists: the error bar's "Chart: use Leaflet" link and
+/// the reload after a failed saved choice (see
+/// <see cref="MapEngine.RollbackParameter"/>). <paramref name="AfterFailure"/>
+/// marks every reload after a failed engine
+/// (<see cref="MapEngine.EngineFailedParameter"/>).</summary>
+public readonly record struct MapEngineOverride(MapEngineKind Kind, bool Rollback = false, bool AfterFailure = false);
