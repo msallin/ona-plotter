@@ -9,16 +9,22 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Mob;
 
 /// <summary>
-/// Default <see cref="IMobService"/>. Drives a local-first MOB
-/// pipeline: synthesise into <see cref="ServerNotificationStore"/>,
-/// then reconcile against the server via REST + WS echo.
+/// Default <see cref="IMobService"/>. Local first: a raise or a cancel
+/// takes effect on this plotter at once, with or without a link, and
+/// background loops bring the server in line.
 ///
-/// <para>Single source of truth for "what MOBs are active": the
-/// store. MobService keeps a small auxiliary map of pending raises
-/// (localId -> persisted PendingRaise + retry timer) so the
-/// reconciliation step knows which entries are local-only.</para>
+/// <para><b>State</b>: <see cref="ServerNotificationStore"/> is the single
+/// source of truth for which MOBs are up. The maps here hold what the
+/// server is still owed. Raises, clears, pins and the server's MOBs as
+/// last seen are saved in localStorage, so a reload shows them and goes on
+/// (<see cref="InitializeAsync"/>).</para>
 ///
-/// <para>The raise goes to the synthetic's own path,
+/// <para><b>Never give up</b>: a loop retries on
+/// <see cref="BackoffSchedule"/> until the server has the MOB, has or
+/// refuses the cancel, or the MOB ends. A connect edge retries at once.
+/// The helm is told of the first failure of each loop only.</para>
+///
+/// <para><b>Path</b>: the raise goes to the synthetic's own path,
 /// <c>notifications.mob.&lt;localId&gt;</c>: the server's entry replaces
 /// the synthetic in place, a repeated POST lands where the first one
 /// did, and a cancel finds whatever arrived there without knowing the
@@ -27,37 +33,18 @@ namespace OnaPlotter.Services.Mob;
 /// names the path after the alarm id. That entry is a twin of the
 /// synthetic until <see cref="ReconcileMobPath"/> drops the latter.</para>
 ///
-/// <para>Persistence: the pending-raise queue is written to
-/// localStorage (key <c>mob.pendingRaise.v1</c>) so an offline
-/// emit survives a reload. On <see cref="InitializeAsync"/>, the
-/// queue is replayed and the server's active list is pulled to
-/// recover MOBs raised before this plotter was around.</para>
+/// <para><b>What ends a MOB</b>: a cancel here, or the server's explicit
+/// word that its state is normal. A lost link, silence or a list without
+/// it never does: the server forgets every alarm when it restarts. The
+/// other way round, a MOB cancelled here does not arm again, whatever the
+/// server still reports (<see cref="RefuseMob"/>).</para>
 ///
-/// <para><b>Link loss</b>: every MOB stays up while the link is down.
-/// Only the server's explicit word that its state is normal ends one
-/// that was not cancelled here. A list without it proves nothing: the
-/// server forgets every alarm when it restarts. The other way round, a
-/// MOB cancelled here does not arm again, whatever the server still
-/// reports (<see cref="RefuseMob"/>).</para>
-///
-/// <para><b>Offline-resilient paired waypoint</b>: the persistent
-/// MOB chart pin (the waypoint composed alongside the notification)
-/// runs through its own retry loop using the same backoff schedule
-/// as the notification side. The waypoint id is generated client-
-/// side as a Guid and the PUT goes to
-/// <c>/resources/waypoints/{id}</c> - SK v2 resources-api accepts
-/// PUT-on-not-yet-existing as create, so a retry that lands after
-/// the server already received the first attempt just overwrites
-/// in place rather than minting a duplicate pin (POST
-/// <c>/resources/waypoints</c> would mint a fresh id per call,
-/// leaving N duplicate pins after N retries). The pending-raise
-/// record carries <see cref="PendingRaise.WaypointPostPending"/> +
-/// <see cref="PendingRaise.WaypointId"/> so a reload mid-retry
-/// resumes the loop on the next session via
-/// <see cref="InitializeAsync"/>; a <see cref="PendingPin"/> carries
-/// the pin until the MOB ends. Helm sees one toast on the first
-/// failure ("MOB chart pin queued (offline)...") and no further
-/// noise; the chart marker appears as soon as the PUT lands.</para>
+/// <para><b>Pin</b>: a MOB with a position gets a waypoint, written by a
+/// loop of its own (<see cref="_waypointCreates"/>). Its id is made up
+/// here and written with PUT, so a repeat overwrites the pin instead of
+/// adding another. When the MOB ends the pin stays as history, set
+/// inactive. That deactivate must be the last write to the pin: the ones
+/// before it carry isActive=true.</para>
 /// </summary>
 public sealed class MobService : IMobService, IDisposable
 {
@@ -73,10 +60,8 @@ public sealed class MobService : IMobService, IDisposable
     /// one site to edit.</summary>
     public const string DefaultRaiseMessage = "Person Overboard!";
 
-    /// <summary>Backoff schedule for the REST retry loop. After
-    /// the table is exhausted the service falls back to the last
-    /// entry indefinitely - per spec, "never hide or block the
-    /// alarm because of network failure".</summary>
+    /// <summary>The waits of every retry loop. The last one repeats for
+    /// ever: a network failure never ends the retries.</summary>
     internal static readonly TimeSpan[] BackoffSchedule =
     [
         TimeSpan.FromSeconds(1),
@@ -93,67 +78,39 @@ public sealed class MobService : IMobService, IDisposable
     private readonly ResolvedPositionStore _resolvedPositions;
     private readonly TimeProvider _time;
     private readonly ILogger<MobService> _logger;
-    /// <summary>Every <see cref="RaiseAsync"/> creates a paired waypoint with
-    /// <c>isMob: true</c> + <c>isActive: true</c> + the local
-    /// notification id stored in <c>mobAlarmId</c>. <see cref="ClearAsync"/>
-    /// flips the waypoint to <c>isActive: false</c> instead of
-    /// deleting it - the waypoint stays as a persistent MOB
-    /// history.</summary>
+    /// <summary>Writes the pin of a MOB raised with a position. Its
+    /// <c>mobAlarmId</c> names the MOB. When the MOB ends the pin is set to
+    /// <c>isActive: false</c>, not deleted: it stays as history.</summary>
     private readonly OnaPlotter.Services.Api.IWaypointApi _waypoints;
-    /// <summary>Waypoint-cache reader, paired with
-    /// <see cref="_waypoints"/>. Used by <see cref="ClearAsync"/>
-    /// to look up the existing MOB waypoint by id (so the PUT
-    /// preserves coords / createdAt / name) when the pending-raise
-    /// map's <c>WaypointId</c> field has been cleared (e.g. the
-    /// notification was raised in a previous session and only the
-    /// resource cache survived). Narrowed to <see cref="OnaPlotter.Services.Resources.IWaypointReader"/>
-    /// rather than the concrete <c>ResourceStore</c> so unit tests
-    /// can supply a list-backed fake without standing up the full
-    /// HTTP + WS + dedup pipeline.</summary>
+    /// <summary>The waypoints this plotter shows. A clear finds the pin of
+    /// a MOB from an earlier session or another plotter here, a rewrite of
+    /// the pin starts from the server's copy, and a pin set up or ended
+    /// here shows before the server has it.</summary>
     private readonly OnaPlotter.Services.Resources.IWaypointReader _resources;
 
-    /// <summary>Helm-facing failure surface for the waypoint side of
-    /// the MOB pipeline. Invoked when a paired-waypoint create / PUT
-    /// fails so the helm sees a toast like "MOB chart pin failed to
-    /// save - alarm still active" rather than the failure dissolving
-    /// into the WASM console. The audible alarm is the helm's only
-    /// other cue, so without this the helm would assume the pin saved.
-    /// The notification side is unaffected; this only narrates the
-    /// waypoint-half of the safety contract.</summary>
+    /// <summary>Tells the helm that a raise, a cancel or a pin is not on
+    /// the server, which nothing else on this plotter shows.</summary>
     private readonly IToastService _toasts;
 
-    /// <summary>Live pending raises keyed by localId. One entry per
-    /// in-flight MOB; bundles the persistable state, the cancel
-    /// handle, and the retry-loop task so add/remove is a single
-    /// dictionary operation - no chance of leaving an orphan CTS
-    /// or task behind. The persistable <see cref="PendingRaise"/>
-    /// inside survives reload via localStorage; the cancel handle
-    /// + loop task are session-scoped.</summary>
+    /// <summary>Raises made here, by localId, each until the server's entry
+    /// for it arrives or the MOB ends.</summary>
     private readonly Dictionary<string, LivePending> _pending =
         new(StringComparer.Ordinal);
 
-    /// <summary>Live pending clears keyed by notification id. Mirror
-    /// of <see cref="_pending"/> for the helm-cleared side: when a
-    /// clear (or its post-deferred-raise DELETE) can't reach the
-    /// server, the work parks here so the retry loop drains both the
-    /// notification DELETE and the waypoint deactivate PUT
-    /// independently. Persisted via <see cref="ClearStorageKey"/>;
-    /// the local-side cleanup (drop synthetic, deactivate cached
-    /// waypoint) is done synchronously in <see cref="ClearAsync"/>
-    /// so the helm sees an instantaneous clear regardless of what
-    /// this loop is doing in the background.</summary>
+    /// <summary>What the server still has to be told about ended MOBs: the
+    /// DELETE of the alarm and the deactivate of the pin, each until it is
+    /// done. Keyed by the localId of a raise the server has not answered,
+    /// else by the id the clear was made for. On this plotter the clear
+    /// has taken effect already.</summary>
     private readonly Dictionary<string, LivePendingClear> _pendingClears =
         new(StringComparer.Ordinal);
 
-    /// <summary>MOB waypoint creates keyed by the raise's localId, kept
-    /// apart from <see cref="_pending"/> on purpose: the WS echo of the
-    /// server twin retires the pending raise (and cancels its loop) while
-    /// the waypoint PUT may still be in flight or retrying offline, and
-    /// that PUT must still land - it is the chart pin other plotters
-    /// navigate back to. An entry lives for the whole MOB and is only
-    /// cancelled and removed when the MOB ends: <see cref="ClearAsync"/>,
-    /// the server twin disappearing (cleared elsewhere), or
-    /// <see cref="Dispose"/>.</summary>
+    /// <summary>The pins of MOBs raised here, by localId. Kept apart from
+    /// <see cref="_pending"/>: the echo of the alarm retires the raise
+    /// while the pin's PUT may still be in flight or retrying, and that PUT
+    /// must still land, as other plotters navigate back to the pin. An
+    /// entry lives until the MOB ends (<see cref="CancelWaypointCreate"/>)
+    /// or <see cref="Dispose"/>.</summary>
     private readonly Dictionary<string, LiveWaypointCreate> _waypointCreates =
         new(StringComparer.Ordinal);
 
@@ -175,11 +132,8 @@ public sealed class MobService : IMobService, IDisposable
 
     private bool _disposed;
 
-    /// <summary>WS connection. The service subscribes to
-    /// <see cref="ISignalkClient.OnConnectionChanged"/> so a reconnect
-    /// edge triggers <see cref="ReconcileFromServerAsync"/> automatically
-    /// (cross-plotter MOB raised during a disconnect window lands on
-    /// this plotter's banner whichever page the helm is on).</summary>
+    /// <summary>Tells when the link comes and goes
+    /// (<see cref="HandleConnectionChanged"/>).</summary>
     private readonly ISignalkClient _signalk;
     private bool _wasConnected;
 
@@ -199,22 +153,14 @@ public sealed class MobService : IMobService, IDisposable
     private bool _retryingList;
     private readonly CancellationTokenSource _lifetime = new();
 
-    /// <summary>Last reconcile-on-reconnect Task (or null if none has
-    /// fired yet). Exposed internally so tests can <c>await</c> the
-    /// reconcile to completion before asserting on the post-reconcile
-    /// store state. Production never reads this - the fire-and-forget
-    /// runs on its own.</summary>
+    /// <summary>The reconcile of the last connect edge, null before the
+    /// first. Only tests read it.</summary>
     internal Task? LastReconcileTask { get; private set; }
 
-    /// <summary>Idempotency guard for <see cref="LoadSessionStateAsync"/>.
-    /// Set to true the first time <see cref="InitializeAsync"/> kicks
-    /// the session-init block; subsequent calls (e.g. the connect-edge
-    /// reconcile, a manual replay from a test, or a stray re-init from
-    /// a page mount under the old wiring) skip the persisted-pending
-    /// reload + retry-loop spawn to avoid duplicating the in-flight
-    /// retry tasks. The reconcile-from-server portion is NOT guarded:
-    /// every connect-edge re-pulls so notifications raised during the
-    /// disconnect window land on the local store.</summary>
+    /// <summary>The saved state is loaded once: a second load would send a
+    /// raise from two loops. Asking for the server's list
+    /// (<see cref="ReconcileFromServerAsync"/>) is not bound to it and
+    /// repeats.</summary>
     private bool _sessionLoaded;
 
     public MobService(
@@ -241,32 +187,22 @@ public sealed class MobService : IMobService, IDisposable
         _toasts = toasts;
         _signalk = signalk;
 
-        // Reconciliation: when any notifications.mob.* path mutates in
-        // the store - WS echo from the server, our own synthetic, or
-        // a clear - ReconcileMobPath checks if it is the server's entry
-        // for a pending raise and, if so, retires the raise.
-        // Also serves the alarm-pipeline wake-up: MainLayout
-        // subscribes to the same OnPathChanged and re-evaluates, so
-        // the synthetic path triggers banner + audio without a
-        // dedicated callback.
+        // MainLayout listens to the same event and runs the alarms, so a
+        // synthetic sounds without a callback of its own.
         _store.OnPathChanged += ReconcileMobPath;
         _store.RefuseMob = RefuseMob;
         _store.MobOver = EndMob;
 
-        // Connection-edge reconcile lives here rather than on a page so
-        // MOB safety doesn't depend on page lifecycle: a reload on Wind /
-        // Settings / History still recovers an in-flight MOB.
+        // Here rather than on a page: a MOB raised elsewhere while the link
+        // was down must show whichever page the helm is on.
         _wasConnected = _signalk.IsConnected;
         _signalk.OnConnectionChanged += HandleConnectionChanged;
     }
 
-    /// <summary>WS reconnect-edge handler. Tracks the
-    /// disconnected→connected transition because <see
-    /// cref="ISignalkClient.OnConnectionChanged"/> fires on both edges
-    /// and only the connect-up edge needs to re-pull the server's
-    /// active notification list. Fires the reconcile in the background
-    /// so the SignalkClient's connect-up dispatch isn't stalled on a
-    /// slow REST + localStorage round-trip.</summary>
+    /// <summary>Both edges start a new link epoch and forget the
+    /// dismissals. Only the connect edge retries what waits and asks for
+    /// the server's list, in the background: the client's own connect work
+    /// must not wait for it.</summary>
     private void HandleConnectionChanged()
     {
         if (_disposed) return;
@@ -329,11 +265,10 @@ public sealed class MobService : IMobService, IDisposable
             CanAcknowledge: true,
             CanClear: true);
 
-        // Inject the synthetic notification BEFORE the REST call so
-        // the alarm banner + chart marker fire even when the
-        // network is down. The server's entry replaces it.
-        // The pending raise is in place first: it is what marks the path
-        // as ours rather than the server's.
+        // The synthetic goes in before any request, so the alarm and the
+        // marker are up without a network. The pending raise is in place
+        // before it: it is what marks the path as ours rather than the
+        // server's.
         var raisedAtUtc = _time.GetUtcNow().UtcDateTime;
         var raise = new PendingRaise(
             LocalId: localId,
@@ -343,69 +278,39 @@ public sealed class MobService : IMobService, IDisposable
             RaisedAtUtc: raisedAtUtc);
         var live = new LivePending(raise, new CancellationTokenSource());
         _pending[localId] = live;
-        // OnPathChanged fires synchronously inside Apply; the alarm-
-        // pipeline subscriber wakes the banner + audio pipeline
-        // without a separate callback (the same way a WS-driven
-        // delta would).
         _store.Apply(path, "emergency", msg, localId, status, latitude, longitude);
 
         // Persisted so a reload mid-retry goes on with it.
         PersistPending();
 
-        // Pair the alarm with a persistent MOB waypoint. Best-effort:
-        // alarm path is independent of the waypoint - a waypoint POST
-        // failure (offline, server reject, ...) does NOT abort the
-        // notification side. Registered in _waypointCreates BEFORE
-        // the loop starts so the loop's success path always
-        // finds it. Skipped when no position is available (the waypoint
-        // needs lat/lon).
+        // The alarm does not depend on the pin: a pin that fails leaves the
+        // raise alone. Without a position there is nothing to pin.
         if (latitude is double mobLat && longitude is double mobLon)
         {
             StartWaypointCreate(new PendingPin(
                 localId, Guid.NewGuid().ToString(), PinName(raisedAtUtc), mobLat, mobLon, raisedAtUtc));
         }
 
-        // Background retry. The CTS is the loop's exit signal
-        // (echo arrival, explicit cancel, dispose). The Task is
-        // captured so tests can await it - production callers
-        // ignore the handle.
         live.Loop = RunRaiseLoopAsync(live);
 
         return Task.FromResult(localId);
     }
 
-    /// <summary>Create the MOB-paired waypoint. Self-retrying with
-    /// the same backoff schedule as the notification side so an
-    /// offline raise doesn't lose the chart pin: when the network
-    /// returns the loop's next iteration succeeds and the marker
-    /// appears (no need for the helm to manually re-raise).
-    ///
-    /// <para>Idempotency: client-generates the waypoint id (a Guid
-    /// distinct from the localId, scoped to the resource namespace)
-    /// up front and PUTs to <c>/resources/waypoints/{id}</c>; SK v2
-    /// resources-api accepts PUT-on-not-yet-existing as create, so a
-    /// retry that lands after the server already received the first
-    /// attempt just overwrites in place rather than minting a duplicate
-    /// pin. Persisted, on the <see cref="PendingRaise"/> and as
-    /// <see cref="PendingPin"/>, so a reload mid-retry resumes the loop on
-    /// the next session via <see cref="InitializeAsync"/>.</para>
-    ///
-    /// <para>Returns the in-memory <see cref="SignalkWaypoint"/> once
-    /// the PUT lands; null on cancellation. Records that waypoint on
-    /// <paramref name="create"/> before the first PUT, so a clear can
-    /// deactivate it even after the pending raise that also holds its id
-    /// was retired. A pin an earlier session already created is not PUT
-    /// again.</para></summary>
+    /// <summary>Writes the pin of a MOB until the server has it or the MOB
+    /// ends. The PUT names the id, and the server creates or overwrites
+    /// under it, so a repeat never leaves a second pin.
+    /// <para>Returns the waypoint once the server has it, null when the MOB
+    /// ended first. It is on <paramref name="create"/> before the first PUT,
+    /// so a clear can deactivate it even after the pending raise that also
+    /// holds its id was retired. A pin an earlier session created already
+    /// is not PUT again.</para></summary>
     private async Task<SignalkWaypoint?> CreateMobWaypointAsync(LiveWaypointCreate create)
     {
         var ct = create.Cts.Token;
         var (localId, waypointId, name, lat, lon, raisedAtUtc, serverId, created, rewritten) = create.Pin;
 
-        // Stamp the id + WaypointPostPending on the pending raise
-        // BEFORE the first PUT attempt so a process crash between
-        // here and a successful response doesn't lose the id - the
-        // next session's replay re-uses the same id and idempotent-
-        // PUTs over the (possibly already-created) server resource.
+        // The id is saved before the first PUT: a session after a reload
+        // must write under the same one, as the server may have the pin.
         if (_pending.TryGetValue(localId, out var liveSeed))
         {
             liveSeed.Raise = liveSeed.Raise with
@@ -418,9 +323,6 @@ public sealed class MobService : IMobService, IDisposable
         PersistPending();
         PersistPins();
 
-        // Build the in-memory wp once - same instance returned on
-        // success and stamped on live.CreatedWaypoint so ClearAsync's
-        // tier-1 fast path finds it without a cache lookup.
         var wp = new OnaPlotter.Models.SignalkWaypoint
         {
             Id = waypointId,
@@ -448,22 +350,10 @@ public sealed class MobService : IMobService, IDisposable
             return wp;
         }
 
-        // Local-first: seed the waypoint into the resource cache BEFORE
-        // the first PUT attempt so the chart renders the MOB pin
-        // immediately - even when offline. Mirrors the notification side
-        // (which pre-applies a synthetic into ServerNotificationStore)
-        // so the helm gets one coherent picture: alarm banner, audible,
-        // and chart pin all up the moment the button is pressed, no
-        // dependency on a server round-trip. When the eventual server
-        // WS echo arrives (after the retry loop's PUT lands) the WS path
-        // goes through the same cache primitive and content-equality
-        // dedups against this entry - one Changed event per genuine diff.
+        // Shown before the first PUT, so the chart has the pin the moment
+        // the button is pressed.
         _resources.ApplyLocal(wp);
 
-        // Backoff loop. Same schedule as RunRaiseLoopAsync so the
-        // helm sees the alarm + chart pin land at consistent moments
-        // when offline-raise reconnects (1s, 2s, 5s, 10s, 30s, then
-        // 60s steady-state). First attempt is immediate.
         bool toasted = false;
         var retryNow = _retryNow.Task;
         for (int attempt = 0; ; attempt++)
@@ -513,11 +403,7 @@ public sealed class MobService : IMobService, IDisposable
                 return wp;
             }
 
-            // Failure: log every attempt at warning level, but only
-            // toast once (on the first failure) so a long offline
-            // window doesn't spam the helm with "still trying" toasts.
-            // The retry continues silently; on success the info-log
-            // confirms the pin landed.
+            // Every failure is logged, the helm hears of the first only.
             _logger.LogWarning(
                 "[mob] waypoint PUT failed for {WpId} (attempt {Attempt}): {Error}",
                 waypointId, attempt, result.Error ?? "(no body)");
@@ -530,10 +416,9 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>Local time (helm clock) so the helm reads "MOB: 14:32:07"
-    /// matching their watch, from the same instant as createdAt so the
-    /// name and the chart label's "MOB HH:MM:SS" agree. The TimeProvider's
-    /// zone lets unit tests pin a non-UTC offset.</summary>
+    /// <summary>The raise in the helm's local time, so it matches their
+    /// watch. Made from the same instant as createdAt, so it agrees with
+    /// the chart label's "MOB HH:MM:SS".</summary>
     private string PinName(DateTime raisedAtUtc)
     {
         var raisedLocal = TimeZoneInfo.ConvertTimeFromUtc(raisedAtUtc, _time.LocalTimeZone);
@@ -687,15 +572,13 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>Update the MOB waypoint's <c>mobAlarmId</c> from the
-    /// localId to the server-assigned notification id. Called from
-    /// the notification retry loop's success path so any plotter
-    /// observing <c>notifications.mob.&lt;serverId&gt;</c> can
-    /// correlate the waypoint by mobAlarmId. Takes the waypoint
-    /// instance returned by the create, as the WS echo of the
-    /// just-created waypoint may not have landed in the resource cache
-    /// yet. <paramref name="toast"/> tells the helm about a failure.
-    /// Returns whether nothing is left to rewrite.</summary>
+    /// <summary>One attempt of <see cref="RewriteAlarmIdAsync"/>: names the
+    /// alarm by the server's id on the pin, so a plotter that sees
+    /// <c>notifications.mob.&lt;serverId&gt;</c> finds the pin that belongs
+    /// to it. Takes the waypoint the create returned, as its echo may not
+    /// be in the resource cache yet. <paramref name="toast"/> tells the
+    /// helm about a failure. Returns whether nothing is left to
+    /// rewrite.</summary>
     private async Task<bool> UpdateMobAlarmIdAsync(SignalkWaypoint created, string newAlarmId, bool toast)
     {
         // The pin as the server last sent it, if it has: the PUT replaces
@@ -717,10 +600,8 @@ public sealed class MobService : IMobService, IDisposable
                 if (toast) Warn($"MOB cross-plotter correlation failed - other plotters may not find this MOB by its server id");
                 return false;
             }
-            // Mirror the new id on the in-memory copy so a subsequent
-            // clear (helm clears immediately) snapshots the correct
-            // mobAlarmId into its <see cref="PendingClear"/> record
-            // and the PUT-deactivate retry carries the server-side id.
+            // A clear takes its snapshot from this instance, so its
+            // deactivate must carry the server's id.
             created.MobAlarmId = newAlarmId;
             _resources.ConfirmLocal(wp.Id);
             _logger.LogInformation(
@@ -736,42 +617,24 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>Locate the MOB waypoint paired with a notification
-    /// id. Three-tier lookup:
-    /// <list type="number">
-    /// <item>In-memory <see cref="LivePending.CreatedWaypoint"/>
-    /// stamped at create-time. Cheapest and dodges the resource-cache
-    /// race where the WS echo of the freshly-created waypoint has not
-    /// landed yet. Available on a same-session clear.</item>
-    /// <item>Pending-raise map by <see cref="PendingRaise.WaypointId"/>
-    /// + resource-cache lookup. Same-session clear, but rare path
-    /// after the in-memory tier is in place.</item>
-    /// <item>Scan over <see cref="ResourceStore.Waypoints"/> by
-    /// <c>MobAlarmId</c>. Covers the cleared-after-reload case where
-    /// the pending entry has been retired and only the resource cache
-    /// survived.</item>
-    /// </list>
-    /// The scan is bounded by the typical waypoint count and only
-    /// runs on user-initiated <see cref="ClearAsync"/>, so the cost
-    /// is trivial.</summary>
+    /// <summary>The pin of the MOB <paramref name="id"/>: the one this
+    /// session created, whose echo may not be in the resource cache yet;
+    /// else the cached one the pending raise names; else the cached one
+    /// that names the alarm, for a MOB of an earlier session or another
+    /// plotter. Null when there is none.</summary>
     private SignalkWaypoint? FindMobWaypoint(string id, string? matchedLocalId)
     {
-        // Tier 1: in-memory waypoint stamped at create-time.
         if (matchedLocalId is not null
             && _pending.TryGetValue(matchedLocalId, out var live))
         {
             if (live.CreatedWaypoint is { } createdWp) return createdWp;
-            // Tier 2: cache lookup via stamped id.
             if (live.Raise.WaypointId is { Length: > 0 } wpId
                 && _resources.GetWaypoint(wpId) is { } cachedWp)
             {
                 return cachedWp;
             }
         }
-        // Tier 3: scan by mobAlarmId. Matches either the passed-in id
-        // (could be localId or serverId) OR the resolved matchedLocalId
-        // (covers the early-clear case where the notification's serverId
-        // arrived but the waypoint still carries the localId).
+        // Until the rewrite has landed the pin still carries the localId.
         foreach (var w in _resources.Waypoints)
         {
             if (!w.IsMob) continue;
@@ -793,12 +656,8 @@ public sealed class MobService : IMobService, IDisposable
         string? serverId = live?.Raise.ServerId
             ?? (localId is null ? null : _waypointCreates.GetValueOrDefault(localId)?.Pin.ServerId);
         string tail = serverId ?? localId ?? id;
-        // Resolve the paired MOB waypoint BEFORE CancelAndDropPending
-        // tears the LivePending entry down. FindMobWaypoint's tier-1
-        // fast path reads live.CreatedWaypoint off the pending entry;
-        // dropping the entry first would force every clear into the
-        // tier-3 scan, which misses a waypoint whose create is still in
-        // flight.
+        // Before CancelAndDropPending, which removes the entry the lookup
+        // reads.
         SignalkWaypoint? mobWp = FindMobWaypoint(id, localId);
         var endedCreate = localId is null ? null : CancelWaypointCreate(localId);
         mobWp ??= endedCreate?.Waypoint;
@@ -837,34 +696,23 @@ public sealed class MobService : IMobService, IDisposable
         if (localId is not null) DropShown(localId);
         DropShown(id);
 
-        // Local-first waypoint deactivate: flip a clone of the cached
-        // MOB waypoint to isActive=false and apply it back through the
-        // resource cache so the chart marker stops pulsing IMMEDIATELY,
-        // independent of any server round-trip. Mirror of the local-
-        // first seed on the raise side. Eventual server reconciliation
-        // happens in the clear-retry loop below. Skipped when there's
-        // no paired waypoint (MOB raised without a fix) - the chart has
-        // no marker to update.
+        // The marker stops pulsing now; the server follows in the clear
+        // loop.
         if (mobWp is not null)
         {
             _resources.ApplyLocal(CloneWaypointDeactivated(mobWp));
         }
 
-        // Compose the server-side work. The notification DELETE is
-        // skipped for a raise that never reached the server.
-        // The waypoint deactivate is queued whenever there's a paired
-        // MOB waypoint with a known id - PUT-with-id is idempotent so a
-        // retry that lands after another plotter already deactivated is
-        // a no-op.
+        // No DELETE for a raise that never reached the server. The
+        // deactivate goes out for every pin: another plotter that did it
+        // already makes it a no-op.
         bool needWaypointDeactivate = mobWp is not null
             && !string.IsNullOrEmpty(mobWp.Id);
 
         if (needDelete || needWaypointDeactivate)
         {
-            // Use the localId as the key for an unanswered raise
-            // so the raise loop can locate this pending-clear when its
-            // POST returns with the serverId; otherwise use the helm-
-            // passed id (server twin path or cross-plotter clear).
+            // The raise loop finds the clear of an unanswered raise by its
+            // localId and adds the server's id when its POST returns.
             var clearKey = unanswered ? localId! : id;
             var pendingClear = new PendingClear(
                 NotificationId: tail,
@@ -889,16 +737,9 @@ public sealed class MobService : IMobService, IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>Builds a snapshot of <paramref name="src"/> with
-    /// <c>IsMobActive</c> flipped to <c>false</c>. Used by
-    /// <see cref="ClearAsync"/>'s local-first deactivate path so the
-    /// cached MOB waypoint instance isn't mutated in place - the
-    /// content-equality dedup on <see cref="OnaPlotter.Services.Resources.ResourceTypeCache{T}.Apply"/>
-    /// compares fields, and mutating + re-applying the same reference
-    /// would no-op silently (cache + incoming are reference-equal).
-    /// All non-active fields are copied verbatim so the eventual server
-    /// echo's content-equality check has a deterministic snapshot to
-    /// compare against.</summary>
+    /// <summary>A copy of <paramref name="src"/> that is not active. A copy,
+    /// as the resource cache compares by content: the cached instance,
+    /// changed in place and applied again, would raise no change.</summary>
     private static SignalkWaypoint CloneWaypointDeactivated(SignalkWaypoint src) => new()
     {
         Id = src.Id,
@@ -917,13 +758,10 @@ public sealed class MobService : IMobService, IDisposable
         Stored = src.Stored,
     };
 
-    /// <summary>Queue (or upsert) a pending-clear entry and spawn the
-    /// retry loop. Idempotent: when a clear-key already exists, the
-    /// existing entry's pending bits are OR-merged with the new ones
-    /// so a second ClearAsync against the same MOB doesn't lose
-    /// in-flight progress (e.g. waypoint deactivate already succeeded
-    /// from a previous attempt, only the notification DELETE is left),
-    /// and a loop waiting to retry goes on at once with the new work.</summary>
+    /// <summary>Queues work for the clear loop and starts it. A second clear
+    /// of the same MOB is merged into the queued one: what is pending in
+    /// either stays pending, and a loop waiting to retry goes on at
+    /// once.</summary>
     private void QueuePendingClear(string clearKey, PendingClear pending,
         Task<string?>? settleBeforeDeactivate = null)
     {
@@ -931,9 +769,8 @@ public sealed class MobService : IMobService, IDisposable
         if (merged)
         {
             if (settleBeforeDeactivate is not null) live!.SettleBeforeDeactivate = settleBeforeDeactivate;
-            // Merge: OR the pending bits; prefer the new NotificationId
-            // (covers the deferred-clear upgrade where the raise loop
-            // discovers the serverId and rewrites the placeholder id).
+            // The new NotificationId wins: the raise loop replaces the
+            // localId by the server's id once it knows it.
             var queued = live!.Clear;
             bool samePath = queued.NotificationId == pending.NotificationId;
             live.Clear = queued with
@@ -1064,38 +901,19 @@ public sealed class MobService : IMobService, IDisposable
     /// <inheritdoc/>
     public async Task InitializeAsync(CancellationToken ct = default)
     {
-        // Two-phase: the session-init block is idempotent (load
-        // persisted pending raises + spawn retry loops) and runs
-        // exactly once per service instance; the reconcile-from-
-        // server block is repeatable and runs on every call, since
-        // each call should produce a fresh snapshot of the server's
-        // active notification list.
-        //
-        // Splitting matters because the internal connection-edge
-        // handler calls only ReconcileFromServerAsync. Without the
-        // split, re-running the persisted-pending replay would
-        // overwrite each LivePending entry in _pending, orphan the
-        // previous CancellationTokenSource (never disposed), and
-        // double the retry-loop POST traffic - one orphaned loop +
-        // one fresh loop both retrying the same MOB.
+        // The saved state is loaded once; the server's list is asked for on
+        // every call.
         await LoadSessionStateAsync().ConfigureAwait(false);
         await ReconcileFromServerAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Session-init: load any persisted MOB raises from
-    /// localStorage and (re-)start the retry-loop + waypoint-create
-    /// tasks for each, finish persisted clears, and show the MOBs that
-    /// were up when the page closed. Idempotent - the <see cref="_sessionLoaded"/>
-    /// guard makes the second + N-th call a no-op. Called from
-    /// <see cref="InitializeAsync"/>.</summary>
+    /// <summary>Goes on where the last session stopped: finishes the saved
+    /// clears, resumes the raises and pins, and shows the MOBs that were up
+    /// when the page closed. Does nothing after the first call.</summary>
     private async Task LoadSessionStateAsync()
     {
-        // Set the gate synchronously BEFORE the first await so a
-        // second concurrent caller (e.g. the connect-edge handler
-        // firing while the startup call is still hitting localStorage)
-        // sees the flag set and falls through without spawning a
-        // parallel reload. Blazor WASM is single-threaded so this is
-        // atomic from the consumer's perspective.
+        // Set before the first await, so a call during the load does not
+        // load a second time.
         if (_sessionLoaded) return;
         _sessionLoaded = true;
 
@@ -1106,10 +924,8 @@ public sealed class MobService : IMobService, IDisposable
         var raisesRead = LoadAsync(StorageKey, json.PendingRaiseArray);
         var pinsRead = LoadAsync(PinStorageKey, json.PendingPinArray);
         var knownRead = LoadAsync(KnownStorageKey, json.KnownMobArray);
-        // Hydrate the resolved-position cache too. Reconcile drops
-        // the pending entry on a successful raise; without the cache
-        // a subsequent reload would land an emergency banner with no
-        // marker, since the in-memory store is session-scoped.
+        // The positions too: a MOB whose raise is retired would show
+        // without its marker otherwise.
         await _resolvedPositions.LoadAsync().ConfigureAwait(false);
         var clears = await clearsRead.ConfigureAwait(false);
         var raises = await raisesRead.ConfigureAwait(false);
@@ -1153,10 +969,8 @@ public sealed class MobService : IMobService, IDisposable
 
             var live = new LivePending(p, new CancellationTokenSource());
             _pending[p.LocalId] = live;
-            // Re-seed the synthetic into the store. The store is
-            // session-scoped (in-memory dictionary) so a reload
-            // mid-retry needs us to reapply the persisted state. The
-            // stream may have brought the server's entry already.
+            // The store starts empty in every session, but the stream may
+            // have brought the server's entry already.
             if (!_store.Contains(MobPathPrefix + p.LocalId))
             {
                 _store.Apply(MobPathPrefix + p.LocalId, "emergency", p.Message,
@@ -1165,9 +979,8 @@ public sealed class MobService : IMobService, IDisposable
                     p.Latitude, p.Longitude);
             }
 
-            // Resume the pin. The PUT is idempotent on the persisted
-            // WaypointId, so a reload-after-network-restored converges
-            // to a single server resource without duplicating pins.
+            // The pin goes on under its saved id, so it stays a single
+            // one.
             if (p.Latitude is double rLat && p.Longitude is double rLon)
             {
                 // A record without RaisedAtUtc (written by an older
@@ -1207,35 +1020,25 @@ public sealed class MobService : IMobService, IDisposable
                 new NotificationStatus(false, false, false, true, true),
                 mob.Latitude, mob.Longitude, mob.CreatedAt);
         }
-        // Each Apply above fires OnPathChanged; the alarm pipeline
-        // subscriber wakes itself N times (cheap; coalesced at the
-        // next render tick).
 
         PersistPending();
         PersistPins();
         PersistKnownMobs();
     }
 
-    /// <summary>Repeatable reconcile: pull the server's active
-    /// notification list and apply every MOB entry to the local
-    /// store. Runs on every <see cref="InitializeAsync"/> call AND
-    /// every WS reconnect edge so notifications raised pre-load or
-    /// during a disconnect window land on the local banner without
-    /// requiring the helm to navigate to a specific page. An entry it
-    /// states as normal ends that MOB; one it does not hold stays up, as
-    /// the server forgets its alarms when it restarts. Without an answer
+    /// <summary>Asks for the server's active notifications and applies every
+    /// MOB among them, on each <see cref="InitializeAsync"/> and each
+    /// connect edge, so one raised before the page was open or while the
+    /// link was down shows here. An entry the server states as normal ends
+    /// that MOB; one it does not list stays up, as the server forgets its
+    /// alarms when it restarts. Without an answer
     /// <see cref="RetryListAsync"/> keeps asking. Returns whether the
     /// server answered on the current link.</summary>
     private async Task<bool> ReconcileFromServerAsync(CancellationToken ct)
     {
         int epoch = _linkEpoch;
         int asked = _changeCount;
-        // Each entry is a delta-style envelope { context, path,
-        // value }; the notification payload sits under .Value, NOT
-        // at the top level. Filter by env.Path so a non-MOB emergency
-        // (depth, fire, etc.) doesn't leak into the MOB pipeline -
-        // ListActiveAsync returns every active notification regardless
-        // of category and this service only owns notifications.mob.*.
+        // The list holds every active notification, not only the MOBs.
         IReadOnlyDictionary<string, ServerNotificationEnvelope>? active = null;
         try { active = await _api.ListActiveAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -1276,12 +1079,8 @@ public sealed class MobService : IMobService, IDisposable
             double? lat = dto.Position?.Latitude;
             double? lon = dto.Position?.Longitude;
             if (dto.Data is { } data && data.TryGetLatLon(out var mobLat, out var mobLon)) (lat, lon) = (mobLat, mobLon);
-            // Defensive bounds check: a corrupted server response could
-            // carry a lat/lon outside the WGS-84 envelope. Letting that flow through
-            // to the chart layer would render off-projection at best,
-            // throw deep in the JS interop at worst. Drop the coords
-            // (alarm banner still fires; the casualty has no chart fix
-            // until the helm raises again with a real GPS reading).
+            // Coordinates outside WGS-84 would break the chart. Without them
+            // the alarm still sounds; it only has no marker.
             if (!IsValidLatLon(lat, lon))
             {
                 _logger.LogWarning(
@@ -1589,10 +1388,7 @@ public sealed class MobService : IMobService, IDisposable
             live.Cts.CancelQuietly();
             live.Cts.Dispose();
         }
-        // Persist the trimmed queue so a reload doesn't replay a
-        // raise that already succeeded. Fire-and-forget: the in-memory
-        // map is the source of truth, and the next persist makes up for
-        // a failed one.
+        // So a reload does not send the raise again.
         PersistPending();
     }
 
@@ -1672,10 +1468,6 @@ public sealed class MobService : IMobService, IDisposable
             }
         }
 
-        // Waypoint deactivate PUT. PUT-with-id is idempotent on
-        // both create + update paths; a 404 is impossible here
-        // (PUT on a new id creates the resource) so no special
-        // status code handling is needed.
         if (pending.WaypointDeactivatePending
             && !string.IsNullOrEmpty(pending.WaypointId)
             && pending.WaypointLat is double lat
@@ -1960,11 +1752,8 @@ public sealed class MobService : IMobService, IDisposable
         _lifetime.Cancel();
     }
 
-    /// <summary>Test seam: returns the running retry-loop Task for
-    /// the given localId, or null if no loop is tracked. Tests
-    /// await this to observe deterministic completion of the
-    /// background POST + reconciliation, replacing wall-clock
-    /// Task.Delay waits.</summary>
+    /// <summary>Test seam: the retry loop of a raise, null when there is
+    /// none.</summary>
     internal Task? GetRaiseLoopForTest(string localId) =>
         _pending.TryGetValue(localId, out var l) ? l.Loop : null;
 
@@ -1979,21 +1768,18 @@ public sealed class MobService : IMobService, IDisposable
     internal Task? GetAlarmIdRewriteForTest(string localId) =>
         _waypointCreates.TryGetValue(localId, out var c) ? c.Rewrite : null;
 
-    /// <summary>Test-only inspection of the pending-raise record for
-    /// a given localId. Returns null if no entry tracked. Used to
-    /// pin "the loop captured the assigned serverId" without going
-    /// through localStorage.</summary>
+    /// <summary>Test seam: the record of a pending raise, null when there is
+    /// none.</summary>
     internal PendingRaise? GetPendingForTest(string localId) =>
         _pending.TryGetValue(localId, out var l) ? l.Raise : null;
 
-    /// <summary>Test seam: returns the running clear-retry-loop Task
-    /// for the given clear key. Tests await this to observe the
-    /// background DELETE / PUT-deactivate landing, replacing wall-
-    /// clock Task.Delay waits.</summary>
+    /// <summary>Test seam: the retry loop of a clear, null when there is
+    /// none.</summary>
     internal Task? GetClearLoopForTest(string clearKey) =>
         _pendingClears.TryGetValue(clearKey, out var l) ? l.Loop : null;
 
-    /// <summary>Test-only inspection of the pending-clear record.</summary>
+    /// <summary>Test seam: the record of a pending clear, null when there is
+    /// none.</summary>
     internal PendingClear? GetPendingClearForTest(string clearKey) =>
         _pendingClears.TryGetValue(clearKey, out var l) ? l.Clear : null;
 
@@ -2051,10 +1837,8 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>Bundles the pieces of a live retry loop - the
-    /// persistable raise record (replaced as it changes), the cancel
-    /// handle, and the running task - into a single dictionary entry so
-    /// add/remove can never leave an orphan CTS or task behind.</summary>
+    /// <summary>A raise and its loop. One entry holds the record, the
+    /// cancellation and the task, so none can outlive the others.</summary>
     private sealed class LivePending
     {
         public PendingRaise Raise { get; set; }
@@ -2062,22 +1846,10 @@ public sealed class MobService : IMobService, IDisposable
         public Task Loop { get; set; } = Task.CompletedTask;
         /// <summary>A POST waits for its answer.</summary>
         public bool PostOut { get; set; }
-        /// <summary>Reference to the freshly-created MOB waypoint
-        /// instance, stamped right after <see cref="MobService.CreateMobWaypointAsync"/>'s
-        /// POST returns. Used by <see cref="MobService.ClearAsync"/>
-        /// (via the synchronous <see cref="MobService.FindMobWaypoint"/>
-        /// fast path) so the clone-and-deactivate snapshot composed
-        /// into the <see cref="PendingClear"/> record goes against a
-        /// known-good <see cref="SignalkWaypoint"/> without
-        /// round-tripping through <c>ResourceStore.GetWaypoint</c>.
-        /// The cache lookup was racy: the WS echo of the just-created
-        /// waypoint can lag the local POST response, so a same-tick
-        /// PUT against the cache would no-op silently and the MOB
-        /// waypoint would permanently carry the wrong mobAlarmId. The
-        /// in-memory reference avoids the race entirely on the
-        /// fast/same-session path; the slow path (cleared MOB after
-        /// reload, pending entry retired) still falls back to the
-        /// scan in <see cref="MobService.FindMobWaypoint"/>.</summary>
+        /// <summary>The pin once the server has it, the first choice of
+        /// <see cref="MobService.FindMobWaypoint"/>. The same instance the
+        /// alarm id rewrite updates, so a clear's snapshot carries the id
+        /// the server has.</summary>
         public OnaPlotter.Models.SignalkWaypoint? CreatedWaypoint { get; set; }
 
         public LivePending(PendingRaise raise, CancellationTokenSource cts)
@@ -2108,12 +1880,8 @@ public sealed class MobService : IMobService, IDisposable
         public OnaPlotter.Models.SignalkWaypoint? Waypoint { get; set; }
     }
 
-    /// <summary>Mirror of <see cref="LivePending"/> for the cleared
-    /// side. Bundles the persistable record, the cancel handle, and
-    /// the retry-loop task so add/remove is atomic and no CTS or task
-    /// is ever orphaned. The persistable <see cref="PendingClear"/>
-    /// survives reload; the cancel handle + loop task are session-
-    /// scoped.</summary>
+    /// <summary>The counterpart of <see cref="LivePending"/> for a
+    /// clear.</summary>
     private sealed class LivePendingClear
     {
         public PendingClear Clear { get; set; }
@@ -2133,25 +1901,18 @@ public sealed class MobService : IMobService, IDisposable
     }
 }
 
-/// <summary>Persistable pending-raise record. Survives a page
-/// reload via localStorage so an offline emit can resume retry on
-/// the next session.
+/// <summary>Saved record of a raise, so a reload goes on with it.
 /// <para><see cref="RaisedAtUtc"/> is the instant the helm pressed MOB.
-/// The paired waypoint carries it as <c>createdAt</c> on every PUT, a
-/// replay after a reload included, so the elapsed time on every
-/// plotter runs from the raise and not from when the PUT got
-/// through.</para>
-/// <para><see cref="WaypointId"/> is the SignalK resource id of the
-/// MOB waypoint <c>MobService.RaiseAsync</c> creates alongside the
-/// notification. Stored here so <c>ClearAsync</c> can flip the
-/// waypoint's <c>isActive</c> flag without re-resolving the id;
-/// also lets the server-id update path PUT the same waypoint
-/// once the notification's server-assigned id arrives.</para>
-/// <para><see cref="ClearRequested"/> handles the race where the
-/// helm clears a MOB while the notification POST is in flight. The
-/// retry loop then deletes what the answer names and does not send the
-/// raise again. Persisted so a reload mid-race does not raise the MOB
-/// again and deletes what landed.</para>
+/// The pin carries it as <c>createdAt</c> on every PUT, a replay after a
+/// reload included, so the elapsed time on every plotter runs from the
+/// raise and not from when the PUT got through.</para>
+/// <para><see cref="WaypointId"/> is the id of the pin: a session after a
+/// reload writes under the same one, and a clear finds the pin by
+/// it.</para>
+/// <para><see cref="ClearRequested"/>: the helm cancelled while the POST
+/// was out. The retry loop then deletes what the answer names and does not
+/// send the raise again. Saved, so a reload in between does the
+/// same.</para>
 /// <para><see cref="ServerId"/> is the tail of the server's path: a UUID
 /// of its own after a raise through <c>/notifications/mob</c>.</para></summary>
 public sealed record PendingRaise(
@@ -2166,22 +1927,13 @@ public sealed record PendingRaise(
     string? WaypointName = null,
     DateTime? RaisedAtUtc = null);
 
-/// <summary>Persistable pending-clear record. Mirror of <see cref="PendingRaise"/>
-/// for the helm-cleared side: when an offline (or otherwise failed) clear
-/// leaves work for the server - DELETE the notification, PUT the paired
-/// MOB waypoint to <c>isActive: false</c> - the work hangs off this
-/// record so the retry loop can resume across reloads.
-/// <para>Local state (notification dropped, chart pin deactivated)
-/// happens synchronously in <c>ClearAsync</c> so the helm sees an
-/// instantaneous clear; this record just tracks the server-side
-/// convergence. Both pending bits start true and are flipped to false
-/// individually as each call lands - so a successful DELETE that's
-/// followed by a failed PUT only retries the PUT.</para>
-/// <para>Each <see cref="WaypointXxx"/> field is a snapshot of the
-/// waypoint state at clear time. The retry loop's PUT rebuilds the
-/// resource body from these fields verbatim (idempotent on
-/// <see cref="WaypointId"/>) so a reload mid-retry doesn't need access
-/// to the live resource cache.</para>
+/// <summary>Saved record of what the server still has to be told about an
+/// ended MOB, so a reload goes on with it. The DELETE of the alarm and the
+/// deactivate of the pin each have a bit, dropped once it is done, so a
+/// failure of one does not repeat the other.
+/// <para>The <c>Waypoint...</c> fields are the pin at the time of the
+/// clear. The deactivate is written from them when neither the server's
+/// copy nor a cached one is at hand.</para>
 /// <para><see cref="WaypointCheckServerFirst"/> marks the waypoint-only
 /// follow-up to a MOB cleared on another plotter: the loop reads the
 /// pin first, leaves it alone when it is already inactive or gone, and
