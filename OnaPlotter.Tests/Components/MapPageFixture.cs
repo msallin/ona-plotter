@@ -334,9 +334,6 @@ internal sealed class MapPageFixture : IAsyncDisposable
             .QuerySelector("input[type=checkbox]")!.ChangeAsync(new() { Value = on });
     }
 
-    /// <summary>The helm goes to another page.</summary>
-    public Task LeaveAsync() => _ctx.DisposeComponentsAsync();
-
     public ValueTask DisposeAsync() => _ctx.DisposeAsync();
 
     internal sealed class HookedKv : InMemoryKv

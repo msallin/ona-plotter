@@ -36,6 +36,7 @@ public sealed class AnchorWatchFlow
     private readonly IToastService _toasts;
     private readonly Action<AnchorNotice> _notify;
     private readonly Func<Task> _render;
+    private readonly Func<bool> _isOtherEditOpen;
     private readonly AnchorPanelReopenPolicy _reopen = new();
     private IMapAnchorJs? _chart;
     private ServerAnchorController? _drawing;
@@ -51,8 +52,11 @@ public sealed class AnchorWatchFlow
     /// <param name="notify">Tells the helm.</param>
     /// <param name="render">Shows the page's state now, in the middle of a
     /// step.</param>
+    /// <param name="isOtherEditOpen">Whether an edit has the panel's place right
+    /// now.</param>
     public AnchorWatchFlow(IAnchorAlarmApi api, ISignalkClient client, AnchorDropFlow drop, StopNavigationFlow stop,
-        IAlarmThresholds settings, IToastService toasts, Action<AnchorNotice> notify, Func<Task> render)
+        IAlarmThresholds settings, IToastService toasts, Action<AnchorNotice> notify, Func<Task> render,
+        Func<bool> isOtherEditOpen)
     {
         _api = api;
         _client = client;
@@ -62,6 +66,7 @@ public sealed class AnchorWatchFlow
         _toasts = toasts;
         _notify = notify;
         _render = render;
+        _isOtherEditOpen = isOtherEditOpen;
     }
 
     private NavigationData Data => _client.Data;
@@ -360,8 +365,9 @@ public sealed class AnchorWatchFlow
         try { dragged = await _chart.GetAnchorMovedLatLngAsync(); }
         catch (Exception ex) { _toasts.LogException(ex, "Read moved anchor position"); return MoveOutcome.Failed; }
 
+        // Written so that a position that is no number is no move either.
         if (dragged is not { } to || ServerPin is not { } pin
-            || GeoMath.HaversineMeters(pin.Lat, pin.Lon, to.Lat, to.Lon) < MinMoveMeters)
+            || !(GeoMath.HaversineMeters(pin.Lat, pin.Lon, to.Lat, to.Lon) >= MinMoveMeters))
         {
             await EndMoveAsync(_chart);
             return MoveOutcome.None;
@@ -466,8 +472,7 @@ public sealed class AnchorWatchFlow
     /// <summary>What the server's anchor of this data tick means for the panel:
     /// closes one it overtook, says what changed under an open one, and opens
     /// the radius for an anchor without one. After the drawing followed.</summary>
-    /// <param name="isOtherEditOpen">An edit has the panel's place.</param>
-    public async Task FollowServerAsync(bool isOtherEditOpen)
+    public async Task FollowServerAsync()
     {
         // A command that is out settles its panel itself.
         if (!IsBusy && Data.AnchorActive && Panel is { } panel) await FollowInPanelAsync(panel);
@@ -475,9 +480,10 @@ public sealed class AnchorWatchFlow
         if (Panel is null && Data.AnchorMaxRadius is double now && IsAwaitedEcho(now)) _awaitedEcho = null;
 
         // Once per anchor seen, so that step 2 isn't lost with the panel. While
-        // our own drop is out it waits: its answer switches the panel.
+        // our own drop is out it waits: its answer switches the panel. An edit
+        // can have started while a panel closed above.
         if (_reopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
-                panelOpen: IsRadiusPanelOpen, otherEditOpen: isOtherEditOpen || _drop.RequestInFlight,
+                panelOpen: IsRadiusPanelOpen, otherEditOpen: _isOtherEditOpen() || _drop.RequestInFlight,
                 raiseInFlight: IsRaising))
         {
             await OpenRadiusPanelAsync();
