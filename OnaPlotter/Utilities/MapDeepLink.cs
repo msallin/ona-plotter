@@ -1,7 +1,7 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Parses the deep-link query string the Resources page (and external
+/// Builds and parses the deep-link query string the Resources page (and external
 /// callers) attach to <c>/map?focus=...</c> or <c>/map?edit=...</c>.
 /// Pure helper so the parser is testable without the Razor page; the
 /// page handles dispatch (resolving the kind+id to a route / waypoint
@@ -24,6 +24,17 @@ public static class MapDeepLink
     /// when the helm asked for the editor (came from <c>?edit=...</c>);
     /// false when the helm asked to focus + pan (<c>?focus=...</c>).</summary>
     public readonly record struct Target(string Kind, string Id, bool IsEdit);
+
+    /// <summary>
+    /// The link that opens the chart on a resource. Relative: it resolves
+    /// against the page's base, so the webapp's mount point
+    /// ("/signalk-onaplotter/") is preserved.
+    /// <code>
+    /// ("route", "abc 1", edit: false)  -> "map?focus=route%3Aabc%201"
+    /// </code>
+    /// </summary>
+    public static string Href(string kind, string id, bool edit)
+        => $"map?{(edit ? "edit" : "focus")}={Uri.EscapeDataString($"{kind}:{id}")}";
 
     /// <summary>Parses the query portion of a URI (with or without the
     /// leading '?'). Returns null when no deep-link is present or when

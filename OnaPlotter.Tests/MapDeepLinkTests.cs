@@ -125,4 +125,14 @@ public class MapDeepLinkTests
         await Assert.That(t!.Value.Kind).IsEqualTo("waypoint");
         await Assert.That(t!.Value.Id).IsEqualTo("urn:mrn:plotter:w1");
     }
+
+    [Test]
+    [Arguments("route", "abc 1", false)]
+    [Arguments("waypoint", "urn:mrn:plotter&w=1", true)]
+    public async Task Href_IsRelative_AndParsesBackToItsTarget(string kind, string id, bool edit)
+    {
+        string href = MapDeepLink.Href(kind, id, edit);
+        await Assert.That(href).StartsWith("map?");
+        await Assert.That(MapDeepLink.Parse(href[3..])).IsEqualTo(new MapDeepLink.Target(kind, id, edit));
+    }
 }

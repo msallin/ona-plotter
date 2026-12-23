@@ -1,0 +1,112 @@
+@* The course being steered, with "View on map" and "Stop": a route
+   activated yesterday on another plotter shows here without a search
+   through the Routes tab. A component of its own because the distance
+   ticks every few seconds under way, and the page around it holds a
+   table of thousands of elements. *@
+
+@using OnaPlotter.Services
+@using OnaPlotter.Services.Api
+@inject ISignalkClient SignalkClient
+@inject StopNavigationFlow StopFlow
+@inject IToastService Toasts
+@inject NavigationManager Nav
+@implements IDisposable
+
+@if (_banner.HasActiveCourse)
+{
+    <div class="active-route-pin" role="status" aria-label="Active route">
+        <div class="active-route-pin-body">
+            <span class="active-route-pin-icon" aria-hidden="true">&#9873;</span>
+            <span class="active-route-pin-name">@(string.IsNullOrWhiteSpace(_banner.Name) ? "Active route" : _banner.Name)</span>
+            @if (_banner.PointIndex is int index && _banner.PointTotal is int total && total > 0)
+            {
+                <span class="active-route-pin-progress">WP @(index + 1) of @total</span>
+            }
+            @if (_banner.NextPointNm is double nm)
+            {
+                <span class="active-route-pin-meta">@($"{nm:F2} nm to next")</span>
+            }
+        </div>
+        <div class="active-route-pin-actions">
+            @if (_banner.Href is string href && SignalKUrls.ExtractRouteId(href) is { Length: > 0 } routeId)
+            {
+                <button class="btn btn-sm btn-outline-secondary"
+                        @onclick='() => Nav.NavigateTo(MapDeepLink.Href("route", routeId, edit: false))'>
+                    View on map
+                </button>
+            }
+            <button class="btn btn-sm btn-outline-danger"
+                    @onclick="StopActiveRoute"
+                    disabled="@StopFlow.StopInProgress"
+                    title="Clear the active route on the SignalK server">
+                @(StopFlow.StopInProgress ? "Stopping..." : "Stop")
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Everything the pin shows, at its display precision. Self
+    /// deltas arrive 25-35 times a second and almost none of them change
+    /// it; the pin renders only when this does.</summary>
+    internal readonly record struct Banner(
+        bool HasActiveCourse, string? Href, string? Name,
+        int? PointIndex, int? PointTotal, double? NextPointNm);
+
+    private Banner _banner;
+
+    internal static Banner BannerOf(
+        bool hasActiveCourse, string? href, string? name,
+        int? pointIndex, int? pointTotal, double? nextPointMetres) =>
+        hasActiveCourse
+            ? new(true, href, name, pointIndex, pointTotal,
+                nextPointMetres is double m ? Math.Round(m / Format.MetersPerNm, 2) : null)
+            : default;
+
+    private Banner CurrentBanner()
+    {
+        var d = SignalkClient.Data;
+        return BannerOf(d.HasActiveCourse, d.ActiveRouteHref, d.ActiveRouteName,
+            d.ActiveRoutePointIndex, d.ActiveRoutePointTotal, d.CourseNextPointDistance);
+    }
+
+    protected override void OnInitialized()
+    {
+        _banner = CurrentBanner();
+        SignalkClient.OnDataChanged += HandleNavigationDataChanged;
+        StopFlow.Changed += HandleStopChanged;
+    }
+
+    private void HandleNavigationDataChanged()
+    {
+        var banner = CurrentBanner();
+        if (banner == _banner) return;
+        _banner = banner;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // The Stop button follows the app's stop owner: "Stopping..." from
+    // the tap until the server confirmed, replaced or the watchdog warned.
+    private void HandleStopChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>Stops the active course through the app's
+    /// StopNavigationFlow, like the chart's Stop Navigation: one guard
+    /// against a second stop, the same watchdog and warnings, and a stop
+    /// still pending is dimmed on the chart if the helm opens it. The WS
+    /// delta then flips <see cref="NavigationData.HasActiveCourse"/>
+    /// to false and the pin un-renders.</summary>
+    private async Task StopActiveRoute()
+    {
+        var result = await StopFlow.RequestStopAsync();
+        if (result.Outcome == StopNavigationOutcome.AlreadyPending)
+            Toasts.Info(StopNavigationFlow.StopAlreadyInProgress);
+        else if (result.Outcome == StopNavigationOutcome.Failed)
+            Toasts.Error($"Stop failed: {result.ErrorMessage ?? "server rejected"}");
+    }
+
+    public void Dispose()
+    {
+        SignalkClient.OnDataChanged -= HandleNavigationDataChanged;
+        StopFlow.Changed -= HandleStopChanged;
+    }
+}

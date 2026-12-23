@@ -13,10 +13,9 @@
 @using OnaPlotter.Models
 @using OnaPlotter.Utilities
 @using OnaPlotter.Components.Resources
-@inject OnaPlotter.Services.StopNavigationFlow StopFlow
 @inject IToastService Toasts
 @inject NavigationManager Nav
-@inject SignalkClient SignalkClient
+@inject TimeProvider Time
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject Microsoft.JSInterop.IJSRuntime JS
 @inject OnaPlotter.Services.IAppSettings Settings
@@ -109,53 +108,8 @@
         </div>
     </header>
 
-    @* Active-route pin. Sits ABOVE the tabs so it's visible regardless
-       of which tab is open - a route the helm activated yesterday on
-       another plotter still shows here, with one-tap "View on map" /
-       "Stop" so the helm doesn't have to dig through the Routes tab
-       to find which one is currently in use. Re-renders on
-       SignalkClient.OnDataChanged via the subscription wired in
-       OnInitializedAsync. *@
-    @if (SignalkClient.Data.HasActiveCourse)
-    {
-        var data = SignalkClient.Data;
-        var name = string.IsNullOrWhiteSpace(data.ActiveRouteName)
-            ? "Active route"
-            : data.ActiveRouteName;
-        var idx = data.ActiveRoutePointIndex;
-        var total = data.ActiveRoutePointTotal;
-        <div class="active-route-pin" role="status" aria-label="Active route">
-            <div class="active-route-pin-body">
-                <span class="active-route-pin-icon" aria-hidden="true">&#9873;</span>
-                <span class="active-route-pin-name">@name</span>
-                @if (idx is int ii && total is int tt && tt > 0)
-                {
-                    <span class="active-route-pin-progress">WP @(ii + 1) of @tt</span>
-                }
-                @if (data.CourseNextPointDistance is double m)
-                {
-                    <span class="active-route-pin-meta">@($"{m / OnaPlotter.Utilities.Format.MetersPerNm:F2} nm to next")</span>
-                }
-            </div>
-            <div class="active-route-pin-actions">
-                @if (data.ActiveRouteHref is string href
-                     && OnaPlotter.Services.Api.SignalKUrls.ExtractRouteId(href) is string activeId
-                     && !string.IsNullOrEmpty(activeId))
-                {
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => OpenOnMap(TypeRoute, activeId, edit: false)">
-                        View on map
-                    </button>
-                }
-                <button class="btn btn-sm btn-outline-danger"
-                        @onclick="StopActiveRoute"
-                        disabled="@StopFlow.StopInProgress"
-                        title="Clear the active route on the SignalK server">
-                    @(StopFlow.StopInProgress ? "Stopping..." : "Stop")
-                </button>
-            </div>
-        </div>
-    }
+    @* Above the tabs so it is visible whichever tab is open. *@
+    <ActiveRoutePin />
 
     <ul class="nav nav-tabs resources-tabs" role="tablist">
         @foreach (var t in _tabs)
@@ -200,10 +154,11 @@
         }
         else if (activeTab == "routes")
         {
+            var rows = FilteredRoutes();
             <ResourceTable Columns="RouteColumns"
-                           IsEmpty="FilteredRoutes().Count == 0"
+                           IsEmpty="rows.Count == 0"
                            EmptyMessage="@EmptyMessage()">
-                @foreach (var r in FilteredRoutes())
+                @foreach (var r in rows)
                 {
                     <tr>
                         <td>@NameOrId(r.Name, r.Id)</td>
@@ -228,10 +183,11 @@
         }
         else if (activeTab == "waypoints")
         {
+            var rows = FilteredWaypoints();
             <ResourceTable Columns="WaypointColumns"
-                           IsEmpty="FilteredWaypoints().Count == 0"
+                           IsEmpty="rows.Count == 0"
                            EmptyMessage="@EmptyMessage()">
-                @foreach (var w in FilteredWaypoints())
+                @foreach (var w in rows)
                 {
                     <tr>
                         <td>@NameOrId(w.Name, w.Id)</td>
@@ -265,10 +221,11 @@
         }
         else if (activeTab == "notes")
         {
+            var rows = FilteredNotes();
             <ResourceTable Columns="NoteColumns"
-                           IsEmpty="FilteredNotes().Count == 0"
+                           IsEmpty="rows.Count == 0"
                            EmptyMessage="@EmptyMessage()">
-                @foreach (var n in FilteredNotes())
+                @foreach (var n in rows)
                 {
                     <tr>
                         <td>@NameOrId(n.Title, n.Id)</td>
@@ -298,10 +255,11 @@
         }
         else if (activeTab == "regions")
         {
+            var rows = FilteredRegions();
             <ResourceTable Columns="RegionColumns"
-                           IsEmpty="FilteredRegions().Count == 0"
+                           IsEmpty="rows.Count == 0"
                            EmptyMessage="@EmptyMessage()">
-                @foreach (var r in FilteredRegions())
+                @foreach (var r in rows)
                 {
                     <tr>
                         <td>@r.DisplayName</td>
@@ -446,80 +404,20 @@
             new("regions",   "Regions",   () => regions.Count),
         ];
 
-        // Subscribe to ResourceStore so live deltas (route created /
-        // edited / deleted on another plotter; same plotter's Map page
-        // creating a waypoint, etc.) re-render this page immediately
-        // without the helm having to manually refresh. Cheap re-pull of
-        // the cached snapshots on every event - the store already has
-        // the current state, so this is just a list copy.
+        // Changes made on another plotter, or by the app elsewhere, show up
+        // here without a refresh.
+        _storeThrottle = new RenderThrottle(StoreRenderInterval, ShowStore, Time);
         ResourceStore.OnReloaded += HandleStoreReloaded;
-        ResourceStore.OnRouteChanged += HandleStoreRouteChanged;
-        ResourceStore.OnRouteRemoved += HandleStoreRouteRemoved;
-        ResourceStore.OnWaypointChanged += HandleStoreWaypointChanged;
-        ResourceStore.OnWaypointRemoved += HandleStoreWaypointRemoved;
-        ResourceStore.OnNoteChanged += HandleStoreNoteChanged;
-        ResourceStore.OnNoteRemoved += HandleStoreNoteRemoved;
-        ResourceStore.OnRegionChanged += HandleStoreRegionChanged;
-        ResourceStore.OnRegionRemoved += HandleStoreRegionRemoved;
-
-        // Active-route pin re-renders when the helm progresses through
-        // the route (next-WP delta, distance ticks) or activates / stops
-        // a route from another plotter; HandleNavigationDataChanged
-        // filters out the deltas that leave the banner unchanged.
-        SignalkClient.OnDataChanged += HandleNavigationDataChanged;
-        StopFlow.Changed += HandleStopChanged;
+        ResourceStore.OnRouteChanged += HandleStoreItem;
+        ResourceStore.OnRouteRemoved += HandleStoreItem;
+        ResourceStore.OnWaypointChanged += HandleStoreItem;
+        ResourceStore.OnWaypointRemoved += HandleStoreItem;
+        ResourceStore.OnNoteChanged += HandleStoreItem;
+        ResourceStore.OnNoteRemoved += HandleStoreItem;
+        ResourceStore.OnRegionChanged += HandleStoreItem;
+        ResourceStore.OnRegionRemoved += HandleStoreItem;
 
         await LoadAllAsync();
-    }
-
-    /// <summary>Everything the active-route banner renders, quantised to
-    /// its display precision. Self deltas arrive 25-35 times a second and
-    /// almost none of them change the banner; re-render only when this
-    /// snapshot does.</summary>
-    internal readonly record struct ActiveRouteBannerSnapshot(
-        bool HasActiveCourse, string? Href, string? Name,
-        int? PointIndex, int? PointTotal, double? NextPointNm);
-
-    private ActiveRouteBannerSnapshot _lastBanner;
-
-    internal static ActiveRouteBannerSnapshot BannerSnapshot(
-        bool hasActiveCourse, string? href, string? name,
-        int? pointIndex, int? pointTotal, double? nextPointMetres) =>
-        hasActiveCourse
-            ? new(true, href, name, pointIndex, pointTotal,
-                nextPointMetres is double m
-                    ? Math.Round(m / OnaPlotter.Utilities.Format.MetersPerNm, 2)
-                    : null)
-            : default;
-
-    private void HandleNavigationDataChanged()
-    {
-        var d = SignalkClient.Data;
-        var snap = BannerSnapshot(d.HasActiveCourse, d.ActiveRouteHref, d.ActiveRouteName,
-            d.ActiveRoutePointIndex, d.ActiveRoutePointTotal, d.CourseNextPointDistance);
-        if (snap == _lastBanner) return;
-        _lastBanner = snap;
-        _ = InvokeAsync(StateHasChanged);
-    }
-
-    // The Stop button follows the app's stop owner: "Stopping..." from
-    // the tap until the server confirmed, replaced or the watchdog warned.
-    private void HandleStopChanged() => _ = InvokeAsync(StateHasChanged);
-
-    /// <summary>Stops the active course through the app's
-    /// StopNavigationFlow, like the chart's Stop Navigation: one guard
-    /// against a second stop, the same watchdog and warnings, and a stop
-    /// still pending is dimmed on the chart if the helm opens it. The WS
-    /// delta then flips
-    /// <see cref="OnaPlotter.Models.NavigationData.HasActiveCourse"/>
-    /// to false and the pin un-renders.</summary>
-    private async Task StopActiveRoute()
-    {
-        var result = await StopFlow.RequestStopAsync();
-        if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.AlreadyPending)
-            Toasts.Info(OnaPlotter.Services.StopNavigationFlow.StopAlreadyInProgress);
-        else if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
-            Toasts.Error($"Stop failed: {result.ErrorMessage ?? "server rejected"}");
     }
 
     /// <summary>Manual refresh button handler. Force the store to
@@ -591,15 +489,16 @@
         regions   = new List<SignalkRegion>(ResourceStore.Regions);
     }
 
-    private void HandleStoreReloaded()       => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreRouteChanged(string _)    => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreRouteRemoved(string _)    => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreWaypointChanged(string _) => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreWaypointRemoved(string _) => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreNoteChanged(string _)     => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreNoteRemoved(string _)     => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreRegionChanged(string _)   => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
-    private void HandleStoreRegionRemoved(string _)   => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
+    /// <summary>A load after a reconnect, or an import, raises one store
+    /// event per item, and each render walks the whole table. The first
+    /// event shows at once, those that follow together.</summary>
+    private static readonly TimeSpan StoreRenderInterval = TimeSpan.FromMilliseconds(250);
+    private RenderThrottle? _storeThrottle;
+
+    private void HandleStoreReloaded() => _storeThrottle?.Request();
+    private void HandleStoreItem(string _) => _storeThrottle?.Request();
+
+    private void ShowStore() => _ = InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
 
     // Rows of the open tab, whatever the filter shows of them.
     private int RowCount => _tabs.First(t => t.Key == activeTab).Count();
@@ -1093,16 +992,15 @@
     public async ValueTask DisposeAsync()
     {
         ResourceStore.OnReloaded -= HandleStoreReloaded;
-        ResourceStore.OnRouteChanged -= HandleStoreRouteChanged;
-        ResourceStore.OnRouteRemoved -= HandleStoreRouteRemoved;
-        ResourceStore.OnWaypointChanged -= HandleStoreWaypointChanged;
-        ResourceStore.OnWaypointRemoved -= HandleStoreWaypointRemoved;
-        ResourceStore.OnNoteChanged -= HandleStoreNoteChanged;
-        ResourceStore.OnNoteRemoved -= HandleStoreNoteRemoved;
-        ResourceStore.OnRegionChanged -= HandleStoreRegionChanged;
-        ResourceStore.OnRegionRemoved -= HandleStoreRegionRemoved;
-        SignalkClient.OnDataChanged -= HandleNavigationDataChanged;
-        StopFlow.Changed -= HandleStopChanged;
+        ResourceStore.OnRouteChanged -= HandleStoreItem;
+        ResourceStore.OnRouteRemoved -= HandleStoreItem;
+        ResourceStore.OnWaypointChanged -= HandleStoreItem;
+        ResourceStore.OnWaypointRemoved -= HandleStoreItem;
+        ResourceStore.OnNoteChanged -= HandleStoreItem;
+        ResourceStore.OnNoteRemoved -= HandleStoreItem;
+        ResourceStore.OnRegionChanged -= HandleStoreItem;
+        ResourceStore.OnRegionRemoved -= HandleStoreItem;
+        _storeThrottle?.Dispose();
 
         await _fileTransfer.DisposeQuietlyAsync();
     }
@@ -1116,14 +1014,7 @@
     // map affordance.
     private void OpenOnMap(string type, string id, bool edit)
     {
-        string key = edit ? "edit" : "focus";
-        string target = Uri.EscapeDataString($"{type}:{id}");
-        // Relative path so the SignalK-webapp mount point
-        // ("/signalk-onaplotter/") is preserved. NavigateTo with an
-        // absolute "/map" would jump off-mount when the app is
-        // hosted under a subpath; "map?..." resolves against the
-        // current location, which is always correct.
-        Nav.NavigateTo($"map?{key}={target}");
+        Nav.NavigateTo(MapDeepLink.Href(type, id, edit));
     }
 
     private async Task EditWaypointName(SignalkWaypoint wp)

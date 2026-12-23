@@ -40,6 +40,14 @@ public sealed class RenderThrottle : IDisposable
         _delay = delay ?? (ms => Task.Delay(ms));
     }
 
+    /// <summary>A throttle on the app's clock.</summary>
+    public RenderThrottle(TimeSpan interval, Action fire, TimeProvider time)
+        : this(interval, fire,
+            () => (long)time.GetElapsedTime(0).TotalMilliseconds,
+            ms => Task.Delay(TimeSpan.FromMilliseconds(ms), time))
+    {
+    }
+
     /// <summary>Ask for a fire. Runs now when the interval since the last
     /// fire has elapsed, otherwise schedules a single trailing fire.</summary>
     public void Request()
