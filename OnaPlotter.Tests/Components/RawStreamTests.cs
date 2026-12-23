@@ -82,6 +82,17 @@ public sealed class RawStreamTests
     }
 
     [Test]
+    public async Task An_Opened_Row_Shows_A_Text_Cut_Within_An_Emoji_As_It_Came()
+    {
+        await using var rig = Render();
+        await rig.SendAsync(Position, """{"name":"Bad \ud83d"}""");
+
+        await rig.Page.Find(".rawstream-row").ClickAsync(new());
+
+        await Assert.That(rig.Page.Find(".rawstream-json").TextContent).Contains("""{"name":"Bad \ud83d"}""");
+    }
+
+    [Test]
     public async Task The_Search_Looks_Through_The_Whole_Delta_And_Counts_Its_Rows()
     {
         await using var rig = Render();

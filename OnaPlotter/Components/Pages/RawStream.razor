@@ -343,7 +343,8 @@
                 doc.RootElement.WriteTo(writer);
             return System.Text.Encoding.UTF8.GetString(ms.ToArray());
         }
-        catch (JsonException) { return valueJson; }
+        // Half an emoji parses but cannot be written again.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return valueJson; }
     }
 
     // One-liner value summary. Numbers / strings / bools inline; objects
