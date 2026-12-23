@@ -34,17 +34,18 @@
     <!-- TrimMode investigation gate. Default Blazor WASM trim mode
          is 'partial'; full mode would shave another 100-200 KB
          brotli but requires every reflection-resolved path to be
-         annotated. Application code IS source-gen-clean
-         (every JsonSerializer call routes through OnaJsonContext or
-         OnaGeoJsonContext). The blocker is the XML stack used by
+         annotated. Two things block full mode. REST reads and
+         most REST request bodies go through the serializer's
+         reflection (ResourceHttp, ResourceNormalizer, RadarApi,
+         ResourceBodyMerge); nearly all other JSON goes through
+         OnaJsonContext or OnaGeoJsonContext. And the XML stack used by
          ResourceImporter / ResourceExporter (GPX): trim-full removes
          what the trimmer can't see being statically used there, and
          rooting the assemblies whole with <TrimmerRootAssembly>
          costs more than full trimming saves. The path forward is a
          <TrimmerRootDescriptor> pinning only the types those two
-         classes touch, plus a manual smoke test on the helm; see
-         docs/research-trimmode.md for the audit and descriptor
-         design. 'partial' until then. -->
+         classes touch, generated code for the REST types, and a
+         manual smoke test on the helm. 'partial' until then. -->
     <TrimMode>partial</TrimMode>
     <!-- Strip the source IL from the published bundle after AOT. The
          WASM runtime can execute the native code alone; the IL would
@@ -100,8 +101,8 @@
        crash the helm at boot (assertion at appdomain.c:188).
        Enabling it needs either trim-full + a TrimmerRootDescriptor
        audit OR a smaller scope of types to lazy-load (e.g. only the
-       GPX serialiser path that's actually opt-in). See
-       docs/research-trimmode.md. -->
+       GPX serialiser path that's actually opt-in). See TrimMode
+       above. -->
 
   <!-- Build stamp. Emits obj/BuildInfo.g.cs with the short git hash
        and a UTC build timestamp so the Settings page can render

@@ -9,7 +9,7 @@ namespace OnaPlotter.Models;
 /// <para>Named records rather than
 /// <c>JsonSerializer.Serialize(new {...})</c> anonymous shapes in
 /// <see cref="OnaPlotter.Services.SignalkClient"/>, for trim-readiness
-/// (see <c>docs/research-trimmode.md</c>): anonymous types are reachable
+/// (see <c>TrimMode</c> in OnaPlotter.csproj): anonymous types are reachable
 /// from the static call graph, but a <c>TrimMode=full</c>
 /// flip would require either <c>[DynamicDependency]</c> hints or named
 /// types each call site can reference. Named records keep the wire

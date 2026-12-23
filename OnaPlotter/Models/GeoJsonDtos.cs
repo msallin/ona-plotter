@@ -7,8 +7,7 @@ namespace OnaPlotter.Models;
 // to RFC 7946) and by the Map / Resources share-blob handlers (system-
 // share-sheet payloads). Named records rather than
 // `JsonSerializer.Serialize(new {...})` anonymous shapes so source-gen
-// can take the serialiser path; see OnaGeoJsonContext and
-// docs/research-trimmode.md.
+// can take the serialiser path; see OnaGeoJsonContext.
 //
 // Two flavours of properties bags are needed:
 //
