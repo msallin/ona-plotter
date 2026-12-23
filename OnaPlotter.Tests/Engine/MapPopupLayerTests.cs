@@ -36,28 +36,6 @@ public class MapPopupLayerTests
     private const double Lat = 60.15, Lon = 24.95;
     private const string A = "vessels.urn:mrn:imo:mmsi:211000001";
 
-    internal sealed class FakePopupHost : IMapPopupHost
-    {
-        public IMapPopupControl? Control { get; private set; }
-        public List<(int Id, MapAnchored Content)> Shown { get; } = [];
-        public List<int> Hidden { get; } = [];
-        public int Detaches { get; private set; }
-
-        public void Attach(IMapPopupControl control) => Control = control;
-
-        public void Detach(IMapPopupControl control)
-        {
-            if (ReferenceEquals(Control, control)) Control = null;
-            Detaches++;
-        }
-
-        public void Show(int id, MapAnchored content) => Shown.Add((id, content));
-
-        public void Hide(int id) => Hidden.Add(id);
-
-        public (int Id, MapAnchored Content) Last => Shown[^1];
-    }
-
     internal sealed class FakePopupFrame : IPopupFrame
     {
         public IPopupSizeSink? Sink { get; private set; }
@@ -77,18 +55,13 @@ public class MapPopupLayerTests
         public void Dispose() => Disposed = true;
     }
 
-    private sealed class Edits : IEditSessionState
-    {
-        public bool IsActive { get; set; }
-    }
-
     private sealed class Rig
     {
         public Rig()
         {
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), gridPhaseMs: 0);
-            Session.InitAsync(new MapInitRequest("mapDiv", Lat, Lon, 15, new object(), false, new MapInitOptions(23, ["#000"]),
-                Callbacks: PageCalls, Edits: EditState, Popups: Page)).GetAwaiter().GetResult();
+            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session.InitAsync(TestMapInit.At(Lat, Lon, 15,
+                callbacks: PageCalls, edits: EditState, popups: Page)).GetAwaiter().GetResult();
             Bridge.Settle();
         }
 
@@ -96,7 +69,7 @@ public class MapPopupLayerTests
         public RecordingLogger<MapPopupLayerTests> Log { get; } = new();
         public FakePopupHost Page { get; } = new();
         public FakeMapPageCallbacks PageCalls { get; } = new();
-        public Edits EditState { get; } = new();
+        public FakeEditSession EditState { get; } = new();
         public GlMapEngineSession Session { get; }
         public GlEngineHost Host => Session.Host!;
         public MapCamera Camera => Host.Camera;

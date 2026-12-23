@@ -54,9 +54,8 @@ public interface IPopupFeature
 
 /// <summary>
 /// A layer's popups and tooltips: the feature a hit landed on, or null when
-/// it is not this source's. A lane whose layer has popups adds its source
-/// to the popup layer's list in the wiring (routes, notes and regions with
-/// their GL layers).
+/// it is not this source's. A layer with popups adds its source to the
+/// popup layer's list in the wiring.
 /// </summary>
 public interface IPopupSource
 {

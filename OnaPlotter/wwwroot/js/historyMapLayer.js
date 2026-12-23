@@ -16,10 +16,7 @@
 
 import { resolveColor } from './cssColor.js';
 import { installTestHandle, removeTestHandle, leafletTestHandle } from './mapTestHandle.js';
-import {
-    setPendingTilesProvider, releasePendingTilesProvider, setTextureBytesProvider, setFrameCostProvider,
-} from './benchProviders.js';
-import { createLeafletBenchScene, leafletPendingTiles } from './leafletBench.js';
+import { attachLeafletBench } from './leafletBenchLoader.js';
 import { installDomHooks, markMap, unmarkMap } from './domHooks.leaflet.js';
 import { retryFailedTiles } from './tileRetry.js';
 
@@ -29,10 +26,8 @@ export { resolveColor };
 let map = null;
 // window.__onaMap for the History map (mapTestHandle.js); north-up.
 let testHandle = null;
-// The bench's tiles-in-flight reader for this map (bench.js), and the
-// bench scene, created on the first bench call (leafletBench.js).
-let pendingTiles = null;
-let benchScene = null;
+// The bench on this map (leafletBenchLoader.js).
+let bench = null;
 let dotNetRef = null;
 let boatMarker = null;
 let playbackMarker = null;
@@ -115,12 +110,7 @@ export function initHistoryMap(elementId, lat, lon, zoom, baseLayers, ref) {
     map = L.map(elementId, { zoomControl: true }).setView([lat, lon], zoom);
     testHandle = leafletTestHandle(map);
     installTestHandle(testHandle);
-    pendingTiles = leafletPendingTiles(map);
-    setPendingTilesProvider(pendingTiles);
-    // Leaflet holds no GPU textures and reports no frame cost: clear what
-    // an engine before it may have left registered.
-    setTextureBytesProvider(null);
-    setFrameCostProvider(null);
+    bench = attachLeafletBench(map);
     for (const b of baseLayers || []) {
         retryFailedTiles(L.tileLayer(b.url, {
             maxZoom: b.maxZoom,
@@ -140,8 +130,8 @@ export function initHistoryMap(elementId, lat, lon, zoom, baseLayers, ref) {
 
 export function disposeHistoryMap() {
     if (testHandle) { removeTestHandle(testHandle); testHandle = null; }
-    if (pendingTiles) { releasePendingTilesProvider(pendingTiles); pendingTiles = null; }
-    if (benchScene) { benchScene.clear(); benchScene = null; }
+    bench?.dispose();
+    bench = null;
     if (map) { unmarkMap(map); map.remove(); }
     map = null;
     dotNetRef = null;
@@ -287,25 +277,19 @@ export function movePlaybackMarker(lat, lon) {
 // is accepted and ignored: the Leaflet rotation baseline runs on the
 // chart page (/map?bench=...), whose map can turn.
 
-function bench() {
-    if (!map) return null;
-    benchScene ??= createLeafletBenchScene(map);
-    return benchScene;
-}
-
 export function benchSetLabels(labels) {
-    bench()?.setLabels(labels);
+    return bench?.call('setLabels', labels);
 }
 
 /** @param {number[]} packed [lat, lon, headingDeg, labelIdx, ...] */
 export function benchSetIcons(packed) {
-    bench()?.setIcons(packed);
+    return bench?.call('setIcons', packed);
 }
 
 /** @param {number[]} lonLat [lon, lat, ...]; bucket one speed bucket per
  *  point; palette the colour per bucket. */
 export function benchSetTrack(lonLat, bucket, palette) {
-    bench()?.setTrack(lonLat, bucket, palette);
+    return bench?.call('setTrack', lonLat, bucket, palette);
 }
 
 export function benchSetBearing() {

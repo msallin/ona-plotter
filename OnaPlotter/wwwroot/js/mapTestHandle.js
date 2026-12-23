@@ -1,5 +1,5 @@
 // window.__onaMap: the engine-neutral handle tests and the bench read a
-// map through (plan WP-F2, Appendix D; documented on IMapTestApi). Every
+// map through (documented on IMapTestApi). Every
 // engine installs one for its live map and removes it with the map, so
 // bench.js and the Playwright specs never touch an engine's internals.
 //
@@ -21,9 +21,6 @@
 //                             Engine A  MapCamera.Zoom = log2(scale / 256),
 //                                       scale = CameraExport[Scale], CSS px
 //                                       per world unit (the whole world)
-//                             MapLibre  map.getZoom() + 1    (its world is
-//                                       512 * 2^zoom px, so its own zoom
-//                                       reads one lower)
 //       out[CAMERA_BEARING] the true bearing that points up the screen,
 //                           degrees clockwise from north in [0, 360);
 //                           0 = north-up, 90 = east up (the chart is turned

@@ -39,7 +39,7 @@ internal sealed class AnnotationRig
         Glyphs.Attach(Host);
         Host.Mount("map");
         Host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, 0);
-        View = new ViewLayer(Host, new FakeMapPageCallbacks(), Log);
+        View = new ViewLayer(Host, new FakeMapPageCallbacks(), Log, new FakeEditSession());
         Layer = new NotesRegionsLayer(Host, Glyphs, View, Log, Notices.Add);
         Bridge.Settle();
     }

@@ -49,8 +49,6 @@ public sealed class KeyboardLayer : IDisposable
     private readonly Action<string, bool> _onKey;
     private string[] _keys = [];
     private bool _attached;
-    // The page's last word: enabled or disabled.
-    private bool _wanted;
     private bool _disposed;
 
     public KeyboardLayer(IKeyboardInput? input, MapCamera camera, CameraAnimator animator, PageCalls page, ILogger logger)
@@ -71,27 +69,14 @@ public sealed class KeyboardLayer : IDisposable
         if (_disposed) return;
         _keys = keys ?? [];
         if (_input is null) return;
-        _wanted = true;
         try
         {
             await _input.AttachAsync(_keys, _onKey);
-            // A disable or teardown while the listener loaded wins.
-            if (_disposed || !_wanted) await _input.DetachAsync();
+            // A teardown while the listener loaded wins.
+            if (_disposed) await _input.DetachAsync();
             else _attached = true;
         }
         catch (Exception ex) { _logger.LogHandledError("[map] the keyboard shortcuts failed to attach", ex); }
-    }
-
-    /// <summary>Stops listening, also when an <see cref="EnableAsync"/> is
-    /// still loading the listener.</summary>
-    public async Task DisableAsync()
-    {
-        _keys = [];
-        _wanted = false;
-        if (_input is null || !_attached) return;
-        _attached = false;
-        try { await _input.DetachAsync(); }
-        catch (Exception ex) { _logger.LogHandledError("[map] the keyboard shortcuts failed to detach", ex); }
     }
 
     /// <summary>One key from the listener: an arrow pans, a bound key goes to

@@ -11,7 +11,6 @@ public class MapEngineKindTests
     [Test]
     [Arguments(MapEngineKind.Leaflet, "leaflet")]
     [Arguments(MapEngineKind.Gl, "gl")]
-    [Arguments(MapEngineKind.MapLibre, "maplibre")]
     public async Task Stored_Spelling_RoundTrips(MapEngineKind kind, string stored)
     {
         await Assert.That(MapEngine.ToStored(kind)).IsEqualTo(stored);
@@ -39,7 +38,6 @@ public class MapEngineKindTests
 
     [Test]
     [Arguments(" GL ", MapEngineKind.Gl)]
-    [Arguments("MapLibre", MapEngineKind.MapLibre)]
     [Arguments("LEAFLET", MapEngineKind.Leaflet)]
     public async Task Parse_Ignores_Case_And_Surrounding_Whitespace(string text, MapEngineKind expected)
     {
@@ -60,53 +58,25 @@ public class MapEngineKindTests
         await Assert.That(MapEngine.Parse(text)).IsEqualTo(MapEngineKind.Leaflet);
     }
 
-    /// <summary>Pins this build: Leaflet everywhere, Engine A on History
-    /// and, for a <c>?mapEngine=gl</c> override only, on the chart; MapLibre
-    /// nowhere. Flipping a page is a deliberate change.</summary>
     [Test]
-    public async Task This_Build_Runs_Leaflet_Everywhere_And_Gl_On_History()
-    {
-        await Assert.That(MapEngine.IsAvailable(MapEngineKind.Leaflet)).IsTrue();
-        await Assert.That(MapEngine.IsAvailable(MapEngineKind.Gl)).IsTrue();
-        await Assert.That(MapEngine.IsAvailable(MapEngineKind.MapLibre)).IsFalse();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Leaflet, MapEnginePage.Chart)).IsTrue();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Leaflet, MapEnginePage.History)).IsTrue();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Gl, MapEnginePage.Chart)).IsFalse();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Gl, MapEnginePage.History)).IsTrue();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.MapLibre, MapEnginePage.Chart)).IsFalse();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.MapLibre, MapEnginePage.History)).IsFalse();
-        // The one-boot override reaches the GL chart; nothing else changes.
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Gl, MapEnginePage.Chart, byOverride: true)).IsTrue();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Gl, MapEnginePage.History, byOverride: true)).IsTrue();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.Leaflet, MapEnginePage.Chart, byOverride: true)).IsTrue();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.MapLibre, MapEnginePage.Chart, byOverride: true)).IsFalse();
-        await Assert.That(MapEngine.RunsOn(MapEngineKind.MapLibre, MapEnginePage.History, byOverride: true)).IsFalse();
-    }
-
-    [Test]
-    [Arguments("https://boat.local/map?focus=route:1&mapEngine=gl&glSoftware=1", true, "https://boat.local/map?focus=route%3a1")]
-    [Arguments("https://boat.local/map?mapEngine=gl", true, "https://boat.local/map")]
+    [Arguments("https://boat.local/map?focus=route:1&mapEngine=gl&glSoftware=1", true, "https://boat.local/map?focus=route%3a1&mapEngine=leaflet")]
+    [Arguments("https://boat.local/map?mapEngine=gl", true, "https://boat.local/map?mapEngine=leaflet")]
     [Arguments("https://boat.local/map", false, "https://boat.local/map?mapEngine=leaflet&rollback=1")]
     [Arguments("https://boat.local/map?focus=a", false, "https://boat.local/map?focus=a&mapEngine=leaflet&rollback=1")]
-    public async Task The_Leaflet_Fallback_Address_Never_Asks_For_Gl(string uri, bool fromOverride, string expected)
+    public async Task The_Leaflet_Fallback_Address_Always_Asks_For_Leaflet(string uri, bool fromOverride, string expected)
     {
         string fallback = MapEngine.LeafletFallbackUri(uri, fromOverride);
 
         await Assert.That(fallback).IsEqualTo(expected);
-        // Reloaded, it boots Leaflet: no override for GL, so no loop.
-        await Assert.That(MapEngine.FromQuery(fallback)?.Kind ?? MapEngineKind.Leaflet).IsEqualTo(MapEngineKind.Leaflet);
-    }
-
-    [Test]
-    public async Task RunsOn_Rejects_An_Unknown_Kind()
-    {
-        await Assert.That(() => MapEngine.RunsOn((MapEngineKind)99, MapEnginePage.Chart)).Throws<ArgumentOutOfRangeException>();
+        // Leaflet by name, so a saved GL choice cannot loop; only a failed
+        // saved choice rolls the setting back.
+        await Assert.That(MapEngine.FromQuery(fallback)).IsEqualTo(new MapEngineOverride(MapEngineKind.Leaflet, Rollback: !fromOverride));
     }
 
     [Test]
     [Arguments("https://boat.local/map?mapEngine=leaflet", MapEngineKind.Leaflet)]
     [Arguments("https://boat.local/signalk-onaplotter/map?focus=route:1&mapEngine=GL", MapEngineKind.Gl)]
-    [Arguments("http://localhost:5282/map?mapengine=maplibre", MapEngineKind.MapLibre)]
+    [Arguments("http://localhost:5282/map?mapengine=gl", MapEngineKind.Gl)]
     public async Task Query_Override_Names_An_Engine(string uri, MapEngineKind expected)
     {
         await Assert.That(MapEngine.FromQuery(uri)).IsEqualTo(new MapEngineOverride(expected));

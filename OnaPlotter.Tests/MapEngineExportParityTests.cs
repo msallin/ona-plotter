@@ -11,10 +11,7 @@ namespace OnaPlotter.Tests;
 ///     (<c>Services/Js/Map*.cs</c>, the Leaflet session, the JS radar
 ///     host) is exported by <c>leafletInterop.js</c>;</description></item>
 ///   <item><description>every function <c>HistoryMapJs</c> calls is
-///     exported by <c>historyMapLayer.js</c>;</description></item>
-///   <item><description>a MapLibre mux (<c>js/ml/mlInterop.js</c>), once
-///     it exists, exports exactly the names <c>leafletInterop.js</c>
-///     exports, so the same wrappers run against either module.</description></item>
+///     exported by <c>historyMapLayer.js</c>.</description></item>
 /// </list>
 /// Also the gate for the engine seam: no Razor file imports a map module
 /// or calls one through a raw module reference; pages go through
@@ -170,21 +167,6 @@ public class MapEngineExportParityTests
         await Assert.That(string.Join(", ", missing)).IsEqualTo("");
     }
 
-    [Test]
-    public async Task MapLibre_Mux_Exports_Exactly_The_Leaflet_Mux_Names()
-    {
-        var ml = Path.Combine(Root, "wwwroot", "js", "ml", "mlInterop.js");
-        // Until the MapLibre engine lands there is nothing to compare;
-        // the set equality applies from its first commit.
-        if (!File.Exists(ml)) return;
-
-        var leaflet = JsExports(Read("wwwroot", "js", "leafletInterop.js"));
-        var maplibre = JsExports(File.ReadAllText(ml));
-
-        await Assert.That(string.Join(", ", leaflet.Except(maplibre).Order())).IsEqualTo("");
-        await Assert.That(string.Join(", ", maplibre.Except(leaflet).Order())).IsEqualTo("");
-    }
-
     // A Razor page that imports a map module or calls one through a raw
     // reference bypasses the engine seam (and its teardown).
     //   JS.InvokeAsync<IJSObjectReference>("import", "./js/leafletInterop.js")
@@ -237,18 +219,14 @@ public class MapEngineExportParityTests
     [Test]
     public async Task Camera_Contract_States_The_Same_Zoom_Conversion_On_Both_Sides()
     {
-        // cameraInto's zoom is the 256-px zoom: MapLibre's 512-px zoom is
-        // one LOWER, so an adapter adds 1. Both descriptions of the
+        // cameraInto's zoom is the 256-px zoom; both descriptions of the
         // contract must say so, with the formula.
         string js = Regex.Replace(Read("wwwroot", "js", "mapTestHandle.js"), @"\s+", " ");
         string cs = Regex.Replace(Read("Services", "Js", "IMapTestApi.cs").Replace("///", ""), @"\s+", " ");
         foreach (var doc in new[] { js, cs })
         {
             await Assert.That(doc).Contains("log2(worldWidthCssPx / 256)");
-            await Assert.That(doc).Contains("getZoom() + 1");
-            await Assert.That(doc).Contains("reads one lower");
             await Assert.That(doc).Contains("log2(scale / 256)");
-            await Assert.That(doc).DoesNotContain("reads one higher");
         }
     }
 }

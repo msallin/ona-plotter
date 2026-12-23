@@ -11,7 +11,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <see cref="LabelLooks.For">looks</see>, and a theme or night-mode change
 /// also re-resolves their colour tokens (<c>--sev-danger</c>,
 /// <c>--sev-warn</c>), which the night palette redefines. Every label of
-/// the chart follows, whichever lane offers it. A change is a rebuild of the
+/// the chart follows, whichever layer offers it. A change is a rebuild of the
 /// <see cref="GlyphAtlas"/> in the next frame (with no label offered, a
 /// rebuild sends nothing); big type set to the size it has is none.
 /// </summary>

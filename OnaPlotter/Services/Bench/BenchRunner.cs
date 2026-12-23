@@ -6,7 +6,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Bench;
 
 /// <summary>
-/// Runs one bake-off measurement (plan section 3.2) against a
+/// Runs one bake-off measurement against a
 /// <see cref="BenchTarget"/> and returns its <see cref="BenchResult"/>
 /// (<c>ona-bench/1</c>). Engine-neutral: it drives the map only through
 /// <see cref="IBenchApi"/>, <see cref="IMapTestApi"/>,
@@ -49,8 +49,8 @@ public sealed class BenchRunner
     public static readonly TimeSpan LoopDuration = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan SoakDuration = TimeSpan.FromMinutes(30);
 
-    /// <summary>Soak memory sample minutes: the plan's Web Inspector
-    /// readings (1, 5, 15, 30) plus every five minutes between, so the
+    /// <summary>Soak memory sample minutes: the Web Inspector readings
+    /// (1, 5, 15, 30) plus every five minutes between, so the
     /// curve shows a leak's shape, not only its ends.</summary>
     public static readonly IReadOnlyList<int> SoakMemoryMinutes = [1, 5, 10, 15, 20, 25, 30];
 

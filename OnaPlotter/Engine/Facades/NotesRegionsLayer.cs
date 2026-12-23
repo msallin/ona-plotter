@@ -32,7 +32,7 @@ public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
     /// <param name="logger">Where a note or region that cannot be drawn is
     /// reported.</param>
     /// <param name="notify">Tells the helm that a hazard is not filled.</param>
-    public NotesRegionsLayer(GlEngineHost host, GlyphAtlas glyphs, ViewLayer view, ILogger logger, Action<string>? notify = null)
+    public NotesRegionsLayer(GlEngineHost host, GlyphAtlas glyphs, ViewLayer view, ILogger logger, Action<string> notify)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         Regions = new RegionLayer(host, glyphs, logger, notify);

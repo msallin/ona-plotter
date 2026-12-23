@@ -38,7 +38,7 @@ public sealed class PageCalls
     /// <summary>Completes when every call posted so far has run, those it
     /// started included. For the tests, which await it instead of polling;
     /// nothing in the app reads it.</summary>
-    public Task Run => Quiet();
+    internal Task Run => Quiet();
 
     /// <summary>Posts <paramref name="call"/> with <paramref name="arg"/>;
     /// <paramref name="what"/> names it in a failure's log line.</summary>
@@ -106,83 +106,5 @@ public sealed class PageCalls
                 if (ReferenceEquals(running, _running) && !_pumping) return;
             }
         }
-    }
-}
-
-/// <summary>
-/// The page callbacks of a chart session that was given none
-/// (<see cref="MapInitRequest.Callbacks"/> null): each callback logs once,
-/// at Debug, and does nothing, so the GL chart moves, follows and turns
-/// while nothing reaches a page.
-/// </summary>
-public sealed class UnwiredPageCallbacks(ILogger logger) : IMapPageCallbacks
-{
-    // The callbacks logged so far: a repeat adds nothing and allocates
-    // nothing.
-    private readonly HashSet<string> _noted = [];
-
-    public void OnMapBoundsChanged(double west, double south, double east, double north, double centerLat,
-        double centerLon, double zoom) => Note(nameof(OnMapBoundsChanged));
-
-    public Task SetFollowFromJs(bool value) => Note(nameof(SetFollowFromJs));
-
-    public Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight, double metersPerPixel) =>
-        Note(nameof(OnMapContextMenu));
-
-    public void OnDismissContextMenu() => Note(nameof(OnDismissContextMenu));
-
-    public Task OnKeyShortcut(string key) => Note(nameof(OnKeyShortcut));
-
-    public void OnShowColregsHelp() => Note(nameof(OnShowColregsHelp));
-
-    public Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy) =>
-        Note(nameof(OnToggleBuddy));
-
-    public Task OnSnoozeVessel(string context, string? name) => Note(nameof(OnSnoozeVessel));
-
-    public Task OnUnsnoozeVessel(string context, string? name) => Note(nameof(OnUnsnoozeVessel));
-
-    public void OnPageHidden() => Note(nameof(OnPageHidden));
-
-    public void OnPageVisible() => Note(nameof(OnPageVisible));
-
-    public Task DeleteWaypoint(string id) => Note(nameof(DeleteWaypoint));
-
-    public Task WaypointFocus(string id) => Note(nameof(WaypointFocus));
-
-    public Task WaypointGoTo(string id) => Note(nameof(WaypointGoTo));
-
-    public Task WaypointEdit(string id) => Note(nameof(WaypointEdit));
-
-    public Task WaypointShare(string id) => Note(nameof(WaypointShare));
-
-    public Task DeleteNote(string id) => Note(nameof(DeleteNote));
-
-    public Task NoteGoTo(string id) => Note(nameof(NoteGoTo));
-
-    public Task NoteEdit(string id) => Note(nameof(NoteEdit));
-
-    public Task NoteShare(string id) => Note(nameof(NoteShare));
-
-    public Task DeleteRegion(string id) => Note(nameof(DeleteRegion));
-
-    public Task EditRegion(string id) => Note(nameof(EditRegion));
-
-    public Task ActivateRouteById(string id) => Note(nameof(ActivateRouteById));
-
-    public Task DeleteRouteById(string id) => Note(nameof(DeleteRouteById));
-
-    public Task EditRouteById(string id) => Note(nameof(EditRouteById));
-
-    public Task DeactivateActiveRoute() => Note(nameof(DeactivateActiveRoute));
-
-    public Task JumpToRouteWaypoint(string routeId, int pointIndex) => Note(nameof(JumpToRouteWaypoint));
-
-    private Task Note(string callback)
-    {
-        bool first;
-        lock (_noted) first = _noted.Add(callback);
-        if (first) logger.LogDebug("[map] {Callback}: the GL chart has no page callbacks", callback);
-        return Task.CompletedTask;
     }
 }

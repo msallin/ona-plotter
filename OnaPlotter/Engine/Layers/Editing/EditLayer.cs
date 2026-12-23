@@ -35,7 +35,7 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     internal const string NoFixNotice = "No position fix: cannot measure from the boat";
 
     private readonly GlEngineHost _host;
-    private readonly Action<string>? _notify;
+    private readonly Action<string> _notify;
     private readonly Action<bool> _crosshair;
     private readonly RouteEditSession _route = new();
     private readonly PolygonEditSession _polygon = new();
@@ -60,10 +60,10 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     /// <param name="notify">Tells the helm why nothing happened.</param>
     /// <param name="crosshair">Shows the crosshair cursor, or the chart's
     /// own again.</param>
-    public EditLayer(GlEngineHost host, GlyphAtlas glyphs, Action<string>? notify, Action<bool> crosshair)
+    public EditLayer(GlEngineHost host, GlyphAtlas glyphs, Action<string> notify, Action<bool> crosshair)
     {
         _host = host;
-        _notify = notify;
+        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _crosshair = crosshair;
         _ruler = new MeasureTool(host, glyphs, _measure, 0);
         _tools = [_ruler, new RouteEditTool(host, glyphs, _route, 1), new PolygonEditTool(host, glyphs, _polygon, 0)];
@@ -131,7 +131,7 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
 
     public Task MeasureFromVesselToAsync(double lat, double lon) => Edit(l =>
     {
-        if (!l._measure.FromVesselTo(lat, lon)) l._notify?.Invoke(NoFixNotice);
+        if (!l._measure.FromVesselTo(lat, lon)) l._notify(NoFixNotice);
     });
 
     public Task MeasureFromPointAsync(double lat, double lon) => Edit(l => l._measure.FromPoint(lat, lon));
@@ -255,7 +255,7 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
         {
             // Once on the boat is enough: another point there has no length.
             if (_measure.Count > 0 && _measure.Points[^1].IsVessel) return;
-            if (!_measure.AddVessel()) _notify?.Invoke(NoFixNotice);
+            if (!_measure.AddVessel()) _notify(NoFixNotice);
         }
         else
         {

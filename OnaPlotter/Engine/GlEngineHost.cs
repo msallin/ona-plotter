@@ -113,6 +113,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private LogGate _hitFailure = LogGate.UntilRecovered();
     private int[] _drawOrder = new int[64];
     private int _pointerLength;
+    // The records before this offset no longer hover: the pointer left after them.
+    private int _hoverFrom;
     private double _clockMs;
     private double? _armedWakeMs;
     private double _progressMs;
@@ -491,8 +493,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _drawAhead = true;
         // Input: the records gathered since the last frame, the tick, hover.
         var batch = _pointers.AsSpan(0, _pointerLength);
-        TrackHover(batch);
+        TrackHover(batch[_hoverFrom..]);
         _pointerLength = 0;
+        _hoverFrom = 0;
         Gestures.Process(batch);
         Gestures.Tick(t);
         if (_hoverChanged)
@@ -547,12 +550,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _health.RaiseFirstFrame();
     }
 
+    // Only a mouse hovers: a finger never does, and a pen held over the glass
+    // is about to draw or drag.
     private void TrackHover(ReadOnlySpan<double> batch)
     {
         for (int i = 0; i + PointerBatch.Stride <= batch.Length; i += PointerBatch.Stride)
         {
             var r = batch.Slice(i, PointerBatch.Stride);
-            if (r[PointerBatch.Kind] == (double)PointerKind.Touch) continue;
+            if (r[PointerBatch.Kind] != (double)PointerKind.Mouse) continue;
             double type = r[PointerBatch.Type];
             ScreenPoint? hover = _hover;
             if (type == (double)PointerEventType.Move && r[PointerBatch.Buttons] == 0) hover = new ScreenPoint(r[PointerBatch.X], r[PointerBatch.Y]);
@@ -729,6 +734,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnPointerLeave(double nowMs)
     {
+        // The moves still waiting for their frame came before it.
+        _hoverFrom = _pointerLength;
         if (_hover is null) return;
         _hover = null;
         _hoverChanged = true;
@@ -752,6 +759,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         var pending = _pointers.AsSpan(0, _pointerLength);
         _pointerLength = 0;
+        _hoverFrom = 0;
         try { Gestures.Process(pending); }
         finally { Gestures.CancelAll(nowMs); }
     }

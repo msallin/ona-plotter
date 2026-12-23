@@ -5,7 +5,7 @@ namespace OnaPlotter.Components.Pages;
 
 /// <summary>
 /// The chart page as the bench page for the Leaflet rotation baseline
-/// (<c>/map?bench=loop|soak|ctxloss</c>, plan WP-F6b): the History map is
+/// (<c>/map?bench=loop|soak|ctxloss</c>): the History map is
 /// north-up only on Leaflet, so Leaflet's rows for a turning chart are
 /// measured here, through the same <see cref="IBenchApi"/> scene and the
 /// same runner. The page stays the live chart page (own boat, AIS,

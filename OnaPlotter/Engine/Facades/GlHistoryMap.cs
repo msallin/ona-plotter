@@ -99,10 +99,12 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     /// the factory takes the boot attempt back. A map that was mounted and
     /// visible and still never drew did fail, and keeps its attempt.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
+    /// <param name="time">The clock of <see cref="GlMapLifetime.SettleTime"/>;
+    /// the system's when null.</param>
     public GlHistoryMap(IGlBridge bridge, TileBudget budget, ILogger logger, Action? onAbandoned = null,
-        double? gridPhaseMs = null)
+        double? gridPhaseMs = null, TimeProvider? time = null)
     {
-        _life = new GlMapLifetime(bridge, logger, "[history]", onAbandoned, gridPhaseMs);
+        _life = new GlMapLifetime(bridge, logger, "[history]", onAbandoned, gridPhaseMs, time: time);
         _bridge = bridge;
         _budget = budget ?? throw new ArgumentNullException(nameof(budget));
         _logger = logger;

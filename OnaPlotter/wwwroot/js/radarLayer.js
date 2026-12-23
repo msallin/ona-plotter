@@ -354,9 +354,6 @@ export function setRadarPaused(paused) {
     }
 }
 
-/** Debug/tests: expose how many overlays are live. */
-export function getActiveRadarCount() { return activeRadars.size; }
-
 // ---------------------------------------------------------------------
 
 /** A spoke position worth anchoring on: finite, on the globe, and not
@@ -849,6 +846,8 @@ class RadarOverlay {
 // Exposed for tests; not part of the public interop API.
 export const _internal = {
     ANTENNA_REPOSITION_MIN_MS,
+    /** How many overlays are live. */
+    activeRadarCount: () => activeRadars.size,
     /** The live overlay record for a radar id (paint-state assertions). */
     overlayFor: (radarId) => activeRadars.get(radarId),
 };

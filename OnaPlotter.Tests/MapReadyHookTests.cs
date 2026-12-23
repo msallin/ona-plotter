@@ -24,7 +24,6 @@ public class MapReadyHookTests
     [Test]
     [Arguments(MapEngineKind.Leaflet, "leaflet")]
     [Arguments(MapEngineKind.Gl, "gl")]
-    [Arguments(MapEngineKind.MapLibre, "maplibre")]
     public async Task Attach_Names_The_Engine_And_Asks_For_A_Render(MapEngineKind kind, string engine)
     {
         using var hook = new MapReadyHook();

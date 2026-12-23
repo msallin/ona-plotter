@@ -109,6 +109,8 @@ public sealed class MarinePoiController : IAsyncDisposable
     // A view was left to the fetch under way, which has it in its box.
     private bool _leftToPending;
 
+    private bool _isDisposed;
+
     // The height in degrees of the smallest box with a margin that held more
     // than the provider or the cache could take, and when it did. One as tall
     // gets no margin for TooTallKept.
@@ -184,9 +186,8 @@ public sealed class MarinePoiController : IAsyncDisposable
     ///   <item><description>Zero-area bboxes from a pre-layout
     ///     <c>getBounds()</c>.</description></item>
     /// </list>
-    /// Antimeridian-crossing viewports (<c>west &gt; east</c>) are
-    /// allowed; the cache + Overpass treat them as-is, accepting the
-    /// trailing-edge truncation.
+    /// A viewport across the antimeridian is fine, also with
+    /// <c>west &gt; east</c>.
     /// </summary>
     internal static bool IsBboxRenderable(double west, double south, double east, double north, double zoom)
     {
@@ -285,6 +286,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>
     public ValueTask DisposeAsync()
     {
+        _isDisposed = true;
         _fetchCts?.Cancel();
         _fetchCts?.Dispose();
         _fetchCts = null;
@@ -315,6 +317,8 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// </summary>
     private void ScheduleFetch()
     {
+        // The page may have left while the cache was read.
+        if (_isDisposed) return;
         var enabled = GetEnabledCategories();
         if (enabled.Count > 0 && _zoom < MinFetchZoom) return;
 

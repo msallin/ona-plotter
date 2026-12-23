@@ -35,7 +35,7 @@ public class ViewLayerTests
             Host.Camera.ZoomStep = 0.5;
             Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 12, bearing);
             if (keyboard) Keys = new FakeKeyboardInput();
-            View = new ViewLayer(Host, Page, Log, Keys, track, Edits, Overlay, Time);
+            View = new ViewLayer(Host, Page, Log, Edits, Keys, track, Overlay, Time);
             if (settle) Bridge.Settle();
         }
 
@@ -45,7 +45,7 @@ public class ViewLayerTests
         public RecordingLogger<ViewLayerTests> Log { get; } = new();
         public FakeMapPageCallbacks Page { get; } = new();
         public FakeKeyboardInput? Keys { get; }
-        public Edits Edits { get; } = new();
+        public FakeEditSession Edits { get; } = new();
         public GlEngineHost Host { get; }
         public ViewLayer View { get; }
         public MapCamera Cam => Host.Camera;
@@ -88,11 +88,6 @@ public class ViewLayerTests
             Pointer(PointerEventType.Up, id, x1, y1);
             Bridge.Settle();
         }
-    }
-
-    internal sealed class Edits : IEditSessionState
-    {
-        public bool IsActive { get; set; }
     }
 
     internal sealed class Overlay : IPageOverlay
@@ -1030,20 +1025,19 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task A_Disable_While_The_Listener_Loads_Wins()
+    public async Task A_Teardown_While_The_Listener_Loads_Wins()
     {
         var input = new SlowKeyboardInput();
         var r = new Rig(keyboard: false);
         var log = new RecordingLogger<ViewLayerTests>();
-        var view = new ViewLayer(r.Host, r.Page, log, input);
+        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, input);
 
         var enable = view.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
-        await view.DisableKeyboardShortcutsAsync();
+        view.Dispose();
         input.Loaded.SetResult();
         await enable;
 
         await Assert.That(input.Attached).IsFalse();
-        view.Dispose();
     }
 
     // A listener whose module takes a while to load.
@@ -1066,21 +1060,17 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task Disable_And_Teardown_Detach_The_Keyboard()
+    public async Task Teardown_Detaches_The_Keyboard()
     {
         var r = new Rig();
         await r.View.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
-        await r.View.DisableKeyboardShortcutsAsync();
-        await Assert.That(r.Keys!.IsAttached).IsFalse();
-
-        await r.View.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
         r.View.Dispose();
-        await Assert.That(r.Keys.IsAttached).IsFalse();
-        await Assert.That(r.Keys.Detaches).IsEqualTo(2);
+        await Assert.That(r.Keys!.IsAttached).IsFalse();
+        await Assert.That(r.Keys.Detaches).IsEqualTo(1);
 
         var none = new Rig(keyboard: false);
         await none.View.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
-        await none.View.DisableKeyboardShortcutsAsync();
+        none.View.Dispose();
     }
 
     // --- The test handle's camera read ----------------------------------------------------------
@@ -1150,29 +1140,6 @@ public class ViewLayerTests
         await r.Calls();
 
         await Assert.That(r.Log.Entries.Any(e => e.Level == LogLevel.Error && e.Message.Contains("follow change", StringComparison.Ordinal))).IsTrue();
-    }
-
-    [Test]
-    public async Task Unwired_Page_Callbacks_Log_Each_Once()
-    {
-        var log = new RecordingLogger<ViewLayerTests>();
-        var page = new UnwiredPageCallbacks(log);
-
-        // Every callback, three times each, with default arguments.
-        var callbacks = typeof(OnaPlotter.Services.Js.IMapPageCallbacks).GetMethods();
-        for (int i = 0; i < 3; i++)
-        {
-            foreach (var m in callbacks)
-            {
-                var args = m.GetParameters()
-                    .Select(p => p.ParameterType == typeof(string) ? "x" : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null)
-                    .ToArray();
-                if (m.Invoke(page, args) is Task task) await task;
-            }
-        }
-
-        await Assert.That(log.Entries.Count).IsEqualTo(callbacks.Length);
-        await Assert.That(log.Entries.All(e => e.Level == LogLevel.Debug)).IsTrue();
     }
 
     [Test]

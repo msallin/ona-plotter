@@ -211,10 +211,6 @@ public static class InstrumentFreshness
         Bit(InstrumentChannel.DepthBelowKeel) | Bit(InstrumentChannel.DepthBelowTransducer)
         | Bit(InstrumentChannel.DepthBelowSurface);
 
-    /// <summary>Bits of the two heading channels.</summary>
-    public static readonly int HeadingBits =
-        Bit(InstrumentChannel.HeadingTrue) | Bit(InstrumentChannel.HeadingMagnetic);
-
     /// <summary>Bits of the two rudder channels.</summary>
     public static readonly int RudderBits =
         Bit(InstrumentChannel.RudderAngle) | Bit(InstrumentChannel.AutopilotRudderAngle);

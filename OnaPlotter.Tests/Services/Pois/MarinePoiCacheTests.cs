@@ -69,6 +69,25 @@ public class MarinePoiCacheTests
     }
 
     [Test]
+    [Arguments(179, 181)]
+    [Arguments(179, -179)]
+    [Arguments(-181, -179)]
+    public async Task Query_AcrossTheAntimeridian_FindsBothSides(double west, double east)
+    {
+        var (cache, _) = NewCache();
+        await cache.MergeAsync(
+        [
+            P("w", 40, 179.5, MarinePoiCategory.Marina),
+            P("e", 40, -179.5, MarinePoiCategory.Marina),
+            P("far", 40, 0, MarinePoiCategory.Marina),
+        ]);
+
+        var hits = await cache.QueryAsync(39, west, 41, east, Cat(MarinePoiCategory.Marina));
+
+        await Assert.That(hits.Select(p => p.Id)).IsEquivalentTo(["w", "e"]);
+    }
+
+    [Test]
     public async Task Query_FiltersByCategory()
     {
         // Cache holds two POIs in the same bbox but different

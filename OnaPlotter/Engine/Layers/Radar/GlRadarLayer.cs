@@ -94,9 +94,6 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     /// <summary>Raised on every stream state change: (radarId, state).</summary>
     public event Action<string, string>? SpokeStreamStateChanged;
 
-    /// <summary>The GL chart draws radar.</summary>
-    public string? Unavailable => null;
-
     public IRadarOverlayHost Overlays => this;
 
     /// <summary>Own boat, null while unknown or the fix is stale.</summary>

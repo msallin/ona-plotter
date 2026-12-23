@@ -19,8 +19,8 @@ namespace OnaPlotter.Services.Map;
 /// value.</para>
 ///
 /// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAllAsync"/>
-/// once after <c>initMap</c>; any path that re-creates the renderer must
-/// call it again, since a new renderer starts from its own defaults.
+/// once after <c>initMap</c> and the engine reset once its context is back
+/// (<see cref="MapEngineReset"/>).
 /// <see cref="PushChangedAsync"/> runs from the settings-changed fan-out,
 /// <see cref="PreviewChartFilterAsync"/> from the chart-filter slider
 /// drag. A JS failure is logged and forgets the snapshot, never thrown:
@@ -49,20 +49,17 @@ public sealed class MapDisplaySettingsController(
     /// on that same filter.</summary>
     private (int Contrast, int Saturation, int Brightness)? _previewBase;
 
-    /// <summary>Send every value, for a renderer that holds nothing of
-    /// ours yet.</summary>
-    public Task PushAllAsync()
-    {
-        _pushed = null;
-        _previewBase = null;
-        return PushChangedAsync();
-    }
+    /// <summary>Send every value, whatever was sent before. A chart filter
+    /// being previewed goes as previewed.</summary>
+    public Task PushAllAsync() => PushAsync(everything: true);
 
     /// <summary>Send the values that differ from the last push. Every
     /// call is issued before the first await, so overlapping calls reach
     /// the renderer in the order the settings changed and the newest
     /// value lands last.</summary>
-    public Task PushChangedAsync()
+    public Task PushChangedAsync() => PushAsync(everything: false);
+
+    private Task PushAsync(bool everything)
     {
         var now = Pushed.Of(settings);
         var last = _pushed;
@@ -73,14 +70,14 @@ public sealed class MapDisplaySettingsController(
             else
                 _previewBase = null;
         }
-        if (last is { } unchanged && unchanged.Equals(now)) return Task.CompletedTask;
+        if (!everything && last is { } unchanged && unchanged.Equals(now)) return Task.CompletedTask;
         _pushed = now;
 
         try
         {
             // Doubles compare with Equals, not ==: a NaN would otherwise
             // differ from itself and resend on every settings change.
-            bool all = last is null;
+            bool all = everything || last is null;
             var l = last.GetValueOrDefault();
             var cog = !all && l.CogVector.Equals(now.CogVector) ? Task.CompletedTask
                 : controls.SetCogVectorMinutesAsync(now.CogVector.Own, now.CogVector.Ais);

@@ -37,14 +37,6 @@ public interface IRadarOverlayHost
     /// pass. Never throws for a JS failure.</summary>
     Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
 
-    /// <summary>Why this host can open no overlay at all (a chart engine
-    /// that has no radar yet), or null for a host that can. While it is
-    /// set, a start reports false as when the map is not ready, so the
-    /// manager keeps retrying; the manager also toasts the reason once
-    /// and shows it as the radar's chip
-    /// (<see cref="RadarStreamChip.NoEngineState"/>).</summary>
-    string? Unavailable { get; }
-
     /// <summary>Raised when an overlay's spoke stream changes state:
     /// (radarId, state) with state one of <see cref="SpokeStreamState"/>'s
     /// values. Reported by the JS layer.</summary>

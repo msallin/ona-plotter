@@ -11,15 +11,13 @@ namespace OnaPlotter.Services.Js;
 /// <param name="DotNetRef">The page's <c>DotNetObjectReference</c>; typed
 /// <c>object</c> so this namespace does not depend on the page type.</param>
 /// <param name="Callbacks">The page's callbacks for an engine that runs in
-/// .NET (the GL chart's view, popups and resource actions); null for none
-/// (they are logged once and dropped). Leaflet calls
+/// .NET (the GL chart's view, popups and resource actions). Leaflet calls
 /// <paramref name="DotNetRef"/> instead.</param>
 /// <param name="Edits">The edit the helm has in progress, which owns the
-/// presses: the GL context menu stays shut while it is active; null for
-/// never.</param>
+/// presses: the GL context menu stays shut while it is active.</param>
 /// <param name="Popups">The page's popup host for an engine that draws its
-/// features itself (the GL chart's popups and tooltips); null for none.
-/// Leaflet draws its own.</param>
+/// features itself (the GL chart's popups and tooltips). Leaflet draws its
+/// own.</param>
 public sealed record MapInitRequest(
     string ElementId,
     double Lat,
@@ -28,9 +26,9 @@ public sealed record MapInitRequest(
     object DotNetRef,
     bool IsSlowClient,
     MapInitOptions Options,
-    IMapPageCallbacks? Callbacks = null,
-    IEditSessionState? Edits = null,
-    IMapPopupHost? Popups = null);
+    IMapPageCallbacks Callbacks,
+    IEditSessionState Edits,
+    IMapPopupHost Popups);
 
 /// <summary>
 /// One chart engine's implementation of the map surfaces, as
@@ -133,16 +131,21 @@ public sealed class MapSurfaces : IAsyncDisposable
     /// <see cref="Ais"/> (<see cref="StateRecordingControls"/>,
     /// <see cref="StateRecordingAis"/>, around every engine); replayed
     /// after an engine reset.</summary>
-    public IMapControlStateView ControlState { get; }
+    public MapControlState ControlState { get; }
 
     /// <summary>The boot-guard bookkeeping started by
-    /// <see cref="IMapEngineHealth.FirstFrame"/>; completed before the
-    /// first frame.</summary>
+    /// <see cref="IMapEngineHealth.Settled"/>; completed before
+    /// it.</summary>
     public Task BootRecorded { get; internal set; } = Task.CompletedTask;
 
     /// <summary>How the boot that created these surfaces was counted;
     /// null for surfaces not built by <see cref="MapEngineFactory"/>.</summary>
     internal MapEngineBootDecision? BootDecision { get; set; }
+
+    /// <summary>Takes the reload into Leaflet after the engine failed, to
+    /// call when nothing of the page's is lost by it; null has it reload at
+    /// once.</summary>
+    public Action<Action>? OnFallback { get; set; }
 
     public bool IsDisposed => _markedDisposed;
 

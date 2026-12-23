@@ -2,33 +2,21 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 
-namespace OnaPlotter.Services.Bench;
+namespace OnaPlotter.Tests.Engine.Map;
 
 /// <summary>
-/// Danger-heavy label scenes for timing <see cref="LabelPlacer"/>'s Danger
-/// stage on the devices the bench runs on (the iPad above all), as pure
-/// functions of the camera and a fixed seed, so every run places exactly
-/// the same scene. The desktop numbers are pinned by
-/// <c>LabelPlacerPerfTests</c>; on a device, time <see cref="LabelPlacer.Tick"/>
-/// over a camera move with one of these as its only source.
-///
-/// <para>Both scenes are worst cases far past a real harbour (a handful of
-/// alarms): <see cref="AlarmCrowd"/> is <see cref="AlarmTargets"/> targets in
-/// CPA alarm inside a <see cref="CrowdSpreadPx"/> square, each with its name
-/// and its CPA chip, both Danger; <see cref="OneSpot"/> is
-/// <see cref="OneSpotLabels"/> Danger names on a single point.</para>
-///
-/// <para><b>Desktop reference</b> (Debug build, one Danger-stage frame of a
-/// pan, the best of 15 rounds of 21 frames as <c>LabelPlacerPerfTests</c>
-/// takes it, 2026 desktop): <see cref="OneSpot"/> median 0.7 ms;
-/// <see cref="AlarmCrowd"/> median 1.1 ms. Compare the iPad's numbers
-/// against these.</para>
+/// Danger-heavy label scenes for the label placer's tests, as pure functions
+/// of the camera and a fixed seed, so every run places the same scene. Both
+/// are far past a real harbour (a handful of alarms):
+/// <see cref="AlarmCrowd"/> is <see cref="AlarmTargets"/> targets in CPA
+/// alarm inside a <see cref="CrowdSpreadPx"/> square, each with its name and
+/// its CPA chip, both Danger; <see cref="OneSpot"/> is
+/// <see cref="OneSpotLabels"/> Danger names on a single point.
 /// </summary>
 public static class BenchLabelScenes
 {
-    /// <summary>Seed of the scenes' generator; a different seed is a
-    /// different scene and invalidates comparisons with earlier runs.</summary>
-    public const ulong Seed = 42;
+    /// <summary>Seed of the scenes' generator.</summary>
+    private const ulong Seed = 42;
 
     public const int AlarmTargets = 200;
     public const double CrowdSpreadPx = 300;

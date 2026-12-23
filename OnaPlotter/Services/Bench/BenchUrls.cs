@@ -17,7 +17,7 @@ public sealed record BenchLink(string Label, string Href);
 /// </summary>
 public static class BenchUrls
 {
-    /// <summary>Loop runs per page, for the plan's best of three.</summary>
+    /// <summary>Loop runs per page; the best of three counts.</summary>
     public const int LoopRuns = 3;
 
     public static string Of(BenchPage page, BenchRunMode mode, string device, int run, MapEngineKind engine)

@@ -4,11 +4,9 @@ namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
 /// <see cref="MapPageResetSteps"/>, the Map page's reset steps (contract
-/// §9.1): each step reaches its own controllers and no other, the anchor
-/// move handle goes back on after the watch, saved routes and the
-/// active overlay's edit hide come before the active route's reset, the
-/// display step is the page's display push, and nothing runs while the page is not
-/// live.
+/// §9.1): each step reaches its own controllers and no other, saved routes
+/// and the active overlay's edit hide come before the active route's reset,
+/// and nothing runs while the page is not live.
 /// </summary>
 public class MapPageResetStepsTests
 {
@@ -16,14 +14,10 @@ public class MapPageResetStepsTests
     {
         public List<string> Calls { get; } = [];
         public bool IsLive { get; set; } = true;
-        public bool HasAnchor { get; set; } = true;
-        public bool AnchorMoveActive { get; set; }
-        public bool RadarOverlayRunning { get; set; }
         public List<string> Shown { get; } = [];
         public HashSet<string> DrawnByActive { get; } = [];
         public bool ActiveOverlayHidden { get; set; }
         public bool CirclePreviewShown { get; set; }
-        public bool ServerTrackShown { get; set; }
 
         public IReadOnlyCollection<string> ShownSavedRouteIds => Shown;
 
@@ -33,15 +27,6 @@ public class MapPageResetStepsTests
         public Task PushDisplaySettingsAsync() => Call("display");
         public void SendOwnShipFrame() => Calls.Add("frame");
 
-        public Task<bool> ResetAnchorWatchAsync()
-        {
-            if (!HasAnchor) return Task.FromResult(false);
-            Calls.Add("anchor");
-            return Task.FromResult(true);
-        }
-
-        public Task ShowAnchorMoveAsync() => Call("move");
-        public Task ResetRadarAsync() => Call("radar");
         public bool ActiveRouteDraws(string routeId) => DrawnByActive.Contains(routeId);
 
         public Task AddSavedRouteAsync(string routeId)
@@ -59,7 +44,6 @@ public class MapPageResetStepsTests
         public Task ResetMarinePoisAsync() => Call("pois");
         public Task ResetWeatherAsync() => Call("weather");
         public Task ResetServerTrackAsync() => Call("server track");
-        public Task ReseedLocalTrailAsync() => Call("trail");
         public Task ResetChartsAsync() => Call("charts");
 
         private Task Call(string what)
@@ -81,13 +65,10 @@ public class MapPageResetStepsTests
     [Arguments(MapEngineResetStep.ControlState, new[] { "replay" })]
     [Arguments(MapEngineResetStep.DisplaySettings, new[] { "display" })]
     [Arguments(MapEngineResetStep.OwnShip, new[] { "frame" })]
-    [Arguments(MapEngineResetStep.Anchor, new[] { "anchor" })]
-    [Arguments(MapEngineResetStep.Radar, new string[0])]
     [Arguments(MapEngineResetStep.Routes, new[] { "active" })]
     [Arguments(MapEngineResetStep.Resources, new[] { "resources" })]
     [Arguments(MapEngineResetStep.Marks, new[] { "atons", "pois" })]
     [Arguments(MapEngineResetStep.Overlays, new[] { "weather", "server track" })]
-    [Arguments(MapEngineResetStep.LocalTrail, new string[0])]
     [Arguments(MapEngineResetStep.Charts, new[] { "charts" })]
     public async Task Each_Step_Reaches_Its_Own_Controllers(MapEngineResetStep step, string[] expected)
     {
@@ -107,29 +88,12 @@ public class MapPageResetStepsTests
     [Test]
     public async Task Nothing_Runs_While_The_Page_Is_Not_Live()
     {
-        var page = new Page { IsLive = false, RadarOverlayRunning = true, ServerTrackShown = true, CirclePreviewShown = true };
+        var page = new Page { IsLive = false, CirclePreviewShown = true };
         page.Shown.Add("r1");
         foreach (var step in Enum.GetValues<MapEngineResetStep>())
             await new MapPageResetSteps(page).RunAsync(step);
 
         await Assert.That(page.Calls).IsEmpty();
-    }
-
-    [Test]
-    public async Task The_Anchor_Move_Handle_Goes_Back_After_The_Watch()
-    {
-        var page = new Page { AnchorMoveActive = true };
-
-        await Assert.That(await Run(MapEngineResetStep.Anchor, page))
-            .IsEquivalentTo(["anchor", "move"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Without_An_Anchor_Watch_The_Move_Handle_Does_Not_Go()
-    {
-        var page = new Page { HasAnchor = false, AnchorMoveActive = true };
-
-        await Assert.That(await Run(MapEngineResetStep.Anchor, page)).IsEmpty();
     }
 
     [Test]
@@ -165,18 +129,5 @@ public class MapPageResetStepsTests
 
         await Assert.That(await Run(MapEngineResetStep.Resources, page))
             .IsEquivalentTo(["resources", "circle"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Radar_And_Local_Trail_Run_Only_While_Theirs_Is_On()
-    {
-        var off = new Page();
-        await Assert.That(await Run(MapEngineResetStep.Radar, off)).IsEmpty();
-        await Assert.That(await Run(MapEngineResetStep.LocalTrail, off)).IsEmpty();
-
-        var page = new Page { RadarOverlayRunning = true, ServerTrackShown = true };
-        await Assert.That(await Run(MapEngineResetStep.Radar, page)).IsEquivalentTo(["radar"]);
-        page.Calls.Clear();
-        await Assert.That(await Run(MapEngineResetStep.LocalTrail, page)).IsEquivalentTo(["trail"]);
     }
 }

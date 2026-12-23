@@ -1,4 +1,4 @@
-// Leaflet side of the bake-off scene (IBenchApi, plan WP-F6b): the
+// Leaflet side of the bake-off scene (IBenchApi): the
 // 200 bench icons as divIcon markers with permanent tooltips as their
 // labels, and the 5000-point bench track as one polyline per run of
 // equal speed bucket, coloured from the palette C# hands over

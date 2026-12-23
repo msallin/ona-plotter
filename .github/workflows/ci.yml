@@ -226,7 +226,8 @@ jobs:
         run: >-
           npx playwright test --reporter=list
           smoke.spec.js dom-hooks.spec.js actions.spec.js phone-hud.spec.js
-          module-import-failure.spec.js anchor-incomplete.spec.js
+          module-import-failure.spec.js map-engine-setting.spec.js
+          anchor-incomplete.spec.js
           active-route-nav.spec.js route-popup.spec.js route-wp-next.spec.js
           course-arrival.spec.js first-fix.spec.js
           osm-attribution.spec.js measure-tool.spec.js background-resume.spec.js

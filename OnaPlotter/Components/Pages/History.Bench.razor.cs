@@ -5,8 +5,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Components.Pages;
 
 /// <summary>
-/// The History page as the bake-off bench page (<c>/history?bench=loop|soak|ctxloss</c>,
-/// plan WP-F6b): the page hosts a <c>BenchRunnerCard</c> and hands it
+/// The History page as the bake-off bench page (<c>/history?bench=loop|soak|ctxloss</c>):
+/// the page hosts a <c>BenchRunnerCard</c> and hands it
 /// its map once the map and the chart list are ready. In bench mode the
 /// page shows the map, skips loading a trip (the scene must not depend on
 /// the server's history), and the run turns the two grid charts on.

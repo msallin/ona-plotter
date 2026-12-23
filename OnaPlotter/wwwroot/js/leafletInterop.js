@@ -32,10 +32,7 @@ import { installRotationSupport, attachRotation, detachRotation, setRotation,
          toContainerPoint, toLayoutPoint, toContainerVector, orientationDeg,
          rotationBearing } from './mapRotation.js';
 import { installTestHandle, removeTestHandle, leafletTestHandle } from './mapTestHandle.js';
-import {
-    setPendingTilesProvider, releasePendingTilesProvider, setTextureBytesProvider, setFrameCostProvider,
-} from './benchProviders.js';
-import { createLeafletBenchScene, leafletPendingTiles } from './leafletBench.js';
+import { attachLeafletBench } from './leafletBenchLoader.js';
 import { installDomHooks, markMap, unmarkMap } from './domHooks.leaflet.js';
 import { FEATURE, POPUP } from './domHookKinds.js';
 import { isTypingTarget, shortcutKey } from './keyboardShortcuts.js';
@@ -48,10 +45,8 @@ import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 let map = null;
 // window.__onaMap for the live map (mapTestHandle.js).
 let testHandle = null;
-// The bench's tiles-in-flight reader for this map (bench.js), and the
-// bench scene, created on the first bench call (leafletBench.js).
-let pendingTiles = null;
-let benchScene = null;
+// The bench on this map (leafletBenchLoader.js).
+let bench = null;
 // The pending bounds report, which dispose() cancels.
 let boundsTimer = null;
 // The centre C# was last told of; null before the first report.
@@ -563,13 +558,8 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // course-up mode uses.
     testHandle = leafletTestHandle(map, rotationBearing, setRotation);
     installTestHandle(testHandle);
-    if (pendingTiles) releasePendingTilesProvider(pendingTiles);
-    pendingTiles = leafletPendingTiles(map);
-    setPendingTilesProvider(pendingTiles);
-    // Leaflet holds no GPU textures and reports no frame cost: clear what
-    // an engine before it may have left registered.
-    setTextureBytesProvider(null);
-    setFrameCostProvider(null);
+    bench?.dispose();
+    bench = attachLeafletBench(map);
 
     // Hook the newly-created Leaflet map into each MarkerLayer dict so
     // remove() / clear() can pull layers off the map. Done here rather
@@ -2092,8 +2082,8 @@ export function dispose() {
     // orientation is re-applied from the next fix.
     detachRotation();
     if (testHandle) { removeTestHandle(testHandle); testHandle = null; }
-    if (pendingTiles) { releasePendingTilesProvider(pendingTiles); pendingTiles = null; }
-    if (benchScene) { benchScene.clear(); benchScene = null; }
+    bench?.dispose();
+    bench = null;
     if (map) { unmarkMap(map); map.remove(); map = null; }
     boatMarker = null; boatVector = null; boatVectorTip = null; vectorLabel = null; trackLayer = null;
     ownTrack.reset();
@@ -2129,27 +2119,21 @@ export function dispose() {
 // ------------------------------------------------------------ bench scene
 // IBenchApi on the chart page (LeafletBenchJs in C#), the Leaflet
 // rotation baseline of the bake-off (/map?bench=...): the History map is
-// north-up only. Same scene module as the History map.
-
-function bench() {
-    if (!map) return null;
-    benchScene ??= createLeafletBenchScene(map);
-    return benchScene;
-}
+// north-up only.
 
 export function benchSetLabels(labels) {
-    bench()?.setLabels(labels);
+    return bench?.call('setLabels', labels);
 }
 
 /** @param {number[]} packed [lat, lon, headingDeg, labelIdx, ...] */
 export function benchSetIcons(packed) {
-    bench()?.setIcons(packed);
+    return bench?.call('setIcons', packed);
 }
 
 /** @param {number[]} lonLat [lon, lat, ...]; bucket one speed bucket per
  *  point; palette the colour per bucket. */
 export function benchSetTrack(lonLat, bucket, palette) {
-    bench()?.setTrack(lonLat, bucket, palette);
+    return bench?.call('setTrack', lonLat, bucket, palette);
 }
 
 /** Turns the chart so `deg` points up, with the course-up oversize on

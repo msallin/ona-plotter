@@ -107,8 +107,8 @@ Traces, screenshots, and video are kept for failed runs under
 
 ## Chart engine
 
-`MAP_ENGINE` picks the chart engine under test (`leaflet`, `gl` or
-`maplibre`; anything else throws): every `page.goto` then carries
+`MAP_ENGINE` picks the chart engine under test (`leaflet` or
+`gl`; anything else throws): every `page.goto` then carries
 `?mapEngine=<engine>`, the app's one-boot override, which never persists
 (`mapEngine.js`). Unset, the app boots the persisted engine, as a helm's
 would. CI runs a Leaflet leg every time, and a GL leg, whose failure does

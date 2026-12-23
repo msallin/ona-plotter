@@ -327,8 +327,7 @@ public class MapDisplaySettingsControllerTests
     [Test]
     public async Task PushAll_AfterEarlierPushes_ResendsEverything()
     {
-        // A re-created renderer starts from its own defaults, whatever
-        // was sent to the old one.
+        // The engine's context came back: whatever was sent before it went.
         var (sut, _, js) = New();
         await sut.PushAllAsync();
         js.Calls.Clear();
@@ -452,6 +451,26 @@ public class MapDisplaySettingsControllerTests
         await sut.PushChangedAsync();
 
         await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(130, 100, 100) });
+    }
+
+    [Test]
+    public async Task PushAll_DuringADrag_KeepsThePreview()
+    {
+        // The engine's context comes back while the helm holds the slider:
+        // the chart keeps the filter it showed, and the release ends it.
+        var (sut, settings, js) = New();
+        await sut.PushAllAsync();
+        await sut.PreviewChartFilterAsync(150, 100, 100);
+        js.Calls.Clear();
+
+        await sut.PushAllAsync();
+        await Assert.That(js.Calls.Count).IsEqualTo(10);
+        await Assert.That(js.Calls[^1]).IsEqualTo(Filter(150, 100, 100));
+
+        js.Calls.Clear();
+        settings.ChartContrastPercent = 120;
+        await sut.PushChangedAsync();
+        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(120, 100, 100) });
     }
 
     [Test]

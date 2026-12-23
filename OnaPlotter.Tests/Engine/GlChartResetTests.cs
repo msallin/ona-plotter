@@ -38,9 +38,8 @@ public class GlChartResetTests
     {
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new SwitchableRadarOverlayHost(),
-            gridPhaseMs: 0);
-        await session.InitAsync(new MapInitRequest("mapDiv", 43.2, -7.6, 14, new object(), false,
-            new MapInitOptions(23, ["#000"])));
+            _ => { }, gridPhaseMs: 0);
+        await session.InitAsync(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
         var controller = new ChartLayerController(session.Overlays, settings, settings, TimeProvider.System,
             NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { });
@@ -91,9 +90,8 @@ public class GlChartResetTests
     {
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new SwitchableRadarOverlayHost(),
-            gridPhaseMs: 0);
-        await session.InitAsync(new MapInitRequest("mapDiv", 43.2, -7.6, 14, new object(), false,
-            new MapInitOptions(23, ["#000"])));
+            _ => { }, gridPhaseMs: 0);
+        await session.InitAsync(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
         var controller = new ChartLayerController(session.Overlays, settings, settings, TimeProvider.System,
             NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { });

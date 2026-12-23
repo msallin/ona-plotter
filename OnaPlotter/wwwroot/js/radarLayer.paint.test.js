@@ -679,7 +679,7 @@ test('a host without onZoomEnd still starts the radar, with the sub-pixel gate o
     const anchors = mapRecords.anchors.length;
     radar.setBoatState(10 + 1 / 111_320, 20, 0);
     assert.equal(mapRecords.anchors.length, anchors + 1, 'a metre moves it: no zoom re-check to rely on');
-    assert.equal(radar.getActiveRadarCount() > 0, true);
+    assert.equal(radar._internal.activeRadarCount() > 0, true);
     radar.disableRadarOverlay(o.radarId);
 });
 
@@ -1291,9 +1291,9 @@ test('a repeated start for a running overlay reports its state again', () => {
 
 test('a start that throws leaves no overlay or socket behind', () => {
     radar.setBoatState(10, 20, 0);
-    const before = radar.getActiveRadarCount();
+    const before = radar._internal.activeRadarCount();
     assert.throws(() => start({}, { setRings() { throw new Error('dead map'); } }), /dead map/);
-    assert.equal(radar.getActiveRadarCount(), before);
+    assert.equal(radar._internal.activeRadarCount(), before);
     assert.equal(sockets.at(-1).closed, true);
 });
 

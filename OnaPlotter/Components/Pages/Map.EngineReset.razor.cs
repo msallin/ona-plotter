@@ -43,28 +43,23 @@ public partial class Map : IMapResetPage
     /// <c>chart-engine-lost</c>.</summary>
     private bool ChartEngineLost => _engineReset is { ContextLost: true };
 
-    /// <summary>An edit the helm has in progress: a route or polygon edit,
-    /// a measurement or an anchor move. A reinit waits for it.</summary>
-    private sealed class PageEditSessions(Map page) : IEditSessionState
+    /// <summary>An edit the helm has in progress: a route or polygon edit, a
+    /// measurement and, when <paramref name="anchorMove"/> counts too, an
+    /// anchor move. A reinit waits for all of them. The GL context menu
+    /// (<see cref="MapInitRequest.Edits"/>) stays shut only for the edits
+    /// that own the chart's presses, as on the Leaflet chart: the anchor's
+    /// handle captures its own drag.</summary>
+    private sealed class PageEdits(Map page, bool anchorMove) : IEditSessionState
     {
-        public bool IsActive =>
-            page.routeEditMode || page.polygonEditMode || page.measureActive || page._anchorMoveActive;
-    }
-
-    /// <summary>An edit that owns the chart's presses, so the GL context
-    /// menu stays shut (<see cref="MapInitRequest.Edits"/>): a route or
-    /// polygon edit, or a measurement, as on the Leaflet chart. An anchor
-    /// move does not: its handle captures its own drag.</summary>
-    private sealed class PageMenuEdits(Map page) : IEditSessionState
-    {
-        public bool IsActive => page.routeEditMode || page.polygonEditMode || page.measureActive;
+        public bool IsActive => page.routeEditMode || page.polygonEditMode || page.measureActive
+            || (anchorMove && page._anchorMoveActive);
     }
 
     /// <summary>Hooks the reset to the engine's health, once the map is up
     /// and the controllers exist.</summary>
     private void AttachEngineReset(MapSurfaces surfaces)
     {
-        _engineReset = new MapEngineReset(new MapPageResetSteps(this), new PageEditSessions(this), surfaces.Reinit,
+        _engineReset = new MapEngineReset(new MapPageResetSteps(this), new PageEdits(this, anchorMove: true), surfaces.Reinit,
             () => SignalkClient.IsConnected, Time, Logger);
         _engineHealth = surfaces.Health;
         _engineHealth.ContextLost += HandleEngineContextLost;
@@ -144,6 +139,7 @@ public partial class Map : IMapResetPage
                 if (_fallback is not null) _ = _fallback.RefreshAsync();
             }
             PollDeferredReinit();
+            PollHeldFallback();
             _plotFailure.Recover();
         }
         catch (Exception ex)
@@ -159,6 +155,35 @@ public partial class Map : IMapResetPage
     private void PollDeferredReinit()
     {
         if (_engineReset?.PollDeferred() is { } outcome) ReportReinit(outcome);
+    }
+
+    private EngineFallbackHold? _fallbackHold;
+
+    /// <summary>What a reload would lose or cut off: an open edit, its save
+    /// under way, or its draft on the way out, which would be offered again.</summary>
+    private bool EditHoldsReload =>
+        ShapeEditing || RouteSaves.InFlight || RegionSaves.InFlight || _routeEditsEnding > 0;
+
+    /// <summary>The engine failed: <paramref name="reload"/> replaces it by
+    /// Leaflet, once no edit holds it.</summary>
+    private void FallBackWhenEditAllows(Action reload)
+    {
+        _fallbackHold ??= new EngineFallbackHold(() => EditHoldsReload, Toasts);
+        _fallbackHold.Set(reload);
+        PollHeldFallback();
+    }
+
+    private void PollHeldFallback()
+    {
+        if (_fallbackHold?.Release() is not { } reload) return;
+        _ = RunOnPageAsync(async () =>
+        {
+            // First the render that takes the edit's NavigationLock away:
+            // until then the browser asks before it reloads.
+            StateHasChanged();
+            await Task.Yield();
+            reload();
+        });
     }
 
     private void UpdateRelativePlot(FrameRotation rotation, FrameCourseLine? course)
@@ -207,22 +232,6 @@ public partial class Map : IMapResetPage
         HandleDataChangedThrottled();
     }
 
-    async Task<bool> IMapResetPage.ResetAnchorWatchAsync()
-    {
-        if (_anchorSync is null || _anchorJs is null) return false;
-        await _anchorSync.ResetAsync();
-        return true;
-    }
-
-    bool IMapResetPage.AnchorMoveActive => _anchorMoveActive;
-
-    Task IMapResetPage.ShowAnchorMoveAsync() => _anchorJs?.SetAnchorMoveModeAsync(true) ?? Task.CompletedTask;
-
-    bool IMapResetPage.RadarOverlayRunning =>
-        !_radarCts.IsCancellationRequested && RadarOverlay.EnabledRadarIds.Count > 0;
-
-    Task IMapResetPage.ResetRadarAsync() => RadarOverlay.ResetAsync();
-
     IReadOnlyCollection<string> IMapResetPage.ShownSavedRouteIds => enabledRoutes;
 
     bool IMapResetPage.ActiveRouteDraws(string routeId) => _activeRouteSync?.SuppressesSavedRoute(routeId) == true;
@@ -251,12 +260,6 @@ public partial class Map : IMapResetPage
     Task IMapResetPage.ResetWeatherAsync() => _weather?.ResetAsync() ?? Task.CompletedTask;
 
     Task IMapResetPage.ResetServerTrackAsync() => _serverTrack?.ResetAsync() ?? Task.CompletedTask;
-
-    // The local trail rides with the server track's layer
-    // (RunBootstrapServerTrackAsync).
-    bool IMapResetPage.ServerTrackShown => _serverTrack is { Visible: true };
-
-    Task IMapResetPage.ReseedLocalTrailAsync() => ReseedLocalTrailAsync();
 
     Task IMapResetPage.ResetChartsAsync() => _charts?.ResetAsync() ?? Task.CompletedTask;
 

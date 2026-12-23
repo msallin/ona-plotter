@@ -502,8 +502,8 @@ public class MapResourceControllerTests
         (rocks.Name, rocks.IsHazard) = ("Rocks", true);
         SignalkRegion[] regions = [rocks];
 
-        var first = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
-        var second = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
+        var first = await js.WireOf(() => Reset(ctrl, waypoints, notes, regions));
+        var second = await js.WireOf(() => Reset(ctrl, waypoints, notes, regions));
 
         await Assert.That(first.Select(w => w[..w.IndexOf('[')])).IsEquivalentTo(
             ["removeWaypointMarker", "addWaypointMarker", "addWaypointMarker", "addWaypointMarker", "addNoteMarker", "addRegion"],
@@ -532,7 +532,7 @@ public class MapResourceControllerTests
         await ctrl.SetNotesVisibleAsync(false, notes);
         await ctrl.SetRegionsVisibleAsync(false, regions);
 
-        var wire = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
+        var wire = await js.WireOf(() => Reset(ctrl, waypoints, notes, regions));
 
         await Assert.That(wire.Length).IsEqualTo(1);
         await Assert.That(wire[0]).StartsWith("addWaypointMarker[\"w1\"");
@@ -548,35 +548,16 @@ public class MapResourceControllerTests
         var waypoints = Waypoints(3);
         js.AfterAdd = () => waypoints.Add(new SignalkWaypoint { Id = "late", Latitude = 1, Longitude = 1 });
 
-        await ctrl.ResetAsync(waypoints, NoteList(1), RegionList(1));
+        await ctrl.ResetRestAsync(waypoints, NoteList(1), RegionList(1));
 
         await Assert.That(js.Waypoints.Select(w => w.id)).IsEquivalentTo(["w0", "w1", "w2"]);
     }
 
-    [Test]
-    public async Task Reset_Halves_Send_What_The_Whole_Reset_Sends_Active_Mobs_First()
+    // Both steps of the page's reset, in its order.
+    private static async Task Reset(MapResourceController ctrl, IEnumerable<SignalkWaypoint> waypoints,
+        IEnumerable<SignalkNote> notes, IEnumerable<SignalkRegion> regions)
     {
-        // The page's engine reset draws the active MOBs before anything
-        // else and the rest later: together the two halves are one reset.
-        var js = new RecordingJsRef();
-        var ctrl = NewController(new MapResourceJs(js));
-        SignalkWaypoint[] waypoints =
-        [
-            new() { Id = "w1", Latitude = 47.0, Longitude = 8.0 },
-            new() { Id = "mob", Latitude = 47.2, Longitude = 8.2, IsMob = true, IsMobActive = true },
-            new() { Id = "old", Latitude = 47.1, Longitude = 8.1, IsMob = true },
-        ];
-        SignalkNote[] notes = [new() { Id = "n1", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
-        SignalkRegion[] regions = [new() { Id = "r1", Name = "Rocks" }];
-
-        var mobs = await js.WireOf(() => ctrl.ResetActiveMobsAsync(waypoints));
-        var rest = await js.WireOf(() => ctrl.ResetRestAsync(waypoints, notes, regions));
-        var whole = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
-
-        await Assert.That(mobs.Select(w => w[..w.IndexOf('[')])).IsEquivalentTo(
-            ["removeWaypointMarker", "addWaypointMarker"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(mobs[1]).StartsWith("addWaypointMarker[\"mob\"");
-        await Assert.That(rest.Any(w => w.Contains("\"mob\""))).IsFalse();
-        await Assert.That(mobs.Concat(rest)).IsEquivalentTo(whole, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await ctrl.ResetActiveMobsAsync(waypoints);
+        await ctrl.ResetRestAsync(waypoints, notes, regions);
     }
 }

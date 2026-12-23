@@ -25,8 +25,6 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 ///   <item><c>noGpu</c>: NO OVERLAY (warning ink). Spokes arrive but the
 ///   chart's engine cannot draw the picture on this device's GPU; the
 ///   tooltip says so.</item>
-///   <item><see cref="NoEngineState"/>: NO OVERLAY (warning ink). The
-///   chart engine draws no radar yet; the tooltip says so.</item>
 ///   <item><c>connecting</c>, <c>live</c>, unknown or none: the status
 ///   chip (TRANSMIT, STANDBY, ...). A first connect is brief; the manager
 ///   keeps a reconnect after a dead stream as stale / closed.</item>
@@ -34,18 +32,6 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 /// </summary>
 public static class RadarStreamChip
 {
-    /// <summary>The state <see cref="RadarOverlayManager"/> records for
-    /// a radar whose overlay it would open, while the chart engine's host
-    /// can open none (<see cref="IRadarOverlayHost.Unavailable"/>). It
-    /// never comes from a spoke stream.</summary>
-    public const string NoEngineState = "noEngine";
-
-    /// <summary>The tooltip of the NO OVERLAY chip: the chart engine has
-    /// no radar yet.</summary>
-    public const string NoEngineTitle = "Radar is not on this chart engine yet";
-
-    private static readonly RadarChipInfo NoEngine = new("NO OVERLAY", "nodata", NoEngineTitle);
-
     private static readonly RadarChipInfo NoGpu = new(
         "NO OVERLAY", "nodata",
         "No radar picture: this device's graphics memory cannot hold the radar picture");
@@ -96,7 +82,6 @@ public static class RadarStreamChip
         SpokeStreamState.NoHeading => NoHeading,
         SpokeStreamState.NoFix => NoFix,
         SpokeStreamState.NoGpu => NoGpu,
-        NoEngineState => NoEngine,
         _ => null,
     };
 

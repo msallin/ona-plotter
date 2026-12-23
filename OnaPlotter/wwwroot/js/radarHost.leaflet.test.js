@@ -475,7 +475,7 @@ test('an overlay enabled on a Leaflet map follows fix, move, range change, fix l
     assert.deepEqual(take(), ['remove canvas', ...canvasLayerOff, 'remove rings', 'off zoomstart', 'off zoomend']);
     assert.deepEqual(m.listening(), {}, 'no listener left on the map');
     assert.equal(FakeSocket.all[0].closed, true);
-    assert.equal(radar.getActiveRadarCount(), 0);
+    assert.equal(radar._internal.activeRadarCount(), 0);
     radar.setRangeRingsConfig(true, 4);
 });
 
@@ -489,6 +489,6 @@ test('an overlay that cannot get a canvas context drops the Leaflet host it buil
     }
     assert.deepEqual(m.log, ['on zoomstart', 'on zoomend', 'off zoomstart', 'off zoomend']);
     assert.deepEqual(m.listening(), {});
-    assert.equal(radar.getActiveRadarCount(), 0);
+    assert.equal(radar._internal.activeRadarCount(), 0);
     assert.equal(FakeSocket.all.length, 0);
 });

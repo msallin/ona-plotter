@@ -111,15 +111,15 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// <param name="host">The started engine.</param>
     /// <param name="page">The page's callbacks.</param>
     /// <param name="logger">Where a failing callback or keyboard is logged.</param>
+    /// <param name="edits">The edit in progress, which owns the presses.</param>
     /// <param name="keyboard">The page's keydown listener; null for none.</param>
     /// <param name="track">The own track's extent; null for none.</param>
-    /// <param name="edits">The edit in progress, which owns the presses.</param>
     /// <param name="overlay">What the page puts over the chart; null for
     /// nothing.</param>
     /// <param name="time">The bounds report's debounce clock; the system's
     /// when null.</param>
-    public ViewLayer(GlEngineHost host, IMapPageCallbacks page, ILogger logger, IKeyboardInput? keyboard = null,
-        ITrackExtent? track = null, IEditSessionState? edits = null, IPageOverlay? overlay = null,
+    public ViewLayer(GlEngineHost host, IMapPageCallbacks page, ILogger logger, IEditSessionState edits,
+        IKeyboardInput? keyboard = null, ITrackExtent? track = null, IPageOverlay? overlay = null,
         TimeProvider? time = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -270,8 +270,6 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// the page through its <see cref="IMapPageCallbacks"/>.</summary>
     public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class =>
         _keyboard.EnableAsync(keys);
-
-    public Task DisableKeyboardShortcutsAsync() => _keyboard.DisableAsync();
 
     public Task<double[]?> GetMapCenterAsync()
     {

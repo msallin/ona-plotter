@@ -1,4 +1,4 @@
-// Bench camera loop (plan WP-F6b): replays BenchScript's scripted
+// Bench camera loop: replays BenchScript's scripted
 // pan / zoom / rotate loop from the packed camera table
 // (BenchScript.PackCameraTable) on every animation frame, through the
 // engine-neutral window.__onaMap.setCamera (mapTestHandle.js). C# hands

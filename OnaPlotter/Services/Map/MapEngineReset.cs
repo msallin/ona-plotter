@@ -14,22 +14,16 @@ public enum MapEngineResetStep
     /// <summary>A full AIS snapshot: the distress beacons (SART, MOB,
     /// EPIRB) and the CPA bands, right after the MOB pins.</summary>
     Ais,
-    /// <summary><see cref="MapControlStateReplay"/>: the global flags the
-    /// later pushes assume (night palette, orientation, label gates).</summary>
+    /// <summary><see cref="MapControlStateReplay"/>: the global state no
+    /// setting holds, which the later pushes assume (night palette,
+    /// orientation, harbor mode).</summary>
     ControlState,
-    /// <summary>The settings-driven display pushes the replay does not
-    /// carry, with the page's last-pushed gates re-seeded.</summary>
+    /// <summary><see cref="MapDisplaySettingsController.PushAllAsync"/>:
+    /// every display value Settings holds.</summary>
     DisplaySettings,
     /// <summary>The own-ship frame: the page's frame caches forgotten and a
     /// frame sent at once.</summary>
     OwnShip,
-    /// <summary>The server anchor, then the page's preview ring and move
-    /// handle. Engine re-creation only: re-drawn, the watch starts anew (a
-    /// new swing trail, no preview, no move mode).</summary>
-    Anchor,
-    /// <summary>The radar overlays, restarted. Engine re-creation only: a
-    /// restart closes and reopens the spoke sockets.</summary>
-    Radar,
     /// <summary>Saved routes, an edited active route hidden again, then the
     /// active route.</summary>
     Routes,
@@ -40,9 +34,6 @@ public enum MapEngineResetStep
     Marks,
     /// <summary>The weather overlay and the server track.</summary>
     Overlays,
-    /// <summary>The local trail, seeded again from the track buffer.
-    /// Engine re-creation only: a seed replaces the trail drawn.</summary>
-    LocalTrail,
     /// <summary>The charts, last: their reset settles only once every
     /// layer's loop is back in line.</summary>
     Charts,
@@ -58,20 +49,6 @@ public enum MapEngineResetStep
 public interface IMapEngineResetSteps
 {
     Task RunAsync(MapEngineResetStep step);
-}
-
-/// <summary>What the engine lost, which decides the steps a reset runs
-/// (<see cref="MapEngineReset.RunsOn"/>).</summary>
-public enum MapEngineResetKind
-{
-    /// <summary>A GPU context loss and its restore (a reinit included):
-    /// the engine's layers kept their state and redraw it themselves
-    /// (contract §9), so only the re-pushes that land on the same state run;
-    /// none that would start a layer's state over.</summary>
-    ContextRestored,
-    /// <summary>A new engine session whose layers start empty: every step
-    /// runs.</summary>
-    EngineRecreated,
 }
 
 /// <summary>What <see cref="MapEngineReset.RequestReinit"/> did.</summary>
@@ -98,9 +75,14 @@ public enum MapEngineReinitOutcome
 }
 
 /// <summary>
-/// The Map page's engine reset protocol (contract §9.1, plan §2.5): the GPU
+/// The Map page's engine reset protocol (contract §9.1): the GPU
 /// context state the page shows, and the re-push of everything the page
 /// put on the chart when the engine comes back.
+/// <para>The engine's layers keep their state through a loss and redraw it
+/// themselves (contract §9). The re-push lands on that state and changes
+/// nothing but the MOB pins, re-added; what would start a layer over (the
+/// anchor watch and its swing trail, the radar's sockets, the local trail)
+/// has no step.</para>
 /// <list type="bullet">
 /// <item><description><see cref="OnContextLost"/>: <see cref="ContextLost"/>
 /// turns true (the page shows the relative plot) and a deferred reinit is
@@ -146,8 +128,6 @@ public sealed class MapEngineReset : IDisposable
     private Task? _running;
     private bool _again;
     private bool _disposed;
-    // The widest kind asked since the last pass that ran to its end.
-    private MapEngineResetKind _kind;
     private long? _lastReinitTimestamp;
 
     /// <param name="steps">The page's steps.</param>
@@ -200,39 +180,22 @@ public sealed class MapEngineReset : IDisposable
         if (_disposed) return;
         ContextLost = false;
         await Task.Yield();
-        await RunAsync(MapEngineResetKind.ContextRestored);
+        await RunAsync();
     }
 
     /// <summary>
-    /// Whether a reset of <paramref name="kind"/> runs
-    /// <paramref name="step"/>. A context restore skips the steps whose
-    /// re-push would start over what the engine's layers kept: the anchor
-    /// watch (a new swing trail, the preview and move mode gone), the radar
-    /// (its sockets reopened) and the local trail (re-seeded). Every other
-    /// step lands on the state the layers hold and changes nothing but the
-    /// MOB pin, re-added. An engine re-created empty runs every step.
-    /// </summary>
-    public static bool RunsOn(MapEngineResetStep step, MapEngineResetKind kind) =>
-        kind == MapEngineResetKind.EngineRecreated
-        || step is not (MapEngineResetStep.Anchor or MapEngineResetStep.Radar or MapEngineResetStep.LocalTrail);
-
-    /// <summary>
-    /// Runs every step of <paramref name="kind"/> (<see cref="RunsOn"/>) in
-    /// <see cref="Order"/>, or, while a reset runs,
+    /// Runs every step in <see cref="Order"/>, or, while a reset runs,
     /// re-pushes the MOB pins at once, marks the pass to start over and
     /// returns its task. Never throws; a no-op once disposed.
     /// </summary>
-    public Task RunAsync(MapEngineResetKind kind)
+    public Task RunAsync()
     {
         if (_disposed) return Task.CompletedTask;
-        // A re-creation asked during a restore's pass widens the pass that
-        // starts over; nothing narrows a pass still owed.
-        if (kind > _kind) _kind = kind;
         if (_running is { IsCompleted: false } running)
         {
             _again = true;
-            // Distress can't wait for a long step (a chart loop's retries, a
-            // radar pass holding its gate): it is idempotent, so it goes now.
+            // Distress can't wait for a long step (a chart loop's retries):
+            // it is idempotent, so it goes now.
             _ = RunStepAsync(MapEngineResetStep.Distress);
             return running;
         }
@@ -290,22 +253,14 @@ public sealed class MapEngineReset : IDisposable
         do
         {
             _again = false;
-            var kind = _kind;
-            bool whole = true;
             foreach (var step in Steps)
             {
                 // Disposed, a newer reset came in (start over from distress
                 // rather than finish pushing to the engine that went), or
                 // lost again (its restore runs a new pass).
-                if (_disposed || _again || ContextLost)
-                {
-                    whole = false;
-                    break;
-                }
-                if (RunsOn(step, kind)) await RunStepAsync(step);
+                if (_disposed || _again || ContextLost) break;
+                await RunStepAsync(step);
             }
-            // A pass that ran to its end owes nothing wider any more.
-            if (whole && !_again) _kind = MapEngineResetKind.ContextRestored;
         }
         while (_again && !_disposed && !ContextLost);
     }

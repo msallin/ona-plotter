@@ -7,8 +7,8 @@ public sealed record BenchSummaryRow(string Label, string Value);
 
 /// <summary>
 /// The headline numbers of a <see cref="BenchResult"/> as the results
-/// card shows them on the device, in the order of the plan's threshold
-/// table (3.2), so the helm can read a run at a glance before copying the
+/// card shows them on the device, in the order of the threshold table
+/// of <c>docs/bakeoff/decision.md</c>, so the helm can read a run at a glance before copying the
 /// JSON. Only rows the run measured appear; a measurement that was not
 /// taken reads "not measured", never 0.
 /// <para>Example (a Leaflet loop): "FPS p50 / p5" -> "59.9 / 52.1",

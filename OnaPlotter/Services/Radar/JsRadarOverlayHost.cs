@@ -21,9 +21,6 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost, IDisposable
 
     public event Action<string, string>? SpokeStreamStateChanged;
 
-    /// <summary>Leaflet draws the radar overlay.</summary>
-    public string? Unavailable => null;
-
     /// <summary>Page-side wiring step: hand over the loaded module
     /// reference once it's available. Subsequent calls overwrite,
     /// which matches the page disposal / re-creation lifecycle on

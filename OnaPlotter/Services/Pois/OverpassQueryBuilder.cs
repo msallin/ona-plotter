@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Pois;
 
@@ -66,6 +67,9 @@ public static class OverpassQueryBuilder
             .Where(categories.Contains)
             .ToArray();
 
+        // Overpass takes no longitude past 180; west > east is across it.
+        west = ChartPosition.WithinHalfTurn(west);
+        east = ChartPosition.WithinHalfTurn(east);
         var bbox = string.Create(CultureInfo.InvariantCulture,
             $"{south:F6},{west:F6},{north:F6},{east:F6}");
 

@@ -12,7 +12,8 @@ namespace OnaPlotter.Engine.Facades;
 /// What every Engine A map shares, whichever page it draws
 /// (<see cref="GlHistoryMap"/>, <see cref="GlMapEngineSession"/>): its
 /// renderer, the health it publishes, the context-loss test hooks, the label
-/// atlas (<see cref="Glyphs"/>), the bench scene, and the engine's life.
+/// atlas (<see cref="Glyphs"/>), the bench (its scene is created by the
+/// first bench call), and the engine's life.
 /// <list type="bullet">
 ///   <item><see cref="Start"/> builds the <see cref="GlEngineHost"/> once,
 ///   mounts it and lets the facade attach its layers. A start that throws
@@ -22,6 +23,9 @@ namespace OnaPlotter.Engine.Facades;
 ///   <item>The engine hears whether the page is hidden
 ///   (<see cref="GlEngineHost.SetPageHidden"/>) from its start to its
 ///   release.</item>
+///   <item><see cref="IMapEngineHealth.Settled"/> is raised
+///   <see cref="SettleTime"/> after the first frame, or as soon as the page
+///   is hidden or left after it.</item>
 ///   <item><see cref="MarkDisposed"/> gates <see cref="Live"/> and the bench,
 ///   so calls parked between awaits become no-ops while the page stops.</item>
 ///   <item><see cref="Dispose"/> releases the engine and its renderer (also
@@ -36,6 +40,11 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class GlMapLifetime
 {
+    /// <summary>How long the engine has to go on after its first frame for
+    /// the boot to count as a good one: the memory a device runs out of
+    /// fills with the first charts.</summary>
+    public static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(20);
+
     private readonly IGlBridge _bridge;
     private readonly ILogger _logger;
     private readonly string _tag;
@@ -44,9 +53,11 @@ public sealed class GlMapLifetime
     private readonly IPageVisibility? _visibility;
     private readonly MapEngineHealth _health = new();
     private GlEngineHost? _host;
+    private int _benchOrder;
     private GlBench? _bench;
     private GlyphAtlas? _glyphs;
     private IDisposable? _visibilityWatch;
+    private ITimer? _settleTimer;
     private bool _startAttempted;
     // The renderer was let go with a host whose start failed.
     private bool _released;
@@ -61,8 +72,10 @@ public sealed class GlMapLifetime
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="visibility">Whether the page is hidden; null takes the
     /// browser's (<see cref="BrowserPage.Visibility"/>).</param>
+    /// <param name="time">The clock of <see cref="SettleTime"/>; the
+    /// system's when null.</param>
     public GlMapLifetime(IGlBridge bridge, ILogger logger, string tag, Action? onAbandoned = null,
-        double? gridPhaseMs = null, IPageVisibility? visibility = null)
+        double? gridPhaseMs = null, IPageVisibility? visibility = null, TimeProvider? time = null)
     {
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -70,6 +83,9 @@ public sealed class GlMapLifetime
         _onAbandoned = onAbandoned;
         _gridPhaseMs = gridPhaseMs;
         _visibility = visibility ?? BrowserPage.Visibility(logger);
+        var clock = time ?? TimeProvider.System;
+        _health.FirstFrame += () => _settleTimer =
+            clock.CreateTimer(_ => _health.RaiseSettled(), null, SettleTime, Timeout.InfiniteTimeSpan);
         TestApi = new GlTestApi(bridge, _health);
         Bench = new BenchGate(this);
     }
@@ -112,12 +128,13 @@ public sealed class GlMapLifetime
     /// and its label atlas (<see cref="Glyphs"/>, the host's label metrics
     /// when <paramref name="placesLabels"/>), mounts it into
     /// <paramref name="elementId"/>, runs <paramref name="attach"/> (the
-    /// facade's view, layers, stages and events), adds the bench scene at
-    /// <paramref name="benchOrder"/> and asks for the first frame. Returns
-    /// the engine, or null when the start failed (logged, the renderer let
-    /// go, <see cref="IMapEngineHealth.Failed"/> raised) or the page already
-    /// left.
+    /// facade's view, layers, stages and events) and asks for the first
+    /// frame. Returns the engine, or null when the start failed (logged, the
+    /// renderer let go, <see cref="IMapEngineHealth.Failed"/> raised) or the
+    /// page already left.
     /// </summary>
+    /// <param name="benchOrder">Draw order of the bench scene's batches in
+    /// their slots.</param>
     /// <param name="placesLabels">Whether the map places labels (the chart:
     /// its layers add label sources to <see cref="GlEngineHost.Labels"/>);
     /// without, it has no placer, and the atlas serves the bench alone.</param>
@@ -131,6 +148,7 @@ public sealed class GlMapLifetime
         if (_startAttempted) throw new InvalidOperationException($"{_tag} the GL map is initialised already");
         _startAttempted = true;
         Budget = budget;
+        _benchOrder = benchOrder;
         GlEngineHost? host = null;
         try
         {
@@ -142,10 +160,14 @@ public sealed class GlMapLifetime
             glyphs.Attach(host);
             host.Mount(elementId);
             attach(host);
-            _bench = new GlBench(host, glyphs, benchOrder);
             host.RequestFrame();
             // Last: a start that fails has no watch to end.
-            _visibilityWatch = _visibility?.Watch(host.SetPageHidden);
+            _visibilityWatch = _visibility?.Watch(hidden =>
+            {
+                host.SetPageHidden(hidden);
+                // The system may end a page in the background any time.
+                if (hidden) _health.RaiseSettled();
+            });
             return host;
         }
         catch (Exception ex)
@@ -173,8 +195,15 @@ public sealed class GlMapLifetime
         }
     }
 
-    /// <summary>Gates <see cref="Live"/> and the bench. Idempotent.</summary>
-    public void MarkDisposed() => _gated = true;
+    /// <summary>Gates <see cref="Live"/> and the bench, and settles an
+    /// engine that drew: before the next page counts its own boot.
+    /// Idempotent.</summary>
+    public void MarkDisposed()
+    {
+        _gated = true;
+        _settleTimer?.Dispose();
+        _health.RaiseSettled();
+    }
 
     /// <summary>Gates, runs <paramref name="detach"/> on a started engine
     /// (the facade unhooks its events, stages and sources), then releases
@@ -188,7 +217,7 @@ public sealed class GlMapLifetime
 
     private void Leave(Action<GlEngineHost>? detach, bool mayAbandon)
     {
-        _gated = true;
+        MarkDisposed();
         if (_left) return;
         _left = true;
         bool hadChance = _host is { HasBeenVisible: true };
@@ -218,11 +247,13 @@ public sealed class GlMapLifetime
     /// returns, so nothing reaches Blazor's error UI.</summary>
     public void Logged(string entry, Exception ex) => _logger.LogHandledError($"{_tag} {entry} failed on the GL map", ex);
 
-    // The page holds Bench from the start; the scene exists once the
-    // engine does.
+    // The page holds Bench from the start; the scene is made by the first
+    // call on a started engine, so a map without a bench run has none.
     private sealed class BenchGate(GlMapLifetime life) : IBenchApi
     {
-        private IBenchApi? Live => life._gated ? null : life._bench;
+        private IBenchApi? Live => life is { Live: { } host, Glyphs: { } glyphs }
+            ? life._bench ??= new GlBench(host, glyphs, life._benchOrder)
+            : null;
 
         public Task SetBearingAsync(double deg) => Live?.SetBearingAsync(deg) ?? Task.CompletedTask;
         public Task SetIconsAsync(double[] packedLatLonHeadingLabelIdx) => Live?.SetIconsAsync(packedLatLonHeadingLabelIdx) ?? Task.CompletedTask;

@@ -54,7 +54,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// drag the page never read is not left on the chart: the anchor goes back
 /// where the page last placed it (<see cref="SetAnchorAsync"/>,
 /// <see cref="SetAnchorPositionAsync"/>), while one it read (and committed)
-/// stays until the server's echo moves it. A server move
+/// stays until the page next places the anchor. A server move
 /// under an open move (<see cref="SetAnchorPositionAsync"/>) takes the
 /// handle along and drops the drag.</para>
 ///
@@ -63,8 +63,8 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// pin and the handle, so the watch, a preview circle and a dragged anchor
 /// come back as they were, and a call while the context is lost is drawn in
 /// the first frame after it. The GL chart needs no re-push from the page
-/// after a restore; <c>ServerAnchorController.ResetAsync</c> would start a
-/// new watch (a new trail, no move mode).</para>
+/// after a restore; one would start a new watch (a new trail, no move
+/// mode).</para>
 ///
 /// <para><b>Costs.</b> A fix rewrites the line, and the trail's newest
 /// record when it changed; an unchanged fix costs a timestamp compare (and

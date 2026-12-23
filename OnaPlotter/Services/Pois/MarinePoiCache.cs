@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Pois;
 
@@ -134,7 +135,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
             {
                 if (!categories.Contains(poi.Category)) continue;
                 if (poi.Lat < south || poi.Lat > north) continue;
-                if (poi.Lon < west || poi.Lon > east) continue;
+                if (!ChartPosition.LongitudesOverlap(west, east, poi.Lon, poi.Lon)) continue;
                 hits.Add(poi);
             }
             return hits;

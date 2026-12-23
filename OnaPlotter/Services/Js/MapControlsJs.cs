@@ -16,9 +16,9 @@ namespace OnaPlotter.Services.Js;
 /// <see cref="StateRecordingControls"/>.
 /// A JSException is logged and swallowed, except from the six
 /// display-settings pushes (COG vectors, radar and distance rings,
-/// radar bearing options): their one caller,
-/// <see cref="OnaPlotter.Services.Map.MapDisplaySettingsController"/>,
-/// must know a push failed so it sends the value again.
+/// radar bearing options): their caller,
+/// <see cref="OnaPlotter.Services.Map.MapDisplaySettingsController"/>, must
+/// know a push failed, to send the value again.
 /// </summary>
 public sealed class MapControlsJs : IMapControlsJs
 {

@@ -314,11 +314,6 @@ export function setOverscanEnabled(enabled) {
     applyOverscan();
 }
 
-/** Current growth per side in px (zero while north up). */
-export function getOverscan() {
-    return overscan;
-}
-
 // A fit's padding on every side, px (C# ViewLayer.FitPaddingPx).
 const FIT_PADDING = 40;
 
