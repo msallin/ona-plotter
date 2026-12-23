@@ -139,7 +139,7 @@ public class BenchCardTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var settings = new FakeSettings();
         var toasts = new FakeToastService();
-        var baseUrl = new OnaPlotter.Tests.Services.Resources.FakeBaseUrl();
+        var baseUrl = new FakeBaseUrl();
         var notifications = new ServerNotificationStore();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
             new AisStore(), new HttpClient(), settings, notifications, new AtonStore(),

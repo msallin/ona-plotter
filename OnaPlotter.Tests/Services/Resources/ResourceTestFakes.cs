@@ -230,11 +230,3 @@ internal class FakeResourceServer(string type) : HttpMessageHandler
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"\"{id}\"") };
     }
 }
-
-internal sealed class FakeBaseUrl : ISignalKBaseUrl
-{
-    public string BaseUrl => "http://test/";
-    public event Action? OnBaseUrlChanged { add { } remove { } }
-    public string Combine(string path) => "http://test" + path;
-    public Uri StreamUri(string subscribe = "none") => new("ws://test/signalk/v1/stream");
-}

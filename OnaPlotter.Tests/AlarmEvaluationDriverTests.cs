@@ -83,7 +83,7 @@ public class AlarmEvaluationDriverTests
         ];
         var manager = new RecordingManager(AlarmManagerFactory.Create(rules, time, settings));
         var signalk = new SignalkClient(
-            baseUrl: new OnaPlotter.Tests.Services.Resources.FakeBaseUrl(),
+            baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
             track: new TrackBuffer(),

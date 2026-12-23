@@ -1,7 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests;
@@ -16,34 +15,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkVesselNamesSeederTests
 {
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
-    private sealed class StubHandler : HttpMessageHandler
-    {
-        private readonly HttpStatusCode _status;
-        private readonly string _body;
-        private readonly Exception? _throw;
-
-        public StubHandler(HttpStatusCode status, string body) { _status = status; _body = body; _throw = null; }
-        public StubHandler(Exception toThrow) { _status = HttpStatusCode.OK; _body = ""; _throw = toThrow; }
-
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (_throw is not null) throw _throw;
-            return Task.FromResult(new HttpResponseMessage(_status)
-            {
-                Content = new StringContent(_body),
-            });
-        }
-    }
-
     private static (SignalkVesselNamesSeeder seeder, AisStore ais) Build(HttpStatusCode status, string body)
         => Build(status, body, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
             new DateTimeOffset(TestClock.FixedUtcNow)));
@@ -53,7 +24,7 @@ public class SignalkVesselNamesSeederTests
     {
         var ais = new AisStore(clock);
         var seeder = new SignalkVesselNamesSeeder(
-            new HttpClient(new StubHandler(status, body)),
+            ApiTestHelpers.JsonClient(_ => body, status),
             new FakeBaseUrl(),
             ais,
             NullLogger<SignalkVesselNamesSeeder>.Instance);
@@ -292,7 +263,7 @@ public class SignalkVesselNamesSeederTests
         var ais = new AisStore();
         var logger = new RecordingLogger<SignalkVesselNamesSeeder>();
         var seeder = new SignalkVesselNamesSeeder(
-            new HttpClient(new StubHandler(new HttpRequestException("boom"))),
+            ApiTestHelpers.MockClient(_ => throw new HttpRequestException("boom")),
             new FakeBaseUrl(),
             ais,
             logger);

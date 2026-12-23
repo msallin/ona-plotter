@@ -177,14 +177,6 @@ public class StaleBadgesTests
             => Task.FromResult<TrackPoint[]?>(null);
     }
 
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
     [Test]
     public async Task Dashboard_BadgesEachSilentReading_AndStrikesThroughTheLastFix()
     {

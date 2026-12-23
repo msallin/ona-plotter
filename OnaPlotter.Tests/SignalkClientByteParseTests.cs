@@ -1,7 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
 
@@ -20,14 +19,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkClientByteParseTests
 {
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
     private static SignalkClient NewClient(AisStore? store = null) =>
         new(
             baseUrl: new FakeBaseUrl(),

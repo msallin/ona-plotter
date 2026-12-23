@@ -130,14 +130,6 @@ public class RadarOverlayManagerTests
             Task.FromResult(ApiResult.Ok);
     }
 
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "https://test.local:443";
-        public Uri StreamUri(string subscribe = "none") => new("wss://test.local:443/signalk/v1/stream");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
     private sealed class FakeTokens(string? token) : ITokenStore
     {
         public string? Token { get; private set; } = token;
@@ -196,7 +188,7 @@ public class RadarOverlayManagerTests
         var host = new FakeHost();
         var api = new FakeRadarApi();
         var store = new RadarStateStore(time);
-        var mgr = new RadarOverlayManager(api, host, new FakeBaseUrl(), settings ?? new FakeSettings(),
+        var mgr = new RadarOverlayManager(api, host, new FakeBaseUrl("https://test.local:443"), settings ?? new FakeSettings(),
             store, time, NullLogger<RadarOverlayManager>.Instance, tokens);
         var rig = new Rig { Mgr = mgr, Host = host, Api = api, Store = store, Time = time };
         mgr.OnError = rig.Errors.Add;

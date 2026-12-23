@@ -22,7 +22,7 @@ public class ServerNotificationsAlarmRuleTests
     private static INotificationsApi NoopApi()
     {
         var http = new HttpClient(new NoopHandler());
-        return new NotificationsApi(http, new TestBaseUrl(), NullLogger<NotificationsApi>.Instance);
+        return new NotificationsApi(http, new FakeBaseUrl(), NullLogger<NotificationsApi>.Instance);
     }
 
     private sealed class NoopHandler : HttpMessageHandler
@@ -33,13 +33,6 @@ public class ServerNotificationsAlarmRuleTests
             { Content = new StringContent("\"noop-id\"") });
     }
 
-    private sealed class TestBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
     [Test]
     public async Task DeriveTitleAndDefault_Depth()
     {
