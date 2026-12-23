@@ -2161,14 +2161,9 @@
         return Math.Max(2, Math.Ceiling(max / 2.0) * 2.0);
     }
 
-    // Polar (twa, boat-speed) -> SVG (x, y). TWA 0 is at the top; SVG y
-    // grows downward so cos is negated.
-    private static (double x, double y) ToSvg(double twaDeg, double speed, double maxSpeed)
-    {
-        double r = (speed / maxSpeed) * PlotRadius;
-        double rad = twaDeg * Math.PI / 180.0;
-        return (r * Math.Sin(rad), -r * Math.Cos(rad));
-    }
+    // Polar (twa, boat-speed) -> SVG (x, y) about the plot's centre.
+    private static (double X, double Y) ToSvg(double twaDeg, double speed, double maxSpeed) =>
+        Dial.Point(0, 0, twaDeg, (speed / maxSpeed) * PlotRadius);
 
     private static string F(double v) => v.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 

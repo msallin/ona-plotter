@@ -199,13 +199,10 @@
                are drawn after the group). *@
             @for (int deg = 0; deg < 360; deg += 10)
             {
-                double rad = deg * Math.PI / 180.0;
                 bool major = deg % 30 == 0;
                 double innerR = major ? R - 14 : R - 8;
-                double lx1 = Cx + Math.Sin(rad) * innerR;
-                double ly1 = Cy - Math.Cos(rad) * innerR;
-                double lx2 = Cx + Math.Sin(rad) * R;
-                double ly2 = Cy - Math.Cos(rad) * R;
+                var (lx1, ly1) = Dial.Point(Cx, Cy, deg, innerR);
+                var (lx2, ly2) = Dial.Point(Cx, Cy, deg, R);
                 <line x1="@F(lx1)" y1="@F(ly1)" x2="@F(lx2)" y2="@F(ly2)"
                       class="@(major ? "sailsteer-tick" : "sailsteer-tick-minor")"
                       stroke-width="@(major ? "1.5" : "1")" />
@@ -297,8 +294,7 @@
                 bool cogHasSpeed = Data.SpeedOverGround is not null;
                 if (cogHasSpeed)
                     cogLen = Math.Min(Math.Max(Data.SpeedOverGround!.Value * Format.MsToKnots * 15, 40), 160);
-                double cogX = Cx + Math.Sin(cogTrue) * cogLen;
-                double cogY = Cy - Math.Cos(cogTrue) * cogLen;
+                var (cogX, cogY) = Dial.PointRad(Cx, Cy, cogTrue, cogLen);
                 string cogStroke = cogHasSpeed ? "var(--sev-warn)" : "var(--sk-text-muted)";
                 <g>
                     <title>Course over ground (your actual track, length scaled by speed)</title>
@@ -310,8 +306,7 @@
             @* === Waypoint bearing line + tip arrow === *@
             @if (Data.HasActiveCourse && Data.CourseNextPointBearing is not null)
             {
-                double wpX = Cx + Math.Sin(Data.CourseNextPointBearing.Value) * (R - 20);
-                double wpY = Cy - Math.Cos(Data.CourseNextPointBearing.Value) * (R - 20);
+                var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, R - 20);
                 <g>
                     <title>Bearing to the active waypoint</title>
                     <line x1="250" y1="250" x2="@F(wpX)" y2="@F(wpY)"
@@ -778,16 +773,10 @@
         double rOuter, double rInner, double startDeg, double endDeg,
         string fill, double opacity)
     {
-        double startRad = startDeg * Math.PI / 180.0;
-        double endRad = endDeg * Math.PI / 180.0;
-        double x1 = cx + Math.Sin(startRad) * rOuter;
-        double y1 = cy - Math.Cos(startRad) * rOuter;
-        double x2 = cx + Math.Sin(endRad) * rOuter;
-        double y2 = cy - Math.Cos(endRad) * rOuter;
-        double x3 = cx + Math.Sin(endRad) * rInner;
-        double y3 = cy - Math.Cos(endRad) * rInner;
-        double x4 = cx + Math.Sin(startRad) * rInner;
-        double y4 = cy - Math.Cos(startRad) * rInner;
+        var (x1, y1) = Dial.Point(cx, cy, startDeg, rOuter);
+        var (x2, y2) = Dial.Point(cx, cy, endDeg, rOuter);
+        var (x3, y3) = Dial.Point(cx, cy, endDeg, rInner);
+        var (x4, y4) = Dial.Point(cx, cy, startDeg, rInner);
         // Sweep flag: 1 for clockwise (since Y is screen-flipped).
         // large-arc flag: 0 because the band half-width is always
         // small (a few tens of degrees); a wider span would need
