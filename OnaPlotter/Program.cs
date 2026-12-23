@@ -170,6 +170,7 @@ builder.Services.AddScoped(sp =>
         sp.GetRequiredService<TimeProvider>());
 });
 builder.Services.AddScoped<OnaPlotter.Services.Map.AnchorDropFlow>();
+builder.Services.AddScoped<OnaPlotter.Services.Map.HarborModeFlow>();
 builder.Services.AddSingleton<INotificationsApi, NotificationsApi>();
 
 // Survives a reload so the MOB chart marker reappears when the server's alarm carries no position.

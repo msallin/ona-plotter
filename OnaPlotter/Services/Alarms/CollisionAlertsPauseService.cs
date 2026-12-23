@@ -23,7 +23,7 @@ namespace OnaPlotter.Services.Alarms;
 /// Harbor mode is still on the helm is told (unless Harbor mode is about
 /// to pause it itself because the pause that ran out was set
 /// elsewhere).</item>
-/// <item>Harbor mode off by any route (including the page rolling it
+/// <item>Harbor mode off by any route (including the flow taking it
 /// back after a failed chart update) undoes this plotter's pause, once.</item>
 /// </list>
 /// Safety: while the plugin is paused <see cref="ICollisionAlertSource.CoversTarget"/>
@@ -149,7 +149,7 @@ public sealed class CollisionAlertsPauseService
     }
 
     /// <summary>Undoes this plotter's Harbor pause once Harbor mode is off,
-    /// at most once: whichever of the page's call and <see cref="Observe"/>
+    /// at most once: whichever of the flow's call and <see cref="Observe"/>
     /// gets here first sends it. Runs inside <see cref="_gate"/>.</summary>
     private async Task ResumeForHarborOffAsync()
     {
@@ -167,7 +167,7 @@ public sealed class CollisionAlertsPauseService
     }
 
     /// <summary>Harbor mode is off but this plotter's pause stands: the
-    /// page rolled Harbor mode back (its chart update failed) after the
+    /// flow took Harbor mode back (its chart update failed) after the
     /// pause had gone out, or never got to report the change.</summary>
     private async Task ResumeLateForHarborOffAsync()
     {
