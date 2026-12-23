@@ -141,6 +141,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IMobService, MobService>();
         s.AddSingleton<MobRaiseTime>();
         s.AddSingleton<AnchorDropFlow>();
+        s.AddSingleton<HarborModeFlow>();
         s.AddSingleton(sp => new StopNavigationFlow(sp.GetRequiredService<ICourseApi>(),
             sp.GetRequiredService<ISignalkClient>(), Toasts.Warning, Time));
 

@@ -758,8 +758,9 @@ target alive (it is not in `AisEvidencePaths`). The status heartbeat
 forward-compatible only. The CPA card switch writes both "CPA" and
 "CPA SERVER"; the master switch skips server-sourced ids. Acknowledged
 notifications stay in `ServerNotificationStore` (`HiddenByAcknowledge`),
-so consumers must skip them. Harbor mode pauses the plugin through
-`CollisionAlertsPauseService` and undoes only a pause it set (never one
+so consumers must skip them. Harbor mode is switched only through
+`HarborModeFlow` (a chart that refuses never leaves the alarms muted); it
+pauses the plugin through `CollisionAlertsPauseService` and undoes only a pause it set (never one
 found on startup); `CollisionAlertsAlarmRule` is never filtered by Harbor
 mode. The chart chip follows the same split
 (`AisLayerController.CombineWithPlugin`): change one side, change both. An older OnaPlotter's

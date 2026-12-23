@@ -46,6 +46,7 @@
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
 @inject OnaPlotter.Services.StopNavigationFlow StopFlow
 @inject OnaPlotter.Services.Map.AnchorDropFlow AnchorDrop
+@inject OnaPlotter.Services.Map.HarborModeFlow HarborMode
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartLayerController> ChartLayerLogger
@@ -2926,64 +2927,10 @@
         if (_serverTrack is not null) await _serverTrack.SetWithinBoundsAsync(enabled);
     }
 
-    /// <summary>
-    /// Harbor mode is the helm's "I'm entering / leaving a busy port"
-    /// switch. C# side flips the IAppSettings flag (which gates
-    /// CpaAlarmRule + the moored-vessel filter in PushAisTargets);
-    /// JS side gets the same flag pushed via setHarborMode so name
-    /// labels, COG vectors, CPA arcs, and the guard-zone ring vanish
-    /// in lock-step. Resets to false on every page reload (in-memory
-    /// only) so a forgotten Harbor mode never silently rides into
-    /// open water with the alarms still off.
-    /// </summary>
-    private async Task ToggleHarborMode()
-    {
-        // Failure mode this guards against (PARA-001): if the JS interop
-        // throws after the C# flag has flipped to true, CpaAlarmRule
-        // short-circuits (alarms muted) but the chart still shows live
-        // AIS labels, COG vectors, and CPA arcs because the JS-side
-        // teardown never ran. The helm gets the worst of both worlds:
-        // alarms suppressed, visual cues unchanged, no signal that
-        // anything went wrong. Roll back the C# flag and toast the
-        // operator so the safety invariant ("alarms armed by default")
-        // is preserved.
-        bool requested = !Settings.HarborMode;
-        await Settings.SetHarborModeAsync(requested);
-        bool jsOk = true;
-        if (_aisJs is not null)
-        {
-            // JSDisconnected / ObjectDisposed are absorbed inside the
-            // wrapper (page is unmounting; rollback would be pointless).
-            // A real JS-side regression bubbles through as a JSException
-            // and trips the rollback so the alarm-armed invariant
-            // doesn't drift away from the user's flag.
-            try { await _aisJs.SetHarborModeAsync(Settings.HarborMode); }
-            catch (Exception ex)
-            {
-                jsOk = false;
-                Logger.LogHandledError("[interop] setHarborMode failed", ex);
-            }
-        }
-        if (!jsOk)
-        {
-            await Settings.SetHarborModeAsync(!requested);
-            Toasts.Error("Harbor mode could not be applied; alarms remain active.");
-            // The plugin follows the rolled-back state: a pause already
-            // sent for the failed "on" is undone (once, however many
-            // paths notice it).
-            await CollisionPause.HarborModeChangedAsync(Settings.HarborMode);
-            return;
-        }
-        // Force an immediate AIS push so the moored-vessel filter takes
-        // effect now rather than at the next 3 s tick. Without this
-        // the visual change lags the button tap by enough to feel
-        // unresponsive.
-        _ = PushAisTargets();
-        // The server's Collision Alerts plugin follows: paused with
-        // Harbor mode, resumed when it ends. Never throws; a failure is
-        // toasted and leaves the plugin's alarms as they were.
-        await CollisionPause.HarborModeChangedAsync(Settings.HarborMode);
-    }
+    // The AIS push at once: at the next 3 s tick the moored vessels would
+    // follow the tap too late.
+    private Task ToggleHarborMode() =>
+        HarborMode.SetAsync(!Settings.HarborMode, _aisJs, () => _ = PushAisTargets());
 
     /// <summary>Quiet chip: the helm confirmed resuming the paused
     /// plugin. Never throws; a failure is toasted by the service.</summary>
