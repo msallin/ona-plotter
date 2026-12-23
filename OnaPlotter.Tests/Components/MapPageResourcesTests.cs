@@ -96,6 +96,7 @@ public class MapPageResourcesTests
 
         await page.Cut.InvokeAsync(() =>
             page.Resources.HandleResourceDelta("routes", "r1", JsonDocument.Parse("null").RootElement));
+        page.PassDataTick();
 
         await page.Until(() => page.LeafletCalls.GetValueOrDefault("clearActiveRoute") > cleared);
     }

@@ -162,6 +162,7 @@ public class MapPageEngineResetTests
 
         page.Health.RaiseContextLost();
         page.Health.RaiseContextRestored();
+        page.PassDataTick();
 
         Dictionary<string, int> now = [];
         int Again(string call) => now.GetValueOrDefault(call) - before.GetValueOrDefault(call);

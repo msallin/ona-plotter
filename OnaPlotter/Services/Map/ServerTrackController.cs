@@ -1,5 +1,10 @@
+using System.Globalization;
+using System.Xml;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Signalk;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -15,6 +20,9 @@ namespace OnaPlotter.Services.Map;
 /// re-fetching when the helm toggles the viewport filter; the JS
 /// module owns the cached coord array.</description></item>
 /// </list>
+/// A shown track is fetched again as it ages (<see cref="RefreshIfDueAsync"/>);
+/// the live trail covers the time since its end (<see cref="DrawnEnd"/>,
+/// <see cref="LiveTrail"/>).
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the JS module reference is available. Disposal is implicit
@@ -23,8 +31,34 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class ServerTrackController
 {
+    /// <summary>Shortest time between two loads of a track that ages as
+    /// usual, and the wait after a failed one. A load costs the server's
+    /// history database a query over the whole window.</summary>
+    internal static readonly TimeSpan MinRefreshInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>Longest time between two loads, whatever the resolution:
+    /// the live trail has to reach back to the end of the drawn track, with
+    /// time to spare for failed loads, and <see cref="TrackBuffer"/> holds
+    /// about 83 min.</summary>
+    internal static readonly TimeSpan MaxRefreshInterval = TimeSpan.FromHours(1);
+
+    /// <summary>A hole in the live trail from this long on is filled from
+    /// the server ahead of <see cref="MinRefreshInterval"/>, once this much
+    /// time passed since the last load.</summary>
+    internal static readonly TimeSpan CatchUpInterval = TimeSpan.FromMinutes(1);
+
+    // The end of a coarser track is loaded at 30 s as well: its own last
+    // point is up to a whole step (4 h) behind the boat.
+    private static readonly TimeSpan CoarseFrom = TimeSpan.FromMinutes(1);
+    private const string RecentResolution = "30s";
+
+    // What "all" asks for: the History API knows no "everything", so a
+    // span longer than any cruise.
+    private static readonly TimeSpan Everything = TimeSpan.FromDays(36500);
+
     private readonly IMapOverlaysJs _overlaysJs;
     private readonly ITrackApi _trackApi;
+    private readonly TimeProvider _time;
     private readonly Action<string> _emptyResultInfo;
 
     private bool _visible;
@@ -41,6 +75,11 @@ public sealed class ServerTrackController
     // fail offline and clear the track). Null while nothing is drawn.
     // Holding the reference costs nothing beyond the push itself.
     private double[][]? _drawnTriples;
+    // Counts the loads (and the hiding): an answer that isn't the last
+    // one's belongs to a window the helm has left.
+    private int _load;
+    private DateTimeOffset _loadedAt;
+    private TimeSpan _refreshAfter;
 
     /// <summary>Whether the server-track layer is currently on the
     /// map. Bound by the Layers panel.</summary>
@@ -63,9 +102,19 @@ public sealed class ServerTrackController
     /// without a re-fetch).</summary>
     public bool WithinBounds => _withinBounds;
 
+    /// <summary>The last point of the drawn track, timed by the server's
+    /// clock; null while nothing is drawn.</summary>
+    public TrackPoint? DrawnEnd { get; private set; }
+
+    /// <summary>Longest time a straight line may join
+    /// <see cref="DrawnEnd"/> to the live trail: one step of the track,
+    /// which is drawn with straight lines that long itself.</summary>
+    public TimeSpan MaxJoin => Longer(SpanOf(_resolution), CoarseFrom) + OwnTrackRecorder.MaxTrailGap;
+
     public ServerTrackController(
         IMapOverlaysJs overlaysJs,
         ITrackApi trackApi,
+        TimeProvider time,
         Action<string> emptyResultInfo,
         string initialDuration = "1d",
         string initialResolution = "1m",
@@ -73,35 +122,25 @@ public sealed class ServerTrackController
     {
         _overlaysJs = overlaysJs ?? throw new ArgumentNullException(nameof(overlaysJs));
         _trackApi = trackApi ?? throw new ArgumentNullException(nameof(trackApi));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _emptyResultInfo = emptyResultInfo ?? throw new ArgumentNullException(nameof(emptyResultInfo));
         _duration = initialDuration;
         _resolution = initialResolution;
         _withinBounds = initialWithinBounds;
     }
 
-    /// <summary>Toggle the server-track layer. Enabling triggers a
-    /// fetch + push for the current duration; disabling clears the
-    /// JS-side polyline. Returns true when the resulting state
-    /// reflects a successful fetch (enable path: server returned
-    /// points) or a clean clear (disable path); false when the
-    /// enable-path fetch returned nothing OR the underlying HTTP /
-    /// parse failed (both surface as ClearServerTrackAsync today).
-    /// The bool drives the Map page's consecutive-failure counter
-    /// so the local in-memory trail can expand its render window
-    /// during sustained server-history outages.</summary>
+    /// <summary>Toggle the server-track layer. Enabling fetches and
+    /// pushes the current window, disabling clears it. Returns false when
+    /// enabling brought no points: nothing recorded, or the request
+    /// failed.</summary>
     public async Task<bool> ToggleAsync(bool enabled)
     {
         _visible = enabled;
-        if (enabled)
-        {
-            return await ReloadAsync(askedByHelm: true);
-        }
-        else
-        {
-            _drawnTriples = null;
-            await _overlaysJs.ClearServerTrackAsync();
-            return true;
-        }
+        if (enabled) return await ReloadAsync(askedByHelm: true);
+
+        _load++;
+        await ClearAsync();
+        return true;
     }
 
     /// <summary>The renderer lost what it drew: re-pushes the drawn track
@@ -113,10 +152,8 @@ public sealed class ServerTrackController
             : Task.CompletedTask;
 
     /// <summary>Helm changed the duration dropdown; re-fetch when the
-    /// layer is currently visible. The bool result mirrors
-    /// <see cref="ToggleAsync"/>'s semantics so a helm-initiated
-    /// reload that yields no data also nudges the Map page's
-    /// failure counter.</summary>
+    /// layer is currently visible. Returns as
+    /// <see cref="ToggleAsync"/>.</summary>
     public async Task<bool> SetDurationAsync(string duration)
     {
         if (string.Equals(duration, _duration, StringComparison.Ordinal)) return true;
@@ -138,16 +175,30 @@ public sealed class ServerTrackController
     }
 
     /// <summary>
-    /// The Map page's periodic refresh: fetches the visible track again
-    /// with the current duration and resolution. Without points the drawn
-    /// track stays and nothing is said: the helm didn't ask, and an empty
-    /// answer doesn't mean the past is gone. The boat's recorded track
-    /// doesn't vanish while it sails, but a history provider that restarts
-    /// or lost its database answers empty, which <see cref="ITrackApi"/>
-    /// reports the same way as a failure. Returns whether points came;
-    /// true for a hidden layer, which fetches nothing.
+    /// Fetches the visible track again when it is due, one step of its
+    /// resolution after the last load (within
+    /// <see cref="MinRefreshInterval"/> and <see cref="MaxRefreshInterval"/>);
+    /// before that there is no new point to draw. Cheap to call on every
+    /// tick. Without points the drawn track stays and nothing is said: the
+    /// helm didn't ask, and an empty answer doesn't mean the past is gone.
+    /// The boat's recorded track doesn't vanish while it sails, but a
+    /// history provider that restarts or lost its database answers empty,
+    /// which <see cref="ITrackApi"/> reports the same way as a failure.
+    /// Returns whether a new track was drawn.
     /// </summary>
-    public Task<bool> RefreshAsync() => _visible ? ReloadAsync(askedByHelm: false) : Task.FromResult(true);
+    public Task<bool> RefreshIfDueAsync() =>
+        _visible && _time.GetUtcNow() - _loadedAt >= _refreshAfter
+            ? ReloadAsync(askedByHelm: false)
+            : Task.FromResult(false);
+
+    /// <summary>The live trail has a hole of <paramref name="missed"/>
+    /// (the tab was frozen, the link or the GPS was down): brings the next
+    /// refresh forward, as the server may have recorded that time.</summary>
+    public void CatchUp(TimeSpan missed)
+    {
+        var wait = missed >= CatchUpInterval ? CatchUpInterval : MinRefreshInterval;
+        if (wait < _refreshAfter) _refreshAfter = wait;
+    }
 
     /// <summary>Helm flipped the within-current-view toggle. No
     /// re-fetch: the JS module owns the cached coord array and
@@ -167,10 +218,7 @@ public sealed class ServerTrackController
     /// delta) lands in bucket 0, the slowest band, visually consistent
     /// with "we did not see the boat moving fast" without dropping the
     /// segment.
-    /// "all" maps to a 100-year ISO duration (P36500D) because the
-    /// SignalK History API doesn't define an "everything" shape -
-    /// a span larger than any plausible cruise is the pragmatic
-    /// stand-in. The within-bounds flag rides along so the initial
+    /// The within-bounds flag rides along so the initial
     /// render respects the toggle if it was on before the duration
     /// change.
     /// </summary>
@@ -179,40 +227,95 @@ public sealed class ServerTrackController
     /// answers another question, is cleared and the helm is told.</param>
     private async Task<bool> ReloadAsync(bool askedByHelm)
     {
-        string apiSpan = _duration == "all" ? "P36500D" : _duration;
-        // MapTrack path set: position + SOG only. The renderer below
-        // colours by speed bucket; the rich-fetch shape carried COG /
-        // heading / wind / depth that the Map overlay parses and then
-        // throws away. Trimming the request keeps the server response
-        // ~5 columns lighter per row on a busy harbour reload and
-        // saves the per-row parse cost for fields we never look at.
-        var points = await _trackApi.GetServerTrackPointsAsync(
-            from: null, to: null, timespan: apiSpan, resolution: _resolution,
-            pathSet: TrackFetchPathSet.MapTrack);
-        if (points is not null && points.Length > 0)
+        int load = ++_load;
+        _loadedAt = _time.GetUtcNow();
+        _refreshAfter = MinRefreshInterval;
+        var points = await FetchAsync();
+        if (load != _load) return false;
+
+        if (points.Count == 0)
         {
-            // Project to [lat, lon, speedBucket] triples for the JS
-            // speed-colour renderer.
-            var triples = new double[points.Length][];
-            for (int i = 0; i < points.Length; i++)
-            {
-                triples[i] = [points[i].Latitude, points[i].Longitude,
-                              OnaPlotter.Utilities.SpeedBuckets.Bucket(points[i].SpeedOverGround)];
-            }
-            _drawnTriples = triples;
-            await _overlaysJs.SetServerTrackAsync(triples, _withinBounds);
-            return true;
-        }
-        else
-        {
-            // Nothing recorded, or a failed request (null). _visible stays
-            // true, so the helm's checkbox stays checked and the next
-            // refresh tries again.
+            // Nothing recorded, or a failed request. _visible stays true,
+            // so the helm's checkbox stays checked and the next refresh
+            // tries again.
             if (!askedByHelm) return false;
-            _drawnTriples = null;
-            await _overlaysJs.ClearServerTrackAsync();
+            await ClearAsync();
             _emptyResultInfo("No history points returned for the selected duration.");
             return false;
         }
+
+        // [lat, lon, speedBucket] triples for the speed-colour renderer.
+        var triples = new double[points.Count][];
+        for (int i = 0; i < triples.Length; i++)
+        {
+            triples[i] = [points[i].Latitude, points[i].Longitude,
+                          SpeedBuckets.Bucket(points[i].SpeedOverGround)];
+        }
+        _refreshAfter = Shorter(Longer(SpanOf(_resolution), MinRefreshInterval), MaxRefreshInterval);
+        _drawnTriples = triples;
+        DrawnEnd = points[^1];
+        await _overlaysJs.SetServerTrackAsync(triples, _withinBounds);
+        return true;
     }
+
+    /// <summary>
+    /// The window's points; empty when there are none or the request
+    /// failed. The last two steps of a coarse track come at
+    /// <see cref="RecentResolution"/> instead, so it ends at the boat:
+    /// <code>
+    /// 15 min steps:      |     |     |     |     |        now
+    /// drawn:             |     |     |   |.......................|
+    /// </code>
+    /// Both requests name a duration, not times: the server counts it back
+    /// on its own clock, which may be off this device's. Without an answer
+    /// to the second the coarse track stands alone.
+    /// </summary>
+    private async Task<List<TrackPoint>> FetchAsync()
+    {
+        var step = SpanOf(_resolution);
+        var whole = GetAsync(_duration == "all" ? XmlConvert.ToString(Everything) : _duration, _resolution);
+        var recent = step > CoarseFrom
+            ? GetAsync(XmlConvert.ToString(Shorter(2 * step, SpanOf(_duration))), RecentResolution)
+            : Task.FromResult<TrackPoint[]?>(null);
+        List<TrackPoint> points = [.. await whole ?? []];
+        if (await recent is { Length: > 0 } end && points.Count > 0)
+        {
+            int kept = points.FindIndex(p => p.Timestamp >= end[0].Timestamp);
+            if (kept >= 0) points.RemoveRange(kept, points.Count - kept);
+            points.AddRange(end);
+        }
+        return points;
+    }
+
+    // MapTrack path set: position + SOG only. The renderer colours by
+    // speed bucket; the other columns would be sent and parsed for nothing.
+    private Task<TrackPoint[]?> GetAsync(string timespan, string resolution) =>
+        _trackApi.GetServerTrackPointsAsync(
+            from: null, to: null, timespan, resolution, pathSet: TrackFetchPathSet.MapTrack);
+
+    private Task ClearAsync()
+    {
+        _drawnTriples = null;
+        DrawnEnd = null;
+        return _overlaysJs.ClearServerTrackAsync();
+    }
+
+    /// <summary>The time a duration or resolution of the settings stands
+    /// for: "30s", "15m", "4h", "7d"; 100 years for "all".</summary>
+    private static TimeSpan SpanOf(string shorthand)
+    {
+        if (!int.TryParse(shorthand.AsSpan(0, Math.Max(0, shorthand.Length - 1)), CultureInfo.InvariantCulture, out int n))
+            return Everything;
+        return shorthand[^1] switch
+        {
+            's' => TimeSpan.FromSeconds(n),
+            'm' => TimeSpan.FromMinutes(n),
+            'h' => TimeSpan.FromHours(n),
+            'd' => TimeSpan.FromDays(n),
+            _ => Everything,
+        };
+    }
+
+    private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a < b ? a : b;
+    private static TimeSpan Longer(TimeSpan a, TimeSpan b) => a > b ? a : b;
 }

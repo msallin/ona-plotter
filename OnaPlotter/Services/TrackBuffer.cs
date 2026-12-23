@@ -58,6 +58,12 @@ public sealed class TrackBuffer
         }
     }
 
+    /// <summary>The point added last; null while empty.</summary>
+    public TrackPoint? Newest
+    {
+        get { lock (_lock) { return _count == 0 ? null : _buffer[(_head - 1 + _buffer.Length) % _buffer.Length]; } }
+    }
+
     public int Count
     {
         get { lock (_lock) { return _count; } }

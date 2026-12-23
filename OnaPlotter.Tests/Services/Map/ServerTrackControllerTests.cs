@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -50,15 +52,15 @@ public class ServerTrackControllerTests
     private sealed class FakeTrackApi : ITrackApi
     {
         public List<(string span, string resolution, TrackFetchPathSet pathSet)> Calls { get; } = [];
-        public OnaPlotter.Models.TrackPoint[]? Result { get; set; } =
+        public TrackPoint[]? Result { get; set; } =
         [
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 Timestamp: DateTime.UtcNow.AddMinutes(-2),
                 Latitude: 54.5, Longitude: 11.2,
                 SpeedOverGround: 2.1, CourseOverGround: null, Heading: null,
                 WindAngleApparent: null, WindSpeedApparent: null,
                 WindAngleTrue: null, WindSpeedTrue: null),
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 Timestamp: DateTime.UtcNow.AddMinutes(-1),
                 Latitude: 54.6, Longitude: 11.3,
                 SpeedOverGround: 2.4, CourseOverGround: null, Heading: null,
@@ -73,26 +75,51 @@ public class ServerTrackControllerTests
         public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
             => Task.FromResult<double[][]?>(null);
 
-        public Task<OnaPlotter.Models.TrackPoint[]?> GetServerTrackPointsAsync(
+        public Task<TrackPoint[]?> GetServerTrackPointsAsync(
             DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", OnaPlotter.Models.TrackBbox? bbox = null,
             TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
-            Calls.Add((timespan ?? "1d", resolution, pathSet));
-            return Task.FromResult(Result);
+            if (timespan!.StartsWith("PT"))
+            {
+                RecentCalls.Add((timespan, resolution));
+                return Task.FromResult(Recent);
+            }
+            Calls.Add((timespan, resolution, pathSet));
+            return Pending?.Task ?? Task.FromResult(Result);
         }
+
+        /// <summary>The requests for the recent end of a coarse track, and
+        /// their answer.</summary>
+        public List<(string span, string resolution)> RecentCalls { get; } = [];
+        public TrackPoint[]? Recent { get; set; }
+
+        /// <summary>Holds the answers from here on back.</summary>
+        public TaskCompletionSource<TrackPoint[]?>? Pending { get; set; }
     }
 
-    private static (ServerTrackController ctrl, FakeOverlaysJs js, FakeTrackApi api, List<string> infos)
+    private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
+
+    private (ServerTrackController ctrl, FakeOverlaysJs js, FakeTrackApi api, List<string> infos)
         New()
     {
         var js = new FakeOverlaysJs();
         var api = new FakeTrackApi();
         var infos = new List<string>();
-        var ctrl = new ServerTrackController(js, api, msg => infos.Add(msg));
+        var ctrl = new ServerTrackController(js, api, _time, msg => infos.Add(msg));
         return (ctrl, js, api, infos);
     }
+
+    /// <summary>The next refresh after the longest interval.</summary>
+    private Task<bool> RefreshAsync(ServerTrackController ctrl)
+    {
+        _time.Advance(ServerTrackController.MaxRefreshInterval);
+        return ctrl.RefreshIfDueAsync();
+    }
+
+    private TrackPoint At(TimeSpan ago, double lat) =>
+        new(_time.GetUtcNow().UtcDateTime - ago, lat, 8, 2, null, null, null, null, null, null);
 
     [Test]
     public async Task Toggle_On_Fetches_And_Pushes()
@@ -226,14 +253,6 @@ public class ServerTrackControllerTests
         await Assert.That(infos.Count).IsEqualTo(1);
     }
 
-    // -----------------------------------------------------------------
-    // Bool-result contract: ToggleAsync / RefreshAsync / Set*Async
-    // return true iff the resulting polyline has actual server data.
-    // The Map page uses this signal to drive its consecutive-failure
-    // counter (expands the local in-memory trail render window when
-    // the server has been quiet for several refreshes in a row).
-    // -----------------------------------------------------------------
-
     [Test]
     public async Task ToggleAsync_True_Returns_True_When_Server_Has_Points()
     {
@@ -249,7 +268,7 @@ public class ServerTrackControllerTests
         api.Result = [];
         bool got = await ctrl.ToggleAsync(true);
         await Assert.That(got).IsFalse()
-            .Because("empty server response counts as a failure for the local-trail expand counter");
+;
     }
 
     [Test]
@@ -264,10 +283,6 @@ public class ServerTrackControllerTests
     [Test]
     public async Task ToggleAsync_False_Returns_True()
     {
-        // Disable is always a clean state-change. The Map page treats
-        // this as "no failure" (UpdateServerTrackFailureCount only
-        // runs on the enable path), but the bool surface should still
-        // reflect "this call succeeded".
         var (ctrl, _, _, _) = New();
         bool got = await ctrl.ToggleAsync(false);
         await Assert.That(got).IsTrue();
@@ -278,7 +293,7 @@ public class ServerTrackControllerTests
     {
         var (ctrl, _, _, _) = New();
         await ctrl.ToggleAsync(true);
-        bool got = await ctrl.RefreshAsync();
+        bool got = await RefreshAsync(ctrl);
         await Assert.That(got).IsTrue();
     }
 
@@ -288,7 +303,7 @@ public class ServerTrackControllerTests
         var (ctrl, _, api, _) = New();
         await ctrl.ToggleAsync(true);
         api.Result = [];
-        bool got = await ctrl.RefreshAsync();
+        bool got = await RefreshAsync(ctrl);
         await Assert.That(got).IsFalse();
     }
 
@@ -301,7 +316,7 @@ public class ServerTrackControllerTests
         await ctrl.ToggleAsync(true);
         api.Result = failed ? null : [];
 
-        await ctrl.RefreshAsync();
+        await RefreshAsync(ctrl);
 
         await Assert.That(js.Clears).IsEqualTo(0);
         await Assert.That(infos).IsEmpty();
@@ -317,7 +332,7 @@ public class ServerTrackControllerTests
         api.Result = null;
         await ctrl.ToggleAsync(true);
 
-        await ctrl.RefreshAsync();
+        await RefreshAsync(ctrl);
 
         await Assert.That(infos.Count).IsEqualTo(1).Because("the helm was told at the first load");
     }
@@ -334,18 +349,6 @@ public class ServerTrackControllerTests
 
         await Assert.That(js.Clears).IsEqualTo(2);
         await Assert.That(infos.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task RefreshAsync_Returns_True_When_Hidden()
-    {
-        // No-op path: a refresh on an invisible polyline is not a
-        // failure, just a skipped HTTP round-trip. Returning true
-        // keeps the failure counter from incrementing for state the
-        // helm has explicitly switched off.
-        var (ctrl, _, _, _) = New();
-        bool got = await ctrl.RefreshAsync();
-        await Assert.That(got).IsTrue();
     }
 
     [Test]
@@ -451,13 +454,10 @@ public class ServerTrackControllerTests
     [Test]
     public async Task Refresh_Refetches_When_Visible()
     {
-        // The route-active 60 s refresher kicks RefreshAsync; pin
-        // that it actually re-fetches with the current duration /
-        // resolution rather than no-opping.
         var (ctrl, _, api, _) = New();
         await ctrl.ToggleAsync(true);
 
-        await ctrl.RefreshAsync();
+        await RefreshAsync(ctrl);
 
         await Assert.That(api.Calls.Count).IsEqualTo(2);
     }
@@ -465,12 +465,9 @@ public class ServerTrackControllerTests
     [Test]
     public async Task Refresh_NoOp_When_Hidden()
     {
-        // Helm has the layer off; a refresh tick from the route-active
-        // refresher should not burn an HTTP round-trip on a polyline
-        // that isn't being rendered.
         var (ctrl, _, api, _) = New();
 
-        await ctrl.RefreshAsync();
+        await RefreshAsync(ctrl);
 
         await Assert.That(api.Calls.Count).IsEqualTo(0);
     }
@@ -498,7 +495,7 @@ public class ServerTrackControllerTests
         // clip flag the helm set since.
         var js = new RecordingJsRef();
         var api = new FakeTrackApi();
-        var ctrl = new ServerTrackController(new MapOverlaysJs(js), api, _ => { });
+        var ctrl = new ServerTrackController(new MapOverlaysJs(js), api, _time, _ => { });
         await ctrl.ToggleAsync(true);
         var drawn = (double[][])js.Calls.Single(c => c.id == "setServerTrack").args[0]!;
         await ctrl.SetWithinBoundsAsync(true);
@@ -519,7 +516,7 @@ public class ServerTrackControllerTests
         // Hidden, never shown, or shown with an empty / failed fetch.
         var js = new RecordingJsRef();
         var api = new FakeTrackApi();
-        var ctrl = new ServerTrackController(new MapOverlaysJs(js), api, _ => { });
+        var ctrl = new ServerTrackController(new MapOverlaysJs(js), api, _time, _ => { });
         await Assert.That(await js.WireOf(ctrl.ResetAsync)).IsEmpty();
 
         await ctrl.ToggleAsync(true);
@@ -529,5 +526,141 @@ public class ServerTrackControllerTests
         api.Result = [];
         await ctrl.ToggleAsync(true);
         await Assert.That(await js.WireOf(ctrl.ResetAsync)).IsEmpty();
+    }
+
+    [Test]
+    // No more often than the resolution brings a new point, but never so
+    // rarely that the live trail (about 83 min) can't reach back.
+    [Arguments("1s", 5)]
+    [Arguments("5m", 5)]
+    [Arguments("15m", 15)]
+    [Arguments("1h", 60)]
+    [Arguments("4h", 60)]
+    public async Task A_Track_Is_Fetched_Again_After_One_Step_Of_Its_Resolution(string resolution, int minutes)
+    {
+        var (ctrl, _, api, _) = New();
+        await ctrl.SetResolutionAsync(resolution);
+        await ctrl.ToggleAsync(true);
+
+        _time.Advance(TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(1));
+        await ctrl.RefreshIfDueAsync();
+        await Assert.That(api.Calls.Count).IsEqualTo(1);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await ctrl.RefreshIfDueAsync();
+        await ctrl.RefreshIfDueAsync();
+        await Assert.That(api.Calls.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Failed_Refresh_Is_Tried_Again_After_Five_Minutes()
+    {
+        var (ctrl, _, api, _) = New();
+        await ctrl.SetResolutionAsync("4h");
+        await ctrl.ToggleAsync(true);
+        api.Result = null;
+        await RefreshAsync(ctrl);
+
+        _time.Advance(ServerTrackController.MinRefreshInterval);
+        await ctrl.RefreshIfDueAsync();
+
+        await Assert.That(api.Calls.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments(20, 5)]
+    [Arguments(600, 1)]
+    public async Task A_Hole_In_The_Live_Trail_Brings_The_Refresh_Forward(int missedSeconds, int minutes)
+    {
+        var (ctrl, _, api, _) = New();
+        await ctrl.SetResolutionAsync("4h");
+        await ctrl.ToggleAsync(true);
+
+        ctrl.CatchUp(TimeSpan.FromSeconds(missedSeconds));
+        _time.Advance(TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(1));
+        await ctrl.RefreshIfDueAsync();
+        await Assert.That(api.Calls.Count).IsEqualTo(1);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await ctrl.RefreshIfDueAsync();
+        await Assert.That(api.Calls.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task The_End_Of_A_Coarse_Track_Is_Drawn_Fine()
+    {
+        var (ctrl, js, api, _) = New();
+        api.Result = [At(TimeSpan.FromHours(9), 1), At(TimeSpan.FromHours(5), 2), At(TimeSpan.FromHours(1), 3)];
+        api.Recent = [At(TimeSpan.FromHours(2), 2.5), At(TimeSpan.FromMinutes(30), 4), At(TimeSpan.Zero, 5)];
+        await ctrl.SetDurationAsync("all");
+        await ctrl.SetResolutionAsync("4h");
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(api.RecentCalls).IsEquivalentTo([("PT8H", "30s")]);
+        await Assert.That(js.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
+            [1, 2, 2.5, 4, 5], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task The_Fine_End_Stays_Within_The_Chosen_Duration()
+    {
+        var (ctrl, _, api, _) = New();
+        await ctrl.SetDurationAsync("1h");
+        await ctrl.SetResolutionAsync("4h");
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(api.RecentCalls).IsEquivalentTo([("PT1H", "30s")]);
+    }
+
+    [Test]
+    public async Task A_Kept_Track_Keeps_Its_End_And_A_Cleared_One_Has_None()
+    {
+        // The live trail starts at this point: after a failed refresh it has
+        // to go on covering the time since the track still drawn.
+        var (ctrl, _, api, _) = New();
+        await ctrl.ToggleAsync(true);
+        var end = ctrl.DrawnEnd;
+        api.Result = null;
+
+        await RefreshAsync(ctrl);
+        await Assert.That(ctrl.DrawnEnd).IsEqualTo(end);
+
+        await ctrl.SetDurationAsync("7d");
+        await Assert.That(ctrl.DrawnEnd).IsNull();
+    }
+
+    [Test]
+    public async Task An_Answer_For_A_Window_The_Helm_Left_Is_Dropped()
+    {
+        var (ctrl, js, api, _) = New();
+        await ctrl.ToggleAsync(true);
+        var slow = api.Pending = new();
+        var refresh = RefreshAsync(ctrl);
+        api.Pending = null;
+        api.Result = [At(TimeSpan.FromMinutes(1), 7), At(TimeSpan.Zero, 8)];
+        await ctrl.SetDurationAsync("1h");
+
+        slow.SetResult([At(TimeSpan.FromMinutes(1), 1), At(TimeSpan.Zero, 2)]);
+        await refresh;
+
+        await Assert.That(js.ServerSets[^1].coords[0][0]).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task An_Answer_After_The_Layer_Went_Off_Draws_Nothing()
+    {
+        var (ctrl, js, api, _) = New();
+        api.Pending = new();
+        var load = ctrl.ToggleAsync(true);
+        await ctrl.ToggleAsync(false);
+
+        api.Pending.SetResult(api.Result);
+        await load;
+
+        await Assert.That(js.ServerSets).IsEmpty();
+        await Assert.That(ctrl.DrawnEnd).IsNull();
     }
 }

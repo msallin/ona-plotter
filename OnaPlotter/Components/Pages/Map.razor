@@ -836,8 +836,13 @@
     // throttle counter, course-line-drawn flag) lives in this builder
     // so the decision tree in HandleDataChanged stays small and the
     // logic is unit-testable without a JS runtime. See MapFrameBuilder.
-    private readonly OnaPlotter.Utilities.MapFrameBuilder _frameBuilder =
-        new() { LaylinePushEveryNFixes = LaylinePushEveryNFixes, MinCurrentDriftMs = MinCurrentDriftMs };
+    private OnaPlotter.Utilities.MapFrameBuilder? _frameBuilderInstance;
+    private OnaPlotter.Utilities.MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new()
+    {
+        LaylinePushEveryNFixes = LaylinePushEveryNFixes,
+        MinCurrentDriftMs = MinCurrentDriftMs,
+        TimeProvider = Time,
+    };
     private string mapOrientation = "north"; // "north", "course", "head"
     private string mapOrientationLabel = "N\u2191";
     // Route editing state.
@@ -873,56 +878,9 @@
     // (_weather / _serverTrack); markup binds against their Visible /
     // Duration / WithinBounds properties.
     //
-    // Periodic server-track refresher state. Runs whenever the
-    // unified ship-track layer is visible: the local in-memory
-    // trail is the "live cursor" filling the gap between fetches,
-    // and a periodic refetch pulls the server's authoritative
-    // catch-up forward. Without the cadence the helm would see
-    // their server-side trail freeze at page-mount time;
-    // overlapping the local trail covers the gap visually.
-    // null means "no refresh has fired yet this session".
-    private DateTimeOffset? _lastServerTrackRefreshUtc;
-    /// <summary>How long between auto-refresh fetches of the
-    /// server track while it's visible. 300 s = 5 min cuts the
-    /// per-hour load on the SK server's history plugin from 60
-    /// fetches/hour to 12; for typical cruising motion that's
-    /// plenty of catch-up freshness, and the local in-memory
-    /// trail (capped at <see cref="LocalTrailRenderWindowSeconds"/>
-    /// of recent points) covers the gap visually. Helms doing
-    /// tactical / racing work can prefer 60-120 s; that's a
-    /// future setting if the helm requests it.</summary>
-    private const int ServerTrackRefreshIntervalSeconds = 300;
-
-    /// <summary>Cap on how far back the local in-memory trail
-    /// polyline draws at seed time. ~1.3x the refresh interval so
-    /// there's a small overlap window during refresh latency to
-    /// avoid a visible gap. Anything older comes from the server-
-    /// side track polyline; drawing the local trail past this
-    /// window is just visual duplication of the server's data.
-    /// <para>The cap applies to the seed only (mount + toggle-on
-    /// + threshold-cross re-seed); per-tick segments emitted by
-    /// <see cref="OnaPlotter.Utilities.MapFrameBuilder"/> continue
-    /// to grow the trail naturally up to the JS-side 1000-segment
-    /// cap (~83 min). The seed cap minimises the helm's "I see
-    /// the same path drawn twice on cold start" experience without
-    /// constraining the live trail's growth thereafter.</para></summary>
-    private const int LocalTrailRenderWindowSeconds =
-        (int)(ServerTrackRefreshIntervalSeconds * 1.3);
-
-    /// <summary>Resilience threshold: after this many consecutive
-    /// server-track refreshes have come back empty / failed, the
-    /// local trail re-seeds with the full <see cref="TrackBuffer"/>
-    /// snapshot instead of the recent window so the helm sees more
-    /// than just <see cref="LocalTrailRenderWindowSeconds"/> of
-    /// trail when the history endpoint is unreachable. A single
-    /// success after expansion contracts back to the window.</summary>
-    private const int ServerTrackFailureExpandThreshold = 3;
-
-    /// <summary>Consecutive failed / empty server-track refreshes.
-    /// Reset to 0 on every successful refresh that returns actual
-    /// data. Drives the expand/contract re-seed of the local trail
-    /// via <see cref="UpdateServerTrackFailureCount"/>.</summary>
-    private int _consecutiveServerTrackFailures;
+    // The newest TrackBuffer point the drawn live trail accounts for; null
+    // while there was none.
+    private DateTime? _trailNewestUtc;
     private List<SignalkChart> availableCharts = [];
     // Radar overlay state (device list, capabilities cache, enabled
     // overlays, sticky-off prefs, last-range cache, auto-toggle
@@ -1594,7 +1552,7 @@
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
-            _overlaysJs, TrackApi, msg => Toasts.Info(msg),
+            _overlaysJs, TrackApi, Time, msg => Toasts.Info(msg),
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
@@ -1656,39 +1614,11 @@
         // pushes "" and existing relative URLs keep working.
         await _controlsJs.SetSignalKBaseUrlAsync(SkBaseUrl.BaseUrl);
 
-        // Auto-enable the unified ship-track layer if the helm's
-        // last setting was on (default true). The controller fetches
-        // the server-side history + pushes asynchronously; we don't
-        // await so the rest of the page bootstrap (chart load, route
-        // fetch) doesn't block on a slow history endpoint. The
-        // continuation feeds UpdateServerTrackFailureCount so a
-        // cold-start with an unreachable history endpoint counts
-        // toward the local-trail expand threshold instead of
-        // silently dropping the bool result.
-        if (Settings.ServerTrackVisible && _serverTrack is not null)
-            _ = RunBootstrapServerTrackAsync();
-
-        // Seed the in-memory local trail polyline from the
-        // TrackBuffer ring. The local layer is the "live cursor"
-        // half of the unified ship-track toggle - it fills the
-        // window between server-track refetches with the most
-        // recent fixes. ReseedLocalTrailAsync trims to the recent
-        // ~LocalTrailRenderWindowSeconds so the visible polyline
-        // doesn't overlap the server-track window any more than
-        // necessary at cold start (the server fetch fired above
-        // covers the deeper history). PrevLat / PrevLon are always
-        // seeded from the buffer tail so toggling the layer on
-        // later starts the trail from the correct previous fix
-        // without a one-tick gap.
-        var points = TrackBuffer.GetSnapshot();
-        if (points.Length > 0)
-        {
-            if (Settings.ServerTrackVisible)
-            {
-                await ReseedLocalTrailAsync();
-            }
-            _frameBuilder.SeedPrevFromTrackTail(points[^1], Time.GetUtcNow().UtcDateTime);
-        }
+        // The ship track as the helm left it (default on). Not awaited:
+        // the rest of the page's start (charts, routes) doesn't wait for
+        // a slow history endpoint.
+        if (Settings.ServerTrackVisible)
+            _ = LoadServerTrackAsync(_serverTrack.ToggleAsync(true));
 
         // Wire ResourceStore subscriptions BEFORE we read the
         // snapshot below so a delta / startup-load completion that
@@ -2350,7 +2280,9 @@
     /// </summary>
     private RenderThrottle? _dataThrottleInstance;
     private RenderThrottle _dataThrottle =>
-        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged);
+        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged,
+            () => (long)Time.GetElapsedTime(0).TotalMilliseconds,
+            ms => Task.Delay(TimeSpan.FromMilliseconds(ms), Time));
 
     private void HandleDataChangedThrottled() => _dataThrottle.Request();
 
@@ -2425,6 +2357,7 @@
             // want laylines; helms who race want them visible
             // independently of the always-on indicators.
             _frameBuilder.LaylinesVisible = Settings.LaylinesVisible;
+            _frameBuilder.SuppressLocalTrack = _serverTrack?.Visible != true;
             // Push the arrival-circle radius each tick so the JS
             // course-line layer can draw the ring at the active WP.
             // Single source of truth: navigation.course.arrivalCircle
@@ -2564,19 +2497,7 @@
             // chart's own pushes so nothing here can hold them back.
             TickEngineReset(frame.Rotation, frame.Course);
 
-            // Route-active server-track stewardship. When a route is
-            // active AND the helm has the server-track layer on, the
-            // server polyline is the long trail-of-record, so the
-            // local in-memory trail is suppressed (cleared on the
-            // activation transition, future segments skipped). A
-            // 60 s refresh keeps the server polyline catching up to
-            // the active leg without the helm having to toggle the
-            // layer manually. When either the route or the
-            // server-track turns off, local emission resumes - the
-            // trail picks up from the current fix (not bridged from
-            // the pre-route position; the transition resets PrevLat /
-            // PrevLon).
-            await SyncRouteActiveServerTrackAsync();
+            await SyncServerTrackAsync();
 
             // The HUD repaints itself when its quantised snapshot moves;
             // the page renders only for what its own markup reads.
@@ -2628,80 +2549,43 @@
     }
 
     /// <summary>
-    /// Per-tick steward for the unified ship-track layer. Runs
-    /// after <c>_activeRouteSync.SyncAsync</c> so the active-course
-    /// state has settled for the current frame.
-    ///
-    /// Two jobs:
-    /// 1. Drive <see cref="OnaPlotter.Utilities.MapFrameBuilder.SuppressLocalTrack"/>
-    ///    from the ship-track visibility flag - the local in-memory
-    ///    trail and the server polyline are joined at the hip after
-    ///    the unification (one toggle gates both), so the per-tick
-    ///    segment emit is suppressed when the layer is off.
-    /// 2. While the layer is on, refetch the server-side track every
-    ///    60 s. The local trail is the "live cursor" that fills the
-    ///    window between refetches; the periodic refresh pulls the
-    ///    server's authoritative version forward so the helm sees
-    ///    the recent leg catch up without manual intervention. Runs
-    ///    irrespective of active-route state and leaves the local
-    ///    trail in place on activation; the overlap is intentional and
-    ///    mirrors the user mental model of "live + catch-up" sharing a
-    ///    polyline.
+    /// The ship track on a data tick: one line of the server's track up to
+    /// its end and the live trail from there to the boat. The trail grows
+    /// by a segment per tick while the layer is on; it is drawn anew when
+    /// its first point is recorded and after a hole in the recording (a
+    /// frozen tab, the link or the GPS down). The server's part is
+    /// refreshed when due, without holding up the tick.
     /// </summary>
-    private Task SyncRouteActiveServerTrackAsync()
+    private async Task SyncServerTrackAsync()
     {
-        bool serverTrackVisible = _serverTrack?.Visible ?? false;
-        _frameBuilder.SuppressLocalTrack = !serverTrackVisible;
+        if (_serverTrack?.Visible != true) return;
 
-        // Reset the refresh stamp when the layer goes from visible
-        // to hidden so a re-enable starts with a fresh cadence
-        // window (otherwise a long hidden period would make the
-        // next on-toggle fire an extra refresh on top of the
-        // ToggleAsync-driven fetch).
-        if (!serverTrackVisible)
+        if (TrackBuffer.Newest is { } newest)
         {
-            _lastServerTrackRefreshUtc = null;
-            return Task.CompletedTask;
+            var missed = newest.Timestamp - _trailNewestUtc;
+            _trailNewestUtc = newest.Timestamp;
+            if (missed is null || missed > OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap)
+            {
+                if (missed is { } hole) _serverTrack.CatchUp(hole);
+                await ReseedLocalTrailAsync();
+            }
         }
-
-        // First-tick seed: ToggleAsync already fetched once, so
-        // start the cadence clock now rather than firing a second
-        // immediate refetch.
-        if (_lastServerTrackRefreshUtc is null)
-        {
-            _lastServerTrackRefreshUtc = Time.GetUtcNow();
-            return Task.CompletedTask;
-        }
-
-        var elapsed = (Time.GetUtcNow() - _lastServerTrackRefreshUtc.Value).TotalSeconds;
-        if (elapsed >= ServerTrackRefreshIntervalSeconds)
-        {
-            _lastServerTrackRefreshUtc = Time.GetUtcNow();
-            // Fire-and-forget: the controller's RefreshAsync is
-            // self-contained (toasts on empty result, swallows JS
-            // disconnects on its own). Awaiting it here would block
-            // the per-tick frame-emit on a server round-trip -
-            // the helm shouldn't see the position update halt while
-            // history fetches. The continuation feeds the failure
-            // counter so the local trail can expand / contract its
-            // render window across the failure threshold.
-            _ = RunPeriodicServerTrackRefreshAsync();
-        }
-        return Task.CompletedTask;
+        _ = RefreshServerTrackAsync();
     }
 
-    private async Task RunPeriodicServerTrackRefreshAsync()
+    private async Task RefreshServerTrackAsync()
     {
-        if (_serverTrack is null) return;
-        bool got = await _serverTrack.RefreshAsync();
-        UpdateServerTrackFailureCount(got);
+        if (await _serverTrack!.RefreshIfDueAsync()) await ReseedLocalTrailAsync();
     }
 
-    private async Task RunBootstrapServerTrackAsync()
+    /// <summary>Draws the live trail for a load the helm asked for: at once
+    /// for the state it starts from, and joined to the track it ends
+    /// with.</summary>
+    private async Task LoadServerTrackAsync(Task load)
     {
-        if (_serverTrack is null) return;
-        bool got = await _serverTrack.ToggleAsync(true);
-        UpdateServerTrackFailureCount(got);
+        await ReseedLocalTrailAsync();
+        await load;
+        await ReseedLocalTrailAsync();
     }
 
     // Shared moored-vessel classifier (singleton DI). Same instance the
@@ -2828,146 +2712,52 @@
             await _controlsJs.ClearLaylinesAsync();
     }
 
-    /// <summary>Helm flipped the unified "Ship track" toggle. Persist,
-    /// delegate the server-side fetch / clear to
-    /// <see cref="OnaPlotter.Services.Map.ServerTrackController.ToggleAsync"/>
-    /// (its bool result feeds the failure counter so the local trail
-    /// can expand its render window when the server is unhappy), AND
-    /// seed / tear down the local in-memory trail in lock-step: the
-    /// local layer is the live cursor that fills the window between
-    /// server-track refetches, so it should only render when the
-    /// master toggle is on.</summary>
+    /// <summary>Helm flipped the unified "Ship track" toggle: the
+    /// server's track and the live trail go on and off together.</summary>
     private async Task OnToggleServerTrack(bool enabled)
     {
         await Settings.SetServerTrackVisibleAsync(enabled);
-        if (_serverTrack is not null)
-        {
-            bool got = await _serverTrack.ToggleAsync(enabled);
-            if (enabled) UpdateServerTrackFailureCount(got);
-        }
-
-        // Local-trail side of the unified toggle. The JS overlay
-        // module owns the polyline; an empty seed clears it.
-        if (_overlaysJs is null) return;
-        if (enabled)
-        {
-            await ReseedLocalTrailAsync();
-        }
-        else
-        {
-            await _overlaysJs.SetColoredTrackAsync(System.Array.Empty<OnaPlotter.Utilities.TrackPolylineRun>());
-        }
+        if (_serverTrack is not null) await LoadServerTrackAsync(_serverTrack.ToggleAsync(enabled));
     }
 
-    /// <summary>(Re-)seed the local in-memory trail polyline. Pulls
-    /// the recent window from <see cref="TrackBuffer"/> per
-    /// <see cref="FilterLocalTrailWindow"/> and pushes it to the JS
-    /// layer as a single batched coloured-track payload. Called at
-    /// page mount, on toggle-on, and on every failure-threshold
-    /// cross (expand or contract). Quietly clears the polyline
-    /// when the buffer / filtered window is empty so a transition
-    /// to "no data" doesn't leave a stale trail on the chart.</summary>
+    /// <summary>Draws the live trail from the end of the drawn server track
+    /// to the boat (<see cref="OnaPlotter.Utilities.LiveTrail"/>), and lets
+    /// the next segment continue it. A hidden layer clears it.</summary>
     private async Task ReseedLocalTrailAsync()
     {
-        if (_overlaysJs is null) return;
-        var points = TrackBuffer.GetSnapshot();
-        var window = FilterLocalTrailWindow(points);
-        if (window.Length == 0)
+        if (_overlaysJs is null || _serverTrack is null) return;
+        if (!_serverTrack.Visible)
         {
-            await _overlaysJs.SetColoredTrackAsync(System.Array.Empty<OnaPlotter.Utilities.TrackPolylineRun>());
+            await _overlaysJs.SetColoredTrackAsync([]);
             return;
         }
-        // A GPS outage breaks the trail rather than bridging it.
-        var runs = OnaPlotter.Utilities.TrackPolylineGrouping.BucketRunsSplitAtGaps(
-            window, OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap);
-        await _overlaysJs.SetColoredTrackAsync(runs);
-    }
-
-    /// <summary>Trim a <see cref="TrackBuffer"/> snapshot to the
-    /// recent <see cref="LocalTrailRenderWindowSeconds"/> window in
-    /// the normal case; return the full snapshot in resilience mode
-    /// (consecutive server failures hit the threshold).
-    /// <para>Walks the snapshot once from oldest to newest looking
-    /// for the cutoff boundary; the buffer is already chronologically
-    /// ordered (oldest first) per <see cref="TrackBuffer.GetSnapshot"/>
-    /// so binary-search complexity isn't warranted at 1000-point
-    /// scale.</para></summary>
-    private OnaPlotter.Models.TrackPoint[] FilterLocalTrailWindow(
-        OnaPlotter.Models.TrackPoint[] points)
-    {
-        if (points.Length == 0) return points;
-        // Resilience: server has been failing for N consecutive
-        // refreshes - draw every point we have so the helm sees more
-        // than just the gap-fill window when the history endpoint is
-        // unreachable. UpdateServerTrackFailureCount triggers a
-        // re-seed when the threshold flips so the chart catches up.
-        if (_consecutiveServerTrackFailures >= ServerTrackFailureExpandThreshold)
-            return points;
-
-        var cutoff = Time.GetUtcNow().UtcDateTime
-            - TimeSpan.FromSeconds(LocalTrailRenderWindowSeconds);
-        int firstInWindow = points.Length;
-        for (int i = 0; i < points.Length; i++)
+        var now = Time.GetUtcNow().UtcDateTime;
+        var points = TrackBuffer.GetSnapshot();
+        // The recorded points carry this device's time.
+        var end = _serverTrack.DrawnEnd is { } e ? e with { Timestamp = now - AisStore.AgeOf(e.Timestamp) } : null;
+        if (points.Length > 0)
         {
-            if (points[i].Timestamp >= cutoff)
-            {
-                firstInWindow = i;
-                break;
-            }
+            _trailNewestUtc = points[^1].Timestamp;
+            var tail = end is not null && end.Timestamp > points[^1].Timestamp ? end : points[^1];
+            _frameBuilder.SeedPrevFromTrackTail(tail, now);
         }
-        if (firstInWindow >= points.Length) return [];
-        if (firstInWindow == 0) return points;
-        var trimmed = new OnaPlotter.Models.TrackPoint[points.Length - firstInWindow];
-        Array.Copy(points, firstInWindow, trimmed, 0, trimmed.Length);
-        return trimmed;
+        await _overlaysJs.SetColoredTrackAsync(OnaPlotter.Utilities.LiveTrail.After(
+            points, end, _serverTrack.MaxJoin, OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap));
     }
 
-    /// <summary>Process a server-track fetch result. Resets the
-    /// failure counter on success; increments on failure / empty.
-    /// When the counter crosses
-    /// <see cref="ServerTrackFailureExpandThreshold"/> in either
-    /// direction, kick a local-trail re-seed so the visible window
-    /// expands (on threshold cross up) or contracts (on threshold
-    /// cross down) to match the new resilience state.</summary>
-    private void UpdateServerTrackFailureCount(bool got)
-    {
-        bool wasExpanded = _consecutiveServerTrackFailures >= ServerTrackFailureExpandThreshold;
-        _consecutiveServerTrackFailures = got ? 0 : _consecutiveServerTrackFailures + 1;
-        bool isExpanded = _consecutiveServerTrackFailures >= ServerTrackFailureExpandThreshold;
-        if (wasExpanded != isExpanded)
-        {
-            // Fire-and-forget: the re-seed is a JS-interop call that
-            // shouldn't block the periodic-refresh continuation. If
-            // the page is mid-tear-down the overlay module ref is
-            // null and ReseedLocalTrailAsync no-ops safely.
-            _ = ReseedLocalTrailAsync();
-        }
-    }
-
-    /// <summary>Helm picked a new Ship-track window from the dropdown.
-    /// Persist + delegate; controller re-fetches when the layer is
-    /// visible. The bool result feeds the failure counter so a
-    /// helm-initiated reload that yields no data nudges the local
-    /// trail expansion logic same as the periodic refresh path.</summary>
+    /// <summary>Helm picked a new Ship-track window from the
+    /// dropdown.</summary>
     private async Task OnServerTrackDurationChanged(string duration)
     {
         await Settings.SetServerTrackDurationAsync(duration);
-        if (_serverTrack is not null)
-        {
-            bool got = await _serverTrack.SetDurationAsync(duration);
-            if (_serverTrack.Visible) UpdateServerTrackFailureCount(got);
-        }
+        if (_serverTrack is not null) await LoadServerTrackAsync(_serverTrack.SetDurationAsync(duration));
     }
 
     /// <summary>Helm picked a new Ship-track resolution.</summary>
     private async Task OnServerTrackResolutionChanged(string resolution)
     {
         await Settings.SetServerTrackResolutionAsync(resolution);
-        if (_serverTrack is not null)
-        {
-            bool got = await _serverTrack.SetResolutionAsync(resolution);
-            if (_serverTrack.Visible) UpdateServerTrackFailureCount(got);
-        }
+        if (_serverTrack is not null) await LoadServerTrackAsync(_serverTrack.SetResolutionAsync(resolution));
     }
 
     /// <summary>Helm flipped Ship-track "within current view".</summary>
