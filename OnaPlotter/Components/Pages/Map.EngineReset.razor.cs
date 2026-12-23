@@ -52,7 +52,7 @@ public partial class Map : IMapResetPage
     private sealed class PageEdits(Map page, bool anchorMove) : IEditSessionState
     {
         public bool IsActive => page.routeEditMode || page.polygonEditMode || page.measureActive
-            || (anchorMove && page._anchorMoveActive);
+            || (anchorMove && page._anchor.IsMoving);
     }
 
     /// <summary>Hooks the reset to the engine's health, once the map is up
@@ -164,13 +164,13 @@ public partial class Map : IMapResetPage
 
     /// <summary>The helm has something open that is not stored. A
     /// measurement is drawn again in a moment, so it does not count.</summary>
-    private bool HasInputOpen => ShapeEditing || _pinDraft is not null || regionDialogVisible || anchorEditMode
+    private bool HasInputOpen => ShapeEditing || _pinDraft is not null || regionDialogVisible || AnchorPanelOpen
         || Confirmations.IsPending;
 
     /// <summary>A request whose answer the helm has yet to hear, or an edit's
     /// draft on its way out, which would be offered again.</summary>
     private bool HasWriteUnderWay => RouteSaves.InFlight || RegionSaves.InFlight || PinSaves.InFlight
-        || _routeEditsEnding > 0 || anchorEditBusy || AnchorDrop.RequestInFlight || _anchorRaiseInFlight || _mobOpInFlight;
+        || _routeEditsEnding > 0 || _anchor.IsBusy || AnchorDrop.RequestInFlight || _anchor.IsRaising || _mobOpInFlight;
 
     /// <summary>The server took a drop or a stop and the stream has yet to
     /// show it: the warning when it never does would be lost. Only on a live

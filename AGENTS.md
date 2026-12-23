@@ -1040,7 +1040,11 @@ the C# follow.
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).
 SetMaxRadius = `PUT navigation.anchor.maxRadius {value: N}`. Raise =
-`PUT navigation.anchor.position {value: null}`. Panel uses pick-then-Set
+`PUT navigation.anchor.position {value: null}`. `AnchorWatchFlow` (one per
+visit of the Map page) has the rules: which panel is open, the order of the
+writes, and what a change from elsewhere does to an open panel. It and
+`AnchorDropFlow` alone write the anchor; `Map.Anchor.razor.cs` has the words and
+what the panel shows, `ServerAnchorController` the drawing. Panel uses pick-then-Set
 with on-map preview: chip taps fire `OnPreviewRadius` (visual only, held
 by `ServerAnchorController.PreviewRadiusAsync`, so a preview that beats
 the anchor's first draw shows with it); Set fires `OnSetRadius` (the PUT).
@@ -1095,9 +1099,10 @@ re-checks `AnchorFirstArmGuard` right before the move PUT and again before
 the radius PUT, and closes ("Alarm radius was set elsewhere") instead of
 overwriting another plotter's arm. Residual window: Signal K has no
 compare-and-set, so an arm landing between that check and the PUT still
-loses to ours. Drop / Set own the request (`anchorEditBusy`, cleared only
-by their handler); closing or suspending the panel never clears it, and a
-panel generation keeps a late completion off a replacement panel.
+loses to ours. Drop / Set own the request (`IsBusy`, cleared only by the
+command itself); closing or suspending the panel never clears it, and each
+opening is a new `AnchorPanel`, so a late answer leaves a replacement panel
+alone.
 ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
 `AnchorIncompleteTracker`, a singleton observing the client itself (the
 manager skips a disabled rule's Check) that persists the first sighting

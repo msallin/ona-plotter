@@ -73,11 +73,8 @@ public sealed class ServerAnchorController
     /// match what was pushed last.</summary>
     private bool _redraw;
 
-    /// <summary>Visible state for the page: read-only view of whether
-    /// the last sync left a server-anchor visualisation on the map.
-    /// Used by the page's <c>ToggleAnchor</c> flow to decide whether
-    /// the next tap should raise via REST (anchor on screen) or open
-    /// the Drop panel (no anchor).</summary>
+    /// <summary>Whether the last sync left the server's anchor on the
+    /// chart. Until then the panel offers no Move.</summary>
     public bool ServerAnchorDrawn => _serverAnchorDrawn;
 
     /// <summary>True while a raise awaits the server's confirmation (the
