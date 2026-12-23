@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Engine.Radar;
 
 /// <summary>
@@ -49,7 +51,7 @@ public sealed class RadarAntennaAnchor
     public static double MetresBetween(double latitudeA, double longitudeA, double latitudeB, double longitudeB)
     {
         double north = (latitudeB - latitudeA) * MetresPerDegree;
-        double east = (longitudeB - longitudeA) * MetresPerDegree * Math.Cos(latitudeB * Math.PI / 180);
+        double east = GeoMath.LongitudeDelta(longitudeA, longitudeB) * MetresPerDegree * Math.Cos(latitudeB * Math.PI / 180);
         return Math.Sqrt(north * north + east * east);
     }
 
