@@ -218,6 +218,20 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     public void GoTo(string address) => _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(address);
 
+    /// <summary>The helm dragged the anchor's handle on the Leaflet chart to
+    /// this position, as the page reads it.</summary>
+    public void DragAnchorTo(double lat, double lon) =>
+        _leaflet.Setup<AnchorLatLng?>("getAnchorMovedLatLng").SetResult(new(lat, lon));
+
+    /// <summary>Reading where the anchor was dragged to fails.</summary>
+    public void FailAnchorDrag() =>
+        _leaflet.Setup<AnchorLatLng?>("getAnchorMovedLatLng").SetException(new JSException("chart broke"));
+
+    /// <summary>The arguments of the last call of this Leaflet function; null
+    /// before the first. Read it on the page's dispatcher.</summary>
+    public IReadOnlyList<object?>? LastLeafletCall(string function) =>
+        _leaflet.Invocations[function].LastOrDefault().Arguments;
+
     /// <summary>Where the page reloaded the app to, oldest first.</summary>
     public IReadOnlyList<string> Reloads =>
         [.. _ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().History
@@ -282,8 +296,12 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>Clicks the one button in <paramref name="within"/> whose
     /// text or title is <paramref name="name"/>.</summary>
     public Task ClickAsync(string name, string within = "")
-        => Cut.FindAll($"{within} button".Trim()).Single(b => b.TextContent.Trim() == name || b.GetAttribute("title") == name)
-            .ClickAsync(new());
+        => Cut.InvokeAsync(() => Cut.FindAll($"{within} button".Trim())
+            .Single(b => b.TextContent.Trim() == name || b.GetAttribute("title") == name).ClickAsync(new()));
+
+    /// <summary>Clicks the one element <paramref name="selector"/> finds.
+    /// Found on the page's dispatcher, so no render comes in between.</summary>
+    public Task ClickElementAsync(string selector) => Cut.InvokeAsync(() => Cut.Find(selector).ClickAsync(new()));
 
     /// <summary>Opens the chart's context menu, as a long press at 47 N 8 E.</summary>
     public Task OpenContextMenuAsync() => Cut.InvokeAsync(() => Cut.Instance.OnMapContextMenu(47, 8, 100, 100, 768, 10));
@@ -315,6 +333,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
         await Cut.FindAll(".chart-item").Single(r => r.QuerySelector(".chart-name")?.TextContent.Trim() == name)
             .QuerySelector("input[type=checkbox]")!.ChangeAsync(new() { Value = on });
     }
+
+    /// <summary>The helm goes to another page.</summary>
+    public Task LeaveAsync() => _ctx.DisposeComponentsAsync();
 
     public ValueTask DisposeAsync() => _ctx.DisposeAsync();
 
