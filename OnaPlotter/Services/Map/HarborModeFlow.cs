@@ -8,8 +8,8 @@ namespace OnaPlotter.Services.Map;
 /// Switches Harbor mode, the helm's "entering or leaving a busy port", in
 /// all its places: the setting (mutes the CPA alarm, hides moored vessels),
 /// the chart (name labels) and the server's Collision Alerts plugin.
-/// <para>Safety: a chart that refuses must not leave the alarms muted while it
-/// looks as before. The switch is then taken back and the helm told.</para>
+/// <para>Safety: a chart that refuses must not leave the alarms muted, whichever
+/// way the switch went. Harbor mode is then off and the helm told.</para>
 /// </summary>
 public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseService pause,
     IToastService toasts, ILogger<HarborModeFlow> logger)
@@ -32,7 +32,7 @@ public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseSe
         }
         else
         {
-            await settings.SetHarborModeAsync(!on);
+            await settings.SetHarborModeAsync(false);
             toasts.Error(ChartRefusedMessage);
         }
         // Also after a refusal: the plugin may have been paused meanwhile.

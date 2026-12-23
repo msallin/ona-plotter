@@ -467,7 +467,7 @@ the CPA points (`cpaPointLat/Lon`, `ownCpaPointLat/Lon`), and
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
 | Chart chip                     | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `CapForSnooze`, `ThreatToWireString`) |
 | Vessel list                    | `OnaPlotter/Services/Map/VesselListBuilder.cs`            |
-| Harbor mode switch, taken back when the chart refuses | `OnaPlotter/Services/Map/HarborModeFlow.cs` |
+| Harbor mode switch, off when the chart refuses | `OnaPlotter/Services/Map/HarborModeFlow.cs` |
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
 | Quiet chip on the map          | `OnaPlotter/Components/Map/CollisionAlertsQuietChip.razor` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
