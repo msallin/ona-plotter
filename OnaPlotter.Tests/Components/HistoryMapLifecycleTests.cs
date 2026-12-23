@@ -26,7 +26,8 @@ namespace OnaPlotter.Tests.Components;
 /// Pins the History page's ownership of its map module: a page left
 /// while the module is still importing releases the module when the
 /// import lands and starts nothing on it, and a failed engine is not
-/// replaced under an open dialog.
+/// replaced under an open dialog. Also pins the points an open trip
+/// panel is given.
 /// </summary>
 public class HistoryMapLifecycleTests
 {
@@ -119,9 +120,11 @@ public class HistoryMapLifecycleTests
         return ctx;
     }
 
-    /// <summary>An hour under way.</summary>
+    /// <summary>An hour under way, from <see cref="StartLatitude"/>.</summary>
     private sealed class OneTripApi : ITrackApi
     {
+        public double StartLatitude { get; set; } = 47;
+
         public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
             => Task.FromResult<double[][]?>(null);
 
@@ -129,7 +132,7 @@ public class HistoryMapLifecycleTests
             string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
             => Task.FromResult<TrackPoint[]?>([.. Enumerable.Range(0, 60).Select(i =>
-                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), 47 + i * 0.002, 8, 4, null, null, null, null, null, null))]);
+                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), StartLatitude + i * 0.002, 8, 4, null, null, null, null, null, null))]);
     }
 
     /// <summary>A server without track history.</summary>
@@ -211,6 +214,30 @@ public class HistoryMapLifecycleTests
         naming.Resolve(false);
         await save;
         await Assert.That(nav.History.Count(h => h.Options.ForceLoad)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task The_Open_Trip_Keeps_Its_Points_Through_A_Render_And_Follows_A_New_Load()
+    {
+        var gl = new FakeGlBridge();
+        var api = new OneTripApi();
+        await using var ctx = NewContext(new ImportGate(), api, new OnaPlotter.Tests.Bench.FakeChartApi(), gl);
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table&mapEngine=gl");
+        var cut = ctx.Render<History>();
+        await WaitUntilAsync(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);
+        await cut.Find(".history-trip-row").ClickAsync(new());
+        IReadOnlyList<TrackPoint> Shown() =>
+            cut.FindComponent<Bunit.TestDoubles.Stub<TripDetailPanel>>().Instance.Parameters.Get(p => p.Points);
+
+        var opened = Shown();
+        await Assert.That(opened.Count).IsEqualTo(60);
+        cut.Render();
+        await Assert.That(ReferenceEquals(Shown(), opened)).IsTrue();
+
+        api.StartLatitude = 50;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new());
+        await WaitUntilAsync(() => Shown()[0].Latitude == 50);
+        await Assert.That(Shown().Count).IsEqualTo(60);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
