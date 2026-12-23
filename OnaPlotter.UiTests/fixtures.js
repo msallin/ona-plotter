@@ -31,9 +31,23 @@ const preserveDrawingBuffers = (page) => page.addInitScript(() => {
     };
 });
 
+/**
+ * On SLOW_CLIENT_CORES or fewer the app takes the browser for a slow client,
+ * and Leaflet draws its lines on a canvas, where a spec finds no element
+ * (README "DOM hooks").
+ */
+const FAST_CLIENT_CORES = 8;
+export const SLOW_CLIENT_CORES = 4;
+
+const reportCores = (context, cores) => context.addInitScript((count) =>
+    Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => count }), cores);
+
 export const test = base.extend({
-    page: async ({ page, baseURL, browserName }, use) => {
+    /** Cores the app sees on Leaflet; null leaves the machine's own. */
+    leafletCores: [FAST_CLIENT_CORES, { option: true }],
+    page: async ({ page, baseURL, browserName, leafletCores }, use) => {
         if (browserName === 'webkit') await preserveDrawingBuffers(page);
+        if (leafletCores && EXPECTED_ENGINE === ENGINE.leaflet) await reportCores(page.context(), leafletCores);
         if (MAP_ENGINE) {
             const goto = page.goto.bind(page);
             page.goto = (url, options) => goto(withMapEngine(url, baseURL, MAP_ENGINE), options);

@@ -24,6 +24,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// A bench measures the machine as it is.
+test.use({ leafletCores: null });
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const list = (v, fallback) => (v ?? fallback).split(',').map((s) => s.trim()).filter(Boolean);

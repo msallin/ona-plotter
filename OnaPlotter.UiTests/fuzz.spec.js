@@ -12,7 +12,7 @@
 //   FUZZ_SEED=<int>    replays a run (default: the clock)
 //   FUZZ_CLICKS=<int>  number of steps
 
-import { test, expect, EXPECTED_ENGINE } from './fixtures.js';
+import { test, expect, EXPECTED_ENGINE, SLOW_CLIENT_CORES } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
 import {
     CORS_HEADERS, SK_URL, collectErrors, dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom,
@@ -20,6 +20,9 @@ import {
 } from './helpers.js';
 import { darkChart } from './editScene.js';
 import { MAP_ONLY, loseAndRestoreContext, setCamera } from './glPixels.js';
+
+// Leaflet as a Pi runs it, its lines on a canvas.
+test.use({ leafletCores: SLOW_CLIENT_CORES });
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
 const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS ?? '40', 10);

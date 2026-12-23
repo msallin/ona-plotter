@@ -164,8 +164,11 @@ where the engine draws it, and a tap there opens its popup
 `data-ona-placed` once the engine placed it, and in `data-ona-side` how
 it sits: `below` its feature, its `tip-hidden`, empty above it). The
 feature checks that find a feature by its own element stay
-`leafletOnly`. The route specs share `routeScene.js`: a mocked route,
-saved or active, and where each engine draws its waypoints and legs.
+`leafletOnly`. `fixtures.js` makes the browser a fast client on Leaflet
+runs, so lines are elements on any runner; `smoke`, `actions` and `fuzz`
+run as a slow client (`leafletCores`), as on a Pi. The route specs share
+`routeScene.js`: a mocked route, saved or active, and where each engine
+draws its waypoints and legs.
 
 `#mapDiv` is the page's own element (Blazor renders it for every
 engine), so specs may measure it. Box-relative taps on the chart
