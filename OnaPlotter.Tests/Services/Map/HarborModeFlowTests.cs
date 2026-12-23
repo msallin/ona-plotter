@@ -49,6 +49,19 @@ public class HarborModeFlowTests
         await Assert.That(_plugin.Paused).IsEmpty();
     }
 
+    [Test]
+    public async Task A_Chart_That_Refuses_To_Leave_Harbor_Mode_Does_Not_Keep_The_Alarms_Muted()
+    {
+        await SetAsync(true, chart: null);
+
+        await SetAsync(false, new RefusingChart());
+
+        await Assert.That(_settings.HarborMode).IsFalse();
+        await Assert.That(_plugin.Paused).IsEquivalentTo([true, false],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(_toasts.Shown.Select(t => t.Message)).IsEquivalentTo([HarborModeFlow.ChartRefusedMessage]);
+    }
+
     private sealed class PauseApi : ICollisionAlertsApi
     {
         public List<bool> Paused { get; } = [];
