@@ -103,6 +103,18 @@ public class ChartApiTests
     }
 
     [Test]
+    public async Task GetAllAsync_Reads_A_Zoom_Sent_As_Text()
+    {
+        var body = """{ "noaa": { "tilemapUrl": "https://noaa/{z}/{x}/{y}", "minzoom": "3", "maxzoom": 18 } }""";
+        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+
+        var noaa = (await api.GetAllAsync()).Single(c => c.Identifier == "noaa");
+
+        await Assert.That(noaa.MinZoom).IsEqualTo(3);
+        await Assert.That(noaa.MaxZoom).IsEqualTo(18);
+    }
+
+    [Test]
     public async Task GetAllAsync_Lists_Vector_Chart_With_Its_RenderKind()
     {
         // @signalk/charts-plugin lists an .mbtiles vector chart as type
