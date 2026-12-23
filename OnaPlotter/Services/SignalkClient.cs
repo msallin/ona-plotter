@@ -586,7 +586,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         _seeding = new SignalkConnectSeeding(http, baseUrl, data, ais,
             setSelfContext: _dispatcher.SetSelfContext,
             onDataChanged: RaiseDataChanged,
-            loggerFactory);
+            loggerFactory, time);
         _headingPreference = new HeadingPreferenceSync(settings, data, RaiseDataChanged);
         _freshness = new InstrumentFreshnessWatch(data, time, Resume, RaiseFreshnessChanged);
 

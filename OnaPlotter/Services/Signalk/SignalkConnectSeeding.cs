@@ -8,26 +8,29 @@ namespace OnaPlotter.Services.Signalk;
 /// connect. SignalK subscriptions only deliver changes, so state that
 /// was already settled before the socket opened (vessel names, the
 /// self URN, an active route, the design draft, the Collision Alerts
-/// pause flag) is fetched once per connect; vessel names are re-polled
-/// while any target is unnamed, and the tide forecast is refreshed
-/// while a tide plugin publishes.
+/// pause flag) is fetched once per connect; vessel names are read
+/// again, ever less often, while any target is unnamed, and the tide
+/// forecast is refreshed while a tide plugin publishes.
 /// Every call is fire-and-forget and best-effort: a failure leaves the
 /// value to arrive through live deltas.
 /// </summary>
 internal sealed class SignalkConnectSeeding
 {
     /// <summary>
-    /// How often to re-poll <c>/signalk/v1/api/vessels</c> for AIS
-    /// identity while at least one tracked vessel is unnamed. AIS Type 5
-    /// static is broadcast every 6 minutes; a 2 minute cadence pulls the
-    /// name in within one static cycle once SK has it while staying cheap
-    /// on the network. Self-throttles via
-    /// <see cref="AisStore.HasUnnamedAisVessels"/> so a fully-named chart
-    /// never hits the endpoint at all.
+    /// First wait before <c>/signalk/v1/api/vessels</c> is read again for
+    /// the names of unnamed targets. The answer holds every vessel the
+    /// server knows, and many small craft never send a name, so each read
+    /// that names nobody doubles the wait, up to
+    /// <see cref="VesselNamesLongestWait"/>. A read that named a target, or
+    /// a time without unnamed ones, brings the first wait back. A new
+    /// unnamed target does not: in a busy harbour one shows up all the
+    /// time, and its name normally comes with the stream.
     /// </summary>
-    private static readonly TimeSpan VesselNamesReseedInterval = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan VesselNamesFirstWait = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan VesselNamesLongestWait = TimeSpan.FromMinutes(16);
 
     private readonly AisStore _ais;
+    private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly SignalkDraftSeeder _draft;
     private readonly SignalkSelfContextSeeder _selfContext;
@@ -40,9 +43,11 @@ internal sealed class SignalkConnectSeeding
     // because their callbacks bind to this connection's client; each
     // still gets its own category logger from the factory.
     public SignalkConnectSeeding(HttpClient http, ISignalKBaseUrl baseUrl, NavigationData data,
-        AisStore ais, Action<string?> setSelfContext, Action onDataChanged, ILoggerFactory loggerFactory)
+        AisStore ais, Action<string?> setSelfContext, Action onDataChanged, ILoggerFactory loggerFactory,
+        TimeProvider time)
     {
         _ais = ais;
+        _time = time;
         _logger = loggerFactory.CreateLogger<SignalkConnectSeeding>();
         _draft = new SignalkDraftSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkDraftSeeder>(), onDataChanged);
@@ -66,9 +71,9 @@ internal sealed class SignalkConnectSeeding
     /// name loop ends with it.</summary>
     public void StartOnConnect(CancellationToken ct)
     {
-        // Static AIS identity received before we connected is never
-        // replayed over the stream; without this vessels show a bare
-        // MMSI on first paint.
+        // Not every server replays the static AIS identity it holds from
+        // before we connected; without this vessels show a bare MMSI
+        // there on first paint.
         _ = _vesselNames.SeedAsync(ct);
 
         // Some servers update a vessel's name in their tree without
@@ -102,13 +107,14 @@ internal sealed class SignalkConnectSeeding
 
     private async Task PeriodicVesselNamesReseedAsync(CancellationToken ct)
     {
+        var wait = VesselNamesFirstWait;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(VesselNamesReseedInterval, ct);
-                if (!_ais.HasUnnamedAisVessels()) continue;
-                await _vesselNames.SeedAsync(ct);
+                await Task.Delay(wait, _time, ct);
+                bool isWorthReadingSoon = !_ais.HasUnnamedAisVessels() || await _vesselNames.SeedAsync(ct);
+                wait = isWorthReadingSoon ? VesselNamesFirstWait : Longer(wait);
             }
             catch (OperationCanceledException)
             {
@@ -119,9 +125,13 @@ internal sealed class SignalkConnectSeeding
             {
                 // A transient failure (network blip, REST 5xx) must not
                 // end the re-seed for the rest of the session.
+                wait = Longer(wait);
                 _logger.LogWarning(ex,
                     "Periodic AIS-name re-seed failed; will retry on next interval");
             }
         }
     }
+
+    private static TimeSpan Longer(TimeSpan wait) =>
+        wait * 2 < VesselNamesLongestWait ? wait * 2 : VesselNamesLongestWait;
 }
