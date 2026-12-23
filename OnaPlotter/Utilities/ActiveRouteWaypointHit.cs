@@ -40,9 +40,6 @@ public static class ActiveRouteWaypointHit
         if (!double.IsFinite(metersPerPixel) || metersPerPixel <= 0) return null;
         if (!double.IsFinite(hitRadiusPx) || hitRadiusPx <= 0) return null;
 
-        // Haversine rather than RouteProgress.FindClosestWaypointIndex: the
-        // latter compares squared degrees, which can't be held against a
-        // reach in metres.
         int best = -1;
         double bestMeters = double.PositiveInfinity;
         for (int i = 0; i < coords.Length; i++)

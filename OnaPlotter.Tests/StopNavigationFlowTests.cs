@@ -24,6 +24,7 @@ public class StopNavigationFlowTests
     /// delta landing before its answer), or hold the clear open.</summary>
     private sealed class FakeCourseApi : ICourseApi
     {
+        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public int ClearCalls { get; private set; }
         public ApiResult ClearResult { get; set; } = ApiResult.Ok;
         public Exception? ClearThrows { get; set; }
@@ -55,8 +56,6 @@ public class StopNavigationFlowTests
 
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default)
             => throw new NotImplementedException();
-        public Task<ApiResult> AdvanceActiveRouteAsync(CancellationToken ct = default)
-            => throw new NotImplementedException();
         public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default)
             => throw new NotImplementedException();
     }
@@ -81,7 +80,7 @@ public class StopNavigationFlowTests
         public void Advance(double seconds) => Time.Advance(TimeSpan.FromSeconds(seconds));
 
         /// <summary>The server reports a route course; raises the data change.</summary>
-        public void Route(string href, double lat, double lon, int pointIndex, bool? reverse = null)
+        public void Route(string href, double lat, double lon, int? pointIndex, bool? reverse = null)
         {
             SetRoute(Data, href, lat, lon, pointIndex, reverse);
             Client.RaiseDataChanged();
@@ -114,12 +113,12 @@ public class StopNavigationFlowTests
         public void Dispose() => Flow.Dispose();
     }
 
-    private static void SetRoute(NavigationData data, string href, double lat, double lon, int pointIndex, bool? reverse)
+    private static void SetRoute(NavigationData data, string href, double lat, double lon, int? pointIndex, bool? reverse)
     {
         data.ClearCourse();
         data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href);
         data.ApplyCourseNextPointPosition(lat, lon);
-        data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, pointIndex);
+        if (pointIndex is int p) data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, p);
         if (reverse is bool r) data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse, r);
     }
 
@@ -644,15 +643,26 @@ public class StopNavigationFlowTests
     }
 
     [Test]
-    public async Task Stop_Route_Replaced_By_A_Course_To_Its_Next_Point_Counts_As_Stopped()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Stop_Route_Whose_Next_Point_Goes_After_It_Ends_Quietly_Only_Once_Both_Are_Gone(bool pointGoes)
     {
-        // The route is gone but a go-to to the same point is active: a
-        // different course, though the next point did not move.
+        // The server sends the end of the route and of its next point as two
+        // changes: in between it looks like a go-to the same point.
         using var rig = await StoppedRouteAsync();
 
         rig.Point(54.6, 11.3);
+        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Warnings).IsEmpty();
+        if (pointGoes) rig.Confirm();
+        else rig.Advance(6);
 
-        await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
+        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Warnings)
+            .IsEquivalentTo(pointGoes ? [] : new[] { StopNavigationFlow.StopNotConfirmedWarning });
+        // Undo brings the route back, not the point.
+        await rig.Flow.UndoAsync();
+        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 1, false)]);
     }
 
     // --- Cancel and Undo -----------------------------------------------------
@@ -796,6 +806,19 @@ public class StopNavigationFlowTests
         await rig.Flow.UndoAsync();
 
         await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 1, false)]);
+    }
+
+    [Test]
+    public async Task Undo_Of_A_Route_On_An_Unknown_Leg_Is_Not_Offered()
+    {
+        using var rig = new Rig();
+        rig.Route(R1, 54.6, 11.3, null);
+
+        var stopped = await rig.Flow.RequestStopAsync();
+
+        await Assert.That(stopped).IsEqualTo(new StopNavigationResult(StopNavigationOutcome.Stopped, CanUndo: false));
+        await Assert.That((await rig.Flow.UndoAsync()).Success).IsFalse();
+        await Assert.That(rig.Api.RoutesSet).IsEmpty();
     }
 
     [Test]

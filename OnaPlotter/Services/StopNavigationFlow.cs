@@ -39,13 +39,17 @@ public readonly record struct StopNavigationResult(
 /// pair with <see cref="Reverse"/> restores the same leg.
 /// </summary>
 /// <param name="RouteId">Id of the active route; null for a course to a point.</param>
-/// <param name="PointIndex">Leg of the route (its next point), 0 when unknown.</param>
+/// <param name="PointIndex">Leg of the route (its next point); null when unknown.</param>
 /// <param name="Reverse">The route was followed in reverse.</param>
 /// <param name="Latitude">Next-point latitude.</param>
 /// <param name="Longitude">Next-point longitude.</param>
 public readonly record struct StoppedCourse(
-    string? RouteId, int PointIndex, bool Reverse, double Latitude, double Longitude)
+    string? RouteId, int? PointIndex, bool Reverse, double Latitude, double Longitude)
 {
+    /// <summary>Whether the course can be set again as it was. A route on
+    /// an unknown leg cannot: any leg would be a guess.</summary>
+    public bool CanRestore => RouteId is null || PointIndex is not null;
+
     /// <summary>The course <paramref name="data"/> holds; null when no
     /// course is active.</summary>
     /// <param name="data">Current course state.</param>
@@ -54,7 +58,7 @@ public readonly record struct StoppedCourse(
         if (data.CourseNextPointLatitude is not double lat
             || data.CourseNextPointLongitude is not double lon) return null;
         string? routeId = data.ActiveRouteHref is { Length: > 0 } href ? SignalKUrls.ExtractRouteId(href) : null;
-        return new(routeId, data.ActiveRoutePointIndex ?? 0, data.ActiveRouteReverse ?? false, lat, lon);
+        return new(routeId, data.ActiveRoutePointIndex, data.ActiveRouteReverse ?? false, lat, lon);
     }
 }
 
@@ -242,7 +246,7 @@ public sealed class StopNavigationFlow : IDisposable
             Arm(new PendingStop(course, now, gone ? now : null, gone));
         }
         Changed?.Invoke();
-        return new(StopNavigationOutcome.Stopped, CanUndo: stopped is not null);
+        return new(StopNavigationOutcome.Stopped, CanUndo: stopped is { CanRestore: true });
     }
 
     /// <summary>
@@ -255,8 +259,10 @@ public sealed class StopNavigationFlow : IDisposable
     {
         if (_undo is not StoppedCourse stopped)
             return Task.FromResult(ApiResult.Fail("nothing to restore"));
+        if (!stopped.CanRestore)
+            return Task.FromResult(ApiResult.Fail("the leg of the route is not known"));
         return SupersedeWithAsync(() => stopped.RouteId is { } routeId
-            ? _api.SetActiveRouteAsync(routeId, stopped.PointIndex, stopped.Reverse)
+            ? _api.SetActiveRouteAsync(routeId, stopped.PointIndex!.Value, stopped.Reverse)
             : _api.SetDestinationPositionAsync(stopped.Latitude, stopped.Longitude));
     }
 
@@ -342,7 +348,12 @@ public sealed class StopNavigationFlow : IDisposable
                 Set(p);
             return;
         }
-        if (CourseKey.Of(data) != p.Course)
+        // The server clears a route before its next point, so the first
+        // half of the clear looks like a go-to the same point.
+        bool halfCleared = p.Course.RouteHref is not null && data.ActiveRouteHref is null
+            && _undo is { } stopped && NavigationData.IsSameWaypoint((stopped.Latitude, stopped.Longitude),
+                (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
+        if (!halfCleared && CourseKey.Of(data) != p.Course)
         {
             End();
             _warning(StopReplacedWarning);
@@ -350,7 +361,7 @@ public sealed class StopNavigationFlow : IDisposable
         }
         // The stopped course is reported: the leg Undo restores is the
         // one it is on now.
-        _undo = StoppedCourse.Of(data);
+        if (!halfCleared) _undo = StoppedCourse.Of(data);
         p = p with { AbsentSince = null };
         if (!_client.IsConnected)
         {

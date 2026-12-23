@@ -1,0 +1,114 @@
+@* The finished bench run: its headline numbers, a box per memory sample
+   for the process memory the helm reads off the Safari Web Inspector
+   timeline (iPad) or ps -o rss (Pi), and the JSON with the ways to get it
+   off a device that has no console: share or copy, download, post to the
+   server. The JSON shown is the one every action hands over, the typed
+   process memory included. *@
+@using System.Globalization
+@using OnaPlotter.Services.Bench
+
+<dl class="bench-summary">
+    @foreach (var row in BenchSummary.Rows(_result))
+    {
+        <dt>@row.Label</dt>
+        <dd>@row.Value</dd>
+    }
+</dl>
+
+@if (_result.MemorySamples.Count > 0)
+{
+    <table class="bench-memory">
+        <thead>
+            <tr><th scope="col">Minute</th><th scope="col">Process MB</th></tr>
+        </thead>
+        <tbody>
+            @for (int i = 0; i < _result.MemorySamples.Count; i++)
+            {
+                int index = i;
+                var sample = _result.MemorySamples[index];
+                <tr>
+                    <td>@sample.Minute.ToString("0.##", CultureInfo.InvariantCulture)</td>
+                    <td>
+                        <input type="text" inputmode="decimal"
+                               aria-label="@($"Process memory at minute {sample.Minute.ToString("0.##", CultureInfo.InvariantCulture)}, MB")"
+                               data-bench-rss="@index"
+                               value="@RssText(sample)"
+                               @onchange="e => SetRss(index, e.Value?.ToString())" />
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (_rssError is not null)
+    {
+        <p class="bench-error" role="alert">@_rssError</p>
+    }
+}
+
+<div class="bench-actions">
+    <button type="button" class="btn btn-sm btn-primary" data-bench-action="share"
+            @onclick="() => OnShare.InvokeAsync(_json)">Share / copy</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-bench-action="download"
+            @onclick="() => OnDownload.InvokeAsync(_json)">Download</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-bench-action="post"
+            @onclick="() => OnPost.InvokeAsync(_json)">Post to server</button>
+</div>
+@if (PostStatus is not null)
+{
+    <p class="bench-post-status" role="status">@PostStatus</p>
+}
+
+<textarea class="bench-json" readonly rows="8" aria-label="Bench result JSON" data-bench-json>@_json</textarea>
+
+@code {
+    /// <summary>The run as measured; the hand-entered process memory is
+    /// kept here and merged into the JSON.</summary>
+    [Parameter, EditorRequired] public BenchResult Result { get; set; } = null!;
+
+    /// <summary>Each gets the JSON as shown.</summary>
+    [Parameter] public EventCallback<string> OnShare { get; set; }
+    [Parameter] public EventCallback<string> OnDownload { get; set; }
+    [Parameter] public EventCallback<string> OnPost { get; set; }
+
+    /// <summary>Outcome of the last post, shown under the buttons.</summary>
+    [Parameter] public string? PostStatus { get; set; }
+
+    private BenchResult? _source;
+    private BenchResult _result = null!;
+    private string _json = "";
+    private string? _rssError;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_source, Result)) return;
+        _source = Result;
+        _result = Result;
+        _json = _result.ToJson();
+        _rssError = null;
+    }
+
+    private static string RssText(MemorySample sample) =>
+        sample.ProcessRssBytes is long bytes
+            ? (bytes / (double)BenchResult.BytesPerMb).ToString("0.##", CultureInfo.InvariantCulture)
+            : "";
+
+    // "412.5" -> 412.5 MB; "" clears; a comma decimal (an iPad set to a
+    // European region) reads the same as a dot.
+    private void SetRss(int index, string? text)
+    {
+        double? mb = null;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            if (!double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+                || !double.IsFinite(v) || v < 0)
+            {
+                _rssError = $"\"{text}\" is not a size in MB";
+                return;
+            }
+            mb = v;
+        }
+        _rssError = null;
+        _result = _result.WithProcessRssMb(index, mb);
+        _json = _result.ToJson();
+    }
+}

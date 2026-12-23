@@ -37,6 +37,13 @@
                         HAZARD
                     </span>
                 }
+                @if (r.OuterRings.Count == 0 || r.IsPartial)
+                {
+                    <span class="radar-status-chip radar-status-nodata"
+                          title="The server's data for this region is not valid: what is missing is not on the chart and gives no alarm">
+                        @(r.OuterRings.Count == 0 ? "NO OUTLINE" : "PARTIAL")
+                    </span>
+                }
             </div>
             @if (!string.IsNullOrWhiteSpace(r.Description))
             {

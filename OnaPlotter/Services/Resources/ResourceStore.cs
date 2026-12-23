@@ -9,39 +9,31 @@ namespace OnaPlotter.Services.Resources;
 /// Single source of truth for SignalK <c>resources.{routes,waypoints,
 /// notes,regions}.*</c> on the helm. Composition over <see cref="SignalkClient"/>
 /// (subscribes to its <see cref="SignalkClient.OnResourceDelta"/>) and
-/// over the four <c>*Api</c> REST clients (initial load + reconnect
-/// reconcile). <c>Map.razor</c> and <c>Resources.razor</c> read from
-/// this store and subscribe to its typed change events instead of
-/// polling REST themselves.
+/// over the four <c>*Api</c> REST clients (initial load, reconnect
+/// reconcile, writes). The pages read from this store, subscribe to its
+/// typed change events and write through it.
 ///
-/// <para><b>Why this exists:</b> the helm reported a multi-plotter
-/// sync bug where editing a route on plotter A left plotter B's chart
-/// stuck on the pre-edit geometry, even though the active-WP line
-/// followed the new endpoint. Root cause: OnaPlotter never subscribed
-/// to <c>resources.*</c> deltas, so the only refresh path was a local
-/// re-fetch after the user's OWN save. The signalk-server emits
-/// resource changes as ordinary deltas (full document on PUT/POST,
-/// <c>null</c> on DELETE) - this store is the consumer that closes
-/// the loop. Standard SignalK pattern: WS delta is the invalidation
-/// signal + cache fill, REST reconcile on reconnect backfills any
-/// deltas missed during the disconnect window.</para>
+/// <para>The WS delta changes the cache as another client saves; the
+/// REST lists, read at the start and on every reconnect, bring what
+/// changed while no delta could arrive.</para>
 ///
 /// <para><b>Wire shape</b> per signalk-server's
 /// <c>buildDeltaMsg</c>: path = <c>resources.&lt;type&gt;.&lt;id&gt;</c>,
 /// value = full resource document on create / update, <c>null</c> on
-/// delete. <see cref="OnaPlotter.Services.Signalk.SignalkDeltaDispatcher"/> peels
+/// delete. A path further down, which another source may send, has one
+/// field of the resource. <see cref="OnaPlotter.Services.Signalk.SignalkDeltaDispatcher"/> peels
 /// the path into (type, id, value) and re-fires as
 /// <see cref="ISignalkClient.OnResourceDelta"/>; this store branches
 /// on type and parses value into the same DTO that the REST API
 /// returns.</para>
 ///
-/// <para><b>Architecture</b>: per-type cache + change-event behaviour
-/// lives on <see cref="ResourceTypeCache{T}"/> - this class is the
-/// composition layer that owns four instances (one per resource type),
-/// dispatches WS deltas to the right cache, and orchestrates REST
-/// reconcile across all four in parallel.</para>
+/// <para><b>Architecture</b>: <see cref="ResourceTypeCache{T}"/> holds
+/// the entries of one type and fires its events,
+/// <see cref="ResourceListReader{T}"/> reads its list and
+/// <see cref="ResourceWriter{T}"/> writes to the server; this class owns
+/// one of each per type and brings the deltas to them.</para>
 /// </summary>
-public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotter.Services.Startup.IResourceRefresher
+public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionStore, OnaPlotter.Services.Startup.IResourceRefresher
 {
     private readonly IRouteApi _routesApi;
     private readonly IWaypointApi _waypointsApi;
@@ -49,24 +41,29 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     private readonly IRegionApi _regionsApi;
     private readonly ISignalkClient _signalk;
     private readonly ILogger<ResourceStore> _logger;
+    private readonly TimeProvider _time;
 
     // Per-type caches. Each owns its own dictionary, snapshot list,
     // Changed/Removed events, and the "log subscriber-throw" guard.
     // Blazor WASM is single-threaded so these don't need locks.
-    // Shared HashSet for Replace-side membership scratch - one
-    // allocation amortised across every reconcile pass.
     private readonly ResourceTypeCache<SignalkRoute> _routeCache;
     private readonly ResourceTypeCache<SignalkWaypoint> _waypointCache;
     private readonly ResourceTypeCache<SignalkNote> _noteCache;
     private readonly ResourceTypeCache<SignalkRegion> _regionCache;
-    private readonly HashSet<string> _reconcileIdScratch = new();
 
-    /// <summary>Coalesces concurrent <see cref="RefreshAllAsync"/>
-    /// calls. Two callers (manual Refresh button + reconnect-edge
-    /// reconcile) can land at the same moment on a flaky link; without
-    /// the gate, two passes interleave their cache mutations and fire
-    /// 2x the per-row Changed events. With it, the second caller
-    /// awaits the first instead of re-issuing four REST round-trips.</summary>
+    private readonly ResourceListReader<SignalkRoute> _routeLists;
+    private readonly ResourceListReader<SignalkWaypoint> _waypointLists;
+    private readonly ResourceListReader<SignalkNote> _noteLists;
+    private readonly ResourceListReader<SignalkRegion> _regionLists;
+
+    private readonly ResourceWriter<SignalkRoute> _routeWrites;
+    private readonly ResourceWriter<SignalkWaypoint> _waypointWrites;
+    private readonly ResourceWriter<SignalkNote> _noteWrites;
+    private readonly ResourceWriter<SignalkRegion> _regionWrites;
+
+    /// <summary>The refresh that began last. <see cref="RefreshAllAsync"/>
+    /// joins it while it runs, so that several callers read the lists, tell
+    /// the pages and log once; <see cref="DisposeAsync"/> awaits it.</summary>
     private Task? _inFlightRefresh;
 
     /// <summary>True once <see cref="RefreshAllAsync"/> has completed
@@ -77,13 +74,33 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     /// flip it true with partial state.</summary>
     public bool IsLoaded { get; private set; }
 
+    private bool _isDisposed;
+
+    private readonly HashSet<string> _failedLoads = [];
+
+    /// <summary>The types ("routes", "waypoints", "notes", "regions") whose
+    /// list could not be read last time. What is here of them is from
+    /// before, or from deltas alone: possibly nothing while the server has
+    /// some. Each is read again every minute until it can be.</summary>
+    public IReadOnlySet<string> FailedLoads => _failedLoads;
+
+    /// <summary>Fires with the type after each read of its list that
+    /// failed, and when one takes it out of <see cref="FailedLoads"/>. At once:
+    /// a slow other list holds back <see cref="OnReloaded"/>.</summary>
+    public event Action<string>? FailedLoadsUpdated;
+
+    /// <summary>Whether the list of the regions was read at least once. Without
+    /// that the hazard areas here are the few that deltas brought.</summary>
+    public bool HasReadRegions => _regionLists.HasBeenRead;
+
     public ResourceStore(
         IRouteApi routes,
         IWaypointApi waypoints,
         INoteApi notes,
         IRegionApi regions,
         ISignalkClient signalk,
-        ILogger<ResourceStore> logger)
+        ILogger<ResourceStore> logger,
+        TimeProvider? time = null)
     {
         _routesApi = routes;
         _waypointsApi = waypoints;
@@ -91,6 +108,7 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
         _regionsApi = regions;
         _signalk = signalk;
         _logger = logger;
+        _time = time ?? TimeProvider.System;
 
         // Per-cache content-equality functions enable source-side
         // dedup: a reconnect-edge reconcile that finds the server's
@@ -102,11 +120,23 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
         _routeCache = new ResourceTypeCache<SignalkRoute>(
             "route", logger, ResourceContentEquality.RouteEquals);
         _waypointCache = new ResourceTypeCache<SignalkWaypoint>(
-            "waypoint", logger, ResourceContentEquality.WaypointEquals);
+            "waypoint", logger, ResourceContentEquality.WaypointEquals,
+            // It may be a person overboard.
+            hasPlace: w => w.Latitude is not null && w.Longitude is not null);
         _noteCache = new ResourceTypeCache<SignalkNote>(
             "note", logger, ResourceContentEquality.NoteEquals);
         _regionCache = new ResourceTypeCache<SignalkRegion>(
             "region", logger, ResourceContentEquality.RegionEquals);
+
+        _routeLists = new("routes", _routeCache, routes.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
+        _waypointLists = new("waypoints", _waypointCache, waypoints.GetAllAsync, w => w.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
+        _noteLists = new("notes", _noteCache, notes.GetAllAsync, n => n.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
+        _regionLists = new("regions", _regionCache, regions.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
+
+        _routeWrites = new(_routeLists, routes.GetAsync, routes.DeleteAsync, _time);
+        _waypointWrites = new(_waypointLists, waypoints.GetAsync, waypoints.DeleteAsync, _time);
+        _noteWrites = new(_noteLists, notes.GetAsync, notes.DeleteAsync, _time);
+        _regionWrites = new(_regionLists, regions.GetAsync, regions.DeleteAsync, _time);
 
         _signalk.OnResourceDelta += HandleResourceDelta;
         _signalk.OnConnectionChanged += HandleConnectionChange;
@@ -150,8 +180,83 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
         // when they differ (e.g. the server stamped a later CreatedAt
         // because the offline retry took a while to land), the echo
         // fires a redraw with the server's canonical version.
-        _waypointCache.Apply(wp.Id, wp);
+        _waypointCache.ApplyLocal(wp.Id, wp);
     }
+
+    /// <inheritdoc/>
+    public void ConfirmLocal(string id) => _waypointCache.Confirm(id);
+
+    // --- Writes --------------------------------------------------------
+    //
+    // Every page writes through here (ResourceWriter). A create is a PUT at an
+    // id the app chose (ResourceId.New): the same id again after a lost answer
+    // leaves one resource, not two.
+
+    /// <summary>Creates a circle region and puts it in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkRegion>> CreateCircleRegionAsync(NewRegion region,
+        double lat, double lon, double radiusMeters, CancellationToken ct = default) =>
+        _regionWrites.CreateAsync(region.Id, () => _regionsApi.CreateCircleAsync(region, lat, lon, radiusMeters, ct), ct);
+
+    /// <summary>Creates a polygon region and puts it in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkRegion>> CreatePolygonRegionAsync(NewRegion region,
+        double[][] vertices, CancellationToken ct = default) =>
+        _regionWrites.CreateAsync(region.Id, () => _regionsApi.CreatePolygonAsync(region, vertices, ct), ct);
+
+    /// <summary>Writes an edit over the region as the server has it now and
+    /// puts the result in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkRegion>> UpdateRegionAsync(string id, RegionEdit edit, CancellationToken ct = default) =>
+        _regionWrites.UpdateAsync(id, stored => _regionsApi.UpdatePolygonAsync(stored, edit, ct), ct);
+
+    /// <summary>Deletes a region on the server, then from the cache.</summary>
+    public Task<ApiResult> DeleteRegionAsync(string id) => _regionWrites.DeleteAsync(id);
+
+    /// <summary>Creates a route at <paramref name="id"/> and puts it in the
+    /// cache. With <paramref name="copyOf"/> it keeps what the other values do
+    /// not replace of that one.</summary>
+    public Task<ResourceWriteResult<SignalkRoute>> CreateRouteAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null,
+        CancellationToken ct = default) =>
+        _routeWrites.CreateAsync(id,
+            () => _routesApi.CreateAsync(id, name, coordsLatLon, pointMeta, description, copyOf, ct), ct);
+
+    /// <summary>Writes an edit over the route as the server has it now and
+    /// puts the result in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkRoute>> UpdateRouteAsync(string id, RouteChanges changes, CancellationToken ct = default) =>
+        _routeWrites.UpdateAsync(id, stored => _routesApi.UpdateAsync(stored, changes, ct), ct);
+
+    /// <summary>Deletes a route on the server, then from the cache.</summary>
+    public Task<ApiResult> DeleteRouteAsync(string id) => _routeWrites.DeleteAsync(id);
+
+    /// <summary>Creates a waypoint and puts it in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkWaypoint>> CreateWaypointAsync(NewWaypoint waypoint, CancellationToken ct = default) =>
+        _waypointWrites.CreateAsync(waypoint.Id, () => _waypointsApi.CreateAsync(waypoint, ct), ct);
+
+    /// <summary>Writes a new name and description, null for what is left alone,
+    /// over the waypoint as the server has it now and puts the result in the
+    /// cache. Refused for a MOB waypoint.</summary>
+    public Task<ResourceWriteResult<SignalkWaypoint>> UpdateWaypointAsync(
+        string id, string? name, string? description, CancellationToken ct = default) =>
+        _waypointWrites.UpdateAsync(id, stored => stored.IsMob
+            ? Task.FromResult(ResourceWriteResult<SignalkWaypoint>.Refused("it is a MOB waypoint (correlation preserved)"))
+            : _waypointsApi.UpdateAsync(stored, name, description, ct), ct);
+
+    /// <summary>Deletes a waypoint on the server, then from the cache. Also a
+    /// MOB one: whether that may go is up to the page.</summary>
+    public Task<ApiResult> DeleteWaypointAsync(string id) => _waypointWrites.DeleteAsync(id);
+
+    /// <summary>Creates a note and puts it in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkNote>> CreateNoteAsync(NewNote note, CancellationToken ct = default) =>
+        _noteWrites.CreateAsync(note.Id, () => _notesApi.CreateAsync(note, ct), ct);
+
+    /// <summary>Writes a new title and description, null for what is left
+    /// alone, over the note as the server has it now and puts the result in the
+    /// cache.</summary>
+    public Task<ResourceWriteResult<SignalkNote>> UpdateNoteAsync(
+        string id, string? title, string? description, CancellationToken ct = default) =>
+        _noteWrites.UpdateAsync(id, stored => _notesApi.UpdateAsync(stored, title, description, ct), ct);
+
+    /// <summary>Deletes a note on the server, then from the cache.</summary>
+    public Task<ApiResult> DeleteNoteAsync(string id) => _noteWrites.DeleteAsync(id);
 
     // --- Change events (per type) ------------------------------------
     //
@@ -217,10 +322,66 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
         remove { _regionCache.Removed -= value; }
     }
 
-    /// <summary>One coalesced event for "a refresh just landed". Useful
+    /// <summary>What the server changed to data that Ona cannot use. A route
+    /// or note is not in the store any more, a waypoint is as it was. Not a
+    /// region: that is in the store with what is left of it.</summary>
+    public IEnumerable<UnusableResource> Unusable =>
+    [
+        .. UnusableOf(_routeCache, r => r.Name),
+        .. UnusableOf(_waypointCache, w => w.Name),
+        .. UnusableOf(_noteCache, n => n.Title),
+    ];
+
+    private static IEnumerable<UnusableResource> UnusableOf<T>(ResourceTypeCache<T> cache, Func<T, string?> name)
+        where T : class =>
+        cache.Unusable.Select(e => new UnusableResource(cache.TypeLabel, e.Key,
+            name(e.Value) is { Length: > 0 } given ? given : e.Key, cache.Get(e.Key) is not null));
+
+    /// <summary>Fires when <see cref="Unusable"/> changed.</summary>
+    public event Action? OnUnusableChanged
+    {
+        add
+        {
+            _routeCache.UnusableChanged += value;
+            _waypointCache.UnusableChanged += value;
+            _noteCache.UnusableChanged += value;
+        }
+        remove
+        {
+            _routeCache.UnusableChanged -= value;
+            _waypointCache.UnusableChanged -= value;
+            _noteCache.UnusableChanged -= value;
+        }
+    }
+
+    /// <summary>One coalesced event for "a refresh just landed", or the list
+    /// of one type was read again, or could not be. Useful
     /// for components that want to re-render their full list after the
     /// REST reconcile rather than wiring four typed handlers.</summary>
     public event Action? OnReloaded;
+
+    // Not before the first refresh is through, which fires it at its end.
+    private void TellReloaded()
+    {
+        if (IsLoaded) Fire(OnReloaded, nameof(OnReloaded));
+    }
+
+    private void FireFailedLoadsUpdated(string type) => Fire(FailedLoadsUpdated, h => h(type), nameof(FailedLoadsUpdated));
+
+    private void Fire(Action? handlers, string name) => Fire(handlers, static h => h(), name);
+
+    private void Fire<TDelegate>(TDelegate? handlers, Action<TDelegate> call, string name) where TDelegate : Delegate
+    {
+        if (_isDisposed) return;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { call(handler); }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[resources] {Event} subscriber threw", name);
+            }
+        }
+    }
 
     // --- REST reconcile ----------------------------------------------
 
@@ -231,11 +392,14 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     /// ids dropped from the server, and a final <see cref="OnReloaded"/>
     /// at the end.
     ///
-    /// <para>Called from app startup (after DI build) and from
-    /// <see cref="HandleConnectionChange"/> on every WS reconnect to
-    /// backfill deltas missed during the disconnect window. Per-type
+    /// <para>Called at app startup and by the Resources page. A reconnect
+    /// reads the lists too, but anew, to backfill the deltas missed during the
+    /// disconnect window (<see cref="HandleConnectionChange"/>). Per-type
     /// failures (one API down) degrade gracefully: that type keeps its
-    /// previous cache; other types refresh normally.</para>
+    /// previous cache and is read again a minute later; other types
+    /// refresh normally. A resource that a
+    /// delta changed while the lists were read keeps the delta's
+    /// version, the newer of the two.</para>
     ///
     /// <param name="cause">Free-form tag describing why the reconcile
     /// fired - "startup", "reconnect", "page-mount", "manual",
@@ -244,58 +408,39 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     /// "ah, the reconcile that just landed was the reconnect-edge
     /// one" without correlating timestamps.</param>
     /// </summary>
-    public Task RefreshAllAsync(string cause = "manual", CancellationToken ct = default)
+    public Task RefreshAllAsync(string cause = "manual")
     {
-        // Coalesce concurrent callers. Two paths can call this at the
-        // same moment on a flaky link: the manual Refresh button and
-        // the reconnect-edge reconcile. Returning the in-flight Task
-        // means the second caller awaits the first's REST round-trip
-        // (and observes the same per-type events) instead of issuing
-        // 4 more parallel GETs and racing the cache mutations. The
-        // second caller's cause string is dropped on the floor; the
-        // first cause wins, which matches the actual story (the
-        // first call did the work).
+        // The cause of the one that runs is what gets logged.
         if (_inFlightRefresh is { IsCompleted: false } running) return running;
-        _inFlightRefresh = RefreshAllCoreAsync(cause, ct);
-        return _inFlightRefresh;
+        return _inFlightRefresh = RefreshAllCoreAsync(cause, isAnew: false);
     }
 
-    private static readonly ResourceTypeCache<SignalkRoute>.ReplaceCounts ZeroCounts = default;
+    /// <summary><see cref="RefreshAllAsync"/> with lists that are read from
+    /// now on: one that is being read may be older than what the caller knows
+    /// of. Each type waits for its own at most.</summary>
+    public Task RefreshAllAnewAsync(string cause) =>
+        _inFlightRefresh = RefreshAllCoreAsync(cause, isAnew: true);
 
-    private async Task RefreshAllCoreAsync(string cause, CancellationToken ct)
+    // isAnew: with lists that are read from now on, not ones being read.
+    private async Task RefreshAllCoreAsync(string cause, bool isAnew)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         _logger.LogInformation("[resources] reconcile started cause={Cause}", cause);
 
-        var routesTask = SafeFetch(() => _routesApi.GetAllAsync(ct), "routes");
-        var waypointsTask = SafeFetch(() => _waypointsApi.GetAllAsync(ct), "waypoints");
-        var notesTask = SafeFetch(() => _notesApi.GetAllAsync(ct), "notes");
-        var regionsTask = SafeFetch(() => _regionsApi.GetAllAsync(ct), "regions");
+        // Each type as soon as its own list is in: the hazard areas do not
+        // wait for a slow list of notes.
+        var routesTask = isAnew ? _routeLists.ReadAnewAsync() : _routeLists.ReadAsync();
+        var waypointsTask = isAnew ? _waypointLists.ReadAnewAsync() : _waypointLists.ReadAsync();
+        var notesTask = isAnew ? _noteLists.ReadAnewAsync() : _noteLists.ReadAsync();
+        var regionsTask = isAnew ? _regionLists.ReadAnewAsync() : _regionLists.ReadAsync();
         await Task.WhenAll(routesTask, waypointsTask, notesTask, regionsTask);
-
-        var routeCounts = routesTask.Result is { } routes
-            ? _routeCache.Replace(routes, r => r.Id, _reconcileIdScratch)
-            : ZeroCounts;
-        var waypointCounts = waypointsTask.Result is { } waypoints
-            ? _waypointCache.Replace(waypoints, w => w.Id, _reconcileIdScratch)
-            : default;
-        var noteCounts = notesTask.Result is { } notes
-            ? _noteCache.Replace(notes, n => n.Id, _reconcileIdScratch)
-            : default;
-        var regionCounts = regionsTask.Result is { } regions
-            ? _regionCache.Replace(regions, r => r.Id, _reconcileIdScratch)
-            : default;
+        if (_isDisposed) return;
+        var (routeCounts, waypointCounts, noteCounts, regionCounts) =
+            (routesTask.Result, waypointsTask.Result, notesTask.Result, regionsTask.Result);
 
         bool firstLoad = !IsLoaded;
         IsLoaded = true;
-        if (OnReloaded is { } reloaded)
-        {
-            try { reloaded.Invoke(); }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[resources] OnReloaded subscriber threw");
-            }
-        }
+        TellReloaded();
 
         _logger.LogInformation(
             "[resources] reconcile complete cause={Cause} in {ElapsedMs}ms first_load={FirstLoad} " +
@@ -310,13 +455,15 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
             _regionCache.Count, regionCounts.Added, regionCounts.Updated, regionCounts.Removed);
     }
 
-    private async Task<List<T>?> SafeFetch<T>(Func<Task<List<T>>> fetch, string label)
+    /// <summary>The reads that deltas or failed reads asked for, or null when
+    /// none runs or waits, for tests to await.</summary>
+    internal Task? ReRead
     {
-        try { return await fetch(); }
-        catch (Exception ex)
+        get
         {
-            _logger.LogWarning(ex, "[resources] {Label} REST fetch failed", label);
-            return null;
+            Task[] running = [.. new[] { _routeLists.ReRead, _waypointLists.ReRead, _noteLists.ReRead, _regionLists.ReRead }
+                .OfType<Task>()];
+            return running.Length == 0 ? null : Task.WhenAll(running);
         }
     }
 
@@ -347,45 +494,112 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     }
 
     private void HandleRouteDelta(string id, JsonElement value) =>
-        ApplyDelta("route", id, value, _routeCache, ResourceNormalizer.Route);
+        ApplyDelta(id, value, _routeLists, ResourceNormalizer.Route);
 
     private void HandleWaypointDelta(string id, JsonElement value) =>
-        ApplyDelta("waypoint", id, value, _waypointCache, ResourceNormalizer.Waypoint);
+        ApplyDelta(id, value, _waypointLists, ResourceNormalizer.Waypoint);
 
     private void HandleNoteDelta(string id, JsonElement value) =>
-        ApplyDelta("note", id, value, _noteCache, ResourceNormalizer.Note);
+        ApplyDelta(id, value, _noteLists, ResourceNormalizer.Note);
 
     private void HandleRegionDelta(string id, JsonElement value) =>
-        ApplyDelta("region", id, value, _regionCache, ResourceNormalizer.Region);
+        ApplyDelta(id, value, _regionLists, ResourceNormalizer.Region, ResourceNormalizer.ReadRegion);
+
+    // Whether the id is a path to one field of a resource, not a resource
+    // whose id has a dot. A field of the feature may look like a resource:
+    // "g1.feature.properties" = { "position": ... }
+    private static bool IsField<T>(string id, JsonElement value, ResourceTypeCache<T> cache) where T : class =>
+        id.Contains('.') && cache.Get(id) is null
+        && (id.Contains(".feature.", StringComparison.OrdinalIgnoreCase)
+            || (ResourceNormalizer.Field(value, "feature").ValueKind == JsonValueKind.Undefined
+                && ResourceNormalizer.Field(value, "position").ValueKind == JsonValueKind.Undefined));
+
+    // The cached resource that a path to a field is in.
+    // "g1.feature.geometry" -> "g1"
+    private static string? ParentOf<T>(string path, ResourceTypeCache<T> cache) where T : class
+    {
+        for (int dot = path.LastIndexOf('.'); dot > 0; dot = path.LastIndexOf('.', dot - 1))
+        {
+            if (cache.Get(path[..dot]) is not null) return path[..dot];
+        }
+        return null;
+    }
 
     /// <summary>Applies one resource delta: <c>null</c> removes the
-    /// entry, anything else is deserialised and normalised exactly as
-    /// the REST load does (a null from <paramref name="normalize"/>
-    /// means "not renderable", leaving the cache untouched). Any
-    /// failure is logged per id and leaves the cache as it was, so one
-    /// malformed document can't escape into the delta dispatcher.</summary>
-    private void ApplyDelta<T>(string kind, string id, JsonElement value,
-        ResourceTypeCache<T> cache, Func<string, T, T?> normalize) where T : class, IStoredResource
+    /// entry, the path to a field changes that field of the stored
+    /// resource (or has the list read again, when that is not here),
+    /// anything else is deserialised and normalised exactly as
+    /// the REST load does. One that cannot be read (logged per id, never
+    /// thrown into the delta dispatcher) or drawn (a null from
+    /// <paramref name="normalize"/>) is refused: its earlier version is not
+    /// what the server has (<see cref="Unusable"/>). A region is never
+    /// refused either way: a hazard alarm must not go on by an outline the
+    /// server no longer has.</summary>
+    private void ApplyDelta<T>(string id, JsonElement value,
+        ResourceListReader<T> lists, Func<string, T, T?> normalize,
+        Func<JsonElement, T?>? read = null) where T : class, IStoredResource
     {
-        if (value.ValueKind == JsonValueKind.Null)
+        var cache = lists.Cache;
+        if (IsField(id, value, cache)) ApplyFieldDelta(id, value, lists, normalize, read);
+        else if (value.ValueKind == JsonValueKind.Null) cache.Remove(id);
+        // Clone: the delta's document is the frame's, and the model
+        // keeps this JSON (IStoredResource) past the frame.
+        else if (ReadOrNull(id, value.Clone(), cache, normalize, read) is { } entry) cache.Apply(id, entry);
+        else cache.Refuse(id);
+    }
+
+    private void ApplyFieldDelta<T>(string id, JsonElement value,
+        ResourceListReader<T> lists, Func<string, T, T?> normalize,
+        Func<JsonElement, T?>? read) where T : class, IStoredResource
+    {
+        var cache = lists.Cache;
+        if (ParentOf(id, cache) is { } parent)
         {
-            cache.Remove(id);
-            return;
+            // Clone: see ApplyDelta.
+            var field = new ResourceField(id[(parent.Length + 1)..], value.Clone());
+            if (cache.Change(parent, field, WithFields)) return;
         }
+        // It may be the removal of a resource whose id has a dot.
+        else if (value.ValueKind == JsonValueKind.Null) cache.Remove(id);
+        // The field alone is no resource, and the rest of it is not here
+        // (yet), or of no use.
+        lists.RequestReRead();
+
+        T? WithFields(string entryId, T was, IReadOnlyList<ResourceField> fields)
+        {
+            JsonElement now;
+            try
+            {
+                // One the app built itself has no JSON to change.
+                if (was.Stored is not { } stored) return was;
+                now = fields.Aggregate(stored, (json, field) => ResourceBodyMerge.WithField(json, field.Path, field.Value));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                // Not what the server has, but it is here: a hazard stays.
+                LogUnread(ex, cache.TypeLabel, entryId);
+                return was;
+            }
+            return ReadOrNull(entryId, now, cache, normalize, read);
+        }
+    }
+
+    private T? ReadOrNull<T>(string id, JsonElement json, ResourceTypeCache<T> cache,
+        Func<string, T, T?> normalize, Func<JsonElement, T?>? read) where T : class, IStoredResource
+    {
         try
         {
-            // Clone: the delta's document is the frame's, and the model
-            // keeps this JSON (IStoredResource) past the frame.
-            var doc = ResourceNormalizer.Read<T>(value.Clone());
-            if (doc is null) return;
-            if (normalize(id, doc) is { } normalized)
-                cache.Apply(id, normalized);
+            return (read ?? ResourceNormalizer.Read<T>)(json) is { } doc ? normalize(id, doc) : null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            _logger.LogWarning(ex, "[resources] {Kind} delta parse failed for id '{Id}'", kind, id);
+            LogUnread(ex, cache.TypeLabel, id);
+            return null;
         }
     }
+
+    private void LogUnread(Exception ex, string kind, string id) =>
+        _logger.LogWarning(ex, "[resources] {Kind} delta parse failed for id '{Id}'", kind, id);
 
     // --- Reconnect reconcile -----------------------------------------
 
@@ -419,26 +633,15 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
         if (!transitionedToConnected) return;
         _logger.LogInformation("[resources] WS reconnected - kicking REST reconcile to backfill missed deltas");
 
-        // Kick the reconcile and stash the Task on LastReconcileTask
-        // so tests can await it.
-        //
-        // NOTE on threading: the synchronous prefix of
-        // ReconcileOnReconnectAsync (the SafeFetch task allocations +
-        // the first Task.WhenAll await) runs INLINE on whichever
-        // thread fired OnConnectionChanged, without a Task.Run wrap.
-        // On Blazor WASM that's a no-op (single-threaded); on the
-        // receive loop's connection-edge invoke the pre-await
-        // synchronous prefix is just task construction, so the loop
-        // doesn't appreciably stall. The catch-all inside
-        // ReconcileOnReconnectAsync still prevents an unobserved
-        // exception from escaping into the OnConnectionChanged
-        // invoker chain.
+        // Runs inline up to its first await, on the receive loop: that only
+        // starts the four requests.
         LastReconcileTask = ReconcileOnReconnectAsync();
     }
 
     private async Task ReconcileOnReconnectAsync()
     {
-        try { await RefreshAllAsync(cause: "reconnect"); }
+        // Anew: a refresh that runs may have lists from before the link was lost.
+        try { await RefreshAllAnewAsync("reconnect"); }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[resources] reconcile-on-reconnect failed");
@@ -449,22 +652,13 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, OnaPlotte
     {
         _signalk.OnResourceDelta -= HandleResourceDelta;
         _signalk.OnConnectionChanged -= HandleConnectionChange;
+        _isDisposed = true;
 
-        // Drain in-flight reconcile + refresh tasks so a page-unmount
-        // (or app shutdown) doesn't leave async work mutating cache
-        // dictionaries we've stopped notifying on. Both tasks have
-        // their own internal try/catch; awaiting cannot throw at us
-        // unless something genuinely escaped that net.
-        var pending = new List<Task>(2);
-        if (LastReconcileTask is { IsCompleted: false } reconcile) pending.Add(reconcile);
-        if (_inFlightRefresh is { IsCompleted: false } refresh) pending.Add(refresh);
-        if (pending.Count > 0)
-        {
-            try { await Task.WhenAll(pending); }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[resources] in-flight task threw on dispose");
-            }
-        }
+        // What runs is ended first, so that nothing changes the caches, which
+        // no longer hear the deltas, after this.
+        await Task.WhenAll(_routeLists.DisposeAsync().AsTask(), _waypointLists.DisposeAsync().AsTask(),
+            _noteLists.DisposeAsync().AsTask(), _regionLists.DisposeAsync().AsTask());
+        if (_inFlightRefresh is { } refresh)
+            await refresh.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
     }
 }

@@ -46,8 +46,8 @@ internal sealed record GeoJsonMultiPolygonGeometry(
 //
 // No JsonIgnore on the positional nullable fields: `distance: null`
 // round-trips literally. Eliding those would change the wire shape. The
-// optional add-ons (route coordinatesMeta, waypoint description) are
-// init properties with WhenWritingNull, so a resource without them
+// optional add-ons (route coordinatesMeta, waypoint description, region
+// isHazard) are init properties left out when unset, so a resource without them
 // exports exactly the base bag.
 
 /// <summary>Waypoint export properties: <c>name</c>, plus
@@ -61,9 +61,16 @@ internal sealed record GeoJsonWaypointProperties(
     public string? Description { get; init; }
 }
 
-internal sealed record GeoJsonNameDescProperties(
+/// <summary>Region export properties; <c>isHazard</c> only for a hazard, so
+/// that its copy on another server raises the alarm as well.</summary>
+internal sealed record GeoJsonRegionProperties(
     [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("description")] string Description);
+    [property: JsonPropertyName("description")] string Description)
+{
+    [JsonPropertyName("isHazard")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsHazard { get; init; }
+}
 
 internal sealed record GeoJsonTitleDescProperties(
     [property: JsonPropertyName("title")] string Title,
@@ -131,12 +138,12 @@ internal sealed record GeoJsonTripFeature(
 
 internal sealed record GeoJsonRegionPolygonFeature(
     [property: JsonPropertyName("type")] string Type,
-    [property: JsonPropertyName("properties")] GeoJsonNameDescProperties Properties,
+    [property: JsonPropertyName("properties")] GeoJsonRegionProperties Properties,
     [property: JsonPropertyName("geometry")] GeoJsonPolygonGeometry Geometry);
 
 internal sealed record GeoJsonRegionMultiPolygonFeature(
     [property: JsonPropertyName("type")] string Type,
-    [property: JsonPropertyName("properties")] GeoJsonNameDescProperties Properties,
+    [property: JsonPropertyName("properties")] GeoJsonRegionProperties Properties,
     [property: JsonPropertyName("geometry")] GeoJsonMultiPolygonGeometry Geometry);
 
 // ------------- Share-feature shapes ---------------------------------

@@ -1,0 +1,239 @@
+// Engine A's popup frame (C# GlPopupFrame, MapPopupLayer): the popup and
+// tooltip boxes MapPopupHost.razor renders into the chart's upright viewport,
+// moved by C# on the frames their anchor moves. C# decides where a box goes
+// (PopupPlacement); this module only measures and writes:
+//   - each box ([data-ona-anchor="<id>"] in [data-ona-popup-host]) is
+//     measured when it appears and whenever it resizes, and its size goes to
+//     C# (onSize). A box stays hidden until its first place;
+//   - the bands the HUD covers at the chart's top and bottom edges, one per
+//     element (the corner card stacks, the control bar), are measured
+//     whenever one of them, a card or the chart resizes, and whenever the
+//     container's children or style change: app.css moves the stacks below
+//     the quick-chip bar and above each other, by the sizes hudLayout.js
+//     publishes on that style. C# is told when a band changed (onHud) and
+//     reads them (readHud);
+//   - place() moves a box with one transform write, its tip with one more,
+//     and says its side in one attribute, each only when it changed:
+//     following the camera re-renders nothing in Blazor. What it writes
+//     (style, PLACED, SIDE) Blazor never renders, so a new class or content
+//     of the box leaves it be.
+//
+// Imported by C# on its own (not part of the glInterop bundle). One watch
+// per page, the chart's: each watch answers a new id, and every call names
+// it, so a chart torn down after the next one started leaves the new one be.
+
+/** The box attribute: its id, the one C# places it by. */
+export const ANCHOR = 'data-ona-anchor';
+
+/** Set on a box once placed: until then it is hidden (app.css). */
+export const PLACED = 'data-ona-placed';
+
+/** How a popup sits, space separated: `below` its anchor, its `tip-hidden`;
+ *  empty when above it (app.css). */
+export const SIDE = 'data-ona-side';
+
+/** The popup host MapPopupHost renders, in the map's upright viewport. */
+export const HOST = '[data-ona-popup-host]';
+
+/** The HUD over the chart's top edge: a popup keeps below it. The order here
+ *  and in BOTTOM_HUD is C#'s (HudBands). */
+export const TOP_HUD = ['.hud-stack-tl', '.hud-stack-tr'];
+
+/** The HUD over the chart's bottom edge: a popup keeps above it. */
+export const BOTTOM_HUD = ['.hud-stack-bl', '.hud-stack-br', '.hud-stack-bc', '.map-controls'];
+
+// PopupSide (C#), the bits the page draws. A tooltip has no tip: its left
+// side is its place alone.
+const BELOW = 1;
+const TIP_HIDDEN = 2;
+
+// Numbers per HUD element (HudBands.Stride): left, right, depth.
+const STRIDE = 3;
+
+let watching = null;
+let lastId = 0;
+
+/**
+ * Watches the popup host of the map in element `elementId`, the one in its
+ * upright viewport (.map-viewport): reports every box's size to
+ * `onSize(id, width, height)`, says with `onHud()` when a HUD band changed
+ * since the watch started (readHud answers them), and answers the watch's id
+ * (0, watching nothing, without that element or its host). A second watch
+ * replaces the first.
+ */
+export function watch(elementId, onSize, onHud, doc = globalThis.document, env = globalThis) {
+    if (watching) unwatch(watching.id);
+    const host = doc.getElementById(elementId)?.closest('.map-viewport')?.querySelector(HOST);
+    if (!host) return 0;
+    const container = host.closest('.map-container') ?? host.parentElement ?? host;
+    const w = {
+        id: ++lastId, host, container, onSize, onHud,
+        boxes: new Map(),
+        hudElements: [], hudObserved: new Set(),
+        bands: new Float64Array((TOP_HUD.length + BOTTOM_HUD.length) * STRIDE),
+        sizes: null, hud: null, mutations: null, hudMutations: null,
+    };
+    w.sizes = new env.ResizeObserver((entries) => {
+        for (const entry of entries) report(w, entry.target, entry);
+    });
+    const updateHud = () => {
+        findHud(w);
+        if (measureHud(w)) w.onHud();
+    };
+    w.hud = new env.ResizeObserver(updateHud);
+    w.mutations = new env.MutationObserver(() => scan(w));
+    w.mutations.observe(host, { childList: true });
+    w.hud.observe(container);
+    // MapHud renders the stacks as the container's own children, and takes
+    // them away (its setting, another page mode). Another child, or a size
+    // published on the style, may move a stack without resizing it.
+    w.hudMutations = new env.MutationObserver(updateHud);
+    w.hudMutations.observe(container, { childList: true, attributes: true, attributeFilter: ['style'] });
+    watching = w;
+    scan(w);
+    findHud(w);
+    measureHud(w);
+    return w.id;
+}
+
+/**
+ * Moves box `id` of watch `watchId`: its top-left to (x, y) in the chart's
+ * CSS px, its tip `tipX` from its left edge, its side from `side`
+ * (PopupSide), and shows it. A box the page does not show is ignored.
+ */
+export function place(watchId, id, x, y, tipX, side) {
+    const w = watching && watching.id === watchId ? watching : null;
+    const box = w?.boxes.get(id);
+    if (!box) return;
+    const el = box.el;
+    if (box.x !== x || box.y !== y) {
+        el.style.transform = `translate(${x}px, ${y}px)`;
+        box.x = x;
+        box.y = y;
+    }
+    if (box.tipX !== tipX) {
+        el.style.setProperty('--ona-popup-tip-x', `${tipX}px`);
+        box.tipX = tipX;
+    }
+    if (box.side !== side) {
+        const tokens = [];
+        if (side & BELOW) tokens.push('below');
+        if (side & TIP_HIDDEN) tokens.push('tip-hidden');
+        el.setAttribute(SIDE, tokens.join(' '));
+        box.side = side;
+    }
+    if (!box.placed) {
+        el.setAttribute(PLACED, '');
+        box.placed = true;
+    }
+}
+
+/** Writes watch `id`'s HUD bands into `view` (a C# span): left, right and
+ *  depth per element, TOP_HUD then BOTTOM_HUD. */
+export function readHud(id, view) {
+    if (watching?.id === id) view.set(watching.bands);
+}
+
+/** Stops watch `id`; a no-op for any other id. */
+export function unwatch(id) {
+    const w = watching && watching.id === id ? watching : null;
+    if (!w) return;
+    w.sizes.disconnect();
+    w.hud.disconnect();
+    w.mutations.disconnect();
+    w.hudMutations.disconnect();
+    w.boxes.clear();
+    watching = null;
+}
+
+// The host's boxes now: a new one is measured, a gone one forgotten. Blazor
+// renders a box anew for each id (@key), so an element is one id for life.
+function scan(w) {
+    const seen = new Set();
+    for (const el of w.host.querySelectorAll(`[${ANCHOR}]`)) {
+        const id = Number(el.getAttribute(ANCHOR));
+        if (!Number.isInteger(id)) continue;
+        seen.add(id);
+        const known = w.boxes.get(id);
+        if (known?.el === el) continue;
+        if (known) w.sizes.unobserve(known.el);
+        w.boxes.set(id, { el, x: null, y: null, tipX: null, side: -1, placed: false, w: -1, h: -1 });
+        w.sizes.observe(el);
+    }
+    for (const [id, box] of w.boxes) {
+        if (seen.has(id)) continue;
+        w.sizes.unobserve(box.el);
+        w.boxes.delete(id);
+    }
+}
+
+// A box's size to C#, when it changed. The border box: the transform and
+// the tip (positioned outside the box) do not count.
+function report(w, el, entry) {
+    const id = Number(el.getAttribute(ANCHOR));
+    const box = w.boxes.get(id);
+    if (!box || box.el !== el) return;
+    const border = entry?.borderBoxSize?.[0];
+    const width = border ? border.inlineSize : el.offsetWidth;
+    const height = border ? border.blockSize : el.offsetHeight;
+    if (width === box.w && height === box.h) return;
+    box.w = width;
+    box.h = height;
+    w.onSize(id, width, height);
+}
+
+// Observes the HUD elements the page shows now, the container's own children
+// (hudMutations hears of no other), and what is in them.
+function findHud(w) {
+    w.hudElements = [...TOP_HUD, ...BOTTOM_HUD].map(sel => w.container.querySelector(`:scope > ${sel}`));
+    const shown = new Set(w.hudElements.flatMap(el => (el ? [el, ...el.children] : [])));
+    for (const el of w.hudObserved) if (!shown.has(el)) w.hud.unobserve(el);
+    for (const el of shown) {
+        if (w.hudObserved.has(el)) continue;
+        w.hud.observe(el);
+        // A card swapped for one as high does not resize its stack.
+        if (w.hudElements.includes(el)) w.hudMutations.observe(el, { childList: true });
+    }
+    w.hudObserved = shown;
+}
+
+// An element's left, top, right and bottom on the page, or null for one not
+// shown or empty. A corner stack is a size container, so its own box is zero
+// wide: its cards' boxes together count.
+function hudBox(el) {
+    const own = el?.getBoundingClientRect();
+    if (!own || own.width > 0) return own?.height > 0 ? own : null;
+    let box = null;
+    for (const card of el.children) {
+        const r = card.getBoundingClientRect();
+        if (!(r.width > 0) || !(r.height > 0)) continue;
+        box = {
+            left: Math.min(box?.left ?? r.left, r.left), top: Math.min(box?.top ?? r.top, r.top),
+            right: Math.max(box?.right ?? r.right, r.right), bottom: Math.max(box?.bottom ?? r.bottom, r.bottom),
+        };
+    }
+    return box;
+}
+
+// The HUD bands in CSS px of the chart, outward to whole px: an element's
+// left and right, and how far it reaches in from its edge; all 0 for one not
+// shown or empty. True when one changed.
+function measureHud(w) {
+    const chart = w.host.getBoundingClientRect();
+    let changed = false;
+    w.hudElements.forEach((el, slot) => {
+        const r = hudBox(el);
+        const reach = !r ? 0
+            : slot < TOP_HUD.length ? r.bottom - chart.top : chart.bottom - r.top;
+        const depth = Math.max(0, Math.ceil(reach));
+        const band = depth > 0
+            ? [Math.floor(r.left - chart.left), Math.ceil(r.right - chart.left), depth] : [0, 0, 0];
+        band.forEach((v, i) => {
+            const at = slot * STRIDE + i;
+            if (w.bands[at] === v) return;
+            w.bands[at] = v;
+            changed = true;
+        });
+    });
+    return changed;
+}

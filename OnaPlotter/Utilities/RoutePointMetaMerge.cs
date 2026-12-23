@@ -12,9 +12,11 @@ internal static class RoutePointMetaMerge
 {
     /// <summary>
     /// The route's point meta, one entry per point of
-    /// <c>Map.ParseRouteCoords</c> / <c>RouteApi.GetCoordinatesAsync</c>
-    /// (both skip unreadable positions, so the raw array is re-indexed
-    /// by <see cref="JsonElementExtensions.ReadableLineStringIndices"/>).
+    /// <c>Map.ParseRouteCoords</c>, which skips unreadable positions, so
+    /// the raw array is re-indexed by
+    /// <see cref="JsonElementExtensions.ReadableLineStringIndices"/>.
+    /// <c>RouteApi.GetGeometryAsync</c> refuses a route with such a
+    /// position: the server's pointIndex counts every stored point.
     /// Null when the route carries no meta.
     /// <code>
     /// coordinates [[1,2], [null], [3,4]], meta [A, B, C] -> [A, C]

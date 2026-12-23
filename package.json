@@ -2,10 +2,13 @@
   "name": "ona-plotter-lint",
   "version": "0.0.0",
   "private": true,
-  "description": "Repo-root lint harness for OnaPlotter's hand-written JS (wwwroot/js interop layer, deploy/ plugin shim, scripts/ build helpers). Catches the TDZ / no-undef class of bug ESLint surfaces statically. The Blazor build depends on node_modules only for esbuild in Release publish; CI runs npm run lint as a gate before the test step.",
+  "description": "Repo-root lint harness for OnaPlotter's hand-written JS (wwwroot/js interop layer, deploy/ plugin shim, scripts/ build helpers, docker/fake-radar and docker/fake-data dev feeds, OnaPlotter.UiTests Playwright specs). Catches the TDZ / no-undef class of bug ESLint surfaces statically. The Blazor build depends on node_modules only for esbuild in Release publish; CI runs npm run lint as a gate before the test step.",
   "type": "module",
+  "engines": {
+    "node": ">=22.2"
+  },
   "scripts": {
-    "lint": "eslint OnaPlotter/wwwroot/js deploy scripts"
+    "lint": "eslint OnaPlotter/wwwroot/js deploy scripts docker/fake-radar docker/fake-data OnaPlotter.UiTests"
   },
   "devDependencies": {
     "esbuild": "^0.24.0",

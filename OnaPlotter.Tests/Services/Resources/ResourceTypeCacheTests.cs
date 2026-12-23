@@ -107,8 +107,7 @@ public class ResourceTypeCacheTests
             new("c", "Charlie"),
         };
 
-        var scratch = new HashSet<string>();
-        var counts = cache.Replace(fresh, e => e.Id, scratch);
+        var counts = cache.Replace(fresh, e => e.Id);
 
         await Assert.That(counts.Added).IsEqualTo(1);
         await Assert.That(counts.Updated).IsEqualTo(1);
@@ -128,7 +127,7 @@ public class ResourceTypeCacheTests
             new("a", "Alpha"),
         };
 
-        var counts = cache.Replace(fresh, e => e.Id, new HashSet<string>());
+        var counts = cache.Replace(fresh, e => e.Id);
 
         await Assert.That(counts.Added).IsEqualTo(1);
         await Assert.That(cache.Count).IsEqualTo(1);
@@ -218,7 +217,7 @@ public class ResourceTypeCacheTests
             new("b", "Bravo"),
             new("c", "Charlie"),
         };
-        var counts = cache.Replace(fresh, e => e.Id, new HashSet<string>());
+        var counts = cache.Replace(fresh, e => e.Id);
 
         await Assert.That(changed).IsEmpty();
         // All three are tracked as updated (they ARE in the fresh
@@ -251,7 +250,7 @@ public class ResourceTypeCacheTests
             new("b", "Bravo-prime"),   // mutated - fires Changed
             new("c", "Charlie"),       // new - fires Changed
         };
-        cache.Replace(fresh, e => e.Id, new HashSet<string>());
+        cache.Replace(fresh, e => e.Id);
 
         await Assert.That(changed).Contains("b");
         await Assert.That(changed).Contains("c");
@@ -274,5 +273,57 @@ public class ResourceTypeCacheTests
         cache.Apply("a", new Entry("a", "Alpha"));
 
         await Assert.That(changed).Contains("a");
+    }
+
+    [Test]
+    public async Task Arrived_FiresForWhatCame_AlsoWhenNothingChanged_AndNotForAnOwnRead()
+    {
+        var cache = new ResourceTypeCache<Entry>(
+            "test", NullLogger<ResourceTypeCache<Entry>>.Instance, (a, b) => a.Name == b.Name);
+        cache.Apply("a", new Entry("a", "Alpha"));
+        cache.Apply("b", new Entry("b", "Bravo"));
+        var arrived = new List<string>();
+        cache.Arrived += (id, e) => arrived.Add($"{id}:{e?.Name}");
+
+        cache.Apply("a", new Entry("a", "Alpha"));
+        cache.Replace([new Entry("a", "Alpha")], e => e.Id);
+        cache.Remove("x");
+        cache.ApplyRead("a", null, cache.CurrentRefresh);
+
+        await Assert.That(string.Join(" ", arrived)).IsEqualTo("a:Alpha a:Alpha b: x:");
+    }
+
+    [Test]
+    public async Task Arrived_FiresForAChangedField_AndForAnEntryOfNoUse()
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "Alpha"));
+        cache.Apply("b", new Entry("b", "Bravo"));
+        var arrived = new List<string>();
+        cache.Arrived += (id, e) => arrived.Add($"{id}:{e?.Name}");
+        var field = new ResourceField("name", default);
+
+        cache.Change("a", field, (_, e, _) => e with { Name = "New" });
+        cache.Change("b", field, (_, _, _) => null);
+        cache.Refuse("c");
+        cache.Replace([], e => e.Id, new HashSet<string> { "a" });
+
+        await Assert.That(string.Join(" ", arrived)).IsEqualTo("a:New b: c: a:");
+    }
+
+    [Test]
+    [Arguments(true, "read")]
+    [Arguments(false, "list")]
+    public async Task ARead_StandsOverTheListAskedForBeforeIt_AndNotOverALaterOne(bool listCameFirst, string stands)
+    {
+        var cache = NewCache();
+        if (listCameFirst) cache.BeginRefresh();
+        object? askedDuring = cache.CurrentRefresh;
+        if (!listCameFirst) cache.BeginRefresh();
+        cache.ApplyRead("a", new Entry("a", "read"), askedDuring);
+
+        cache.Replace([new Entry("a", "list")], e => e.Id);
+
+        await Assert.That(cache.Get("a")!.Name).IsEqualTo(stands);
     }
 }

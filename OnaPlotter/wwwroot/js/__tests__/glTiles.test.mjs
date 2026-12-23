@@ -1,0 +1,258 @@
+// Tests for gl/glTiles.js: URL templates, the load path (fetch with the
+// page's credentials rule, decode, an upload under the request id),
+// unknown sources (a failure on a later task), cancel (abort, no reply, a
+// decode that finishes later dropped), the fetch timeout (abort and
+// status 0), HTTP failures (status, body cancelled, no Error), a failing
+// upload, free, and reset on context loss. Fetch, decode and timers are
+// fakes the test resolves.
+// Run with: node --test OnaPlotter/wwwroot/js/__tests__/glTiles.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, OFFLINE_HEADER } from '../gl/glTiles.js';
+
+function deferred() {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+function rig({ uploadThrows = false } = {}) {
+    const fetches = [];
+    const timers = new Map();
+    let nextTimer = 1;
+    const replies = [];
+    const uploaded = [];
+    const released = [];
+    const closed = [];
+    let now = 100;
+    const loader = createTileLoader({
+        fetch: (url, init) => {
+            const d = deferred();
+            init.signal.addEventListener('abort', () => d.reject(new DOMException('aborted', 'AbortError')));
+            fetches.push({ url, init, ...d });
+            return d.promise;
+        },
+        decode: async () => ({ width: 256, height: 256, close() { closed.push(this); } }),
+        upload: (id, bitmap) => {
+            if (uploadThrows) throw new Error('out of memory');
+            uploaded.push([id, bitmap.width]);
+            return true;
+        },
+        release: (id) => released.push(id),
+        onLoaded: (id, w, h, t) => replies.push(['loaded', id, w, h, t]),
+        onFailed: (id, status, t) => replies.push(['failed', id, status, t]),
+        now: () => now,
+        setTimeout: (fn, ms, arg) => { const h = nextTimer++; timers.set(h, { fn, ms, arg }); return h; },
+        clearTimeout: (h) => timers.delete(h),
+    });
+    loader.addSource(1, 'https://t.example/{z}/{x}/{y}.png');
+    return {
+        loader, fetches, timers, replies, uploaded, released, closed,
+        setNow: (t) => { now = t; },
+        request: (...records) => loader.request(Int32Array.from(records.flat()), records.length * 5),
+        ok: () => ({ ok: true, status: 200, blob: async () => ({}) }),
+        fireTimers() {
+            for (const [h, { fn, arg }] of [...timers]) { timers.delete(h); fn(arg); }
+        },
+    };
+}
+
+function failedResponse(status) {
+    const body = { cancelled: 0, cancel() { this.cancelled++; return Promise.resolve(); } };
+    return { ok: false, status, body, blob: () => { throw new Error('the body must not be read'); } };
+}
+
+test('templates: z/x/y, the TMS row, the first subdomain, no retina suffix', () => {
+    assert.equal(tileUrl(compileTemplate('https://t/{z}/{x}/{y}.png'), 12, 2170, 1310), 'https://t/12/2170/1310.png');
+    assert.equal(tileUrl(compileTemplate('/signalk/chart-tiles/c/{z}/{x}/{-y}'), 3, 1, 1), '/signalk/chart-tiles/c/3/1/6');
+    assert.equal(tileUrl(compileTemplate('https://{s}.t/{z}/{x}/{y}{r}.png'), 1, 0, 1), 'https://a.t/1/0/1.png');
+    assert.equal(tileUrl(compileTemplate('no-tokens'), 1, 2, 3), 'no-tokens');
+});
+
+test('a load uploads under the request id and replies once', async () => {
+    const r = rig();
+    r.request([41, 1, 12, 2170, 1310]);
+    assert.equal(r.fetches[0].url, 'https://t.example/12/2170/1310.png');
+    assert.equal(r.fetches[0].init.mode, 'cors');
+    assert.equal(r.timers.get(1).ms, FETCH_TIMEOUT_MS);
+
+    r.setNow(250);
+    r.fetches[0].resolve(r.ok());
+    await flush();
+
+    assert.deepEqual(r.replies, [['loaded', 41, 256, 256, 250]]);
+    assert.deepEqual(r.uploaded, [[41, 256]]);
+    assert.ok(r.loader.holds(41));
+    assert.equal(r.timers.size, 0);
+    assert.equal(r.closed.length, 1);
+    assert.equal(r.loader.inflight, 0);
+});
+
+test('tiles go out with same-origin credentials: the Ona server\'s login cookie, none for third parties', () => {
+    const r = rig();
+    r.request([1, 1, 1, 0, 0]);
+    assert.equal(r.fetches[0].init.credentials, 'same-origin');
+});
+
+test('a request for an unknown source fails with status 0 on a later task, never inside the call', () => {
+    const r = rig();
+    r.request([1, 9, 1, 0, 0]);
+    assert.equal(r.fetches.length, 0);
+    assert.deepEqual(r.replies, [], 'nothing re-enters C# during requestTiles');
+    assert.equal(r.loader.inflight, 1);
+
+    r.setNow(120);
+    r.fireTimers();
+
+    assert.deepEqual(r.replies, [['failed', 1, 0, 120]]);
+    assert.equal(r.loader.inflight, 0);
+});
+
+test('a cancelled unknown-source request replies nothing', () => {
+    const r = rig();
+    r.request([1, 9, 1, 0, 0]);
+    r.loader.cancel(Int32Array.of(1), 1);
+    assert.equal(r.timers.size, 0);
+    assert.equal(r.loader.inflight, 0);
+    assert.deepEqual(r.replies, []);
+});
+
+test('an id already in flight is not fetched again', () => {
+    const r = rig();
+    r.request([2, 1, 1, 0, 0], [2, 1, 1, 0, 0]);
+    assert.equal(r.fetches.length, 1);
+});
+
+test('cancel aborts, replies nothing, and drops a decode that completes afterwards', async () => {
+    const r = rig();
+    r.request([7, 1, 5, 1, 1], [8, 1, 5, 2, 1]);
+    r.fetches[1].resolve(r.ok());
+    r.loader.cancel(Int32Array.of(7, 8), 2);
+    await flush();
+
+    assert.equal(r.fetches[0].init.signal.aborted, true);
+    assert.deepEqual(r.replies, []);
+    assert.ok(!r.loader.holds(8));
+    assert.deepEqual(r.uploaded, []);
+    assert.equal(r.closed.length, 1);
+    assert.equal(r.timers.size, 0);
+});
+
+test('a fetch past the timeout is aborted and replies status 0', async () => {
+    const r = rig();
+    r.request([3, 1, 5, 1, 1]);
+    r.setNow(15_200);
+    const { fn, arg } = r.timers.get(1);
+    fn(arg);
+    await flush();
+
+    assert.equal(r.fetches[0].init.signal.aborted, true);
+    assert.deepEqual(r.replies, [['failed', 3, 0, 15_200]]);
+    // The aborted fetch's rejection does not reply a second time.
+    assert.equal(r.replies.length, 1);
+    fn(arg);
+    assert.equal(r.replies.length, 1);
+});
+
+test('HTTP failures reply their status with the body cancelled, unread; network failures reply 0', async () => {
+    const r = rig();
+    r.request([1, 1, 5, 1, 1], [2, 1, 5, 2, 1], [3, 1, 5, 3, 1]);
+    const notFound = failedResponse(404);
+    r.fetches[0].resolve(notFound);
+    r.fetches[1].resolve(failedResponse(503));
+    r.fetches[2].reject(new TypeError('Failed to fetch'));
+    await flush();
+
+    assert.deepEqual(r.replies.map((x) => [x[1], x[2]]).sort(), [[1, 404], [2, 503], [3, 0]]);
+    assert.equal(notFound.body.cancelled, 1);
+    assert.equal(r.timers.size, 0);
+});
+
+test('an HTTP failure creates no Error (a 404 is an answer, not an exception)', async (t) => {
+    const r = rig();
+    const original = globalThis.Error;
+    let made = 0;
+    // Counts Error construction during the reply path.
+    globalThis.Error = new Proxy(original, { construct(target, args) { made++; return Reflect.construct(target, args); } });
+    t.after(() => { globalThis.Error = original; });
+    r.request([1, 1, 5, 1, 1]);
+    r.fetches[0].resolve({ ok: false, status: 404, body: null });
+    await flush();
+    globalThis.Error = original;
+
+    assert.deepEqual(r.replies.map((x) => x[2]), [404]);
+    assert.equal(made, 0);
+});
+
+test('the service worker\'s offline 504 (X-Ona-Offline) replies status 0, a server\'s 504 its status', async () => {
+    const r = rig();
+    r.request([1, 1, 5, 1, 1], [2, 1, 5, 2, 1]);
+    const synthetic = failedResponse(504);
+    synthetic.headers = new Headers({ [OFFLINE_HEADER]: '1' });
+    const gateway = failedResponse(504);
+    gateway.headers = new Headers({ 'content-type': 'text/html' });
+    r.fetches[0].resolve(synthetic);
+    r.fetches[1].resolve(gateway);
+    await flush();
+
+    assert.equal(OFFLINE_HEADER, 'X-Ona-Offline');
+    assert.deepEqual(r.replies.map((x) => [x[1], x[2]]).sort(), [[1, 0], [2, 504]]);
+    assert.equal(synthetic.body.cancelled, 1);
+});
+
+test('an upload that throws is a failure with status 0', async () => {
+    const r = rig({ uploadThrows: true });
+    r.request([5, 1, 5, 1, 1]);
+    r.fetches[0].resolve(r.ok());
+    await flush();
+
+    assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 5, 0]]);
+    assert.equal(r.loader.inflight, 0);
+    assert.equal(r.closed.length, 1);
+});
+
+test('free releases held tiles; an id it does not hold is a no-op', async () => {
+    const r = rig();
+    r.request([5, 1, 5, 1, 1]);
+    r.fetches[0].resolve(r.ok());
+    await flush();
+
+    r.loader.free(Int32Array.of(5, 77), 2);
+
+    assert.deepEqual(r.released, [5]);
+    assert.equal(r.loader.resident, 0);
+});
+
+test('reset (context lost) aborts everything, forgets tiles without releasing, replies nothing', async () => {
+    const r = rig();
+    r.request([5, 1, 5, 1, 1], [6, 1, 5, 2, 1]);
+    r.fetches[0].resolve(r.ok());
+    await flush();
+    r.replies.length = 0;
+
+    r.loader.reset();
+    r.fetches[1].resolve(r.ok());
+    await flush();
+
+    assert.equal(r.loader.resident, 0);
+    assert.equal(r.loader.inflight, 0);
+    assert.deepEqual(r.released, []);
+    assert.deepEqual(r.replies, []);
+});
+
+test('destroy releases and aborts; a removed source fetches nothing more', async () => {
+    const r = rig();
+    r.request([5, 1, 5, 1, 1], [6, 1, 5, 2, 1]);
+    r.fetches[0].resolve(r.ok());
+    await flush();
+
+    r.loader.destroy();
+    r.request([7, 1, 5, 3, 1]);
+
+    assert.deepEqual(r.released, [5]);
+    assert.equal(r.fetches[1].init.signal.aborted, true);
+    assert.equal(r.fetches.length, 2);
+});

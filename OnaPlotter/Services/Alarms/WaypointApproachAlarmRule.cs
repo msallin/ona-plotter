@@ -1,22 +1,43 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
-/// APPROACH: the active course's next waypoint is within the user's
-/// configured arrival radius. Fires once per (waypoint, entry) pair so
-/// dismissing doesn't cause the alarm to re-arm while the boat is still
-/// close; leaving the radius and re-entering (or the active waypoint
-/// changing) re-arms.
+/// APPROACH: the boat has reached the active course's next waypoint. One
+/// banner per arrival, however long the boat stays there.
+/// <list type="bullet">
+/// <item>With <c>ServerSideApproachAlarms</c> (the default) the server
+/// decides: <see cref="NavigationData.LastArrival"/>, from the course
+/// provider's <c>arrivalCircleEntered</c> / <c>perpendicularPassed</c>, the
+/// flags auto-advance goes by.</item>
+/// <item>Without it, this plotter compares the distance with the server's
+/// arrival circle. Coming back after clearly leaving the circle
+/// (<see cref="NavigationData.HasLeft"/>) is a new arrival. With
+/// auto-advance on, a waypoint that the course moved on from before the
+/// distance was looked at counts by the server's flags.</item>
+/// </list>
 /// </summary>
 /// <remarks>
 /// Latching (<c>AutoClear = false</c>) because this is a one-shot
 /// "you've arrived" signal, not a continuously-true condition. The rule
-/// keeps its own "last alarmed for" tuple so the AlarmManager doesn't
-/// have to expose dismissal state to rules.
+/// keeps its own "last alarmed for" so the AlarmManager doesn't have to
+/// expose dismissal state to rules. <see cref="AutoAdvanceService"/> takes
+/// the banner away once the course has moved on.
 /// </remarks>
-public sealed class WaypointApproachAlarmRule : IAlarmRule
+public sealed class WaypointApproachAlarmRule(ServerNotificationStore notifications) : IAlarmRule
 {
+    /// <summary>How long an arrival is news once the course has moved on:
+    /// long enough to hear the alarm (it beeps every 3 s) and read the
+    /// banner.</summary>
+    public static readonly TimeSpan PassedHold = TimeSpan.FromSeconds(10);
+
+    /// <summary>Within <see cref="PassedHold"/> of the arrival. False also
+    /// after the clock was set back, so that nothing waits for it to catch
+    /// up.</summary>
+    internal static bool IsNews(CourseArrival arrival, DateTime nowUtc) =>
+        nowUtc >= arrival.AtUtc && nowUtc - arrival.AtUtc < PassedHold;
+
     public AlarmRuleId Id => AlarmRuleId.Approach;
     public string Title => "APPROACH";
     public int Priority => 250;  // below SHALLOW (100) and CPA (200)
@@ -27,36 +48,49 @@ public sealed class WaypointApproachAlarmRule : IAlarmRule
     // we'll fire on the next crossing.
     private (double? Lat, double? Lon) _alarmedFor;
 
-    // Epsilon for waypoint-identity comparison. JSON round-trip + per-
-    // plugin recomputation can drift a few µ-deg between deltas for the
-    // *same* waypoint; exact double equality would see drift as a fresh
-    // waypoint and re-fire mid-dwell. 1e-6 deg ≈ 11 cm - well under any
-    // realistic arrival radius and well above round-trip jitter.
-    private const double WaypointIdentityEpsilon = 1e-6;
+    /// <summary>The server's arrival last looked at.</summary>
+    private CourseArrival? _seenArrival;
+
+    /// <summary>The arrival last looked at after the course had moved on
+    /// from it.</summary>
+    private CourseArrival? _passedArrival;
+
+    internal static string TargetKeyOf(double lat, double lon) => $"{lat:F5}|{lon:F5}";
 
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
-        // Gate: when the helm has opted into server-side approach
-        // alarms (default), this client rule mutes itself -
-        // ServerNotificationsAlarmRule surfaces the SK course-provider
-        // plugin's `notifications.navigation.arrivalCircleEntered` /
-        // `perpendicularPassed` / `routeComplete` deltas with title
-        // "APPROACH" (see DeriveTitleAndDefault in that file). One
-        // arrival cue, agreeing with the autopilot's logic. The
-        // _alarmedFor latch is reset so a future toggle-off doesn't
-        // see stale state from the previous active waypoint.
+        // Followed in both modes, so that switching raises no old arrival.
+        var arrival = ctx.Data.LastArrival;
+        bool isNew = arrival is not null && arrival != _seenArrival;
+        _seenArrival = arrival;
         if (ctx.Settings.ServerSideApproachAlarms)
         {
+            // Switched off, the distance is judged afresh.
             _alarmedFor = (null, null);
-            return null;
+            _passedArrival = arrival;
+            return isNew ? CheckServers(arrival!, ctx) : null;
         }
 
         if (!ctx.Data.HasActiveCourse) { _alarmedFor = (null, null); return null; }
 
         var wpLat = ctx.Data.CourseNextPointLatitude;
         var wpLon = ctx.Data.CourseNextPointLongitude;
-        var dist = ctx.Data.CourseNextPointDistance;
-        if (wpLat is null || wpLon is null || dist is null) return null;
+        if (wpLat is null || wpLon is null) return null;
+        // Auto-advance can move the course on between two evaluations; the
+        // distance is then already that to the next waypoint.
+        if (arrival is not null && arrival != _passedArrival
+            && !NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude), (wpLat, wpLon)))
+        {
+            _passedArrival = arrival;
+            if (ctx.Settings.AutoAdvanceWaypoints
+                && !NavigationData.IsSameWaypoint(_alarmedFor, (arrival.Latitude, arrival.Longitude))
+                && CheckServers(arrival, ctx) is { } passed) return passed;
+        }
+        // Another waypoint re-arms even while its distance is not known, so
+        // that coming back to the first one fires again. The comparison
+        // allows for jitter of the server's position.
+        if (!NavigationData.IsSameWaypoint(_alarmedFor, (wpLat, wpLon))) _alarmedFor = (null, null);
+        if (ctx.Data.CourseNextPointDistance is not double dist) return null;
 
         // Server-published arrival-circle radius is the only source of
         // truth. The course-provider plugin uses the same value to
@@ -71,33 +105,48 @@ public sealed class WaypointApproachAlarmRule : IAlarmRule
 
         if (dist > radius)
         {
-            // Outside the radius: re-arm so the next crossing fires.
-            _alarmedFor = (null, null);
+            // Re-arm so that the next crossing fires.
+            if (NavigationData.HasLeft(dist, radius)) _alarmedFor = (null, null);
             return null;
         }
 
-        // Inside the radius. If we've already alarmed for THIS waypoint
-        // on this entry, stay silent. Epsilon comparison on lat + lon
-        // defends against float-precision jitter from the server.
-        if (_alarmedFor.Lat is double prevLat && _alarmedFor.Lon is double prevLon
-            && System.Math.Abs(wpLat.Value - prevLat) < WaypointIdentityEpsilon
-            && System.Math.Abs(wpLon.Value - prevLon) < WaypointIdentityEpsilon)
-        {
-            return null;
-        }
+        // Already alarmed for this waypoint on this entry.
+        if (_alarmedFor.Lat is not null) return null;
 
         _alarmedFor = (wpLat, wpLon);
-        // Per-waypoint TargetKey gives each arrival a distinct banner +
-        // audio ping. Without it, a multi-leg route collapses every
-        // APPROACH into the same (title, null) slot and the next
-        // alarm silently overwrites the previous message.
-        string targetKey = $"{wpLat.Value:F5}|{wpLon.Value:F5}";
-        return new AlarmInfo(
-            RuleId: Id,
-            Title: Title,
-            Message: $"{dist:F0} m to {ctx.Data.ActiveRouteName ?? "waypoint"}",
-            Severity: AlarmSeverity.Warn,
-            TargetKey: targetKey,
-            TimeToEventMinutes: 0);
+        return Alarm(wpLat.Value, wpLon.Value, $"{dist:F0} m to {ctx.Data.ActiveRouteName ?? "waypoint"}");
     }
+
+    private AlarmInfo? CheckServers(CourseArrival arrival, AlarmEvaluationContext ctx)
+    {
+        var data = ctx.Data;
+        if (!data.HasActiveCourse) return null;
+        // The rule may have been switched off, or the page asleep, since the
+        // arrival. It still counts while the boat is at the waypoint.
+        bool there = (data.ArrivalCircleEntered == true || data.PerpendicularPassed == true)
+            && NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude),
+                (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
+        if (!there && !IsNews(arrival, ctx.Now)) return null;
+        // Some course providers send the arrival as a notification with a
+        // banner of its own. One that has long stood, or was acknowledged, is
+        // of an earlier arrival and shows nothing new.
+        foreach (var n in notifications.ActiveView)
+        {
+            if (ServerNotificationsAlarmRule.DeriveRuleId(n.Path) == AlarmRuleId.Approach
+                && notifications.ShownSinceUtc(n.Path) >= arrival.AtUtc - PassedHold) return null;
+        }
+        return Alarm(arrival.Latitude, arrival.Longitude,
+            data.ActiveRouteName is { } route ? $"Waypoint reached on {route}" : "Waypoint reached");
+    }
+
+    /// <summary>The key is per waypoint: without it a multi-leg route
+    /// collapses every APPROACH into the same slot, and the next arrival
+    /// silently overwrites the one before.</summary>
+    private AlarmInfo Alarm(double lat, double lon, string message) => new(
+        RuleId: Id,
+        Title: Title,
+        Message: message,
+        Severity: AlarmSeverity.Warn,
+        TargetKey: TargetKeyOf(lat, lon),
+        TimeToEventMinutes: 0);
 }

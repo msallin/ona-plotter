@@ -14,7 +14,7 @@
 // differently: a probe jitters, a calibrator settles at unstable
 // values, and tiles pop in and out. So the decorator trusts the
 // metadata: if MBTiles says maxzoom 18, we believe it. The downshift calibrator
-// in leafletInterop.js (driven by bonafide `tileerror` 404s, only
+// in chartNativeZoom.js (driven by bonafide `tileerror` 404s, only
 // at the current cap) handles the metadata-lies-about-maxzoom
 // case without re-introducing the probe instability.
 

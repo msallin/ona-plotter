@@ -3,13 +3,15 @@
 // IKeyValueStore).
 
 /**
- * Removes `key` only while it still holds exactly `expected`, in one
- * synchronous step, so a value another tab wrote since the caller read
- * it survives. Returns true when it removed.
- * Example: removeIfEquals('ona.anchor.incompleteSince.v1', '{"Latitude":54,...}')
+ * Writes `value` to `key` only while it still holds exactly `expected`, in
+ * one synchronous step, so a value another tab wrote since the caller read
+ * it survives. null stands for no value: as `value` it removes the key.
+ * Returns false when it held something else.
+ * Example: replaceIfEquals('ona.anchor.incompleteSince.v1', '{"Latitude":54,...}', null)
  */
-export function removeIfEquals(key, expected) {
+export function replaceIfEquals(key, expected, value) {
     if (localStorage.getItem(key) !== expected) return false;
-    localStorage.removeItem(key);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
     return true;
 }

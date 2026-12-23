@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Services;
 
@@ -43,8 +44,7 @@ public sealed class ShareService
     {
         try
         {
-            var fileTransfer = await _js.InvokeAsync<IJSObjectReference>(
-                "import", "./js/platform/fileTransfer.js");
+            var fileTransfer = await _js.ImportModuleAsync("./js/platform/fileTransfer.js");
             string outcome = await fileTransfer.InvokeAsync<string>("shareOrCopy", title, text);
             switch (outcome)
             {

@@ -34,6 +34,12 @@ services:
       # without a token. Writes still require auth, but we inject deltas
       # via TCP (fake-data), not HTTP. The repo copy wins on every start.
       - ./signalk-config:/seed:ro
+      # Fake radar plugin (docker/fake-radar), idle unless FAKE_RADAR=1.
+      # Mounted into the server's own node_modules (its plugin scan
+      # covers it) rather than the config dir's, so the sk-data volume
+      # never gains a root-owned node_modules that would block
+      # scripts/dev-sk-plugins.sh installs.
+      - ./fake-radar:/home/node/signalk/node_modules/signalk-server/node_modules/ona-fake-radar:ro
     entrypoint:
       - tini
       - -s
@@ -46,6 +52,18 @@ services:
       # Avoid root so volume-mounted files on Linux hosts stay owned
       # by the developer, not root.
       - NODE_ENV=production
+      # FAKE_RADAR=1 serves a radar on the Radar API: a replay of
+      # docker/fake-radar/capture.spokes when that file exists (record
+      # one with scripts/record-radar-spokes.mjs), else a synthetic
+      # sweep with two targets and a coastline. FAKE_RADAR_CAPTURE
+      # names another capture (a path inside this container).
+      # FAKE_RADAR_POWER is the power at start: transmit (empty, the
+      # default here), standby or off.
+      - FAKE_RADAR=${FAKE_RADAR:-}
+      - FAKE_RADAR_CAPTURE=${FAKE_RADAR_CAPTURE:-}
+      - FAKE_RADAR_POWER=${FAKE_RADAR_POWER:-}
+      - FAKE_CENTRE_LAT=${FAKE_CENTRE_LAT:-43.2}
+      - FAKE_CENTRE_LON=${FAKE_CENTRE_LON:--7.6}
     healthcheck:
       # Image ships curl, not wget. /signalk is the discovery endpoint and
       # always returns 200 once the server is up.
@@ -77,6 +95,12 @@ services:
       # Scene centre; unset keeps the test default (43.2N / 7.6W).
       - FAKE_CENTRE_LAT=${FAKE_CENTRE_LAT:-43.2}
       - FAKE_CENTRE_LON=${FAKE_CENTRE_LON:--7.6}
+      # Scene size and cadence (see docker/fake-data/scene.js). Empty
+      # means the default: 5 AIS targets, AIS on every tick, endless
+      # own-vessel circle. docker-compose.bench.yml sets 200 targets.
+      - FAKE_AIS_COUNT=${FAKE_AIS_COUNT:-5}
+      - FAKE_AIS_RATE_HZ=${FAKE_AIS_RATE_HZ:-}
+      - FAKE_TRACK_LOOPS=${FAKE_TRACK_LOOPS:-}
     restart: unless-stopped
 
 volumes:

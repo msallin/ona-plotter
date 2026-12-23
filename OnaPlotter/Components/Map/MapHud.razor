@@ -502,20 +502,22 @@
    and the compass needle in the same eye scan. *@
 @if (ShowAutopilotCard)
 {
-        <div class="hud-panel hud-card autopilot-panel @(Data.AutopilotState != "standby" ? "ap-engaged" : "") @(Editing ? "ap-compact" : "")">
+        <div class="hud-panel hud-card autopilot-panel @ApCardClass @(Editing ? "ap-compact" : "")">
             <div class="hud-label">Autopilot</div>
-            <div class="ap-state">@(Data.AutopilotState?.ToUpperInvariant() ?? "--")</div>
-            @if (Data.AutopilotTargetHeadingReading is not null)
+            <div class="ap-state">@(Data.AutopilotStateReported?.ToUpperInvariant() ?? "--")</div>
+            @StaleBadges.Autopilot(Data)
+            @if (ApTargetHeading is { } apTarget)
             {
-                <div class="hud-value route-value" style="font-size:1.1rem;">
-                    <DirectionValue Reading="Data.AutopilotTargetHeadingReading" />
+                <div class="hud-value route-value @LastReportedClass(Data.AutopilotTargetHeadingReading is not null)" style="font-size:1.1rem;">
+                    <DirectionValue Reading="apTarget" />
                 </div>
             }
-            @* Heading nudge buttons. Disabled in standby (the boat
-               isn't being steered by the autopilot, so a +10 nudge is
-               meaningless and would mislead the helm into thinking
-               they applied it). When engaged, a tap fires a brief
-               toast with the signed delta - helm with cold gloves
+            @StaleBadges.AutopilotTarget(Data)
+            @* Heading nudge buttons. Disabled unless the autopilot says it
+               steers (in standby a +10 nudge is meaningless and would
+               mislead the helm into thinking they applied it; a pilot
+               that fell silent or off-line won't take one). When
+               engaged, a tap fires a brief toast with the signed delta - helm with cold gloves
                or a brushed sleeve has audit trail of what the boat
                just got told to do, complementing the chime + visual
                heading change but surfacing it inline. *@
@@ -523,8 +525,8 @@
                split by a wide gap and colour-coded, so a lurch can't
                turn a +1 into a -1. *@
             @* While a route or region is being edited the card stays on
-               screen only when engaged, lifted over the chart the helm
-               is tapping to place waypoints. It shrinks to state, target
+               screen only when engaged (or when nobody can tell), lifted
+               over the chart the helm is tapping to place waypoints. It shrinks to state, target
                and Stby: a stray waypoint tap must not land on a nudge or
                a mode button. *@
             @if (Editing)
@@ -537,17 +539,17 @@
             else
             {
             <div class="ap-controls">
-                <button class="ap-btn ap-btn-port" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-port" disabled="@(!ApSteering)"
                         aria-label="10 degrees to port"
                         @onclick="() => NudgeAutopilotHeading(-10)">-10</button>
-                <button class="ap-btn ap-btn-port" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-port" disabled="@(!ApSteering)"
                         aria-label="1 degree to port"
                         @onclick="() => NudgeAutopilotHeading(-1)">-1</button>
                 <span class="ap-controls-gap" aria-hidden="true"></span>
-                <button class="ap-btn ap-btn-stbd" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-stbd" disabled="@(!ApSteering)"
                         aria-label="1 degree to starboard"
                         @onclick="() => NudgeAutopilotHeading(1)">+1</button>
-                <button class="ap-btn ap-btn-stbd" disabled="@(Data.AutopilotState == "standby")"
+                <button class="ap-btn ap-btn-stbd" disabled="@(!ApSteering)"
                         aria-label="10 degrees to starboard"
                         @onclick="() => NudgeAutopilotHeading(10)">+10</button>
             </div>
@@ -557,20 +559,23 @@
                direction). Auto / Wind / Route require a 600 ms hold; an
                accidental tap does nothing. *@
             <div class="ap-modes">
-                <button class="ap-mode-btn @(Data.AutopilotState == "standby" ? "active" : "")"
+                <button class="ap-mode-btn @(AutopilotStates.IsStandby(Data.AutopilotState) ? "active" : "")"
                         @onclick='() => Autopilot.SetStateAsync("standby")'>Stby</button>
-                <button class="ap-mode-btn ap-engage-btn @(Data.AutopilotState == "auto" ? "active" : "") @(holding == "auto" ? "holding" : "")"
-                        @onpointerdown='@(() => ApHoldStart("auto"))'
-                        @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
-                        @onpointercancel="ApHoldEnd" title="Hold to engage Auto">Auto</button>
-                <button class="ap-mode-btn ap-engage-btn @(Data.AutopilotState == "wind" ? "active" : "") @(holding == "wind" ? "holding" : "")"
-                        @onpointerdown='@(() => ApHoldStart("wind"))'
-                        @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
-                        @onpointercancel="ApHoldEnd" title="Hold to engage Wind">Wind</button>
-                <button class="ap-mode-btn ap-engage-btn @(Data.AutopilotState == "route" ? "active" : "") @(holding == "route" ? "holding" : "")"
-                        @onpointerdown='@(() => ApHoldStart("route"))'
-                        @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
-                        @onpointercancel="ApHoldEnd" title="Hold to engage Route">Route</button>
+                @if (EngageButtonsShown)
+                {
+                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsAuto(Data.AutopilotState) ? "active" : "") @(holding == "auto" ? "holding" : "")"
+                            @onpointerdown='@(() => ApHoldStart("auto"))'
+                            @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
+                            @onpointercancel="ApHoldEnd" title="Hold to engage Auto">Auto</button>
+                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsWind(Data.AutopilotState) ? "active" : "") @(holding == "wind" ? "holding" : "")"
+                            @onpointerdown='@(() => ApHoldStart("wind"))'
+                            @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
+                            @onpointercancel="ApHoldEnd" title="Hold to engage Wind">Wind</button>
+                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.Is(Data.AutopilotState, "route") ? "active" : "") @(holding == "route" ? "holding" : "")"
+                            @onpointerdown='@(() => ApHoldStart("route"))'
+                            @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
+                            @onpointercancel="ApHoldEnd" title="Hold to engage Route">Route</button>
+                }
             </div>
             }
         </div>
@@ -678,41 +683,50 @@
                     </div>
                 }
 
-                @if (Data.AutopilotState is { } ap)
+                @if (Data.HasReading(InstrumentChannel.AutopilotState))
                 {
+                    string? ap = Data.AutopilotStateReported;
                     <div class="hud-extra-row">
                         <span class="hud-extra-k">AP</span>
-                        <span class="hud-extra-v">@ap.ToUpperInvariant()</span>
+                        <span class="hud-extra-v @LastReportedClass(Data.AutopilotState is not null)">@(ap?.ToUpperInvariant() ?? "--")</span>
+                        @StaleBadges.Autopilot(Data)
                     </div>
                     @* Target is mode-specific: wind mode tracks an AWA
                        target (-port / +stbd), other modes use a true
                        heading. Prefer the wind target whenever present
                        so a helm running in wind mode doesn't see a
                        stale heading target from a previous leg. *@
-                    @if (string.Equals(ap, "wind", StringComparison.OrdinalIgnoreCase)
-                         && Data.AutopilotTargetWindAngle is double twa)
+                    @if (AutopilotStates.IsWind(ap) && Data.Reported(InstrumentChannel.AutopilotTargetWindAngle) is double twa)
                     {
                         <div class="hud-extra-row" title="Target apparent wind angle">
                             <span class="hud-extra-k">AP TWA</span>
-                            <span class="hud-extra-v">@FormatTwa(twa)&deg;</span>
+                            <span class="hud-extra-v @LastReportedClass(Data.IsLive(InstrumentChannel.AutopilotTargetWindAngle))">@FormatTwa(twa)&deg;</span>
                         </div>
                     }
                     else
                     {
-                        @if (Data.AutopilotTargetHeading is not null)
+                        @if (ApTarget(InstrumentChannel.AutopilotTargetHeadingTrue) is double targetTrue)
                         {
                             <div class="hud-extra-row" title="Autopilot target heading (true).">
                                 <span class="hud-extra-k">AP tgt</span>
-                                <span class="hud-extra-v"><DirectionValue Reading="Directions.Reading(Data.AutopilotTargetHeading, NorthReference.True)" /></span>
+                                <span class="hud-extra-v @LastReportedClass(Data.IsLive(InstrumentChannel.AutopilotTargetHeadingTrue))"><DirectionValue Reading="Directions.Reading(targetTrue, NorthReference.True)" /></span>
                             </div>
                         }
-                        @if (Data.AutopilotTargetHeadingMagnetic is not null)
+                        @if (ApTarget(InstrumentChannel.AutopilotTargetHeadingMagnetic) is double targetMagnetic)
                         {
                             <div class="hud-extra-row" title="Autopilot target heading (magnetic).">
                                 <span class="hud-extra-k">AP tgt</span>
-                                <span class="hud-extra-v"><DirectionValue Reading="Directions.Reading(Data.AutopilotTargetHeadingMagnetic, NorthReference.Magnetic)" /></span>
+                                <span class="hud-extra-v @LastReportedClass(Data.IsLive(InstrumentChannel.AutopilotTargetHeadingMagnetic))"><DirectionValue Reading="Directions.Reading(targetMagnetic, NorthReference.Magnetic)" /></span>
                             </div>
                         }
+                    }
+                    @if (StaleBadges.AutopilotTarget(Data) is { } noTarget)
+                    {
+                        <div class="hud-extra-row">
+                            <span class="hud-extra-k">AP tgt</span>
+                            <span class="hud-extra-v">--</span>
+                            @noTarget
+                        </div>
                     }
                     @* Heading error: signed delta between target heading
                        and current heading, shortest way round. Only shown
@@ -722,7 +736,7 @@
                     {
                         <div class="hud-extra-row" title="Target heading minus current heading (shortest way round)">
                             <span class="hud-extra-k">HDG err</span>
-                            <span class="hud-extra-v">@(err > 0 ? "+" : "")@err&deg;</span>
+                            <span class="hud-extra-v @LastReportedClass(Data.AutopilotTargetHeadingReading is not null)">@(err > 0 ? "+" : "")@err&deg;</span>
                         </div>
                     }
                     @if (Data.RudderAngle is double rud)
@@ -733,6 +747,14 @@
                                (DirectionValue, Drift, HDG err, AP TWA):
                                same colour and size as the digit, no gap. *@
                             <span class="hud-extra-v">@FormatRudder(rud)&deg;</span>
+                        </div>
+                    }
+                    else if (StaleBadges.Rudder(Data) is { } noRudder)
+                    {
+                        <div class="hud-extra-row">
+                            <span class="hud-extra-k">Rudder</span>
+                            <span class="hud-extra-v">--</span>
+                            @noRudder
                         </div>
                     }
                 }
@@ -781,13 +803,14 @@
 
     /// <summary>Wraps Autopilot.AdjustHeadingAsync with a brief
     /// audit-trail toast so a glove brush in heavy weather doesn't
-    /// silently send the boat 10 deg off course. The standby check
-    /// is also enforced via the disabled binding on the buttons; the
+    /// silently send the boat 10 deg off course. The check that the
+    /// pilot steers is also enforced via the disabled binding on the
+    /// buttons; the
     /// guard here is belt-and-braces against a future click handler
     /// re-enabling them without reading the state.</summary>
     private async Task NudgeAutopilotHeading(int deltaDeg)
     {
-        if (Data.AutopilotState == "standby") return;
+        if (!ApSteering) return;
         try
         {
             await Autopilot.AdjustHeadingAsync(deltaDeg);
@@ -800,16 +823,16 @@
         }
     }
 
-    private (string Href, int Index, string Line)? _nextWpForecast;
+    private (string Href, bool Reverse, int Index, string Line)? _nextWpForecast;
 
     /// <summary>The route forecast's line for the next waypoint, shown on
-    /// the route card in Big HUD, with the route and waypoint index it was
-    /// planned for; a null href or line hides it. Set by the Map page, on
+    /// the route card in Big HUD, with the route, direction and waypoint index it
+    /// was planned for; a null href or line hides it. Set by the Map page, on
     /// the renderer's context, when the route forecast changes.</summary>
-    public void SetNextWpForecast(string? routeHref, int waypointIndex, string? line)
+    public void SetNextWpForecast(string? routeHref, bool reverse, int waypointIndex, string? line)
     {
-        (string, int, string)? value = routeHref is not null && line is not null
-            ? (routeHref, waypointIndex, line)
+        (string, bool, int, string)? value = routeHref is not null && line is not null
+            ? (routeHref, reverse, waypointIndex, line)
             : null;
         if (value == _nextWpForecast) return;
         _nextWpForecast = value;
@@ -823,6 +846,7 @@
     private string? NextWpForecastForActiveLeg() =>
         _nextWpForecast is { } f
         && f.Href == Data.ActiveRouteHref
+        && f.Reverse == (Data.ActiveRouteReverse ?? false)
         && (Data.ActiveRoutePointIndex is null || Data.ActiveRoutePointIndex == f.Index)
             ? f.Line
             : null;
@@ -882,7 +906,7 @@
 
     /// <summary>Forwarded from the route HUD's prev / next waypoint
     /// buttons up to Map.razor, which calls the SignalK course API
-    /// (SetPointIndexAsync / AdvanceActiveRouteAsync). Kept here so
+    /// (<see cref="RouteLegMoves.MoveLegAsync"/>). Kept here so
     /// MapHud stays the single layout owner; the page handles the
     /// PUT and any error toast.</summary>
     [Parameter] public EventCallback OnPrevWaypoint { get; set; }
@@ -1207,9 +1231,9 @@
     {
         get
         {
-            if (Data.AutopilotState is null) return null;
-            if (string.Equals(Data.AutopilotState, "wind", StringComparison.OrdinalIgnoreCase)) return null;
-            if (Data.AutopilotTargetHeadingReading is not { } tgt || Data.HeadingReading is not { } hdg) return null;
+            if (Data.AutopilotStateReported is not { } state) return null;
+            if (AutopilotStates.IsWind(state)) return null;
+            if (ApTargetHeading is not { } tgt || Data.HeadingReading is not { } hdg) return null;
             if (OnaPlotter.Utilities.Directions.SignedDifference(tgt, hdg, Data.MagneticVariation) is not double d)
                 return null;
             int rounded = (int)Math.Round(d * RadToDeg);
@@ -1463,11 +1487,40 @@
         _ = RunApHoldAsync(mode, _apHoldCts.Token);
     }
 
-    private bool ShowAutopilotCard => ShowAutopilotHud && Data.AutopilotState is not null;
+    /// <summary>Once a pilot reported a state the card stays, with Stby: a
+    /// pilot that fell silent may still be steering.</summary>
+    private bool ShowAutopilotCard => ShowAutopilotHud && Data.HasReading(InstrumentChannel.AutopilotState);
 
     /// <summary>True while Auto / Wind / Route are on screen: the full
-    /// autopilot card, not the compact one editing shows.</summary>
-    private bool EngageButtonsShown => ShowAutopilotCard && !Editing;
+    /// autopilot card, not the compact one editing shows, of a pilot whose
+    /// state is known (live or last reported).</summary>
+    private bool EngageButtonsShown => ShowAutopilotCard && !Editing && Data.AutopilotStateReported is not null;
+
+    /// <summary>The pilot steers by its live or last reported word.</summary>
+    private bool ApSteering => AutopilotStates.IsSteering(Data.AutopilotStateReported);
+
+    /// <summary>Green only for a pilot that says live that it steers. One
+    /// that is neither that nor idle (silent, off-line, or its last word
+    /// was that it steers) is "ap-unconfirmed"; app.css keeps both on
+    /// screen while a route is edited.</summary>
+    private string ApCardClass =>
+        AutopilotStates.IsSteering(Data.AutopilotState) ? "ap-engaged"
+        : AutopilotStates.IsIdle(Data.AutopilotStateReported) ? ""
+        : "ap-unconfirmed";
+
+    /// <summary>A last reported target heading may be shown: in any mode
+    /// but auto it is left over from an earlier leg, and only a live one
+    /// counts.</summary>
+    private bool ApTargetHolds => AutopilotStates.IsAuto(Data.AutopilotStateReported);
+
+    private double? ApTarget(InstrumentChannel channel) =>
+        ApTargetHolds || Data.IsLive(channel) ? Data.Reported(channel) : null;
+
+    /// <summary><see cref="ApTarget"/> in the helm's reference.</summary>
+    private DirectionReading? ApTargetHeading =>
+        ApTargetHolds ? Data.AutopilotTargetHeadingReported : Data.AutopilotTargetHeadingReading;
+
+    private static string LastReportedClass(bool live) => live ? "" : "hud-last-reported";
 
     /// <summary>Drops a pending hold once a render has taken the engage
     /// buttons away (editing started, the card was switched off, the

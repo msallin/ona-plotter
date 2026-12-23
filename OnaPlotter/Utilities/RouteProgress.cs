@@ -1,26 +1,49 @@
+using OnaPlotter.Models;
+
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Pure helpers for relating an active SignalK course (next-point lat/lon)
-/// back to a waypoint index inside a fetched route. The renderer (JS) splits
-/// the route into "passed" and "planned" segments using this index, so the
-/// lookup needs to be deterministic and side-effect free.
+/// Pure helpers for relating the active SignalK course to the points of its
+/// route. The renderers split the route into "passed" and "planned" segments
+/// at the index found here.
 /// </summary>
 public static class RouteProgress
 {
     /// <summary>
-    /// Picks the active leg index (= index of the next waypoint we're
-    /// heading to) for the route renderer. The server's
-    /// <c>navigation.course.activeRoute.pointIndex</c> is authoritative
-    /// when present - it's what the SK course engine has been
-    /// tracking through every leg advance, so on page reload it
-    /// correctly reflects the "already driven" portion of the route.
-    /// Falls back to a lat/lon -> closest-waypoint lookup only when
-    /// the server didn't ship pointIndex (older provider, mid-upgrade)
-    /// AND the next-point coordinates have arrived. Returns null when
-    /// nothing is known yet, so the caller can skip the JS dispatch
-    /// rather than render the entire route as undriven.
+    /// The one place that relates a route's stored order to the direction
+    /// of travel. Signal K counts <c>activeRoute.pointIndex</c> in the
+    /// direction of travel, so with <c>reverse</c> index 0 is the last
+    /// stored point. Everything that pairs a leg index with the active
+    /// route's points holds them in travel order; only the saved route and
+    /// its editor use the stored order.
+    /// <code>
+    /// stored [A, B, C], reverse -> [C, B, A]
+    /// </code>
     /// </summary>
+    /// <param name="points">Points, or a value per point.</param>
+    /// <param name="reverse">True to turn them round.</param>
+    /// <returns><paramref name="points"/> itself when nothing is to be
+    /// turned round.</returns>
+    public static T[] InTravelOrder<T>(T[] points, bool reverse)
+    {
+        if (!reverse) return points;
+        var turned = (T[])points.Clone();
+        Array.Reverse(turned);
+        return turned;
+    }
+
+    /// <summary>
+    /// Index of the next waypoint in <paramref name="coords"/>: the
+    /// server's <c>pointIndex</c> or, from a server that sends none, the
+    /// one waypoint the course's next point lies on. Null when neither
+    /// tells it: a next point off the route, or on a spot the route passes
+    /// twice, is no evidence of the leg.
+    /// </summary>
+    /// <param name="serverPointIndex">Leg index the server sent.</param>
+    /// <param name="coords">The active route's <c>[lat, lon]</c> points in
+    /// travel order (<see cref="InTravelOrder"/>).</param>
+    /// <param name="nextLat">Next-point latitude.</param>
+    /// <param name="nextLon">Next-point longitude.</param>
     public static int? ResolveLegIndex(
         int? serverPointIndex,
         double[][]? coords,
@@ -28,50 +51,15 @@ public static class RouteProgress
         double? nextLon)
     {
         if (serverPointIndex is int p && p >= 0) return p;
-        if (coords is null || coords.Length == 0) return null;
-        if (nextLat is double lat && nextLon is double lon)
+        int? found = null;
+        for (int i = 0; i < (coords?.Length ?? 0); i++)
         {
-            return FindClosestWaypointIndex(coords, lat, lon);
+            if (coords![i] is not { Length: >= 2 } c
+                || !NavigationData.IsSameWaypoint((c[0], c[1]), (nextLat, nextLon))) continue;
+            if (found is not null) return null;
+            found = i;
         }
-        return null;
-    }
-
-    /// <summary>
-    /// Returns the index of the route waypoint nearest to (lat, lon).
-    /// Used to pin SignalK's next-point payload (which carries lat/lon
-    /// but not an index) to a concrete vertex in the route coordinate
-    /// list. Prefer <see cref="ResolveLegIndex"/> in render code so the
-    /// server's authoritative pointIndex wins when present.
-    /// </summary>
-    /// <remarks>
-    /// Coordinates are passed as <c>[lat, lon]</c> pairs to match the JS
-    /// wire format. Distance is computed via an equirectangular projection
-    /// centred at <paramref name="lat"/> - accurate to a fraction of a
-    /// percent for the typical 1-50 NM scale of a sailing route, and 30x
-    /// faster than haversine. We only need a winning index, not a
-    /// metre-accurate distance, so the projection error is irrelevant.
-    /// </remarks>
-    public static int FindClosestWaypointIndex(double[][] coords, double lat, double lon)
-    {
-        if (coords is null || coords.Length == 0) return 0;
-
-        // Equirectangular: dx = (lon - lon0) * cos(lat0), dy = (lat - lat0).
-        // We compare squared distances, so the constant scale factor cancels
-        // out and there's no need to convert to metres.
-        double cosLat = Math.Cos(lat * Math.PI / 180.0);
-
-        int best = 0;
-        double bestSq = double.PositiveInfinity;
-        for (int i = 0; i < coords.Length; i++)
-        {
-            double[] p = coords[i];
-            if (p is null || p.Length < 2) continue;
-            double dy = p[0] - lat;
-            double dx = (p[1] - lon) * cosLat;
-            double sq = dx * dx + dy * dy;
-            if (sq < bestSq) { bestSq = sq; best = i; }
-        }
-        return best;
+        return found;
     }
 
     /// <summary>

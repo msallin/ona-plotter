@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Models;
 
 /// <summary>
@@ -217,9 +219,13 @@ public sealed class NavigationData
     /// when the stale or lost set changed, so the caller can tell the
     /// views (and the alarms, at the 30 s lost edge).
     /// </summary>
-    public bool RefreshFreshness()
+    public bool RefreshFreshness() => RefreshFreshness(ClockMoment.Now(_time));
+
+    /// <inheritdoc cref="RefreshFreshness()"/>
+    /// <param name="at">The time it is.</param>
+    public bool RefreshFreshness(ClockMoment at)
     {
-        lock (_lock) return _instruments.Refresh();
+        lock (_lock) return _instruments.Refresh(at);
     }
 
     /// <summary>The client sent a new subscription: the server replays its
@@ -236,6 +242,22 @@ public sealed class NavigationData
     public void Resume()
     {
         lock (_lock) _instruments.Resume();
+    }
+
+    /// <summary>Whether what arrives now may date from before a sleep
+    /// (<see cref="InstrumentReadings.Backlog"/>).</summary>
+    public bool IsBacklog => _instruments.Backlog;
+
+    /// <inheritdoc cref="InstrumentReadings.BeginBacklog"/>
+    public void BeginBacklog()
+    {
+        lock (_lock) _instruments.BeginBacklog();
+    }
+
+    /// <inheritdoc cref="InstrumentReadings.EndBacklog"/>
+    public void EndBacklog(bool linkLives)
+    {
+        lock (_lock) _instruments.EndBacklog(linkLives);
     }
 
     /// <summary>The live reading of <paramref name="channel"/>, null when
@@ -279,6 +301,12 @@ public sealed class NavigationData
         OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowSurface => InstrumentChannel.DepthBelowSurface,
         OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius => InstrumentChannel.AnchorCurrentRadius,
         OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater => InstrumentChannel.SpeedThroughWater,
+        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.State => InstrumentChannel.AutopilotState,
+        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingTrue => InstrumentChannel.AutopilotTargetHeadingTrue,
+        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingMagnetic => InstrumentChannel.AutopilotTargetHeadingMagnetic,
+        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetWindAngleApparent => InstrumentChannel.AutopilotTargetWindAngle,
+        OnaPlotter.Utilities.SkPaths.Steering.RudderAngle => InstrumentChannel.RudderAngle,
+        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.RudderAngle => InstrumentChannel.AutopilotRudderAngle,
         _ => null,
     };
 
@@ -287,7 +315,8 @@ public sealed class NavigationData
     /// has no value (sensor reports "not available", a derived value lost
     /// an input). The channel reads stale at once; its last reading keeps
     /// its age, so <see cref="IsPositionFixLost"/> still counts from the
-    /// last real fix. Returns true when the channel turned stale.
+    /// last real fix. Returns true when what the channel shows changed
+    /// (<see cref="InstrumentReadings.Withdraw"/>).
     /// </summary>
     /// <param name="source">The null's <c>$source</c>: a null from another
     /// source than the live value's doesn't blank it.</param>
@@ -667,8 +696,9 @@ public sealed class NavigationData
     /// course-provider plugin at
     /// <c>navigation.course.calcValues.perpendicularPassed</c>. Drives
     /// the auto-advance logic: a true edge (false -> true) triggers an
-    /// automatic call to <c>activeRoute/nextPoint</c> when the user has
-    /// auto-advance enabled, matching commercial-chartplotter behaviour.
+    /// automatic move to the next <c>activeRoute/pointIndex</c> when the
+    /// user has auto-advance enabled, matching commercial-chartplotter
+    /// behaviour.
     /// Null when the plugin isn't installed or hasn't computed the
     /// value for the current leg yet.</summary>
     public bool? PerpendicularPassed { get; private set; }
@@ -681,15 +711,56 @@ public sealed class NavigationData
     /// radius is set per-waypoint by the route author.</summary>
     public bool? ArrivalCircleEntered { get; private set; }
 
+    /// <summary>The last waypoint the boat reached, or null. Kept when the
+    /// course moves on: with auto-advance that can happen before anyone has
+    /// looked at the flags. A waypoint is reached again only after the course
+    /// went to another one or was ended for a while, or after the boat has
+    /// clearly left it (<see cref="HasLeft"/>): at the edge of the circle the
+    /// flags come and go, and after a connect the server repeats them.
+    /// Without a distance from the server only the course tells. Entering the
+    /// circle after the perpendicular was passed far outside it is an arrival
+    /// of its own.
+    /// <para>The flags don't name their leg. One that is still true from the
+    /// leg before counts once the boat is inside the next waypoint's circle.
+    /// If the server never resets them and publishes no circle, or the boat
+    /// passes outside it, that arrival is missed.</para></summary>
+    public CourseArrival? LastArrival { get; private set; }
+
+    /// <summary>The waypoint of <see cref="LastArrival"/> can be reached
+    /// again.</summary>
+    private bool _leftLastArrival;
+
+    /// <summary>The perpendicular was passed when the course was cleared, or
+    /// may have been since, the boat being at the waypoint. The server
+    /// repeats it after a connect.</summary>
+    private bool _perpendicularMayRepeat;
+
+    /// <summary>Within how many metres of its waypoint the boat was at
+    /// <see cref="LastArrival"/>, 0 if not known: the circle's radius, or
+    /// more where the perpendicular was passed outside it.</summary>
+    private double _lastArrivalReach;
+
+    /// <summary>When the course was ended, while there is none.</summary>
+    private DateTime? _courseClearedUtc;
+
+    /// <summary>A course that is gone for this long was ended. The replay
+    /// after a connect can clear it for a moment before the server sends the
+    /// same waypoint again; <see cref="Services.AutoAdvanceService.LiveSettle"/>
+    /// allows for the same moment.</summary>
+    private static readonly TimeSpan CourseEnded = TimeSpan.FromSeconds(3);
+
+    /// <summary>The server reported an arrival before its waypoint was
+    /// known.</summary>
+    private bool _arrivalLacksWaypoint;
+
     /// <summary>Server-published arrival-circle radius (metres) for the
     /// CURRENT leg. Sourced from <c>navigation.course.arrivalCircle</c>
     /// (SK v2 Course API). Used by the chart's arrival-ring overlay,
     /// the route HUD, and the client-side APPROACH alarm so all three
     /// agree with the radius the server uses to flip
     /// <see cref="ArrivalCircleEntered"/>. Null when the server doesn't
-    /// publish the path; consumers fall back to the helm's local
-    /// <c>WaypointArrivalRadiusMeters</c> setting in that case so a
-    /// minimal SK install still gets a sensible arrival ring.</summary>
+    /// publish the path; there is then no ring, and no APPROACH alarm that
+    /// goes by the distance.</summary>
     public double? CourseArrivalCircleMeters { get; private set; }
 
     /// <summary>Distance remaining on the ENTIRE active route (metres).
@@ -728,9 +799,30 @@ public sealed class NavigationData
     public bool HasActiveCourse => CourseNextPointLatitude is not null && CourseNextPointLongitude is not null;
     public bool HasPreviousPoint => CoursePreviousPointLatitude is not null && CoursePreviousPointLongitude is not null;
 
-    // Autopilot state
-    public string? AutopilotState { get; private set; }        // "standby", "auto", "route", "wind"
-    public double? AutopilotTargetHeading { get; private set; } // radians (from steering.autopilot.target.headingTrue)
+    // Autopilot. Its state and targets go stale like every instrument, but
+    // a healthy pilot may send them only when they change, so each has two
+    // getters: the live one, and the "Reported" one that keeps the last
+    // word of such a pilot, to be shown as last reported.
+    private string? _autopilotState;
+
+    /// <summary>"standby", "auto", "route", "wind", ... while live, null
+    /// otherwise.</summary>
+    public string? AutopilotState => IsLive(InstrumentChannel.AutopilotState) ? _autopilotState : null;
+
+    /// <summary><see cref="AutopilotState"/>, or while there is none the
+    /// last state of a pilot that has only ever sent changes: it may be
+    /// steering in that state or dead, nobody can tell. Null once a pilot
+    /// that repeated its state fell silent, or withdrew it.</summary>
+    public string? AutopilotStateReported =>
+        _instruments.Reported(InstrumentChannel.AutopilotState) is null ? null : _autopilotState;
+
+    /// <summary>The value of an autopilot target, live or last reported
+    /// (<see cref="AutopilotStateReported"/>).</summary>
+    public double? Reported(InstrumentChannel channel) => _instruments.Reported(channel);
+
+    /// <summary>Autopilot target heading, radians, true
+    /// (<c>steering.autopilot.target.headingTrue</c>). Null once stale.</summary>
+    public double? AutopilotTargetHeading => Live(InstrumentChannel.AutopilotTargetHeadingTrue);
 
     /// <summary>Autopilot target heading in radians sourced from
     /// <c>steering.autopilot.target.headingMagnetic</c>. Some helms
@@ -739,31 +831,46 @@ public sealed class NavigationData
     /// extended HDG HUD can surface whichever the bus actually carries
     /// rather than silently dropping a target a helm can see on their
     /// hardware AP head. Null when the magnetic variant isn't
-    /// published.</summary>
-    public double? AutopilotTargetHeadingMagnetic { get; private set; }
+    /// published, or stale.</summary>
+    public double? AutopilotTargetHeadingMagnetic => Live(InstrumentChannel.AutopilotTargetHeadingMagnetic);
 
     /// <summary>The autopilot's target heading in the helm's heading
     /// reference (<see cref="PreferMagneticHeading"/>), the other one
     /// standing in when the preferred one isn't published; same rule as
-    /// <see cref="HeadingReading"/>, so the two compare directly.</summary>
-    public DirectionReading? AutopilotTargetHeadingReading => PreferMagneticHeading
-        ? Reading(AutopilotTargetHeadingMagnetic, NorthReference.Magnetic) ?? Reading(AutopilotTargetHeading, NorthReference.True)
-        : Reading(AutopilotTargetHeading, NorthReference.True) ?? Reading(AutopilotTargetHeadingMagnetic, NorthReference.Magnetic);
+    /// <see cref="HeadingReading"/>, so the two compare directly. Null
+    /// without a live one.</summary>
+    public DirectionReading? AutopilotTargetHeadingReading =>
+        InHeadingReference(AutopilotTargetHeading, AutopilotTargetHeadingMagnetic);
+
+    /// <summary><see cref="AutopilotTargetHeadingReading"/>, or while there
+    /// is none the last reported one
+    /// (<see cref="AutopilotStateReported"/>).</summary>
+    public DirectionReading? AutopilotTargetHeadingReported => AutopilotTargetHeadingReading
+        ?? InHeadingReference(
+            Reported(InstrumentChannel.AutopilotTargetHeadingTrue),
+            Reported(InstrumentChannel.AutopilotTargetHeadingMagnetic));
+
+    private DirectionReading? InHeadingReference(double? trueRad, double? magneticRad) => PreferMagneticHeading
+        ? Reading(magneticRad, NorthReference.Magnetic) ?? Reading(trueRad, NorthReference.True)
+        : Reading(trueRad, NorthReference.True) ?? Reading(magneticRad, NorthReference.Magnetic);
 
     /// <summary>Autopilot target apparent wind angle in wind mode
     /// (<c>steering.autopilot.target.windAngleApparent</c>), radians,
     /// -PI..+PI relative to bow. Typical use: AP holds the boat at
     /// this AWA by steering; the extended HDG HUD shows it alongside
     /// the AP state so the crew can see "tracking wind at ~45 deg" at
-    /// a glance. Null on servers without a wind-capable AP.</summary>
-    public double? AutopilotTargetWindAngle { get; private set; }
+    /// a glance. Null on servers without a wind-capable AP, and once
+    /// stale.</summary>
+    public double? AutopilotTargetWindAngle => Live(InstrumentChannel.AutopilotTargetWindAngle);
 
     /// <summary>Current rudder angle in radians, negative = port.
     /// Sourced from <c>steering.rudderAngle</c> (most common) with
     /// a fallback to <c>steering.autopilot.rudderAngle</c> which some
     /// AP plugins publish instead. Used by the extended HDG HUD so
-    /// the helm can watch how hard the AP is working to hold course.</summary>
-    public double? RudderAngle { get; private set; }
+    /// the helm can watch how hard the AP is working to hold course.
+    /// Null without a live one of either.</summary>
+    public double? RudderAngle =>
+        Live(InstrumentChannel.RudderAngle) ?? Live(InstrumentChannel.AutopilotRudderAngle);
 
     // Tidal current
     // Null once stale.
@@ -952,6 +1059,8 @@ public sealed class NavigationData
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
                     CourseNextPointDistance = value;
+                    NoteLeavingLastArrival();
+                    NoteArrivalInsideNextCircle();
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue:
                     CourseNextPointBearing = value;
@@ -972,25 +1081,20 @@ public sealed class NavigationData
                     // boundary.
                     CourseArrivalCircleMeters = value;
                     break;
-                case "steering.autopilot.target.headingTrue":
-                    AutopilotTargetHeading = value;
+                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingTrue:
+                    _instruments.Report(InstrumentChannel.AutopilotTargetHeadingTrue, number, sourceTicks, source);
                     break;
-                case "steering.autopilot.target.headingMagnetic":
-                    AutopilotTargetHeadingMagnetic = value;
+                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingMagnetic:
+                    _instruments.Report(InstrumentChannel.AutopilotTargetHeadingMagnetic, number, sourceTicks, source);
                     break;
-                case "steering.autopilot.target.windAngleApparent":
-                    AutopilotTargetWindAngle = value;
+                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetWindAngleApparent:
+                    _instruments.Report(InstrumentChannel.AutopilotTargetWindAngle, number, sourceTicks, source);
                     break;
-                case "steering.rudderAngle":
-                    // Preferred source per SignalK spec; overwrites any
-                    // value the autopilot fallback (below) may have set.
-                    RudderAngle = value;
+                case OnaPlotter.Utilities.SkPaths.Steering.RudderAngle:
+                    Read(InstrumentChannel.RudderAngle, number, sourceTicks, source);
                     break;
-                case "steering.autopilot.rudderAngle":
-                    // Only use as a fallback so a server publishing both
-                    // doesn't flap between them. steering.rudderAngle is
-                    // the SignalK spec path for the actual rudder position.
-                    RudderAngle ??= value;
+                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.RudderAngle:
+                    Read(InstrumentChannel.AutopilotRudderAngle, number, sourceTicks, source);
                     break;
                 case "environment.tide.heightNow":
                     TideHeightNow = value;
@@ -1024,7 +1128,9 @@ public sealed class NavigationData
                 // 0 with no warning, which would dim the already-passed
                 // leg history every time the server misbehaves.
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex:
-                    ActiveRoutePointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
+                    int? pointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
+                    if (ActiveRoutePointIndex is not null && ActiveRoutePointIndex != pointIndex) ClearRouteTotals();
+                    ActiveRoutePointIndex = pointIndex;
                     _courseRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal:
@@ -1119,7 +1225,7 @@ public sealed class NavigationData
             {
                 // A replayed older heartbeat must not move the clock back.
                 if (status.ReceivedUtc < prior.ReceivedUtc) return;
-                if (status.ReceivedUtc > prior.ReceivedUtc)
+                if (status.ReceivedUtc > prior.ReceivedUtc && prior.ReceivedUtc != default)
                     _statusGaps.Add(status.ReceivedUtc - prior.ReceivedUtc);
             }
             CollisionAlertsStatus = status;
@@ -1206,12 +1312,155 @@ public sealed class NavigationData
         }
     }
 
+    // JSON round-trip + per-plugin recomputation can drift a few µ-deg
+    // between deltas for the *same* waypoint. 1e-6 deg ≈ 11 cm - well under
+    // any realistic arrival radius and well above round-trip jitter.
+    private const double WaypointIdentityEpsilon = 1e-6;
+
+    internal static bool IsSameWaypoint((double? Lat, double? Lon) a, (double? Lat, double? Lon) b) =>
+        a.Lat is double aLat && a.Lon is double aLon && b.Lat is double bLat && b.Lon is double bLon
+        && Math.Abs(aLat - bLat) < WaypointIdentityEpsilon
+        && Math.Abs(aLon - bLon) < WaypointIdentityEpsilon;
+
+    /// <summary>What the server calculated to one waypoint is wrong for
+    /// another; the values for that one follow with its next
+    /// calculation.</summary>
+    private void ClearCalculatedToNextPoint()
+    {
+        CourseNextPointDistance = null;
+        CourseNextPointBearing = null;
+        CourseNextPointTimeToGo = null;
+        CourseNextPointVmg = null;
+        CrossTrackError = null;
+    }
+
+    /// <summary>Looks at one arrival flag before it is stored: the first of
+    /// the two that becomes true is an arrival.</summary>
+    private void NoteArrivalFlag(bool isCircle, bool? before, bool value, bool? other)
+    {
+        if (!value)
+        {
+            if (other != true) _arrivalLacksWaypoint = false;
+            return;
+        }
+        if (before == true) return;
+        // The perpendicular can stay passed while the boat comes back into
+        // the circle. At another waypoint it may be of the leg before; there
+        // the distance decides.
+        if (other == true && !(isCircle && IsLastArrivalNextPoint())) return;
+        if (!IsLastArrivalAgain(isCircle, wasUnknown: before is null)) NoteArrival(isCircle);
+    }
+
+    private bool IsLastArrivalNextPoint() => LastArrival is { } last && IsNextPoint(last);
+
+    /// <summary>Whether a flag at the next point tells of
+    /// <see cref="LastArrival"/> once more. The circle counts anew once the
+    /// boat had left. The perpendicular stays passed however far the boat
+    /// goes on, so one from before a connect comes again.</summary>
+    private bool IsLastArrivalAgain(bool insideCircle, bool wasUnknown) =>
+        IsLastArrivalNextPoint()
+        && (insideCircle
+            ? !_leftLastArrival && !WasLastArrivalFarOutsideCircle()
+            : !_leftLastArrival || (wasUnknown && _perpendicularMayRepeat));
+
+    /// <summary>The perpendicular was passed far outside the
+    /// circle.</summary>
+    private bool WasLastArrivalFarOutsideCircle() =>
+        CourseArrivalCircleMeters is { } circle && HasLeft(_lastArrivalReach, circle);
+
+    /// <summary>Whether a boat <paramref name="distance"/> metres from a
+    /// waypoint has clearly left it, having reached it within
+    /// <paramref name="reach"/> metres. The margin is for GPS scatter and a
+    /// boat that swings or drifts at the edge of the circle.</summary>
+    internal static bool HasLeft(double distance, double reach) =>
+        distance > Math.Max(reach * 1.5, reach + 50);
+
+    private void NoteLeavingLastArrival()
+    {
+        // The distance can be of the leg before, or come before the circle.
+        if (IsInsideNextCircle || (CourseArrivalCircleMeters is null && _lastArrivalReach == 0)) return;
+        if (CourseNextPointDistance is { } distance && IsLastArrivalNextPoint()
+            && HasLeft(distance, Math.Max(CourseArrivalCircleMeters ?? 0, _lastArrivalReach)))
+            _leftLastArrival = true;
+    }
+
+    /// <summary>A flag that is true when the course moves on may be of the
+    /// leg before. The distance to the new waypoint tells whether the boat
+    /// is there as well.</summary>
+    private void NoteArrivalInsideNextCircle()
+    {
+        if ((PerpendicularPassed == true || ArrivalCircleEntered == true)
+            && CourseNextPointDistance <= CourseArrivalCircleMeters
+            && CourseArrivalCircleMeters > 0
+            && !IsLastArrivalAgain(insideCircle: true, wasUnknown: false))
+            NoteArrival(insideCircle: true);
+    }
+
+    /// <summary>The server has the boat inside the arrival circle, and that
+    /// can be the circle of the next waypoint.
+    /// <see cref="ArrivalCircleEntered"/> names no waypoint: a late one is of
+    /// the waypoint before.</summary>
+    internal bool IsInsideNextCircle => ArrivalCircleEntered == true && !IsFarOutsideCircle();
+
+    /// <summary>By the boat's own position. False as well while one of the
+    /// positions or the circle is not known.</summary>
+    private bool IsFarOutsideCircle() =>
+        CourseArrivalCircleMeters is { } circle
+        && Latitude is { } lat && Longitude is { } lon
+        && CourseNextPointLatitude is { } nextLat && CourseNextPointLongitude is { } nextLon
+        && HasLeft(OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, nextLat, nextLon), circle);
+
+    /// <summary>The waypoint of an arrival reported before it. After a
+    /// connect the flags can come first; the waypoint then tells the replay
+    /// of a known arrival from a new one.</summary>
+    private void NoteArrivalOnceKnown()
+    {
+        bool insideCircle = ArrivalCircleEntered == true;
+        if (IsLastArrivalAgain(insideCircle, wasUnknown: true)) _arrivalLacksWaypoint = false;
+        else NoteArrival(insideCircle);
+    }
+
+    private bool IsNextPoint(CourseArrival arrival) =>
+        IsSameWaypoint((arrival.Latitude, arrival.Longitude), (CourseNextPointLatitude, CourseNextPointLongitude));
+
+    private void NoteArrival(bool insideCircle)
+    {
+        _arrivalLacksWaypoint = CourseNextPointLatitude is null || CourseNextPointLongitude is null;
+        if (CourseNextPointLatitude is not { } lat || CourseNextPointLongitude is not { } lon) return;
+        if (insideCircle && IsFarOutsideCircle()) return;
+        LastArrival = new(lat, lon, UtcNow());
+        _lastArrivalReach = insideCircle
+            ? CourseArrivalCircleMeters ?? CourseNextPointDistance ?? 0
+            : Math.Max(CourseArrivalCircleMeters ?? 0, CourseNextPointDistance ?? 0);
+        _leftLastArrival = false;
+        _perpendicularMayRepeat = false;
+    }
+
+    /// <summary>Forgets the route's totals: they are of the route, direction
+    /// or leg before.</summary>
+    private void ClearRouteTotals()
+    {
+        ActiveRouteDistanceRemaining = null;
+        ActiveRouteTimeToGo = null;
+    }
+
     public void ApplyCourseNextPointPosition(double latitude, double longitude)
     {
         lock (_lock)
         {
+            if (HasActiveCourse
+                && !IsSameWaypoint((CourseNextPointLatitude, CourseNextPointLongitude), (latitude, longitude)))
+                ClearCalculatedToNextPoint();
             CourseNextPointLatitude = latitude;
             CourseNextPointLongitude = longitude;
+            if (LastArrival is { } last && !IsNextPoint(last)
+                || UtcNow() - _courseClearedUtc >= CourseEnded)
+            {
+                _leftLastArrival = true;
+                _perpendicularMayRepeat = false;
+            }
+            _courseClearedUtc = null;
+            if (_arrivalLacksWaypoint) NoteArrivalOnceKnown();
             _courseRevision++;
         }
     }
@@ -1237,20 +1486,18 @@ public sealed class NavigationData
             ActiveRouteName = null;
             CourseNextPointLatitude = null;
             CourseNextPointLongitude = null;
-            CourseNextPointDistance = null;
-            CourseNextPointBearing = null;
-            CourseNextPointTimeToGo = null;
-            CourseNextPointVmg = null;
-            CrossTrackError = null;
+            ClearCalculatedToNextPoint();
             CoursePreviousPointLatitude = null;
             CoursePreviousPointLongitude = null;
-            ActiveRouteDistanceRemaining = null;
-            ActiveRouteTimeToGo = null;
+            ClearRouteTotals();
             ActiveRoutePointIndex = null;
             ActiveRoutePointTotal = null;
             ActiveRouteReverse = null;
+            _perpendicularMayRepeat = (PerpendicularPassed ?? _perpendicularMayRepeat) || !_leftLastArrival;
             PerpendicularPassed = null;
             ArrivalCircleEntered = null;
+            _arrivalLacksWaypoint = false;
+            _courseClearedUtc ??= UtcNow();
             CourseArrivalCircleMeters = null;
             _courseRevision++;
         }
@@ -1273,8 +1520,7 @@ public sealed class NavigationData
             ActiveRoutePointIndex = null;
             ActiveRoutePointTotal = null;
             ActiveRouteReverse = null;
-            ActiveRouteDistanceRemaining = null;
-            ActiveRouteTimeToGo = null;
+            ClearRouteTotals();
             _courseRevision++;
             return had;
         }
@@ -1315,14 +1561,17 @@ public sealed class NavigationData
                 case "notifications.navigation.course.perpendicularPassed":
                 case "navigation.course.perpendicularPassed":
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
+                    NoteArrivalFlag(isCircle: false, PerpendicularPassed, value, other: ArrivalCircleEntered);
                     PerpendicularPassed = value;
                     break;
                 case "notifications.navigation.course.arrivalCircleEntered":
                 case "navigation.course.arrivalCircleEntered":
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
+                    NoteArrivalFlag(isCircle: true, ArrivalCircleEntered, value, other: PerpendicularPassed);
                     ArrivalCircleEntered = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse:
+                    if (ActiveRouteReverse is not null && ActiveRouteReverse != value) ClearRouteTotals();
                     ActiveRouteReverse = value;
                     _courseRevision++;
                     break;
@@ -1334,16 +1583,28 @@ public sealed class NavigationData
     }
 
     /// <summary>
-    /// Applies a string-valued SignalK path (route href, route name).
-    /// Returns true if recognized.
+    /// Applies a string-valued SignalK path (route href, route name,
+    /// autopilot state). Returns true if recognized.
     /// </summary>
-    public bool ApplyString(string path, string? value)
+    /// <param name="sourceTicks">As for <see cref="Apply"/>.</param>
+    /// <param name="source">As for <see cref="Apply"/>.</param>
+    public bool ApplyString(string path, string? value, long sourceTicks = 0, string? source = null)
     {
         lock (_lock)
         {
             switch (path)
             {
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref:
+                    if (ActiveRouteHref is not null && ActiveRouteHref != value)
+                    {
+                        // All of the route before. The next one's follow, and
+                        // it may have none.
+                        ClearRouteTotals();
+                        ActiveRouteName = null;
+                        ActiveRoutePointIndex = null;
+                        ActiveRoutePointTotal = null;
+                        ActiveRouteReverse = null;
+                    }
                     ActiveRouteHref = value;
                     _courseRevision++;
                     break;
@@ -1351,8 +1612,14 @@ public sealed class NavigationData
                     ActiveRouteName = value;
                     _courseRevision++;
                     break;
-                case "steering.autopilot.state":
-                    AutopilotState = value;
+                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.State:
+                    // An empty state names none, like a null.
+                    if (string.IsNullOrEmpty(value)) return _instruments.Withdraw(InstrumentChannel.AutopilotState, source);
+                    // The freshness state works on numbers, and only
+                    // compares them: the hash stands for the text.
+                    if (_instruments.Report(InstrumentChannel.AutopilotState,
+                        string.GetHashCode(value, StringComparison.Ordinal), sourceTicks, source))
+                        _autopilotState = value;
                     break;
                 case "environment.tide.timeHigh":
                     TideTimeHigh = ParseUtc(value);

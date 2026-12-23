@@ -1,0 +1,34 @@
+@* A vessel's flag in its popup's title (aisLayer.js flagImgHtml): it keeps
+   its slot hidden until it loads, so the popup does not reflow, and is left
+   out without an MMSI or once it failed (no flags plugin). *@
+
+@if (_url is not null && _state != false)
+{
+    <img @key="_url" class="ais-popup-flag" src="@_url" alt="" style="@(_state == true ? null : "visibility:hidden")"
+         @onload="() => Settled(true)" @onerror="() => Settled(false)" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string? BaseUrl { get; set; }
+
+    [Parameter, EditorRequired] public string? Mmsi { get; set; }
+
+    [Parameter, EditorRequired] public FlagCache Cache { get; set; } = null!;
+
+    private string? _url;
+    private bool? _state;
+
+    protected override void OnParametersSet()
+    {
+        var url = string.IsNullOrEmpty(Mmsi) ? null : PopupText.FlagUrl(BaseUrl, Mmsi);
+        if (url == _url) return;
+        _url = url;
+        _state = url is null ? null : Cache.Find(url);
+    }
+
+    private void Settled(bool loaded)
+    {
+        _state = loaded;
+        Cache.Set(_url!, loaded);
+    }
+}

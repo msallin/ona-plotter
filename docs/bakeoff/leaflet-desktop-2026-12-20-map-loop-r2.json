@@ -1,0 +1,85 @@
+{
+  "schema": "ona-bench/1",
+  "engine": "leaflet",
+  "page": "map",
+  "mode": "loop",
+  "run": 2,
+  "device": "desktop",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7727.15 Safari/537.36",
+  "build": {
+    "hash": "ab4d9a9",
+    "configuration": "Release",
+    "runtime": "aot"
+  },
+  "swState": "cold",
+  "startedUtc": "2026-12-20T18:54:27.915+00:00",
+  "durationMs": 60249.1,
+  "viewport": {
+    "widthPx": 1760,
+    "heightPx": 1032,
+    "dpr": 1
+  },
+  "frames": {
+    "count": 283,
+    "warmupMs": 5000,
+    "measuredMs": 55447.7,
+    "fpsP50": 5.455537370430901,
+    "fpsP5": 2.7277686852155045,
+    "longOver50": 283,
+    "longOver100": 265,
+    "longOver100PerMinute": 286.7567094757763,
+    "workP50Ms": null,
+    "workP95Ms": null,
+    "longAnimationFrames": 279,
+    "longAnimationFrameBlockingMs": 5486.895999999998,
+    "truncated": false
+  },
+  "inputToPhoton": {
+    "pan": {
+      "count": 20,
+      "timeouts": 0,
+      "p50Ms": 178.69999980926514,
+      "p95Ms": 236.40000009536743,
+      "maxMs": 347.2000000476837,
+      "p95Failed": false
+    },
+    "pinch": {
+      "count": 20,
+      "timeouts": 0,
+      "p50Ms": 367.59999990463257,
+      "p95Ms": 572,
+      "maxMs": 633.4000000953674,
+      "p95Failed": false
+    }
+  },
+  "eventTiming": {
+    "count": 0,
+    "timeouts": 0,
+    "p50Ms": null,
+    "p95Ms": null,
+    "maxMs": null,
+    "p95Failed": false
+  },
+  "alarmEvalMaxMs": 31.6,
+  "coldStartMs": 4799,
+  "zoomJumpFirstFullFrameMs": null,
+  "radarOverlaysLive": false,
+  "chartMaxZoom": 16,
+  "cameraTurned": true,
+  "charts": null,
+  "inputDispatch": "standard",
+  "memorySamples": [
+    {
+      "minute": 1,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 25850884
+    }
+  ],
+  "contextLoss": null,
+  "contextLossApplicable": null,
+  "previousRunInterruptedUtc": null,
+  "consoleErrors": 0,
+  "notes": ""
+}

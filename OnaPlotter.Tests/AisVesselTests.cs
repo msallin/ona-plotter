@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using System.Text.Json;
 using OnaPlotter.Models;
 
@@ -453,5 +454,68 @@ public class AisVesselTests
         foreach (int s in new[] { 0, 10, 105, 115 })
             vessel.Apply("navigation.closestApproach", report, TestClock.FixedUtcNow.AddSeconds(s));
         await Assert.That(vessel.ServerCpaRefreshGap).IsEqualTo(TimeSpan.FromSeconds(10));
+    }
+
+    private static object? Held(AisVessel v, string path) => path switch
+    {
+        "navigation.position" or "position" => v.Latitude,
+        "navigation.headingTrue" => v.Heading,
+        "navigation.courseOverGroundTrue" or "course" => v.CourseOverGround,
+        "navigation.speedOverGround" or "speed" => v.SpeedOverGround,
+        "navigation.state" => v.NavigationState,
+        "navigation.closestApproach" => v.ServerCpaMetres,
+        _ => throw new ArgumentOutOfRangeException(nameof(path)),
+    };
+
+    [Test]
+    [Arguments("navigation.position", """{"latitude":1,"longitude":2}""", """{"latitude":3,"longitude":4}""")]
+    [Arguments("position", """{"latitude":1,"longitude":2}""", """{"latitude":3,"longitude":4}""")]
+    [Arguments("navigation.headingTrue", "1.5", "2.5")]
+    [Arguments("navigation.courseOverGroundTrue", "1.5", "2.5")]
+    [Arguments("course", "1.5", "2.5")]
+    [Arguments("navigation.speedOverGround", "1.5", "2.5")]
+    [Arguments("speed", "1.5", "2.5")]
+    [Arguments("navigation.state", "\"moored\"", "\"sailing\"")]
+    [Arguments("navigation.closestApproach", """{"distance":50,"timeTo":60}""", """{"distance":90,"timeTo":60}""")]
+    public async Task Apply_OlderValue_DoesNotReplaceANewerOne(string path, string older, string newer)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var v = new AisVessel("vessels.test", clock);
+        DeltaValue oldValue = JsonDocument.Parse(older).RootElement, newValue = JsonDocument.Parse(newer).RootElement;
+        v.Apply(path, oldValue, TestClock.FixedUtcNow);
+        var first = Held(v, path);
+
+        await Assert.That(v.Apply(path, newValue, TestClock.FixedUtcNow)).IsTrue(); // same instant: the later one counts
+        var second = Held(v, path);
+        await Assert.That(second).IsNotEqualTo(first);
+
+        await Assert.That(v.Apply(path, oldValue, TestClock.FixedUtcNow.AddSeconds(-1))).IsFalse();
+        await Assert.That(Held(v, path)).IsEqualTo(second);
+
+        // The client's clock was set back by an hour: new values still count.
+        clock.AdjustTime(clock.GetUtcNow().AddHours(-1));
+        await Assert.That(v.Apply(path, oldValue)).IsTrue();
+        await Assert.That(Held(v, path)).IsEqualTo(first);
+    }
+
+    [Test]
+    [Arguments("navigation.headingTrue", "1.5")]
+    [Arguments("navigation.courseOverGroundTrue", "1.5")]
+    [Arguments("navigation.speedOverGround", "1.5")]
+    [Arguments("navigation.closestApproach", """{"distance":50,"timeTo":60}""")]
+    public async Task Apply_Null_ClearsOnlyWhatIsNotNewer_AndStaysCleared(string path, string json)
+    {
+        var v = new AisVessel("vessels.test");
+        DeltaValue value = JsonDocument.Parse(json).RootElement;
+        v.Apply(path, value, TestClock.FixedUtcNow);
+
+        await Assert.That(v.Apply(path, DeltaValue.Null, TestClock.FixedUtcNow.AddSeconds(-1))).IsFalse();
+        await Assert.That(Held(v, path)).IsNotNull();
+
+        await Assert.That(v.Apply(path, DeltaValue.Null, TestClock.FixedUtcNow.AddSeconds(1))).IsTrue();
+        await Assert.That(Held(v, path)).IsNull();
+
+        await Assert.That(v.Apply(path, value, TestClock.FixedUtcNow)).IsFalse();
+        await Assert.That(Held(v, path)).IsNull();
     }
 }

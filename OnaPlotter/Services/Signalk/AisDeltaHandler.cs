@@ -21,10 +21,13 @@ internal sealed class AisDeltaHandler
         _ais = ais;
     }
 
-    /// <summary>Maps a server-clock instant onto the client clock
-    /// (<see cref="AisStore.ToClientClock"/>), for self values that are
-    /// aged the same way as AIS fixes.</summary>
-    public DateTime? ToClientClock(DateTime? serverUtc) => _ais.ToClientClock(serverUtc);
+    /// <summary>Places a server-clock instant on the client clock
+    /// (<see cref="AisStore.Place"/>), for self values that are aged the
+    /// same way as AIS fixes.</summary>
+    public Observation Place(DateTime? serverUtc) => _ais.Place(serverUtc);
+
+    /// <inheritdoc cref="AisStore.AgeOf"/>
+    public TimeSpan AgeOf(DateTime serverUtc) => _ais.AgeOf(serverUtc);
 
     /// <summary>Applies a delta whose context is another vessel.</summary>
     public void Apply(SignalkDelta delta)
@@ -75,7 +78,10 @@ internal sealed class AisDeltaHandler
     /// Malformed / unknown shapes drop silently - the receive loop must
     /// stay alive no matter what the server emits.
     /// </summary>
-    public void ApplyRadar(string path, DeltaValue value)
+    /// <param name="skTimestamp">The update's <c>timestamp</c> (server
+    /// clock; the server fills in its own when the radar's plugin sends
+    /// none): what waited in a queue is no fresh fix.</param>
+    public void ApplyRadar(string path, DeltaValue value, DateTime? skTimestamp)
     {
         if (TryParseRadarTargetPath(path) is not { } target) return;
         // Per field value of every radar target: one allocation for the
@@ -88,7 +94,7 @@ internal sealed class AisDeltaHandler
         {
             if (value.IsNull)
             {
-                _ais.RemoveContext(ctx);
+                _ais.RemoveContext(ctx, skTimestamp);
                 return;
             }
             if (value.TryGetElement(out var targetEl) && targetEl.ValueKind == JsonValueKind.Object)
@@ -96,7 +102,7 @@ internal sealed class AisDeltaHandler
                 // The radar gave the target up: gone, like a null.
                 if (IsLost(targetEl))
                 {
-                    _ais.RemoveContext(ctx);
+                    _ais.RemoveContext(ctx, skTimestamp);
                     return;
                 }
                 // Translate into the field-keyed shape AisVessel.Apply
@@ -106,17 +112,17 @@ internal sealed class AisDeltaHandler
                 if (targetEl.TryGetProperty("position", out var pos)
                     && pos.ValueKind == JsonValueKind.Object)
                 {
-                    _ais.Apply(ctx, "position", pos);
+                    _ais.Apply(ctx, "position", pos, skTimestamp);
                 }
                 if (targetEl.TryGetProperty("motion", out var motion)
                     && motion.ValueKind == JsonValueKind.Object)
                 {
                     if (motion.TryGetProperty("course", out var cog)
                         && cog.ValueKind == JsonValueKind.Number)
-                        _ais.Apply(ctx, "course", cog);
+                        _ais.Apply(ctx, "course", cog, skTimestamp);
                     if (motion.TryGetProperty("speed", out var sog)
                         && sog.ValueKind == JsonValueKind.Number)
-                        _ais.Apply(ctx, "speed", sog);
+                        _ais.Apply(ctx, "speed", sog, skTimestamp);
                 }
             }
             return;
@@ -128,10 +134,10 @@ internal sealed class AisDeltaHandler
         if (target.Field.SequenceEqual("status")
             && value.TryGetString(out var status) && status == LostStatus)
         {
-            _ais.RemoveContext(ctx);
+            _ais.RemoveContext(ctx, skTimestamp);
             return;
         }
-        _ais.Apply(ctx, FieldName(target.Field), value);
+        _ais.Apply(ctx, FieldName(target.Field), value, skTimestamp);
     }
 
     // ARPA target status: "acquiring" / "tracking" / "lost". A lost target

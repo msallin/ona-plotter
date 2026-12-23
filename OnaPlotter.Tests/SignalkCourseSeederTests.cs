@@ -331,6 +331,18 @@ public class SignalkCourseSeederTests
     }
 
     [Test]
+    public async Task SeedAsync_RouteWithoutALeg_DropsTheOneHeld()
+    {
+        var data = WithActiveRoute();
+
+        await Seed(data, """{"activeRoute":{"href":"/resources/routes/old"},"nextPoint":{"position":{"latitude":10.0,"longitude":20.0}}}""");
+
+        await Assert.That(data.ActiveRouteHref).IsEqualTo("/resources/routes/old");
+        await Assert.That(data.ActiveRoutePointIndex).IsNull();
+        await Assert.That(data.ActiveRoutePointTotal).IsNull();
+    }
+
+    [Test]
     public async Task SeedAsync_CourseStillActive_KeepsLiveLegFlags()
     {
         // A reconnect seed for a course that is still active must not

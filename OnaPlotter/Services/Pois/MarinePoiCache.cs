@@ -10,15 +10,13 @@ namespace OnaPlotter.Services.Pois;
 /// One flat dictionary, not a per-bbox or per-category cache: the
 /// data shape (a few thousand POIs total at the upper end of a
 /// season's worth of cruising) fits comfortably and the simpler
-/// model removes "did this fetch cover that bbox" bookkeeping that
-/// nothing else benefits from.
+/// model needs no bookkeeping of which fetch covered which bbox.
 ///
 /// <para><b>Offline shape</b> (the headline feature). When the
 /// helm sails into a marina they visited last week, the chart shows
 /// the cached fuel dock / pump-out / chandlery markers immediately,
-/// even with no internet. <see cref="OverpassPoiService"/> may return
-/// an empty list on the failed online fetch; the controller still
-/// renders <see cref="QueryAsync"/>'s view of the cache so the helm
+/// even with no internet. When the online fetch fails, the controller
+/// still renders <see cref="QueryAsync"/>'s view of the cache so the helm
 /// doesn't lose what they had.</para>
 ///
 /// <para><b>Eviction</b> is FIFO by <see cref="MarinePoi.LastSeenUtc"/>.
@@ -85,9 +83,11 @@ public sealed class MarinePoiCache : IAsyncDisposable
     /// keeps it from FIFO eviction. Persists to localStorage once at
     /// the end of the merge.
     /// </summary>
-    public async Task MergeAsync(IReadOnlyList<MarinePoi> incoming, CancellationToken ct = default)
+    /// <returns>Whether all of <paramref name="incoming"/> is held: more
+    /// than <see cref="MaxEntries"/> don't fit.</returns>
+    public async Task<bool> MergeAsync(IReadOnlyList<MarinePoi> incoming, CancellationToken ct = default)
     {
-        if (incoming.Count == 0) return;
+        if (incoming.Count == 0) return true;
         await _gate.WaitAsync(ct);
         try
         {
@@ -102,6 +102,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
             // quiet, so a pan-driven fetch burst collapses to one write.
             _dirty = true;
             ArmPersistDebounceLocked();
+            return incoming.All(poi => entries.ContainsKey(poi.Id));
         }
         finally
         {

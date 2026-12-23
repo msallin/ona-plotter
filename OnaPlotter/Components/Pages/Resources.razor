@@ -9,13 +9,10 @@
 @page "/resources"
 @using OnaPlotter.Services
 @using OnaPlotter.Services.Api
+@using OnaPlotter.Services.Resources
 @using OnaPlotter.Models
 @using OnaPlotter.Utilities
 @using OnaPlotter.Components.Resources
-@inject IRouteApi RouteApi
-@inject IWaypointApi WaypointApi
-@inject INoteApi NoteApi
-@inject IRegionApi RegionApi
 @inject OnaPlotter.Services.StopNavigationFlow StopFlow
 @inject IToastService Toasts
 @inject NavigationManager Nav
@@ -23,6 +20,7 @@
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject Microsoft.JSInterop.IJSRuntime JS
 @inject OnaPlotter.Services.IAppSettings Settings
+@inject ILogger<Resources> Logger
 @using OnaPlotter.Services.Json
 @using Microsoft.AspNetCore.Components.Forms
 @implements IAsyncDisposable
@@ -190,6 +188,12 @@
 
 
     <div class="resources-body">
+        @if (!loading && IsLoadFailed && RowCount > 0)
+        {
+            <div class="alert alert-warning py-2" role="alert">
+                Couldn't load the @activeTab from the server: this list may be out of date.
+            </div>
+        }
         @if (loading)
         {
             <LoadingState Label="Loading resources..." />
@@ -198,7 +202,7 @@
         {
             <ResourceTable Columns="RouteColumns"
                            IsEmpty="FilteredRoutes().Count == 0"
-                           EmptyMessage="@EmptyMessageFor("routes", routesLoadFailed)">
+                           EmptyMessage="@EmptyMessage()">
                 @foreach (var r in FilteredRoutes())
                 {
                     <tr>
@@ -226,7 +230,7 @@
         {
             <ResourceTable Columns="WaypointColumns"
                            IsEmpty="FilteredWaypoints().Count == 0"
-                           EmptyMessage="@EmptyMessageFor("waypoints", waypointsLoadFailed)">
+                           EmptyMessage="@EmptyMessage()">
                 @foreach (var w in FilteredWaypoints())
                 {
                     <tr>
@@ -263,7 +267,7 @@
         {
             <ResourceTable Columns="NoteColumns"
                            IsEmpty="FilteredNotes().Count == 0"
-                           EmptyMessage="@EmptyMessageFor("notes", notesLoadFailed)">
+                           EmptyMessage="@EmptyMessage()">
                 @foreach (var n in FilteredNotes())
                 {
                     <tr>
@@ -296,12 +300,12 @@
         {
             <ResourceTable Columns="RegionColumns"
                            IsEmpty="FilteredRegions().Count == 0"
-                           EmptyMessage="@EmptyMessageFor("regions", regionsLoadFailed)">
+                           EmptyMessage="@EmptyMessage()">
                 @foreach (var r in FilteredRegions())
                 {
                     <tr>
-                        <td>@NameOrId(r.Name, r.Id)</td>
-                        <td>@CountRegionVertices(r)</td>
+                        <td>@r.DisplayName</td>
+                        <td>@CountRegionVertices(r)@(r.OuterRings.Count == 0 ? " (no outline)" : r.IsPartial ? " (partial)" : "")</td>
                         <td class="text-muted resource-text-cell" title="@(r.Description ?? "")">
                             @(r.Description ?? "")
                         </td>
@@ -432,16 +436,6 @@
     private List<SignalkNote> notes = [];
     private List<SignalkRegion> regions = [];
 
-    // Per-resource load-failed flags so the empty-state copy can
-    // distinguish "server returned an empty list" from "we couldn't
-    // reach the server". Shown as "Couldn't reach the server - check
-    // the SignalK connection." instead of the misleading "No routes on
-    // the server." when the fetch threw.
-    private bool routesLoadFailed;
-    private bool waypointsLoadFailed;
-    private bool notesLoadFailed;
-    private bool regionsLoadFailed;
-
     protected override async Task OnInitializedAsync()
     {
         _tabs =
@@ -545,11 +539,11 @@
             // the cache mutates, so HandleStore* hooks above already
             // copied the new state into our local lists. The explicit
             // CopyFromStore here is a belt-and-braces sync in case the
-            // event order observation skipped a type (e.g. all four
-            // tasks failed and no events fired - IsLoaded still flips
-            // true, the user expects the failure flags to clear).
+            // event order observation skipped a type.
             CopyFromStore();
-            Toasts.Info("Resources refreshed.");
+            var failed = ResourceStore.FailedLoads;
+            if (failed.Count == 0) Toasts.Info("Resources refreshed.");
+            else Toasts.Error($"Couldn't load {string.Join(", ", failed)} from the server.");
         }
         catch (Exception ex)
         {
@@ -567,9 +561,6 @@
     private async Task LoadAllAsync()
     {
         loading = true;
-        // Reset failure flags on each (re)load so a previous offline
-        // state doesn't leak into a successful retry.
-        routesLoadFailed = waypointsLoadFailed = notesLoadFailed = regionsLoadFailed = false;
         try
         {
             // Source of truth is the ResourceStore singleton - it owns
@@ -598,12 +589,6 @@
         waypoints = new List<SignalkWaypoint>(ResourceStore.Waypoints);
         notes     = new List<SignalkNote>(ResourceStore.Notes);
         regions   = new List<SignalkRegion>(ResourceStore.Regions);
-        // Failure flags drive empty-state messaging. With the store as
-        // the source of truth we can't tell per-type from here whether
-        // a particular fetch failed - the worst case is the empty
-        // tab shows the generic "no items" copy instead of a network-
-        // failure hint, which is acceptable. The store logs failures.
-        routesLoadFailed = waypointsLoadFailed = notesLoadFailed = regionsLoadFailed = false;
     }
 
     private void HandleStoreReloaded()       => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
@@ -616,32 +601,15 @@
     private void HandleStoreRegionChanged(string _)   => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
     private void HandleStoreRegionRemoved(string _)   => InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
 
-    // Any one endpoint being down shouldn't take the whole page with it -
-    // the Settings / Paths pages follow the same pattern so a partial
-    // outage still shows the healthy tabs with their real data. While
-    // SignalK is offline we suppress per-kind toasts and let the
-    // connection chip + empty-state copy speak; otherwise the helm sees
-    // four "Load failed: TypeError: Failed to fetch" toasts on a fresh
-    // visit, which reads as broken-app rather than offline.
-    private async Task<List<T>?> SafeCall<T>(string kind, Func<Task<List<T>>> call)
-    {
-        try { return await call(); }
-        catch (Exception ex)
-        {
-            if (SignalkClient.IsConnected)
-                Toasts.LogException(ex, $"Load {kind}");
-            return null;
-        }
-    }
+    // Rows of the open tab, whatever the filter shows of them.
+    private int RowCount => _tabs.First(t => t.Key == activeTab).Count();
 
-    // Empty-state copy switches based on whether the load actually failed:
-    // a successful empty list says "No routes on the server"; a fetch
-    // failure says "Couldn't reach the server" so the helm doesn't see
-    // a misleading "your data is gone" message during a connection blip.
-    private static string EmptyMessageFor(string kind, bool loadFailed) =>
-        loadFailed
-            ? $"Couldn't reach the server - {kind} couldn't be loaded. Check the SignalK connection."
-            : $"No {kind} on the server.";
+    private bool IsLoadFailed => ResourceStore.FailedLoads.Contains(activeTab);
+
+    private string EmptyMessage() =>
+        RowCount > 0 ? $"No {activeTab} match the filter."
+        : IsLoadFailed ? $"Couldn't reach the server - {activeTab} couldn't be loaded. Check the SignalK connection."
+        : $"No {activeTab} on the server.";
 
     private void SetTab(string key)
     {
@@ -652,25 +620,17 @@
         filter = "";
     }
 
-    /// <summary>Confirm, DELETE, toast. True when the server accepted the
-    /// delete, so the caller can drop the row from its list.</summary>
-    private async Task<bool> DeleteAsync(string kind, string id, string? label,
+    /// <summary>Confirm, delete, toast. The row goes when the store has it
+    /// off.</summary>
+    private async Task DeleteAsync(string kind, string id, string? label,
         Func<string, Task<ApiResult>> delete)
     {
-        if (!await Confirm($"Delete {kind} '{NameOrId(label, id)}'?")) return false;
-        ApiResult r;
-        try { r = await delete(id); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Delete {kind}"); return false; }
-        if (!r.Success) { Toasts.Error($"Delete {kind} failed: {r.Error ?? "server rejected"}"); return false; }
-        Toasts.Info($"{char.ToUpperInvariant(kind[0])}{kind[1..]} deleted");
-        return true;
+        string name = NameOrId(label, id);
+        if (await Confirm($"Delete {kind} '{name}'?")) await Toasts.DeleteAsync(kind, name, () => delete(id));
     }
 
-    private async Task DeleteRoute(string id, string? name)
-    {
-        if (await DeleteAsync("route", id, name, i => RouteApi.DeleteAsync(i)))
-            routes = routes.Where(rt => rt.Id != id).ToList();
-    }
+    private Task DeleteRoute(string id, string? name) =>
+        DeleteAsync("route", id, name, ResourceStore.DeleteRouteAsync);
 
     // Delete IS allowed on MOB waypoints from the Resources page: it is
     // the "manage history" surface, so an explicit table-row Delete is the
@@ -678,32 +638,28 @@
     // alarms). The chart-side popup + LayersPanel refuse delete to keep
     // the persistent-history affordance intact during the active rescue
     // window.
-    private async Task DeleteWaypoint(string id, string? name)
-    {
-        if (await DeleteAsync("waypoint", id, name, i => WaypointApi.DeleteAsync(i)))
-            waypoints = waypoints.Where(w => w.Id != id).ToList();
-    }
+    private Task DeleteWaypoint(string id, string? name) =>
+        DeleteAsync("waypoint", id, name, ResourceStore.DeleteWaypointAsync);
 
-    private async Task DeleteNote(string id, string? title)
-    {
-        if (await DeleteAsync("note", id, title, i => NoteApi.DeleteAsync(i)))
-            notes = notes.Where(n => n.Id != id).ToList();
-    }
+    private Task DeleteNote(string id, string? title) =>
+        DeleteAsync("note", id, title, ResourceStore.DeleteNoteAsync);
 
-    private async Task DeleteRegion(string id, string? name)
-    {
-        if (await DeleteAsync("region", id, name, i => RegionApi.DeleteAsync(i)))
-            regions = regions.Where(rg => rg.Id != id).ToList();
-    }
+    private Task DeleteRegion(string id, string? name) =>
+        DeleteAsync("region", id, name, ResourceStore.DeleteRegionAsync);
 
     // ---------------- Import -------------------------------------
 
+    // The last import that did not store all of its file: the text, and the ids
+    // its items were sent with, by kind and place in the file. The same file
+    // imported again writes them at the same ids, so what the server did take
+    // is not there twice.
+    private (string Content, Dictionary<(string Kind, int Index), string> Ids)? _unfinishedImport;
+
     /// <summary>Handle a page-level file pick: read text, sniff
-    /// format (GPX vs GeoJSON), parse, and POST each feature into
-    /// its matching API. Refreshes every loaded list after, so the
-    /// imported routes / waypoints / notes / regions appear in
-    /// their tabs without a manual reload. Toasts the count
-    /// breakdown so the helm can verify against what they expected.</summary>
+    /// format (GPX vs GeoJSON), parse, and create each feature through
+    /// the ResourceStore. Toasts the count breakdown, and what of the
+    /// file could not be used, so the helm can verify against what they
+    /// expected.</summary>
     private async Task HandleImport(InputFileChangeEventArgs e)
     {
         if (importing) return;
@@ -730,11 +686,14 @@
             // kind; the importer reads leniently, this is the safety net.
             catch (InvalidOperationException ix) { Toasts.Error($"Import failed: unexpected content - {ix.Message}"); return; }
 
-            if (parsed.TotalCount == 0)
+            if (parsed.TotalCount == 0 && parsed.Unusable.Count == 0)
             {
                 Toasts.Info("No routes / waypoints / notes / regions found in the file.");
                 return;
             }
+
+            var ids = _unfinishedImport is { } last && last.Content == content ? last.Ids : [];
+            _unfinishedImport = (content, ids);
 
             // Per-feature creates. Fire sequentially to keep server
             // load gentle (typical pi-class SK server) and so a
@@ -743,16 +702,18 @@
             // slow import (sat link / 4G blip) without losing the
             // already-saved entries on the server.
             _importProgressTotal = parsed.TotalCount;
-            int rOk = 0, wOk = 0, nOk = 0, gOk = 0, failed = 0, skipped = 0;
+            int skipped = 0;
+            var done = new List<(string Kind, WriteOutcome Outcome)>();
+            var refused = new List<UnusableItem>(parsed.Unusable);
             bool cancelled = false;
-            // Capture per-route ids server-side so the imported routes
+            // Capture the route ids so the imported routes
             // can be flipped on in the Map layer set after the loop -
             // helm expects to see what they just imported on the chart
             // without an extra trip through Layers > Routes.
             var newRouteIds = new List<string>();
-            foreach (var route in parsed.Routes)
+            foreach (var (index, route) in parsed.Routes.Index())
             {
-                if (ct.IsCancellationRequested) { cancelled = true; break; }
+                if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
                 // Per-route rename prompt. Default is the GPX <name>
                 // (or the GeoJSON properties.name) the importer pulled
                 // out. Helm hits Enter to accept; Cancel skips just
@@ -766,62 +727,44 @@
                 if (chosen is null) { skipped++; _importProgressDone++; StateHasChanged(); continue; }
                 var name = chosen.Trim();
                 if (string.IsNullOrEmpty(name)) { skipped++; _importProgressDone++; StateHasChanged(); continue; }
-                try
+                await TryCreate("route", index, name, async id =>
                 {
-                    var r = await RouteApi.SaveAsync(name, route.CoordsLatLon, route.PointMeta, route.Description, ct);
-                    if (r.Success)
-                    {
-                        rOk++;
-                        if (!string.IsNullOrEmpty(r.Value)) newRouteIds.Add(r.Value);
-                    }
-                    else failed++;
-                }
-                catch (OperationCanceledException) { cancelled = true; break; }
-                catch { failed++; }
-                _importProgressDone++;
-                StateHasChanged();
+                    var r = await ResourceStore.CreateRouteAsync(
+                        id, name, route.CoordsLatLon, route.PointMeta, route.Description, ct: ct);
+                    if (r.Success) newRouteIds.Add(id);
+                    return (r.Outcome, r.Error);
+                });
             }
-            foreach (var wp in parsed.Waypoints)
+            foreach (var (index, wp) in parsed.Waypoints.Index())
             {
                 if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                try
+                await TryCreate("waypoint", index, wp.Name, async id =>
                 {
-                    var r = await WaypointApi.CreateAsync(wp.Name, wp.Lat, wp.Lon, wp.Description, ct);
-                    if (r.Success) wOk++; else failed++;
-                }
-                catch (OperationCanceledException) { cancelled = true; break; }
-                catch { failed++; }
-                _importProgressDone++;
-                StateHasChanged();
+                    var r = await ResourceStore.CreateWaypointAsync(new(id, wp.Name, wp.Lat, wp.Lon, wp.Description), ct);
+                    return (r.Outcome, r.Error);
+                });
             }
-            foreach (var note in parsed.Notes)
+            foreach (var (index, note) in parsed.Notes.Index())
             {
                 if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                try
+                await TryCreate("note", index, note.Title, async id =>
                 {
-                    var r = await NoteApi.CreateAsync(
-                        note.Title, note.Description ?? "", note.Lat, note.Lon, ct);
-                    if (r.Success) nOk++; else failed++;
-                }
-                catch (OperationCanceledException) { cancelled = true; break; }
-                catch { failed++; }
-                _importProgressDone++;
-                StateHasChanged();
+                    var r = await ResourceStore.CreateNoteAsync(
+                        new(id, note.Title, note.Description ?? "", note.Lat, note.Lon), ct);
+                    return (r.Outcome, r.Error);
+                });
             }
-            foreach (var region in parsed.Regions)
+            foreach (var (index, region) in parsed.Regions.Index())
             {
                 if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                try
+                await TryCreate("region", index, region.Name, async id =>
                 {
-                    var r = await RegionApi.CreatePolygonAsync(
-                        region.Name, region.Description ?? "", region.RingLatLon, ct: ct);
-                    if (r.Success) gOk++; else failed++;
-                }
-                catch (OperationCanceledException) { cancelled = true; break; }
-                catch { failed++; }
-                _importProgressDone++;
-                StateHasChanged();
+                    var r = await ResourceStore.CreatePolygonRegionAsync(
+                        new NewRegion(id, region.Name, region.Description ?? "", region.IsHazard), region.RingLatLon, ct);
+                    return (r.Outcome, r.Error);
+                });
             }
+            if (done.Count(d => d.Outcome == WriteOutcome.Stored) == parsed.TotalCount) _unfinishedImport = null;
 
             // Enable imported routes on the Map view by default. The
             // helm just brought them in deliberately; expecting them
@@ -836,30 +779,83 @@
                 catch (Exception ex) { Toasts.LogException(ex, "Enable imported routes"); }
             }
 
-            // Refresh lists so the new entries appear in their tabs.
-            await LoadAllAsync();
+            // So the new entries appear in their tabs, and of those without
+            // an answer the ones that the server has.
+            if (done.Count > 0) await ResourceStore.RefreshAllAnewAsync(cause: "import");
 
-            string summary = $"Imported {rOk} route{Plural(rOk)}, "
-                + $"{wOk} waypoint{Plural(wOk)}, "
-                + $"{nOk} note{Plural(nOk)}, "
-                + $"{gOk} region{Plural(gOk)}";
+            string[] kinds = ["route", "waypoint", "note", "region"];
+            string summary = "Imported " + string.Join(", ", kinds.Select(k => Tally(k, WriteOutcome.Stored)));
+            var unanswered = kinds.Where(k => done.Contains((k, WriteOutcome.Unknown)))
+                .Select(k => Tally(k, WriteOutcome.Unknown)).ToList();
             if (parsed.IgnoredTracks > 0)
                 summary += $" ({parsed.IgnoredTracks} track{Plural(parsed.IgnoredTracks)} ignored: the file already has routes)";
+            if (parsed.LostTrackFixes > 0)
+                summary += $" ({parsed.LostTrackFixes} track point{Plural(parsed.LostTrackFixes)} left out: not on the chart)";
+            if (unanswered.Count > 0)
+                summary += $"; no answer for {string.Join(", ", unanswered)}, which may have been saved";
             if (cancelled)
+                summary += $" (cancelled at {_importProgressDone} of {_importProgressTotal})";
+            summary += ".";
+            if (unanswered.Count > 0)
+                summary += " Importing the file again from this page does not double them.";
+            if (refused.Count > 0)
             {
-                Toasts.Warning($"{summary} (cancelled at {_importProgressDone} of {_importProgressTotal}).");
+                Toasts.Show($"{summary} {refused.Count} failed: {Refusals()}", ToastLevel.Error, durationSec: 15);
             }
-            else if (failed > 0)
+            else if (unanswered.Count > 0 || cancelled || parsed.LostTrackFixes > 0)
             {
-                Toasts.Error($"{summary}. {failed} failed (see browser console).");
+                Toasts.Warning(summary);
             }
             else if (skipped > 0)
             {
-                Toasts.Info($"{summary}. {skipped} route{Plural(skipped)} skipped by helm.");
+                Toasts.Info($"{summary} {skipped} route{Plural(skipped)} skipped by helm.");
             }
             else
             {
                 Toasts.Success(summary);
+            }
+
+            string Tally(string kind, WriteOutcome outcome)
+            {
+                int count = done.Count(d => d == (kind, outcome));
+                return $"{count} {kind}{Plural(count)}";
+            }
+
+            // Creates one item of the file and notes what became of it.
+            async Task TryCreate(string kind, int index, string name,
+                Func<string, Task<(WriteOutcome Outcome, string? Error)>> create)
+            {
+                if (!ids.TryGetValue((kind, index), out var id)) ids[(kind, index)] = id = ResourceId.New();
+                try
+                {
+                    var (outcome, error) = await create(id);
+                    done.Add((kind, outcome));
+                    if (outcome is not (WriteOutcome.Stored or WriteOutcome.Unknown))
+                        refused.Add(new($"{kind} '{name}'", error ?? "server rejected"));
+                }
+                catch (OperationCanceledException)
+                {
+                    // It was on its way.
+                    done.Add((kind, WriteOutcome.Unknown));
+                    cancelled = true;
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogHandledError("Import of a resource failed", ex);
+                    refused.Add(new($"{kind} '{name}'", ex.Message));
+                }
+                _importProgressDone++;
+                StateHasChanged();
+            }
+
+            // "not logged in (route 'Home', note 'Fuel'); HTTP 500 (region 'Kelp')"
+            string Refusals()
+            {
+                var reasons = refused.GroupBy(r => r.Reason, r => r.Item).ToList();
+                return string.Join("; ", reasons.Take(StandingNotice.MaxNames)
+                        .Select(g => $"{g.Key} ({StandingNotice.List(g.ToList())})"))
+                    + (reasons.Count > StandingNotice.MaxNames ? "; ..." : "");
             }
         }
         catch (OperationCanceledException)
@@ -937,8 +933,7 @@
 
         try
         {
-            var fileTransfer = await JS.InvokeAsync<Microsoft.JSInterop.IJSObjectReference>(
-                "import", "./js/platform/fileTransfer.js");
+            var fileTransfer = await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
             string title = NameOrId(w.Name, w.Id);
             string outcome = await fileTransfer.InvokeAsync<string>("shareOrCopy", title, json);
             switch (outcome)
@@ -970,9 +965,8 @@
 
     /// <summary>Resources-page rename for notes. Mirrors
     /// <see cref="EditWaypointName"/>: themed prompt via the shared
-    /// confirmation service, optimistic local mutation so the row
-    /// reflects the new title without a list refresh. Description is
-    /// untouched - single-field rename matches the layers-panel
+    /// confirmation service; the row shows the new title once the
+    /// store has it. Description is untouched - single-field rename matches the layers-panel
     /// edit affordance, multi-field edit deferred to a dedicated
     /// dialog.</summary>
     private async Task EditNoteTitle(SignalkNote n)
@@ -985,13 +979,11 @@
         var trimmed = updated.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
         if (trimmed == current) return;          // no-op
-        ApiResult r;
-        try { r = await NoteApi.UpdateAsync(n, trimmed, n.Description); }
+        ResourceWriteResult<SignalkNote> r;
+        try { r = await ResourceStore.UpdateNoteAsync(n.Id, trimmed, null); }
         catch (Exception ex) { Toasts.LogException(ex, "Rename"); return; }
         if (!r.Success) { Toasts.Error($"Rename failed: {r.Error ?? "server rejected"}"); return; }
         Toasts.Success($"Renamed to '{trimmed}'");
-        n.Title = trimmed;
-        StateHasChanged();
     }
 
     /// <summary>Resources-page Share for notes. Builds a GeoJSON
@@ -1020,8 +1012,7 @@
 
         try
         {
-            var fileTransfer = await JS.InvokeAsync<Microsoft.JSInterop.IJSObjectReference>(
-                "import", "./js/platform/fileTransfer.js");
+            var fileTransfer = await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
             string title = NameOrId(n.Title, n.Id);
             string outcome = await fileTransfer.InvokeAsync<string>("shareOrCopy", title, json);
             switch (outcome)
@@ -1040,8 +1031,11 @@
     /// native polygon shape) - skip the dialog entirely. Confirming
     /// "GeoJSON or Cancel?" would be cargo-cult: there's no choice
     /// to make.</summary>
-    private Task ExportRegion(SignalkRegion r) =>
-        DownloadAsync(ResourceExporter.RegionGeoJson(r), NameOrId(r.Name, r.Id), FormatGeoJson);
+    private Task ExportRegion(SignalkRegion r)
+    {
+        if (r.IsPartial) Toasts.Warning($"Part of '{r.DisplayName}' is not in the export: its data is not valid");
+        return DownloadAsync(ResourceExporter.RegionGeoJson(r), r.DisplayName, FormatGeoJson);
+    }
 
     /// <summary>Two-button chooser: "Export as: [GPX] [GeoJSON]
     /// [Cancel]". Esc cancels. Returns the picked label or null on
@@ -1051,22 +1045,22 @@
 
     /// <summary>Wraps the JS interop + filename + toast machinery so
     /// each per-type export method stays a one-liner. Null content
-    /// = exporter rejected the resource (missing geometry); surface
+    /// = exporter rejected the resource (no geometry, or not on the
+    /// chart); surface
     /// a toast rather than silently doing nothing so the helm knows
     /// to look at the row.</summary>
     private async Task DownloadAsync(string? content, string baseName, string format)
     {
         if (content is null)
         {
-            Toasts.Error("Nothing to export - this resource is missing geometry.");
+            Toasts.Error("Nothing to export - its position or line is missing or not valid.");
             return;
         }
 
         await _exportLock.WaitAsync();
         try
         {
-            _fileTransfer ??= await JS.InvokeAsync<Microsoft.JSInterop.IJSObjectReference>(
-                "import", "./js/platform/fileTransfer.js");
+            _fileTransfer ??= await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
             string ext = format == FormatGeoJson ? "geojson" : "gpx";
             string filename = $"{SanitiseForFilename(baseName)}.{ext}";
             await _fileTransfer.InvokeVoidAsync("triggerFileDownload", filename, content);
@@ -1136,8 +1130,8 @@
     {
         // MOB waypoints are immutable: the pin stays as raised, the
         // record every plotter correlates with the MOB alarm. Same guard
-        // as Map.razor.cs::WaypointEdit.
-        if (wp.IsMob)
+        // as the Map page's OpenWaypointEditDialog.
+        if (wp.IsMob || ResourceStore.GetWaypoint(wp.Id)?.IsMob == true)
         {
             Toasts.Warning($"MOB waypoint '{NameOrId(wp.Name, wp.Id)}' cannot be renamed (correlation preserved)");
             return;
@@ -1154,16 +1148,11 @@
             confirmLabel: "Rename");
         if (updated is null) return;               // cancelled
         if (updated == current) return;            // no-op
-        ApiResult r;
-        // The prompt edits the name only: the description goes back as
-        // it is, or the full-replacement PUT would delete it.
-        try { r = await WaypointApi.UpdateAsync(wp, updated, wp.Description); }
+        ResourceWriteResult<SignalkWaypoint> r;
+        try { r = await ResourceStore.UpdateWaypointAsync(wp.Id, updated, null); }
         catch (Exception ex) { Toasts.LogException(ex, "Rename"); return; }
         if (!r.Success) { Toasts.Error($"Rename failed: {r.Error ?? "server rejected"}"); return; }
         Toasts.Success($"Renamed to '{updated}'");
-        // Reflect locally; no need to refetch the whole list.
-        wp.Name = updated;
-        StateHasChanged();
     }
 
     // Confirm via the shared service so a future styled-modal

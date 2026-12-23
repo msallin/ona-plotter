@@ -20,9 +20,6 @@ public sealed class MapRouteJs : IMapRouteJs
 
     public void MarkDisposed() => _js.MarkDisposed();
 
-    public Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
-        => _js.InvokeVoidAsync("addRoute", id, name, coords, totalNm, pointLabels);
-
     public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
         => _js.InvokeVoidAsync("updateRoute", id, name, coords, totalNm, pointLabels);
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace OnaPlotter.Models;
@@ -27,12 +28,10 @@ public sealed class SignalkRegion : IStoredResource
 
     /// <summary>When true, the region marks a hazardous area; the
     /// <c>HazardousRegionAlarmRule</c> raises a <c>Danger</c> alarm
-    /// while own-ship is inside it. Stored both at the wire top level
-    /// and in <see cref="GeoJsonFeature.Properties"/> - some peer
-    /// SignalK clients round-trip the inner copy, others read the
-    /// outer; we emit both for compatibility and read whichever the
-    /// server happens to send back. Defaults to false so existing
-    /// decorative regions don't suddenly start firing alarms.</summary>
+    /// while own-ship is inside it. On the wire it is at the top level, in
+    /// <see cref="GeoJsonFeature.Properties"/> or both, depending on the
+    /// client: Ona writes both and takes either
+    /// (<c>ResourceNormalizer.Region</c>). A region with neither is none.</summary>
     [JsonPropertyName("isHazard")]
     public bool IsHazard { get; set; }
 
@@ -77,8 +76,44 @@ public sealed class SignalkRegion : IStoredResource
     /// <c>[[lat, lon], ...]</c> in Leaflet-native order (GeoJSON
     /// <c>[lon, lat]</c> has been swapped). Inner holes are ignored -
     /// SignalK regions in the wild almost never use them and rendering
-    /// a single outer boundary is the 99% case.
+    /// a single outer boundary is the 99% case. Only valid outlines are in
+    /// it; a region without any is neither on the chart nor in the hazard
+    /// alarm.
     /// </summary>
     [JsonIgnore]
     public IReadOnlyList<double[][]> OuterRings { get; set; } = [];
+
+    /// <summary>The region's polygons that are not in
+    /// <see cref="OuterRings"/> because their outline is not valid, as the
+    /// server's JSON: their place in its list would not tell one from
+    /// another once the region is edited.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> UnreadOutlines { get; set; } = [];
+
+    /// <summary>What to call the region to the helm: its name, or its id
+    /// when it has none.</summary>
+    [JsonIgnore]
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Id : Name;
+
+    /// <summary>Whether the region has more than one ring: holes or several
+    /// polygons.</summary>
+    [JsonIgnore]
+    public bool HasMoreThanOneRing => OuterRings.Count > 1
+        || Feature?.Geometry is { Coordinates.ValueKind: JsonValueKind.Array } g
+            && RingsOf(g.Type == "MultiPolygon" && g.Coordinates.GetArrayLength() > 0 ? g.Coordinates[0] : g.Coordinates) > 1;
+
+    private static int RingsOf(JsonElement polygon) =>
+        polygon.ValueKind == JsonValueKind.Array ? polygon.GetArrayLength() : 0;
+
+    /// <summary>Whether <see cref="OuterRings"/> is only some of the
+    /// region.</summary>
+    [JsonIgnore]
+    public bool IsPartial => UnreadOutlines.Count > 0 && OuterRings.Count > 0;
+
+    /// <summary>Whether the region can be edited: it has an outline, and
+    /// every outline the server has could be read. Of any other region the
+    /// helm has not seen what a save would write over, so neither the edit
+    /// opens nor the API writes it.</summary>
+    [JsonIgnore]
+    public bool IsEditable => UnreadOutlines.Count == 0 && OuterRings.Count > 0;
 }

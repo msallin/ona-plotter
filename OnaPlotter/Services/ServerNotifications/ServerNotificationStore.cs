@@ -56,6 +56,11 @@ public sealed class ServerNotificationStore
     private readonly Dictionary<string, DateTime> _hiddenSince
         = new(StringComparer.Ordinal);
 
+    /// <summary>The counterpart of <see cref="_hiddenSince"/>: present only
+    /// while the entry is not hidden.</summary>
+    private readonly Dictionary<string, DateTime> _shownSince
+        = new(StringComparer.Ordinal);
+
     private readonly TimeProvider _time;
 
     /// <summary>System clock.</summary>
@@ -86,6 +91,26 @@ public sealed class ServerNotificationStore
     /// (or batches notifications) breaks that contract - handlers
     /// would read stale state and the reconcile would mis-fire.</para></summary>
     public event Action<string>? OnPathChanged;
+
+    /// <summary>The armed notifications, walked without allocating, for a
+    /// per-tick reader. Unlike <see cref="Active"/> it is the live set:
+    /// enumerate it synchronously, with no <see cref="Apply"/> in
+    /// between.</summary>
+    public ActiveEntries ActiveView => new(_byPath);
+
+    /// <summary>The allocation-free view <see cref="ActiveView"/>
+    /// returns.</summary>
+    public readonly struct ActiveEntries
+    {
+        private readonly Dictionary<string, ServerNotification> _map;
+
+        internal ActiveEntries(Dictionary<string, ServerNotification> map) => _map = map;
+
+        public int Count => _map.Count;
+
+        public Dictionary<string, ServerNotification>.ValueCollection.Enumerator GetEnumerator() =>
+            _map.Values.GetEnumerator();
+    }
 
     /// <summary>Snapshot of the currently-armed notifications. Returns a
     /// shallow copy so iteration is safe against concurrent
@@ -138,6 +163,13 @@ public sealed class ServerNotificationStore
     /// consumer can stop trusting an acknowledged alarm after a while.</summary>
     public DateTime? HiddenSinceUtc(string path)
         => _hiddenSince.TryGetValue(path, out var at) ? at : null;
+
+    /// <summary>Client-clock instant the entry at <paramref name="path"/>
+    /// was armed, or came back from being hidden by an acknowledge; null
+    /// while it is hidden or not armed. Tells a notification of what happens
+    /// now from one that merely still stands.</summary>
+    public DateTime? ShownSinceUtc(string path)
+        => _shownSince.TryGetValue(path, out var at) ? at : null;
 
     /// <summary>True when any armed path (acknowledged ones included)
     /// starts with <paramref name="prefix"/>. Walks the paths without
@@ -243,10 +275,12 @@ public sealed class ServerNotificationStore
             _dataChangedAt[path] = now;
         else if (collision is null)
             _dataChangedAt.Remove(path);
-        if (!notif.HiddenByAcknowledge)
-            _hiddenSince.Remove(path);
-        else if (existing is not { HiddenByAcknowledge: true })
-            _hiddenSince[path] = now;
+        if (existing is null || existing.HiddenByAcknowledge != notif.HiddenByAcknowledge)
+        {
+            var (since, other) = notif.HiddenByAcknowledge ? (_hiddenSince, _shownSince) : (_shownSince, _hiddenSince);
+            since[path] = now;
+            other.Remove(path);
+        }
         Version++;
         OnPathChanged?.Invoke(path);
         return true;
@@ -265,6 +299,7 @@ public sealed class ServerNotificationStore
         bool removed = _byPath.Remove(path);
         _dataChangedAt.Remove(path);
         _hiddenSince.Remove(path);
+        _shownSince.Remove(path);
         if (!removed) return false;
         Version++;
         OnPathChanged?.Invoke(path);
@@ -280,6 +315,7 @@ public sealed class ServerNotificationStore
         _byPath.Clear();
         _dataChangedAt.Clear();
         _hiddenSince.Clear();
+        _shownSince.Clear();
         Version++;
     }
 

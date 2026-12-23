@@ -78,38 +78,14 @@ public static class JsonElementExtensions
 
     /// <summary>
     /// Parses a GeoJSON Point 'coordinates' array ([lon, lat]).
-    /// Returns (lat, lon) or null if the array is malformed.
+    /// Returns (lat, lon), or null if the array is malformed or its position
+    /// not on the chart.
     /// </summary>
     public static (double Latitude, double Longitude)? ToLatLonPoint(this JsonElement coordinates)
     {
         if (TryReadLonLat(coordinates, out double lon, out double lat))
             return (lat, lon);
         return null;
-    }
-
-    /// <summary>
-    /// Computes an axis-aligned bounding box (min/max lat/lon) from a GeoJSON
-    /// LineString 'coordinates' array. Returns null for empty or malformed input.
-    /// </summary>
-    public static (double MinLat, double MaxLat, double MinLon, double MaxLon)? LineStringBounds(this JsonElement coordinates)
-    {
-        if (coordinates.ValueKind != JsonValueKind.Array) return null;
-
-        double minLat = double.MaxValue, maxLat = double.MinValue;
-        double minLon = double.MaxValue, maxLon = double.MinValue;
-        bool any = false;
-
-        foreach (var point in coordinates.EnumerateArray())
-        {
-            if (!TryReadLonLat(point, out double lon, out double lat)) continue;
-            if (lat < minLat) minLat = lat;
-            if (lat > maxLat) maxLat = lat;
-            if (lon < minLon) minLon = lon;
-            if (lon > maxLon) maxLon = lon;
-            any = true;
-        }
-
-        return any ? (minLat, maxLat, minLon, maxLon) : null;
     }
 
     /// <summary>
@@ -160,6 +136,8 @@ public static class JsonElementExtensions
         }
     }
 
+    /// <summary>Reads a GeoJSON position. One that is no place on the chart
+    /// (<see cref="ChartPosition"/>) cannot be read either.</summary>
     private static bool TryReadLonLat(JsonElement point, out double lon, out double lat)
     {
         lon = 0; lat = 0;
@@ -168,9 +146,10 @@ public static class JsonElementExtensions
         int i = 0;
         foreach (var val in point.EnumerateArray())
         {
-            if (val.ValueKind != JsonValueKind.Number) return false;
-            if (i == 0) lon = val.GetDouble();
-            else if (i == 1) { lat = val.GetDouble(); return true; }
+            if (val.ValueKind != JsonValueKind.Number || !val.TryGetDouble(out double number)) return false;
+            if (i == 0) lon = number;
+            // 1e999 is a number to JSON and infinite here.
+            else { lat = number; return ChartPosition.IsValid(lat, lon); }
             i++;
         }
         return false;

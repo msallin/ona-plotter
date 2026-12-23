@@ -1,0 +1,1215 @@
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Layers.Ais;
+using OnaPlotter.Engine.Layers.Marks;
+using OnaPlotter.Engine.Layers.OwnShip;
+using OnaPlotter.Engine.Layers.Radar;
+using OnaPlotter.Engine.Map;
+using OnaPlotter.Engine.Map.Geometry;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Tests.Engine.Layers.OwnShip;
+using OnaPlotter.Tests.Engine.Map.Ais;
+using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
+
+namespace OnaPlotter.Tests.Engine;
+
+/// <summary>
+/// <see cref="MapPopupLayer"/> on the GL chart (<see cref="GlMapEngineSession"/>
+/// through <see cref="FakeGlBridge"/>, the page's host recorded by
+/// <see cref="FakePopupHost"/>): a tap on the own boat, an AIS target (its
+/// marker, crosses or segment), an AtoN, a POI or a waypoint opens that
+/// feature's popup with its content, a tap on open chart closes it, a feature
+/// that changes refreshes it in place and one that leaves closes it; the
+/// mouse over a waypoint shows its tooltip; an edit holds the popups back;
+/// the box is placed from its measured size and follows the camera,
+/// allocating nothing per frame; a feature, a source or a page that fails
+/// takes down its own box alone; the page closes it and moves the chart for
+/// a MOB's GO; teardown lets the host go.
+/// </summary>
+public class MapPopupLayerTests
+{
+    private const double Lat = 60.15, Lon = 24.95;
+    private const string A = "vessels.urn:mrn:imo:mmsi:211000001";
+
+    internal sealed class FakePopupHost : IMapPopupHost
+    {
+        public IMapPopupControl? Control { get; private set; }
+        public List<(int Id, MapAnchored Content)> Shown { get; } = [];
+        public List<int> Hidden { get; } = [];
+        public int Detaches { get; private set; }
+
+        public void Attach(IMapPopupControl control) => Control = control;
+
+        public void Detach(IMapPopupControl control)
+        {
+            if (ReferenceEquals(Control, control)) Control = null;
+            Detaches++;
+        }
+
+        public void Show(int id, MapAnchored content) => Shown.Add((id, content));
+
+        public void Hide(int id) => Hidden.Add(id);
+
+        public (int Id, MapAnchored Content) Last => Shown[^1];
+    }
+
+    internal sealed class FakePopupFrame : IPopupFrame
+    {
+        public IPopupSizeSink? Sink { get; private set; }
+        public List<(int Id, PopupBox Box)> Places { get; } = [];
+        public bool Disposed { get; private set; }
+
+        public void Attach(IPopupSizeSink sink) => Sink = sink;
+
+        public bool Throws { get; set; }
+
+        public void Place(int id, in PopupBox box)
+        {
+            if (Throws) throw new InvalidOperationException("place failed");
+            Places.Add((id, box));
+        }
+
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class Edits : IEditSessionState
+    {
+        public bool IsActive { get; set; }
+    }
+
+    private sealed class Rig
+    {
+        public Rig()
+        {
+            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), gridPhaseMs: 0);
+            Session.InitAsync(new MapInitRequest("mapDiv", Lat, Lon, 15, new object(), false, new MapInitOptions(23, ["#000"]),
+                Callbacks: PageCalls, Edits: EditState, Popups: Page)).GetAwaiter().GetResult();
+            Bridge.Settle();
+        }
+
+        public FakeGlBridge Bridge { get; } = new();
+        public RecordingLogger<MapPopupLayerTests> Log { get; } = new();
+        public FakePopupHost Page { get; } = new();
+        public FakeMapPageCallbacks PageCalls { get; } = new();
+        public Edits EditState { get; } = new();
+        public GlMapEngineSession Session { get; }
+        public GlEngineHost Host => Session.Host!;
+        public MapCamera Camera => Host.Camera;
+        public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
+        public ViewLayer View => (ViewLayer)Session.Layers.View;
+        public GlAisLayer Ais => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;
+        public AtonLayer Atons => (AtonLayer)Session.Layers.Aton;
+        public MarinePoiLayer Pois => (MarinePoiLayer)Session.Layers.MarinePoi;
+        public WaypointLayer Waypoints => (WaypointLayer)Session.Layers.Waypoints;
+        public NotesRegionsLayer Notes => (NotesRegionsLayer)Session.Layers.NotesRegions;
+        public OwnShipLayer OwnShip => (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
+
+        public ScreenPoint ScreenOf(double lat, double lon) =>
+            Camera.WorldToScreen(WorldWrap.NearView(Projection.ToWorld(lat, lon), Camera));
+
+        public void Tap(ScreenPoint p, PointerKind kind = PointerKind.Touch)
+        {
+            Bridge.Pointer(PointerEventType.Down, 1, p.X, p.Y, kind);
+            Bridge.StrayFrame();
+            Bridge.Pointer(PointerEventType.Up, 1, p.X, p.Y, kind, buttons: 0);
+            Run();
+        }
+
+        public void Hover(ScreenPoint p)
+        {
+            Bridge.Pointer(PointerEventType.Move, 1, p.X, p.Y, PointerKind.Mouse, buttons: 0);
+            Run();
+        }
+
+        /// <summary>Runs frames whether asked for or not: an active MOB's
+        /// ping never lets the engine rest.</summary>
+        public void Run(int frames = 20)
+        {
+            for (int i = 0; i < frames; i++) Bridge.StrayFrame();
+        }
+
+        public async Task Calls() => await Popups.CallsRun;
+
+        public void PushVessel(AisVesselPayload vessel, int seq = 1, int baseSeq = -1) =>
+            Ais.UpdateAisTargetsAsync(new AisUpdatePayload(seq, baseSeq, "2026-12-21T12:00:00Z", [vessel], []))
+                .GetAwaiter().GetResult();
+
+        // A second popup layer on the session's engine, its boxes measured
+        // and placed through a fake page (the session's own has no page).
+        public (MapPopupLayer Layer, FakePopupHost Page, FakePopupFrame Frame) Placing(params IPopupSource[] more)
+        {
+            var page = new FakePopupHost();
+            var frame = new FakePopupFrame();
+            var layer = new MapPopupLayer(Host, page, frame, Log, View, EditState,
+                [.. more, new AisPopups(Ais), MarkPopups.Atons(Atons)]);
+            return (layer, page, frame);
+        }
+    }
+
+    // The HUD's bands over the whole width: slot 0 at the top edge, 2 at
+    // the bottom.
+    private static double[] Bands(double width, double top, double bottom)
+    {
+        var bands = new double[HudBands.Count * HudBands.Stride];
+        (bands[1], bands[2]) = (width, top);
+        (bands[7], bands[8]) = (width, bottom);
+        return bands;
+    }
+
+    private static AisVesselPayload Vessel(double lat = Lat + 0.002, double lon = Lon, double sog = 5.2) => new()
+    {
+        Context = A,
+        Lat = lat,
+        Lon = lon,
+        RotationRad = 0.5,
+        SogKn = sog,
+        Static = new AisVesselStatic { Name = "Freya", Mmsi = "211000001", Title = "Freya", DisplayName = "Freya" },
+    };
+
+    private static AtonPayload Aton(double lat = Lat - 0.002, double lon = Lon + 0.002, string? subtitle = "North cardinal") =>
+        new("atons.urn:mrn:imo:mmsi:992111111", lat, lon, "Cardinal", "North", false, "Kiel N", subtitle, "MMSI 992111111", "Kiel N");
+
+    // --- Taps ----------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Tap_On_An_Ais_Target_Opens_Its_Popup_A_Push_Refreshes_It_And_Its_Leaving_Closes_It()
+    {
+        var rig = new Rig();
+        await rig.Session.Controls.SetSignalKBaseUrlAsync("http://sk:3000");
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+        await rig.Calls();
+        var (id, content) = rig.Page.Last;
+        var ais = (AisPopup)content;
+        await Assert.That(ais.Vessel.Context).IsEqualTo(A);
+        await Assert.That(ais.Static.Title).IsEqualTo("Freya");
+        await Assert.That(ais.SignalKBaseUrl).IsEqualTo("http://sk:3000");
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(id);
+
+        // The next push is shown in the same box.
+        rig.PushVessel(Vessel(sog: 6.4) with { Static = null }, seq: 2, baseSeq: 1);
+        rig.Bridge.Settle();
+        await rig.Calls();
+        await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
+        await Assert.That(((AisPopup)rig.Page.Last.Content).Vessel.SogKn).IsEqualTo(6.4);
+
+        // A frame with no change shows nothing new.
+        int shown = rig.Page.Shown.Count;
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
+
+        // The vessel leaves: its popup closes.
+        await rig.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(3, -1, "2026-12-21T12:00:05Z", [], []));
+        rig.Bridge.Settle();
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Tap_On_Open_Chart_Or_On_The_Same_Marker_Closes_The_Popup()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        var target = rig.ScreenOf(Lat + 0.002, Lon);
+
+        rig.Tap(target);
+        await rig.Calls();
+        int first = rig.Page.Last.Id;
+        rig.Tap(target);
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([first], CollectionOrdering.Matching);
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
+
+        rig.Tap(target);
+        rig.Tap(new ScreenPoint(100, 100));
+        await rig.Calls();
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
+        int closed = rig.Page.Hidden.Count;
+        await Assert.That(closed).IsEqualTo(2);
+
+        // Another tap on open chart closes nothing more.
+        rig.Tap(new ScreenPoint(120, 100));
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden.Count).IsEqualTo(closed);
+    }
+
+    [Test]
+    public async Task A_Tap_On_A_Targets_Cross_Or_Segment_Opens_And_Keeps_Its_Popup()
+    {
+        var rig = new Rig();
+        rig.PushVessel(AisPayloads.Threat(Vessel(lat: Lat), AisCpaOverlay.Alarm, cpaLat: Lat + 0.002, cpaLon: Lon + 0.008,
+            ownLat: Lat - 0.002, ownLon: Lon + 0.008) with { Pulse = false });
+        rig.Run();
+
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.008));
+        await rig.Calls();
+        int id = rig.Page.Last.Id;
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.008));
+        rig.Tap(rig.ScreenOf(Lat, Lon + 0.008));
+        await rig.Calls();
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(id);
+        await Assert.That(rig.Page.Hidden).IsEmpty();
+
+        // Its marker, whose bound popup toggles, closes it.
+        rig.Tap(rig.ScreenOf(Lat, Lon));
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Popup_Closed_Before_The_Page_Heard_Of_It_Never_Shows()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        var target = rig.ScreenOf(Lat + 0.002, Lon);
+        var before = SynchronizationContext.Current;
+        var held = new HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            rig.Tap(target);
+            rig.Tap(target);
+            held.RunAll();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        await Assert.That(held.Ran).IsGreaterThan(0);
+        await Assert.That(rig.Page.Shown).IsEmpty();
+        await Assert.That(rig.Page.Hidden.Count).IsEqualTo(1);
+    }
+
+    // Holds the page calls' pump back until RunAll.
+    private sealed class HeldContext : SynchronizationContext
+    {
+        private readonly Queue<(SendOrPostCallback Call, object? State)> _held = new();
+
+        public int Ran { get; private set; }
+
+        public override void Post(SendOrPostCallback d, object? state) => _held.Enqueue((d, state));
+
+        public void RunAll()
+        {
+            while (_held.TryDequeue(out var next))
+            {
+                next.Call(next.State);
+                Ran++;
+            }
+        }
+    }
+
+    [Test]
+    public async Task Focusing_A_Vessel_Opens_Its_Popup()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+
+        await Assert.That(await rig.Session.Ais.FocusVesselAsync(A)).IsTrue();
+        rig.Bridge.Settle();
+        await rig.Calls();
+
+        await Assert.That(((AisPopup)rig.Page.Last.Content).Vessel.Context).IsEqualTo(A);
+        await Assert.That(await rig.Session.Ais.FocusVesselAsync("vessels.gone")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Focus_During_A_Camera_Move_Ends_On_The_Vessel()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        rig.View.Animator.PanTo(Projection.ToWorld(Lat - 0.004, Lon - 0.004));
+        rig.Run(3);
+        await Assert.That(rig.View.Animator.IsMoving).IsTrue();
+
+        await rig.Session.Ais.FocusVesselAsync(A);
+        rig.Bridge.Settle(200);
+
+        var centre = Projection.ToLatLon(rig.Camera.Center);
+        await Assert.That(centre.Lat).IsEqualTo(Lat + 0.002).Within(1e-9);
+        await Assert.That(centre.Lon).IsEqualTo(Lon).Within(1e-9);
+    }
+
+    [Test]
+    public async Task A_Tap_On_The_Own_Boat_Opens_Its_Popup_From_The_Last_Fix()
+    {
+        var rig = new Rig();
+        await rig.Session.Ais.SetOwnMmsiAsync("230000000");
+        await rig.Session.Ais.SetOwnCallsignAsync("OH1234");
+        await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat, Lon, sog: 3.1));
+        rig.Bridge.Settle();
+
+        rig.Tap(rig.ScreenOf(Lat, Lon));
+        await rig.Calls();
+
+        var own = (OwnBoatPopup)rig.Page.Last.Content;
+        await Assert.That(own.Fix.Lat).IsEqualTo(Lat);
+        await Assert.That(own.Fix.SogMs).IsEqualTo(3.1);
+        await Assert.That(own.Mmsi).IsEqualTo("230000000");
+        await Assert.That(own.Callsign).IsEqualTo("OH1234");
+    }
+
+    [Test]
+    public async Task A_Tap_On_An_Aton_Opens_Its_Popup_And_Hiding_The_Atons_Closes_It()
+    {
+        var rig = new Rig();
+        await rig.Atons.SetAtonsAsync([Aton()]);
+        rig.Bridge.Settle();
+
+        rig.Tap(rig.ScreenOf(Lat - 0.002, Lon + 0.002));
+        await rig.Calls();
+        var (id, content) = rig.Page.Last;
+        await Assert.That(((AtonPopup)content).Aton.Title).IsEqualTo("Kiel N");
+
+        // A re-push with new text refreshes it; an equal one does not.
+        await rig.Atons.SetAtonsAsync([Aton(subtitle: "North cardinal, Q")]);
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await rig.Atons.SetAtonsAsync([Aton(subtitle: "North cardinal, Q")]);
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(2);
+        await Assert.That(((AtonPopup)rig.Page.Last.Content).Aton.Subtitle).IsEqualTo("North cardinal, Q");
+
+        await rig.Atons.SetAtonsVisibleAsync(false);
+        rig.Bridge.Settle();
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Tap_On_A_Marine_Poi_Opens_Its_Popup()
+    {
+        var rig = new Rig();
+        var tags = new Dictionary<string, string> { ["operator"] = "Port of Kiel" };
+        await rig.Pois.SetMarinePoisAsync([new MarinePoiPayload("n42", MarinePoiCategory.Fuel, Lat + 0.001, Lon - 0.003,
+            "Kiel Fuel", tags)]);
+        await rig.Pois.SetMarinePoisVisibleAsync(true);
+        rig.Bridge.Settle();
+
+        rig.Tap(rig.ScreenOf(Lat + 0.001, Lon - 0.003));
+        await rig.Calls();
+
+        var poi = (MarinePoiPopup)rig.Page.Last.Content;
+        await Assert.That(poi.Poi.Id).IsEqualTo("n42");
+        await Assert.That(poi.Poi.Name).IsEqualTo("Kiel Fuel");
+    }
+
+    [Test]
+    public async Task Waypoints_Open_A_Waypoint_A_Cleared_Mob_Or_An_Active_Mob_Popup()
+    {
+        var rig = new Rig();
+        await rig.Session.Ais.SetOwnMmsiAsync("230000000");
+        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", "2026-12-20T10:00:00Z", false, false);
+        await rig.Waypoints.AddWaypointMarkerAsync("mob1", Lat - 0.003, Lon - 0.004, "MOB", "2026-12-20T11:00:00Z", true, false);
+        await rig.Waypoints.AddWaypointMarkerAsync("mob2", Lat - 0.003, Lon + 0.004, "MOB", "2026-12-21T11:59:00Z", true, true);
+        rig.Run();
+
+        rig.Tap(rig.ScreenOf(Lat + 0.003, Lon + 0.004), PointerKind.Mouse);
+        await rig.Calls();
+        var wp = (WaypointPopup)rig.Page.Last.Content;
+        await Assert.That(wp).IsEqualTo(new WaypointPopup("wp1", "Buoy", Lat + 0.003, Lon + 0.004, "2026-12-20T10:00:00Z", false));
+
+        rig.Tap(rig.ScreenOf(Lat - 0.003, Lon - 0.004), PointerKind.Mouse);
+        await rig.Calls();
+        await Assert.That(((WaypointPopup)rig.Page.Last.Content).ClearedMob).IsTrue();
+
+        rig.Tap(rig.ScreenOf(Lat - 0.003, Lon + 0.004));
+        await rig.Calls();
+        var mob = (MobPopup)rig.Page.Last.Content;
+        await Assert.That(mob.Id).IsEqualTo("mob2");
+        await Assert.That(mob.RaisedAt).IsEqualTo(DateTimeOffset.Parse("2026-12-21T11:59:00Z"));
+        await Assert.That(mob.OwnMmsi).IsEqualTo("230000000");
+
+        // The own MMSI may come after the alarm.
+        int id = rig.Page.Last.Id;
+        await rig.Session.Ais.SetOwnMmsiAsync("230000001");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
+        await Assert.That(((MobPopup)rig.Page.Last.Content).OwnMmsi).IsEqualTo("230000001");
+
+        // A removal closes it.
+        await rig.Waypoints.RemoveWaypointMarkerAsync("mob2");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).Contains(id);
+    }
+
+    [Test]
+    public async Task The_Mouse_Over_A_Waypoint_Shows_Its_Tooltip_But_Not_Over_An_Active_Mob()
+    {
+        var rig = new Rig();
+        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        await rig.Waypoints.AddWaypointMarkerAsync("mob2", Lat - 0.003, Lon + 0.004, "MOB", null, true, true);
+        rig.Run();
+
+        rig.Hover(rig.ScreenOf(Lat + 0.003, Lon + 0.004));
+        await rig.Calls();
+        var (id, tip) = rig.Page.Last;
+        await Assert.That(tip).IsEqualTo(new WaypointTooltip("wp1", "Buoy", Lat + 0.003, Lon + 0.004));
+        await Assert.That(rig.Popups.TooltipId).IsEqualTo(id);
+
+        // Moving on over the same pin shows it no second time.
+        var pin = rig.ScreenOf(Lat + 0.003, Lon + 0.004);
+        rig.Hover(new ScreenPoint(pin.X + 2, pin.Y));
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+
+        rig.Hover(rig.ScreenOf(Lat - 0.003, Lon + 0.004));
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Fingers_Tap_Opens_The_Tooltip_Along_With_The_Popup_And_The_Next_Tap_Closes_Both()
+    {
+        var rig = new Rig();
+        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Run();
+        var pin = rig.ScreenOf(Lat + 0.003, Lon + 0.004);
+
+        rig.Tap(pin);
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Select(s => s.Content)).IsEquivalentTo(new MapAnchored[]
+        {
+            new WaypointPopup("wp1", "Buoy", Lat + 0.003, Lon + 0.004, null, false),
+            new WaypointTooltip("wp1", "Buoy", Lat + 0.003, Lon + 0.004),
+        });
+
+        // The same pin again closes its popup, open chart whatever shows.
+        foreach (var next in new[] { pin, new ScreenPoint(pin.X, pin.Y + 200) })
+        {
+            rig.Tap(next);
+            await Assert.That((rig.Popups.PopupId, rig.Popups.TooltipId)).IsEqualTo((0, 0));
+            rig.Tap(pin);
+            await Assert.That(rig.Popups.TooltipId).IsNotEqualTo(0);
+        }
+
+        // An edit takes the taps for itself.
+        rig.EditState.IsActive = true;
+        rig.Tap(pin);
+        await Assert.That((rig.Popups.PopupId, rig.Popups.TooltipId)).IsEqualTo((0, 0));
+    }
+
+    [Test]
+    public async Task A_Note_Has_A_Tooltip_And_A_Popup_From_A_Tap_And_From_The_Panel_Until_It_Leaves()
+    {
+        var rig = new Rig();
+        const double lat = Lat + 0.003, lon = Lon + 0.004;
+        await rig.Notes.AddNoteMarkerAsync("n1", lat, lon, "Rock", "Below LAT", "2026-01-01T00:00:00Z");
+        rig.Run();
+
+        // On the pin, which stands over its position.
+        var pin = rig.ScreenOf(lat, lon);
+        pin = new ScreenPoint(pin.X, pin.Y - 14);
+        rig.Hover(pin);
+        rig.Hover(new ScreenPoint(pin.X + 2, pin.Y));
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Single().Content).IsEqualTo(new NoteTooltip("Rock"));
+
+        rig.Tap(pin);
+        await rig.Calls();
+        var expected = new NotePopup("n1", "Rock", "Below LAT", lat, lon, "2026-01-01T00:00:00Z");
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(expected);
+        int id = rig.Page.Last.Id, shown = rig.Page.Shown.Count;
+
+        // The page's redraw of an unchanged note leaves it open; new text is
+        // shown in the same box.
+        await rig.Notes.RemoveNoteMarkerAsync("n1");
+        await rig.Notes.AddNoteMarkerAsync("n1", lat, lon, "Rock", "Below LAT", "2026-01-01T00:00:00Z");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
+        await rig.Notes.RemoveNoteMarkerAsync("n1");
+        await rig.Notes.AddNoteMarkerAsync("n1", lat, lon, "Rock", "Moved buoy", "2026-01-01T00:00:00Z");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown).Contains((id, (MapAnchored)(expected with { Description = "Moved buoy" })));
+
+        await rig.Notes.ClearNotesAsync();
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).Contains(id);
+
+        // The panel's "show on chart", in the call that follows the add.
+        await rig.Notes.AddNoteMarkerAsync("n2", Lat, Lon + 0.004, null, null, null);
+        await rig.Notes.OpenNotePopupAsync("n2");
+        await rig.Notes.OpenNotePopupAsync("gone");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(((NotePopup)rig.Page.Last.Content).Id).IsEqualTo("n2");
+    }
+
+    [Test]
+    public async Task A_Region_Opens_Its_Popup_Where_It_Is_Tapped_And_At_Its_Focus_From_The_Panel()
+    {
+        var rig = new Rig();
+        double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
+        Task Add(string title) => rig.Notes.AddRegionAsync("r1", [ring], title, "No anchoring", true, 1234, null, null, null, null);
+        await Add("Cables");
+        rig.Run();
+
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
+        await rig.Calls();
+        var (id, content) = rig.Page.Last;
+        var popup = (RegionPopup)content;
+        await Assert.That((popup.Id, popup.Title, popup.IsHazard, popup.AreaSqM, popup.VertexCount)).IsEqualTo(("r1", "Cables", true, 1234d, 4));
+        await Assert.That(popup.CentroidLat!.Value).IsEqualTo(Lat + 0.0025).Within(1e-9);
+
+        await rig.Notes.RemoveRegionAsync("r1");
+        await Add("Pipes");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
+        await Assert.That(((RegionPopup)rig.Page.Last.Content).Title).IsEqualTo("Pipes");
+
+        // Another tap in it moves the popup there, as a Leaflet path's does.
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.006));
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).Contains(id);
+        await Assert.That(rig.Page.Last.Id).IsNotEqualTo(id);
+        int second = rig.Page.Last.Id;
+
+        await rig.Notes.RemoveRegionAsync("r1");
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).Contains(second);
+
+        // From the panel: fitted no closer than zoom 14, the popup at its focus.
+        await Add("Pipes");
+        await rig.Notes.FocusRegionAsync("r1", ring, default);
+        rig.Run(200);
+        await rig.Calls();
+        await Assert.That(rig.Camera.Zoom).IsEqualTo(NotesRegionsLayer.FocusMaxZoom);
+        await Assert.That(rig.Page.Last.Id).IsNotEqualTo(second);
+        await Assert.That(((RegionPopup)rig.Page.Last.Content).Id).IsEqualTo("r1");
+        var middle = rig.ScreenOf(Lat + 0.0025, Lon + 0.005);
+        await Assert.That(middle.X).IsEqualTo(rig.Camera.ViewportWidth / 2).Within(1);
+
+        int shown = rig.Page.Shown.Count;
+        await rig.Notes.FocusRegionAsync("gone", ring, default);
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
+    }
+
+    [Test]
+    public async Task A_Region_Popup_Points_At_The_Tap_Or_At_The_Regions_Focus()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing(new RegionPopups(rig.Notes));
+        double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
+        await rig.Notes.AddRegionAsync("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
+        rig.Run();
+        async Task PointsAt(double lat, double lon)
+        {
+            await layer.CallsRun;
+            int id = page.Last.Id;
+            frame.Sink!.OnBoxSize(id, 200, 80);
+            rig.Run(200);
+            await Assert.That(frame.Places[^1].Id).IsEqualTo(id);
+            await Assert.That(frame.Places[^1].Box).IsEqualTo(PopupPlacement.Popup(rig.ScreenOf(lat, lon), PopupGaps.Marker, 200, 80,
+                rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands()));
+        }
+
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
+        await PointsAt(Lat + 0.002, Lon + 0.004);
+        await rig.Notes.FocusRegionAsync("r1", ring, default);
+        rig.Run(200);
+        await PointsAt(Lat + 0.0025, Lon + 0.005);
+    }
+
+    [Test]
+    public async Task A_Region_Popup_Is_On_The_Copy_Of_The_World_The_Region_Is_Drawn_In()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing(new RegionPopups(rig.Notes));
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(0, 0), 1, 0), 0);
+        // Tapped near its far end, whose nearest copy is west of the centre
+        // while the region is drawn east of it.
+        await rig.Notes.AddRegionAsync("r1", [[[-20, 60], [-20, -130], [20, -130], [20, 60]]], null, null, false, 1, null, null, null, null);
+        rig.Run();
+        var tap = rig.Camera.WorldToScreen(Projection.ToWorld(0, 220));
+        rig.Tap(tap);
+        await layer.CallsRun;
+        int id = page.Last.Id;
+        frame.Sink!.OnBoxSize(id, 200, 80);
+        rig.Run();
+
+        await Assert.That(frame.Places[^1].Id).IsEqualTo(id);
+        await Assert.That(frame.Places[^1].Box).IsEqualTo(PopupPlacement.Popup(rig.Camera.WorldToScreen(Projection.ToWorld(0, 220)),
+            PopupGaps.Marker, 200, 80, rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands()));
+    }
+
+    [Test]
+    public async Task The_Tooltip_Asked_For_Again_Over_One_Pin_Is_The_Same_One()
+    {
+        var rig = new Rig();
+        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        await rig.Waypoints.AddWaypointMarkerAsync("wp2", Lat - 0.003, Lon + 0.004, "Cove", null, false, false);
+        rig.Run();
+        var source = new WaypointPopups(rig.Waypoints, rig.OwnShip);
+        var over = rig.Host.HitTest(rig.ScreenOf(Lat + 0.003, Lon + 0.004), PointerKind.Mouse);
+        var first = source.Tooltip(over);
+
+        await Assert.That(first).IsNotNull();
+        await Assert.That(source.Tooltip(over)).IsSameReferenceAs(first);
+        var second = source.Tooltip(rig.Host.HitTest(rig.ScreenOf(Lat - 0.003, Lon + 0.004), PointerKind.Mouse));
+        await Assert.That(second!.Is(first!)).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Lost_Context_Takes_The_Tooltip_Down()
+    {
+        var rig = new Rig();
+        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Run();
+        rig.Hover(rig.ScreenOf(Lat + 0.003, Lon + 0.004));
+        await rig.Calls();
+        int id = rig.Page.Last.Id;
+
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+        await rig.Calls();
+
+        await Assert.That(rig.Popups.TooltipId).IsEqualTo(0);
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Popup_Whose_Replacement_Closed_Before_The_Page_Heard_Of_It_Is_Taken_Down()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        await rig.Atons.SetAtonsAsync([Aton()]);
+        rig.Bridge.Settle();
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+        await rig.Calls();
+        int first = rig.Page.Last.Id;
+        var aton = rig.ScreenOf(Lat - 0.002, Lon + 0.002);
+        var before = SynchronizationContext.Current;
+        var held = new HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            rig.Tap(aton);
+            rig.Tap(aton);
+            held.RunAll();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+        await Assert.That(rig.Page.Hidden).Contains(first);
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
+    }
+
+    // --- Failures ------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Feature_That_Fails_Closes_Its_Popup_Is_Logged_Once_And_Never_Reaches_The_Frame()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        var feature = new FakeFeature();
+        layer.Open(feature);
+        await layer.CallsRun;
+        int id = page.Last.Id;
+
+        feature.AnchorThrows = true;
+        rig.Host.RequestFrame();
+        rig.Run(GlEngineHost.MaxFailedFrames + 1);
+        await layer.CallsRun;
+        await Assert.That(layer.PopupId).IsEqualTo(0);
+        await Assert.That(page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+        await Assert.That(Failures(rig)).IsEqualTo(1);
+
+        // Failing on and on, content included, logs no second time.
+        layer.Open(feature);
+        rig.Run(2);
+        layer.Open(new FakeFeature { ContentThrows = true });
+        await Assert.That(layer.PopupId).IsEqualTo(0);
+        await Assert.That(Failures(rig)).IsEqualTo(1);
+
+        // One placed again re-arms the log.
+        feature.AnchorThrows = false;
+        layer.Open(feature);
+        frame.Sink!.OnBoxSize(layer.PopupId, 100, 50);
+        rig.Run(2);
+        await Assert.That(frame.Places.Count).IsEqualTo(1);
+        feature.AnchorThrows = true;
+        rig.Run(2);
+        await Assert.That(Failures(rig)).IsEqualTo(2);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task A_Page_That_Cannot_Place_The_Box_Loses_The_Popup_Not_The_Chart()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+        frame.Throws = true;
+        frame.Sink!.OnBoxSize(page.Last.Id, 100, 50);
+
+        rig.Run(GlEngineHost.MaxFailedFrames + 1);
+
+        await Assert.That(layer.PopupId).IsEqualTo(0);
+        await Assert.That(Failures(rig)).IsEqualTo(1);
+
+        frame.Throws = false;
+        layer.Open(new FakeFeature());
+        frame.Sink.OnBoxSize(layer.PopupId, 100, 50);
+        rig.Run(2);
+        await Assert.That(frame.Places.Count).IsEqualTo(1);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task A_Source_That_Fails_On_A_Tap_Or_A_Hover_Leaves_The_Rest_Of_The_Input_Alone()
+    {
+        var rig = new Rig();
+        var (layer, _, _) = rig.Placing(new ThrowingSource());
+        var taps = new List<ScreenPoint>();
+        rig.Host.Gesture += e => { if (e.Kind == GestureKind.Tap) taps.Add(e.Position); };
+
+        // Two taps in one batch of records: the second is heard too.
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 100, 100);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 100, 100, buttons: 0);
+        rig.Bridge.Pointer(PointerEventType.Down, 2, 400, 400);
+        rig.Bridge.Pointer(PointerEventType.Up, 2, 400, 400, buttons: 0);
+        rig.Run();
+        rig.Hover(new ScreenPoint(200, 200));
+
+        await Assert.That(taps.Count).IsEqualTo(2);
+        // One for the popup's box, one for the tooltip's.
+        await Assert.That(Failures(rig)).IsEqualTo(2);
+        layer.Dispose();
+    }
+
+    private static int Failures(Rig rig) => rig.Log.Entries.Count(e => e.Message.Contains("a popup failed", StringComparison.Ordinal));
+
+    private sealed class ThrowingSource : IPopupSource
+    {
+        public IPopupFeature? Popup(in HitResult hit, WorldPoint at) => throw new InvalidOperationException("popup");
+
+        public IPopupFeature? Tooltip(in HitResult hit) => throw new InvalidOperationException("tooltip");
+    }
+
+    [Test]
+    public async Task While_An_Edit_Owns_The_Presses_A_Tap_Opens_Nothing_And_Closes_The_Popup()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        var target = rig.ScreenOf(Lat + 0.002, Lon);
+        rig.Tap(target);
+        await rig.Calls();
+        int id = rig.Page.Last.Id;
+
+        rig.EditState.IsActive = true;
+        rig.Tap(target);
+        await rig.Calls();
+
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+    }
+
+    // --- The page ------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Popup_The_Page_Closed_Is_Forgotten()
+    {
+        var rig = new Rig();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+        await rig.Calls();
+
+        rig.Page.Control!.Closed(rig.Page.Last.Id);
+        rig.PushVessel(Vessel(sog: 7) with { Static = null }, seq: 2, baseSeq: 1);
+        rig.Bridge.Settle();
+        rig.Tap(new ScreenPoint(100, 100));
+        await rig.Calls();
+
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+        await Assert.That(rig.Page.Hidden).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Mobs_Go_Centres_The_Chart_On_It_At_Zoom_15_Or_Closer()
+    {
+        var rig = new Rig();
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 12, 0), 0);
+        rig.Bridge.Settle();
+
+        rig.Page.Control!.ShowPosition(Lat + 0.01, Lon + 0.01, 15);
+        rig.Bridge.Settle(200);
+
+        var centre = Projection.ToLatLon(rig.Camera.Center);
+        await Assert.That(centre.Lat).IsEqualTo(Lat + 0.01).Within(1e-9);
+        await Assert.That(centre.Lon).IsEqualTo(Lon + 0.01).Within(1e-9);
+        await Assert.That(rig.Camera.Zoom).IsEqualTo(15.0);
+
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 17, 0), 0);
+        rig.Bridge.Settle();
+        rig.Page.Control.ShowPosition(Lat, Lon, 15);
+        rig.Bridge.Settle(200);
+        await Assert.That(rig.Camera.Zoom).IsEqualTo(17.0);
+
+        // During a zoom: the closer one it lands on is kept.
+        rig.View.Animator.ZoomAbout(17.5, rig.Camera.ViewportCenter);
+        rig.Run(3);
+        await Assert.That(rig.Camera.Zoom).IsLessThan(17.5);
+        rig.Page.Control.ShowPosition(Lat, Lon, 15);
+        rig.Bridge.Settle(200);
+        await Assert.That(rig.Camera.Zoom).IsEqualTo(17.5);
+    }
+
+    [Test]
+    public async Task A_Mobs_Go_While_Following_The_Boat_Lets_Go_Of_It_And_Stays_On_The_Mob()
+    {
+        var rig = new Rig();
+        await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat, Lon));
+        await rig.Session.Controls.SetFollowAsync(true);
+        rig.Bridge.Settle(200);
+
+        rig.Page.Control!.ShowPosition(Lat + 0.01, Lon + 0.01, 15);
+        rig.Bridge.Settle(200);
+        await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat + 0.0005, Lon));
+        rig.Bridge.Settle(200);
+
+        var centre = Projection.ToLatLon(rig.Camera.Center);
+        await Assert.That(centre.Lat).IsEqualTo(Lat + 0.01).Within(1e-9);
+        await Assert.That(centre.Lon).IsEqualTo(Lon + 0.01).Within(1e-9);
+        await Assert.That(((ViewLayer)rig.Session.Layers.View).IsFollowing).IsFalse();
+    }
+
+    [Test]
+    public async Task Teardown_Lets_The_Host_Go_And_Taps_Open_Nothing_More()
+    {
+        var rig = new Rig();
+        var layer = rig.Popups;
+        await Assert.That(rig.Page.Control).IsSameReferenceAs(layer);
+
+        await rig.Session.TeardownAsync();
+
+        await Assert.That(rig.Page.Control).IsNull();
+        await Assert.That(rig.Page.Detaches).IsEqualTo(1);
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+        await Assert.That(rig.Page.Shown).IsEmpty();
+    }
+
+    // --- Place -----------------------------------------------------------------------------------
+
+    [Test]
+    public async Task The_Box_Is_Placed_Once_Measured_Follows_The_Camera_And_Keeps_Out_Of_The_Hud()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        await rig.Atons.SetAtonsAsync([Aton()]);
+        rig.Bridge.Settle();
+        rig.Tap(rig.ScreenOf(Lat - 0.002, Lon + 0.002));
+        await layer.CallsRun;
+        int id = page.Last.Id;
+
+        // Unmeasured: nothing is placed.
+        await Assert.That(frame.Places).IsEmpty();
+
+        frame.Sink!.OnBoxSize(id, 200, 80);
+        rig.Bridge.Settle();
+        var anchor = rig.ScreenOf(Lat - 0.002, Lon + 0.002);
+        var expected = PopupPlacement.Popup(anchor, 1, 200, 80, rig.Camera.ViewportWidth, rig.Camera.ViewportHeight,
+            new HudBands());
+        await Assert.That(frame.Places).IsEquivalentTo([(id, expected)], CollectionOrdering.Matching);
+
+        // A frame that moved nothing places nothing.
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places.Count).IsEqualTo(1);
+
+        // A pan moves it with its anchor.
+        rig.Host.MoveCamera(static (cam, _) => cam.PanByScreen(30, -20), 0);
+        rig.Bridge.Settle();
+        var moved = rig.ScreenOf(Lat - 0.002, Lon + 0.002);
+        await Assert.That(frame.Places[^1].Box).IsEqualTo(PopupPlacement.Popup(moved, 1, 200, 80,
+            rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands()));
+
+        // The HUD's top band comes into the place: a few px short of room
+        // above, the box keeps its side; more, and it goes below.
+        double room = moved.Y - 1 - PopupPlacement.TipPx - 80 - PopupPlacement.PadPx;
+        frame.Sink.OnHudBands(Bands(rig.Camera.ViewportWidth, room + 4, 0));
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Above);
+        frame.Sink.OnHudBands(Bands(rig.Camera.ViewportWidth, room + 10, 0));
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Below);
+        frame.Sink.OnHudBands(Bands(rig.Camera.ViewportWidth, room + 4, 0));
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Below);
+        frame.Sink.OnHudBands(Bands(rig.Camera.ViewportWidth, room, 0));
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Above);
+
+        // A size for another box is ignored.
+        int places = frame.Places.Count;
+        frame.Sink.OnBoxSize(id + 100, 10, 10);
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places.Count).IsEqualTo(places);
+        layer.Dispose();
+        await Assert.That(frame.Disposed).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Popup_That_Cannot_Sit_On_Its_Target_Pans_The_Chart_Unless_It_Follows_The_Boat()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        var at = rig.ScreenOf(Lat + 0.002, Lon);
+        // The HUD bands leave the box room, but not above or below the target.
+        var bands = Bands(rig.Camera.ViewportWidth, at.Y - 100, rig.Camera.ViewportHeight - at.Y - 100);
+        var hud = new HudBands();
+        hud.Set(bands);
+        frame.Sink!.OnHudBands(bands);
+        rig.Tap(at);
+        await layer.CallsRun;
+
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 150);
+        rig.Bridge.Settle(200);
+
+        var pan = PopupPlacement.AutoPan(at, 1, 200, 150, rig.Camera.ViewportWidth, rig.Camera.ViewportHeight,
+            hud);
+        await Assert.That(pan).IsNotEqualTo(default(ScreenPoint));
+        var moved = rig.ScreenOf(Lat + 0.002, Lon);
+        await Assert.That(moved.X).IsEqualTo(at.X - pan.X).Within(0.5);
+        await Assert.That(moved.Y).IsEqualTo(at.Y - pan.Y).Within(0.5);
+        // Moving again by the helm's hand pans nothing back.
+        rig.Host.MoveCamera(static (cam, _) => cam.PanByScreen(0, 300), 0);
+        rig.Bridge.Settle(200);
+        var after = rig.Camera.Center;
+        // Nor when a live popup's content changes its size.
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 170);
+        rig.Bridge.Settle(200);
+        await Assert.That(rig.Camera.Center).IsEqualTo(after);
+        layer.Dispose();
+
+        // Following the boat, the chart stays: the popup opens where it can.
+        var follow = new Rig();
+        var (fLayer, fPage, fFrame) = follow.Placing();
+        await follow.Session.Controls.SetFollowAsync(true);
+        follow.PushVessel(Vessel());
+        follow.Bridge.Settle(200);
+        var fAt = follow.ScreenOf(Lat + 0.002, Lon);
+        fFrame.Sink!.OnHudBands(Bands(follow.Camera.ViewportWidth, fAt.Y - 100, follow.Camera.ViewportHeight - fAt.Y - 100));
+        follow.Tap(fAt);
+        await fLayer.CallsRun;
+        var fCentre = follow.Camera.Center;
+        fFrame.Sink.OnBoxSize(fPage.Last.Id, 200, 150);
+        follow.Bridge.Settle(200);
+        await Assert.That(follow.Camera.Center).IsEqualTo(fCentre);
+        await Assert.That(fFrame.Places[^1].Box.Side.HasFlag(PopupSide.TipHidden)).IsTrue();
+        fLayer.Dispose();
+    }
+
+    [Test]
+    public async Task A_Focus_That_Leaves_The_Followed_Boat_Still_Gets_Its_Auto_Pan()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        await rig.Session.Controls.SetFollowAsync(true);
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle(200);
+        // 284 px between the padded bands: the box fits, not beside the centre.
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, 200, rig.Camera.ViewportHeight - 200 - 300));
+
+        // Measured before the glide's first step, which is what breaks follow.
+        await rig.Ais.FocusVesselAsync(A);
+        await layer.CallsRun;
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 250);
+        rig.Run(1);
+        await Assert.That(rig.View.IsFollowing).IsTrue();
+        rig.Bridge.Settle(200);
+
+        await Assert.That(rig.View.IsFollowing).IsFalse();
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Above);
+        // Moved down from the centre, to where the box fits under the top band.
+        double fitsAt = 200 + PopupPlacement.PadPx + 250 + PopupPlacement.TipPx + 1;
+        await Assert.That(fitsAt).IsGreaterThan(rig.Camera.ViewportCenter.Y + 10);
+        await Assert.That(rig.ScreenOf(Lat + 0.002, Lon).Y).IsEqualTo(fitsAt).Within(1);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task The_Auto_Pan_Waits_For_A_Camera_Turn()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, 200, rig.Camera.ViewportHeight - 200 - 220));
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+        await layer.CallsRun;
+
+        rig.View.Animator.TurnTo(60);
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 150);
+        rig.Run(3);
+        await Assert.That(rig.View.Animator.IsTurning).IsTrue();
+        await Assert.That(rig.View.Animator.IsMoving).IsFalse();
+        rig.Bridge.Settle(200);
+
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Above);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task The_Auto_Pan_Waits_For_A_Camera_Move_And_Gives_Way_To_The_Helms_Hand()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        // The bands leave the box room, but not above or below the vessel.
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, 200, rig.Camera.ViewportHeight - 200 - 220));
+
+        // Measured while the chart still glides: the glide ends first, then
+        // the pan along y puts the popup on its target.
+        await rig.Ais.FocusVesselAsync(A);
+        await layer.CallsRun;
+        var target = Projection.ToWorld(Lat + 0.0005, Lon + 0.004);
+        rig.View.Animator.PanTo(target);
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 150);
+        rig.Run(2);
+        await Assert.That(rig.View.Animator.IsMoving).IsTrue();
+        rig.Bridge.Settle(200);
+        await Assert.That(rig.Camera.Center.X).IsEqualTo(target.X).Within(1e-9);
+        await Assert.That(rig.Camera.Center.Y).IsNotEqualTo(target.Y);
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Above);
+
+        // With a finger on the chart the popup stays as it can.
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(Lat, Lon), 15, 0), 0);
+        rig.Bridge.Settle();
+        layer.Closed(layer.PopupId);
+        layer.Open(new AisPopups(rig.Ais).Popup(rig.Host.HitTest(rig.ScreenOf(Lat + 0.002, Lon), PointerKind.Touch), default)!);
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 500, 300);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 540, 300, atMs: 16);
+        rig.Run(20);
+        var held = rig.Camera.Center;
+        frame.Sink.OnBoxSize(layer.PopupId, 200, 151);
+        rig.Run(20);
+        await Assert.That(frame.Places[^1].Box.Side.HasFlag(PopupSide.TipHidden)).IsTrue();
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 540, 300, buttons: 0, atMs: 700);
+        rig.Bridge.Settle(200);
+        await Assert.That(rig.Camera.Center).IsEqualTo(held);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task On_A_Turned_Chart_And_Across_The_Date_Line_The_Box_Sits_Upright_Over_Its_Anchor()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        await rig.Atons.SetAtonsAsync([Aton(lat: Lat, lon: -179.999)]);
+        // The camera just west of the date line, turned: the mark, east of
+        // it, is on the next world copy.
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(Lat, 179.999), 15, 90), 0);
+        rig.Bridge.Settle();
+        var centre = new ScreenPoint(rig.Camera.ViewportWidth / 2, rig.Camera.ViewportHeight / 2);
+        // 0.002 deg of longitude at zoom 15, straight up with east up.
+        double off = 0.002 / 360 * 256 * (1 << 15);
+        rig.Tap(new ScreenPoint(centre.X, centre.Y - off));
+        await layer.CallsRun;
+        frame.Sink!.OnBoxSize(page.Last.Id, 200, 80);
+        rig.Bridge.Settle();
+
+        var expected = PopupPlacement.Popup(new ScreenPoint(centre.X, centre.Y - off), 1, 200, 80, rig.Camera.ViewportWidth,
+            rig.Camera.ViewportHeight, new HudBands());
+        await Assert.That(frame.Places[^1].Box).IsEqualTo(expected);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task Following_A_Moving_Camera_With_A_Popup_Open_Allocates_Nothing()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+        await layer.CallsRun;
+        frame.Sink!.OnBoxSize(page.Last.Id, 240, 160);
+        rig.Bridge.Settle();
+        rig.Bridge.RecordLog = false;
+        var host = rig.Host;
+        var bridge = rig.Bridge;
+        int step = 0;
+
+        long panning = Allocations.MinOf(() =>
+        {
+            double d = (step++ & 1) == 0 ? 3 : -3;
+            host.MoveCamera(static (cam, dx) => cam.PanByScreen(dx, 0), d);
+            bridge.Frame();
+        });
+
+        long zooming = Allocations.MinOf(() =>
+        {
+            host.MoveCamera(static (cam, z) => cam.JumpTo(cam.Center, z, 0), 15 + (step++ & 1) * 0.1);
+            bridge.Frame();
+        });
+        long turning = Allocations.MinOf(() =>
+        {
+            host.MoveCamera(static (cam, b) => cam.JumpTo(cam.Center, 15, b), (step++ & 1) * 5.0);
+            bridge.Frame();
+        });
+
+        await Assert.That(panning).IsEqualTo(0);
+        await Assert.That(zooming).IsEqualTo(0);
+        await Assert.That(turning).IsEqualTo(0);
+        await Assert.That(frame.Places.Count).IsGreaterThan(100);
+        layer.Dispose();
+    }
+
+    private sealed class FakeFeature : IPopupFeature
+    {
+        public bool AnchorThrows { get; set; }
+        public bool ContentThrows { get; init; }
+        public double GapPx => 0;
+        public bool AutoPan => false;
+        public bool TapCloses => false;
+        public bool TryAnchor(out WorldPoint world, out bool changed)
+        {
+            if (AnchorThrows) throw new InvalidOperationException("anchor failed");
+            world = Projection.ToWorld(Lat, Lon);
+            changed = false;
+            return true;
+        }
+        public MapAnchored Content() => ContentThrows
+            ? throw new InvalidOperationException("content failed")
+            : new WaypointTooltip("x", "x", 0, 0);
+        public bool Is(IPopupFeature other) => ReferenceEquals(this, other);
+    }
+}

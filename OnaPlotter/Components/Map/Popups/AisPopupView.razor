@@ -1,0 +1,99 @@
+@* An AIS target's popup on the GL chart: aisLayer.js buildAisPopupHtml's
+   markup, from the vessel's last push (live while it shows). Every value is
+   C#'s already (AisVesselPresentation); this only lays them out. *@
+@inject TimeProvider Time
+
+@{
+    var v = Popup.Vessel;
+    var s = Popup.Static;
+    var mmsi = s.Mmsi ?? "";
+    var last = PopupText.LastSeen(v.LastAisSeen, Time.GetUtcNow(), Time.LocalTimeZone);
+    var snoozedUntil = PopupText.LocalHhMm(v.SnoozedUntil, Time.LocalTimeZone);
+    var snoozeName = string.IsNullOrEmpty(s.Name) ? mmsi : s.Name;
+    bool hasSnooze = snoozedUntil is not null || v.Snoozable;
+}
+<div class="ais-popup-content">
+    <div class="ais-popup-header">
+        <div class="ais-popup-title"><PopupFlag BaseUrl="@Popup.SignalKBaseUrl" Mmsi="@mmsi" Cache="Host.Flags" />@s.Title</div>
+        @if (mmsi.Length > 0)
+        {
+            <a href="#" class="ais-popup-buddy"
+               @onclick="ToggleBuddy" @onclick:preventDefault @onclick:stopPropagation>@(s.Buddy ? "★ Remove buddy" : "☆ Add buddy")</a>
+        }
+    </div>
+    @if (!string.IsNullOrEmpty(s.Subtitle))
+    {
+        <div class="ais-popup-subtitle">@s.Subtitle</div>
+    }
+    <table class="ais-popup-table">
+        <tbody>
+            @if (v.CpaNm is double cpa && v.TcpaMin is double tcpa)
+            {
+                <tr><td>CPA</td><td class="@(v.CpaThreat == "alarm" ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@PopupText.Fixed(cpa, 2)</strong>nm in <strong>@PopupText.Fixed(tcpa, 0)</strong>min</td></tr>
+            }
+            @if (!string.IsNullOrEmpty(v.ColregsLabel))
+            {
+                <tr>
+                    <td class="ais-popup-colregs-label-cell">COLREGS <a href="#" class="ais-popup-colregs-help"
+                           title="Open COLREGS quick reference"
+                           @onclick="ShowColregs" @onclick:preventDefault @onclick:stopPropagation>?</a></td>
+                    <td class="ais-popup-colregs-cell">@if (!string.IsNullOrEmpty(v.ColregsRole))
+                        {
+                            <div class="ais-popup-colregs-role @(v.ColregsGiveWay ? "ais-popup-colregs-give-way" : "ais-popup-colregs-stand-on")">@v.ColregsRole</div>
+                        }<div class="ais-popup-colregs-label">@v.ColregsLabel</div></td>
+                </tr>
+            }
+            <tr><td>SOG</td><td>@PopupText.Fixed(v.SogKn, 1) kn</td></tr>
+            <tr><td>COG</td><td>@(v.CogText ?? "--°")</td></tr>
+            <tr><td>HDG</td><td>@(v.HeadingText ?? "--°")</td></tr>
+            <tr><td>Dist</td><td>@PopupText.Fixed(v.RangeNm, 2) nm</td></tr>
+            <tr><td>BRG</td><td>@(v.BearingText ?? "--°")</td></tr>
+            @if (last is not null)
+            {
+                <tr><td>Last</td><td>@last</td></tr>
+            }
+        </tbody>
+    </table>
+    @if (mmsi.Length > 0 || hasSnooze)
+    {
+        <div class="ais-popup-footer">
+            @if (mmsi.Length > 0)
+            {
+                <div class="ais-popup-links-row"><a href="@PopupText.MarineTrafficUrl(mmsi)" target="_blank" rel="noopener" class="ais-popup-extern">MarineTraffic</a><a href="@PopupText.VesselFinderUrl(mmsi)" target="_blank" rel="noopener" class="ais-popup-extern">VesselFinder</a></div>
+            }
+            @if (snoozedUntil is not null)
+            {
+                <div class="ais-popup-links-row"><span class="ais-popup-snoozed">Snoozed until @snoozedUntil</span><a href="#" class="ais-popup-snooze"
+                       @onclick="() => Unsnooze(snoozeName)" @onclick:preventDefault @onclick:stopPropagation>Unsnooze</a></div>
+            }
+            else if (v.Snoozable)
+            {
+                <div class="ais-popup-links-row"><a href="#" class="ais-popup-snooze"
+                       @onclick="() => Snooze(snoozeName)" @onclick:preventDefault @onclick:stopPropagation>♫ Snooze alarm</a></div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AisPopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+
+    private Task ToggleBuddy()
+    {
+        var s = Popup.Static;
+        string? name = string.IsNullOrEmpty(s.Name) ? null : s.Name;
+        return Host.Call(p => p.OnToggleBuddy(Popup.Vessel.Context, s.Mmsi, name, s.Buddy), "buddy");
+    }
+
+    private Task Snooze(string name) => Host.Call(p => p.OnSnoozeVessel(Popup.Vessel.Context, name), "snooze");
+
+    private Task Unsnooze(string name) => Host.Call(p => p.OnUnsnoozeVessel(Popup.Vessel.Context, name), "unsnooze");
+
+    private Task ShowColregs() => Host.Call(p =>
+    {
+        p.OnShowColregsHelp();
+        return Task.CompletedTask;
+    }, "COLREGS help");
+}

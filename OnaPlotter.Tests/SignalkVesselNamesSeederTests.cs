@@ -95,6 +95,27 @@ public class SignalkVesselNamesSeederTests
     }
 
     [Test]
+    public async Task SeedAsync_APositionStampedBeforeTheServersClockWasSetBack_IsNoNewFix()
+    {
+        const string body = """
+        {"urn:mrn:imo:mmsi:111111111": {"navigation": {"position":
+            {"value":{"latitude":50.2,"longitude":1.0},"timestamp":"2025-01-01T11:59:00.000Z"}}}}
+        """;
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var (seeder, ais) = Build(HttpStatusCode.OK, body, clock);
+        using var fix = System.Text.Json.JsonDocument.Parse("""{"latitude":50.1,"longitude":1.0}""");
+        var heard = TestClock.FixedUtcNow.AddMinutes(-2);
+        ais.Apply("vessels.urn:mrn:imo:mmsi:111111111", "navigation.position", fix.RootElement, heard);
+        ais.ObserveServerTime(TestClock.FixedUtcNow.AddMinutes(-20));
+        clock.Advance(ServerTime.ReplayTime);
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(ais.GetVessels().Single().PositionUpdatedUtc).IsEqualTo(heard);
+        await Assert.That(ais.GetVessels().Single().Latitude).IsEqualTo(50.1);
+    }
+
+    [Test]
     public async Task SeedAsync_BareLeaves_SeedIdentityButNotPosition()
     {
         // Some servers emit bare scalars (no {value, timestamp}

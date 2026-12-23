@@ -25,14 +25,11 @@
 //   - "296m S" -> "296" + dimmed "m" + "STBD".
 //   - "1019→" -> "→ 1019 hPa".
 //
-// Chromium only: route fulfilment of the course seed races Blazor's
-// HttpClient on WebKit (same as active-route-nav.spec.js).
-//
 // Run with:
-//   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js --project=chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js
 
-import { test, expect } from '@playwright/test';
-import { collectErrors, mockActiveRoute, mockWeather } from './helpers.js';
+import { test, expect } from './fixtures.js';
+import { CORS_HEADERS, collectErrors, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
 
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
@@ -106,12 +103,13 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
     // would otherwise add AIS targets, notifications and server-side
     // settings. Routes registered later take precedence.
     await page.route(/\/signalk\//, route => route.abort());
-    await mockActiveRoute(page, { extraValues, omitPaths });
+    const { nextDelta } = await mockActiveRoute(page, { extraValues, omitPaths });
+    await page.clock.install();
     await mockWeather(page);
     await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
         status: 200,
         contentType: 'application/json',
-        headers: { 'access-control-allow-origin': '*' },
+        headers: CORS_HEADERS,
         body: JSON.stringify({
             [LONG_CHART.id]: { identifier: LONG_CHART.id, name: LONG_CHART.name, tilemapUrl: '/charts/tcl2405/{z}/{x}/{y}.png', minzoom: 3, maxzoom: 16 },
         }),
@@ -119,7 +117,14 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
     await page.goto('map');
     await expect(page.locator('.route-panel')).toBeVisible({ timeout: 40_000 });
     await expect(page.locator('.route-info-item', { hasText: 'XTE' })).toBeVisible();
-    await expect(page.locator('.hud-wx-summary')).toContainText('hPa', { timeout: 25_000 });
+    // The route itself ("passed / total"): the clock's jump in expectWeather
+    // would run out the time limit of its request.
+    await expect(page.locator('.route-total-row')).toContainText('/', { timeout: 20_000 });
+    await expectWeather(page, 'hPa');
+    // That jump aged the readings: wait for the mock's next ones, or the
+    // "No live" badges widen the cards.
+    await nextDelta();
+    await expect(page.locator('.hud-stale-badge')).toHaveCount(0);
     // A source's first reading is provisional until the next delta
     // confirms it (NavigationData): wait for the wind number.
     await expect(page.locator('.hud-stack-tr .hud-card .hud-value')).toBeVisible();
@@ -198,9 +203,10 @@ function routeCardReport(page) {
     });
 }
 
-/** Computed HUD sizes, keyed like SIZES. */
-function hudSizes(page) {
-    return page.evaluate(() => {
+/** Computed HUD sizes, keyed like SIZES, to a thousandth of a px: WebKit
+ * reads 54.4px as 54.400002px. */
+async function hudSizes(page) {
+    const sizes = await page.evaluate(() => {
         const cs = sel => { const el = document.querySelector(sel); return el ? getComputedStyle(el) : null; };
         return {
             value: cs('.hud-stack-tr .hud-card .hud-value').fontSize,
@@ -216,6 +222,8 @@ function hudSizes(page) {
             totalLabel: cs('.route-panel .route-total-label').fontSize,
         };
     });
+    for (const k of Object.keys(sizes)) sizes[k] = sizes[k].replace(/[\d.]+/g, n => String(Math.round(n * 1000) / 1000));
+    return sizes;
 }
 
 for (const c of CASES) {
@@ -227,8 +235,7 @@ for (const c of CASES) {
             colorScheme: themeOf(c),
         });
 
-        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
-            test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page }) => {
             const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
             await openMap(page, c);
             const compact = isCompact(c);
@@ -436,8 +443,7 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
         })),
     }));
 
-    test('headline ellipsizes, the reassuring detail is left to the title', async ({ page, browserName }) => {
-        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+    test('headline ellipsizes, the reassuring detail is left to the title', async ({ page }) => {
         await openMap(page, phone, { extraValues: paused });
         await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
         const chip = await chipReport(page);
@@ -450,8 +456,7 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
         expect(chip.height, 'quiet chip 44 px tall').toBeGreaterThanOrEqual(44);
     });
 
-    test('with the local CPA alarm off both lines show whole', async ({ page, browserName }) => {
-        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+    test('with the local CPA alarm off both lines show whole', async ({ page }) => {
         await openMap(page, phone, { extraValues: paused, disabledAlarmRules: 'CPA' });
         await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
         const chip = await chipReport(page);
@@ -471,8 +476,7 @@ test.describe('rotation fallback chip [phone-384]', () => {
     const phone = CASES.find(c => c.name === 'phone-384');
     test.use({ viewport: { width: phone.width, height: phone.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
-    test('label whole, compact chip size, 44 px box', async ({ page, browserName }) => {
-        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+    test('label whole, compact chip size, 44 px box', async ({ page }) => {
         await openMap(page, phone, { orientation: 'head', omitPaths: ['navigation.headingTrue'] });
         const chip = page.locator('.chart-quick-bar > .rotation-fallback-chip');
         await expect(chip).toBeVisible();
@@ -502,8 +506,7 @@ test.describe('rotation fallback chip [phone-384]', () => {
 test.describe('quick bar', () => {
     test.use({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
 
-    test('a hidden chart keeps its quick chip across a load', async ({ page, browserName }) => {
-        test.skip(browserName !== 'chromium', 'course seed fulfilment races Blazor HttpClient on WebKit');
+    test('a hidden chart keeps its quick chip across a load', async ({ page }) => {
         await openMap(page, CASES.at(-1));
         await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toHaveAttribute('aria-pressed', 'false');
         const stored = await page.evaluate(() => localStorage.getItem('ona.quickBarChartIds.v1'));

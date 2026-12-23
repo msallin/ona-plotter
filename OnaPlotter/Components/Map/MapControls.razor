@@ -107,9 +107,9 @@
                 <button class="ctrl-more-item ctrl-more-overflow @(AnchorArmed ? "ctrl-more-active" : "") @(AnchorIncomplete ? "ctrl-more-warn" : "") @(anchorClearConfirming ? "ctrl-more-confirming" : "")"
                         style="--confirm-window: @(ConfirmWindowMs)ms;"
                         @onclick="() => SelectGuarded(OnAnchorClicked, () => anchorClearConfirming)"
-                        title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor" : "Drop anchor")">
+                        title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor" : AnchorDropping ? DroppingTitle : "Drop anchor")">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Anchor)</span>
-                    <span>@(anchorClearConfirming ? "Confirm raise?" : AnchorIncomplete ? "Raise Anchor (not armed)" : AnchorActive ? "Raise Anchor" : "Drop Anchor")</span>
+                    <span>@(anchorClearConfirming ? "Confirm raise?" : AnchorIncomplete ? "Raise Anchor (not armed)" : AnchorActive ? "Raise Anchor" : AnchorDropping ? "Dropping Anchor..." : "Drop Anchor")</span>
                 </button>
                 @if (RouteNavigating)
                 {
@@ -228,7 +228,7 @@
        red-path controls in the bar feel identical under stress). *@
     <button class="ctrl-btn ctrl-btn-overflow @(AnchorArmed ? "active" : "") @(AnchorIncomplete ? "ctrl-btn-warn" : "") @(anchorClearConfirming ? "ctrl-btn-confirming" : "")"
             @onclick="OnAnchorClicked"
-            title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor (A)" : "Drop anchor (A)")">
+            title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor (A)" : AnchorDropping ? DroppingTitle : "Drop anchor (A)")">
         <span class="ctrl-ico">@((MarkupString)Icons.Anchor)</span>
         @* "Anchored" reads as state ("an anchor IS down"); "Set"
            field-tested as ambiguous ("set what?"). The button is a state indicator + toggle: when
@@ -242,7 +242,7 @@
         @* Suppress the (A) suffix during the confirm window: the
            "Confirm?" label is itself a transient mid-action state and
            the helm doesn't need a shortcut hint at that moment. *@
-        <span class="ctrl-lbl">@(anchorClearConfirming ? "Confirm?" : AnchorIncomplete ? "Not armed" : AnchorActive ? "Anchored" : "Anchor")@(ShowKeyboardHints && !anchorClearConfirming ? " (A)" : "")</span>
+        <span class="ctrl-lbl">@(anchorClearConfirming ? "Confirm?" : AnchorIncomplete ? "Not armed" : AnchorActive ? "Anchored" : AnchorDropping ? "Dropping..." : "Anchor")@(ShowKeyboardHints && !anchorClearConfirming ? " (A)" : "")</span>
     </button>
     @* Stop Navigation lives next to Anchor because the two are the
        "end the current safety state" grouping: a route and a manual
@@ -392,6 +392,12 @@
     /// More row then read "not armed" in amber instead of the lit
     /// "Anchored" state; tap semantics stay the two-tap raise.</summary>
     [Parameter] public bool AnchorIncomplete { get; set; }
+
+    /// <summary>The helm dropped the anchor and its position hasn't
+    /// arrived yet (<c>AnchorDropFlow.InProgress</c>).</summary>
+    [Parameter] public bool AnchorDropping { get; set; }
+
+    private const string DroppingTitle = "Anchor dropping, waiting for the server";
 
     /// <summary>Lit "active" look only when the anchor watch is
     /// actually armed.</summary>
@@ -632,7 +638,7 @@
     /// callbacks are left out: they don't change what is drawn, and the
     /// latest delegate is used at click time regardless.</summary>
     private readonly record struct RenderState(
-        bool Follow, string OrientationLabel, bool NightMode, bool AnchorActive, bool AnchorIncomplete,
+        bool Follow, string OrientationLabel, bool NightMode, bool AnchorActive, bool AnchorIncomplete, bool AnchorDropping,
         bool MobActive, bool RouteNavigating, bool HarborMode, bool ServerAlarmsPaused, bool MeasureActive,
         bool RouteEditMode, bool RaceTimerActive, string RaceTimerLabel,
         bool LayersPanelOpen, bool LegendOpen, bool FabMenuOpen, string SailingMode,
@@ -642,7 +648,7 @@
     private RenderState? _renderedState;
 
     private RenderState CurrentRenderState() => new(
-        Follow, OrientationLabel, NightMode, AnchorActive, AnchorIncomplete,
+        Follow, OrientationLabel, NightMode, AnchorActive, AnchorIncomplete, AnchorDropping,
         MobActive, RouteNavigating, HarborMode, ServerAlarmsPaused, MeasureActive,
         RouteEditMode, RaceTimerActive, RaceTimerLabel,
         LayersPanelOpen, LegendOpen, FabMenuOpen, SailingMode,

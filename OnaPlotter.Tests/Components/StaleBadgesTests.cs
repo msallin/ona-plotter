@@ -77,33 +77,11 @@ public class StaleBadgesTests
         foreach (var c in Enum.GetValues<InstrumentChannel>())
         {
             var nav = new NavigationData(new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow)));
-            if (c == InstrumentChannel.Position) nav.ApplyPosition(1, 1); else nav.Apply(PathFor(c), 1.0);
-            nav.Withdraw(c == InstrumentChannel.Position ? "navigation.position" : PathFor(c));
+            InstrumentFreshnessTests.Feed(nav, c, 1.0);
+            nav.Withdraw(InstrumentFreshnessTests.PathOf(c));
             await Assert.That(StaleBadges.For(nav, c)!.Value.Value).Contains("No live");
         }
     }
-
-    private static string PathFor(InstrumentChannel c) => c switch
-    {
-        InstrumentChannel.SpeedOverGround => "navigation.speedOverGround",
-        InstrumentChannel.CourseOverGroundTrue => "navigation.courseOverGroundTrue",
-        InstrumentChannel.CourseOverGroundMagnetic => "navigation.courseOverGroundMagnetic",
-        InstrumentChannel.HeadingTrue => "navigation.headingTrue",
-        InstrumentChannel.HeadingMagnetic => "navigation.headingMagnetic",
-        InstrumentChannel.WindAngleApparent => "environment.wind.angleApparent",
-        InstrumentChannel.WindSpeedApparent => "environment.wind.speedApparent",
-        InstrumentChannel.WindAngleTrue => "environment.wind.angleTrueWater",
-        InstrumentChannel.WindSpeedTrue => "environment.wind.speedTrue",
-        InstrumentChannel.WindDirectionTrue => "environment.wind.directionTrue",
-        InstrumentChannel.CurrentSet => "environment.current.setTrue",
-        InstrumentChannel.CurrentDrift => "environment.current.drift",
-        InstrumentChannel.DepthBelowKeel => "environment.depth.belowKeel",
-        InstrumentChannel.DepthBelowTransducer => "environment.depth.belowTransducer",
-        InstrumentChannel.DepthBelowSurface => "environment.depth.belowSurface",
-        InstrumentChannel.AnchorCurrentRadius => "navigation.anchor.currentRadius",
-        InstrumentChannel.SpeedThroughWater => "navigation.speedThroughWater",
-        _ => throw new ArgumentOutOfRangeException(nameof(c)),
-    };
 
     // --- pages ---------------------------------------------------------------
 

@@ -19,7 +19,6 @@ public class CourseStopDimTests
     {
         public List<bool> Stopping { get; } = [];
         public Task SetActiveRouteStoppingAsync(bool stopping) { Stopping.Add(stopping); return Task.CompletedTask; }
-        public Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null) => Task.CompletedTask;
         public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null) => Task.CompletedTask;
         public Task RemoveRouteAsync(string id) => Task.CompletedTask;
         public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) => Task.CompletedTask;
@@ -31,11 +30,11 @@ public class CourseStopDimTests
 
     private sealed class ClearingCourseApi : ICourseApi
     {
+        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> AdvanceActiveRouteAsync(CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
@@ -124,12 +123,12 @@ public class CourseStopDimTests
 
     private sealed class GatedCourseApi : ICourseApi
     {
+        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public TaskCompletionSource<ApiResult> Answer { get; } = new();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Answer.Task;
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> AdvanceActiveRouteAsync(CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotImplementedException();
     }
 

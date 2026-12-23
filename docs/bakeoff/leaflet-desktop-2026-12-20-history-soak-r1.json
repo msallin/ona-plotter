@@ -1,0 +1,115 @@
+{
+  "schema": "ona-bench/1",
+  "engine": "leaflet",
+  "page": "history",
+  "mode": "soak",
+  "run": 1,
+  "device": "desktop",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7727.15 Safari/537.36",
+  "build": {
+    "hash": "ab4d9a9",
+    "configuration": "Release",
+    "runtime": "aot"
+  },
+  "swState": "cold",
+  "startedUtc": "2026-12-20T18:58:51.653+00:00",
+  "durationMs": 1800421.7,
+  "viewport": {
+    "widthPx": 1760,
+    "heightPx": 983,
+    "dpr": 1
+  },
+  "frames": {
+    "count": 9329,
+    "warmupMs": 5000,
+    "measuredMs": 1795528.2,
+    "fpsP50": 6.666666666666667,
+    "fpsP5": 1.9353590090961437,
+    "longOver50": 8245,
+    "longOver100": 6607,
+    "longOver100PerMinute": 220.7818289904887,
+    "workP50Ms": null,
+    "workP95Ms": null,
+    "longAnimationFrames": 8668,
+    "longAnimationFrameBlockingMs": 124769.55999999997,
+    "truncated": false
+  },
+  "inputToPhoton": null,
+  "eventTiming": {
+    "count": 0,
+    "timeouts": 0,
+    "p50Ms": null,
+    "p95Ms": null,
+    "maxMs": null,
+    "p95Failed": false
+  },
+  "alarmEvalMaxMs": 29.5,
+  "coldStartMs": 4270.299999952316,
+  "zoomJumpFirstFullFrameMs": null,
+  "radarOverlaysLive": false,
+  "chartMaxZoom": 16,
+  "cameraTurned": false,
+  "charts": [
+    "osm",
+    "openseamap",
+    "ona-grid",
+    "ona-grid-overlay"
+  ],
+  "inputDispatch": null,
+  "memorySamples": [
+    {
+      "minute": 1,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 34135620
+    },
+    {
+      "minute": 5,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 33348799
+    },
+    {
+      "minute": 10,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 32628014
+    },
+    {
+      "minute": 15.01,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 31434879
+    },
+    {
+      "minute": 20.02,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 30466587
+    },
+    {
+      "minute": 25.01,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 30271572
+    },
+    {
+      "minute": 30.01,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 29795039
+    }
+  ],
+  "contextLoss": null,
+  "contextLossApplicable": null,
+  "previousRunInterruptedUtc": null,
+  "consoleErrors": 0,
+  "notes": ""
+}

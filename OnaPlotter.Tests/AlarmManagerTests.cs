@@ -473,6 +473,20 @@ public class AlarmManagerTests
     }
 
     [Test]
+    public async Task Clear_LetsTheAlarmFireAgainAtOnce()
+    {
+        var (mgr, clock, _) = NewMgrWith(new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x"));
+        mgr.Evaluate(Nav(), []);
+
+        mgr.Clear(mgr.ActiveAlarm!);
+        await Assert.That(mgr.ActiveAlarm).IsNull();
+
+        clock.Now = clock.Now.AddSeconds(5);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsNotNull();
+    }
+
+    [Test]
     public async Task Dismiss_ReFires_After_CooldownExpires()
     {
         var cpa = new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x");

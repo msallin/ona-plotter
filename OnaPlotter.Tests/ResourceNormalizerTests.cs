@@ -90,29 +90,52 @@ public class ResourceNormalizerTests
 
         var result = ResourceNormalizer.Region("g1", region);
 
-        await Assert.That(result!.Id).IsEqualTo("g1");
+        await Assert.That(result.Id).IsEqualTo("g1");
         await Assert.That(result.OuterRings.Count).IsEqualTo(1);
         await Assert.That(result.OuterRings[0][0][0]).IsEqualTo(47.4);
         await Assert.That(result.OuterRings[0][0][1]).IsEqualTo(8.5);
     }
 
     [Test]
-    public async Task Region_WithInvalidVertex_ThrowsInvalidData()
+    [Arguments("""{"name":"Reef","isHazard":true,"feature":5}""", "Reef", true)]
+    [Arguments("""{"name":"Bay","isHazard":false,"feature":5}""", "Bay", false)]
+    [Arguments("""{"name":"Bay","feature":5}""", "Bay", false)]
+    [Arguments("""{"name":7,"isHazard":"yes"}""", null, true)]
+    [Arguments("""{"name":7,"feature":{"properties":{"isHazard":true}}}""", null, true)]
+    [Arguments("""{"name":"\ud800","isHazard":false}""", null, false)]
+    [Arguments("42", null, true)]
+    public async Task ReadRegion_ThatCannotBeRead_IsAHazard_UnlessItSaysItIsNone(string json, string? name, bool isHazard)
     {
-        var region = new SignalkRegion
-        {
-            Feature = Feature("Polygon", "[[[8.5,47.4],[null,47.4],[8.6,47.5],[8.5,47.4]]]"),
-        };
+        var region = ResourceNormalizer.ReadRegion(JsonDocument.Parse(json).RootElement);
 
-        await Assert.That(() => ResourceNormalizer.Region("g1", region))
-            .Throws<InvalidDataException>();
+        await Assert.That(region!.Name).IsEqualTo(name);
+        await Assert.That(region.IsHazard).IsEqualTo(isHazard);
+        await Assert.That(region.OuterRings.Count).IsEqualTo(0);
     }
 
     [Test]
-    public async Task Region_WithoutRenderableGeometry_IsDropped()
+    [Arguments("""{"feature":{"properties":{"isHazard":true}}}""", true)]
+    [Arguments("""{"isHazard":false,"feature":{"properties":{"isHazard":true}}}""", true)]
+    [Arguments("""{"isHazard":true,"feature":{"properties":{"isHazard":false}}}""", true)]
+    [Arguments("""{"feature":{"properties":{}}}""", false)]
+    public async Task Region_IsAHazard_WhereverItIsMarked(string json, bool isHazard)
     {
-        await Assert.That(ResourceNormalizer.Region("g1", new SignalkRegion())).IsNull();
-        await Assert.That(ResourceNormalizer.Region("g2",
-            new SignalkRegion { Feature = Feature("Point", "[1,2]") })).IsNull();
+        var region = ResourceNormalizer.Region("g1", ResourceNormalizer.ReadRegion(JsonDocument.Parse(json).RootElement)!);
+
+        await Assert.That(region.IsHazard).IsEqualTo(isHazard);
+    }
+
+    [Test]
+    [Arguments("\"description\":5")]
+    [Arguments("\"centerLat\":\"47\"")]
+    [Arguments("\"\\ud800\":1")]
+    public async Task ReadRegion_WithOneBadField_KeepsTheHazardAndItsOutline(string field)
+    {
+        var json = "{\"name\":\"Reef\",\"isHazard\":true," + field
+            + ""","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}""";
+
+        var region = ResourceNormalizer.Region("g1", ResourceNormalizer.ReadRegion(JsonDocument.Parse(json).RootElement)!);
+
+        await Assert.That((region.Name, region.IsHazard, region.OuterRings.Count)).IsEqualTo(("Reef", true, 1));
     }
 }

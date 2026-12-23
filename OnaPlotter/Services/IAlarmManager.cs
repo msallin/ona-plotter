@@ -106,6 +106,12 @@ public interface IAlarmManager : ISnoozeLedger
     /// <see cref="DismissReason.UserDismissed"/>. No effect on an empty stack.</summary>
     Task DismissAsync();
 
+    /// <summary>Takes away one alarm whose cause is over. Unlike a dismiss
+    /// it does not keep the same alarm away should its cause come back, and
+    /// it acknowledges nothing. Logs as
+    /// <see cref="DismissReason.AutoCleared"/>.</summary>
+    void Clear(AlarmInfo alarm);
+
     /// <summary>Clears one specific alarm from the active stack. Matches
     /// by (RuleId, TargetKey). Logs as <see cref="DismissReason.UserDismissed"/>.</summary>
     Task DismissAsync(AlarmInfo alarm);

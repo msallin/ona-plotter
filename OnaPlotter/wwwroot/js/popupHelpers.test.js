@@ -35,7 +35,7 @@ if (typeof globalThis.document === 'undefined') {
     };
 }
 
-const { esc, wireClick } = await import('./popupHelpers.js');
+const { esc, wireClick, wireDeleteConfirm } = await import('./popupHelpers.js');
 
 describe('esc', () => {
     it('escapes < > & for text-node contexts', () => {
@@ -89,6 +89,68 @@ describe('esc', () => {
         // setter coerces; the test pins that the call doesn't crash
         // and produces something sensible.
         assert.equal(esc(42), '42');
+    });
+});
+
+describe('wireDeleteConfirm', () => {
+    // A popup whose content is written anew by each update, as Leaflet does.
+    // It has no event methods: the wiring must leave nothing on the popup.
+    function setup() {
+        const popup = {
+            btn: null,
+            update() {
+                const classes = new Set();
+                const clicks = [];
+                popup.btn = {
+                    textContent: 'Delete',
+                    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+                    addEventListener(_ev, fn) { clicks.push(fn); },
+                    click() { clicks.forEach(fn => fn()); },
+                };
+            },
+            getElement: () => ({ querySelector: () => popup.btn }),
+        };
+        popup.update();
+        const calls = [];
+        const ref = { invokeMethodAsync: (...a) => { calls.push(a); return Promise.resolve(); } };
+        const wire = () => wireDeleteConfirm(popup, '.b', 'Delete', 'r1', () => ref);
+        return { popup, calls, wire };
+    }
+
+    it('asks on the first tap and deletes once on the second', t => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const { popup, calls, wire } = setup();
+        wire();
+        wire();
+        popup.btn.click();
+        assert.equal(popup.btn.textContent, 'Really?');
+        assert.deepEqual(calls, []);
+        popup.btn.click();
+        assert.deepEqual(calls, [['Delete', 'r1']]);
+        assert.equal(popup.btn.textContent, 'Delete');
+    });
+
+    it('takes the question back after three seconds', t => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const { popup, calls, wire } = setup();
+        wire();
+        popup.btn.click();
+        t.mock.timers.tick(3000);
+        assert.equal(popup.btn.textContent, 'Delete');
+        popup.btn.click();
+        assert.deepEqual(calls, []);
+    });
+
+    it('an update of the open popup starts the question over', t => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const { popup, calls, wire } = setup();
+        wire();
+        popup.btn.click();
+        popup.update();
+        wire();
+        popup.btn.click();
+        assert.equal(popup.btn.textContent, 'Really?');
+        assert.deepEqual(calls, []);
     });
 });
 

@@ -18,7 +18,8 @@ namespace OnaPlotter.Services.Map;
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the JS module reference is available. Disposal is implicit
-/// via the wrapper's MarkDisposed.
+/// via the wrapper's MarkDisposed. <see cref="ResetAsync"/> re-pushes the
+/// drawn track after the chart engine lost its state.
 /// </summary>
 public sealed class ServerTrackController
 {
@@ -35,6 +36,11 @@ public sealed class ServerTrackController
     // picks "5m" on the History page sees the same sampling here.
     private string _resolution;
     private bool _withinBounds;
+    // The coordinates last pushed, as the same array the renderer was
+    // handed: a reset re-pushes them without a re-fetch (which could
+    // fail offline and clear the track). Null while nothing is drawn.
+    // Holding the reference costs nothing beyond the push itself.
+    private double[][]? _drawnTriples;
 
     /// <summary>Whether the server-track layer is currently on the
     /// map. Bound by the Layers panel.</summary>
@@ -92,10 +98,19 @@ public sealed class ServerTrackController
         }
         else
         {
+            _drawnTriples = null;
             await _overlaysJs.ClearServerTrackAsync();
             return true;
         }
     }
+
+    /// <summary>The renderer lost what it drew: re-pushes the drawn track
+    /// with the current clip flag, when the layer is on and holds points.
+    /// No fetch and no allocation. Idempotent.</summary>
+    public Task ResetAsync() =>
+        _visible && _drawnTriples is { } triples
+            ? _overlaysJs.SetServerTrackAsync(triples, _withinBounds)
+            : Task.CompletedTask;
 
     /// <summary>Helm changed the duration dropdown; re-fetch when the
     /// layer is currently visible. The bool result mirrors
@@ -183,6 +198,7 @@ public sealed class ServerTrackController
                 triples[i] = [points[i].Latitude, points[i].Longitude,
                               OnaPlotter.Utilities.SpeedBuckets.Bucket(points[i].SpeedOverGround)];
             }
+            _drawnTriples = triples;
             await _overlaysJs.SetServerTrackAsync(triples, _withinBounds);
             return true;
         }
@@ -196,6 +212,7 @@ public sealed class ServerTrackController
             // polyline + surfacing the info hint is enough; the next
             // duration / resolution change or RefreshAsync tick will
             // re-fetch automatically because _visible stayed true.
+            _drawnTriples = null;
             await _overlaysJs.ClearServerTrackAsync();
             _emptyResultInfo("No history points returned for the selected duration.");
             return false;

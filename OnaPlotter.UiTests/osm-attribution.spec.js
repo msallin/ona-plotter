@@ -16,79 +16,48 @@
 // AND the fallback for failed tiles. This test pins the contract: OSM
 // and OpenSeaMap attributions are always present.
 //
-// Tests at the JS-interop layer (window.* exports from
-// leafletInterop.js) so we exercise the actual addChartLayer /
+// The charts are added at the JS-interop layer (the app's own
+// leafletInterop.js module) so we exercise the actual addChartLayer /
 // removeChartLayer flow Blazor uses, not a synthetic Leaflet stub.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test osm-attribution.spec.js
 
-import { test, expect } from '@playwright/test';
+import { test, expect, leafletOnly } from './fixtures.js';
+import { leafletInterop, openChartWithoutServer } from './helpers.js';
+
+const TILE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgAAIAAAUAAeImBZsAAAAASUVORK5CYII=';
+// The added chart's own credit says when it is on the map.
+const CHART_CREDIT = 'Test chart credit';
 
 test.describe('OSM attribution', () => {
-    test.beforeEach(async ({ page }) => {
-        // Pre-dismiss first-run modals so the welcome card doesn't sit
-        // over the map and slow the test.
-        await page.addInitScript(() => {
-            localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
-            localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
-        });
-        // No SignalK server in this spec; route the WS so the Blazor
-        // app doesn't enter its reconnect loop and stays render-idle.
-        await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
-            ws.onMessage(() => {});
-        });
-        // Stub the SK HTTP API endpoints so the toast-error stack
-        // doesn't pile up at the bottom of the page.
-        await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => {
-            route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-        });
-        await page.goto('/map');
-        await page.waitForSelector('.leaflet-control-attribution', { timeout: 15000 });
-    });
+    test.beforeEach(({ page }) => openChartWithoutServer(page));
+
+    async function expectDefaultCredits(attribution) {
+        await expect(attribution).toContainText('OpenStreetMap');
+        await expect(attribution).toContainText('OpenSeaMap');
+    }
 
     test('OSM + OpenSeaMap shown by default', async ({ page }) => {
-        const text = await page.locator('.leaflet-control-attribution').textContent();
-        expect(text).toContain('OpenStreetMap');
-        expect(text).toContain('OpenSeaMap');
+        await expectDefaultCredits(page.locator('[data-ona-attribution]'));
     });
 
-    test('OSM + OpenSeaMap stay attached when a SignalK chart layer is added', async ({ page }) => {
-        // The leafletInterop module is loaded into the Blazor JS runtime
-        // and exposed by Map.razor. Fish it out of the dynamic import map
-        // instead of relying on a window.* shim.
-        await page.evaluate(async () => {
-            const mod = await import('/_content/OnaPlotter/js/leafletInterop.js')
-                .catch(() => import('/js/leafletInterop.js'));
-            mod.addChartLayer(
-                'test-chart',
-                'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgAAIAAAUAAeImBZsAAAAASUVORK5CYII=',
-                1, 18, 1.0, null);
-        });
-        // Allow Leaflet's attribution control a tick to update.
-        await page.waitForTimeout(200);
-        const text = await page.locator('.leaflet-control-attribution').textContent();
-        // Both attributions remain visible: OSM is the fallback for
-        // any tiles the SignalK chart fails to fetch; OpenSeaMap is
-        // the always-on seamark overlay.
-        expect(text || '').toContain('OpenStreetMap');
-        expect(text || '').toContain('OpenSeaMap');
-    });
+    test('OSM + OpenSeaMap stay when a SignalK chart layer is added, and after it is removed', async ({ page }) => {
+        leafletOnly('adds charts through leafletInterop.js');
+        const attribution = page.locator('[data-ona-attribution]');
+        await expectDefaultCredits(attribution);
+        const interop = await leafletInterop(page);
 
-    test('OSM + OpenSeaMap still present after chart add + remove cycle', async ({ page }) => {
-        await page.evaluate(async () => {
-            const mod = await import('/_content/OnaPlotter/js/leafletInterop.js')
-                .catch(() => import('/js/leafletInterop.js'));
-            mod.addChartLayer(
-                'test-chart-2',
-                'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgAAIAAAUAAeImBZsAAAAASUVORK5CYII=',
-                1, 18, 1.0, null);
-            mod.removeChartLayer('test-chart-2');
-        });
-        await page.waitForTimeout(200);
-        const text = await page.locator('.leaflet-control-attribution').textContent();
-        expect(text).toContain('OpenStreetMap');
-        expect(text).toContain('OpenSeaMap');
+        await interop.evaluate((mod, [tile, credit]) =>
+            mod.addChartLayer('test-chart', tile, 1, 18, 1.0, null, 0, credit, false), [TILE, CHART_CREDIT]);
+        await expect(attribution).toContainText(CHART_CREDIT);
+        // OSM is the fallback for any tiles the SignalK chart fails to
+        // fetch; OpenSeaMap is the always-on seamark overlay.
+        await expectDefaultCredits(attribution);
+
+        await interop.evaluate((mod) => mod.removeChartLayer('test-chart'));
+        await expect(attribution).not.toContainText(CHART_CREDIT);
+        await expectDefaultCredits(attribution);
     });
 });

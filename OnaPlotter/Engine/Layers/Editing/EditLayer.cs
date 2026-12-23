@@ -1,0 +1,318 @@
+using OnaPlotter.Engine.Map;
+using OnaPlotter.Engine.Map.Editing;
+using OnaPlotter.Engine.Render;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Js;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Engine.Layers.Editing;
+
+/// <summary>
+/// Route editing, polygon editing and measuring on the GL chart: the three
+/// edit sessions, how they are drawn (<see cref="EditTool"/>) and the
+/// gestures that edit them.
+///
+/// <para><b>Taps</b> go to one tool: the ruler while it is on, else the
+/// route, else the polygon. A tap on a handle does nothing, a tap on the
+/// route's or the ruler's line inserts a point there, any other adds one,
+/// whatever feature is under it; on the own boat the ruler's point follows
+/// the boat. The second tap of a double tap adds nothing, and double-tap
+/// zoom is off while a tool is on. A long press or a context click clears
+/// the ruler, which stays on.</para>
+///
+/// <para><b>Drags.</b> A press on a handle takes the pointer
+/// (<see cref="GestureRecognizer.TryCapture"/>); from the slop on the vertex
+/// follows it at the screen offset it was taken at, so a turned chart needs
+/// nothing special. A cancelled drag puts the vertex back. An edit from the
+/// page ends the drag, and what is left of the gesture moves nothing.</para>
+///
+/// <para><b>Nothing else moves the geometry</b>: no server update reaches a
+/// session, and a lost WebGL context only cancels a drag. The one thing that
+/// follows the boat is the ruler's vessel point.</para>
+/// </summary>
+public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IFrameStage, IDisposable
+{
+    internal const string NoFixNotice = "No position fix: cannot measure from the boat";
+
+    private readonly GlEngineHost _host;
+    private readonly Action<string>? _notify;
+    private readonly Action<bool> _crosshair;
+    private readonly RouteEditSession _route = new();
+    private readonly PolygonEditSession _polygon = new();
+    private readonly MeasureSession _measure = new();
+    private readonly MeasureTool _ruler;
+    // By who gets a tap.
+    private readonly EditTool[] _tools;
+    private readonly HitTester _lineTester = new();
+    private readonly LabelStage _labelStage;
+    private readonly Action<GestureEvent> _onGesture;
+
+    // The handle the pointer holds, none when null, and where the vertex was
+    // from the pointer when it was taken.
+    private EditTool? _held;
+    private int _heldIndex;
+    private ScreenPoint _heldOffset;
+    private bool _crosshairShown;
+    private bool _disposed;
+
+    /// <param name="host">The engine.</param>
+    /// <param name="glyphs">The label atlas.</param>
+    /// <param name="notify">Tells the helm why nothing happened.</param>
+    /// <param name="crosshair">Shows the crosshair cursor, or the chart's
+    /// own again.</param>
+    public EditLayer(GlEngineHost host, GlyphAtlas glyphs, Action<string>? notify, Action<bool> crosshair)
+    {
+        _host = host;
+        _notify = notify;
+        _crosshair = crosshair;
+        _ruler = new MeasureTool(host, glyphs, _measure, 0);
+        _tools = [_ruler, new RouteEditTool(host, glyphs, _route, 1), new PolygonEditTool(host, glyphs, _polygon, 0)];
+        _labelStage = new LabelStage(this);
+        host.AddStage(FramePhase.Layers, this);
+        host.AddStage(FramePhase.Labels, _labelStage);
+        host.AddHitSource(this);
+        _onGesture = OnGesture;
+        host.Gesture += _onGesture;
+    }
+
+    /// <summary>Whether a hit is the own boat; set once the own ship's layer
+    /// is wired.</summary>
+    internal Func<HitResult, bool>? IsOwnBoat { get; set; }
+
+    internal RouteEditSession Route => _route;
+    internal PolygonEditSession Polygon => _polygon;
+    internal MeasureSession Measure => _measure;
+    internal EditTool RulerTool => _tools[0];
+    internal EditTool RouteTool => _tools[1];
+    internal EditTool PolygonTool => _tools[2];
+
+    // The tool taps go to, null when none is on.
+    private EditTool? Current
+    {
+        get
+        {
+            foreach (var tool in _tools)
+                if (tool.Session.IsActive) return tool;
+            return null;
+        }
+    }
+
+    // --- The page ---------------------------------------------------------------------------
+
+    public Task StartRouteEditAsync() => Edit(static l => l._route.Start());
+
+    public Task StopRouteEditAsync() => Edit(static l => l._route.Stop());
+
+    public Task LoadRouteForEditAsync(double[][] coords) =>
+        Load(coords, static (l, c) => l._route.Load(c), static l => l._route.Stop());
+
+    public Task RemoveRouteEditWaypointAsync(int index) => Edit(l => l._route.Remove(index));
+
+    public Task ReverseEditRouteAsync() => Edit(static l => l._route.Reverse());
+
+    public Task<RouteEditState?> GetEditRouteStateAsync() =>
+        Task.FromResult(!_disposed && _route.IsActive ? _route.ToEditState() : null);
+
+    public Task StartPolygonEditAsync() => Edit(static l => l._polygon.Start());
+
+    public Task LoadPolygonForEditAsync(double[][] coords) =>
+        Load(coords, static (l, c) => l._polygon.Load(c), static l => l._polygon.Stop());
+
+    public Task StopPolygonEditAsync() => Edit(static l => l._polygon.Stop());
+
+    public Task UndoLastPolygonVertexAsync() => Edit(static l => l._polygon.UndoLastVertex());
+
+    public Task RemovePolygonEditVertexAsync(int index) => Edit(l => l._polygon.Remove(index));
+
+    public Task<double[][]?> GetPolygonEditCoordsAsync() =>
+        Task.FromResult(!_disposed && _polygon.IsActive ? _polygon.ToCoords() : null);
+
+    public Task SetMeasureModeAsync(bool active) => Edit(l => l._measure.SetActive(active));
+
+    public Task MeasureFromVesselToAsync(double lat, double lon) => Edit(l =>
+    {
+        if (!l._measure.FromVesselTo(lat, lon)) l._notify?.Invoke(NoFixNotice);
+    });
+
+    public Task MeasureFromPointAsync(double lat, double lon) => Edit(l => l._measure.FromPoint(lat, lon));
+
+    /// <summary>The own boat's fix, null for a stale one: the ruler's legs
+    /// at the boat are then no longer measured.</summary>
+    public void SetBoatPosition(double? lat, double? lon)
+    {
+        if (_disposed) return;
+        bool drawn = lat is { } y && lon is { } x ? _measure.SetBoatPosition(y, x) : _measure.LoseBoatPosition();
+        if (drawn) _host.RequestFrame();
+    }
+
+    /// <summary>The north the chart's bearings are shown in, off the page's
+    /// frame.</summary>
+    public void SetBearingReference(ShownReferenceWire reference)
+    {
+        if (_disposed) return;
+        var north = new ShownReference(reference.Suffix == "M" ? NorthReference.Magnetic : NorthReference.True,
+            reference.OffsetDeg * GeoMath.DegToRad);
+        if (_ruler.SetReference(north) && _measure.IsActive) _host.RequestFrame();
+    }
+
+    // One edit: the page's, or a gesture's that clears. It ends a drag, also
+    // one of another session or when it changes nothing, with the vertex
+    // where it is.
+    private Task Edit(Action<EditLayer> edit)
+    {
+        if (_disposed) return Task.CompletedTask;
+        var held = _held;
+        _held = null;
+        try
+        {
+            edit(this);
+        }
+        finally
+        {
+            held?.Session.EndDrag();
+            Refresh();
+        }
+        return Task.CompletedTask;
+    }
+
+    // Rows that are no positions stop the session: with an empty one on, the
+    // helm's save would replace the route with nothing. The page tells the
+    // helm.
+    private Task Load(double[][] coords, Action<EditLayer, double[][]> load, Action<EditLayer> stop) => Edit(l =>
+    {
+        try { load(l, coords); }
+        catch (ArgumentException)
+        {
+            stop(l);
+            throw;
+        }
+    });
+
+    private void Refresh()
+    {
+        _host.Gestures.DoubleTapZoomEnabled = Current is null;
+        if (_measure.IsActive != _crosshairShown)
+        {
+            _crosshairShown = _measure.IsActive;
+            _crosshair(_crosshairShown);
+        }
+        _host.RequestFrame();
+    }
+
+    // --- Gestures ---------------------------------------------------------------------------
+
+    private void OnGesture(GestureEvent e)
+    {
+        switch (e.Kind)
+        {
+            case GestureKind.Press:
+                _held = null;
+                if (Current is { } tool) TryTake(tool, e);
+                break;
+            case GestureKind.DragStart:
+                if (_held?.Session.BeginDrag(_heldIndex) == true) Drag(e.Position);
+                else _held = null;
+                break;
+            case GestureKind.DragMove:
+                if (_held is not null) Drag(e.Position);
+                break;
+            case GestureKind.DragEnd:
+                if (_held is { } held && (e.Cancelled ? held.Session.CancelDrag() : held.Session.EndDrag())) _host.RequestFrame();
+                _held = null;
+                break;
+            case GestureKind.Tap:
+                _held = null;
+                if (!e.SecondTap && Current is { } tapped) Tap(tapped, e);
+                break;
+            case GestureKind.LongPress:
+            case GestureKind.ContextClick:
+                if (_measure.IsActive) Edit(static l => l._measure.Clear());
+                break;
+        }
+    }
+
+    private void TryTake(EditTool tool, in GestureEvent e)
+    {
+        var hit = _host.HitTest(e.Position, e.Pointer);
+        if (!tool.IsHandle(hit) || !tool.IsDraggable((int)hit.Target.Key) || !_host.Gestures.TryCapture(e.PointerId)) return;
+        _held = tool;
+        _heldIndex = (int)hit.Target.Key;
+        _heldOffset = _host.Camera.WorldToScreen(tool.Drawn(_heldIndex)) - e.Position;
+    }
+
+    private void Drag(ScreenPoint pointer)
+    {
+        var (lat, lon) = PositionAt(pointer + _heldOffset);
+        if (_held!.Session.DragTo(lat, lon)) _host.RequestFrame();
+    }
+
+    private void Tap(EditTool tool, in GestureEvent e)
+    {
+        var hit = _host.HitTest(e.Position, e.Pointer);
+        if (tool.IsHandle(hit)) return;
+        var (lat, lon) = PositionAt(e.Position);
+        if (tool == _ruler && IsOwnBoat?.Invoke(hit) == true)
+        {
+            // Once on the boat is enough: another point there has no length.
+            if (_measure.Count > 0 && _measure.Points[^1].IsVessel) return;
+            if (!_measure.AddVessel()) _notify?.Invoke(NoFixNotice);
+        }
+        else
+        {
+            _lineTester.Begin(_host.Camera, e.Position, e.Pointer);
+            bool insert = tool.IsOnLine(_lineTester);
+            if (tool == _ruler) _ = insert ? _measure.InsertOnSegment(lat, lon) : _measure.Add(lat, lon);
+            else if (tool == PolygonTool) _polygon.Add(lat, lon);
+            else _ = insert ? _route.InsertOnSegment(lat, lon) : _route.Add(lat, lon);
+        }
+        Refresh();
+    }
+
+    // The position under a screen point, on the map at its edges.
+    private (double Lat, double Lon) PositionAt(ScreenPoint at)
+    {
+        var p = _host.Camera.ScreenToWorld(at);
+        var (lat, lon) = Projection.ToLatLon(new WorldPoint(Projection.WrapX(p.X), Math.Clamp(p.Y, 0, 1)));
+        return (lat, Projection.NormalizeLongitude(lon));
+    }
+
+    void IHitSource.Test(HitTester tester)
+    {
+        foreach (var tool in _tools) tool.Test(tester);
+    }
+
+    // --- Frame ------------------------------------------------------------------------------
+
+    void IFrameStage.Run(double t)
+    {
+        foreach (var tool in _tools)
+        {
+            tool.Place();
+            tool.OfferLabels();
+        }
+    }
+
+    // After the glyph atlas took this frame's texts.
+    private sealed class LabelStage(EditLayer layer) : IFrameStage
+    {
+        public void Run(double t)
+        {
+            foreach (var tool in layer._tools) tool.Draw();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _held = null;
+        _host.Gesture -= _onGesture;
+        _host.RemoveHitSource(this);
+        _host.RemoveStage(FramePhase.Layers, this);
+        _host.RemoveStage(FramePhase.Labels, _labelStage);
+        _host.Gestures.DoubleTapZoomEnabled = true;
+        if (_crosshairShown) _crosshair(false);
+        foreach (var tool in _tools) tool.Dispose();
+        _host.RequestFrame();
+    }
+}

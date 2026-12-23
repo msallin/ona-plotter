@@ -13,6 +13,7 @@
 // (which would mask a server-side raise failure).
 
 import { haversineMeters } from './geoMath.js';
+import { FEATURE } from './domHookKinds.js';
 
 const ANCHOR_TRAIL_MINUTES = 60;
 const ANCHOR_TRAIL_SAMPLE_MS = 10_000;
@@ -150,7 +151,7 @@ export function setAnchor(lat, lon, radiusM, incomplete = false) {
     }).addTo(mapRef);
     anchorCircle = L.circle([lat, lon], {
         radius: radiusM, color: colors.anchorOk, fillColor: colors.anchorOk,
-        fillOpacity: 0.06, weight: 2, dashArray: '6,4'
+        fillOpacity: 0.06, weight: 2, dashArray: '6,4', onaFeature: FEATURE.anchorRing,
     }).addTo(mapRef);
     // Seed the trail with the current boat position so the first segment
     // renders without waiting for ANCHOR_TRAIL_SAMPLE_MS.

@@ -9,14 +9,6 @@ namespace OnaPlotter.Models;
 /// and the source route's id when editing an existing route in
 /// place. The save instant is recorded so the restore prompt can
 /// say "from 12 minutes ago" rather than just "your last session".
-///
-/// <para>Schema versioning: the storage key
-/// (<c>route.draft.v1</c>) carries the version. A future model
-/// change that's not backward-compatible bumps to v2, leaving v1
-/// drafts orphaned in localStorage where the helm can drop them
-/// via the browser's storage tools. We don't try to migrate -
-/// the population of helms with mid-edit drafts at the moment of
-/// a schema bump is small enough to live with the loss.</para>
 /// </summary>
 public sealed record RouteDraft(
     /// <summary>Source route id when the draft is editing an
@@ -47,4 +39,52 @@ public sealed record RouteDraft(
     [property: JsonPropertyName("pointMeta")] RoutePointMeta?[]? PointMeta = null,
     /// <summary>Route description carried through the edit so the
     /// save doesn't blank it. Null when the route has none.</summary>
-    [property: JsonPropertyName("description")] string? Description = null);
+    [property: JsonPropertyName("description")] string? Description = null,
+    /// <summary>The edit the draft belongs to; null for a draft written
+    /// before the field existed. The store holds one draft per
+    /// edit.</summary>
+    [property: JsonPropertyName("id")] string? Id = null,
+    /// <summary>The route's name when the edit started; null for a draft
+    /// written before the field existed.</summary>
+    [property: JsonPropertyName("openedName")] string? OpenedName = null,
+    /// <summary>The route's points when the edit started, in the form of
+    /// <see cref="Coords"/>: they tell whether another client changed them
+    /// since. Null like <see cref="OpenedName"/>.</summary>
+    [property: JsonPropertyName("openedCoords")] double[][]? OpenedCoords = null,
+    /// <summary>The points that earlier saves of the edit sent and the server
+    /// may have, each in the form of <see cref="Coords"/>; null without
+    /// any.</summary>
+    [property: JsonPropertyName("sentCoords")] double[][][]? SentCoords = null,
+    /// <summary>Whether the save the draft is kept for writes the name, which
+    /// may be the opened one written back.</summary>
+    [property: JsonPropertyName("writesName")] bool WritesName = false,
+    /// <summary>Whether that save writes the points, likewise.</summary>
+    [property: JsonPropertyName("writesCoords")] bool WritesCoords = false,
+    /// <summary>Id of the route that a new one is a copy of, which has the
+    /// altitudes and other data that the draft has not. Null for a draft that
+    /// is saved over its route, and for one that is a copy of none.</summary>
+    [property: JsonPropertyName("copyOf")] string? CopyOf = null,
+    /// <summary>Stamped anew each time a tab takes the draft to restore or
+    /// discard it, so that another one that offers it as it was finds it
+    /// taken. Null for one nobody took.</summary>
+    [property: JsonPropertyName("taken")] string? Taken = null,
+    /// <summary>The new route or copy of the edit that the server may have;
+    /// null for an edit without one, and for a draft written before the field
+    /// existed.</summary>
+    [property: JsonPropertyName("newRoute")] NewRouteDraft? NewRoute = null);
+
+/// <summary>A new route whose save the server is not known to have answered, so
+/// that the next save finds it.</summary>
+/// <param name="Id">Where it is.</param>
+/// <param name="Sent">What its saves sent, that of the draft too.</param>
+/// <param name="IsOriginalLost">Whether it was made without the data of its
+/// original, which was gone or of no use.</param>
+public sealed record NewRouteDraft(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("sent")] SentRoute[] Sent,
+    [property: JsonPropertyName("originalLost")] bool IsOriginalLost = false);
+
+/// <summary>The name and the points (Leaflet order) a save sent.</summary>
+public sealed record SentRoute(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("coords")] double[][] Coords);

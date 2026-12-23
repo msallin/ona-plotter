@@ -1,4 +1,5 @@
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Map
 
 @* Chart overlays (tile layers). Single inline list: each chart row
    carries a quick-bar checkbox; charts that are currently rendering
@@ -8,7 +9,7 @@
    checkbox that adds to the quick bar but doesn't render) and keeps
    the reorder affordance next to the chart it moves. *@
 
-@if (Charts.Count == 0) return;
+@if (Charts.Count == 0 && SavedNotDrawn.Count == 0) return;
 
 <SectionHeader Title="Charts" Count="@Charts.Count"
                Expanded="@expanded"
@@ -51,13 +52,26 @@
     var enabledInOrder = Charts.Where(c => Enabled.Contains(c.Identifier)).ToList();
     @foreach (var chart in Charts)
     {
-        bool inQuickBar = QuickBarCharts.Contains(chart.Identifier);
+        @* A chart Ona cannot draw (vector, style, S-57, WMS, ...) stays
+           listed so the helm sees the server has it, but greyed with a
+           format badge, the reason in plain text (touch screens show no
+           tooltip) and a disabled, unticked checkbox: enabling it would
+           draw nothing. Unticked even when the persisted quick-bar set
+           names it, since it gets no chip there either. *@
+        var kind = chart.RenderKind;
+        bool renderable = kind == ChartRenderKind.RasterXyz;
+        string? badge = ChartRenderKindText.Badge(chart, kind);
+        string? refusal = ChartRenderKindText.Refusal(kind);
+        bool inQuickBar = renderable && QuickBarCharts.Contains(chart.Identifier);
         bool rendering = Enabled.Contains(chart.Identifier);
         int listIdx = rendering ? enabledInOrder.FindIndex(c => c.Identifier == chart.Identifier) : -1;
         bool upEnabled = listIdx > 0;
         bool downEnabled = listIdx >= 0 && listIdx < enabledInOrder.Count - 1;
-        <label @key="chart.Identifier" class="chart-item">
+        <label @key="chart.Identifier"
+               class="@(renderable ? "chart-item" : "chart-item chart-item-unsupported")"
+               title="@(refusal is null ? null : $"{chart.Name}: {refusal}")">
             <input type="checkbox" checked="@inQuickBar"
+                   disabled="@(!renderable)"
                    @onchange="(e) => OnToggleQuickBar.InvokeAsync((chart, (bool)(e.Value ?? false)))" />
             <div class="chart-item-body">
                 <div class="chart-name">
@@ -66,7 +80,15 @@
                     {
                         <span class="chart-rendering-dot" title="Currently visible on the map">&#x25CF;</span>
                     }
+                    @if (badge is not null)
+                    {
+                        <span class="chart-format-badge">@badge</span>
+                    }
                 </div>
+                @if (refusal is not null)
+                {
+                    <div class="chart-desc chart-refusal">@refusal</div>
+                }
                 @if (chart.Description is not null)
                 {
                     <div class="chart-desc">@chart.Description</div>
@@ -92,6 +114,30 @@
                         @onclick="() => OnReorder.InvokeAsync((chart, 1))">&#9660;</button>
             </span>
         </label>
+    }
+
+    @* Saved choices that can't be drawn now (server down, chart gone,
+       a format Ona can't draw). They have no chart row to untick, or a
+       disabled one, so each gets an explicit Remove; without it a chart
+       deleted from the server would stay saved for good (saved ids are
+       never pruned against a list). *@
+    @if (SavedNotDrawn.Count > 0)
+    {
+        <div class="chart-saved-title">Saved, not drawn</div>
+        @foreach (var saved in SavedNotDrawn)
+        {
+            <div @key="saved.Id" class="chart-saved-item">
+                <div class="chart-item-body">
+                    <div class="chart-name">@saved.Name</div>
+                    <div class="chart-desc">@saved.Reason</div>
+                </div>
+                <button class="route-action-btn route-action-danger chart-saved-remove"
+                        type="button"
+                        title="Forget this saved chart"
+                        aria-label="Remove saved chart @saved.Name"
+                        @onclick="() => OnRemoveSaved.InvokeAsync(saved.Id)">Remove</button>
+            </div>
+        }
     }
 
     @* Display tweaks. Three CSS-filter sliders: contrast / saturation
@@ -173,6 +219,15 @@
     /// <summary>Reorder callback. Second tuple value is direction:
     /// -1 = move up (toward top of stack), +1 = move down.</summary>
     [Parameter] public EventCallback<(SignalkChart chart, int direction)> OnReorder { get; set; }
+
+    /// <summary>Saved chart choices that can't be drawn now
+    /// (<see cref="ChartLayerController.SavedNotDrawn"/>), each with a
+    /// Remove.</summary>
+    [Parameter] public IReadOnlyList<ChartLayerController.SavedChart> SavedNotDrawn { get; set; } = [];
+
+    /// <summary>Fired with the chart id when the helm removes a saved,
+    /// undrawn choice.</summary>
+    [Parameter] public EventCallback<string> OnRemoveSaved { get; set; }
 
     // ---- CSS-filter sliders (contrast / saturation / brightness) ----
     // Same preview/commit split as the weather-opacity row in MiscSection:

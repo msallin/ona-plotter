@@ -9,6 +9,9 @@ namespace OnaPlotter.Tests;
 
 public class RegionApiTests
 {
+    private static SignalkRegion Triangle() =>
+        new() { Id = "rgn-1", OuterRings = [[[47.40, 8.50], [47.41, 8.51], [47.42, 8.50], [47.40, 8.50]]] };
+
     [Test]
     public async Task CreateCircle_EmitsPolygonGeometryWithProperties()
     {
@@ -28,10 +31,10 @@ public class RegionApiTests
         });
         var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
 
-        var r = await api.CreateCircleAsync("Anchorage", "Holds well", 47.4, 8.5, 300);
+        var r = await api.CreateCircleAsync(new NewRegion("rgn-new-1", "Anchorage", "Holds well"), 47.4, 8.5, 300);
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo("rgn-new-1");
+        await Assert.That(r.Value!.Id).IsEqualTo("rgn-new-1");
         await Assert.That(capturedBody).IsNotNull();
         await Assert.That(capturedBody).Contains("\"name\":\"Anchorage\"");
         await Assert.That(capturedBody).Contains("\"description\":\"Holds well\"");
@@ -133,11 +136,9 @@ public class RegionApiTests
     }
 
     [Test]
-    public async Task GetAll_DropsRegionsWithoutRenderableGeometry()
+    public async Task GetAll_KeepsRegionsWithoutAValidOutline_WithoutRings()
     {
-        // Point geometry, missing feature, and a degenerate ring all
-        // get filtered so the Map layer doesn't have to special-case
-        // empty rings.
+        // Listed, so that the helm is told of a hazard and can delete it.
         var body = """
         {
             "rgn-bad-point": {
@@ -149,26 +150,30 @@ public class RegionApiTests
             "rgn-degenerate": {
                 "feature": { "type": "Feature",
                              "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4]]] } }
-            }
+            },
+            "rgn-unreadable": { "name": "Rocks", "isHazard": true, "feature": 5 }
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
         var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
 
         var regions = await api.GetAllAsync();
-        await Assert.That(regions.Count).IsEqualTo(0);
+        await Assert.That(regions.Count).IsEqualTo(4);
+        await Assert.That(regions.All(r => r.OuterRings.Count == 0 && !r.IsPartial)).IsTrue();
+        await Assert.That(regions.Single(r => r.IsHazard).Name).IsEqualTo("Rocks");
     }
 
     [Test]
     [Arguments("[null, 47.4]")]
     [Arguments("[\"x\", 47.4]")]
     [Arguments("[8.6]")]
+    [Arguments("[8.6, 1e999]")]
+    [Arguments("[8.6, 97.4]")]
     [Arguments("\"nope\"")]
-    public async Task GetAll_RegionWithInvalidVertex_IsDroppedWhole_OthersLoad(string badVertex)
+    public async Task GetAll_RegionWithInvalidVertex_HasNoOutline_OthersLoad(string badVertex)
     {
         // Dropping just the vertex would distort the polygon (a hazard
-        // region would lose a corner), so the region goes whole; the
-        // other regions in the same response still load.
+        // region would lose a corner), so the ring goes whole.
         var body = $$"""
         {
             "rgn-bad": {
@@ -188,12 +193,13 @@ public class RegionApiTests
 
         var regions = await api.GetAllAsync();
 
-        await Assert.That(regions.Count).IsEqualTo(1);
-        await Assert.That(regions[0].Id).IsEqualTo("rgn-ok");
+        await Assert.That(regions.Count).IsEqualTo(2);
+        await Assert.That(regions.Single(r => r.Id == "rgn-bad").OuterRings.Count).IsEqualTo(0);
+        await Assert.That(regions.Single(r => r.Id == "rgn-ok").OuterRings.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task GetAll_MultiPolygonWithOneInvalidVertex_IsDroppedWhole()
+    public async Task GetAll_MultiPolygonWithOneInvalidVertex_KeepsTheOtherPolygon_AsPartial()
     {
         var body = """
         {
@@ -207,7 +213,38 @@ public class RegionApiTests
         var http = ApiTestHelpers.JsonClient(_ => body);
         var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
 
-        await Assert.That((await api.GetAllAsync()).Count).IsEqualTo(0);
+        var region = (await api.GetAllAsync()).Single();
+
+        await Assert.That(region.OuterRings.Count).IsEqualTo(1);
+        await Assert.That(region.OuterRings[0][0][0]).IsEqualTo(2.0);
+        await Assert.That(region.IsPartial).IsTrue();
+        await Assert.That(region.UnreadOutlines.Single()).Contains("null");
+    }
+
+    [Test]
+    [Arguments("""{ "type": "MultiPolygon", "coordinates": [[[[8.5,47.4],[8.6,47.4],[8.5,47.5]]], [[["x",47.4]]]] }""")]
+    [Arguments("""{ "type": "Polygon", "coordinates": [[["x",47.4]]] }""")]
+    [Arguments("""{ "type": "GeometryCollection", "geometries": [] }""")]
+    public async Task UpdatePolygon_RefusesARegionNotReadWhole(string geometry)
+    {
+        // The helm has not seen what could not be read. Only the list is asked for.
+        int requests = 0;
+        var http = ApiTestHelpers.MockClient(_ =>
+        {
+            requests++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""{ "rgn-1": { "feature": { "type": "Feature", "geometry": {{geometry}} } } }"""),
+            };
+        });
+        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var region = (await api.GetAllAsync()).Single();
+
+        var result = await api.UpdatePolygonAsync(region, new RegionEdit(
+            [[47.40, 8.50], [47.41, 8.51], [47.42, 8.50]], region.OuterRings, "Reefs", IsHazard: true));
+
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(requests).IsEqualTo(1);
     }
 
     [Test]
@@ -233,10 +270,11 @@ public class RegionApiTests
             new[] { 47.41, 8.51 },
             new[] { 47.42, 8.50 },
         };
-        var r = await api.CreatePolygonAsync("Triangle", "T-test", vertices);
+        var r = await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Triangle", "T-test"), vertices);
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo("rgn-poly-1");
+        // The region as the server has it now, for the chart and the alarm.
+        await Assert.That((r.Value!.Id, r.Value.Name, r.Value.OuterRings.Count)).IsEqualTo(("rgn-poly-1", "Triangle", 1));
         await Assert.That(capturedBody).IsNotNull();
         // GeoJSON [lon, lat] ordering (first vertex).
         await Assert.That(capturedBody).Contains("[8.5,47.4]");
@@ -260,32 +298,58 @@ public class RegionApiTests
         var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
 
         var two = new[] { new[] { 47.4, 8.5 }, new[] { 47.5, 8.5 } };
-        await Assert.That((await api.CreatePolygonAsync("Too short", "", two)).Success).IsFalse();
+        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Too short", ""), two)).Success).IsFalse();
 
-        await Assert.That((await api.CreatePolygonAsync("Empty", "", System.Array.Empty<double[]>())).Success).IsFalse();
+        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Empty", ""), System.Array.Empty<double[]>())).Success).IsFalse();
 
-        await Assert.That((await api.CreatePolygonAsync("Null", "", null!)).Success).IsFalse();
+        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Null", ""), null!)).Success).IsFalse();
     }
 
     [Test]
-    public async Task CreatePolygon_Returns_Null_On_Server_Error()
+    [Arguments(new[] { 47.4, 8.5, 47.5, 8.6, 47.6, 8.7 })]
+    [Arguments(new[] { 47.4, 8.5, 47.4, 8.5, 47.4, 8.5 })]
+    [Arguments(new[] { 47.4, 8.5, 95.0, 8.5, 47.5, 8.6 })]
+    public async Task Polygon_ThatWouldNotBeReadBack_IsNotSaved(double[] latLon)
     {
-        // Pi drops the POST (500, 404, network error mid-flight). Caller
-        // uses the null return to show the "Failed to save region"
-        // toast and keep the user on the polygon-edit overlay so they
-        // can retry without losing their vertices.
+        int requests = 0;
         var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        {
+            requests++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") };
+        });
+        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        double[][] vertices = [.. latLon.Chunk(2)];
+
+        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Line", "", IsHazard: true), vertices)).Success).IsFalse();
+        await Assert.That((await api.UpdatePolygonAsync(Triangle(), new RegionEdit(vertices, Triangle().OuterRings, "Line", IsHazard: true))).Success).IsFalse();
+        await Assert.That(requests).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.Created, WriteOutcome.Stored)]
+    [Arguments(HttpStatusCode.Forbidden, WriteOutcome.Refused)]
+    [Arguments(HttpStatusCode.InternalServerError, WriteOutcome.Refused)]
+    [Arguments(HttpStatusCode.BadGateway, WriteOutcome.Unknown)]
+    [Arguments(HttpStatusCode.ServiceUnavailable, WriteOutcome.Unknown)]
+    [Arguments(HttpStatusCode.GatewayTimeout, WriteOutcome.Unknown)]
+    [Arguments(HttpStatusCode.RequestTimeout, WriteOutcome.Unknown)]
+    [Arguments((HttpStatusCode)524, WriteOutcome.Unknown)]
+    [Arguments(null, WriteOutcome.Unknown)]
+    public async Task ANewRegion_IsPutAtItsId_AndTheOutcomeSaysWhatIsKnown(HttpStatusCode? status, WriteOutcome outcome)
+    {
+        string? sent = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = $"{req.Method} {req.RequestUri!.Segments[^1]}";
+            return status is { } s ? new HttpResponseMessage(s) : throw new HttpRequestException("reset");
+        });
         var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
 
-        var vertices = new[]
-        {
-            new[] { 47.4, 8.5 },
-            new[] { 47.5, 8.5 },
-            new[] { 47.5, 8.6 },
-        };
-        var r = await api.CreatePolygonAsync("Retry me", "", vertices);
-        await Assert.That(r.Success).IsFalse();
+        var r = await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Reef", ""), Triangle().OuterRings[0]);
+
+        await Assert.That(sent).IsEqualTo("PUT rgn-poly-1");
+        await Assert.That(r.Outcome).IsEqualTo(outcome);
+        await Assert.That(r.Error is null).IsEqualTo(r.Success);
     }
 
     [Test]
@@ -303,7 +367,7 @@ public class RegionApiTests
             new[] { 47.5 },          // only lat; no lon
             new[] { 47.6, 8.6 },
         };
-        await Assert.That((await api.CreatePolygonAsync("Bad", "", bad)).Success).IsFalse();
+        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Bad", ""), bad)).Success).IsFalse();
     }
 
     [Test]
@@ -331,7 +395,7 @@ public class RegionApiTests
             new[] { 47.41, 8.51 },
             new[] { 47.42, 8.50 },
         };
-        var r = await api.CreatePolygonAsync("Reefs", "rocky", vertices, isHazard: true);
+        var r = await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Reefs", "rocky", IsHazard: true), vertices);
 
         await Assert.That(r.Success).IsTrue();
         await Assert.That(captured).IsNotNull();
@@ -370,7 +434,7 @@ public class RegionApiTests
             new[] { 47.41, 8.51 },
             new[] { 47.42, 8.50 },
         };
-        await api.CreatePolygonAsync("Decor", "", vertices);
+        await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Decor", ""), vertices);
 
         await Assert.That(captured!).Contains("\"isHazard\":false");
     }
@@ -390,14 +454,8 @@ public class RegionApiTests
         });
         var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
 
-        var vertices = new[]
-        {
-            new[] { 47.40, 8.50 },
-            new[] { 47.41, 8.51 },
-            new[] { 47.42, 8.50 },
-        };
-        var setOn = await api.UpdatePolygonAsync(new SignalkRegion { Id = "rgn-1" }, "Reefs", "", vertices, isHazard: true);
-        var setOff = await api.UpdatePolygonAsync(new SignalkRegion { Id = "rgn-1" }, "Reefs", "", vertices, isHazard: false);
+        var setOn = await api.UpdatePolygonAsync(Triangle(), new RegionEdit(null, [], IsHazard: true));
+        var setOff = await api.UpdatePolygonAsync(Triangle(), new RegionEdit(null, [], IsHazard: false));
 
         await Assert.That(setOn.Success).IsTrue();
         await Assert.That(setOff.Success).IsTrue();
@@ -471,6 +529,24 @@ public class RegionApiTests
         await Assert.That(r.Success).IsTrue();
         await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Delete);
         await Assert.That(capturedUrl).EndsWith("/regions/id%20with%20space");
+    }
+
+    [Test]
+    public async Task ARegionWithTextThatCannotBeWritten_IsRefused_AndNotSent()
+    {
+        // Half a surrogate pair, which another client may have left there.
+        var stored = ResourceNormalizer.Region("g1", ResourceNormalizer.ReadRegion(JsonElement.Parse("""
+            { "name": "Reef", "survey": "\ud800", "feature": { "type": "Feature",
+              "geometry": { "type": "Polygon", "coordinates": [[[8,47],[9,47],[9,48],[8,47]]] } } }
+            """)));
+        int requests = 0;
+        var http = ApiTestHelpers.MockClient(_ => { requests++; return new HttpResponseMessage(HttpStatusCode.OK); });
+        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+
+        var r = await api.UpdatePolygonAsync(stored, new RegionEdit(null, [stored.OuterRings[0]], IsHazard: true));
+
+        await Assert.That((r.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
+        await Assert.That(r.Error!).Contains("could not be made");
     }
 
     private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)

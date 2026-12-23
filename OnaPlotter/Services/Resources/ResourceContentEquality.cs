@@ -92,6 +92,7 @@ internal static class ResourceContentEquality
             && a.RadiusMeters == b.RadiusMeters
             && FeatureEquals(a.Feature, b.Feature)
             && OuterRingsEqual(a.OuterRings, b.OuterRings)
+            && a.UnreadOutlines.SequenceEqual(b.UnreadOutlines)
             && StoredEquals(a.Stored, b.Stored);
     }
 
@@ -142,15 +143,27 @@ internal static class ResourceContentEquality
         return a.Latitude == b.Latitude && a.Longitude == b.Longitude;
     }
 
+    /// <summary>True when the server holds the same resource for both,
+    /// however each spells its numbers.</summary>
+    public static bool SameStored(IStoredResource a, IStoredResource b) => StoredEquals(a.Stored, b.Stored);
+
     // The resource as the server sent it: every field, including the
     // ones the models do not map. An edit writes it back to the server,
     // so a cache that missed another client's change to one would undo
     // it. The server's timestamp / $source stamps are no change (the REST
     // read carries them, a delta may not). DeepEquals compares by
-    // content, without allocating.
+    // content, without allocating. Text that is no valid Unicode throws and
+    // counts as a change: one such resource must not stop the refresh of
+    // the others.
     private static bool StoredEquals(JsonElement? a, JsonElement? b)
     {
         if (a is not { } x || b is not { } y) return a is null && b is null;
+        try { return ContentEquals(x, y); }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    private static bool ContentEquals(JsonElement x, JsonElement y)
+    {
         if (x.ValueKind != JsonValueKind.Object || y.ValueKind != JsonValueKind.Object)
             return JsonElement.DeepEquals(x, y);
         int unmatched = 0;

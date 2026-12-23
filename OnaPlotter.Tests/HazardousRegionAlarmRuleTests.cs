@@ -7,7 +7,7 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Rule-level tests for <see cref="HazardousRegionAlarmRule"/>. The
 /// underlying point-in-polygon math is pinned by
-/// <see cref="PointInPolygonTests"/>; here we cover the rule
+/// <see cref="RegionRingTests"/>; here we cover the rule
 /// orchestration:
 /// <list type="bullet">
 ///   <item>own-ship inside a hazardous region fires Danger</item>
@@ -33,7 +33,7 @@ public class HazardousRegionAlarmRuleTests
     }
 
     /// <summary>5x5 square centred at (5, 5) in degrees - mirrors the
-    /// PointInPolygon fixture so the in/out boundary is obvious.</summary>
+    /// RegionRingTests fixture so the in/out boundary is obvious.</summary>
     private static SignalkRegion SquareRegion(string id, string? name, bool isHazard,
         double minLat = 0, double maxLat = 10, double minLon = 0, double maxLon = 10)
     {
@@ -110,6 +110,19 @@ public class HazardousRegionAlarmRuleTests
 
         var alarms = rule.CheckMany(Ctx(NavAt(20.0, 20.0))).ToList();
         await Assert.That(alarms.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task HazardOverTheAntimeridian_FiresInItAndNotRoundTheWorld()
+    {
+        var store = new StubRegionStore();
+        store.SetRegions(new[] { SquareRegion("r1", "Date line reef", isHazard: true, -1, 1, 179, -179) });
+        var rule = new HazardousRegionAlarmRule(store);
+
+        await Assert.That(rule.CheckMany(Ctx(NavAt(0, 179.5))).Count()).IsEqualTo(1);
+        await Assert.That(rule.CheckMany(Ctx(NavAt(0, -179.5))).Count()).IsEqualTo(1);
+        await Assert.That(rule.CheckMany(Ctx(NavAt(0, 0))).Count()).IsEqualTo(0);
+        await Assert.That(rule.CheckMany(Ctx(NavAt(0, 178.5))).Count()).IsEqualTo(0);
     }
 
     [Test]

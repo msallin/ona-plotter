@@ -16,7 +16,7 @@ namespace OnaPlotter.Services;
 /// </summary>
 public sealed class AppUpdateService : IAsyncDisposable
 {
-    /// <summary>Module path for <c>JS.InvokeAsync&lt;IJSObjectReference&gt;("import", ...)</c>.</summary>
+    /// <summary>The module's path, for <see cref="ModuleImports.ImportModuleAsync"/>.</summary>
     public const string ModulePath = "./js/platform/swUpdate.js";
 
     private readonly IJSRuntime _js;
@@ -66,7 +66,7 @@ public sealed class AppUpdateService : IAsyncDisposable
         if (_module is not null) return;
         try
         {
-            _module = await _js.InvokeAsync<IJSObjectReference>("import", ModulePath);
+            _module = await _js.ImportModuleAsync(ModulePath);
             _selfRef ??= DotNetObjectReference.Create(this);
             HasServiceWorker = await _module.InvokeAsync<bool>(
                 "watchForUpdate", _selfRef, nameof(OnUpdateReady), nameof(OnInstallFailed));

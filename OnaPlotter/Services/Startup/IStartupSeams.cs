@@ -17,5 +17,5 @@ public interface ISocketStarter
 /// <c>ResourceStore</c>).</summary>
 public interface IResourceRefresher
 {
-    Task RefreshAllAsync(string cause = "manual", CancellationToken ct = default);
+    Task RefreshAllAsync(string cause = "manual");
 }

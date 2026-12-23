@@ -16,7 +16,7 @@
 // When adding, removing or renaming a shot, update signalk.screenshots
 // in deploy/package.json (same order: the first entry is the hero).
 
-import { test } from '@playwright/test';
+import { test, leafletOnly, feature, FEATURE } from './fixtures.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
@@ -44,10 +44,11 @@ test('chart with AIS and seamarks', async ({ page }) => {
 });
 
 test('AIS target popup', async ({ page }) => {
+    leafletOnly('taps the AIS marker by its own element');
     await open(page, 'map');
     // The name label is a pointer-events:none child of the marker icon,
     // so click the icon that carries it.
-    await page.locator('.leaflet-marker-icon', {
+    await page.locator(feature(FEATURE.aisTarget), {
         has: page.locator('.ais-label', { hasText: 'SALTY BREEZE' }),
     }).click();
     await page.waitForTimeout(1_500);

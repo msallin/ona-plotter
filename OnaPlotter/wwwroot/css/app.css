@@ -725,7 +725,8 @@ html, body {
     top: 10px;
     font-size: 1.2rem;
 }
-#blazor-error-ui .reload { color: #fff; text-decoration: underline; margin-left: 10px; }
+#blazor-error-ui .reload,
+#blazor-error-ui .use-leaflet { color: #fff; text-decoration: underline; margin-left: 10px; }
 
 /* Boot loading screen. Renders inside #app from index.html before
    the Blazor runtime takes over - the entire #app element is
@@ -1481,6 +1482,90 @@ h2 {
     margin: 0;
 }
 
+/* Relative-plot fallback (RelativePlotFallback.razor, mounted by the page,
+   F4b): covers the chart while its engine has no GPU context. It sits over the chart's own panes
+   (Leaflet's reach z 400 within the map) and one under the HUD tier, so the
+   HUD cards, the controls (MOB button included), the topbar and the alarm
+   banner stay on top and usable. It takes the input that lands on it
+   (pointer-events, touch-action; relativePlot.js stops the events there),
+   so no pan, zoom or long-press reaches the chart hidden underneath. */
+.relative-plot-fallback {
+    position: absolute;
+    inset: 0;
+    z-index: calc(var(--z-hud) - 1);
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background: var(--sk-bg);
+}
+.relative-plot-fallback[hidden] {
+    display: none;
+}
+.relative-plot-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+/* Placed by relativePlot.js (left / top) clear of the alarm banner's band
+   and of the plot circle: above it, or beside it on a wide screen
+   (data-layout="side", as wide as the renderer allows for). */
+.relative-plot-legend {
+    position: absolute;
+    left: 8px;
+    top: 64px;
+    max-width: calc(100% - 24px);
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--hud-card-bg);
+    color: var(--hud-ink);
+    font-family: var(--hud-font);
+    font-size: 0.8rem;
+    line-height: 1.35;
+    text-align: center;
+    /* LegendPlan keeps it short: MOB and beacon lines first, the rest
+       folded into "+N more", the font set tighter before anything of
+       those would reach this. */
+    max-height: 50%;
+    overflow: hidden;
+}
+.relative-plot-legend.relative-plot-dense {
+    font-size: 0.7rem;
+    line-height: 1.25;
+}
+.relative-plot-legend.relative-plot-denser {
+    font-size: 0.6rem;
+    line-height: 1.2;
+}
+.relative-plot-more {
+    color: var(--sk-text-muted);
+}
+.relative-plot-legend[data-layout="side"] {
+    max-width: 28%;
+    text-align: left;
+}
+.relative-plot-title {
+    font-weight: 600;
+}
+.relative-plot-warn {
+    color: var(--sev-warn);
+}
+.relative-plot-mob {
+    color: var(--sev-danger);
+    font-weight: 600;
+}
+/* While the fallback stands in, .chart-engine-lost on .map-container (set
+   by the page, F4b) hides the chart's own chrome, which has nothing to act
+   on then: Leaflet's control corners (zoom, attribution, at z 1000) and the
+   range-scale chip would float over the plot. */
+.map-container.chart-engine-lost .leaflet-control-container,
+.map-container.chart-engine-lost .ona-range-scale {
+    visibility: hidden;
+}
+
 /* HUD overlay base. Each .hud is positioned absolutely inside the
    .map-container; pointer-events stay off the wrapper so Leaflet pan
    keeps working under the cards (re-enabled per-card by the corner
@@ -1803,10 +1888,10 @@ h2 {
    list, edit bar). The cards are hidden rather than removed so they
    come back exactly as they were; an emptied stack collapses to zero
    height, which hudLayout.js publishes like any other height. Two
-   cards stay: an anchor-watch card raising a drag alarm, and an
-   engaged autopilot card, so the helm keeps sight of (and Stby for)
-   an autopilot that is steering the boat. */
-.map-container.editing > .hud-stack > :not(.anchor-alarm, .autopilot-panel.ap-engaged) {
+   cards stay: an anchor-watch card raising a drag alarm, and the card
+   of an autopilot that is steering the boat, or may be (it fell
+   silent, .ap-unconfirmed), so the helm keeps sight of it and Stby. */
+.map-container.editing > .hud-stack > :not(.anchor-alarm, .autopilot-panel.ap-engaged, .autopilot-panel.ap-unconfirmed) {
     display: none;
 }
 /* The edit bar sits where the bottom stacks do (above the control bar,
@@ -2606,12 +2691,110 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     color: var(--sk-text);
 }
 
+/* The GL chart's popups and tooltips (MapPopupHost.razor, contract
+   §10.6): the boxes Leaflet builds, restated without leaflet.css so the
+   same content classes below style both engines. The host covers the
+   chart's upright viewport over the canvas and under the HUD tier; it
+   takes no input itself, its boxes do. The engine moves each box with a
+   transform (js/gl/glPopup.js); a box is hidden until its first place,
+   so an unmeasured one never flashes at the corner. Leaflet's
+   .leaflet-container typography and link colour, which its popups
+   inherit, are restated on the host. */
+.ona-popup-host {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: var(--z-map-layer);
+    font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+    font-size: 0.75rem;
+    line-height: 1.5;
+}
+.ona-popup-host a { color: #0078A8; }
+.ona-popup,
+.ona-tooltip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: auto;
+    will-change: transform;
+}
+.ona-popup-host [data-ona-anchor]:not([data-ona-placed]) { visibility: hidden; }
+.ona-popup-content-wrapper {
+    padding: 1px;
+    text-align: left;
+}
+.ona-popup-content {
+    min-height: 1px;
+    min-width: 50px;
+    width: max-content;
+}
+.ona-popup-content p { margin: 1.3em 0; }
+/* The tip hangs under the box (over it, flipped, when the popup opens
+   below its anchor), at the x the engine sets; its point is 13 px off
+   the box (PopupPlacement.TipPx), as Leaflet's 17 px square in its
+   20 px clip. */
+.ona-popup-tip-container {
+    width: 40px;
+    height: 20px;
+    position: absolute;
+    top: calc(100% - 1px);
+    left: var(--ona-popup-tip-x, 50%);
+    margin-left: -20px;
+    overflow: hidden;
+    pointer-events: none;
+}
+[data-ona-side~="below"] .ona-popup-tip-container {
+    top: auto;
+    bottom: calc(100% - 1px);
+    transform: scaleY(-1);
+}
+[data-ona-side~="tip-hidden"] .ona-popup-tip-container { display: none; }
+.ona-popup-tip {
+    width: 17px;
+    height: 17px;
+    padding: 1px;
+    margin: -10px auto 0;
+    pointer-events: auto;
+    transform: rotate(45deg);
+    box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);
+}
+.ona-popup-host a.ona-popup-close-button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    border: none;
+    text-align: center;
+    width: 24px;
+    height: 24px;
+    font: 16px/24px Tahoma, Verdana, sans-serif;
+    color: #757575;
+    text-decoration: none;
+    background: transparent;
+}
+.ona-popup-host a.ona-popup-close-button:hover,
+.ona-popup-host a.ona-popup-close-button:focus { color: #585858; }
+.ona-tooltip {
+    padding: 6px;
+    background-color: #fff;
+    border: 1px solid #fff;
+    border-radius: 3px;
+    color: #222;
+    white-space: nowrap;
+    user-select: none;
+    pointer-events: none;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.map-container.chart-engine-lost .ona-popup-host { visibility: hidden; }
+
 /* Leaflet popup overrides for dark theme. The note / region / route
    popups override these per-popup-class to carry their own warm
    accent (preserved further down in the file). The base popup
    (vessel + waypoint) routes through panel tokens so it flips on
-   light theme; the warm-accent ones get their own flips below. */
-.leaflet-popup-content-wrapper {
+   light theme; the warm-accent ones get their own flips below. Each
+   names the GL host's box beside Leaflet's. */
+.leaflet-popup-content-wrapper,
+.ona-popup-content-wrapper {
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border-radius: 10px;
@@ -2623,10 +2806,12 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        and the glassy effect doesn't carry its weight on iPad in
        sun. */
 }
-.leaflet-popup-tip {
+.leaflet-popup-tip,
+.ona-popup-tip {
     background: var(--panel-bg-strong);
 }
-.leaflet-popup-content {
+.leaflet-popup-content,
+.ona-popup-content {
     margin: 12px 16px;
     font-size: 12px;
     line-height: 1.5;
@@ -2985,14 +3170,17 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    panel + sev tokens so dark / light / high-contrast share the
    same look-and-feel; mirrors the .ais-popup chrome so the helm
    recognises "this is a chart-marker dialog" without re-learning. */
-.mob-popup .leaflet-popup-content-wrapper {
+.mob-popup .leaflet-popup-content-wrapper,
+.mob-popup .ona-popup-content-wrapper {
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid var(--sev-danger);
     border-radius: 6px;
 }
-.mob-popup .leaflet-popup-tip { background: var(--panel-bg-strong); }
-.mob-popup .leaflet-popup-content {
+.mob-popup .leaflet-popup-tip,
+.mob-popup .ona-popup-tip { background: var(--panel-bg-strong); }
+.mob-popup .leaflet-popup-content,
+.mob-popup .ona-popup-content {
     margin: 10px 14px;
     font-size: 12px;
     line-height: 1.45;
@@ -3284,7 +3472,9 @@ html, body {
    popup - which is a legitimate daily action that should work in
    every browser, not just Safari. */
 .leaflet-popup-content,
-.leaflet-popup-content * {
+.leaflet-popup-content *,
+.ona-popup-content,
+.ona-popup-content * {
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;
@@ -6001,6 +6191,50 @@ html:fullscreen .chart-panel {
     vertical-align: middle;
 }
 
+/* "Saved, not drawn" rows under the chart list: a saved choice with
+   no chart to draw right now, and its Remove (.route-action-btn, so it
+   is 44 px on touch). */
+.chart-saved-title {
+    font-size: 0.7rem;
+    color: var(--sk-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 8px 2px 2px;
+}
+.chart-saved-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 0.82rem;
+    color: var(--sk-text-muted);
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.chart-saved-item:last-child { border-bottom: none; }
+
+/* A chart Ona cannot draw (vector, style, S-57, ...): the row stays
+   listed but reads as unavailable, and the badge names its format. */
+.chart-item-unsupported {
+    cursor: not-allowed;
+    color: var(--sk-text-muted);
+}
+.chart-format-badge {
+    display: inline-block;
+    max-width: 8em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.6rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 8px;
+    margin-left: 6px;
+    vertical-align: 2px;
+    letter-spacing: 0.05em;
+    color: var(--sk-text-muted);
+    border: 1px solid var(--panel-border);
+}
+
 /* Radar status pill next to the device name. Standby = grey (no
    sweep), transmit = green (live data), warming / preparing = amber
    (about to come up). "off" is power=0; rare but distinct from standby.
@@ -7497,6 +7731,11 @@ html:fullscreen .chart-panel {
 }
 .ap-engaged .ap-state { color: var(--sev-ok); }
 
+/* The last word of an autopilot that sends only changes: readable, but
+   never like a live one. */
+.hud-last-reported { opacity: 0.65; font-style: italic; }
+.autopilot-panel.ap-unconfirmed .ap-state { font-style: italic; }
+
 /* Radar HUD shares .ap-engaged with the autopilot card to read as
    "this card is in an active state", but the AP rule hard-codes a
    green border via rgba(34,197,94,0.5) on EVERY .ap-engaged, so
@@ -8145,6 +8384,37 @@ html[data-slow-client="1"] #mapDiv {
 #historyMapDiv {
     width: 100%;
     height: 100%;
+}
+/* Engine A map (js/gl/): the renderer's own element fills the page's map
+   element and carries .leaflet-container so the background, fonts,
+   controls and tooltips look as on the Leaflet map; the canvas fills it;
+   the cursor follows Leaflet's (grab, move while dragging, pointer over
+   something clickable). */
+.ona-gl-map {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+.ona-gl-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+}
+.ona-gl-canvas.ona-gl-dragging {
+    cursor: move;
+}
+.ona-gl-map.ona-gl-interactive .ona-gl-canvas {
+    cursor: pointer;
+}
+/* Any tap adds a point: while measuring (glEditCursor.js) and while a
+   route or a region is edited. */
+.ona-gl-map.ona-gl-measuring .ona-gl-canvas,
+.map-container.editing .ona-gl-canvas {
+    cursor: crosshair;
 }
 [data-history-input] {
     width: auto;
@@ -9598,7 +9868,8 @@ div.rotation-fallback-chip { cursor: default; }
    body pull --panel-text-muted / --panel-text (theme-flipping), the
    delete button uses --sk-text-muted for its resting label so the
    helm can read "Delete" before hovering. */
-.note-popup .leaflet-popup-content-wrapper {
+.note-popup .leaflet-popup-content-wrapper,
+.note-popup .ona-popup-content-wrapper {
     border-radius: 6px;
     border: 1px solid var(--ann-note);
 }
@@ -9735,7 +10006,8 @@ div.rotation-fallback-chip { cursor: default; }
    as the note popup. Background, title, body, and delete-button
    colours flip per theme via panel + ann-region tokens so the popup
    never renders pale gold text on a cream card on light theme. */
-.region-popup .leaflet-popup-content-wrapper {
+.region-popup .leaflet-popup-content-wrapper,
+.region-popup .ona-popup-content-wrapper {
     border-radius: 6px;
     border: 1px solid var(--ann-region);
 }
@@ -9857,13 +10129,15 @@ div.rotation-fallback-chip { cursor: default; }
    so the popup reads on a bright basemap without losing the "warm
    route" identity. leaflet.css loads before app.css, so the extra
    .route-popup class wins without !important. */
-.route-popup .leaflet-popup-content-wrapper {
+.route-popup .leaflet-popup-content-wrapper,
+.route-popup .ona-popup-content-wrapper {
     background: var(--route-popup-bg);
     color: var(--route-popup-fg);
     border-radius: 6px;
     border: 1px solid var(--route-popup-border);
 }
-.route-popup .leaflet-popup-tip { background: var(--route-popup-bg); }
+.route-popup .leaflet-popup-tip,
+.route-popup .ona-popup-tip { background: var(--route-popup-bg); }
 /* min-width 260 so the three action buttons (Deactivate / Edit /
    Delete) sit on a single row at coarse-pointer (touch) sizing.
    Narrower (e.g. 180 px) forces a wrap onto two rows AND breaks the

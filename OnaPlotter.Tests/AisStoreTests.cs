@@ -569,18 +569,17 @@ public class AisStoreTests
     }
 
     [Test]
-    public async Task ToClientClock_NoHello_PassesThrough()
+    public async Task Place_NoHello_PassesThrough()
     {
         var (_, store) = ClockedStore();
         var stamp = TestClock.FixedUtcNow.AddSeconds(-30);
-        await Assert.That(store.ToClientClock(stamp)).IsEqualTo(stamp);
-        await Assert.That(store.ToClientClock(null)).IsNull();
+        await Assert.That(store.Place(stamp).Utc).IsEqualTo(stamp);
     }
 
     [Test]
     [Arguments(-15)]
     [Arguments(5)]
-    public async Task ToClientClock_AppliesTheHelloOffset(int serverMinusClientMinutes)
+    public async Task Place_AppliesTheHelloOffset(int serverMinusClientMinutes)
     {
         // Server clock off by N minutes; a stamp 30 s before the server's
         // own now maps to 30 s before client now.
@@ -588,26 +587,26 @@ public class AisStoreTests
         var serverNow = TestClock.FixedUtcNow.AddMinutes(serverMinusClientMinutes);
         store.ObserveServerTime(serverNow);
 
-        await Assert.That(store.ToClientClock(serverNow.AddSeconds(-30)))
+        await Assert.That(store.Place(serverNow.AddSeconds(-30)).Utc)
             .IsEqualTo(TestClock.FixedUtcNow.AddSeconds(-30));
     }
 
     [Test]
-    public async Task ToClientClock_FutureStamp_ClampedToNow()
+    public async Task Place_FutureStamp_ClampedToNow()
     {
         var (_, store) = ClockedStore();
-        await Assert.That(store.ToClientClock(TestClock.FixedUtcNow.AddMinutes(3)))
+        await Assert.That(store.Place(TestClock.FixedUtcNow.AddMinutes(3)).Utc)
             .IsEqualTo(TestClock.FixedUtcNow);
     }
 
     [Test]
-    public async Task ToClientClock_MinValue_DoesNotOverflow()
+    public async Task Place_MinValue_DoesNotOverflow()
     {
         // Undated REST leaves arrive as MinValue; a server ahead of the
         // client gives a negative offset that would underflow.
         var (_, store) = ClockedStore();
         store.ObserveServerTime(TestClock.FixedUtcNow.AddHours(1));
-        await Assert.That(store.ToClientClock(DateTime.MinValue)).IsEqualTo(DateTime.MinValue);
+        await Assert.That(store.Place(DateTime.MinValue).Utc).IsEqualTo(DateTime.MinValue);
     }
 
     [Test]

@@ -13,7 +13,7 @@
 // Screenshots land in ./screenshots/<project>/hud-real-*.png so they
 // don't collide with the regression spec's deterministic set.
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 
 const VIEWPORTS = [
     { name: 'iphone-portrait',           width: 393,  height: 852 },
@@ -51,7 +51,7 @@ test.describe('HUD layout (real data)', () => {
             await page.waitForFunction(() => {
                 const v = document.querySelector('.hud-stack-tl .hud-value');
                 return v && !v.textContent.trim().startsWith('-');
-            }, { timeout: 10000 }).catch(() => { /* fall through */ });
+            }, null, { timeout: 10000 }).catch(() => { /* fall through */ });
 
             if (vp.density) {
                 await page.evaluate((cls) => {

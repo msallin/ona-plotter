@@ -40,7 +40,7 @@ public class ResourceStoreTests
     /// instance is enough for tests that only drive event invocations
     /// via the type's public surface (or through direct
     /// HandleResourceDelta calls in this test fixture).</summary>
-    private static SignalkClient NewStubClient()
+    internal static SignalkClient NewStubClient()
     {
         return new SignalkClient(
             baseUrl: new FakeBaseUrl(),
@@ -100,6 +100,38 @@ public class ResourceStoreTests
         await Assert.That(store.GetRoute("r1")).IsNull();
         await Assert.That(store.GetRoute("r2")).IsNotNull();
         await Assert.That(removedFired).Contains("r1");
+    }
+
+    [Test]
+    public async Task Refresh_DoesNotUndoWhatADeltaChangedWhileItWasRead()
+    {
+        const string Line = ""","feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.4,52.5],[13.5,52.6]]}}}""";
+        var routeApi = new FakeRouteApi();
+        foreach (var id in new[] { "edited", "deleted", "untouched", "gone" }) routeApi.Routes.Add(NewRoute(id, "old"));
+        var store = new ResourceStore(
+            routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
+            NewStubClient(), NullLogger<ResourceStore>.Instance);
+        await store.RefreshAllAsync();
+        void Push(string id, string json) =>
+            store.HandleResourceDelta("routes", id, JsonDocument.Parse(json).RootElement);
+        string Now() => string.Join(",", store.Routes.OrderBy(r => r.Id).Select(r => $"{r.Id}:{r.Name}"));
+
+        // The server answers with what it had before the deltas.
+        var answer = new TaskCompletionSource();
+        routeApi.LoadHook = () => answer.Task;
+        routeApi.Routes.RemoveAll(r => r.Id == "gone");
+        var refresh = store.RefreshAllAsync();
+        Push("edited", "{\"name\":\"new\"" + Line);
+        Push("created", "{\"name\":\"new\"" + Line);
+        Push("deleted", "null");
+        answer.SetResult();
+        await refresh;
+
+        await Assert.That(Now()).IsEqualTo("created:new,edited:new,untouched:old");
+
+        // The next one was asked after them.
+        await store.RefreshAllAsync();
+        await Assert.That(Now()).IsEqualTo("deleted:old,edited:old,untouched:old");
     }
 
     [Test]
@@ -362,7 +394,7 @@ public class ResourceStoreTests
         await Assert.That(after.Count).IsEqualTo(0);
     }
 
-    private static ResourceStore NewStore() => new(
+    internal static ResourceStore NewStore() => new(
         new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
         NewStubClient(), NullLogger<ResourceStore>.Instance);
 
@@ -400,47 +432,141 @@ public class ResourceStoreTests
     }
 
     [Test]
-    public async Task Delta_Region_WithInvalidVertex_IsRejected_PreviousVersionKept()
+    [Arguments("""{"name":"Kelp v2","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[null,47.5],[8.5,47.5],[8.5,47.4]]]}}}""")]
+    [Arguments("""{"name":"Kelp v2"}""")]
+    [Arguments("""{"name":"Kelp v2","feature":5}""")]
+    public async Task Delta_Region_WithoutAValidOutline_TakesThePlaceOfTheVersionBefore(string update)
     {
-        // A distorted polygon must never replace the last good one.
+        // The alarm must not go on by an outline the server no longer has.
         var store = NewStore();
-        var good = """{"name":"Kelp","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.5],[8.5,47.4]]]}}}""";
-        var bad = """{"name":"Kelp v2","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[null,47.5],[8.5,47.5],[8.5,47.4]]]}}}""";
+        var good = """{"name":"Kelp","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}""";
         store.HandleResourceDelta("regions", "g1", JsonDocument.Parse(good).RootElement);
+        var changed = new List<string>();
+        store.OnRegionChanged += changed.Add;
 
-        store.HandleResourceDelta("regions", "g1", JsonDocument.Parse(bad).RootElement);
+        store.HandleResourceDelta("regions", "g1", JsonDocument.Parse(update).RootElement);
 
-        await Assert.That(store.Regions.Count).IsEqualTo(1);
-        await Assert.That(store.Regions[0].Name).IsEqualTo("Kelp");
-        await Assert.That(store.Regions[0].OuterRings[0].Length).IsEqualTo(5);
+        await Assert.That(store.Regions.Single().Name).IsEqualTo("Kelp v2");
+        await Assert.That(store.Regions[0].OuterRings.Count).IsEqualTo(0);
+        await Assert.That(changed).IsEquivalentTo(new[] { "g1" });
     }
 
     [Test]
-    public async Task Delta_Region_WithInvalidVertex_IsNotAdded()
+    public async Task Delta_ForAFieldOfARegion_IsNoRegion_ButOneWithADotInItsIdIs()
     {
         var store = NewStore();
-        var bad = """{"name":"Kelp","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],["x",47.4],[8.6,47.5],[8.5,47.4]]]}}}""";
 
-        store.HandleResourceDelta("regions", "g1", JsonDocument.Parse(bad).RootElement);
-
+        store.HandleResourceDelta("regions", "g1.name", JsonDocument.Parse("\"Kelp\"").RootElement);
+        store.HandleResourceDelta("regions", "g1.feature", JsonDocument.Parse("""{"geometry":{}}""").RootElement);
         await Assert.That(store.Regions.Count).IsEqualTo(0);
+
+        store.HandleResourceDelta("regions", "g.2", JsonDocument.Parse("""{"name":"Kelp","feature":{}}""").RootElement);
+        await Assert.That(store.Regions.Single().Id).IsEqualTo("g.2");
+    }
+
+    [Test]
+    [Arguments("name", "\"Rocks\"", "Rocks", false, 1)]
+    [Arguments("name", "null", null, false, 1)]
+    [Arguments("isHazard", "true", "Kelp", true, 1)]
+    [Arguments("feature.properties.isHazard", "true", "Kelp", true, 1)]
+    [Arguments("feature.properties", """{"isHazard":true,"position":{}}""", "Kelp", true, 1)]
+    [Arguments("feature.geometry", "null", "Kelp", false, 0)]
+    [Arguments("Feature.Geometry.Coordinates", "[[[8.5,47.4],[8.6,47.4],[8.6,47.9],[8.5,47.4]]]", "Kelp", false, 1)]
+    public async Task Delta_ForAFieldOfARegionThatIsHere_ChangesOnlyThat(
+        string field, string value, string? name, bool isHazard, int outlines)
+    {
+        var store = NewStore();
+        store.HandleResourceDelta("regions", "g.1", Kelp());
+
+        store.HandleResourceDelta("regions", "g.1." + field, JsonDocument.Parse(value).RootElement);
+
+        var region = store.Regions.Single();
+        await Assert.That((region.Id, region.Name, region.IsHazard, region.OuterRings.Count))
+            .IsEqualTo(("g.1", name, isHazard, outlines));
+        if (outlines > 0) await Assert.That(region.OuterRings[0][2][0]).IsEqualTo(value.Contains("47.9") ? 47.9 : 47.5);
+        await Assert.That(region.Stored!.Value.GetProperty("keep").GetInt32()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Delta_ForAFieldWhileTheListsAreRead_GoesOverWhatTheyBring()
+    {
+        // The region changed on the server while the socket was down.
+        var body = "{\"g1\":" + Kelp().GetRawText() + "}";
+        var answer = Task.CompletedTask;
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var routes = new FakeRouteApi { LoadHook = () => answer };
+        var store = new ResourceStore(routes, new FakeWaypointApi(), new FakeNoteApi(),
+            new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance),
+            NewStubClient(), NullLogger<ResourceStore>.Instance);
+        await store.RefreshAllAsync();
+
+        body = body.Replace("47.5", "47.9");
+        var gate = new TaskCompletionSource();
+        answer = gate.Task;
+        var refresh = store.RefreshAllAsync();
+        store.HandleResourceDelta("regions", "g1.name", JsonDocument.Parse("\"Reef\"").RootElement);
+        store.HandleResourceDelta("regions", "g1.name", JsonDocument.Parse("\"Rocks\"").RootElement);
+        store.HandleResourceDelta("regions", "g1.isHazard", JsonDocument.Parse("true").RootElement);
+        gate.SetResult();
+        await refresh;
+
+        var region = store.Regions.Single();
+        await Assert.That((region.Name, region.IsHazard, region.OuterRings[0][2][0])).IsEqualTo(("Rocks", true, 47.9));
+    }
+
+    private static JsonElement Kelp() => JsonDocument.Parse(
+        """{"name":"Kelp","keep":1,"feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}""").RootElement;
+
+    [Test]
+    public async Task Refresh_WithTextThatIsNoUnicode_StillRefreshesTheOthers()
+    {
+        // The second refresh compares the region with itself.
+        var body = """{"g1":{"name":"\ud800"},"g2":{"name":"Gone since"}}""";
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
+            new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance),
+            NewStubClient(), NullLogger<ResourceStore>.Instance);
+        await store.RefreshAllAsync();
+
+        body = """{"g1":{"name":"\ud800"},"g3":{"name":"New"}}""";
+        await store.RefreshAllAsync();
+
+        await Assert.That(string.Join(",", store.Regions.Select(r => r.Id).Order())).IsEqualTo("g1,g3");
+    }
+
+    [Test]
+    public async Task Refresh_ThatFails_KeepsTheRegions()
+    {
+        // An outage must not take the hazard areas off the chart.
+        bool isDown = false;
+        var body = """{"g1":{"name":"Kelp","isHazard":true,"feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}}""";
+        var http = ApiTestHelpers.MockClient(_ => isDown
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+            : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+        var store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
+            new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance),
+            NewStubClient(), NullLogger<ResourceStore>.Instance);
+        await store.RefreshAllAsync();
+
+        isDown = true;
+        await store.RefreshAllAsync();
+
+        await Assert.That(store.Regions.Single().OuterRings.Count).IsEqualTo(1);
     }
 
     [Test]
     [Arguments("routes")]
     [Arguments("waypoints")]
     [Arguments("notes")]
-    [Arguments("regions")]
-    public async Task Delta_NonObjectPayload_IsSkipped_ForEveryType(string type)
+    public async Task Delta_NonObjectPayload_IsSkipped(string type)
     {
-        // A payload that can't deserialise is logged and dropped for
-        // every type, never thrown into the dispatcher.
+        // A payload that can't deserialise is logged and dropped,
+        // never thrown into the dispatcher.
         var store = NewStore();
 
         store.HandleResourceDelta(type, "x1", JsonDocument.Parse("42").RootElement);
 
-        await Assert.That(store.Routes.Count + store.Waypoints.Count
-            + store.Notes.Count + store.Regions.Count).IsEqualTo(0);
+        await Assert.That(store.Routes.Count + store.Waypoints.Count + store.Notes.Count).IsEqualTo(0);
     }
 
     // --- Helpers ------------------------------------------------------

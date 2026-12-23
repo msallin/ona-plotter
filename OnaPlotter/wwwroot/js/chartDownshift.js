@@ -1,20 +1,15 @@
 // Pure decision logic for the chart-tile downshift calibrator.
-// Kept separate from leafletInterop.js's addChartLayer so the branching
-// can be exercised without a Leaflet TileLayer instance, a real map,
-// or DOM. The tileerror handler there owns the side-effects (mutating
-// layer.options.maxNativeZoom, calling layer.redraw(), the
-// console.warn) - this module only computes the decision.
+// chartNativeZoom.js owns the side-effects (mutating
+// layer.options.maxNativeZoom, showing the new zoom's tiles, the
+// console.warn) and puts the cap back once its tiles load - this module
+// only computes the decision.
 //
-// Open questions: whether the calibrator is the right level of fix
+// Open question: whether the calibrator is the right level of fix
 // at all (the upstream SK chart server should publish accurate
-// maxzoom) and whether the
-// calibrator should re-arm on recovery rather than only ratcheting
-// the cap downward. This file is the seam those discussions will
-// cut against - adding a recovery branch or lifting to C# becomes
-// a localised change.
+// maxzoom).
 
-/** Threshold: the chart needs to fail at its declared cap this many
- *  times in a row before we believe the metadata is lying. 2 is the
+/** Threshold: this many tiles need to fail at the chart's cap, however
+ *  many load in between, before we believe the metadata is lying. 2 is the
  *  sweet spot - 1 trips on a single transient 404, 3+ delays the
  *  downshift longer than the helm wants to see blank tiles. */
 export const CHART_DOWNSHIFT_THRESHOLD = 2;

@@ -7,8 +7,10 @@
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
 
-import { test, expect } from '@playwright/test';
-import { collectErrors, controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { test, expect, feature, EXPECTED_ENGINE } from './fixtures.js';
+import { ENGINE, FEATURE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { collectErrors, controllableStream as streamOf, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { pageAt } from './glPixels.js';
 
 const POSITION = { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } };
 const PIN = { path: 'navigation.anchor.position', value: { latitude: 43.2001, longitude: -7.6 } };
@@ -19,6 +21,16 @@ const HALF_ARMED = [
     { path: 'navigation.anchor.position', value: { latitude: 43.2001, longitude: -7.6 } },
     { path: 'navigation.anchor.maxRadius', value: null },
 ];
+
+const OK = { status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' };
+
+/** A stream under the test's control, on a server that takes the raise each
+ * drop starts with. */
+async function controllableStream(page, values) {
+    await page.route(/navigation\/anchor\/position/, route =>
+        route.request().method() === 'PUT' ? route.fulfill(OK) : route.fallback());
+    return streamOf(page, values);
+}
 
 /** Labels of the open bottom-bar menu's visible items that another
  * element covers at their centre (the edit strip, a HUD card). */
@@ -61,8 +73,11 @@ test('reload mid-gap: panel reopens, card and button say not armed, Close keeps 
     await expect(bar).toContainText('Not armed');
     await expect(page.locator('.ctrl-btn', { hasText: 'Anchored' })).toHaveCount(0);
 
-    // The pin is labelled on the chart.
-    await expect(page.locator('.leaflet-tooltip.anchor-incomplete-tip')).toHaveText('Radius not set');
+    // The pin is labelled on the chart. Leaflet draws the label as its
+    // own tooltip element (anchorLayer.js); an engine that paints it on
+    // a canvas has no element to read.
+    if (EXPECTED_ENGINE === ENGINE.leaflet)
+        await expect(page.locator('.anchor-incomplete-tip')).toHaveText('Radius not set');
 
     await close.click();
     await expect(panel).toHaveCount(0);
@@ -132,6 +147,363 @@ test('an idle Drop panel switches to Set radius when another plotter drops', asy
     send([PIN, { path: 'navigation.anchor.maxRadius', value: null }]);
     await expect(page.locator(PANEL)).toContainText('Set alarm radius');
     await expect(page.locator(PANEL + ' .anchor-edit-set')).toBeVisible();
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('an idle Drop panel closes when another plotter dropped and armed', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION]);
+    let drops = 0;
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => { drops++; return route.fulfill({ status: 200, body: '{}' }); });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await expect(page.locator(PANEL)).toContainText('Drop anchor');
+
+    send([PIN, { path: 'navigation.anchor.maxRadius', value: 40 }]);
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await expect(page.locator('.toast-message', { hasText: 'dropped elsewhere - panel closed' })).toBeVisible();
+    await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
+    expect(drops).toBe(0);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('a drop without an answer is not sent again, and leads to Set radius once the anchor shows up', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION]);
+    let drops = 0;
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => { drops++; return route.abort('connectionreset'); });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect(page.locator('.toast-message', { hasText: 'No answer to the anchor drop' })).toBeVisible();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await expect(page.locator('.ctrl-btn', { hasText: 'Dropping...' })).toBeVisible();
+
+    send([PIN, { path: 'navigation.anchor.maxRadius', value: null }]);
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    expect(drops).toBe(1);
+    await assertBlazorErrorNotVisible();
+});
+
+test('an unanswered drop says that the course is still active', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await controllableStream(page, [POSITION]);
+    let clears = 0;
+    await page.route(/\/navigation\/course$/, route => {
+        if (route.request().method() === 'DELETE') clears++;
+        return route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ nextPoint: { type: 'Location', position: { latitude: 43.25, longitude: -7.6 } } }),
+        });
+    });
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => route.abort('connectionreset'));
+
+    const course = page.waitForResponse(/\/navigation\/course$/);
+    await page.goto('map');
+    await course;
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect(page.locator('.toast-message', { hasText: 'The course is still active' })).toBeVisible();
+    expect(clears).toBe(0);
+    await assertBlazorErrorNotVisible();
+});
+
+test('an anchor seen before its drop fails without an answer is down', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION]);
+    let release;
+    const held = new Promise(r => { release = r; });
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, async route => {
+        await held;
+        return route.abort('connectionreset');
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    const sent = page.waitForRequest(/plugins\/anchoralarm\/dropAnchor/);
+    const failed = page.waitForEvent('requestfailed', r => r.url().includes('dropAnchor'));
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await sent;
+    send([PIN, { path: 'navigation.anchor.maxRadius', value: null }]);
+    await expect(page.locator('.ctrl-btn.ctrl-btn-warn')).toContainText('Not armed');
+    await expect(page.locator(PANEL)).not.toContainText('Set alarm radius');
+    release();
+    await failed;
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    await expect(page.locator('.toast-message', { hasText: 'No answer to the anchor drop' })).toHaveCount(0);
+    await assertBlazorErrorNotVisible();
+});
+
+test('an anchor armed elsewhere while a drop gets no answer is not taken for it', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION]);
+    let clears = 0;
+    await page.route(/\/navigation\/course$/, route => {
+        if (route.request().method() === 'DELETE') clears++;
+        return route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ nextPoint: { type: 'Location', position: { latitude: 43.25, longitude: -7.6 } } }),
+        });
+    });
+    let release;
+    const held = new Promise(r => { release = r; });
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, async route => {
+        await held;
+        return route.abort('connectionreset');
+    });
+
+    const course = page.waitForResponse(/\/navigation\/course$/);
+    await page.goto('map');
+    await course;
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    const sent = page.waitForRequest(/plugins\/anchoralarm\/dropAnchor/);
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await sent;
+    send([PIN, { path: 'navigation.anchor.maxRadius', value: 40 }]);
+    await expect(page.locator('.ctrl-btn', { hasText: 'Anchored' })).toBeVisible();
+    release();
+    await expect(page.locator('.toast-message', { hasText: 'dropped elsewhere' }))
+        .toContainText('The course is still active');
+    expect(clears).toBe(0);
+    await expect(page.locator('.toast-message', { hasText: 'Anchor dropped' })).toHaveCount(0);
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await assertBlazorErrorNotVisible();
+});
+
+test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // A source's first reading is not live yet, so the depth starts here.
+    const depthOf = value => ({ path: 'environment.depth.belowTransducer', value });
+    const send = await controllableStream(page, [POSITION, depthOf(10.1)]);
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => route.fulfill(OK));
+    let radius = null;
+    await page.route(/navigation\/anchor\/maxRadius/, route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        radius = JSON.parse(route.request().postData()).value;
+        return route.fulfill(OK);
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+
+    // Ticks that carry no anchor yet; the depth shows that they arrived.
+    for (const depth of [11.1, 12.2, 13.3]) {
+        send([POSITION, depthOf(depth)]);
+        await expect(page.locator('body')).toContainText(depth.toFixed(1));
+        await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    }
+
+    await page.locator(PANEL + ' .anchor-edit-chips button[role=radio]:not(.anchor-edit-auto)').first().click();
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect.poll(() => radius).toBeGreaterThan(0);
+    send([PIN, { path: 'navigation.anchor.maxRadius', value: null }]);
+    send([{ path: 'navigation.anchor.maxRadius', value: radius }]);
+    await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await expect(page.locator('.toast-message', { hasText: 'panel closed' })).toHaveCount(0);
+
+    await assertBlazorErrorNotVisible();
+    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
+});
+
+test('a radius left from an earlier anchor is cleared before the drop', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION, { path: 'navigation.anchor.maxRadius', value: 40 }]);
+    const calls = [];
+    await page.route(/navigation\/anchor\/position/, route => {
+        calls.push(route.request().postDataJSON());
+        return route.fulfill(OK);
+    });
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => { calls.push('drop'); return route.fulfill(OK); });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    expect(calls).toEqual([{ value: null }, 'drop']);
+
+    send([PIN]);
+    await expect(page.locator('.anchor-panel.anchor-incomplete')).toContainText('NOT active');
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    await assertBlazorErrorNotVisible();
+});
+
+test('a radius that was set without an answer is not taken for one set elsewhere', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, HALF_ARMED);
+    let radius = null;
+    await page.route(/navigation\/anchor\/maxRadius/, route => {
+        radius = route.request().postDataJSON().value;
+        return route.abort('connectionreset');
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator('.toast-message', { hasText: 'Set radius failed' })).toBeVisible();
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+
+    send([{ path: 'navigation.anchor.maxRadius', value: radius }]);
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await expect(page.locator('.toast-message', { hasText: 'set elsewhere' })).toHaveCount(0);
+    await assertBlazorErrorNotVisible();
+});
+
+test('a dropped anchor is waited for over a lost link, and told of when it never comes', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await controllableStream(page, [POSITION]);
+    // Replaces that stream's link by one this test can cut.
+    let link = null;
+    let links = 0;
+    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
+        link = ws;
+        links++;
+        ws.onMessage(() => { /* ignore subscribe messages */ });
+        const timer = setInterval(() => {
+            try {
+                ws.send(JSON.stringify({
+                    context: 'vessels.self',
+                    updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values: [POSITION] }],
+                }));
+            } catch { /* socket closed */ }
+        }, 500);
+        ws.onClose(() => clearInterval(timer));
+    });
+    let drops = 0;
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => {
+        drops++;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
+    });
+    const toast = text => page.locator('.toast-message', { hasText: text });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    const button = page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first();
+    await button.click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+
+    const before = links;
+    await link.close();
+    await expect.poll(() => links, { timeout: 30_000 }).toBeGreaterThan(before);
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+
+    // The button asks for no second drop, and its panel can be closed.
+    await page.locator('.ctrl-btn', { hasText: 'Dropping...' }).click();
+    await expect(toast('waiting for its position')).toBeVisible();
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    await expect(page.locator(PANEL + ' button', { hasText: 'Close' })).toBeVisible();
+
+    await expect(toast('NO anchor watch')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    await expect(toast('raised by another plotter')).toHaveCount(0);
+    await expect(button).toBeVisible();
+    expect(drops).toBe(1);
+    await assertBlazorErrorNotVisible();
+});
+
+test('the radius does not wait for the course to be cleared', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await controllableStream(page, [POSITION]);
+    let release;
+    const held = new Promise(r => { release = r; });
+    let clears = 0;
+    await page.route(/\/navigation\/course$/, async route => {
+        if (route.request().method() === 'DELETE') {
+            clears++;
+            await held;
+            return route.fulfill(OK);
+        }
+        return route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ nextPoint: { type: 'Location', position: { latitude: 43.25, longitude: -7.6 } } }),
+        });
+    });
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, route => route.fulfill(OK));
+    let radius = null;
+    await page.route(/navigation\/anchor\/maxRadius/, route => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        radius = JSON.parse(route.request().postData()).value;
+        return route.fulfill(OK);
+    });
+
+    const course = page.waitForResponse(/\/navigation\/course$/);
+    await page.goto('map');
+    await course;
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect.poll(() => clears).toBe(1);
+
+    await page.locator(PANEL + ' .anchor-edit-chips button[role=radio]:not(.anchor-edit-auto)').first().click();
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect.poll(() => radius).toBeGreaterThan(0);
+    release();
+    await assertBlazorErrorNotVisible();
+});
+
+test('a drop still out when the helm leaves the chart is not sent again on return', async ({ page }) => {
+    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION]);
+    let release;
+    const held = new Promise(r => { release = r; });
+    let drops = 0;
+    await page.route(/plugins\/anchoralarm\/dropAnchor/, async route => {
+        drops++;
+        await held;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"COMPLETED","statusCode":200}' });
+    });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
+    await page.locator(PANEL + ' .anchor-edit-drop').click();
+    await expect.poll(() => drops).toBe(1);
+
+    // Inside the app: a page load would end the drop with it.
+    await page.evaluate(() => window.Blazor.navigateTo('resources'));
+    await expect(page.locator('.map-container')).toHaveCount(0);
+    await page.evaluate(() => window.Blazor.navigateTo('map'));
+    await waitForMapReady(page);
+
+    const dropping = page.locator('.ctrl-btn', { hasText: 'Dropping...' });
+    await dropping.click();
+    await expect(page.locator('.toast-message', { hasText: 'already in progress' })).toBeVisible();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+
+    release();
+    await expect(page.locator('.toast-message', { hasText: 'Anchor dropped - back down' })).toBeVisible();
+    await dropping.click();
+    await expect(page.locator(PANEL)).toContainText('Set alarm radius');
+    send([PIN, { path: 'navigation.anchor.maxRadius', value: null }]);
+    await expect(page.locator('.ctrl-btn.ctrl-btn-warn')).toContainText('Not armed');
+    expect(drops).toBe(1);
 
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
@@ -271,16 +643,24 @@ const PIN_FAR = { path: 'navigation.anchor.position', value: { latitude: 43.2012
 // anchor, so Leaflet stacks the boat (lower on screen) over the pin.
 const PIN_ON_BOAT = PIN;
 
-/** Tap Move and drag the anchor's handle 60 px to the right. */
-async function dragAnchor(page) {
+/** Tap Move and drag the anchor's handle (on `pin`) 60 px to the right. */
+async function dragAnchor(page, pin) {
     await page.locator(PANEL + ' .anchor-edit-move').click();
-    const handle = page.locator('.anchor-move-handle');
-    await expect(handle).toBeVisible();
-    const b = await handle.boundingBox();
-    const x = b.x + b.width / 2, y = b.y + b.height / 2;
-    // The handle, not a marker drawn over it, takes the press.
-    expect(await page.evaluate(([px, py]) =>
-        !!document.elementFromPoint(px, py)?.closest('.anchor-move-handle'), [x, y])).toBe(true);
+    let x, y;
+    if (EXPECTED_ENGINE === ENGINE.gl) {
+        // The handle is drawn on the pin, above every marker: a press
+        // there takes it, whatever lies under it.
+        ({ x, y } = await pageAt(page, page.locator('#mapDiv canvas.ona-gl-canvas'), pin.value));
+    } else {
+        const handle = page.locator('.anchor-move-handle');
+        await expect(handle).toBeVisible();
+        const b = await handle.boundingBox();
+        x = b.x + b.width / 2;
+        y = b.y + b.height / 2;
+        // The handle, not a marker drawn over it, takes the press.
+        expect(await page.evaluate(([px, py]) =>
+            !!document.elementFromPoint(px, py)?.closest('.anchor-move-handle'), [x, y])).toBe(true);
+    }
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 30, y, { steps: 5 });
@@ -306,7 +686,7 @@ test('armed elsewhere during the move PUT: no radius is sent, the panel says so'
     await page.goto('map');
     await waitForMapReady(page);
     await expect(page.locator(PANEL)).toBeVisible();
-    await dragAnchor(page);
+    await dragAnchor(page, PIN_ON_BOAT);
     await page.locator(PANEL + ' .anchor-edit-set').click();
 
     // Another plotter arms while our move PUT is out.
@@ -341,7 +721,7 @@ test('radius PUT fails after a move: the toast says the radius is NOT set', asyn
 
     await page.goto('map');
     await waitForMapReady(page);
-    await dragAnchor(page);
+    await dragAnchor(page, PIN_FAR);
     await page.locator(PANEL + ' .anchor-edit-set').click();
     await expect(page.locator('.toast-message', { hasText: 'Anchor moved, but the alarm radius is NOT set' })).toBeVisible();
     // The panel stays for a retry.
@@ -383,21 +763,20 @@ async function forceSvgChart(page) {
         Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => 8 }));
 }
 
-/** On-screen diameter (px) of the anchor's watch ring: the only dashed
- * circle drawn with the 0.06 fill. Needs forceSvgChart. */
-async function ringDiameter(page) {
-    return page.evaluate(() => {
-        const ring = [...document.querySelectorAll('path.leaflet-interactive')]
-            .find(el => el.getAttribute('fill-opacity') === '0.06' && el.getAttribute('stroke-dasharray') === '6,4');
-        return ring ? ring.getBBox().width : null;
-    });
-}
+/** On-screen diameter (px) of the anchor's watch ring, 0 without one.
+ * Needs forceSvgChart. */
+const ringDiameter = page => page.evaluate(ring =>
+    document.querySelector(ring)?.getBBox().width ?? 0, feature(FEATURE.anchorRing));
 
 /** Open the Set-radius panel of an armed anchor from its HUD card. */
 async function adjustAnchor(page) {
     await page.locator('.anchor-panel.anchor-panel-tappable').click();
     await expect(page.locator(PANEL)).toBeVisible();
 }
+
+/** The distance to the anchor on its HUD card. */
+const distanceCell = page => page.locator('.anchor-info-row > div', { has: page.locator('.hud-label', { hasText: /^Dist/ }) })
+    .locator('.hud-value');
 
 test('a server move while Move is open is what Set keeps: no PUT of the old spot', async ({ page }) => {
     // Another plotter moves the anchor while this one has Move open and
@@ -411,16 +790,27 @@ test('a server move while Move is open is what Set keeps: no PUT of the old spot
     await page.goto('map');
     await waitForMapReady(page);
     await adjustAnchor(page);
-    await dragAnchor(page);
+    await dragAnchor(page, PIN_FAR);
 
     const handle = page.locator('.anchor-move-handle');
-    const dragged = await handle.boundingBox();
-    send([{ path: 'navigation.anchor.position', value: { latitude: 43.2015, longitude: -7.6003 } }]);
-    // The handle jumps to the server's new position.
-    await expect.poll(async () => {
-        const b = await handle.boundingBox();
-        return Math.hypot(b.x - dragged.x, b.y - dragged.y);
-    }).toBeGreaterThan(10);
+    const dragged = EXPECTED_ENGINE === ENGINE.leaflet ? await handle.boundingBox() : null;
+    await expect(distanceCell(page)).toHaveCount(0);
+    const radius = { path: 'navigation.anchor.currentRadius', value: 37 };
+    send([{ path: 'navigation.anchor.position', value: { latitude: 43.2015, longitude: -7.6003 } }, radius]);
+    // The card shows what came with the move, once a second reading confirms
+    // the source's first.
+    await expect(async () => {
+        send([radius]);
+        await expect(distanceCell(page)).toContainText('37', { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
+    // The handle jumps to the server's new position. (The GL chart has no
+    // element for it.)
+    if (dragged) {
+        await expect.poll(async () => {
+            const b = await handle.boundingBox();
+            return Math.hypot(b.x - dragged.x, b.y - dragged.y);
+        }).toBeGreaterThan(10);
+    }
 
     await page.locator(PANEL + ' .anchor-edit-set').click();
     await expect(page.locator(PANEL)).toHaveCount(0);
@@ -440,7 +830,7 @@ test('Adjust during a move drops the handle and the drag: Set sends no position'
     await page.goto('map');
     await waitForMapReady(page);
     await adjustAnchor(page);
-    await dragAnchor(page);
+    await dragAnchor(page, PIN_FAR);
 
     // The HUD card's Adjust reopens the panel mid-move. The open panel
     // covers the card, but it stays a focusable button.
@@ -462,6 +852,7 @@ test('a Set the server answers with its old radius leaves the server radius draw
     // Helm previews 75 m and taps Set; the PUT succeeds but the server
     // keeps 40 m. The ring must show the 40 m the server watches, not
     // the 75 m preview.
+    test.skip(EXPECTED_ENGINE !== ENGINE.leaflet, 'reads the SVG ring; anchor-gl.spec.js looks at the GL one');
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await forceSvgChart(page);

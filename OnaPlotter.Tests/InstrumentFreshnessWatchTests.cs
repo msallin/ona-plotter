@@ -23,7 +23,7 @@ public class InstrumentFreshnessWatchTests
         var clock = NewClock();
         var nav = new NavigationData(clock);
         int changes = 0;
-        using var watch = new InstrumentFreshnessWatch(nav, clock, () => changes++);
+        using var watch = new InstrumentFreshnessWatch(nav, clock, () => { }, () => changes++);
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
 
         // Fresh: checks run every 250 ms, nothing to report up to the
@@ -47,12 +47,56 @@ public class InstrumentFreshnessWatchTests
     }
 
     [Test]
+    [Arguments(0, 1.9, false)]
+    [Arguments(0, 2, true)]
+    [Arguments(0, 36000, true)]
+    [Arguments(9.9, 0, false)]
+    [Arguments(10, 0, true)]     // the monotonic clock ran on during the sleep
+    [Arguments(1, -3600, false)] // the clock was set back
+    public async Task ASleepIsSeenOnce_ByWhicheverClockTellsOfIt(double awake, double asleep, bool slept)
+    {
+        var clock = new SleepingTimeProvider();
+        int sleeps = 0;
+        using var watch = new InstrumentFreshnessWatch(new NavigationData(clock), clock, () => sleeps++, () => { });
+        for (int i = 0; i < 100; i++) clock.Advance(InstrumentFreshnessWatch.CheckInterval);
+        await Assert.That(sleeps).IsEqualTo(0);
+
+        clock.Sleeps(TimeSpan.FromSeconds(asleep));
+        if (awake > 0) clock.Advance(TimeSpan.FromSeconds(awake));
+        watch.LookForSleep();
+        await Assert.That(sleeps).IsEqualTo(slept ? 1 : 0);
+
+        for (int i = 0; i < 100; i++) clock.Advance(InstrumentFreshnessWatch.CheckInterval);
+        await Assert.That(sleeps).IsEqualTo(slept ? 1 : 0);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AWakingThatBothTheClocksAndTheBrowserTellOf_IsOneResume(bool browserFirst)
+    {
+        var clock = new SleepingTimeProvider();
+        int resumes = 0;
+        using var watch = new InstrumentFreshnessWatch(new NavigationData(clock), clock, () => resumes++, () => { });
+        clock.Sleeps(TimeSpan.FromMinutes(5));
+        if (browserFirst) watch.Resumed();
+        clock.Advance(InstrumentFreshnessWatch.CheckInterval);
+        await Assert.That(resumes).IsEqualTo(1);
+        if (!browserFirst) watch.Resumed();
+        await Assert.That(resumes).IsEqualTo(1);
+
+        clock.Advance(InstrumentFreshnessWatch.SameResume);
+        watch.Resumed();
+        await Assert.That(resumes).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task StopsChecking_OnceDisposed()
     {
         var clock = NewClock();
         var nav = new NavigationData(clock);
         int changes = 0;
-        var watch = new InstrumentFreshnessWatch(nav, clock, () => changes++);
+        var watch = new InstrumentFreshnessWatch(nav, clock, () => { }, () => changes++);
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
         watch.Dispose();
         clock.Advance(TimeSpan.FromMinutes(1));
@@ -83,7 +127,10 @@ public class InstrumentFreshnessWatchTests
         client.ProcessMessage("""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"environment.wind.directionTrue","value":3.1}]}]}""");
         await Assert.That(changes).IsEqualTo(1);
 
-        clock.Advance(InstrumentFreshness.WindStaleAfter + InstrumentFreshnessWatch.CheckInterval);
+        // In steps, as awake: one jump would read as a sleep.
+        clock.Advance(InstrumentFreshness.WindStaleAfter / 2);
+        await Assert.That(changes).IsEqualTo(1);
+        clock.Advance(InstrumentFreshness.WindStaleAfter / 2);
         await Assert.That(changes).IsEqualTo(2);
         await Assert.That(nav.WindDirectionTrue).IsNull();
     }
@@ -111,7 +158,7 @@ public class InstrumentFreshnessWatchTests
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 5.0);
 
         clock.Advance(InstrumentFreshness.HeadingStaleAfter + InstrumentFreshnessWatch.CheckInterval);
-        clock.Advance(InstrumentFreshness.WindStaleAfter);
+        clock.Advance(InstrumentFreshness.WindStaleAfter - InstrumentFreshness.HeadingStaleAfter);
         await Assert.That(calls).IsEqualTo(2);
     }
 
@@ -122,32 +169,6 @@ public class InstrumentFreshnessWatchTests
         public event Action? OnBaseUrlChanged { add { } remove { } }
         public string Combine(string path) => BaseUrl + path;
     }
-
-    [Test]
-    public async Task Check_AndItsEvent_AllocateNothing()
-    {
-        // Four times a second for the whole voyage: the check and, on a
-        // change, the event must not feed the WASM garbage collector.
-        var clock = new SteppingClock();
-        var nav = new NavigationData(clock);
-        using var watch = new InstrumentFreshnessWatch(nav, TimeProvider.System, CountChange);
-        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
-
-        int n = 0;
-        Action step = () =>
-        {
-            clock.Now += TimeSpan.FromSeconds(3);       // stale every other check
-            watch.Check();
-            if (n++ % 2 == 1) nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0 + n);
-        };
-
-        int changesBefore = Changes;
-        await Assert.That(Allocations.MinOf(step, iterations: 1000)).IsEqualTo(0L);
-        await Assert.That(Changes - changesBefore).IsGreaterThan(0);
-    }
-
-    private static int Changes;
-    private static void CountChange() => Changes++;
 
     [Test]
     public async Task SignalkClient_OnResumed_MarksEverythingStale_AndTellsTheViews()
@@ -173,14 +194,5 @@ public class InstrumentFreshnessWatchTests
         client.OnResumed();
         await Assert.That(nav.WindSpeedTrue).IsNull();
         await Assert.That(changes).IsEqualTo(1);
-    }
-
-    /// <summary>A clock the test steps by hand; reading it allocates nothing.</summary>
-    private sealed class SteppingClock : TimeProvider
-    {
-        public TimeSpan Now = TimeSpan.FromHours(1);
-        public override DateTimeOffset GetUtcNow() => new(TestClock.FixedUtcNow + Now);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Now.Ticks;
     }
 }

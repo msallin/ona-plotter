@@ -1,0 +1,341 @@
+// Tests for the fake radar: the synthetic scene, the provider methods
+// signalk-server calls, and the spoke pump on a fake clock. Frames are
+// read back with Ona's own decoder.
+//   node --test docker/fake-radar/radarProvider.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { decodeRadarMessage } from '../../OnaPlotter/wwwroot/js/radarProtobuf.js';
+import { encodeRadarMessage } from './spokeEncoder.mjs';
+import { encodeCaptureHeader, encodeCaptureRecord } from './captureFile.mjs';
+import {
+    FRAME_INTERVAL_MS, MAX_SPOKES_PER_FRAME, POWER, createFakeRadar, parseRadarConfig,
+} from './radarProvider.mjs';
+import {
+    DEFAULT_RANGE, LAND, MAX_SPOKE_LENGTH, SPOKES_PER_MS, SPOKES_PER_REVOLUTION, TARGETS,
+    echoAt, renderSpoke, syntheticCapabilities, toLocalMetres,
+} from './syntheticScene.mjs';
+
+const CENTRE = { latitude: 43.2, longitude: -7.6 };
+
+// --- scene --------------------------------------------------------------
+
+test('echoAt: targets, coast band, shadowed land and open sea', () => {
+    for (const t of TARGETS) {
+        assert.equal(echoAt(t.east, t.north), 15, 'target core');
+        assert.equal(echoAt(t.east + t.radius * 0.9, t.north), 10, 'target edge');
+        assert.equal(echoAt(t.east + t.radius * 1.1, t.north), 0, 'just outside');
+    }
+    const coastNorth = LAND.north - LAND.radius;
+    assert.equal(echoAt(0, coastNorth - 1), 0, 'sea just off the coast');
+    assert.equal(echoAt(0, coastNorth + 1), 14, 'coast');
+    assert.equal(echoAt(0, coastNorth + 149), 14, 'still in the coast band');
+    assert.equal(echoAt(0, coastNorth + 400), 0, 'radar shadow inland');
+    assert.equal(echoAt(0, 0), 0, 'open sea at the centre');
+});
+
+test('renderSpoke hits a target along its true bearing, and is deterministic', () => {
+    const t = TARGETS[0];
+    const bearing = Math.atan2(t.east, t.north);
+    const dist = Math.hypot(t.east, t.north);
+    const args = { origin: { east: 0, north: 0 }, bearingRad: bearing, rangeM: 1852, length: 512, seed: 42, revolution: 3, spoke: 17 };
+    const data = renderSpoke(args);
+    const cell = Math.floor(dist / (1852 / 512));
+    assert.equal(data.length, 512);
+    assert.equal(data[cell], 15);
+    assert.deepEqual(renderSpoke(args), data);
+    // Clutter varies with the revolution, the echoes do not.
+    const next = renderSpoke({ ...args, revolution: 4 });
+    assert.equal(next[cell], 15);
+    assert.notDeepEqual(next.subarray(0, 80), data.subarray(0, 80));
+});
+
+test('clutter stays in the weak band and near the antenna', () => {
+    const data = renderSpoke({ origin: { east: 0, north: -3000 }, bearingRad: Math.PI, rangeM: 1852, length: 512, seed: 1, revolution: 0, spoke: 0 });
+    // Looking south from 3 km south of the centre: open sea only.
+    const cellM = 1852 / 512;
+    for (let i = 0; i < data.length; i++) {
+        if (data[i] === 0) continue;
+        assert.ok(data[i] >= 1 && data[i] <= 4, `cell ${i} value ${data[i]}`);
+        assert.ok((i + 0.5) * cellM < 300, `clutter at ${(i + 0.5) * cellM} m`);
+    }
+    assert.ok(data.some(v => v > 0), 'some clutter near the antenna');
+});
+
+test('toLocalMetres: documented example', () => {
+    const p = toLocalMetres(CENTRE, { latitude: 43.2045, longitude: -7.6 });
+    assert.equal(Math.round(p.east), 0);
+    assert.ok(Math.abs(p.north - 501) < 1);
+});
+
+test('capabilities carry the geometry and range list Ona needs to start the overlay', () => {
+    const caps = syntheticCapabilities();
+    assert.equal(caps.spokesPerRevolution, SPOKES_PER_REVOLUTION);
+    assert.equal(caps.maxSpokeLength, MAX_SPOKE_LENGTH);
+    assert.ok(caps.supportedRanges.includes(DEFAULT_RANGE));
+    assert.equal(caps.maxRange, Math.max(...caps.supportedRanges));
+    assert.equal(caps.legend.pixels.length, caps.legend.pixelColors);
+});
+
+// --- config -------------------------------------------------------------
+
+test('parseRadarConfig: defaults, capture discovery and refusals', () => {
+    const none = () => false;
+    assert.deepEqual(parseRadarConfig({}, '/x/capture.spokes', none),
+        { radarId: 'fake0', seed: 42, power: POWER.transmit, centre: CENTRE, capturePath: null });
+    assert.equal(parseRadarConfig({}, '/x/capture.spokes', () => true).capturePath, '/x/capture.spokes');
+    assert.equal(parseRadarConfig({ FAKE_RADAR_CAPTURE: ' /y.spokes ' }, '/x/capture.spokes', none).capturePath, '/y.spokes');
+    const custom = parseRadarConfig({ FAKE_RADAR_ID: 'nav1', FAKE_RADAR_SEED: '-7', FAKE_CENTRE_LAT: '50', FAKE_CENTRE_LON: '' }, null, none);
+    assert.deepEqual([custom.radarId, custom.seed, custom.centre], ['nav1', -7, { latitude: 50, longitude: -7.6 }]);
+    for (const env of [{ FAKE_RADAR_ID: 'a/b' }, { FAKE_RADAR_SEED: '1.5' }, { FAKE_CENTRE_LAT: '91' }, { FAKE_CENTRE_LON: 'x' },
+        { FAKE_RADAR_POWER: 'warming' }, { FAKE_RADAR_POWER: 'toString' }]) {
+        assert.throws(() => parseRadarConfig(env, null, none), /is invalid/, JSON.stringify(env));
+    }
+});
+
+test('parseRadarConfig: FAKE_RADAR_POWER picks the power at start', () => {
+    const none = () => false;
+    assert.equal(parseRadarConfig({ FAKE_RADAR_POWER: 'standby' }, null, none).power, POWER.standby);
+    assert.equal(parseRadarConfig({ FAKE_RADAR_POWER: ' Transmit ' }, null, none).power, POWER.transmit);
+    assert.equal(parseRadarConfig({ FAKE_RADAR_POWER: 'off' }, null, none).power, POWER.off);
+    assert.equal(parseRadarConfig({ FAKE_RADAR_POWER: '' }, null, none).power, POWER.transmit);
+});
+
+// --- provider + pump ----------------------------------------------------
+
+function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = undefined, power = undefined } = {}) {
+    let now = 1000;
+    const frames = [];
+    const deltas = [];
+    let interval = null;
+    const self = { 'navigation.position': position && { value: position }, 'navigation.headingTrue': heading === null ? undefined : { value: heading } };
+    const radar = createFakeRadar(
+        { radarId: 'fake0', seed: 42, power, centre: CENTRE, capturePath: capture ? '/c.spokes' : null },
+        {
+            readFile: () => capture,
+            getSelfPath: (p) => self[p],
+            emitFrame: (f) => frames.push(Uint8Array.from(f)),
+            publish: (v) => deltas.push(v),
+            now: () => now,
+            wallClock: () => 1_766_000_000_000 + now,
+            setInterval: (fn, ms) => { interval = { fn, ms }; return interval; },
+            clearInterval: (h) => { if (h === interval) interval = null; },
+            log,
+        });
+    return {
+        radar, frames, deltas,
+        advance(ms) { now += ms; radar.tick(); },
+        get interval() { return interval; },
+    };
+}
+
+function spokesOf(frames) {
+    return frames.flatMap(f => decodeRadarMessage(f).spokes.map(s => ({ ...s, data: Uint8Array.from(s.data) })));
+}
+
+test('start publishes power and range, arms the pump; stop disarms it', () => {
+    const h = harness();
+    h.radar.start();
+    assert.equal(h.interval.ms, FRAME_INTERVAL_MS);
+    assert.deepEqual(h.deltas, [[
+        { path: 'radars.fake0.controls.power', value: POWER.transmit },
+        { path: 'radars.fake0.controls.range', value: DEFAULT_RANGE },
+    ]]);
+    h.radar.stop();
+    assert.equal(h.interval, null);
+});
+
+test('a radar started in standby says so, sends no spokes, and transmits when told', async () => {
+    // The bench loop runs on a standby radar so no overlay is in the scene.
+    const h = harness({ power: POWER.standby });
+    h.radar.start();
+    assert.deepEqual(h.deltas[0][0], { path: 'radars.fake0.controls.power', value: POWER.standby });
+    assert.equal((await h.radar.methods.getState('fake0')).status, 'standby');
+    for (let i = 0; i < 25; i++) h.advance(FRAME_INTERVAL_MS);
+    assert.equal(h.frames.length, 0);
+    assert.deepEqual(await h.radar.methods.setControl('fake0', 'power', POWER.transmit), { success: true });
+    for (let i = 0; i < 25; i++) h.advance(FRAME_INTERVAL_MS);
+    assert.ok(h.frames.length > 0);
+});
+
+test('the Radar API 3.4 bodies: lean list entry, state, capabilities, unknown ids', async () => {
+    const h = harness();
+    const m = h.radar.methods;
+    assert.deepEqual(await m.getRadars(), ['fake0']);
+    assert.deepEqual(Object.keys(await m.getRadarInfo('fake0')).sort(), ['brand', 'model', 'name', 'radarIpAddress']);
+    const state = await m.getState('fake0');
+    assert.equal(state.status, 'transmit');
+    assert.equal(state.controls.range.value, DEFAULT_RANGE);
+    assert.equal(state.id, 'fake0');
+    assert.ok(!Number.isNaN(Date.parse(state.timestamp)));
+    assert.equal((await m.getCapabilities('fake0')).spokesPerRevolution, SPOKES_PER_REVOLUTION);
+    assert.deepEqual(await m.getControl('fake0', 'range'), { value: DEFAULT_RANGE });
+    assert.equal(await m.getControl('fake0', 'nope'), null);
+    for (const call of [m.getRadarInfo, m.getCapabilities, m.getState]) assert.equal(await call('other'), null);
+});
+
+test('synthetic pump sends the sweep at the antenna rate, in order, with true bearings', () => {
+    const h = harness({ heading: Math.PI / 2 });
+    h.radar.start();
+    for (let i = 0; i < 25; i++) h.advance(FRAME_INTERVAL_MS); // 1 s
+    const spokes = spokesOf(h.frames);
+    assert.equal(spokes.length, Math.floor(25 * FRAME_INTERVAL_MS * SPOKES_PER_MS));
+    spokes.forEach((s, i) => {
+        assert.equal(s.angle, i);
+        assert.equal(s.bearing, (i + SPOKES_PER_REVOLUTION / 4) % SPOKES_PER_REVOLUTION);
+        assert.equal(s.range, DEFAULT_RANGE);
+        assert.equal(s.data.length, MAX_SPOKE_LENGTH);
+        assert.equal(s.lat, 43.2);
+        assert.equal(s.lon, -7.6);
+    });
+});
+
+test('the picture is fixed in true coordinates: the target shows on its bearing whatever the heading', () => {
+    const t = TARGETS[0];
+    const trueSpoke = Math.round(Math.atan2(t.east, t.north) / (2 * Math.PI) * SPOKES_PER_REVOLUTION);
+    const cell = Math.floor(Math.hypot(t.east, t.north) / (DEFAULT_RANGE / MAX_SPOKE_LENGTH));
+    for (const heading of [0, 1, 4]) {
+        const h = harness({ heading });
+        h.radar.start();
+        for (let i = 0; i < 70; i++) h.advance(FRAME_INTERVAL_MS); // > one revolution
+        const hit = spokesOf(h.frames).find(s => s.bearing === trueSpoke);
+        assert.ok(hit, `heading ${heading}: spoke at bearing ${trueSpoke} sent`);
+        assert.equal(hit.data[cell], 15, `heading ${heading}`);
+    }
+});
+
+test('without heading or position: no bearing, the scene centre as origin', () => {
+    const h = harness({ heading: null, position: null });
+    h.radar.start();
+    h.advance(FRAME_INTERVAL_MS);
+    const [s] = spokesOf(h.frames);
+    assert.equal(s.bearing, undefined);
+    assert.equal(s.lat, undefined);
+    assert.equal(s.lon, undefined);
+});
+
+test('a late tick caps the frame size; a stall longer than a revolution drops the backlog', () => {
+    const h = harness();
+    h.radar.start();
+    h.advance(1000);
+    assert.equal(decodeRadarMessage(h.frames[0]).spokes.length, MAX_SPOKES_PER_FRAME);
+    h.frames.length = 0;
+    h.advance(60_000);
+    const [first] = spokesOf([h.frames[0]]);
+    const due = Math.floor(61_000 * SPOKES_PER_MS);
+    assert.equal(first.angle, (due - SPOKES_PER_REVOLUTION) % SPOKES_PER_REVOLUTION);
+});
+
+test('control writes: range and power take effect and publish; bad values are refused', async () => {
+    const h = harness();
+    const m = h.radar.methods;
+    h.radar.start();
+    h.deltas.length = 0;
+    assert.deepEqual(await m.setControl('fake0', 'range', 1852), { success: true });
+    assert.equal((await m.getState('fake0')).controls.range.value, 1852);
+    assert.deepEqual(h.deltas.at(-1)[1], { path: 'radars.fake0.controls.range', value: 1852 });
+    h.advance(FRAME_INTERVAL_MS);
+    assert.equal(spokesOf(h.frames)[0].range, 1852);
+
+    assert.deepEqual(await m.setControl('fake0', 'range', 12000),
+        { success: false, error: 'Control range value 12000 is not a legal value' });
+    assert.deepEqual(await m.setControl('fake0', 'power', { value: 'standby' }), { success: true });
+    assert.equal((await m.getState('fake0')).status, 'standby');
+    h.frames.length = 0;
+    h.advance(1000);
+    assert.equal(h.frames.length, 0, 'standby sends nothing');
+    assert.deepEqual(await m.setControl('fake0', 'power', 2), { success: true });
+    h.advance(FRAME_INTERVAL_MS);
+    assert.equal(spokesOf(h.frames)[0].angle, 0, 'transmit restarts the sweep clock');
+
+    assert.equal((await m.setControl('fake0', 'power', 7)).success, false);
+    assert.deepEqual(await m.setControl('fake0', 'gain', { auto: false, value: 30 }), { success: true });
+    assert.deepEqual(await m.getControl('fake0', 'gain'), { auto: false, value: 30 });
+    assert.equal((await m.setControl('fake0', 'gain', 101)).success, false);
+    assert.equal((await m.setControl('fake0', 'rain', 1)).success, false);
+    assert.equal((await m.setControl('other', 'range', 1852)).success, false);
+});
+
+// --- replay ---------------------------------------------------------------
+
+function captureBytes(state) {
+    const caps = { spokesPerRevolution: 4096, maxSpokeLength: 1024, supportedRanges: [1852, 5556], legend: { pixels: [] } };
+    const frames = [0, 1, 2].map(a => encodeRadarMessage({ spokes: [{ angle: a, range: 5556, data: [a + 1] }] }));
+    const parts = [
+        encodeCaptureHeader({ format: 1, radarId: 'nav1034A', recordedAt: '2026-12-20T00:00:00Z', info: { name: 'HALO A', brand: 'Navico' }, capabilities: caps, state }),
+        encodeCaptureRecord(0, frames[0]), encodeCaptureRecord(100, frames[1]), encodeCaptureRecord(200, frames[2]),
+    ];
+    return { bytes: Uint8Array.from(Buffer.concat(parts)), frames, caps };
+}
+
+test('replay serves the recorded capabilities and sends the frames verbatim at their cadence', async () => {
+    const { bytes, frames, caps } = captureBytes({ status: 'transmit', controls: { range: { value: 5556 } } });
+    const h = harness({ capture: bytes });
+    assert.equal(h.radar.mode, 'replay');
+    assert.deepEqual(await h.radar.methods.getCapabilities('fake0'), caps);
+    assert.equal((await h.radar.methods.getRadarInfo('fake0')).name, 'Replay of HALO A');
+    assert.equal((await h.radar.methods.getState('fake0')).controls.range.value, 5556);
+    h.radar.start();
+    h.advance(0);
+    assert.deepEqual(h.frames, [frames[0]]);
+    h.advance(150);
+    assert.deepEqual(h.frames, [frames[0], frames[1]]);
+    h.advance(150); // 300 ms: frame 2 at 200, then the loop (300 ms) restarts
+    assert.deepEqual(h.frames, [frames[0], frames[1], frames[2], frames[0]]);
+});
+
+test('replay keeps its recorded range: another one is refused', async () => {
+    const { bytes } = captureBytes(undefined);
+    const h = harness({ capture: bytes });
+    // No recorded state: the largest listed range.
+    assert.equal((await h.radar.methods.getState('fake0')).controls.range.value, 5556);
+    assert.equal((await h.radar.methods.setControl('fake0', 'range', 1852)).success, false);
+    assert.equal((await h.radar.methods.setControl('fake0', 'range', 5556)).success, true);
+});
+
+test('replay moves spokes recorded elsewhere to the own position, byte for byte otherwise', () => {
+    // Recorded off the Dutch coast; replayed in the bench scene.
+    const recorded = { lat: 52.1, lon: 4.3 };
+    const caps = { spokesPerRevolution: 4096, maxSpokeLength: 1024, supportedRanges: [1852], legend: { pixels: [] } };
+    const spokes = [0, 1].map(a => ({ angle: a, bearing: a + 10, range: 1852, time: 1_766_000_000_000, data: [a + 1, 9], ...recorded }));
+    const frame = encodeRadarMessage({ spokes });
+    const bytes = Uint8Array.from(Buffer.concat([
+        encodeCaptureHeader({ format: 1, radarId: 'r', recordedAt: '2026-12-20T00:00:00Z', capabilities: caps, position: { latitude: 52.1, longitude: 4.3 } }),
+        encodeCaptureRecord(0, frame),
+    ]));
+    const logs = [];
+    const h = harness({ capture: bytes, position: { latitude: 43.25, longitude: -7.55 }, log: (m) => logs.push(m) });
+    h.radar.start();
+    h.advance(0);
+    const out = spokesOf(h.frames);
+    assert.deepEqual(out.map(s => [s.lat, s.lon]), [[43.25, -7.55], [43.25, -7.55]]);
+    // Everything but the position is as recorded.
+    assert.deepEqual(out.map(s => ({ ...s, lat: undefined, lon: undefined })),
+        spokesOf([frame]).map(s => ({ ...s, lat: undefined, lon: undefined })));
+    assert.equal(h.frames[0].length, frame.length);
+    // Patched in place in the capture buffer, not copied.
+    assert.deepEqual(spokesOf([h.radar.capture.records[0].frame]).map(s => s.lat), [43.25, 43.25]);
+    assert.deepEqual(logs, ['replay: capture recorded at 52.1, 4.3; spokes are drawn at the own position']);
+    h.advance(10_000);
+    assert.equal(logs.length, 1, 'logged once');
+});
+
+test('replay without an own position draws at the scene centre', () => {
+    const caps = { spokesPerRevolution: 4096, maxSpokeLength: 1024, supportedRanges: [1852], legend: { pixels: [] } };
+    const frame = encodeRadarMessage({ spokes: [{ angle: 3, range: 1852, data: [1], lat: 52.1, lon: 4.3 }] });
+    const bytes = Uint8Array.from(Buffer.concat([
+        encodeCaptureHeader({ format: 1, radarId: 'r', recordedAt: '2026-12-20T00:00:00Z', capabilities: caps }),
+        encodeCaptureRecord(0, frame),
+    ]));
+    const logs = [];
+    const h = harness({ capture: bytes, position: null, log: (m) => logs.push(m) });
+    h.radar.start();
+    h.advance(0);
+    const [s] = spokesOf(h.frames);
+    assert.deepEqual([s.lat, s.lon], [CENTRE.latitude, CENTRE.longitude]);
+    assert.deepEqual(logs, ['replay: capture has no recorded position; spokes are drawn at the own position']);
+});
+
+test('an unreadable capture fails the start with the reason', () => {
+    assert.throws(() => harness({ capture: new Uint8Array(10) }), /capture:/);
+});

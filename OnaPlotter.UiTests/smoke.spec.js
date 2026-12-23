@@ -1,7 +1,7 @@
 // Basic smoke test: walk every page, open every top-level panel, and
 // assert the Blazor error UI never shows and no page errors surface.
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 import { collectErrors, waitForMapReady } from './helpers.js';
 
 // Relative paths so they compose with BASE_URL's subpath
@@ -11,8 +11,8 @@ import { collectErrors, waitForMapReady } from './helpers.js';
 const ROUTES = ['', 'map', 'sailsteer', 'wind', 'history', 'resources', 'paths', 'raw', 'settings'];
 
 test('every top-level page renders without crashing', async ({ page }) => {
-    // Nine routes with a settle wait each; WebKit needs more than the
-    // 60 s default.
+    // Nine routes, each waited out until its network is quiet; WebKit
+    // needs more than the 60 s default.
     test.setTimeout(150_000);
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
 
@@ -27,6 +27,10 @@ test('every top-level page renders without crashing', async ({ page }) => {
     for (const route of ROUTES) {
         await page.goto(route);
         await waitForMapReady(page);
+        // A page's async start (its REST fetches, module imports) has
+        // run once the network goes quiet: an error it throws shows
+        // before the next route replaces the page.
+        await page.waitForLoadState('networkidle');
         await assertBlazorErrorNotVisible();
         expect(await notFound.count(),
             `route '${route || "/"}' has no matching @page binding`).toBe(0);

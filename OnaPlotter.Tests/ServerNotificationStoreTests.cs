@@ -429,6 +429,27 @@ public class ServerNotificationStoreTests
     }
 
     [Test]
+    public async Task ShownSinceUtc_IsWhenItWasArmed_OrShownAgain()
+    {
+        var (s, time) = ClockedStore();
+        s.Apply(CaPath, "warn", "m", status: Unacked);
+        time.Advance(TimeSpan.FromSeconds(5));
+        s.Apply(CaPath, "warn", "m2", status: Unacked);
+        await Assert.That(s.ShownSinceUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow);
+
+        s.Apply(CaPath, "warn", "m2", status: Acked);
+        await Assert.That(s.ShownSinceUtc(CaPath)).IsNull();
+        s.Apply(CaPath, "alarm", "m2", status: Unacked);
+        await Assert.That(s.ShownSinceUtc(CaPath)).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(5));
+
+        s.Clear(CaPath);
+        await Assert.That(s.ShownSinceUtc(CaPath)).IsNull();
+        s.Apply(CaPath, "warn", "m", status: Unacked);
+        s.Reset();
+        await Assert.That(s.ShownSinceUtc(CaPath)).IsNull();
+    }
+
+    [Test]
     public async Task HiddenSinceUtc_StampedWhenHidden_KeptWhileHidden_ClearedWhenShown()
     {
         var (s, time) = ClockedStore();

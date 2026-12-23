@@ -89,4 +89,55 @@ public static class ChartFilter
              + $"saturate({(s / 100.0).ToString("0.00", ic)}) "
              + $"brightness({(b / 100.0).ToString("0.00", ic)})";
     }
+
+    /// <summary>
+    /// Reads back a string <see cref="Format"/> wrote: the empty string
+    /// (or null) is the identity, 100 / 100 / 100; otherwise exactly
+    /// <c>contrast(c) saturate(s) brightness(b)</c> in that order, single
+    /// spaces, invariant decimals. The percentages come back clamped as
+    /// <see cref="Format"/> clamps them, so
+    /// <c>TryParse(Format(c, s, b))</c> gives the clamped values and
+    /// <c>Format</c> of those gives the same string again. Anything else
+    /// is false with the identity: a CSS parser drops a filter it cannot
+    /// read, so a garbled string shows the chart unfiltered on either
+    /// engine. Allocates nothing.
+    /// </summary>
+    public static bool TryParse(string? css, out int contrastPct, out int saturationPct, out int brightnessPct)
+    {
+        contrastPct = saturationPct = brightnessPct = DefaultPercent;
+        if (string.IsNullOrEmpty(css)) return true;
+        var rest = css.AsSpan();
+        if (!TryFunction(ref rest, "contrast(", out int c) || !Space(ref rest)
+            || !TryFunction(ref rest, "saturate(", out int s) || !Space(ref rest)
+            || !TryFunction(ref rest, "brightness(", out int b) || !rest.IsEmpty)
+            return false;
+        contrastPct = ClampContrastSaturation(c);
+        saturationPct = ClampContrastSaturation(s);
+        brightnessPct = ClampBrightness(b);
+        return true;
+    }
+
+    // "name(1.30)" at the start of rest, as a whole percentage.
+    private static bool TryFunction(ref ReadOnlySpan<char> rest, string name, out int percent)
+    {
+        percent = 0;
+        if (!rest.StartsWith(name, StringComparison.Ordinal)) return false;
+        rest = rest[name.Length..];
+        int close = rest.IndexOf(')');
+        if (close <= 0) return false;
+        if (!double.TryParse(rest[..close], System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out double value)
+            || !double.IsFinite(value) || value > int.MaxValue / 100.0)
+            return false;
+        percent = (int)Math.Round(value * 100.0, MidpointRounding.AwayFromZero);
+        rest = rest[(close + 1)..];
+        return true;
+    }
+
+    private static bool Space(ref ReadOnlySpan<char> rest)
+    {
+        if (rest.IsEmpty || rest[0] != ' ') return false;
+        rest = rest[1..];
+        return true;
+    }
 }

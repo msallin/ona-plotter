@@ -1,5 +1,5 @@
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
-using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
@@ -90,13 +90,14 @@ public sealed class HazardousRegionAlarmRule : IAlarmRule
     /// Leaflet-order <c>[lat, lon]</c> arrays from
     /// <see cref="OnaPlotter.Services.Api.RegionApi.ExtractOuterRings"/>;
     /// a multi-polygon region returns true if any of its outer rings
-    /// contains the point. Holes are not modelled (consistent with
-    /// the rest of the region pipeline).</summary>
+    /// contains the point, each read as the chart draws it, over the
+    /// antimeridian too (<see cref="RegionRing"/>). Holes are not modelled
+    /// (consistent with the rest of the region pipeline).</summary>
     private static bool IsInside(SignalkRegion region, double lat, double lon)
     {
         foreach (var ring in region.OuterRings)
         {
-            if (PointInPolygon.Contains(ring, lat, lon)) return true;
+            if (RegionRing.Contains(ring, lat, lon)) return true;
         }
         return false;
     }

@@ -180,4 +180,15 @@ public class PolygonGeometryTests
         double area = PolygonGeometry.AreaSquareMeters(arr);
         await Assert.That(area).IsGreaterThan(0);
     }
+
+    [Test]
+    public async Task AreaSquareMeters_OverTheAntimeridian_IsThatOfTheSameShapeElsewhere()
+    {
+        double[][] over = [[-17, 179.9], [-17, -179.9], [-17.1, -179.9], [-17.1, 179.9]];
+        double[][] elsewhere = [[-17, 9.9], [-17, 10.1], [-17.1, 10.1], [-17.1, 9.9]];
+
+        double area = PolygonGeometry.AreaSquareMeters(over);
+
+        await Assert.That(area).IsEqualTo(PolygonGeometry.AreaSquareMeters(elsewhere)).Within(area * 1e-6);
+    }
 }

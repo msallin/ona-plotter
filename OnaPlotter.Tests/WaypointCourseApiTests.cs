@@ -97,14 +97,15 @@ public class WaypointCourseApiTests
     public async Task WaypointApi_Create_EmitsFeatureProperties()
     {
         // Pins the SignalK resource-API compatibility contract: every
-        // POSTed waypoint must carry Feature.properties (name +
+        // new waypoint must carry Feature.properties (name +
         // description) in addition to the top-level name and geometry.
-        // A missing properties block is exactly what made our waypoints
-        // invisible in peer SignalK clients until the route fix was
-        // cargo-culted over.
+        // Peer SignalK clients do not show a waypoint without a
+        // properties block.
         string? capturedBody = null;
+        string? sentTo = null;
         var http = ApiTestHelpers.MockClient(req =>
         {
+            sentTo = $"{req.Method} {req.RequestUri!.AbsolutePath}";
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -113,10 +114,11 @@ public class WaypointCourseApiTests
         });
         var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
 
-        var r = await api.CreateAsync("Marker", 47.4, 8.5);
+        var r = await api.CreateAsync(new("wpt-new-42", "Marker", 47.4, 8.5));
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo("wpt-new-42");
+        await Assert.That((r.Value!.Id, r.Value.Name, r.Value.Latitude)).IsEqualTo(("wpt-new-42", "Marker", 47.4));
+        await Assert.That(sentTo).IsEqualTo("PUT /signalk/v2/api/resources/waypoints/wpt-new-42");
         await Assert.That(capturedBody).IsNotNull();
         // Top-level name preserved for SignalK.
         await Assert.That(capturedBody).Contains("\"name\":\"Marker\"");
@@ -200,7 +202,7 @@ public class WaypointCourseApiTests
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
         var r = await api.SetDestinationAsync("wpt-42");
 
@@ -227,7 +229,7 @@ public class WaypointCourseApiTests
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
         var r = await api.SetActiveRouteAsync("rte-123", pointIndex: 2, reverse: true);
 
@@ -248,7 +250,7 @@ public class WaypointCourseApiTests
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
         await api.SetActiveRouteAsync("my route/01");
 
@@ -258,41 +260,22 @@ public class WaypointCourseApiTests
     }
 
     [Test]
-    public async Task CourseApi_AdvanceActiveRoute_PutsNextPointEndpoint()
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":3,"reverse":true}}""", true, 3, true)]
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":0}}""", true, 0, false)]
+    [Arguments("""{"activeRoute":null}""", false, null, false)]
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/a"}}""", true, null, false)]
+    public async Task CourseApi_GetActiveRoute_ReadsTheServersLeg(string body, bool active, int? index, bool reverse)
     {
-        // SignalK v2 Course API: PUT /activeRoute/nextPoint with body
-        // {"value": 1} advances one waypoint. An empty-body form is
-        // NOT spec-compliant; this pins the correct shape so a drift
-        // to {} doesn't regress auto-advance on strict servers.
-        string? capturedUrl = null;
-        string? capturedBody = null;
-        HttpMethod? capturedMethod = null;
         var http = ApiTestHelpers.MockClient(req =>
-        {
-            capturedUrl = req.RequestUri?.AbsoluteUri;
-            capturedMethod = req.Method;
-            capturedBody = req.Content?.ReadAsStringAsync().Result;
-            return new HttpResponseMessage(HttpStatusCode.OK);
-        });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+            req.RequestUri!.AbsolutePath == "/signalk/v2/api/vessels/self/navigation/course"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
-        var r = await api.AdvanceActiveRouteAsync();
+        var r = await api.GetActiveRouteAsync();
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Put);
-        await Assert.That(capturedUrl).EndsWith("/signalk/v2/api/vessels/self/navigation/course/activeRoute/nextPoint");
-        await Assert.That(capturedBody).Contains("\"value\":1");
-    }
-
-    [Test]
-    public async Task CourseApi_AdvanceActiveRoute_SurfacesServerFailure()
-    {
-        // 404 means no active route - caller should see false so the
-        // "Next WP failed" toast fires instead of swallowing silently.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.NotFound));
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
-        await Assert.That((await api.AdvanceActiveRouteAsync()).Success).IsFalse();
+        await Assert.That(r.Value).IsEqualTo(active ? new ActiveRoutePoint("/resources/routes/a", index, reverse) : null);
     }
 
     [Test]
@@ -314,7 +297,7 @@ public class WaypointCourseApiTests
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
         var r = await api.SetPointIndexAsync(3);
 
@@ -335,7 +318,7 @@ public class WaypointCourseApiTests
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
         await api.SetPointIndexAsync(0);
 
@@ -347,7 +330,7 @@ public class WaypointCourseApiTests
     {
         var http = ApiTestHelpers.MockClient(_ =>
             new HttpResponseMessage(HttpStatusCode.BadRequest));
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
         await Assert.That((await api.SetPointIndexAsync(2)).Success).IsFalse();
     }
 
@@ -362,7 +345,7 @@ public class WaypointCourseApiTests
             capturedMethod = req.Method;
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs());
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
         var r = await api.ClearAsync();
 
@@ -398,7 +381,7 @@ public class WaypointCourseApiTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
         var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(),
-            NewNavPrefs(arrivalCircleM: 75.0));
+            NewNavPrefs(arrivalCircleM: 75.0), NullLogger<CourseApi>.Instance);
 
         await api.SetDestinationAsync("wpt-1");
         await api.SetDestinationPositionAsync(47.4, 8.5);

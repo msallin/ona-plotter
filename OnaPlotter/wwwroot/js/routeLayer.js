@@ -8,6 +8,7 @@ import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
 import * as measureLayerMod from './measureLayer.js';
 import { addEditWaypoint, isActive as routeEditIsActive } from './routeEditLayer.js';
 import { addPolygonVertexInternal, isActive as polygonEditIsActive } from './polygonEditLayer.js';
+import { FEATURE, POPUP } from './domHookKinds.js';
 
 const routeLayers = new MarkerLayer();  // keyed by route ID
 let mapRef = null;
@@ -38,7 +39,7 @@ export function dispose() {
 //   - dotted = "already passed" (legs of the active route the boat crossed)
 // Keep this consistent when adding new route-like overlays.
 
-// Add a route as a polyline. coords is [[lat, lon], ...].
+// Draws a route that is not on the chart yet. coords is [[lat, lon], ...].
 //
 // Clicking the line opens a popup with Activate + Delete so the helm
 // doesn't have to burrow into the Layers panel to do the two most
@@ -49,8 +50,7 @@ export function dispose() {
 //
 // labels (optional) is parallel to coords: per waypoint, the text C#
 // built from the route's coordinatesMeta (RoutePointLabels), or null.
-export function addRoute(id, name, coords, totalNm, labels) {
-    if (!mapRef || routeLayers.has(id)) return;
+function addRoute(id, name, coords, totalNm, labels) {
     const line = L.polyline(coords, {
         color: colors.route, weight: 2.5, opacity: 0.8
     }).addTo(mapRef);
@@ -63,18 +63,17 @@ export function addRoute(id, name, coords, totalNm, labels) {
     // saved routes too so the Activate / Edit / Delete popup is
     // actually reachable from the polyline.
     const hitLine = L.polyline(coords, {
-        color: colors.route, weight: 36, opacity: 0, interactive: true
+        color: colors.route, weight: 36, opacity: 0, interactive: true, onaFeature: FEATURE.routeHit,
     }).addTo(mapRef);
 
-    // totalNm is precomputed in C# (see Map.razor's AddRouteToMap
-    // call site - RouteProgress.TotalDistanceMeters / 1852); JS does
-    // not redo the haversine sum, per the project rule (decisions/math
-    // in C#). Defensive
-    // fallback if a future caller forgets the arg: 0 reads as
+    // totalNm is precomputed in C# (Map.razor's AddRouteToMap:
+    // RouteProgress.TotalDistanceMeters / 1852); JS does not redo the
+    // haversine sum, per the project rule (decisions/math in C#).
+    // Defensive fallback if a future caller forgets the arg: 0 reads as
     // "missing" and the popup just shows "N WP" without the distance,
     // which is honest rather than wrong.
     const nmTotal = (typeof totalNm === 'number' && isFinite(totalNm)) ? totalNm : 0;
-    const popupOptions = { className: 'route-popup', maxWidth: 320, autoClose: true };
+    const popupOptions = { className: 'route-popup', maxWidth: 320, autoClose: true, onaPopup: POPUP.route };
     const popupHtml = () => buildRoutePopupHtml(id, name, coords.length, nmTotal);
     line.bindPopup(popupHtml(), popupOptions);
     hitLine.bindPopup(popupHtml(), popupOptions);
@@ -101,21 +100,23 @@ export function addRoute(id, name, coords, totalNm, labels) {
     };
     line.on('click', (ev) => onLineClick(ev, line));
     hitLine.on('click', (ev) => onLineClick(ev, hitLine));
-    const wirePopup = (ev) => {
-        // Single-tap Activate / Edit, no confirm: neither is destructive.
-        // Edit closes the popup first (the edit toolbar takes over the
-        // viewport); Activate closes it once the server has the course.
-        wireClick(ev.popup, '.route-activate-btn', getDotNetRef, 'ActivateRouteById', [id], { close: 'after' });
-        wireClick(ev.popup, '.route-edit-btn', getDotNetRef, 'EditRouteById', [id], { close: 'before' });
-        wireDeleteConfirm(ev.popup, '.route-delete-btn', 'DeleteRouteById', id, getDotNetRef);
-    };
-    line.on('popupopen', wirePopup);
-    hitLine.on('popupopen', wirePopup);
+    line.on('popupopen', ev => wirePopup(ev.popup, id));
+    hitLine.on('popupopen', ev => wirePopup(ev.popup, id));
 
     // Waypoint dots at each coordinate.
     const group = L.layerGroup([line, hitLine]).addTo(mapRef);
     addVertexDots(group, name, coords, labels);
     routeLayers.set(id, group);
+}
+
+// Gives the buttons in the open popup of route `id` their actions.
+function wirePopup(popup, id) {
+    // Single-tap Activate / Edit, no confirm: neither is destructive.
+    // Edit closes the popup first (the edit toolbar takes over the
+    // viewport); Activate closes it once the server has the course.
+    wireClick(popup, '.route-activate-btn', getDotNetRef, 'ActivateRouteById', [id], { close: 'after' });
+    wireClick(popup, '.route-edit-btn', getDotNetRef, 'EditRouteById', [id], { close: 'before' });
+    wireDeleteConfirm(popup, '.route-delete-btn', 'DeleteRouteById', id, getDotNetRef);
 }
 
 // One dot per waypoint, each with a hover / tap tooltip. bindTooltip
@@ -170,8 +171,8 @@ export function removeRoute(id) { routeLayers.remove(id); }
 // re-locate the dashed-leg overlay (active-route layer) which
 // hooks into the route's coords. setLatLngs is the leaflet-native
 // "the geometry changed; keep everything else" path - click
-// handlers + popupopen wiring + the layer's identity in the
-// activeRouteLayer's diff stay valid. Vertex DOTS are the one
+// handlers + the layer's identity in the activeRouteLayer's diff
+// stay valid, and an open popup stays open. Vertex DOTS are the one
 // piece that has to rebuild because their count is geometry-
 // dependent (route-edit can add or remove waypoints).
 export function updateRoute(id, name, coords, totalNm, labels) {
@@ -202,8 +203,11 @@ export function updateRoute(id, name, coords, totalNm, labels) {
     // well; same call site keeps the two paths in lockstep.
     const nmTotal = (typeof totalNm === 'number' && isFinite(totalNm)) ? totalNm : 0;
     const html = buildRoutePopupHtml(id, name, coords.length, nmTotal);
-    line.setPopupContent(html);
-    hitLine.setPopupContent(html);
+    for (const l of [line, hitLine]) {
+        l.setPopupContent(html);
+        // The new content of an open popup has new buttons.
+        if (l.isPopupOpen()) wirePopup(l.getPopup(), id);
+    }
 
     // Vertex dots: count is geometry-dependent (route-edit adds /
     // removes waypoints), so rebuild rather than try to setLatLng

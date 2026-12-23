@@ -20,6 +20,7 @@ import { esc } from './popupHelpers.js';
 import { makeBoatSvg, makeRadarSvg } from './boatIcons.js';
 import { toLayoutPoint, viewportSize } from './mapRotation.js';
 import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
+import { FEATURE, POPUP } from './domHookKinds.js';
 
 let mapRef = null;
 let colors = null;
@@ -813,7 +814,7 @@ function renderMarker(rec, v, s) {
 
     let marker = rec.marker;
     if (!marker) {
-        marker = L.marker([v.lat, v.lon], { icon }).addTo(mapRef);
+        marker = L.marker([v.lat, v.lon], { icon, onaFeature: FEATURE.aisTarget }).addTo(mapRef);
         rec.marker = marker;
         rec.icon = icon;
         marker._lastLat = v.lat;
@@ -877,6 +878,7 @@ function bindMarker(rec, marker) {
         closeButton: false,
         maxWidth: 420,
         className: 'ais-popup',
+        onaPopup: POPUP.ais,
         autoPan: true,
         autoPanPadding: [20, 20],
         keepInView: true,

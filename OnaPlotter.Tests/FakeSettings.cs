@@ -77,16 +77,8 @@ internal sealed class FakeSettings : IAppSettings
     public string SailingMode { get; set; } = "cruise";
     public string OwnVesselType { get; set; } = "power";
     public bool KeepScreenAwake { get; set; } = true;
-    // Mirror the production AppSettingsService default (true: server-
-    // side course-provider notifications preferred over the client
-    // rule). Defaulting to true here means a NEW test that doesn't
-    // think about this toggle gets the same gate state the helm sees
-    // in prod. A `= false` default invites a silent class of
-    // regression: a feature test could pass locally because the muted
-    // client rule never runs the path the prod helm exercises. Tests
-    // that DO want the client rule to fire (the WaypointApproach rule
-    // tests) override per-construction; see Ctx() in
-    // WaypointApproachAlarmRuleTests.
+    // Production's default, so a test that does not think about the setting
+    // runs what the helm runs.
     public bool ServerSideApproachAlarms { get; set; } = true;
     public bool UseServerCollisionAlerts { get; set; } = true;
     public bool ShowKeyboardHints { get; set; } = false;
@@ -291,4 +283,16 @@ internal sealed class FakeSettings : IAppSettings
     }
     public Task SetStoredUsernameAsync(string v) { StoredUsername = v ?? ""; return Task.CompletedTask; }
     public Task SetStoredPasswordAsync(string v) { StoredPassword = v ?? ""; return Task.CompletedTask; }
+
+    // The map-engine pair stores what it is given (the boot guard reads
+    // its own writes back) and counts the writes, so a test can pin
+    // that a plain Leaflet boot writes nothing.
+    public OnaPlotter.Services.Js.MapEngineKind MapEngine { get; set; }
+    public int MapEngineBootAttempts { get; set; }
+    public int MapEngineWrites { get; private set; }
+    public Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind v)
+    { MapEngine = v; MapEngineWrites++; return Task.CompletedTask; }
+    public Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind v) => SetMapEngineAsync(v);
+    public Task SetMapEngineBootAttemptsAsync(int v)
+    { MapEngineBootAttempts = Math.Max(0, v); MapEngineWrites++; return Task.CompletedTask; }
 }

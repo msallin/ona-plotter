@@ -1,55 +1,42 @@
 using System.Text.Json;
 using Microsoft.JSInterop;
+using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Resources;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
 
 /// <summary>
-/// Map-page partial: route-edit flow. Entry points are
-/// <see cref="StartRouteEdit"/> (new route via the Add button) and
-/// <see cref="EditRoute"/> (Edit button on a Layers-panel row).
-/// Save pipelines through <see cref="SaveRouteCore"/> with a
-/// re-entrancy guard shared with the polygon flow in
+/// Map-page partial: the edit of a route. It starts with
+/// <see cref="StartRouteEdit"/> (a new one, from the Add menu),
+/// <see cref="EditRoute"/> (Layers panel, popup) or
+/// <see cref="RestoreRouteDraftAsync"/>, all through
+/// <see cref="OpenRouteEditAsync"/>, and ends with a save that got through or
+/// <see cref="CancelRouteEdit"/>. What a save writes decides
+/// <see cref="RouteEdit"/>; what it shares with the edit of a region is in
 /// <c>Map.Editing.razor.cs</c>.
-///
-/// Interop goes through the typed <c>MapEditJs</c> / <c>IMapRouteJs</c>
-/// wrappers; lifecycle exceptions (JSDisconnected / ObjectDisposed)
-/// are absorbed inside the wrapper so call sites focus on the save /
-/// edit logic. JSException stays explicit at sites where the failure
-/// mode is recoverable (e.g. re-issue, toast).
 /// </summary>
 public partial class Map
 {
     // ---- Route editing state -------------------------------------------
-    private bool routeEditMode;
+    // The edit that is open; null while none is. Every edit has one of its
+    // own, so that what goes on after a wait can tell whether its edit is
+    // still the open one.
+    private RouteEdit? _routeEdit;
+    // Keeps its draft from being offered while it is open, in other tabs too.
+    private IDisposable? _routeEditHold;
+    private bool routeEditMode => _routeEdit is not null;
     private string routeEditName = "";
     private string routeEditStats = "0 WP / 0 nm";
-    private double[][]? routeEditCoords;
+    // The drawing as of the last stats poll.
+    private double[][] routeEditCoords = [];
+    // Which point of the source route each one of them is; null before the
+    // first poll.
+    private int[]? _routeEditOrigins;
     private System.Threading.Timer? routeStatsTimer;
-    // Id of the route currently being edited, if any. Null means this
-    // is a fresh route ("Add Route" button); non-null means the user
-    // entered the editor via the Layers panel's "Edit" button and
-    // Save should PUT in place rather than POST a new resource.
-    private string? routeEditId;
-    // Name the route had at edit-start. SaveAsCopy uses this to decide
-    // whether to auto-append " (copy)" to the new route's name - if
-    // the helm has already typed a different name, leave it alone;
-    // only append when the field still shows the source route's name.
-    private string? routeEditOriginalName;
-    // Coords as they were at edit-start. CancelRouteEdit uses this
-    // as the baseline for "did the helm change anything?" so an
-    // unmodified edit can be cancelled without a Discard / Keep-
-    // editing confirmation dialog. Empty array for fresh routes; the
-    // loaded geometry for in-place edits.
-    private double[][]? routeEditInitialCoords;
-    // Point names / descriptions (coordinatesMeta) and the description
-    // of the route as loaded, captured once at edit start: the server
-    // copy changes after the first save, and the edit maps this meta
-    // onto the edited geometry by origin index (RoutePointMetaMerge).
-    // Null for a fresh route.
-    private RoutePointMeta?[]? routeEditSourceMeta;
-    private string? routeEditSourceDescription;
     // Per-row text of the edit panel's waypoint list: the source meta
     // mapped onto the live geometry, refreshed by the stats poll. Null
     // when the route carries no point names / descriptions.
@@ -59,168 +46,181 @@ public partial class Map
 
     private async Task StartRouteEdit()
     {
-        // Close the Add flyout when the user picks Route - the menu
-        // stayed open on entry to edit mode and then floated on top of
-        // the edit panel. Matches the FabCreate* callbacks which all
-        // set fabMenuOpen=false first. The right-click context menu
-        // can also be open when the helm reaches a route via "click
-        // route -> Edit" mid-context-menu; close it for the same
-        // reason so it doesn't float over the edit overlay.
-        fabMenuOpen = false;
-        contextMenuVisible = false;
-        // Close the Layers panel so the chart is visible while editing,
-        // as EditRoute does; HUD cards kept on screen while editing
-        // would otherwise share its corner.
+        // The Layers panel would cover the chart while the helm is asked, too.
         chartPanelOpen = false;
-        await SuspendAnchorPanelForEditAsync();
-        routeEditMode = true;
-        routeEditId = null;                     // fresh route, not an in-place edit
-        routeEditSourceMeta = null;
-        routeEditSourceDescription = null;
-        routeEditPointLabels = null;
-        // Prefill with the date-stamped default plus a numeric suffix
-        // when the helm has already created a route with that name
-        // earlier today. Prefilled (instead of placeholder) so iPad
-        // helms can see the name before tapping Save and edit it in
-        // place, while the keyboard-shortcut "just save" path still
-        // gets a sensible name without extra typing.
-        routeEditName = OnaPlotter.Utilities.UniqueRouteName.Suggest(
-            $"Route {DateTime.Now:yyyyMMdd}",
-            availableRoutes.Select(r => r.Name ?? string.Empty));
-        // Baselines for the cancel-without-confirm path. Fresh route
-        // starts with zero waypoints and the prefilled name; any
-        // deviation counts as an edit. routeEditCoords is also seeded
-        // empty so a Cancel before the first stats-poll tick (where
-        // the JS hand-off would normally populate it) reads as
-        // "unchanged" instead of null-vs-empty "dirty".
-        routeEditOriginalName = routeEditName;
-        routeEditInitialCoords = System.Array.Empty<double[]>();
-        routeEditCoords = System.Array.Empty<double[]>();
-        routeEditStats = "0 WP / 0 nm";
-        InstallEditNavGuard();
-        if (_editJs is not null)
-            await _editJs.StartRouteEditAsync();
-        // Poll stats twice a second while editing.
-        routeStatsTimer = new System.Threading.Timer(
-            _ => _ = UpdateRouteStats(), null,
-            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
+        if (!await EnterEditAsync()) return;
+        // Prefilled instead of a placeholder: the helm sees the name before
+        // the tap on Save, and can edit it in place.
+        string name = DefaultRouteName();
+        await OpenRouteEditAsync(new RouteEdit(name), name, []);
     }
 
-    private async Task CancelRouteEdit()
-    {
-        // Discarding significant work should require intent. The helm
-        // gets the Discard / Keep-editing modal whenever the current
-        // geometry or name differs from what was loaded at edit-start
-        // (fresh route: empty + suggested name; in-place edit: the
-        // saved route's waypoints + name). If nothing changed, cancel
-        // bails silently - "I have to confirm even though I made no
-        // changes" is a real helm gripe and leads to either
-        // muscle-memory tap-throughs or paranoid "did I touch
-        // anything?" double-takes.
-        int wpCount = routeEditCoords?.Length ?? 0;
-        bool dirty = IsRouteEditDirty();
-        if (dirty)
-        {
-            // Action-verb labels instead of the default "Cancel" /
-            // "Confirm": the route-edit bar already has a "Cancel"
-            // button, so a modal with "Cancel" and "Confirm" reads
-            // ambiguous ("which Cancel am I clicking?"). Explicit
-            // verbs match the question so no helm can click the
-            // wrong one under stress.
-            bool ok = await Confirmations.ConfirmAsync(
-                $"Discard route in progress ({wpCount} waypoints)?",
-                confirmLabel: "Discard",
-                cancelLabel: "Keep editing");
-            if (!ok) return;
-        }
-        if (wpCount > 0 && dirty)
-            // Quieted: 2 s instead of the default 4 s. Confirmation
-            // already happened via the Discard / Keep-editing modal,
-            // so this toast is just a "yep, gone" acknowledgement,
-            // not a warning; a longer dwell reads like an apology.
-            // Suppressed entirely when nothing was
-            // discarded (helm cancelled an untouched edit) - the
-            // toast in that case would announce work that didn't
-            // exist.
-            Toasts.Show($"Route edit cancelled ({wpCount} waypoints discarded)",
-                ToastLevel.Info, durationSec: 2);
+    /// <summary>Today's date, which sorts the list by day, with a suffix when
+    /// another route is called that. <paramref name="exceptId"/> is the route
+    /// that gets the name.</summary>
+    private string DefaultRouteName(string? exceptId = null) => UniqueRouteName.Suggest(
+        $"Route {Time.GetLocalNow():yyyyMMdd}",
+        availableRoutes.Where(r => r.Id != exceptId).Select(r => r.Name ?? ""));
 
-        routeEditMode = false;
-        routeEditId = null;
-        routeEditOriginalName = null;
-        routeEditInitialCoords = null;
-        routeEditCoords = null;
-        routeEditSourceMeta = null;
-        routeEditSourceDescription = null;
+    /// <summary>Opens <paramref name="edit"/> with these points; call it once
+    /// <see cref="EnterEditAsync"/> has made room. False when the chart could
+    /// not open the drawing, or the edit has ended meanwhile.</summary>
+    private async Task<bool> OpenRouteEditAsync(RouteEdit edit, string name, double[][] coords)
+    {
+        chartPanelOpen = false;
+        _routeEdit = edit;
+        _routeEditHold = RouteDraftStore.Hold(edit.DraftId);
+        routeEditName = name;
+        routeEditCoords = coords;
+        _routeEditOrigins = null;
+        routeEditPointLabels = null;
+        routeEditStats = RouteStats(coords);
+        bool isOpen = await OpenDrawingAsync("route", () => ReferenceEquals(_routeEdit, edit), async () =>
+        {
+            // The active route's leg line and next waypoint would lie over the
+            // drawing, and point at where they were before it. Only on the
+            // chart: the course on the server stays as it is, and so does the
+            // href the sync compares, or it would draw them again.
+            if (IsActiveRoute(edit.RouteId))
+            {
+                await SetActiveOverlayHiddenAsync(true);
+                if (!ReferenceEquals(_routeEdit, edit)) return;
+            }
+            if (coords.Length == 0) await _editJs!.StartRouteEditAsync();
+            else await _editJs!.LoadRouteForEditAsync(coords);
+        }, EndRouteEditAsync);
+        if (!isOpen) return false;
+        routeStatsTimer = new System.Threading.Timer(
+            _ => _ = MirrorRouteAsync(), null,
+            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
+        await MirrorRouteAsync();
+        return ReferenceEquals(_routeEdit, edit);
+    }
+
+    /// <summary>Ends the open edit, which asks the helm when that loses
+    /// something. False when it goes on.</summary>
+    private async Task<bool> CancelRouteEdit()
+    {
+        if (_routeEdit is not { } edit) return true;
+        if (!await MayEndEditAsync("route", RouteSaves, () => _routeEdit, MirrorRouteAsync,
+                () => edit.IsUnsaved(routeEditName, routeEditCoords),
+                () => $"{routeEditCoords.Length} waypoints")) return false;
+        if (!ReferenceEquals(_routeEdit, edit)) return true;
+        int discarded = edit.IsUnsaved(routeEditName, routeEditCoords) ? routeEditCoords.Length : 0;
+        await EndRouteEditForGoodAsync(edit);
+        // Shorter than the default: the helm just confirmed it.
+        if (discarded > 0)
+            Toasts.Show($"Route edit cancelled ({discarded} waypoints discarded)", ToastLevel.Info, durationSec: 2);
+        return true;
+    }
+
+    /// <summary>Ends <paramref name="edit"/>, the open one, and drops its
+    /// draft, which no start is to offer: held until it is gone.</summary>
+    private async Task EndRouteEditForGoodAsync(RouteEdit edit)
+    {
+        using var held = RouteDraftStore.Hold(edit.DraftId);
+        await EndRouteEditAsync();
+        if (!edit.HasDraft) return;
+        edit.DraftDropped();
+        await ClearRouteDraftAsync(edit.DraftId);
+    }
+
+    /// <summary>Drops the draft of an edit. Best effort: one that stays is
+    /// offered once more, and the helm discards it then.</summary>
+    private async Task ClearRouteDraftAsync(string? id)
+    {
+        try { await RouteDraftStore.ClearAsync(id); }
+        catch (Exception ex) { Logger.LogHandledError("[route-edit] clearing a draft failed", ex); }
+    }
+
+    /// <summary>Ends the open route edit without a question: its drawing and
+    /// panel go, and the active route is drawn again, which this
+    /// does not wait for: another edit can start right away.</summary>
+    private async Task EndRouteEditAsync()
+    {
+        if (_routeEdit is null) return;
+        _routeEdit = null;
+        _routeEditHold?.Dispose();
+        routeEditCoords = [];
+        _routeEditOrigins = null;
         routeEditPointLabels = null;
         routeStatsTimer?.Dispose();
         routeStatsTimer = null;
-        RemoveEditNavGuard();
-        // Clear the persisted draft: the helm explicitly threw the
-        // edit away, so the restore prompt should NOT show on next
-        // load. Best-effort - a failure here just means the prompt
-        // appears once and the helm taps Discard to clean it up.
-        try { await RouteDraftStore.ClearAsync(); }
-        catch (Exception) { }
-        if (_editJs is not null)
-            await _editJs.StopRouteEditAsync();
-
-        // If we were editing the active route, EditRoute hid the
-        // active-route overlay to avoid double-drawing. Clear the
-        // suppression flag FIRST so the subsequent setActiveRoute
-        // call from SyncActiveRouteAsync isn't no-op'd by the gate
-        // we added in JS, then re-fetch and redraw from
-        // Data.ActiveRouteHref.
-        if (_routeJs is not null)
-            await _routeJs.SetActiveOverlayHiddenAsync(false);
-        if (Data.ActiveRouteHref is not null)
+        try
         {
-            try
+            if (_editJs is not null) await _editJs.StopRouteEditAsync();
+        }
+        catch (JSException ex) { Toasts.LogException(ex, "Close the route drawing"); }
+        // Another edit can have started meanwhile, and keep it hidden. Before
+        // the redraw: while it is hidden, the chart ignores the active route
+        // it is given.
+        if (!IsActiveRoute(_routeEdit?.RouteId))
+        {
+            try { await SetActiveOverlayHiddenAsync(false); }
+            catch (JSException ex) { Toasts.LogException(ex, "Show the active route again"); }
+        }
+        _ = RedrawActiveRouteAsync();
+    }
+
+    /// <summary>Draws the active route as the sync has it: a change to its
+    /// points reaches it through the store, with a draw of its own. Not
+    /// while the page is still drawing its first resources, which such
+    /// changes wait for: it is fetched then.</summary>
+    private async Task RedrawActiveRouteAsync()
+    {
+        if (_activeRouteSync is null || Data.ActiveRouteHref is null) return;
+        try
+        {
+            if (_resourceBootstrapDone.Task.IsCompleted) await _activeRouteSync.ResetAsync();
+            else await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true);
+        }
+        catch (JSDisconnectedException) { }
+        // The next data tick draws what this did not get to.
+        catch (Exception ex) { Logger.LogHandledError("[route-edit] redraw of the active route failed", ex); }
+    }
+
+    private bool IsActiveRoute(string? id) =>
+        !string.IsNullOrEmpty(id) && Data.ActiveRouteHref?.EndsWith($"/{id}", StringComparison.Ordinal) == true;
+
+    /// <summary>At the start of the page, offers every draft that is still
+    /// kept, newest first: the save it was made for did not get through, or
+    /// the page was closed before the answer. Restore opens it and leaves the
+    /// older ones for next time, Discard goes on to the next, and Cancel (Esc,
+    /// a tap beside it) keeps them all.</summary>
+    private async Task MaybeShowRouteDraftRestoreAsync()
+    {
+        IReadOnlyList<RouteDraft> drafts;
+        try { drafts = await RouteDraftStore.LoadAsync(); }
+        catch (Exception) { return; }   // best-effort
+        // Not on a page the helm has left, where nothing ends a restored edit.
+        for (int i = drafts.Count - 1; i >= 0 && !_disposing; i--)
+        {
+            var draft = drafts[i];
+            var choice = await Confirmations.ChooseAsync(RestoreQuestion(draft), ["Restore", "Discard"]);
+            if (choice is not ("Restore" or "Discard")) return;
+            // The question can stay open for long, and the other tabs of the
+            // app ask it at their start too.
+            using var taken = await RouteDraftStore.TakeAsync(draft);
+            if (taken is null)
+                Toasts.Info($"Route draft '{DraftLabel(draft)}' was opened, saved or discarded in another tab meanwhile");
+            else if (choice == "Restore")
             {
-                if (_activeRouteSync is not null)
-                    await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true);
+                await RestoreRouteDraftAsync(draft);
+                return;
             }
-            catch (JSDisconnectedException) { }
+            else
+            {
+                await ClearRouteDraftAsync(draft.Id);
+                Toasts.Info("Route draft discarded");
+            }
         }
     }
 
-    /// <summary>True when the current edit-mode geometry or name
-    /// differs from what was loaded at edit-start. Drives the
-    /// Cancel-without-confirm path: an unchanged edit is safe to
-    /// discard silently. Geometry comparison reuses the same shallow
-    /// CoordsEqual helper as UpdateRouteStats - exact match required
-    /// (so a marker that was dragged and then dragged back to the
-    /// same fix still reads as dirty until the helm explicitly
-    /// re-snaps, which matches the helm's expectation that "I moved
-    /// it" is an edit even if the final position is identical).</summary>
-    private bool IsRouteEditDirty()
-    {
-        // Coords have changed: any add/remove/move or reverse counts.
-        if (!CoordsEqual(routeEditCoords, routeEditInitialCoords)) return true;
-        // Name has changed: covers the "open existing route, just
-        // rename, cancel" flow. routeEditOriginalName is set to the
-        // initial name in every entry point so empty != non-empty
-        // also reads as dirty.
-        if ((routeEditName ?? "") != (routeEditOriginalName ?? "")) return true;
-        return false;
-    }
+    private static string DraftLabel(RouteDraft draft) =>
+        string.IsNullOrWhiteSpace(draft.Name) ? "(unnamed)" : draft.Name;
 
-    /// <summary>App-start prompt: when a route draft survived the
-    /// previous session (save failed, accidental refresh, etc.),
-    /// ask the helm whether to restore it or discard. Skips
-    /// silently when no draft exists or it's degenerate (less than
-    /// 2 vertices). Restore enters the same edit mode the helm
-    /// would reach via Add Route or the Layers-panel Edit button;
-    /// Discard clears the draft and the prompt won't show again.
-    /// Cancel (Esc / backdrop click) keeps the draft for next
-    /// time - the helm hasn't decided yet.</summary>
-    private async Task MaybeShowRouteDraftRestoreAsync()
+    private string RestoreQuestion(RouteDraft draft)
     {
-        RouteDraft? draft;
-        try { draft = await RouteDraftStore.LoadAsync(); }
-        catch (Exception) { return; }   // best-effort
-        if (draft is null || draft.Coords.Length < 2) return;
-
         // Format "from N min ago" so the helm has a sense of how
         // stale the work is. Falls back to a raw timestamp if the
         // saved-at parse fails - malformed but non-empty drafts
@@ -231,94 +231,24 @@ public partial class Map
             System.Globalization.DateTimeStyles.RoundtripKind,
             out var savedAt))
         {
-            var ago = DateTime.UtcNow - savedAt;
+            var ago = Time.GetUtcNow().UtcDateTime - savedAt;
             when = ago.TotalMinutes < 1 ? "less than a minute ago"
                 : ago.TotalMinutes < 60 ? $"{(int)ago.TotalMinutes} min ago"
                 : ago.TotalHours < 24 ? $"{(int)ago.TotalHours} h ago"
                 : $"{(int)ago.TotalDays} d ago";
         }
 
-        string nameOrFallback = string.IsNullOrWhiteSpace(draft.Name)
-            ? "(unnamed)"
-            : draft.Name;
-        string question = $"Restore unsaved route '{nameOrFallback}' "
-            + $"({draft.Coords.Length} waypoints, {when})?";
-        var choice = await Confirmations.ChooseAsync(question, ["Restore", "Discard"]);
-        if (choice == "Restore")
-        {
-            await RestoreRouteDraftAsync(draft);
-        }
-        else if (choice == "Discard")
-        {
-            try { await RouteDraftStore.ClearAsync(); }
-            catch (Exception) { }
-            Toasts.Info("Route draft discarded");
-        }
-        // Cancel (null) -> keep draft for next time. The helm
-        // hasn't decided yet.
+        return $"Restore unsaved route '{DraftLabel(draft)}' "
+            + $"({draft.Coords.Length} waypoints, {when})? "
+            + "The server did not confirm its last save, so it may have it already";
     }
 
-    /// <summary>Re-enter route-edit mode with the draft's coords +
-    /// name + (optional) source-route id. Path mirrors
-    /// <see cref="EditRoute"/> for an existing route or
-    /// <see cref="StartRouteEdit"/> for a fresh one; we don't call
-    /// either directly because both reset state we want to control
-    /// (StartRouteEdit clobbers the name; EditRoute requires a
-    /// SignalkRoute that may no longer exist server-side if the
-    /// helm deleted it from another plotter mid-edit).</summary>
     private async Task RestoreRouteDraftAsync(RouteDraft draft)
     {
-        if (_editJs is null)
-        {
-            Toasts.Error("Can't restore - map isn't ready yet.");
-            return;
-        }
-        // If the draft references a server-side route, verify it
-        // still exists. A deleted-on-another-plotter source means
-        // we treat the draft as a "create new" with the saved
-        // coords - losing the in-place link is the lesser evil
-        // vs. crashing the save flow against a non-existent id.
-        string? routeId = draft.RouteId;
-        if (!string.IsNullOrEmpty(routeId)
-            && !availableRoutes.Any(r => r.Id == routeId))
-        {
-            routeId = null;
-        }
-
-        fabMenuOpen = false;
-        contextMenuVisible = false;
-        await SuspendAnchorPanelForEditAsync();
-        routeEditMode = true;
-        routeEditId = routeId;
-        routeEditName = draft.Name ?? "";
-        routeEditOriginalName = routeEditName;
-        // The draft's meta is already lined up with its coords, which
-        // load as the edit's "source" geometry (origins 0..n-1).
-        routeEditSourceMeta = draft.PointMeta;
-        routeEditSourceDescription = draft.Description;
-        // Use the draft as the baseline for "no edits made" - the
-        // helm chose to restore THIS state, so re-cancelling it
-        // immediately shouldn't prompt for confirmation.
-        routeEditInitialCoords = draft.Coords.Select(c => (double[])c.Clone()).ToArray();
-        routeEditCoords = draft.Coords;
-        routeEditStats = $"{draft.Coords.Length} WP";   // refreshed by next poll tick
-        InstallEditNavGuard();
-        try
-        {
-            await _editJs.StartRouteEditAsync();
-            await _editJs.LoadRouteForEditAsync(draft.Coords);
-        }
-        catch (JSDisconnectedException) { return; }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            Toasts.LogException(ex, "Restore");
-            return;
-        }
-        routeStatsTimer = new System.Threading.Timer(
-            _ => _ = UpdateRouteStats(), null,
-            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
-        await UpdateRouteStats();
-        Toasts.Success($"Restored route draft ({draft.Coords.Length} waypoints)");
+        if (!await EnterEditAsync()) return;
+        // When the route it was an edit of is gone, its save says so.
+        if (await OpenRouteEditAsync(new RouteEdit(draft), draft.Name ?? "", draft.Coords))
+            Toasts.Success($"Restored route draft ({draft.Coords.Length} waypoints)");
     }
 
     /// <summary>JS-invokable entry point for the "Edit" button on the
@@ -336,467 +266,341 @@ public partial class Map
 
     private async Task EditRoute(SignalkRoute route)
     {
-        if (_editJs is null || _routeJs is null || route.Feature?.Geometry is null) return;
-
-        // Convert GeoJSON [lon, lat] to Leaflet [lat, lon]. Unusable
-        // positions are skipped; Save would drop them from the server
-        // copy, so say so before the helm edits.
-        // A route with fewer than two usable positions has nothing to
-        // edit; opening an empty editor would read as "route lost".
-        var coords = ParseRouteCoords(route);
-        var raw = route.Feature.Geometry.Coordinates;
-        string label = string.IsNullOrEmpty(route.Name) ? route.Id : route.Name;
-        if (coords.Length < 2)
-        {
-            Toasts.Error($"Route '{label}' has no readable geometry; can't edit it");
-            return;
-        }
-        int skipped = raw.ValueKind == JsonValueKind.Array ? raw.GetArrayLength() - coords.Length : 0;
-        if (skipped > 0)
-            Toasts.Warning($"Route '{label}' has {skipped} invalid waypoint(s); they are left out and Save removes them");
-
-        await SuspendAnchorPanelForEditAsync();
-        routeEditMode = true;
-        routeEditId = route.Id;                 // save will PUT in place
-        routeEditName = route.Name ?? "";
-        routeEditSourceMeta = OnaPlotter.Utilities.RoutePointMetaMerge.ForParsedRoute(route);
-        routeEditSourceDescription = string.IsNullOrWhiteSpace(route.Description)
-            ? route.Feature.Properties?.Description
-            : route.Description;
-        routeEditOriginalName = routeEditName;  // baseline for SaveAsCopy
-        // Snapshot the loaded geometry so cancel can detect "no
-        // edits made" and skip the Discard / Keep-editing prompt.
-        // Deep-copy each row - the inner arrays would otherwise
-        // shadow-update when the helm drags a waypoint. Also seed
-        // routeEditCoords with a separate copy so the dirty check
-        // works before the first stats-poll tick (otherwise null vs
-        // initial would read as dirty on an immediate cancel).
-        routeEditInitialCoords = coords.Select(c => (double[])c.Clone()).ToArray();
-        routeEditCoords = coords.Select(c => (double[])c.Clone()).ToArray();
-        chartPanelOpen = false; // Close layers panel so user can see the map.
-        // Same reason as in StartRouteEdit: the right-click menu may
-        // still be open when the helm reaches Edit via "click route
-        // -> Edit"; close it so it doesn't float over the edit
-        // overlay.
-        contextMenuVisible = false;
-        InstallEditNavGuard();
-
-        // Editing the currently-active route: hide the active-route
-        // overlay (the leg polyline + next-waypoint marker) during the
-        // edit so it doesn't overlap the edit-mode polyline in a
-        // different colour and confuse the helm. The server-side
-        // course state stays active throughout - this is a purely
-        // visual suppression.
-        //
-        // CRITICAL: do NOT reset lastActiveRouteHref here. The href on
-        // the server hasn't changed (same route id), so on the next
-        // data tick SyncActiveRouteAsync's gate
-        // (`currentHref == lastActiveRouteHref`) keeps the sync silent
-        // and the active overlay stays cleared. Resetting it would
-        // make the gate fire as "route changed" and immediately
-        // redraw the overlay we just hid - the bug fix this comment
-        // protects against. CancelRouteEdit + SaveRouteCoreInner
-        // restore via SyncActiveRouteAsync(force: true) which bypasses
-        // the gate and re-fetches the (possibly edited) coordinates.
-        if (Data.ActiveRouteHref is string activeHref
-            && activeHref.EndsWith($"/{route.Id}", StringComparison.Ordinal))
-        {
-            // setActiveOverlayHidden(true) does the clearActiveRoute
-            // AND clears the course-line + sets the JS-side suppress
-            // flag so applyFrame stops redrawing the leg / bearing /
-            // XTE tick on every position update. Without the flag the
-            // course-line would otherwise tick along against the OLD
-            // next-waypoint coordinates, pointing the helm at stale
-            // geometry that the edit is in the middle of changing.
-            await _routeJs.SetActiveOverlayHiddenAsync(true);
-        }
-
-        await _editJs.LoadRouteForEditAsync(coords);
-        routeStatsTimer = new System.Threading.Timer(
-            _ => _ = UpdateRouteStats(), null,
-            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
-        await UpdateRouteStats();
+        // Now, not after the helm has given up another edit for it.
+        if (!HasPointsToEdit(route, out _) || !await EnterEditAsync()) return;
+        // Another client may have changed it while the helm was asked.
+        route = ResourceStore.GetRoute(route.Id) ?? route;
+        if (!HasPointsToEdit(route, out var coords)) return;
+        int unreadable = route.Feature!.Geometry!.Coordinates is { ValueKind: JsonValueKind.Array } points
+            ? points.GetArrayLength() - coords.Length
+            : 0;
+        if (unreadable > 0)
+            Toasts.Warning($"Route '{RouteLabel(route)}' has {unreadable} invalid waypoint(s); they are left out and Save removes them");
+        await OpenRouteEditAsync(new RouteEdit(route, coords, leavesOut: unreadable > 0), route.Name ?? "", coords);
     }
 
-    private async Task UpdateRouteStats()
+    /// <summary>Whether a route can be edited: an empty editor would read as
+    /// "route lost". Tells the helm when not.</summary>
+    /// <param name="route">The route.</param>
+    /// <param name="coords">Its readable points in Leaflet order.</param>
+    private bool HasPointsToEdit(SignalkRoute route, out double[][] coords)
     {
-        if (_editJs is null) return;
-        // Fetch the live edit coords; derive stats (count + total NM)
-        // here in C# so the haversine math lives in one place per the
-        // project rule, with no extra JS round-trip.
-        var state = await _editJs.GetEditRouteStateAsync();
-        var coords = state?.Coords;
-        bool dirty = false;
-        if (coords is not null)
-        {
-            int wpCount = coords.Length;
-            double nm = wpCount >= 2
-                ? OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coords) / 1852.0
-                : 0;
-            var s = $"{wpCount} WP / {nm:F1} nm";
-            if (s != routeEditStats) { routeEditStats = s; dirty = true; }
-        }
-        if (coords is not null && !CoordsEqual(coords, routeEditCoords))
-        {
-            routeEditCoords = coords;
-            dirty = true;
-            // No draft persistence in this sub-second poll: it would be
-            // wasteful AND surface a restore prompt for edits the helm
-            // never tried to save. Persist happens once at the start of
-            // SaveRouteCoreInner (so a failed API call leaves the work
-            // on disk) and is cleared on success / cancel.
-            // Tap-and-walk-away leaves no draft.
-        }
-        if (state is not null)
-        {
-            // Panel row text: the source route's point names /
-            // descriptions, following their points through the edit.
-            var labels = routeEditSourceMeta is null
-                ? null
-                : OnaPlotter.Utilities.RoutePointLabels.Build(
-                    OnaPlotter.Utilities.RoutePointMetaMerge.Apply(routeEditSourceMeta, state.Origins, state.Coords.Length),
-                    state.Coords.Length);
-            if (labels is not null && !OnaPlotter.Utilities.RoutePointLabels.Any(labels)) labels = null;
-            bool same = labels is null
-                ? routeEditPointLabels is null
-                : routeEditPointLabels is not null && labels.SequenceEqual(routeEditPointLabels);
-            if (!same) { routeEditPointLabels = labels; dirty = true; }
-        }
-        if (dirty) await InvokeAsync(StateHasChanged);
+        coords = ParseRouteCoords(route);
+        if (coords.Length >= 2) return true;
+        Toasts.Error($"Route '{RouteLabel(route)}' has no readable geometry; can't edit it");
+        return false;
     }
 
-    private async Task RemoveRouteWaypoint(int index)
+    private static string RouteLabel(SignalkRoute route) => string.IsNullOrEmpty(route.Name) ? route.Id : route.Name;
+
+    private static string RouteStats(double[][] coords) =>
+        $"{coords.Length} WP / {RouteProgress.TotalDistanceMeters(coords) / 1852.0:F1} nm";
+
+    /// <summary>Reads the drawing into the panel. False when it cannot be
+    /// read, or its edit has ended. It keeps no draft: twice a second would be
+    /// wasteful, and an edit the helm never tried to save would be offered at
+    /// the next start.</summary>
+    private async Task<bool> MirrorRouteAsync()
     {
-        if (_editJs is null) return;
-        await _editJs.RemoveRouteEditWaypointAsync(index);
-        await UpdateRouteStats();
+        if (_editJs is null || _routeEdit is not { } edit) return false;
+        RouteEditState? state;
+        try { state = await _editJs.GetEditRouteStateAsync(); }
+        catch (JSException) { return false; }   // the next poll reads it again
+        if (state is null || !ReferenceEquals(_routeEdit, edit)) return false;
+        bool isMoved = !StoredPoints.Same(state.Coords, routeEditCoords);
+        bool isReordered = _routeEditOrigins is null || !state.Origins.AsSpan().SequenceEqual(_routeEditOrigins);
+        if (!isMoved && !isReordered) return true;
+        if (isMoved)
+        {
+            routeEditCoords = state.Coords;
+            routeEditStats = RouteStats(state.Coords);
+        }
+        _routeEditOrigins = state.Origins;
+        // The names of the source route's points follow them through the edit.
+        routeEditPointLabels = edit.SourceMeta is { } meta
+            && RoutePointLabels.Build(
+                RoutePointMetaMerge.Apply(meta, state.Origins, state.Coords.Length), state.Coords.Length) is { } labels
+            && RoutePointLabels.Any(labels)
+                ? labels
+                : null;
+        await InvokeAsync(StateHasChanged);
+        return true;
     }
 
-    /// <summary>Flip the waypoint order in place. JS owns the array;
-    /// the next stats-poll tick mirrors the new order back into
-    /// routeEditCoords so the panel's numbered list re-renders.</summary>
-    private async Task ReverseEditRoute()
-    {
-        if (_editJs is null) return;
-        await _editJs.ReverseEditRouteAsync();
-        await UpdateRouteStats();
-    }
+    private Task RemoveRouteWaypoint(int index) =>
+        ChangeDrawingAsync("route", js => js.RemoveRouteEditWaypointAsync(index), MirrorRouteAsync);
 
-    // Save + optional auto-activate are the same pipeline; SaveRoute
-    // just stops there, SaveRouteAndGo threads `activate:true` through
-    // so the Layers-panel detour isn't needed for the single most
-    // common follow-up step. SaveRouteAsCopy clears routeEditId before
-    // hitting SaveRouteCore so the save path takes the POST (create)
-    // branch instead of the PUT (update-in-place) branch - the
-    // current geometry lands as a NEW route on the server, leaving
-    // the original untouched.
+    /// <summary>Reverses the order of the waypoints.</summary>
+    private Task ReverseEditRoute() =>
+        ChangeDrawingAsync("route", static js => js.ReverseEditRouteAsync(), MirrorRouteAsync);
+
+    // Save & Go is a save that starts the navigation afterwards. A copy is a
+    // new route: the drawing lands beside the original, which stays as it is.
     private Task SaveRoute() => SaveRouteCore(activate: false);
     private Task SaveRouteAndGo() => SaveRouteCore(activate: true);
+    private Task SaveRouteAsCopy() => SaveRouteCore(activate: false, asCopy: true);
 
-    private Task SaveRouteAsCopy()
+    // The save under way, or the last one, is on the server; for what the
+    // helm is told when it is given up.
+    private bool _routeStored;
+
+    private Task SaveRouteCore(bool activate, bool asCopy = false) => RouteSaves.RunAsync(ct =>
     {
-        // Clearing routeEditId here is intentional: SaveRouteCoreInner
-        // reads it as "edit-in-place vs create-fresh". A copy is a
-        // create. The "(copy)" suffix only appends when the helm
-        // hasn't customised the name - if they typed "Better Plan"
-        // we keep it as-is; if the field still shows the source
-        // route's name, we auto-disambiguate so the Layers list
-        // doesn't end up with two entries called "Approach via X".
-        if (routeEditOriginalName is not null
-            && routeEditName == routeEditOriginalName
-            && routeEditName.Length > 0
-            && !routeEditName.EndsWith(" (copy)", StringComparison.Ordinal))
-        {
-            routeEditName += " (copy)";
-        }
-        routeEditId = null;
-        return SaveRouteCore(activate: false);
-    }
+        _routeStored = false;
+        return SaveRouteCoreInner(activate, asCopy, ct);
+    });
 
-    private async Task SaveRouteCore(bool activate)
+    // Only a save that succeeded ends the edit: after any other the drawing is
+    // still there to correct or to save again, and Cancel is one tap away.
+    private async Task SaveRouteCoreInner(bool activate, bool asCopy, CancellationToken ct)
     {
-        if (module is null) return;
-        // Stale-flag escape hatch: if the previous save threw before
-        // its try/finally cleared _saveInFlight (or hung > 30 s in
-        // a JS call), force-reset and proceed. Without this the Save
-        // button stays silently disabled until the page is reloaded.
-        if (_saveInFlight)
+        if (_routeEdit is not { } edit) return;
+        if (_editJs is null)
         {
-            var heldFor = (DateTime.UtcNow - _saveInFlightStartedUtc).TotalSeconds;
-            if (heldFor < SaveInFlightTimeoutSec) return;
-            Logger.LogHandledError($"[SaveRoute] _saveInFlight stuck for {heldFor:F0}s; resetting.");
+            Toasts.Error(ChartNotReady);
+            return;
         }
-        _saveInFlight = true;
-        _saveInFlightStartedUtc = DateTime.UtcNow;
-        try
+        // Of this edit, whatever is open once the drawing is read.
+        string entered = routeEditName;
+        string? existingId = asCopy ? null : edit.RouteId;
+        var destination = CourseDestination;
+
+        RouteEditState? drawn;
+        try { drawn = await _editJs.GetEditRouteStateAsync(); }
+        catch (JSException ex)
         {
-            await SaveRouteCoreInner(activate);
+            Toasts.LogException(ex, "Read route");
+            return;
         }
-        finally
+        // Given up, or its edit was ended: there is nothing to save.
+        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return;
+        if (drawn is null)
         {
-            _saveInFlight = false;
-            try { await InvokeAsync(StateHasChanged); }
-            catch (ObjectDisposedException) { }
+            Toasts.Error("The drawing could not be read, so nothing was saved");
+            return;
         }
-    }
-
-    private async Task SaveRouteCoreInner(bool activate)
-    {
-        if (_editJs is null) return;
-
-        // The wrapper swallows the disposal exceptions and returns
-        // null; the JSException catch stays so a real JS bug
-        // surfaces as a toast rather than freezing the save flow.
-        OnaPlotter.Services.Js.RouteEditState? editState = null;
-        try { editState = await _editJs.GetEditRouteStateAsync(); }
-        catch (JSException ex) { Toasts.LogException(ex, "Read route"); }
-        double[][]? coords = editState?.Coords;
-
-        SignalkRoute? newRoute = null;
-        bool ok = false;
-        try
+        double[][] coords = drawn.Coords;
+        if (coords.Length < 2)
         {
-            if (coords is null || coords.Length < 2)
+            Toasts.Warning("Add at least 2 waypoints before saving");
+            return;
+        }
+        // A route that had no name keeps none.
+        string name =
+            string.IsNullOrWhiteSpace(entered) && (existingId is null || !edit.IsOpenedName(entered))
+                ? DefaultRouteName(existingId ?? edit.NewId)
+            : asCopy ? edit.CopyName(entered)
+            : entered;
+        // The names and descriptions of the points follow them through moves,
+        // inserts, deletes and reverse.
+        var pointMeta = RoutePointMetaMerge.Apply(edit.SourceMeta, drawn.Origins, coords.Length);
+        var changes = existingId is null
+            ? edit.NewRoute(name, coords, pointMeta)
+            : edit.Changes(name, coords, pointMeta);
+        if (changes.IsEmpty && !activate)
+        {
+            if (edit.PendingCopy is { } pending)
             {
-                // Save button is disabled in this state, but belt-and-braces
-                // in case a race gets us here anyway (keyboard shortcut, JS
-                // interop lag). Toast so the helm knows WHY nothing saved.
-                if (coords is not null)
-                    // Warning, not Info: this is a guard rejecting the
-                    // helm's save attempt, not an informational status.
-                    // Severity should match the colour the helm reads
-                    // ("yellow = something needs your attention").
-                    Toasts.Warning("Add at least 2 waypoints before saving");
+                Toasts.Warning($"Nothing was changed on the route, but the copy '{pending}' got no answer and may not have been saved: Save copy again, or cancel");
                 return;
             }
-            // Empty name -> date-stamped default. yyyyMMdd is monotonically
-            // sortable in the routes list, which matters more than time-of-day
-            // (most users create a few routes per day; "Route 14:30" starts
-            // to look identical after a week). The Suggest helper appends a
-            // " (N)" suffix if a route with that name already exists - self
-            // is excluded by id so an in-place edit isn't disambiguated
-            // against its own pre-edit name.
-            string name = string.IsNullOrWhiteSpace(routeEditName)
-                ? OnaPlotter.Utilities.UniqueRouteName.Suggest(
-                    $"Route {DateTime.Now:yyyyMMdd}",
-                    availableRoutes.Where(r => r.Id != routeEditId).Select(r => r.Name ?? string.Empty))
-                : routeEditName;
-            string? existingId = routeEditId;
-            // Source point names / descriptions follow their points
-            // through moves, inserts, deletes and reverse.
-            var pointMeta = OnaPlotter.Utilities.RoutePointMetaMerge.Apply(
-                routeEditSourceMeta, editState?.Origins, coords.Length);
-            string? description = routeEditSourceDescription;
-            // newRouteId captures the id either way:
-            //   - edit flow: the same id we started with
-            //   - fresh flow: the uuid the server returns in the
-            //     POST response (via PostCreateAsync)
-            // Used below to locate the route in the refreshed list
-            // without a list-diff heuristic that was racy in
-            // multi-client setups.
-            string? newRouteId = null;
-            string? errMsg = null;
-            // Local flag so the failure-toast branch below doesn't
-            // need to inspect the global toast stack (which would
-            // mistake an unrelated Info/Success toast for "we
-            // already toasted this error" and silently swallow the
-            // save failure).
-            bool errorToasted = false;
-
-            // Persist the draft BEFORE the API call so a failed save
-            // (no network, not logged in, server 5xx) leaves the
-            // helm's work on disk for the next-page-load restore
-            // prompt. Cleared on success below; intentionally NOT
-            // cleared on failure - the whole point of the draft is
-            // that it survives the failure path. Best-effort: a
-            // localStorage write failure (full disk, quota) is
-            // non-fatal; the helm just doesn't get the restore prompt
-            // if the save then also fails, which matches the
-            // pre-feature behaviour.
-            try
-            {
-                var draft = new RouteDraft(
-                    RouteId: existingId,
-                    Name: name,
-                    Coords: coords,
-                    SavedAtIso: DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-                    PointMeta: pointMeta,
-                    Description: description);
-                await RouteDraftStore.SaveAsync(draft);
-            }
-            catch (Exception) { /* swallow: see comment above */ }
-
-            try
-            {
-                if (existingId is not null)
-                {
-                    // Over the route as the server holds it, so the PUT
-                    // keeps what the edit does not write; a route gone
-                    // from the store (deleted elsewhere) saves as edited.
-                    var stored = ResourceStore.GetRoute(existingId) ?? new SignalkRoute { Id = existingId };
-                    var r = await RouteApi.UpdateAsync(stored, name, coords, pointMeta, description);
-                    ok = r.Success;
-                    if (!ok) errMsg = r.Error;
-                    if (ok) newRouteId = existingId;
-                }
-                else
-                {
-                    var r = await RouteApi.SaveAsync(name, coords, pointMeta, description);
-                    ok = r.Success;
-                    if (!ok) errMsg = r.Error;
-                    if (ok) newRouteId = r.Value;
-                }
-            }
-            catch (Exception ex)
-            {
-                Toasts.LogException(ex, "Save route");
-                ok = false; errMsg = ex.Message;
-                errorToasted = true;
-            }
-
-            if (ok)
-            {
-                Toasts.Success($"Saved route '{name}' ({coords.Length} waypoints)");
-                // Drop the persisted draft: the work is now safely
-                // on the server, so the restore prompt should NOT
-                // show on next load. Best-effort - a failure here
-                // just means the prompt appears once and the helm
-                // taps Discard.
-                try { await RouteDraftStore.ClearAsync(); }
-                catch (Exception) { }
-                // Reload the list so the newly-saved route shows up
-                // in Layers / search / route-switcher. The route
-                // id we already have (from the server response or
-                // the edit-in-place known id) is the source of
-                // truth for finding the object; no list diff.
-                availableRoutes = await SafeLoad(() => RouteApi.GetAllAsync(), "routes") ?? availableRoutes;
-                PrecomputeRouteBounds();
-
-                newRoute = !string.IsNullOrEmpty(newRouteId)
-                    ? availableRoutes.FirstOrDefault(r => r.Id == newRouteId)
-                    : null;
-
-                if (existingId is not null && newRoute is not null && _routeJs is not null)
-                {
-                    // Edit-in-place redraw: wipe the old polyline
-                    // so the geometry change takes effect. JSException
-                    // is benign here - the next addRoute replaces it.
-                    try { await _routeJs.RemoveRouteAsync(existingId); }
-                    catch (JSException) { /* next addRoute replaces it */ }
-                    if (enabledRoutes.Contains(existingId))
-                    {
-                        try { await AddRouteToMap(newRoute); }
-                        catch (JSException ex) { Toasts.LogException(ex, "Display route"); }
-                    }
-
-                    // If the saved route is currently the active course,
-                    // force the active-route polyline + next-waypoint
-                    // marker to refetch from the new geometry. The href
-                    // didn't change (same id), so the default href-diff
-                    // sync would skip the refetch and the active overlay
-                    // would still render the OLD coordinates - which is
-                    // exactly what the helmsman sees on Save+Go after
-                    // editing the route they're already navigating.
-                    if (Data.ActiveRouteHref is string href
-                        && href.EndsWith($"/{existingId}", StringComparison.Ordinal))
-                    {
-                        try
-                        {
-                            if (_activeRouteSync is not null)
-                                await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true);
-                        }
-                        catch (JSDisconnectedException) { }
-                    }
-                }
-                else if (existingId is null && newRoute is not null && !string.IsNullOrEmpty(newRoute.Id))
-                {
-                    // Fresh save: enable and draw on the map.
-                    enabledRoutes.Add(newRoute.Id);
-                    await Settings.SetEnabledRoutesAsync(enabledRoutes);
-                    try { await AddRouteToMap(newRoute); }
-                    catch (JSException ex) { Toasts.LogException(ex, "Display route"); }
-                }
-                RebuildFilteredLayers();
-            }
-            else if (!errorToasted)
-            {
-                Toasts.Error(string.IsNullOrWhiteSpace(errMsg)
-                    ? "Failed to save route"
-                    : $"Failed to save route: {errMsg}");
-            }
-        }
-        finally
-        {
-            // Tear down the edit-mode state regardless of how the save
-            // unwound. Otherwise a JS exception above leaves the route-
-            // edit overlay + poll timer + nav-guard installed, and the
-            // user's next interaction lands on a ghost edit session.
-            routeEditMode = false;
-            routeEditId = null;
-            routeEditOriginalName = null;
-            routeEditInitialCoords = null;
-            routeEditCoords = null;
-            routeEditSourceMeta = null;
-            routeEditSourceDescription = null;
-            routeEditPointLabels = null;
-            routeStatsTimer?.Dispose();
-            routeStatsTimer = null;
-            RemoveEditNavGuard();
-            // JSException here is benign: the JS side is already torn
-            // down (the overlay rebuilds on the next init).
-            try { if (_editJs is not null) await _editJs.StopRouteEditAsync(); }
-            catch (JSException) { /* JS already torn down; overlay will go on next init */ }
-
-            // If we entered edit mode while a course was active,
-            // EditRoute hid the active-route overlay so it didn't
-            // double-draw with the edit polyline. Clear the JS
-            // suppression flag FIRST - the subsequent setActiveRoute
-            // call from SyncActiveRouteAsync would otherwise be
-            // gated to a no-op. The in-place edit branch above
-            // already force-syncs when the saved route IS the active
-            // one; this catches SaveAsCopy / failed-save / fresh-save
-            // where the original active route is still on the server
-            // but its visual was suppressed for the edit session.
-            if (_routeJs is not null)
-                await _routeJs.SetActiveOverlayHiddenAsync(false);
-            if (Data.ActiveRouteHref is not null)
-            {
-                try
-                {
-                    if (_activeRouteSync is not null)
-                        await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true);
-                }
-                catch (JSDisconnectedException) { }
-            }
+            Toasts.Info("Nothing was changed on the route");
+            await EndRouteEditForGoodAsync(edit);
+            return;
         }
 
-        // Save+Go: activate the route the user just created so the
-        // next heartbeat lights up the course HUD / alarms / leg line.
-        // Deliberately after the stopRouteEdit call so the edit overlay
-        // is gone by the time the active-route overlay appears.
-        if (activate && ok && newRoute is not null)
+        // Of its own, for it may end after the edit, when the helm left the
+        // page and came back: a draft restored meanwhile would lose its place in
+        // the store to the answer of this save.
+        using var held = RouteDraftStore.Hold(edit.DraftId);
+        RouteDraft? draft = null;
+        if (!changes.IsEmpty)
         {
-            try
+            await KeepDraftAsync();
+            if (ct.IsCancellationRequested) return;
+        }
+        ResourceWriteResult<SignalkRoute> r;
+        bool isOriginalLost = false;
+        try
+        {
+            if (existingId is not null)
             {
-                var started = await SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(newRoute.Id));
-                if (started.Success)
-                {
-                    Toasts.Success($"Navigating route '{newRoute.Name ?? newRoute.Id}'");
-                }
-                else
-                {
-                    // Save succeeded but activation didn't. Route is in
-                    // the Layers list, just not the active course. Tell
-                    // the sailor what happened AND give them the one-tap
-                    // retry via the Layers panel so they don't have to
-                    // dig for it.
-                    Toasts.Error($"Route saved but couldn't start navigation: {started.Error ?? "tap the route in Layers to activate"}");
-                }
+                edit.Sending(changes);
+                r = await ResourceStore.UpdateRouteAsync(existingId, changes, ct);
+                // Now: the answer to an earlier copy can have come meanwhile.
+                string? copy = edit.PendingCopy;
+                edit.Answered(changes, r.Outcome);
+                // The edit ends, or goes on as another new route.
+                if (copy is not null && r.Outcome is (WriteOutcome.Stored or WriteOutcome.Gone))
+                    Toasts.Warning($"The copy '{copy}' got no answer and may not have been saved: look for it in Layers");
             }
-            catch (Exception ex)
+            else
             {
-                Toasts.LogException(ex, "Route saved, but start navigation");
+                r = await edit.SaveNewAsync(ResourceStore, changes, ReadOriginalAsync, KeepDraftAsync, ct);
+                isOriginalLost = edit.IsOriginalLost;
             }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Toasts.LogException(ex, "Save route");
+            return;
+        }
+        if (!r.Success)
+        {
+            Toasts.Error((string.IsNullOrWhiteSpace(r.Error) ? "Failed to save route" : $"Failed to save route: {r.Error}")
+                + (_disposing && edit.HasDraft
+                    ? ". It is kept, and offered again the next time the chart opens"
+                    : WhatNext(r.Outcome, edit)));
+            return;
+        }
+        await FinishRouteSaveAsync();
+
+        async Task KeepDraftAsync()
+        {
+            draft = edit.Draft(existingId, name, coords, pointMeta, changes, Time.GetUtcNow().UtcDateTime);
+            await KeepRouteDraftAsync(edit, draft, ct);
+        }
+
+        // As the store has it, or else as the edit opened it, or else as the
+        // server answers, which is asked only for the edit of a draft.
+        async Task<ApiResult<SignalkRoute>?> ReadOriginalAsync()
+        {
+            if (edit.OriginalId is not { Length: > 0 } id) return null;
+            if ((ResourceStore.GetRoute(id) ?? edit.Original) is { } known) return ApiResult<SignalkRoute>.Ok(known);
+            return await RouteApi.GetAsync(id, ct);
+        }
+
+        async Task FinishRouteSaveAsync()
+        {
+            var route = r.Value;
+            // The server answered after the save was given up: the helm went
+            // on, and only learns that it is saved.
+            bool isLate = ct.IsCancellationRequested;
+            bool isDraftStored;
+            if (isLate) isDraftStored = draft is not null && edit.StoredLate(draft, route.Id, asCopy);
+            else
+            {
+                _routeStored = true;
+                isDraftStored = edit.HasDraft;
+                edit.Stored(route.Id, name, coords);
+                if (ReferenceEquals(_routeEdit, edit) && routeEditName == entered) routeEditName = name;
+            }
+            if (isDraftStored) await ClearRouteDraftAsync(edit.DraftId);
+            // The draft of a later save tells of the copy as one without an
+            // answer.
+            else if (isLate && asCopy && edit.KeptDraft is { } kept)
+                await KeepRouteDraftAsync(edit, kept, CancellationToken.None);
+
+            var points = ParseRouteCoords(route);
+            Toasts.Success((isLate ? "The save that got no answer went through after all: route" : "Saved route")
+                + $" '{RouteLabel(route)}' ({points.Length} waypoints)"
+                + (_disposing && existingId is null ? "; switch it on in Layers" : ""));
+            if (isOriginalLost)
+                Toasts.Warning("The original route is gone, or cannot be read: its altitudes and other data are not in the saved one");
+            // Before the edit closes, so that no former line is left on the
+            // chart as the current one.
+            await ShowSavedRouteAsync(route, isNew: existingId is null);
+            string? goesOn = isLate ? null : await CloseSavedRouteEditAsync(edit, ct);
+
+            if (activate && !isLate && goesOn is null && !StoredPoints.Same(points, coords))
+                Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and start it in Layers");
+            // Not once the helm went on to something else: left the chart,
+            // started another edit, or somebody set another course since the
+            // tap.
+            else if (activate && (goesOn is not null || ct.IsCancellationRequested || _disposing || ShapeEditing
+                || CourseDestination != destination))
+                Toasts.Warning(goesOn is null
+                    ? "Route saved, but navigation was not started: start it in Layers"
+                    : $"{goesOn}, and navigation was not started");
+            else if (goesOn is not null) Toasts.Warning(goesOn);
+            else if (activate) await StartSavedRouteAsync(route, ct);
+        }
+    }
+
+    /// <summary>What the helm can do about a save that failed.</summary>
+    private static string WhatNext(WriteOutcome outcome, RouteEdit edit) => outcome switch
+    {
+        // The same one: after Save copy, Save writes the original.
+        WriteOutcome.Unknown => ". The same save again writes over it",
+        WriteOutcome.Gone => ". Save again to store this drawing as a new route",
+        WriteOutcome.Changed when edit.RouteId is null => ". Save again to store this drawing beside it",
+        WriteOutcome.Changed => ". Save copy keeps yours",
+        _ => "",
+    };
+
+    /// <summary>Keeps <paramref name="draft"/> until the server has the save.
+    /// Best effort: without it the save goes on, and the helm is not offered
+    /// the work at the next start.</summary>
+    private async Task KeepRouteDraftAsync(RouteEdit edit, RouteDraft draft, CancellationToken ct)
+    {
+        try
+        {
+            await RouteDraftStore.SaveAsync(draft, ct);
+            edit.DraftKept();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { Logger.LogHandledError("[route-edit] keeping a draft failed", ex); }
+    }
+
+    /// <summary>Shows a route that was saved on the chart and in the lists,
+    /// through the queue of the store's changes, where it is already. A new
+    /// one is switched on.</summary>
+    private async Task ShowSavedRouteAsync(SignalkRoute route, bool isNew)
+    {
+        // The next chart page draws it.
+        if (_disposing) return;
+        try
+        {
+            if (isNew)
+            {
+                enabledRoutes.Add(route.Id);
+                await Settings.SetEnabledRoutesAsync(enabledRoutes);
+                // It may have been taken from there before it was switched on.
+                _routeChanges.Enqueue(route.Id);
+            }
+            // Until the page has drawn its first resources the queue waits.
+            if (_resourceBootstrapDone.Task.IsCompleted) await _routeChanges.WhenIdleAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.LogException(ex, "Display route");
+        }
+    }
+
+    /// <summary>Ends <paramref name="edit"/>, which was just saved, if it is
+    /// still the open one. Not when the helm changed the drawing meanwhile:
+    /// the edit goes on then, and what to tell the helm is returned. Nor once
+    /// the save was given up: the helm knows, and may be saving again.</summary>
+    private async Task<string?> CloseSavedRouteEditAsync(RouteEdit edit, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
+        bool isRead = await MirrorRouteAsync();
+        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
+        if (!isRead || edit.IsChanged(routeEditName, routeEditCoords)) return ChangedWhileSaving("route", isRead);
+        await EndRouteEditAsync();
+        return null;
+    }
+
+    /// <summary>Where the server steers: the active route, whatever leg it is
+    /// on, or else the point.</summary>
+    private (string? Route, double? Latitude, double? Longitude) CourseDestination =>
+        Data.ActiveRouteHref is { } href
+            ? (href, null, null)
+            : (null, Data.CourseNextPointLatitude, Data.CourseNextPointLongitude);
+
+    /// <summary>The second half of Save &amp; Go.</summary>
+    private async Task StartSavedRouteAsync(SignalkRoute route, CancellationToken ct)
+    {
+        try
+        {
+            var started = await SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id, ct: ct));
+            if (started.Success) Toasts.Success($"Navigating route '{RouteLabel(route)}'");
+            else Toasts.Error($"Route saved but couldn't start navigation: {started.Error ?? "tap the route in Layers to activate"}");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Toasts.LogException(ex, "Route saved, but start navigation");
         }
     }
 }

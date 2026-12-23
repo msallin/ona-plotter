@@ -2,14 +2,15 @@ using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Parses a single GPX 1.1 or GeoJSON RFC 7946 payload into typed
-/// route / waypoint / note / region records the Resources page can
-/// hand to the existing <c>RouteApi</c> / <c>WaypointApi</c> /
-/// <c>NoteApi</c> / <c>RegionApi</c> create methods.
+/// route / waypoint / note / region records the Resources page creates
+/// through the <c>ResourceStore</c>. What the file has but cannot be
+/// used is listed with the reason (<see cref="ImportResult.Unusable"/>).
 /// <para>
 /// Mirrors <see cref="ResourceExporter"/>'s shape conventions on
 /// the read side: GeoJSON Point + a <c>title</c> property reads as
@@ -30,12 +31,21 @@ namespace OnaPlotter.Utilities;
 /// </para>
 /// <para>
 /// GPX coordinates written with a decimal comma (some apps on devices
-/// set to a German / Swiss region) are accepted; points outside the
-/// globe are skipped. See <see cref="TryParseGpxCoordinate"/>.
+/// set to a German / Swiss region) are accepted. See
+/// <see cref="TryParseGpxCoordinate"/>.
+/// </para>
+/// <para>
+/// A route with a point that cannot be read, or is not on the chart, is
+/// not imported: a line that leaves one out has a leg nobody planned. A
+/// track goes on without such a fix, like over a gap in the recording.
 /// </para>
 /// </summary>
 public static class ResourceImporter
 {
+    private const string OffChart = "its position is missing or not on the chart";
+    private const string PointOffChart = "a waypoint of it is missing its position or not on the chart";
+    private const string TooShort = "it has fewer than 2 points on the chart";
+
     /// <summary>Sniffs the first non-whitespace byte to decide
     /// GPX vs GeoJSON. Returns null when the payload is neither
     /// (binary file, malformed, empty).</summary>
@@ -89,6 +99,7 @@ public static class ResourceImporter
 
         var routes = new List<ImportedRoute>();
         var waypoints = new List<ImportedWaypoint>();
+        var unusable = new List<UnusableItem>();
         // OnaPlotter's own export writes each rtept's point name and
         // description as stored (see ResourceExporter.RouteGpx); read
         // them back as such instead of as foreign free text.
@@ -97,23 +108,27 @@ public static class ResourceImporter
         foreach (var rte in root.Descendants(gpx + "rte"))
         {
             var coords = new List<double[]>();
-            // Parallel to coords: a skipped point skips its meta too.
             var pointMeta = new List<RoutePointMeta?>();
+            string name = Text(rte, "name") ?? "Imported route";
+            bool isWhole = true;
             foreach (var rtept in rte.Elements(gpx + "rtept"))
             {
-                if (!TryReadLatLon(rtept, out var lat, out var lon)) continue;
+                if (!TryReadLatLon(rtept, out var lat, out var lon)) { isWhole = false; break; }
                 coords.Add([lat, lon]);
                 pointMeta.Add(ownExport
                     ? StoredPointMeta(Text(rtept, "name"), Text(rtept, "desc"))
                     : RoutePointMetaFromGpx(Text(rtept, "name"), Text(rtept, "desc")));
             }
-            // < 2 points -> not a meaningful route. Skip silently;
+            if (!isWhole) unusable.Add(new($"route '{name}'", PointOffChart));
             // GPX writers occasionally emit empty rte elements as
             // header/metadata stubs.
-            if (coords.Count >= 2)
-                routes.Add(new ImportedRoute(
-                    Text(rte, "name") ?? "Imported route", Text(rte, "desc"), [.. coords],
+            else if (coords.Count == 1) unusable.Add(new($"route '{name}'", TooShort));
+            else if (coords.Count >= 2)
+            {
+                ChartPosition.JoinAcrossAntimeridian(coords);
+                routes.Add(new ImportedRoute(name, Text(rte, "desc"), [.. coords],
                     pointMeta.Exists(m => m is not null) ? [.. pointMeta] : null));
+            }
         }
 
         // Tracks: many planners (e.g. Waterway Guide) export a passage
@@ -126,33 +141,49 @@ public static class ResourceImporter
         // that write both usually describe the same passage twice and
         // the <rte> is the intent. Tracks skipped that way are counted
         // so the import toast can say so instead of dropping silently.
-        int ignoredTracks = 0;
+        int ignoredTracks = 0, lostFixes = 0;
         bool useTracks = routes.Count == 0;
         foreach (var trk in root.Descendants(gpx + "trk"))
         {
             var coords = new List<double[]>();
+            int lost = 0;
+            string name = Text(trk, "name") ?? "Imported track";
             foreach (var trkpt in trk.Elements(gpx + "trkseg").Elements(gpx + "trkpt"))
             {
                 if (TryReadLatLon(trkpt, out var lat, out var lon))
                     coords.Add([lat, lon]);
+                else lost++;
             }
-            if (coords.Count < 2) continue;
+            if (coords.Count < 2)
+            {
+                if (coords.Count + lost > 0) unusable.Add(new($"track '{name}'", TooShort));
+                continue;
+            }
             if (!useTracks) { ignoredTracks++; continue; }
+            lostFixes += lost;
+            ChartPosition.JoinAcrossAntimeridian(coords);
             coords = RouteSimplify.Rdp(coords, RouteSimplify.TrackToRouteToleranceMeters);
-            routes.Add(new ImportedRoute(
-                Text(trk, "name") ?? "Imported track", Text(trk, "desc"), [.. coords]));
+            routes.Add(new ImportedRoute(name, Text(trk, "desc"), [.. coords]));
         }
 
         foreach (var wpt in root.Descendants(gpx + "wpt"))
         {
-            if (!TryReadLatLon(wpt, out var lat, out var lon)) continue;
             var name = Text(wpt, "name");
+            if (!TryReadLatLon(wpt, out var lat, out var lon))
+            {
+                unusable.Add(new($"waypoint '{name ?? "Imported waypoint"}'", OffChart));
+                continue;
+            }
             var description = Text(wpt, "desc")
                 ?? (PredictWindRoutePoint.TryDescribe(name, out var decoded) ? decoded : null);
             waypoints.Add(new ImportedWaypoint(name ?? "Imported waypoint", description, lat, lon));
         }
 
-        return new ImportResult(routes, waypoints, [], []) { IgnoredTracks = ignoredTracks };
+        return new ImportResult(routes, waypoints, [], [], unusable)
+        {
+            IgnoredTracks = ignoredTracks,
+            LostTrackFixes = lostFixes,
+        };
 
         static bool TryReadLatLon(XElement el, out double lat, out double lon)
         {
@@ -298,6 +329,7 @@ public static class ResourceImporter
         var waypoints = new List<ImportedWaypoint>();
         var notes = new List<ImportedNote>();
         var regions = new List<ImportedRegion>();
+        var unusable = new List<UnusableItem>();
 
         var root = doc.RootElement;
         // Accept both:
@@ -305,21 +337,21 @@ public static class ResourceImporter
         //   { type: "Feature", ... }     <- single feature
         //   [ ... ]                      <- bare array of features
         if (root.ValueKind == JsonValueKind.Object
-            && root.TryGetProperty("type", out var tEl)
-            && tEl.GetString() == "FeatureCollection"
-            && root.TryGetProperty("features", out var feats))
+            && ReadString(root, "type") == "FeatureCollection"
+            && root.TryGetProperty("features", out var feats)
+            && feats.ValueKind == JsonValueKind.Array)
         {
             foreach (var f in feats.EnumerateArray())
-                Dispatch(f, routes, waypoints, notes, regions);
+                Dispatch(f, routes, waypoints, notes, regions, unusable);
         }
         else if (root.ValueKind == JsonValueKind.Object)
         {
-            Dispatch(root, routes, waypoints, notes, regions);
+            Dispatch(root, routes, waypoints, notes, regions, unusable);
         }
         else if (root.ValueKind == JsonValueKind.Array)
         {
             foreach (var f in root.EnumerateArray())
-                Dispatch(f, routes, waypoints, notes, regions);
+                Dispatch(f, routes, waypoints, notes, regions, unusable);
         }
         else
         {
@@ -327,7 +359,7 @@ public static class ResourceImporter
                 "GeoJSON root must be a Feature, FeatureCollection, or array of Features.");
         }
 
-        return new ImportResult(routes, waypoints, notes, regions);
+        return new ImportResult(routes, waypoints, notes, regions, unusable);
     }
 
     private static void Dispatch(
@@ -335,169 +367,109 @@ public static class ResourceImporter
         List<ImportedRoute> routes,
         List<ImportedWaypoint> waypoints,
         List<ImportedNote> notes,
-        List<ImportedRegion> regions)
+        List<ImportedRegion> regions,
+        List<UnusableItem> unusable)
     {
-        if (feature.ValueKind != JsonValueKind.Object) return;
-        if (!feature.TryGetProperty("geometry", out var geom)
-            || geom.ValueKind != JsonValueKind.Object) return;
-        if (!geom.TryGetProperty("type", out var typeEl)) return;
-        var type = typeEl.GetString();
-        if (type is null) return;
+        var geom = ResourceNormalizer.Field(feature, "geometry");
+        var props = ResourceNormalizer.Field(feature, "properties");
+        var coords = ResourceNormalizer.Field(geom, "coordinates");
+        var name = ReadString(props, "name");
+        var title = ReadString(props, "title");
+        var description = ReadString(props, "description");
 
-        var props = feature.TryGetProperty("properties", out var p)
-            && p.ValueKind == JsonValueKind.Object ? p : default;
-        var coords = geom.TryGetProperty("coordinates", out var c) ? c : default;
-
-        switch (type)
+        switch (ReadString(geom, "type"))
         {
             case "LineString":
                 {
-                    var ring = ReadRing(coords, out var kept);
-                    if (ring.Length < 2) return;
-                    var name = ReadString(props, "name") ?? "Imported route";
-                    var description = ReadString(props, "description");
-                    routes.Add(new ImportedRoute(name, description, ring,
-                        GeoJsonPointMeta(props, coords, kept)));
+                    name ??= "Imported route";
+                    var line = coords.ToLeafletLineString();
+                    if (coords.ValueKind != JsonValueKind.Array || line.Length < coords.GetArrayLength())
+                        unusable.Add(new($"route '{name}'", PointOffChart));
+                    else if (line.Length < 2)
+                        unusable.Add(new($"route '{name}'", TooShort));
+                    else
+                    {
+                        ChartPosition.JoinAcrossAntimeridian(line);
+                        routes.Add(new ImportedRoute(name, description, line, GeoJsonPointMeta(props, line.Length)));
+                    }
                     return;
                 }
             case "Point":
                 {
-                    if (coords.ValueKind != JsonValueKind.Array
-                        || coords.GetArrayLength() < 2
-                        || !TryReadNumber(coords[0], out double lon)
-                        || !TryReadNumber(coords[1], out double lat)) return;
                     // Title-only -> Note (matches ResourceExporter.NoteGeoJson).
                     // Name-only -> Waypoint. Both -> prefer Note (the more
                     // specific shape; SignalK Notes carry both fields).
-                    var title = ReadString(props, "title");
-                    var name = ReadString(props, "name");
-                    var description = ReadString(props, "description");
-                    if (!string.IsNullOrWhiteSpace(title))
-                    {
-                        notes.Add(new ImportedNote(title!, description, lat, lon));
-                    }
+                    name ??= "Imported waypoint";
+                    if (coords.ToLatLonPoint() is not { } at)
+                        unusable.Add(new(title is null ? $"waypoint '{name}'" : $"note '{title}'", OffChart));
+                    else if (title is not null)
+                        notes.Add(new ImportedNote(title, description, at.Latitude, at.Longitude));
                     else
-                    {
-                        waypoints.Add(new ImportedWaypoint(
-                            name ?? "Imported waypoint", description, lat, lon));
-                    }
+                        waypoints.Add(new ImportedWaypoint(name, description, at.Latitude, at.Longitude));
                     return;
                 }
-            case "Polygon":
+            case ("Polygon" or "MultiPolygon") and var type:
                 {
-                    // GeoJSON Polygon coordinates = [[outer ring], [hole], ...].
-                    // Use the outer ring; ignore holes (matches
+                    // The outer rings; holes are left out (matches
                     // ResourceExporter, which also drops holes).
-                    if (coords.ValueKind != JsonValueKind.Array
-                        || coords.GetArrayLength() < 1) return;
-                    var ring = ReadRing(coords[0]);
-                    if (ring.Length < 3) return;
-                    var name = ReadString(props, "name") ?? "Imported region";
-                    var description = ReadString(props, "description");
-                    regions.Add(new ImportedRegion(name, description, ring));
-                    return;
-                }
-            case "MultiPolygon":
-                {
-                    // [[[outer], [hole]], [[outer], ...], ...]
-                    if (coords.ValueKind != JsonValueKind.Array) return;
-                    var name = ReadString(props, "name") ?? "Imported region";
-                    var description = ReadString(props, "description");
-                    int idx = 0;
-                    foreach (var poly in coords.EnumerateArray())
+                    name ??= "Imported region";
+                    var rings = RegionApi.ExtractOuterRings(coords, type, out var unread);
+                    int flawed = rings.Count == 0 ? Math.Max(unread.Count, 1) : unread.Count;
+                    for (int i = 0; i < flawed; i++)
+                        unusable.Add(new($"region '{name}'", "its outline is not one the chart can show"));
+                    bool isHazard = ResourceNormalizer.IsMarkedHazard(props);
+                    for (int i = 0; i < rings.Count; i++)
                     {
-                        if (poly.ValueKind != JsonValueKind.Array
-                            || poly.GetArrayLength() < 1) continue;
-                        var ring = ReadRing(poly[0]);
-                        if (ring.Length < 3) continue;
                         // Suffix multi-polygon shards "<name> 2", "<name> 3"
                         // so the helm sees them as distinct rows in the
                         // Resources list. Single Polygon -> no suffix.
-                        idx++;
-                        var rname = idx == 1 ? name : $"{name} {idx}";
-                        regions.Add(new ImportedRegion(rname, description, ring));
+                        var ring = rings[i];
+                        regions.Add(new ImportedRegion(i == 0 ? name : $"{name} {i + 1}", description,
+                            ring[..PolygonGeometry.OpenLength(ring)], isHazard));
                     }
                     return;
                 }
-            default:
-                // Unknown geometry type (e.g. GeometryCollection,
-                // MultiLineString). Skip silently rather than fail
-                // the whole import for one stray feature.
+            // Not worth failing the whole import for (e.g. a
+            // GeometryCollection or a MultiLineString).
+            case var other:
+                unusable.Add(new($"'{title ?? name ?? "unnamed"}'", other is null
+                    ? "it has no place on the chart"
+                    : $"a {other} cannot be imported"));
                 return;
         }
-    }
-
-    /// <summary>Read a GeoJSON LineString or polygon-ring coordinate
-    /// array into a Leaflet-order [lat, lon] double[][].</summary>
-    private static double[][] ReadRing(JsonElement coords) => ReadRing(coords, out _);
-
-    /// <summary><see cref="ReadRing(JsonElement)"/>, also returning the
-    /// raw index of every kept position so data stored parallel to the
-    /// raw array (a route's coordinatesMeta) can be lined up with the
-    /// parsed points.</summary>
-    private static double[][] ReadRing(JsonElement coords, out int[] keptIndices)
-    {
-        keptIndices = [];
-        if (coords.ValueKind != JsonValueKind.Array) return [];
-        var pts = new List<double[]>(coords.GetArrayLength());
-        var kept = new List<int>(coords.GetArrayLength());
-        int i = 0;
-        foreach (var p in coords.EnumerateArray())
-        {
-            int index = i++;
-            // A position with a missing or non-numeric component
-            // ([8.2], [8.2, null], ["x", 47.2]) is skipped, as the chart
-            // and the exporter skip it.
-            if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() < 2
-                || !TryReadNumber(p[0], out var lon) || !TryReadNumber(p[1], out var lat)) continue;
-            // GeoJSON [lon, lat] -> Leaflet [lat, lon].
-            pts.Add([lat, lon]);
-            kept.Add(index);
-        }
-        keptIndices = [.. kept];
-        return [.. pts];
     }
 
     /// <summary>
     /// A GeoJSON route's <c>properties.coordinatesMeta</c> (Signal K's
     /// per-point <c>{ name, description }</c>, also what
     /// <see cref="ResourceExporter.RouteGeoJson"/> writes) lined up with
-    /// the kept points. Read leniently: an array that isn't one entry per
-    /// raw position is ignored rather than risk pinning a description to
+    /// the points. Read leniently: an array that isn't one entry per
+    /// point is ignored rather than risk pinning a description to
     /// the wrong point, and malformed entries read as null. Names and
     /// descriptions are trimmed and read by <see cref="StoredPointMeta"/>.
     /// Null when nothing usable is left.
     /// <code>
-    /// coordinates [[1,2], [3], [5,6]], coordinatesMeta [{name:"WP1"}, {}, {name:"Buoy A", description:"red can"}]
+    /// coordinates [[1,2], [5,6]], coordinatesMeta [{name:"WP1"}, {name:"Buoy A", description:"red can"}]
     ///   -> [null, ("Buoy A", "red can")]
     /// </code>
     /// </summary>
-    private static RoutePointMeta?[]? GeoJsonPointMeta(JsonElement props, JsonElement coords, int[] kept)
+    private static RoutePointMeta?[]? GeoJsonPointMeta(JsonElement props, int points)
     {
         if (props.ValueKind != JsonValueKind.Object
             || !props.TryGetProperty("coordinatesMeta", out var raw)) return null;
         var meta = RoutePointMeta.ReadArray(raw);
-        if (meta is null || meta.Length != coords.GetArrayLength()) return null;
-        var result = new RoutePointMeta?[kept.Length];
+        if (meta is null || meta.Length != points) return null;
+        var result = new RoutePointMeta?[points];
         bool any = false;
-        for (int i = 0; i < kept.Length; i++)
+        for (int i = 0; i < points; i++)
         {
-            var entry = meta[kept[i]];
+            var entry = meta[i];
             result[i] = StoredPointMeta(Trimmed(entry?.Name), Trimmed(entry?.Description));
             any |= result[i] is not null;
         }
         return any ? result : null;
 
         static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-    }
-
-    /// <summary>A coordinate component as a double; false for null,
-    /// strings, booleans and the rest (JsonElement.TryGetDouble throws on
-    /// those instead of returning false).</summary>
-    private static bool TryReadNumber(JsonElement value, out double number)
-    {
-        number = 0;
-        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out number);
     }
 
     private static string? ReadString(JsonElement props, string key)
@@ -519,17 +491,26 @@ public sealed record ImportedRoute(string Name, string? Description, double[][] 
     RoutePointMeta?[]? PointMeta = null);
 public sealed record ImportedWaypoint(string Name, string? Description, double Lat, double Lon);
 public sealed record ImportedNote(string Title, string? Description, double Lat, double Lon);
-public sealed record ImportedRegion(string Name, string? Description, double[][] RingLatLon);
+public sealed record ImportedRegion(string Name, string? Description, double[][] RingLatLon, bool IsHazard = false);
+
+/// <summary>What the file has but cannot be imported, and why, for the helm:
+/// <c>("route 'Home'", "it has fewer than 2 points on the chart")</c>.</summary>
+public sealed record UnusableItem(string Item, string Reason);
 
 public sealed record ImportResult(
     IReadOnlyList<ImportedRoute> Routes,
     IReadOnlyList<ImportedWaypoint> Waypoints,
     IReadOnlyList<ImportedNote> Notes,
-    IReadOnlyList<ImportedRegion> Regions)
+    IReadOnlyList<ImportedRegion> Regions,
+    IReadOnlyList<UnusableItem> Unusable)
 {
     public int TotalCount => Routes.Count + Waypoints.Count + Notes.Count + Regions.Count;
 
     /// <summary>GPX tracks not imported because the file already had
     /// usable routes; surfaced in the import toast.</summary>
     public int IgnoredTracks { get; init; }
+
+    /// <summary>Fixes the imported tracks go on without, as they are not on
+    /// the chart; surfaced in the import toast.</summary>
+    public int LostTrackFixes { get; init; }
 }

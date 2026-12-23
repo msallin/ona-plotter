@@ -14,7 +14,25 @@
  * follows a theme flip on the next render.
  */
 
+import { resolveColor } from './cssColor.js';
+import { installTestHandle, removeTestHandle, leafletTestHandle } from './mapTestHandle.js';
+import {
+    setPendingTilesProvider, releasePendingTilesProvider, setTextureBytesProvider, setFrameCostProvider,
+} from './benchProviders.js';
+import { createLeafletBenchScene, leafletPendingTiles } from './leafletBench.js';
+import { installDomHooks, markMap, unmarkMap } from './domHooks.leaflet.js';
+import { retryFailedTiles } from './tileRetry.js';
+
+// The resolver lives in cssColor.js (shared with the GL renderer).
+export { resolveColor };
+
 let map = null;
+// window.__onaMap for the History map (mapTestHandle.js); north-up.
+let testHandle = null;
+// The bench's tiles-in-flight reader for this map (bench.js), and the
+// bench scene, created on the first bench call (leafletBench.js).
+let pendingTiles = null;
+let benchScene = null;
 let dotNetRef = null;
 let boatMarker = null;
 let playbackMarker = null;
@@ -22,25 +40,6 @@ let playbackMarker = null;
 const segmentLayers = new Map();
 /** Chart tile layers keyed by chart identifier. */
 const chartLayers = new Map();
-
-// Matches "var(--map-own, #ec4899)" -> name "--map-own", fallback "#ec4899".
-// Matches "var(--map-own)"          -> name "--map-own", fallback undefined.
-const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?))?\s*\)$/;
-
-/**
- * Resolve a colour spec to a concrete colour string. Pure: the custom
- * property lookup is injected so node:test can exercise it.
- * @param {string} spec plain colour or "var(--token, fallback)".
- * @param {(name: string) => string} readVar returns the token's value or "".
- * @returns {string}
- */
-export function resolveColor(spec, readVar) {
-    if (typeof spec !== 'string') return '';
-    const m = CSS_VAR_PATTERN.exec(spec.trim());
-    if (!m) return spec;
-    const value = (readVar(m[1]) || '').trim();
-    return value || (m[2] ?? '').trim();
-}
 
 /**
  * Index of the coordinate nearest to (lat, lng) by squared degree
@@ -112,14 +111,23 @@ function invokeDotNet(method, ...args) {
 export function initHistoryMap(elementId, lat, lon, zoom, baseLayers, ref) {
     disposeHistoryMap();
     dotNetRef = ref;
+    installDomHooks(L);
     map = L.map(elementId, { zoomControl: true }).setView([lat, lon], zoom);
+    testHandle = leafletTestHandle(map);
+    installTestHandle(testHandle);
+    pendingTiles = leafletPendingTiles(map);
+    setPendingTilesProvider(pendingTiles);
+    // Leaflet holds no GPU textures and reports no frame cost: clear what
+    // an engine before it may have left registered.
+    setTextureBytesProvider(null);
+    setFrameCostProvider(null);
     for (const b of baseLayers || []) {
-        L.tileLayer(b.url, {
+        retryFailedTiles(L.tileLayer(b.url, {
             maxZoom: b.maxZoom,
             opacity: b.opacity,
             attribution: b.attribution,
             referrerPolicy: 'strict-origin-when-cross-origin',
-        }).addTo(map);
+        })).addTo(map);
     }
     // moveend also fires after every zoom. The bounds ride along so C#
     // doesn't need a second interop call to read them back.
@@ -127,10 +135,14 @@ export function initHistoryMap(elementId, lat, lon, zoom, baseLayers, ref) {
         const b = map.getBounds();
         invokeDotNet('OnHistoryViewportChanged', b.getSouth(), b.getWest(), b.getNorth(), b.getEast());
     });
+    markMap(map);
 }
 
 export function disposeHistoryMap() {
-    if (map) map.remove();
+    if (testHandle) { removeTestHandle(testHandle); testHandle = null; }
+    if (pendingTiles) { releasePendingTilesProvider(pendingTiles); pendingTiles = null; }
+    if (benchScene) { benchScene.clear(); benchScene = null; }
+    if (map) { unmarkMap(map); map.remove(); }
     map = null;
     dotNetRef = null;
     boatMarker = null;
@@ -170,7 +182,7 @@ export function addChartLayer(id, url, minZoom, maxZoom, opacity, bounds) {
         errorTileUrl: '',
     };
     if (bounds) opts.bounds = L.latLngBounds(bounds[0], bounds[1]);
-    const layer = L.tileLayer(url, opts);
+    const layer = retryFailedTiles(L.tileLayer(url, opts));
     layer.setZIndex(50);
     layer.addTo(map);
     chartLayers.set(id, layer);
@@ -267,4 +279,35 @@ export function setPlaybackMarker(lat, lon, color) {
 
 export function movePlaybackMarker(lat, lon) {
     if (playbackMarker) playbackMarker.setLatLng([lat, lon]);
+}
+
+// ------------------------------------------------------------ bench scene
+// IBenchApi on the History map (LeafletBenchJs in C#). Every call
+// replaces what it sets. The History map is north-up only, so a bearing
+// is accepted and ignored: the Leaflet rotation baseline runs on the
+// chart page (/map?bench=...), whose map can turn.
+
+function bench() {
+    if (!map) return null;
+    benchScene ??= createLeafletBenchScene(map);
+    return benchScene;
+}
+
+export function benchSetLabels(labels) {
+    bench()?.setLabels(labels);
+}
+
+/** @param {number[]} packed [lat, lon, headingDeg, labelIdx, ...] */
+export function benchSetIcons(packed) {
+    bench()?.setIcons(packed);
+}
+
+/** @param {number[]} lonLat [lon, lat, ...]; bucket one speed bucket per
+ *  point; palette the colour per bucket. */
+export function benchSetTrack(lonLat, bucket, palette) {
+    bench()?.setTrack(lonLat, bucket, palette);
+}
+
+export function benchSetBearing() {
+    // North-up map: nothing to turn.
 }

@@ -6,11 +6,10 @@ namespace OnaPlotter.Services.Startup;
 /// Brings up the SignalK connection. The steps are order-coupled, so
 /// they live in one class:
 /// <list type="number">
-/// <item>The resource refresher (<c>ResourceStore</c>) and <see cref="RegionStore"/> are
-/// injected, which constructs them: their constructors subscribe to
-/// <c>SignalkClient.OnResourceDelta</c> / <c>OnConnectionChanged</c> and
-/// to the store's region events. Both must be wired before any WebSocket
-/// frame flows, and <see cref="RegionStore"/> keeps
+/// <item>The resource refresher (<c>ResourceStore</c>) is injected, which
+/// constructs it: its constructor subscribes to
+/// <c>SignalkClient.OnResourceDelta</c> / <c>OnConnectionChanged</c>. It must
+/// be wired before any WebSocket frame flows, and it keeps
 /// <c>HazardousRegionAlarmRule</c> fed whether or not the map page is
 /// mounted.</item>
 /// <item>Auto-login is kicked off in the background. It must be started
@@ -37,13 +36,10 @@ public sealed class ConnectionBootstrap : IHostedService
 
     public ConnectionBootstrap(
         IResourceRefresher resources,
-        RegionStore regions,
         IAutoLogin auth,
         ISocketStarter socket,
         ILogger<ConnectionBootstrap> logger)
     {
-        // regions is injected only for its constructor-time subscriptions.
-        _ = regions;
         _resources = resources;
         _auth = auth;
         _socket = socket;

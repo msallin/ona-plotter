@@ -1,0 +1,175 @@
+using OnaPlotter.Engine.Map.Labels;
+
+namespace OnaPlotter.Tests.Engine.Map;
+
+/// <summary>
+/// <see cref="LabelGrid"/>: the overlap rule (touching is not overlapping),
+/// queries across cells and off the viewport, the owner exclusion, leaders
+/// as thin segments, the column query the Danger search sweeps, and reset.
+/// </summary>
+public class LabelGridTests
+{
+    private static LabelGrid Grid(params LabelBox[] boxes)
+    {
+        var grid = new LabelGrid();
+        grid.Reset(1366, 1024);
+        foreach (var b in boxes) grid.Add(b);
+        return grid;
+    }
+
+    [Test]
+    [Arguments(0.0, 0.0, 10.0, 10.0, true)]       // the same box
+    [Arguments(9.99, 0.0, 20.0, 10.0, true)]
+    [Arguments(10.0, 0.0, 20.0, 10.0, false)]     // shares the right edge
+    [Arguments(0.0, 10.0, 10.0, 20.0, false)]     // shares the bottom edge
+    [Arguments(10.0, 10.0, 20.0, 20.0, false)]    // shares a corner
+    [Arguments(2.0, 2.0, 3.0, 3.0, true)]         // inside
+    [Arguments(-5.0, -5.0, 15.0, 15.0, true)]     // around
+    public async Task Overlaps_SharedInterior_NotSharedEdges(double l, double t, double r, double b, bool expected)
+    {
+        var a = new LabelBox(0, 0, 10, 10, 0);
+        var other = new LabelBox(l, t, r, b, 1);
+        await Assert.That(a.Overlaps(other)).IsEqualTo(expected);
+        await Assert.That(other.Overlaps(a)).IsEqualTo(expected);
+        await Assert.That(Grid(a).Overlaps(other, ignoreOwner: -1)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Query_FindsABoxSpanningManyCells_FromAnyOfThem()
+    {
+        var grid = Grid(new LabelBox(10, 10, 600, 300, 0));
+        await Assert.That(grid.Overlaps(new LabelBox(500, 250, 510, 260, 1), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(11, 11, 12, 12, 1), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(601, 10, 700, 300, 1), -1)).IsFalse();
+    }
+
+    [Test]
+    public async Task OffViewportBoxes_ClampToTheEdgeCells_AndStillCollide()
+    {
+        // Far below and far left (an off-screen Danger stack); also values
+        // that would overflow an int cell index.
+        var grid = Grid(new LabelBox(-1e12, 5000, -1e12 + 50, 5014, 0), new LabelBox(1e300, -1e300, double.MaxValue, 0, 1));
+        await Assert.That(grid.Overlaps(new LabelBox(-1e12 + 40, 5010, -1e12 + 90, 5020, 2), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(-1e12 + 51, 5000, -1e12 + 90, 5014, 2), -1)).IsFalse();
+        await Assert.That(grid.Overlaps(new LabelBox(1e301, -1e299, 1e302, -1, 2), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(10, 10, 20, 20, 2), -1)).IsFalse();
+    }
+
+    [Test]
+    public async Task IgnoreOwner_LeavesOutOnlyThatOwnersBoxes()
+    {
+        var grid = Grid(new LabelBox(0, 0, 10, 10, 7), new LabelBox(100, 0, 110, 10, 8));
+        await Assert.That(grid.Overlaps(new LabelBox(5, 5, 6, 6, 7), ignoreOwner: 7)).IsFalse();
+        await Assert.That(grid.Overlaps(new LabelBox(5, 5, 105, 6, 7), ignoreOwner: 7)).IsTrue();
+    }
+
+    [Test]
+    public async Task BlockedInColumn_BoxesThatOverlapTheColumn_SortedByStart()
+    {
+        // Column x 10..60: boxes at x 0..50 and 40..90 overlap it, one at
+        // x 60..80 only touches its edge, one far right does not; an
+        // ignored owner's box is left out.
+        var grid = Grid(
+            new LabelBox(40, 90, 90, 130, 1),
+            new LabelBox(0, 100, 50, 114, 0),
+            new LabelBox(60, 0, 80, 500, 2),
+            new LabelBox(200, 0, 250, 500, 3),
+            new LabelBox(20, 300, 30, 310, 7));
+        var blocked = grid.BlockedInColumn(10, 60, 0, 1024, ignoreOwner: 7).ToArray();
+        await Assert.That(blocked).IsEquivalentTo(
+            [new BlockedInterval(90, 130), new BlockedInterval(100, 114)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task BlockedInColumn_SegmentBlocksItsStretchInsideTheColumn_PlusClearance()
+    {
+        // A leader from (0, 0) to (100, 100); the column x 40..60 sees the
+        // part between x 39 and 61 (the clearance either side): y 39..61,
+        // widened by the clearance to 38..62.
+        var grid = Grid(LabelBox.Segment(0, 0, 100, 100, 0), LabelBox.Segment(100, 0, 100, 40, 1));
+        var blocked = grid.BlockedInColumn(40, 60, 0, 1024, -1).ToArray();
+        double c = LabelGrid.SegmentClearancePx;
+        await Assert.That(blocked.Length).IsEqualTo(1);
+        await Assert.That(blocked[0].Start).IsEqualTo(40 - 2 * c).Within(1e-9);
+        await Assert.That(blocked[0].End).IsEqualTo(60 + 2 * c).Within(1e-9);
+        // A vertical segment blocks a column it lies in, by its length.
+        var vertical = grid.BlockedInColumn(90, 110, -10, 1024, -1).ToArray();
+        await Assert.That(vertical.Any(b => b.Start == 0 - c && b.End == 40 + c)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0.0, 5.0, 10.0, 5.0, true)]       // straight through
+    [Arguments(0.0, 0.0, 10.0, 0.0, false)]      // along the top edge only
+    [Arguments(0.0, -5.0, 10.0, -1.0, false)]    // above
+    [Arguments(3.0, 3.0, 3.0, 3.0, true)]        // a point inside
+    [Arguments(2.0, 3.0, 2.0, 3.0, false)]       // a point on the left edge
+    [Arguments(-10.0, 20.0, 20.0, -10.0, true)]  // diagonal through the corner region
+    [Arguments(-10.0, 12.0, 12.0, -10.0, false)] // diagonal missing the rectangle
+    public async Task SegmentCrossesRect_OpenRectangle(double x0, double y0, double x1, double y1, bool crosses)
+    {
+        await Assert.That(LabelGrid.SegmentCrossesRect(x0, y0, x1, y1, 2, 0, 4, 10)).IsEqualTo(crosses);
+        await Assert.That(LabelGrid.SegmentCrossesRect(x1, y1, x0, y0, 2, 0, 4, 10)).IsEqualTo(crosses);
+    }
+
+    [Test]
+    public async Task Overlaps_LeaderIsAThinSegment_NotItsBoundingBox()
+    {
+        // A diagonal leader from (0, 0) to (100, 100): a box in the empty
+        // corner of its bounding box is clear; one on the line is not.
+        var grid = Grid(LabelBox.Segment(0, 0, 100, 100, 0));
+        await Assert.That(grid.Overlaps(new LabelBox(60, 5, 90, 20, 1), -1)).IsFalse();
+        await Assert.That(grid.Overlaps(new LabelBox(45, 45, 55, 55, 1), -1)).IsTrue();
+        // The clearance: a box a pixel off the line still collides.
+        await Assert.That(grid.Overlaps(new LabelBox(51, 40, 70, 49.5, 1), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(45, 45, 55, 55, 0), ignoreOwner: 0)).IsFalse();
+    }
+
+    [Test]
+    public async Task Segment_Direction_KeepsItsEnds()
+    {
+        var down = LabelBox.Segment(10, 10, 0, 0, 0);
+        var up = LabelBox.Segment(0, 10, 10, 0, 0);
+        await Assert.That(down.Shape).IsEqualTo(ObstacleShape.SegmentDown);
+        await Assert.That(up.Shape).IsEqualTo(ObstacleShape.SegmentUp);
+        // The up segment misses the top-left corner its bounding box covers.
+        var grid = Grid(up);
+        await Assert.That(grid.Overlaps(new LabelBox(0, 0, 3, 3, 1), -1)).IsFalse();
+        await Assert.That(grid.Overlaps(new LabelBox(7, 0, 10, 3, 1), -1)).IsTrue();
+    }
+
+    [Test]
+    public async Task Reset_EmptiesTheGrid_AndResizesIt()
+    {
+        var grid = Grid(new LabelBox(0, 0, 10, 10, 0));
+        await Assert.That(grid.Count).IsEqualTo(1);
+        grid.Reset(4000, 3000);
+        await Assert.That(grid.Count).IsEqualTo(0);
+        await Assert.That(grid.Overlaps(new LabelBox(0, 0, 10, 10, 1), -1)).IsFalse();
+        grid.Add(new LabelBox(3900, 2900, 3990, 2990, 0));
+        await Assert.That(grid.Overlaps(new LabelBox(3950, 2950, 3960, 2960, 1), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(10, 2950, 20, 2960, 1), -1)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(0.0, 0.0)]
+    [Arguments(-5.0, 10.0)]
+    public async Task Reset_DegenerateViewport_StillOneCell(double w, double h)
+    {
+        var grid = new LabelGrid();
+        grid.Reset(w, h);
+        grid.Add(new LabelBox(0, 0, 10, 10, 0));
+        await Assert.That(grid.Overlaps(new LabelBox(5, 5, 6, 6, 1), -1)).IsTrue();
+    }
+
+    [Test]
+    public async Task ManyBoxes_GrowsAndKeepsFindingThem()
+    {
+        var grid = new LabelGrid();
+        grid.Reset(1366, 1024);
+        for (int i = 0; i < 2000; i++) grid.Add(new LabelBox(i % 50 * 20, i / 50 * 20, i % 50 * 20 + 10, i / 50 * 20 + 10, i));
+        await Assert.That(grid.Count).IsEqualTo(2000);
+        await Assert.That(grid.Overlaps(new LabelBox(985, 785, 995, 795, -1), -1)).IsTrue();
+        await Assert.That(grid.BlockedInColumn(985, 995, 0, 1024, -1).ToArray().Select(b => b.Start)).Contains(780.0);
+        await Assert.That(grid.Overlaps(new LabelBox(11, 11, 19, 19, -1), -1)).IsFalse();
+    }
+}

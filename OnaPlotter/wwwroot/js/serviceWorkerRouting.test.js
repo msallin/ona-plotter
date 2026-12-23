@@ -42,6 +42,7 @@ describe('routeFor under the SignalK webapp subpath', () => {
         for (const p of ['js/leafletInterop.js', 'js/leafletInterop.5QWJ3KXR.js', 'css/app.css',
                          '_framework/dotnet.js', '_framework/blazor.webassembly.js',
                          '_framework/dotnet.native.l9w6gmu0b1.wasm', 'OnaPlotter.styles.css',
+                         'js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js', 'js/gl/glRenderer.js',
                          'index.html', '', 'favicon.svg', 'lib/leaflet/dist/leaflet.css']) {
             assert.equal(r(`/signalk-onaplotter/${p}`), 'build', p);
         }
@@ -349,6 +350,19 @@ describe('serving a published build', () => {
         w.fetchImpl = () => Promise.reject(new TypeError('offline'));
         assert.equal(await (await fetchEvent(w, url)).text(), `N:${url}`);
         assert.equal(await w.caches.text('ona-plotter-tiles-v1', `http://boat.local:3000${url}`), `N:${url}`);
+    });
+
+    it('caches a tile asked for again under the URL of the tile', async () => {
+        const w = await installed('N');
+        const tile = '/signalk/chart-tiles/noaa/12/1/2.png';
+        const url = `${tile}?style=a%20b`;
+        await fetchEvent(w, `${url}&ona-retry=3`);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(await w.caches.text('ona-plotter-tiles-v1', `http://boat.local:3000${url}`), `N:${tile}`);
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        for (const again of [url, `${url}&ona-retry=4`]) {
+            assert.equal(await (await fetchEvent(w, again)).text(), `N:${tile}`);
+        }
     });
 
     it('leaves the Signal K server\'s paths and other webapps to the browser', async () => {
@@ -730,6 +744,120 @@ describe('serving a Debug build', () => {
     });
 });
 
+describe('tile requests the page has given up', () => {
+    const tile = (x) => `/signalk/chart-tiles/noaa/12/${x}/2.png`;
+    const settle = () => new Promise((r) => { setImmediate(r); });
+
+    /** A worker whose requests hang until aborted or answered. */
+    function hangingLink() {
+        const aborted = [];
+        const answers = [];
+        const w = loadWorker(SUB, { fetch: (request, { signal }) => new Promise((resolve, reject) => {
+            signal.throwIfAborted();
+            answers.push(() => resolve(new Response('tile')));
+            signal.addEventListener('abort', () => {
+                aborted.push(new URL(request.url).pathname);
+                reject(signal.reason);
+            });
+        }) });
+        const ask = (x, from = {}) => fetchEvent(w, tile(x), { clientId: 'page', ...from });
+        const drop = (before) =>
+            dispatch(w, 'message', { data: { type: 'DROP_TILES', before }, source: { id: 'page' } });
+        return { w, aborted, answers, ask, drop };
+    }
+
+    it('ends one that hangs after 90 s', async () => {
+        const { w, aborted, ask } = hangingLink();
+        const asked = ask(1);
+        await settle();
+        w.fireTimers(89_999);
+        assert.deepEqual(aborted, []);
+        w.fireTimers(90_000);
+        assert.equal((await asked).status, 504);
+    });
+
+    it('keeps a slow one the page gave up, for when it asks again', async () => {
+        const { w, answers, ask } = hangingLink();
+        ask(1);
+        await settle();
+        w.fireTimers(75_000);
+        answers[0]();
+        await settle();
+        assert.equal(await (await ask(1)).text(), 'tile');
+        assert.equal(w.fetchCalls.length, 1);
+    });
+
+    it('answers both of two requests for one tile', async () => {
+        const { answers, ask } = hangingLink();
+        const both = [ask(1), ask(1)];
+        await settle();
+        for (const answer of answers) answer();
+        for (const response of await Promise.all(both)) assert.equal(await response.text(), 'tile');
+    });
+
+    it('drops all that page asked for before it was shown again', async () => {
+        const { w, aborted, ask, drop } = hangingLink();
+        ask(1);
+        ask(2);
+        ask(3, { clientId: 'another page' });
+        await settle();
+        w.browser.clock.now += 20_000;
+        const before = w.browser.clock.now;
+        // Overtakes the message.
+        ask(4);
+        await settle();
+
+        await drop(before);
+
+        assert.deepEqual(aborted, [tile(1), tile(2)]);
+    });
+
+    it('drops them too when the clock was set back since', async () => {
+        const { w, aborted, ask, drop } = hangingLink();
+        ask(1);
+        await settle();
+        w.browser.clock.now -= 60_000;
+        await drop(w.browser.clock.now);
+        assert.deepEqual(aborted, [tile(1)]);
+    });
+
+    it('drops one still looked up in the cache', async () => {
+        const { w, ask, drop } = hangingLink();
+        const asked = ask(1);
+        await drop(w.browser.clock.now + 1);
+        assert.equal((await asked).status, 504);
+    });
+
+    it('ends one whose body hangs, whether the cache takes it or not', async () => {
+        const aborted = [];
+        const w = loadWorker(SUB, { fetch: ({ url }, { signal }) => {
+            const { pathname } = new URL(url);
+            signal.addEventListener('abort', () => aborted.push(pathname));
+            return Promise.resolve(new Response('', { status: pathname === tile(3) ? 404 : 200 }));
+        } });
+        await fetchEvent(w, tile(1));
+        await settle();
+        const cache = await w.caches.open('ona-plotter-tiles-v1');
+        cache.put = () => new Promise(() => {});
+        await fetchEvent(w, tile(2));
+        await fetchEvent(w, tile(3));
+
+        w.fireTimers();
+
+        assert.deepEqual(aborted, [tile(2), tile(3)], 'not the one the cache has');
+    });
+
+    it('ends one whose request the browser ends', async () => {
+        const { aborted, ask } = hangingLink();
+        const page = new AbortController();
+        const asked = ask(1, { signal: page.signal });
+        // Still looked up in the cache.
+        page.abort();
+        assert.equal((await asked).status, 504);
+        assert.deepEqual(aborted, []);
+    });
+});
+
 describe('tile cache trim', () => {
     // Cache stand-in that counts full enumerations.
     function fakeCache(n) {
@@ -770,5 +898,49 @@ describe('tile cache trim', () => {
             await w.context.maybeTrimTileCache(cache);
         }
         assert.equal(cache.enumerations, walks);
+    });
+});
+
+describe('synthetic offline responses', () => {
+    // Every response the worker makes up when the network fails is a 504
+    // (Leaflet's error tile) carrying X-Ona-Offline: 1, so Engine A counts
+    // the origin as unreachable (status 0) rather than as answering.
+    function assertOffline(response, statusText) {
+        assert.equal(response.status, 504);
+        assert.equal(response.statusText, statusText);
+        assert.equal(response.headers.get('X-Ona-Offline'), '1');
+    }
+
+    const request = { url: `${SUB}x`, method: 'GET', mode: 'cors' };
+
+    it('a chart tile the network cannot fetch', async () => {
+        assertOffline(await loadWorker(SUB).context.tileCacheFirst(request), 'Offline');
+    });
+
+    it('a chart tile whose handler throws ("Tile error")', async () => {
+        const w = loadWorker(SUB);
+        w.context.tileCacheFirstInner = async () => { throw new Error('quota'); };
+        assertOffline(await w.context.tileCacheFirst(request), 'Tile error');
+    });
+
+    it('a build file, the document and the configuration offline', async () => {
+        const w = loadWorker(SUB);
+        assertOffline(await w.context.fromBuildOrNetwork(cacheNameOf(w), request.url, request), 'Offline');
+        assertOffline(await w.context.serveDocument(request), 'Offline');
+        assertOffline(await w.context.configNetworkFirst(request), 'Offline');
+    });
+
+    it('the worker makes no 504 anywhere but offlineResponse', () => {
+        const code = SW_SOURCE.split('\n').filter((line) => !line.trim().startsWith('//') && !line.trim().startsWith('*'));
+        const made = code.filter((line) => /status: 504/.test(line));
+        assert.equal(made.length, 1, made.join('\n'));
+        assert.match(made[0], /headers: \{ \[OFFLINE_HEADER\]: '1' \}/);
+    });
+
+    it('a real server answer passes through untouched, without the header', async () => {
+        const w = loadWorker(SUB, { fetch: async () => new Response('', { status: 404 }) });
+        const response = await w.context.tileCacheFirst(request);
+        assert.equal(response.status, 404);
+        assert.equal(response.headers.get('X-Ona-Offline'), null);
     });
 });

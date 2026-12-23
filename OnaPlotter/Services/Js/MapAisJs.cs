@@ -1,4 +1,6 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Js;
 
@@ -13,6 +15,10 @@ namespace OnaPlotter.Services.Js;
 /// until the page disposes the module. After dispose every method
 /// becomes a silent no-op so in-flight callers don't need their own
 /// try/catch wrappers.</para>
+///
+/// <para>Own-ship identity, label visibility and harbor mode are
+/// recorded around it, for every engine, by
+/// <see cref="StateRecordingAis"/>.</para>
 /// </summary>
 public sealed class MapAisJs : IMapAisJs
 {
@@ -30,12 +36,12 @@ public sealed class MapAisJs : IMapAisJs
 
     /// <summary>A disposed or disconnected page reports "not accepted"
     /// so the next live push, if any, starts from a full snapshot.</summary>
-    public async Task<bool> UpdateAisTargetsAsync(OnaPlotter.Services.Map.AisUpdatePayload update)
+    public async Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
     {
         return await _js.InvokeAsync(false, "updateAisTargets", update);
     }
 
-    public Task SetAtonsAsync(OnaPlotter.Services.Map.AtonPayload[] atons)
+    public Task SetAtonsAsync(AtonPayload[] atons)
         => _js.InvokeVoidAsync("setAtons", (object)atons);
 
     public Task SetAtonsVisibleAsync(bool visible)

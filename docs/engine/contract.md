@@ -1,0 +1,2757 @@
+---
+title: Engine A contract
+---
+
+# Engine A contract
+
+The current contract of Engine A, the C# map engine (`OnaPlotter/Engine/`)
+over its thin WebGL2 renderer (`OnaPlotter/wwwroot/js/gl/`). Reviews check
+code against this page, and a change to the contract changes this page in
+the same commit. The map-engine plan keeps the history, the sequencing and
+the reasons for decisions; where the two differ, this page and the code
+win.
+
+Every rule here is pinned by a test named next to it. "Frame time" is
+always the `t` from JS `performance.now()`, in milliseconds.
+
+## 1. Layering and composition
+
+### 1.1 Layers
+
+- **The engine is below the app.** No type in `OnaPlotter.Engine.*`
+  references `OnaPlotter.Services`, `OnaPlotter.Components`,
+  `OnaPlotter.Models`, `Microsoft.AspNetCore`, `Microsoft.JSInterop` or
+  `System.Runtime.InteropServices.JavaScript`. The exceptions are three
+  namespaces whose job is to meet the app:
+  - `.Layers`: layers that draw app data;
+  - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
+    `GlMapEngineSession` and its `IMap*Js` facades, `GlMapLifetime`,
+    `NoOpLayers`, `NoRadarHost`, `GlRadarHost`, `GlBench`, `GlTestApi`);
+  - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
+- `EngineLayeringTests` enforces this both by reflection and over the
+  sources (for what the compiler inlines). The reflection covers every
+  signature, generic constraint, attribute (with its `typeof` arguments),
+  local and IL token, closures and state machines included, and it fails
+  on a token it cannot resolve. There is no exception list.
+- Data both sides share lives below both, in `OnaPlotter.Utilities`: the
+  AIS payload DTOs (`AisUpdatePayload`, `AisVesselPayload`,
+  `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one wire
+  shape the `AisLayerController` pushes and both engines draw.
+- The engine's own types that the app uses live in the engine:
+  `IMapEngineHealth`/`MapEngineHealth`, `SpokeStreamState`,
+  `RouteEditState`, the radar legend (`RadarLegend`, `LegendPixel`,
+  `RadarColor`) and `RadarOverlayLimits`. The engine logs handled errors through
+  `EngineLogging.LogHandledError` (Error level, never Critical), and the
+  app's `HandledErrorLogging` forwards to it.
+- `GlBridge.cs` is browser-only and never referenced from the tests, which
+  use `IGlBridge` fakes (`FakeGlBridge`).
+
+### 1.2 Composition
+
+Lanes never edit `GlEngineHost`. They register:
+
+- `IFrameStage` (`void Run(double t)`) for a `FramePhase`, through
+  `AddStage(phase, stage)` and `RemoveStage`;
+- `IHitSource` (`void Test(HitTester t)`), through `AddHitSource` and
+  `RemoveHitSource`;
+- `ILabelSource`, through `AddLabelSource` and `RemoveLabelSource`.
+
+Stages run in registration order within their phase, after the host's own
+work for that phase. Upload and Draw are the host's alone (registering
+throws). Adding or removing a stage while a phase runs throws. Per frame,
+running the stages allocates nothing: indexed lists, no LINQ, no closures.
+See `FrameStagesTests`.
+
+The host also raises three input events: `Gesture`, `HoverChanged` and
+`ZoomButton`.
+
+## 2. The frame
+
+### 2.1 Phases
+
+The order is fixed (`FramePhase`); `GlEngineHost.OnFrame(t)` runs it:
+
+1. **Input.**
+   - The pointer records gathered since the last frame go to the gestures
+     (`GestureRecognizer.Process`), then `Tick(t)`. When an interaction
+     comes to rest the camera runs `MapCamera.Settle()`, which raises
+     `WorldRebased`, then `BoundsChanged`.
+   - Hover is taken from the same records and raised (`HoverChanged`).
+   - Then the Input stages run.
+2. **Layers.** The sprite atlas is rebuilt if stale (§5.2), so the rects
+   layers read are this frame's. Then the Layers stages set and remove
+   their batches for this frame's camera and data.
+3. **Glyphs.** The `GlyphAtlas` stage (§5.3). When a label source changed,
+   it rasterises every (text, look) pair it has no entry for, so the placer
+   measures them in this frame.
+4. **Labels.** `LabelPlacer.Tick(t)` over the registered label sources
+   (§6), then the Labels stages (the label layer writing what was placed).
+5. **Tiles.**
+   - The tile layers apply rings and the active chart, then the Tiles
+     stages run.
+   - Then `MapFrame.Tick(t)` runs. In the same frame its sink callbacks
+     rebuild a chart's batch on `DrawChanged`, remove it on
+     `SourceRemoved`, and re-key it on `SourceSwapped`.
+   - **Directly after `MapFrame.Tick`**, the camera export goes to the
+     bridge if the camera moved (`CameraExporter.TryExport`, §3.3).
+6. **Upload.** `SceneBuffers.TakeChanges()`: removals, then upserts, then
+   the draw order if it changed (§4).
+7. **Draw.** One `IGlBridge.Draw()`, only when anything changed and the
+   viewport is visible.
+
+A layer asks for its next turn in one of two ways. `RequestFrame()`: its
+data changed, so run a frame; its stage rewrites its batches and the host
+draws if one changed. `Redraw()`: the picture changed though no batch,
+camera or slot chain did (new content in a texture a batch names), so draw;
+called from a stage it is that same frame's draw, with no second frame.
+
+After the frame, even after one that threw, the host re-arms the one wake
+timer from `MapFrame.NextWakeMs`, the tile-stall deadline and, when no
+frame follows, the label pass the placer's interval holds back
+(`LabelPlacer.NextWorkMs`, §6.2). It asks for the next frame while the
+gestures are busy, the sprite atlas needs a build, or the placer has work
+for the next frame (`NextWorkMs(t)` is `t`),
+and once after a tick in which a staged source took over or stalled
+(`MapFrame.SwapOutcomes` changed), so the layer that staged it sees the
+outcome in its next `Layers` stage.
+
+A frame in which nothing changed crosses nothing to JS and allocates
+nothing on the .NET heap: an idle frame, and steady pan, pinch, wheel and
+coast frames (`GlEngineHostTests`), also with stages and a placer at rest
+(`FrameStagesTests`).
+
+### 2.2 Failures
+
+- A frame that throws is logged by the bridge's `FailureLog` (the first 3
+  in full, then one line per 100) and does not stop retries, inertia or a
+  redraw a stage asked for in it.
+- `MaxFailedFrames` (3) failures in a row raise `IMapEngineHealth.Failed`,
+  and the loop stops asking for frames until the next event.
+- An upload that throws re-queues what did not reach the renderer:
+  `MarkAllDirty` and the removals not yet made.
+
+### 2.3 Waking
+
+- The frame never wakes itself. The host requests an animation frame after
+  every JS reply, every pointer event, every camera mutation, every layer
+  change (`RequestFrame`) and `OnNetworkOnline`.
+- It keeps one timer for the earliest of `NextWakeMs`, the tile-stall
+  deadline and, only when no frame follows, the stages' due work
+  (`GlEngineHost.NextStageWakeMs`: the label pass the placer's interval
+  holds back, `LabelPlacer.NextWorkMs`, §6.2, and every `IWakeSource`
+  registered with `AddWakeSource`, such as the label atlas's due
+  compaction or the end of its trial hold, §5.3), re-armed
+  after every frame, from `IGlBridge.Now()`, and never with a zero delay.
+- On the browser's `online` event the host calls
+  `OnNetworkOnline(performance.now())`, then requests a frame.
+
+### 2.4 Clocks
+
+There are three clocks, one per kind of work, never mixed (AGENTS.md,
+"Time"):
+
+1. **Frame time** for everything the frame drives: gestures, the tile
+   frame, the label placer's pass interval and every stage. It is taken as
+   a parameter, never read, so tests pass plain numbers. Every entry point
+   that can arrive late (`OnFrame`, the JS replies, `OnNetworkOnline`,
+   `ReplaceSource`) takes JS's `performance.now()`. The host and the frame
+   keep the latest value they have seen, so their clock never runs
+   backwards.
+2. **`TimeProvider`** for async I/O: timers, retries, socket watchdogs.
+   Inside the frame, a real tick source appears only to measure a budget
+   (`LabelPlacer`'s `budgetClock`).
+3. **UTC** for the age of data.
+
+## 3. Input and camera
+
+### 3.1 Pointer records
+
+- JS recognises nothing. `glInput.js` sends **one `OnPointer` call per
+  DOM pointer or wheel event**, the moment it happens. The 9 fields are
+  `[type, pointerId, x, y, dx, dy, t, buttons, pointerKind]`, where
+  pointerKind is Mouse 0, Touch 1 or Pen 2 (`PointerBatch`). Positions are
+  canvas CSS px.
+- The host gathers the records in a fixed buffer (at most
+  `MaxPendingPointerRecords`; more are dropped) and feeds them to the
+  gestures at the next frame, before the tick. So the order Process, then
+  Tick, holds whatever the event timing. Per event nothing is allocated.
+- `glInput.js` sets `touch-action: none` and captures the pointer on every
+  `pointerdown`, and it starts the frame loop at once.
+- It sends Cancel on `lostpointercapture`, and `OnCancelInput` (every
+  pointer gone) on window `blur`, on `visibilitychange` to hidden, and on a
+  press on an alarm banner (`.alarm-banner-stack`), so a long-press armed
+  under a banner that just appeared does not open the menu.
+- A wheel's dy is `-getWheelDelta(e)` with Leaflet 1.9.4's scaling (CSS px,
+  pixel mode divided by `wheelPxFactor`, lines ×20, pages ×60).
+- The gesture recognizer reads no clock: every record carries its
+  timestamp.
+
+### 3.2 Zoom and follow
+
+- Pinch, wheel, double-tap, the zoom buttons and turns pivot on the follow
+  anchor: the viewport centre plus `FollowOffsetFraction` × height
+  (default -0.1, clamped to ±0.45).
+- Touch slop is 8 px and mouse slop 3 px. A long-press is 700 ms of
+  stillness within 8 px. A pan breaks follow (`PanBreaksFollow = true`): a
+  drag, a fling, an arrow key and an animated move of the centre
+  (`MapCamera.MoveTo`). A zoom about the anchor keeps follow.
+- There is no two-finger rotate: a pinch reads only the finger distance.
+- A secondary mouse button is `ContextClick`; other buttons are ignored.
+  On macOS, `glInput.js` sends a Ctrl+click as the secondary button, as
+  the browser's own `contextmenu` treats it.
+- `MapCamera.Version` covers centre, zoom, bearing, viewport size and
+  visibility. `PixelRatioVersion` bumps on a device pixel ratio change.
+  Atlases, glyphs and label metrics cache per that version, and the
+  renderer resizes its backing store on `OnResize`.
+- A zero-size viewport means not visible.
+
+### 3.3 Camera export
+
+- The host owns a `CameraExporter`. It sends the 7 doubles of
+  `CameraExport` (centreX, centreY, scale, sin, cos, W, H) to
+  `IGlBridge.SetCamera` only when `MapCamera.Version` changed, directly
+  after `MapFrame.Tick` (§2.1).
+- JS computes each batch's `origin − centre` in float64, builds the matrix
+  with the formula in `CameraExport`'s doc, and only then narrows it to
+  float32.
+- **Parity:** `WriteWorldToClip(Span<double>)` is the oracle. Per element,
+  `|js − cs| <= 1e-12 * max(1, |cs|)`, checked before narrowing.
+- A `WorldRebased` event means layers re-unwrap their geometry.
+- After a context restore the exporter is invalidated, and the next frame
+  sends the camera whatever its version.
+
+### 3.3a Capture and drag
+
+- Every primary press raises `Press` with its `PointerId`. A layer with a
+  draggable feature under it calls `GestureRecognizer.TryCapture(id)`
+  while that pointer is the only one down and inside the slop.
+- A captured pointer neither pans nor long-presses, and a second finger
+  does not pinch it. Past the slop it raises `DragStart`, then `DragMove`
+  per move, then `DragEnd` on the lift; the camera does not move.
+- A cancel raises `DragEnd` with `Cancelled`, dragging or not, and the
+  lift or cancel releases the capture.
+- A captured press lifted inside the slop is a `Tap` carrying its
+  `PointerId` (every `Tap` and `DoubleTap` does), and its double-tap never
+  zooms the chart.
+- See `GestureRecognizerTests` (capture) and `ViewLayerTests`.
+
+### 3.3b Camera animations
+
+- `CameraAnimator` is an Input stage after the gestures. It asks for the
+  next frame while it runs and for none at rest.
+- An animation from rest starts its clock at the first frame after the
+  call. A move that replaces a running one starts at the last frame, so a
+  held arrow key moves on every frame.
+- Pan 250 ms (Leaflet's ease-out power 2), zoom 250 ms
+  (`cubic-bezier(0, 0, 0.25, 1)`), `flyTo` with van Wijk and Nuij's path
+  (rho 1.42, power 1.5), turn 500 ms (CSS `ease-out`).
+- `SetView` follows Leaflet. It jumps when the change of zoom is beyond 4,
+  or when the target lies more than a viewport away. At the same zoom
+  that distance is the centre's offset; with a new zoom it is the point
+  the zoom keeps in place (`_tryAnimatedZoom`: the offset over
+  `1 - 2^(zoom - target)`). The zoom a running move lands on counts as the
+  same zoom here.
+- A change of zoom under 1e-6 is a pan that lands on the new zoom, so a
+  held arrow key does not stall on what is left of a zoom. A pan that keeps
+  its zoom leaves the zoom to a pinch under it.
+- The move and the turn are two channels. A `Press`, an
+  `InteractionStart` or follow engaging stops the move, not the turn. A
+  move that ends or stops settles the camera once the gestures are idle; a
+  turn does not settle.
+- A program that places the camera itself (`GlEngineHost.CameraTaken`:
+  `MoveCamera`, a bench step) stops the move and settles the camera itself;
+  a bench step, which sets the bearing, stops the turn too, and its
+  bearing stays until the orientation's angle next changes.
+- A turn of 10° or more from the last target eases; a smaller one snaps,
+  or moves the end of a running turn.
+- Per frame nothing is allocated (`CameraAnimatorTests`).
+
+### 3.3c View, orientation and bounds (`ViewLayer`)
+
+- **Frame input.** The view reads the page's frame through `ViewFrameTap`
+  on the own-ship line: the fix for follow, and `UpAngles` (true heading,
+  true course) for orientation. The engine never derives an angle.
+  `ViewFrame.From` is the one place that maps the frame: the frame's
+  `FrameRotation` (head-up the true heading, course-up the own COG
+  vector's true angle, none while the fix is stale).
+- **Orientation** (`ChartOrientation`). North is bearing 0. Course-up and
+  head-up put their true angle up, and north up when it is missing. A
+  frame's angle turns the chart from 1°. A mode switch lands at once.
+  Turns go the short way (`mapRotation.js` `unwrapRotation`).
+- **Follow.**
+  - A fix puts the boat on the follow anchor, unless it is within 1.5 px
+    already.
+  - Follow turned on before the first fix is armed
+    (`MapCamera.ArmFollow`), so a pan breaks it then too.
+  - `SetFollowFromJs(false)` reaches the page when a pan breaks follow.
+  - A `PanTo` to where the boat already is, while following, does
+    nothing. Zoom-to-track without a track zooms about the anchor and
+    keeps follow.
+- **Commands.**
+  - `PanTo` and `FitBounds` use `SetView`. A `PanTo` or an arrow-key pan
+    during a zoom, a fit or a fly goes on to the zoom that move lands on,
+    and jumps there when it is beyond the animation threshold. A `Go` on a
+    popup, zoom-to-track and the place search count from that zoom too.
+  - A fit (a route, a region, the own track) goes into the part of the
+    chart the HUD leaves free, on both engines alike. The page measures the
+    HUD when it asks for the fit (`HudLayout.FreeAreaAsync`: the largest
+    rectangle no card, bar, edit panel or alarm banner reaches into,
+    `FreeArea`; the touch hint, which goes by itself, does not count) and
+    passes the rest as `FitInsets`; the fit keeps 40 px inside it, takes the
+    box as it lies on the turned chart (`CameraFit` with the bearing,
+    Leaflet's `fitInView`), and stops at zoom 16, a region's at 14. Where no
+    free rectangle has 200 px on both sides, the fit takes the whole chart,
+    with 40 px on all sides, and the HUD may cover part of it. A card that
+    comes later moves nothing.
+  - The zoom steps are ± the camera's step (`ZoomByStep`, 0.5 on the
+    chart) and ± levels (`ZoomByLevels`), snapped to the step. They pivot
+    on the centre, or the anchor while following. A press during a zoom
+    steps on from its target.
+  - The place search flies 600 ms to at least zoom 12.
+- **Opening view** (`OpeningView`, both engines).
+  - The chart opens on the saved view, else at the boat at zoom 14, else on
+    the world (0, 0 at zoom 3).
+  - From the world it goes to the boat at the first fix
+    (`ShowFirstFixAsync`), at once and at zoom 14, with follow on or off.
+    A waiting follow then puts the boat on its anchor.
+  - A view moved before that fix stays, whether the helm moved it or a link
+    did, and also when the move has only been asked for. Follow and a resize
+    don't count as moves. A drag before the first fix also ends a waiting
+    follow, on both engines; Leaflet keeps follow through a later drag.
+  - Zooming in and back out before that fix counts as untouched on GL and as
+    moved on Leaflet.
+  - The world view is never saved, and one saved by an earlier version
+    counts as none.
+- **Bounds.**
+  - The view reports the bounds when it is made.
+  - A settle is reported 300 ms later, coalesced. The wait is a
+    `TimeProvider` timer, so it runs no frames.
+  - Follow reports at once when it has moved the chart a quarter of the
+    view's shorter side since the last report, on both engines: the lists
+    and the marine POIs keep up with the boat, and the next start opens
+    where it was.
+  - In course-up and head-up the report is
+    `MapCamera.CircumscribedBounds`, so a turn needs no new report. A
+    switch between north up and a turning mode reports at once.
+  - `BoundsChanged` stays a gesture-end event.
+- **Context menu** (`ContextMenuLayer`).
+  - A long-press or `ContextClick` opens the menu wherever it lands, over
+    route lines and AIS targets too, as on the Leaflet chart (a
+    long-press beside a route puts a waypoint there).
+  - Only a press that something claimed opens nothing: a pointer a layer
+    captured (`TryCapture`, which never long-presses), and any press while
+    an edit owns the presses (`IEditSessionState`, the page's
+    `MapInitRequest.Edits`: a route or polygon edit, or a measurement,
+    whose layer answers its own long-press). An anchor move does not: its
+    handle captures its own drag, and the menu opens beside it as on the
+    Leaflet chart.
+  - While the ruler is on, a long-press or a right-click clears it instead
+    (`EditLayer`, §10.9), as on the Leaflet chart.
+  - A long-press whose point an alarm banner or the auth chip covers when
+    it fires opens nothing (`IPageOverlay`, `js/gl/glPageOverlay.js`). One
+    that opens the menu buzzes for 30 ms.
+  - A tap on open chart (a miss of the hit test, §7) dismisses the menu;
+    a tap on a feature is that feature's.
+  - The page gets the point, the menu position (5 px from the left,
+    175 px from the right, inside the height), the map height and the
+    metres per CSS px.
+- **Keyboard** (`KeyboardLayer`, `js/gl/glKeyboard.js`).
+  - The arrows pan a fifth of the viewport (Shift: all of it) in screen
+    directions, over 300 ms. A bound key goes to the page, but for Escape
+    inside a popup, which closes that popup alone (§10.6).
+  - Nothing happens while typing, or with Ctrl, Cmd or Alt held.
+  - A disable while the listener loads wins.
+- **Page callbacks** (`PageCalls`).
+  - They run after the frame and start in the order posted.
+  - None waits for an earlier one to finish, so a page call that awaits
+    the network holds back nothing.
+  - A failure is logged. Nothing reaches the page after the session's
+    `MarkDisposed` (`ViewLayer.ClosePage`), also what was posted
+    already, nor after the view's teardown. A page going away
+    (`ObjectDisposedException`, `JSDisconnectedException`, a
+    cancellation) is not logged.
+  - The page is the Map page itself (§10, page callbacks): bounds feed
+    its viewport filter, saved view and marine POIs
+    (`MarinePoiController.OnBoundsChangedAsync`); a follow break, the
+    menu and its dismiss, and keys reach their `[JSInvokable]`s.
+- **Range scale** (`RangeScaleLayer`, `js/gl/glRangeScale.js`). The
+  Leaflet chip (`.ona-range-scale`, the same three spans and CSS) in the
+  chart's upright `.map-viewport`: shown from a zoom's first frame, it
+  follows the zoom with `RangeScale.ForCamera` (the ground distance across
+  200 px at the centre's latitude) and fades 700 ms after the camera rests
+  (`MapCamera.BoundsChanged`; a programmatic move rests before its first
+  frame and still fades). A pan does not show it.
+  `SetRangeScaleHiddenAsync` asks for a frame, in which the chip takes
+  `.ona-range-scale-hidden`. Only a changed reading crosses to JS; zoom
+  frames allocate nothing (`RangeScaleLayerTests`). Each mount answers an
+  id that every later call names, so a chart torn down after the next one
+  mounted leaves the new chip alone. Outside the browser the chip is
+  `NoRangeScaleChip`, so the layer is wired alike in tests.
+- **HUD layout** is the page's, not the engine's: the chart page starts
+  `hudLayout.js`'s `observeBottomStack` on its map element (C#
+  `Services/Js/HudLayout`) over either engine, so app.css gets the HUD
+  stack sizes it lays the overlays out by (`--bc-stack-h`: the bottom
+  corner cards above the route card on a map under 1280 px; the Layers
+  panel's anchor; the cards above the edit bar), also while an engine is
+  loading or has failed. The page ends only its own attachment (the
+  generation `observeBottomStack` answers). An engine publishes no HUD
+  sizes, and is told what a fit has to leave free; the GL popups read the
+  stacks themselves (`HudBands`), to stay clear of them.
+- The range-scale chip, the overlay probe and the measuring cursor find the
+  map by the element id the page gave (`MapInitRequest.ElementId`,
+  `GlMapLayerContext.ElementId`).
+- Per gesture frame, animation frame and 1 Hz frame nothing is allocated
+  (`ViewLayerTests`).
+
+### 3.4 World copies
+
+- A feature's first point resolves through `WorldWrap.NearView(p, camera)`,
+  the world copy on screen. Later points follow `WorldWrap.Continue`.
+- Labels, popups, the hit tester and every layer share this rule. A source
+  that placed its anchor itself says so (`LabelCandidate.AnchorIsPlaced`,
+  `IPopupFeature.AnchorIsPlaced`), and it is taken as it is: zoomed out, a
+  point far along a line may be on screen in two copies with the line at one.
+- A route is one line in one copy: its first point's while that shows it,
+  else the copy whose line is nearest the view's centre
+  (`RouteShape.Shift`), so the far end of an ocean passage is drawn too. Its
+  dots, pulse, label, tooltips, popup and hits take the same copy
+  (`HitTester.TestPlacedPolyline`).
+- An area chooses the copy by the middle of its box instead (§10.8): one
+  wider than the chart would leave it while the camera is over the end far
+  from its first point. Such a layer passes the hit tester the `shift` of
+  the copy it drew (`TestPolygon`, `TestPlacedPolyline`), so a tap is tested in
+  that copy, with the points as the layer unwrapped them.
+- A shape wider than half the world is drawn in every copy the view
+  reaches (`RegionLayer`): no one copy covers what a pan shows of it.
+
+### 3.5 Test handle
+
+- The per-frame read is `window.__onaMap.cameraInto(out: Float64Array)`:
+  - `out[0]` is the centre latitude;
+  - `out[1]` is the centre longitude, in [-180, 180);
+  - `out[2]` is the 256-px Web-Mercator zoom, `log2(CameraExport[Scale]/256)`;
+  - `out[3]` is the bearing, clockwise from north, in [0, 360).
+- It reports the camera of the latest drawn frame. Every engine installs
+  it for its live map and removes it with that map. It allocates nothing
+  beyond the engine's own camera read.
+- Next to it, for tests (`mapTestHandle.js` holds the contract):
+  - `panBy(dx, dy)` and `setView(lat, lon, zoom)` are C#'s settled moves
+    (`CameraPanBy`, `CameraJump`: `MapCamera.JumpTo` through
+    `GlEngineHost.MoveCamera`), from the engine's camera, so a second move
+    before the next frame adds to the first; `panBy` is in screen axes at
+    any bearing, `setView` keeps the bearing. Both are jumps, which leave
+    follow as it is: while following, the centre stays on the boat;
+  - `screenPointOf(lat, lon)` is where the drawn frame puts a position, in
+    client CSS px, on the world copy nearest the centre
+    (`glCamera.cameraScreenPoint`: `Projection.ToWorld`, then
+    `MapCamera.WorldToScreen`);
+  - `loseContext` and `restoreContext` go through `WEBGL_lose_context`.
+- The Map and History pages mark their map element `data-map-ready`
+  (`"0"`, then `"1"` once both `IMapEngineHealth.FirstFrame` fired and the
+  page restored its state; none on a hidden History map, which draws no
+  frame) and `data-map-engine` (`MapReadyHook`), the same on every
+  engine.
+
+## 4. Scene and batches
+
+### 4.1 Handles
+
+- `SceneBuffers.Create(slot, kind)` returns a `BatchHandle`, an int struct.
+  It is the same number C# and the renderer key the batch by. No batch id
+  string exists.
+- A batch's slot, kind and coverage group are fixed at creation.
+- Handles are never reused within a scene, so a stale handle throws; it
+  never reaches another batch. `BatchHandle.None` (0) is no batch. Two
+  scenes share one number space, so a handle means something only to the
+  scene that made it.
+- Lifecycle:
+  - `Set(handle, origin, vertices, order)` puts data in the scene;
+  - `Remove(handle)` takes it out and keeps the handle, so a later `Set`
+    brings it back;
+  - `Destroy(handle)` takes it out and retires the handle.
+- See `SceneBuffersTests`.
+
+### 4.2 Data
+
+- `Set` copies the vertices into pooled storage the batch owns. Identical
+  data (origin, order and the bits of every float) is a no-op that returns
+  false.
+- Storage grows on demand. It shrinks after 8 writes in a row under a
+  quarter of capacity, and only from 16 KB up.
+- Spans read from the scene are valid until the next `Set`, `Remove` or
+  `Destroy` of that handle, so the host uploads what it drained before
+  layers write again.
+- Upload `VertexBytes`. Send `InDrawOrder()` only when `DrawOrderChanged`.
+- Removals are reported only for batches the renderer holds (announced).
+  A batch removed and set again before the upload is replaced in place.
+
+### 4.3 Draw order and coverage
+
+- Draw order is (slot, `Order`, coverage group, handle). A coverage group
+  is keyed by its first handle (a `ChunkedBatch`'s own handle, made before
+  any chunk), so a group's batches are contiguous even when a chunk is
+  made after another batch of the same slot and order. Otherwise ties go
+  to the order the batches were made in. The slots, bottom to top: BaseCharts, WeatherTiles,
+  ChartOverlays, RadarSweep, Regions, Tracks, Routes, CpaOverlays, Icons,
+  Labels, EditHandles, Measure. This mirrors Leaflet's panes.
+- **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
+  painted once however its geometry overlaps (`glDraw.js`).
+  - Lines and fills are one group per path.
+  - Quads in a tile slot are one group per tile layer, so an ancestor
+    under its loaded children shows only through the gaps.
+  - Other quads (sprites) have none, and they blend over each other.
+- A group's batches are contiguous in the draw order. `FakeGlBridge`
+  checks this in every test, and the host's `Debug.Assert` checks it too.
+- Opacity is per chart layer (the tile layer's tint), never per tile.
+
+### 4.4 Long lines
+
+- `ChunkedBatch(scene, slot, kind, floatsPerRecord, recordsPerChunk)` keeps
+  a record stream as fixed-size chunk batches. Appending a fix dirties one
+  chunk.
+- Records are self-contained: one segment per line record.
+- It takes the absolute index of the first record (`first`) and the first
+  record that may have changed (`changedFrom`), or a ring buffer's two
+  halves.
+- The stream owns one never-drawn `Handle`, its identity for hit targets
+  and the coverage group its chunks share. `Remove()` drops the chunks
+  and keeps the stream; `Destroy()` also retires its handle, for a stream
+  that is gone for good.
+- A chunk that leaves the window (the head trimmed past it, a shrink,
+  `Remove()`) is kept for the next chunk the stream starts: passed
+  straight to it when both happen in the same `Set` (it never leaves the
+  scene, so the draw order does not change), else taken out of the scene
+  as a spare that the next new chunk takes before it makes a batch.
+  `Destroy()` destroys the spares too.
+- Steady appends allocate nothing, and neither does a ring buffer sliding
+  across chunk boundaries (`ChunkedBatchTests`).
+
+### 4.5 Record layouts
+
+The vertex layout per `BatchKind` is in `Render/RecordLayouts.cs`
+(`QuadRecord`, `LineRecord`, `TriangleVertex`, `RadarRecord`), mirrored in
+`glPrograms.js` and pinned by `RenderPartsTests` (every `BatchKind` has its
+`BATCH_*`). A `RadarPolar` batch holds exactly one `RadarRecord` (one radar
+picture; §10.5) and takes no coverage group. A tile quad names its texture by the
+tile's request id, a sprite by `QuadRecord.AtlasTexture` (-1) and a label by
+`QuadRecord.GlyphTexture` (-2), and a layer's own texture by
+`QuadRecord.CreatedTexture(id)` (-2 - id, so -3 and less; §5.4). Both
+atlases stay bound for the frame (units 0 and 2), so sprites and labels
+share one run.
+
+**Texture units** (`glPrograms.js` `UNIT_*`, pinned by
+`GlInteropParityTests`):
+
+| Unit | Holds | Bound |
+|---|---|---|
+| 0 | the sprite atlas (§5.2) | for the frame |
+| 1 | the tile page of a quad run | per run; the unit left active while batches draw |
+| 2 | the label atlas (§5.3) | for the frame |
+| 3 and up | created textures (§5.4) | 3 for their uploads and for a quad run of one; the radar program binds its colour table on 3 and its cell parts on 4 to 7 at draw time |
+
+Every owner binds on its own unit, whatever unit an upload before left
+active (the tile pool sets unit 1 itself), and the drawer rebinds what it
+samples every frame, so an upload between frames disturbs no draw. Inside
+the draw loop unit 1 stays active: a run that binds a created texture on
+3 sets 1 active again, and a program that binds units 3 and up must do the
+same before the next batch.
+
+## 5. Renderer bridge
+
+### 5.1 `IGlBridge`
+
+- Every call is synchronous. Every span is read during the call only: it
+  crosses as a `MemoryView` over WASM memory, with no copy.
+- The batch calls take the handle's int:
+  - `UploadBatch(handle, kind, slot, coverageGroup, origin, bytes)`: the
+    slot picks the batch's colour chain (§5.5);
+  - `RemoveBatch(handle)` (freeing a handle the GPU does not hold is a
+    no-op);
+  - `SetDrawOrder(handles)`.
+- The atlas calls: `BuildSprites(dpr, specs, rectsOut)` (§5.2), and
+  `MaxAtlasSize()`, `MeasureLabels(...)`, `DrawLabels(..., reset)` and
+  `IsLightTheme()` (§5.3). `PrefersReducedMotion()` reads the system's
+  `prefers-reduced-motion` (§10.1).
+- The texture calls (§5.4): `MaxTextureSize()`,
+  `CreateTexture(texture, width, height, format, filter)` (bool),
+  `UpdateTextureRows(texture, firstRow, rowCount, pixels)` and
+  `FreeTexture(texture)`.
+- `SetSlotColorMatrix(slot, chain)` (§5.5), which owners reach through
+  `GlEngineHost.SetSlotColorMatrix` so the change is drawn.
+- The renderer's events come back through `[JSExport]` statics, routed to
+  the one connected engine (`IGlRendererEvents`).
+- Each `[JSExport]` is an entry point: an exception is logged by the
+  connected bridge's own `FailureLog`, never thrown into the animation
+  frame. There is no shared static budget: a new map logs in full again.
+- `GlInteropParityTests` matches the `[JSImport]` names and arities against
+  the JS exports, and the `[JSExport]`s against the renderer's `net.` calls,
+  both ways; and the numbers both sides share: `TextureFormat`,
+  `TextureFilter`, the `SceneSlot` count, the colour matrix length, its
+  stage count and
+  identity, the texture units and the quad texture values.
+
+### 5.2 Sprite atlas
+
+- **`SpriteAtlas`** (`glAtlas.js` `rasterizeSprites`) holds the fixed set of
+  sprites: markers, chevrons, dots, the radar-target triangle, the
+  distress-beacon bullseyes (with their category text, "SART", "MOB",
+  "EPIRB", or none), the CPA "×", the own boat's ring without a bow
+  (`OwnRing`), and the AtoN and marine POI marks
+  (`glMarkSprites.js`, the SVGs of `atonLayer.js` and `marinePoiLayer.js`
+  in their fixed colours, a virtual AtoN dashed: `SpriteVariant.Virtual`),
+  and the annotation symbols (`glAnnotationSprites.js`: the note pin in the
+  theme's colours, the hazard region's glyph, the search pin).
+  Labels are not in it. A shape with a
+  glow or shadow gets that margin around its box (beacon and search pin
+  8 px, cross, note pin and hazard glyph 4 px).
+- It is rasterised in JS with Canvas 2D at the device pixel ratio, packed
+  into one texture of at most 4096 px a side (less where `MAX_TEXTURE_SIZE`
+  is smaller), and reported back as rects (`BuildSprites`).
+- It is rebuilt whole when a sprite is added, on a device pixel ratio
+  change, and after a context restore, in the Layers phase. With no
+  sprite nothing crosses. `Version` counts builds, and a layer that wrote
+  rects rewrites them on a new version. See `RenderPartsTests`.
+
+### 5.3 Label atlas
+
+- **`GlyphAtlas`** is the label texture and the placer's `ILabelMetrics`.
+  It holds one entry per distinct (text, `LabelLook`), drawn by the
+  browser's text engine at the device pixel ratio. `GlMapLifetime.Start`
+  makes one per engine, attaches it (`Attach(host)`: the Glyphs phase, no
+  host edit, and `ContextRestored`), gives it to the bench, and releases
+  it after the facade's layers and before the host. The chart session
+  starts with `placesLabels: true`, so the atlas is the host's label
+  metrics and a lane that labels only adds its source; the layers reach it
+  as `GlMapLayerContext.Glyphs`. The History map places no labels (no
+  placer). See `GlMapEngineSessionTests` and `GlHistoryMapTests`.
+- **Per frame.** When the source set or a `LabelVersion` changed, it reads
+  the placer's sources (and the sources added to it directly, which it
+  rasterises without placing): the Danger prefixes' Distress candidates,
+  then their Danger ones, then the rest. Every pair without an entry is
+  measured (`MeasureLabels`, one call) and drawn (`DrawLabels`, one call),
+  each into its own shelf slot with a sub-rect upload, before
+  `LabelPlacer.Tick` in the same frame. Nothing else in the texture
+  changes, and `Version` stays. A frame with no source change crosses
+  nothing and allocates nothing; so do `TryMeasure` and `LookMetrics`.
+- **No labels.** When the last label goes (a zoom out past the name zoom,
+  the labels toggle, harbour mode) every entry goes stale in its slot, so
+  labels that come back cross nothing and make no entry. The first frame
+  that runs `EmptyKeepMs` (30 s) of frame time later and still has no
+  label frees the texture (a rebuild with no live entry), as does any
+  rebuild before then. No wake is armed for it: at rest without frames the
+  texture stays until the next frame.
+- **Stale entries.** An entry no source offers keeps its slot (a label that
+  comes back costs nothing) until a new entry needs the room. A new entry
+  takes the narrowest slot that fits, a lower label's before a Distress or
+  Danger one's; of equals, the least recently offered.
+- **Room.** The texture is `MaxWidthPx` (2048) wide, or less where the GPU's
+  limit (`MaxAtlasSize`) is smaller. A rebuild sizes its height to the
+  live entries plus a quarter, as a power of two from 256 up to that limit.
+  When neither free room nor a stale slot fits, the atlas compacts, a
+  rebuild that drops the stale entries, while it can grow. At the largest
+  size:
+  - a lower label compacts when at least an eighth of the atlas is
+    stale (`StaleShareForCompaction`), so a crowd leaving one by one does
+    not rebuild it per departure, or by the stale-room rule below;
+    otherwise it is not added until the room changes;
+  - a Danger label takes the slot of the lowest live label;
+  - a Distress label also takes that of a Danger label (Danger goes last);
+  - a live Distress entry is never evicted;
+  - a live label that lost its slot is placed again in the same frame, in
+    free room or a stale slot, else left out.
+
+  A left-out label is tried again when room comes that may hold it (below)
+  or its priority rises (a name that becomes a CPA target gets its slot in
+  that frame). When the priority of a Distress or Danger label holding a
+  slot falls, every left-out Distress and Danger label is tried again in
+  that frame. A Distress or Danger label is left out only when no packing
+  tried (by priority, by size: the tallest, then the widest first) holds the
+  Distress and Danger labels, or it is wider or taller than the atlas, or
+  the renderer measures it as nothing. A full atlas logs a warning once per
+  spell, a left-out Distress or Danger label an error once per spell
+  (`LogGate`). A text the renderer measures as nothing is read again in the
+  next two frames, then left out; a compaction in one of them does not count
+  twice.
+- **Rebuilds** (a new device pixel ratio, a context restore, `SetLooks`,
+  `ThemeChanged`, a compaction, `EmptyKeepMs` without labels) re-draw every
+  live entry, Distress first, then Danger, then by priority (a compaction:
+  the order under "Stale room" below), into a fresh texture, in the frame
+  they happen in. A frame uploads once, at its end, however often it
+  repacked. All but a compaction re-measure every entry; a compaction
+  measures nothing (the frame measured its new labels before it).
+  `MaxAtlasSize` is read at each but a stale-room compaction, which keeps
+  the size its trial packed for. With no live entry the texture is freed.
+  `Version` counts them. `MetricsVersion` moves on every rebuild and every
+  frame that added entries. Once its buffers have grown a rebuild allocates
+  nothing.
+- **Failures.** A renderer call that throws leaves the atlas to be rebuilt
+  whole, and the stage requests the next frame itself; the host's
+  `MaxFailedFrames` stops a renderer that keeps throwing.
+- **Lower labels left out.** The placer keeps a pending lower label at its
+  last size for one pass only (`LabelPass`), and a pass that showed one
+  asks for another: a lower label the atlas left out leaves the chart
+  instead of showing as an empty pill.
+- **Pending labels.** A pending label draws the texture its (source, key)
+  last drew while that entry is still resident (`TryGetRect`), else
+  `EmptyPill(look)`: an entry per look kept while any label is offered.
+- **Looks** (`LabelLooks`) mirror `app.css`: the Name pill is
+  `.ais-label` (11 px at Leaflet's line height 1.5, padding 2 x 6, radius
+  4), the chips are `.cpa-label` (a bold 11.5 px title on line 1, the 11 px
+  figures on line 2, line height 1.25, padding 3 x 8, a 1 px
+  `--sev-danger` or `--sev-warn` border), `Vector` is `.vector-label` (the
+  COG vector's tip label: 10 px weight 500, padding 2 x 6, a dark pill and
+  light blue ink in every theme and size) and `RangeRing` is
+  `.distance-ring-label` (10 px bold ink, no box, a 1 px clear edge so its
+  empty pill has a size). Left out, as the tooltip shadow is: the ring
+  label's text halo, letter spacing and tabular figures, and the vector
+  pill's drop shadow.
+  `LabelLooks.For(light, bigType)`
+  gives the dark and `.theme-effective-light` tables, each also under
+  `.map-container.big-type`. Colours resolve against the live theme at each
+  rebuild. On the chart, `GlLabelStyle` (the session's `LabelStyle`
+  layer) keeps them in step with the page: `IMapControlsJs.SetBigTypeAsync`
+  (the page pushes `Settings.BigType`; it is recorded and replayed with the
+  control state, and Leaflet, whose labels follow the CSS class, sends
+  nothing) picks the big-type looks, and `RefreshPaletteAsync` (after a
+  theme flip) and `SetNightModeAsync` read the theme
+  (`IGlBridge.IsLightTheme`, the `theme-effective-light` class) and
+  re-resolve the tokens (`SetLooks`, `ThemeChanged`). Text sits on the alphabetic baseline CSS gives it, and runs of
+  spaces collapse as in HTML. The tooltip's drop shadow is left out.
+- **Texts cross** in a small array for a frame's new labels and a large
+  one for rebuilds, so an incremental call does not marshal thousands of
+  empty slots.
+- **iOS.** Every canvas is released (`width = height = 0`) before the call
+  returns, and no texture side exceeds `MAX_TEXTURE_SIZE`.
+- **Drawing placed labels.** A lane draws its placed labels through
+  `PlacedLabelBatch` (one per source, written from a Labels stage): a
+  `GlyphTexture` quad per label at its placed box in `SceneSlot.Labels`,
+  the pending fallback above, and a leader per moved label
+  (`HasLeader`) from the anchor to `LeaderEnd` in `SceneSlot.CpaOverlays`,
+  rewritten on a new `LabelPlacer.Version`, `MetricsVersion` or batch
+  origin; a camera change while a leader is drawn rewrites the leaders
+  alone (the quads do not depend on the camera). A source the
+  placer never moves (no Distress or Danger label) passes a 0 leader
+  width and gets no leader batch. A source whose
+  labels belong to symbols it draws gives it an `IPlacedLabelStyle`,
+  which moves each label's drawn anchor and tints it (the AIS names);
+  the source invalidates the batch when that changes.
+- **Transitions allocate nothing.** After warm-up, a source flipping its
+  labels off and on, texts that change (new entries take stale slots, and
+  compact within the largest atlas: bounded and amortised), and sources
+  added and removed allocate nothing in the placer, the atlas or the batch,
+  each alone and together (`LabelFlipAllocationTests`); so do the labels
+  toggle, harbour mode and the name zoom over 200 targets and 100 AtoNs
+  (`GlAisLayerTests`), over AtoNs alone, every label going
+  (`AtonLayerTests`), and a camera change with a leader drawn
+  (`PlacedLabelBatchTests`).
+- **Stale room at the largest size.**
+  - Every label with no free room looks through the whole list of stale
+    slots (the rule under "Stale entries"), the new labels by priority, so
+    none keeps another out of a slot that fits it.
+  - A slot that goes stale reads again, in the same frame, every left-out
+    label it could hold, and every left-out label once the stale share is
+    due a compaction.
+  - After a frame's labels and after every rebuild, while a label waits (in
+    stale slots or the packing's waste), the atlas may try a repack of the
+    live labels on spare shelves. The order: Distress, Danger, then every
+    label that holds a slot, then the waiting ones, each by priority. So a
+    waiting label that would only fit in place of one on the chart, a Warn
+    label among names included, neither displaces it nor keeps another
+    waiting label out. When that order leaves a Distress or Danger label
+    out, one with these first by size is tried too, and when a Distress
+    label is still out, one with Distress by size, then Danger by size. The
+    one that leaves the fewest Distress, then the fewest Danger labels out
+    is used. The empty pills stay ahead of both. One by size may swap a
+    Distress or Danger label for others of the same priority, so that fewer
+    are out.
+  - It compacts when that repack keeps every label that holds a slot and
+    takes at least one more in, so it takes no slot away.
+  - It also compacts, over lower labels too, when the repack leaves fewer
+    Distress or Danger labels out. This serves an alarm wider than every
+    lower label's slot.
+  - The compaction packs with the trial's code (`Pack`) in the trial's
+    order, measures nothing and does not read the size again, so it holds
+    exactly what was tried.
+  - The compactions for the stale share and for growth use the first order
+    too: no waiting lower label, a Warn label among names included, goes
+    before one that holds a slot in any compaction.
+- **When it tries and compacts** (`AtlasRoomSchedule`).
+  - A trial runs only when a repack may come out differently than the last
+    one: a slot went stale or came back, a label was measured, a waiting
+    one left, a label's priority changed, one moved up in the sources'
+    order, or the atlas was rebuilt. A position update over an unchanged set of
+    texts costs no trial and no wake, a text offered at two priorities
+    included.
+  - For lower labels it runs at most once per `RoomTrialHoldMs` (1 s), or
+    `MinRoomCompactionIntervalMs` (200 ms) after a rebuild, and once more
+    when a compaction held back is due. A change inside the hold is tried at
+    its end, if a label still waits then.
+  - For a waiting Distress label it runs in that frame, and compacts in it
+    when it takes one more Distress label in. For a waiting Danger label it
+    does so when it takes every Distress and Danger label in; these alone
+    are packed first to know (`UrgentFit`). No interval limits these: alarm
+    texts that change every frame in a full atlas may compact it in each.
+  - When they do not all fit and no Distress label waits, the trial is held
+    like one for lower labels, and a compaction that takes only some of the
+    Danger labels in comes at most once per `RoomTrialHoldMs`.
+  - For lower labels, a compaction that takes every waiting one in comes no
+    sooner than `MinRoomCompactionIntervalMs` (200 ms) after the last room
+    compaction. Each one doubles the interval, up to 5 s; the first one after
+    a quiet spell sets it back. A spell is quiet once it is a second past the
+    last hold (a trial's, or the 200 ms after any rebuild), and the interval,
+    `RoomTrialHoldMs` and a second past the last room compaction; a trial
+    that then leads to no compaction does not end it. Under steady churn in a
+    full atlas that is one room compaction per 5 s. The compactions for the
+    stale share and for growth and the full rebuilds come on top: they wait
+    for no interval and lengthen none.
+  - One that would still leave lower labels out comes no sooner than
+    `OverflowRoomCompactionIntervalMs` (5 s) after the last room compaction,
+    with one more try 200 ms after it, in the new order.
+  - Until the next trial or rebuild the due time only moves earlier; these
+    set it afresh. A change after an overflow compaction was held back is
+    tried at the end of the hold, not at that later time.
+  - The host arms its wake for a due compaction or the end of a hold
+    (`IWakeSource`, `GlEngineHost.NextStageWakeMs`) and runs no frames
+    meanwhile. The frame at that time tries again, whatever changed in
+    between. Nothing is due while no label waits.
+- **The full warning.**
+  - It is a `LoggerMessage`, so it boxes nothing.
+  - It counts the labels that wait for room. One too big for any atlas, or
+    measured as nothing, is left out without it.
+  - It logs once per spell. A spell ends once no label has waited
+    for `FullRecoveredMs` (10 s), a rest without frames included, so texts
+    churning at the edge log it at most once.
+  - It waits while a compaction or a trial is due: the labels out may only
+    be waiting for it, and its frame reports again. So the warning means the
+    last trial found no room for them.
+- **Other rebuilds.**
+  - A full rebuild (a new ratio, new looks, a restore) packs by priority,
+    then in the sources' order, whoever held a slot.
+  - So a label holding a slot can still lose it when the live labels
+    overflow: in a full rebuild, or to a Distress or Danger label, which
+    takes a lower one's slot (never a pill's) or repacks over lower ones.
+    A compaction may also pack the labels holding slots less closely than
+    they lay, and leave out the last of them.
+- See `GlyphAtlasRoomTests` and `LabelFlipAllocationTests`.
+- **Label texts.** The own ship's vector label and the MOB line label
+  take their strings from `RecentTexts`, the last eight used (a hit moves
+  to the front): a figure
+  flipping between values (1.0nm, 1.1nm) costs no string
+  (`OwnShipLayerTests`, `WaypointLayerTests`, `RecentTextsTests`). The CPA
+  chips and ring labels format a string only when their figures change.
+- See `GlyphAtlasTests` and `glAtlas.test.mjs`/`glRenderer.test.mjs`.
+
+### 5.4 Created textures
+
+- **The primitive.** A plain 2D texture an engine layer owns and fills
+  row by row from its own memory (`glTextures.js`): the radar picture
+  (R8 cells and a colour table, A12b), and any later data or
+  external-picture layer. It is generic: the bridge knows sizes, formats
+  and rows, never what they mean. The tile pool and the atlases are
+  separate and keep their units (§4.5).
+- **Formats and filters.** `TextureFormat.Rgba8` (4 bytes a texel,
+  premultiplied alpha, as the renderer composites) or `R8` (1 byte, read
+  as red: an index or a level a shader looks up); `TextureFilter.Nearest`
+  or `Linear`. Both clamp at the edges, with no mipmaps. Storage is
+  immutable (`texStorage2D`) and starts at 0.
+- **Ids.** `GpuTexture.Id`, from 1, chosen in C# and never reused in the
+  app, so a stale id never names another owner's texture.
+- **Drawing.** A textured quad draws a created texture when its record's
+  texture is `GpuTexture.QuadTexture` (`QuadRecord.CreatedTexture(id)`,
+  -2 - id). The value is kept in the record and is its run's page: the
+  drawer looks the texture up when it draws, binds it on unit 3 (then
+  unit 1 active again, §4.5) and the quad shader samples it as RGBA
+  (`u_texture`). A run whose texture the renderer does not hold (not made
+  yet, or not again after a restore) is skipped, and draws once it is made,
+  with no re-upload of the batch. An R8 texture reads (r, 0, 0, 1) there:
+  a layer that looks its bytes up (the radar's palette) brings a program
+  of its own, which binds from unit 3 up and includes the slot colour
+  matrix (§5.5).
+- **Size.** A side is 1 .. `MaxTextureSize()`, the GPU's
+  `MAX_TEXTURE_SIZE` itself (not the atlases' 4096 cap). `GpuTexture`
+  refuses a larger one (`ArgumentOutOfRangeException`), and the renderer
+  makes nothing and answers false. A larger picture (an 8192-spoke radar
+  on a 4096 GPU) is its owner's to split or downsample; the radar splits
+  (§10.5).
+- **GPU memory.** Storage the GPU has no memory for (`OUT_OF_MEMORY` after
+  `texStorage2D`, read only there) makes nothing: `CreateTexture` answers
+  false and `EnsureCreated` stays false, tried again at each call.
+- **Rows.** `UpdateTextureRows` takes `rowCount` tightly packed rows of
+  `width x bytes per texel`, uploaded as given (no premultiplication,
+  `UNPACK_ALIGNMENT` 1 for the call), on unit 3. The span crosses as a
+  `MemoryView` with no copy in C# (an `ArraySegment<byte>` such as
+  `RadarPolarImage.RowRun` converts to it); JS copies it into one reused
+  staging array (CPU memory, up to twice the largest upload, not in the
+  bench's texture bytes). The upload format follows the storage (RED for
+  R8, RGBA for RGBA8). Rows outside the texture or a length that does not
+  match throw on both sides; a texture the renderer does not hold is a
+  no-op.
+- **Owners** use `GpuTexture(bridge, health, width, height, format,
+  filter)`, made after the host's `Mount` (before it, and after the
+  renderer is gone, `MaxTextureSize()` answers 0 and the constructor
+  throws `InvalidOperationException`). Each frame, before uploading:
+  `EnsureCreated()` true means the texture is new and clear, so upload
+  every row; otherwise `UpdateRows` the rows that changed. Nothing crosses
+  while it is not resident. Both allocate nothing. `Dispose` frees what
+  the GPU holds.
+- **Context loss** takes every created texture: the renderer forgets them
+  without deleting, makes none while lost (`CreateTexture` answers false)
+  and drops their uploads. `GpuTexture` follows `IMapEngineHealth.ContextLost`,
+  so on the restore's first frame (the host requests it) the owner's
+  `EnsureCreated()` makes it again under the same id and the owner
+  re-uploads everything. Unmount deletes the ones held. The renderer reads
+  the GPU's limits again on a restore (another GPU, or software, may have
+  taken over), so an owner whose texture could be over the new one asks
+  `MaxTextureSize()` again while its textures are not resident; the radar
+  splits anew (§10.5). A restored context with under 16 depth bits fails
+  as one whose programs do not build (`RendererFailed`).
+- The bench's texture bytes include them.
+- See `GpuTextureTests`, `glTextures.test.mjs` and `glRenderer.test.mjs`.
+
+### 5.5 Slot colour chain
+
+- **One per slot.** `GlEngineHost.SetSlotColorMatrix(slot, chain)` sets the
+  colour chain of every batch in a `SceneSlot`, whatever its program, and
+  redraws (the picture changes though no batch did); it forwards to
+  `IGlBridge.SetSlotColorMatrix`. A chain is one to
+  `ColorMatrixLayout.MaxStages` (4) stages of 20 floats, each a 4 x 5
+  matrix row by row as SVG's `feColorMatrix` `values`, on straight colour
+  in 0..1, offsets in 0..1. `ColorMatrixLayout.Identity` (the start of
+  every slot) turns it off.
+- **One path** (`glColorMatrix.js`). Every fragment shader includes
+  `COLOR_MATRIX_GLSL` and ends with
+  `if (u_batch.w > 0.5) o_color = applySlotColor(o_color);`: the colour is
+  unpremultiplied, run through the stages in turn, clamped to 0..1 after
+  each as a CSS filter chain clamps after each function, and premultiplied
+  again. A shorter chain is padded with identity stages; the shader runs
+  stages up to the slot's last that is not the identity
+  (`u_colorStages`, a uniform branch), so the night chain alone costs one
+  stage per fragment. The radar program (`RADAR_FS`) does the same. Per
+  batch the drawer sets `u_batch.w` (1 when the slot has a chain) and
+  uploads the slot's chain (`u_colorMatrix[4]`, column-major mat4s,
+  `u_colorOffset[4]` and `u_colorStages`) only when that program holds
+  other values.
+- **Stamps.** Each slot's chain carries a stamp naming its values (all
+  four stages, padding included): a set with the values another slot
+  holds takes that slot's stamp, other values a new one, and a stamp's
+  values never change. A program remembers the stamp it holds, so slots
+  that share a chain upload once per program, not at each slot change in
+  the draw order. A slot at the identity costs no upload and no fragment
+  work; a steady frame uploads no chain.
+- **Composing** (`Render/ColorChain`). A CSS filter chain (`brightness`,
+  `contrast`, `saturate`, `sepia`, `hue-rotate`, the Filter Effects 1
+  matrices) becomes stages that are exact, folding whenever that provably
+  is: a function folds
+  into the current stage when that stage maps the whole colour cube into
+  the cube (checked at the cube's corners, where an affine map's range
+  lies), so the clamp between them is a no-op, and starts a new stage
+  otherwise. The night chain is one stage; each of the chart filter's
+  `contrast`, `saturate` and `brightness` above 1 costs one; the longest
+  chart chain (all three boosted, then the night) is four. A chain that
+  would need more folds the rest into its last stage. Composition is
+  double, narrowed once; it allocates nothing. Pane filters also touch
+  the pane's transparent pixels; the chain only touches drawn fragments,
+  so a non-zero alpha offset (`m[19]`) does not fill the gaps.
+- **Who sets it.** WP-A3 (`Layers/Charts/SlotColorFilters`), where the
+  Leaflet chart sets its CSS filters: the chart filter, then the night
+  chain, on `BaseCharts` and `ChartOverlays` (`applyChartFilter` on every
+  chart layer, then the pane's night filter); the night chain alone on
+  `WeatherTiles` and `RadarSweep`. Icons, labels and tracks keep their C#
+  night palettes, so the alarm colours are never filtered. Each slot is
+  sent only when its floats change.
+- It is the renderer's state, not the GPU's: it survives a context loss,
+  and the restored programs take it at their first batch of the slot. C#
+  sends it once per change. A slot out of range, or a length that is not
+  one to four whole stages, throws.
+- **Accuracy.** Against a CSS evaluator that clamps after every function
+  the stages match within float32 over the slider range, with and without
+  night (`ColorChainTests`); against Chromium's own filter functions on a
+  16-step cube (`fixtures/css-filter`, written by
+  `OnaPlotter.UiTests/css-filter-oracle.mjs`) within 3.5 / 255, Chromium's
+  8-bit rounding between functions, where one folded matrix misses a
+  boosted filter by more than 100 / 255.
+- See `glColorMatrix.test.mjs`, `glRenderer.test.mjs`, `ColorChainTests`.
+
+## 6. Labels
+
+### 6.1 Sources
+
+- `ILabelSource` exposes three things:
+  - `LabelVersion`, which changes whenever the candidates may differ;
+  - `LabelCandidates`, most important first;
+  - `DangerCount`.
+- `DangerCount` is the length of the **Danger prefix**. The prefix holds
+  every Distress and Danger candidate and every candidate whose symbol is
+  protected (`ProtectsSymbol` with a symbol size). It may hold others.
+- Keys are `long`, unique per source, and never reused for another thing.
+- `AisLabelCandidates`' first four tiers (beacon names, alarm chips, alarm
+  names, alarm symbols) are exactly its prefix.
+
+### 6.2 Placer
+
+`LabelPlacer.Tick(t)` runs once per frame in the Labels phase.
+
+- **Danger stage.** It runs on every Tick in which `MapCamera.Version`, a
+  source's `LabelVersion`, the `MetricsVersion` or the source set changed.
+  It is unbudgeted but capped.
+  - It reads only each source's Danger prefix, so its cost follows the
+    alarms, not the names.
+  - It places the Distress labels first, then the Danger labels, for that
+    frame's camera.
+  - A Danger candidate or protected symbol after the prefix is not placed
+    and counts in `InvalidCount`.
+- **Lower pass.** A budgeted pass over the lower labels starts when the
+  camera, the data or the metrics changed, or the camera settled, and at
+  least 200 ms **of frame time** have passed since the last pass started.
+  - The 4 ms budget per Tick is measured on the injected tick source, and
+    it covers only the lower labels.
+  - A started pass always publishes. The one exception is a Distress or
+    Danger key the Danger stage has not seen before: it may discard the
+    running pass, once per published pass.
+  - A wanted pass the interval holds back costs no frames:
+    `NextWorkMs(t)` gives the frame time it may start, the host arms its
+    wake for it instead of asking for frames, and the frame the wake brings
+    starts it. `NextWorkMs` is `t` while the next frame has work, null at
+    rest.
+- **Latency.** A Distress or Danger label shows in the frame that first
+  sees it (2 frames at most). A lower label follows within 200 ms plus one
+  pass (and, after a wake, the frame it brings).
+- **Priorities.** `LabelPriority.Distress` (SART, AIS-MOB, EPIRB, MOB)
+  ranks above Danger. Distress symbols and labels are hard obstacles.
+- Ordinals count every candidate of every source in reading order, so the
+  two stages agree.
+- After warm-up the placer allocates nothing (`LabelPlacerPerfTests`), a
+  source flipping its labels off and on or added and removed included
+  (`LabelFlipAllocationTests`).
+- A2 does not need to call `Settle` after programmatic moves for labels to
+  update. `BoundsChanged` stays a gesture-end event.
+- With label metrics, the host owns the placer (`GlEngineHost.Labels`).
+  Without them, the map has no labels and `AddLabelSource` throws.
+
+### 6.3 AIS labels (`GlAisLayer`)
+
+- The AIS layer's source is `AisLabelCandidates`, rebuilt in its Layers
+  stage (so the atlas measures new texts in the same frame): for the
+  harbour mode, the labels toggle, the open warning chip and the camera
+  zoom, the zoom read only while no gesture runs (Leaflet re-labels on
+  `zoomend`).
+- Distress (SART, AIS-MOB, EPIRB) and Danger (the CPA alarm band) are its
+  Danger prefix and pass every chart-wide gate, so they are never hidden.
+  `AisSymbols.IsBeacon` is the one beacon test; the marker keys its
+  bullseye on the same answer (`AisLabelCandidates.IsBeacon`) and draws
+  the category the classification gives, or a bullseye without text.
+- Its Labels stage draws what the placer placed through a
+  `PlacedLabelBatch` at `GlAisLayer.LabelOrder` (under an active MOB's
+  `WaypointLayer.MobOrder`). As its `IPlacedLabelStyle`, a name or symbol
+  label is drawn from its marker as written this frame (so it never lags
+  a moving target by a placement pass) and a name fades with the marker
+  (`TryResolve`, then `AisScene.Opacities`); a CPA chip stays as placed,
+  opaque. Leaders are 1.5 px in the alarm red.
+
+## 7. Hit testing
+
+- **One path.** `GlEngineHost.HitTest(point, pointerKind)` begins a
+  `HitTester` query and asks every registered `IHitSource`. The winner
+  follows `HitResult.Beats`, a total order:
+  1. any hit beats a miss;
+  2. the higher slot;
+  3. then the nearer drawn geometry;
+  4. then the higher batch order, then the later handle, then the higher
+     key;
+  5. then the kind, then the segment.
+
+  The handlers of one `Gesture` or `HoverChanged` share the answer to the
+  same question: it is tested once, and anew after a camera move or a
+  change of the sources inside the event, not after a change of a layer's
+  data: the answer is what the event hit. A layer asks for itself and
+  passes no result on. A lost context ends the hover
+  (`HoverChanged(null)`). A source that throws is logged, once until a
+  test goes well again, and passed over: the others still answer.
+- **Targets.** A finger or a pen gets the 44 px floor (`MinTargetPx`). The
+  mouse takes what is drawn plus 1 px (`MouseTolerancePx`). Every query
+  names its pointer. A source rejects by bounds with the tester's own
+  reach (`HitTester.ReachPx`) around its world point (`HitTester.World`).
+  - An icon is its sprite rect.
+  - A line is its stroke. A single point is a dot of the given diameter,
+    hit by distance.
+  - A fill is its inside, by the even-odd rule over rings, with no slack
+    for a finger: an area is no small target, and slack would answer a tap
+    beside it.
+  - Bad positions (NaN, infinite) never hit.
+- **`HitTarget`** is (slot, order, `BatchHandle`, `long` key). For a
+  `ChunkedBatch` it names the stream's own handle.
+- **The top slot wins first.** Among the features within reach, a higher
+  slot beats any lower one however near the lower one is; distance decides
+  only within a slot. So a layer whose symbols must win a tap (a MOB, the
+  own boat, a marker) draws them in a slot above the lines beside them.
+  This is A4a's acceptance: "the top slot wins within 44 px".
+- **MOB.** An active MOB's disc is drawn and hit in `SceneSlot.Labels`
+  at `WaypointLayer.MobOrder`, above every label and icon, so a tap
+  within reach of a MOB and anything else picks the MOB; its ping, and a
+  cleared MOB, are on top of `SceneSlot.Icons`. Its labels are
+  `LabelPriority.Distress` with the disc as their protected symbol.
+- **Anchor move handle.** In move mode the anchor's handle is drawn and
+  hit in `SceneSlot.EditHandles`, above a MOB, the own boat and every
+  marker, so a press on it takes the handle (§10.4); only a drawn handle
+  is hit.
+- **GL History** follows this rule. Its segments (`Tracks`) and its boat
+  and playback markers (`Icons`) are hit sources; a round marker or a dwell
+  dot is a single point of its drawn diameter. A finger on a track within
+  22 px of a marker takes the marker. Between two segments the nearer one
+  wins. The depth readout is the nearer end of the segment under the
+  pointer.
+- **Polylines** have one storage: spans of `WorldPoint`. It is what layers
+  write `LineRecord`s from (`Polylines.WriteRecords`) and what they offer
+  to `HitTester.TestPolyline`.
+- Allocation free; see `HitTesterTests`, `HitResultTests` and
+  `FrameStagesTests`.
+
+## 8. Tiles
+
+### 8.1 `MapFrame` owns all tile state
+
+- It owns the cache, request ids, failures, retries, cancels and swaps.
+  It delegates to `TileRetryPolicy`, `OriginLinks` and `SwapCoordinator`.
+  `TileCache`, `TileRequestIds` and the calibrator are internal.
+- Host calls:
+  - `AddChart(source, chart, rings, urlTemplate, policy = SwapPolicy.Coverage)`
+  - `RemoveChart(source)`
+  - `ReplaceSource(current, next, urlTemplate, nowMs, chart?)`
+  - `CancelReplacement(source)`
+  - `SetActiveChart(source?)`
+  - `OnTileLoaded(id, w, h, nowMs)`, `OnTileFailed(id, httpStatus, nowMs)`,
+    `OnTileLost(id, nowMs)`
+  - `Invalidate()`, `Tick(nowMs)`, `OnNetworkOnline(nowMs)`
+- Read-only: `NextWakeMs`, `IsOffline(source)`, `GridPhaseMs`,
+  `IsSwapPending`, `IsSwapStalled(source)`, `CoverageOf(source)`,
+  `TextureBytes`, `ResidentTiles`, `InFlightTiles`, `IsOverBudget`,
+  `SelectCount`, `RetainCount`, `StateOf(key)`.
+- Construction: `new MapFrame(camera, budget, sink, gridPhaseMs = null)`.
+  `gridPhaseMs` is the wake grid's offset, in [0, `RefreshMaxMs`). Null
+  draws a random offset, so devices reloaded together don't hit a server
+  in step.
+- Each source's URL template resolves once, at `AddChart` or
+  `ReplaceSource`, to its origin (`UrlOrigin.Of`, the browser's URL
+  parsing rules). The link state is kept per origin, as a small int id.
+
+### 8.2 `IMapFrameSink`
+
+Nothing allocates per call. Spans are valid only during the call.
+
+- `SourceAdded(source, urlTemplate)`, once per source. The template uses
+  `{z}`, `{x}` and `{y}`.
+- `SourceRemoved(source)`: a real removal. JS drops the template, and the
+  host destroys the layer's batch in the same frame. It is also sent for a
+  dropped staged replacement.
+- `SourceSwapped(old, next)`: `next` is the chart's handle from now on.
+  JS drops the old template. The layer and its batch stay. No
+  `SourceRemoved(old)` follows. In the same frame come the old source's
+  `CancelTiles`/`FreeTiles`, then `DrawChanged(next)`.
+- `RequestTiles(Span<int>)`: records `[id, source, z, x(wrapped), y]`.
+  Visible tiles come first, nearest the centre, then rings. A tile shown
+  in two world copies is requested once.
+- `CancelTiles(Span<int>)`: JS aborts the fetch, drops any decoded
+  texture, and sends no reply.
+- `FreeTiles(Span<int>)`: freeing an id JS doesn't hold is a no-op.
+- `DrawChanged(chart)`: rebuild the batch from `Selection.Draw`.
+- **Re-entrancy:** a callback may read but must not call into the frame.
+  Every entry point throws while a callback runs. JS replies are always
+  asynchronous.
+- The camera is not part of the sink. The host exports it itself (§3.3).
+
+### 8.3 Requests, failures and the link
+
+- **Fetch timeout.** Every tile fetch has `MapFrame.FetchTimeoutMs`
+  (15 s). On expiry JS aborts and replies `OnTileFailed(id, 0, now)`.
+- **Ids.** There is one id per request, which also names the texture. Ids
+  are never reused while live and keep counting across `Invalidate`. A
+  reply for a retired id is stale. A stale `OnTileLoaded` gets an immediate
+  `FreeTiles([id])`.
+- **Cancelling.** Every Retain cancels the in-flight requests whose tile
+  left the retained set (Visible ∪ Ring ∪ Draw of every chart).
+- **States.** Tiles have three states: Pending, Loaded and Failed. Only a
+  Pending tile borrows an ancestor.
+- **A 404 on a visible tile** marks it Failed, with no fallback.
+  - Under Coverage it is not asked again while retained. Two visible 404s
+    at the cap, with no load at the cap in between, downshift the chart.
+  - Under Freshness it is asked again `RefreshBaseMs` (30 s) after the
+    404, doubling up to `RefreshMaxMs` (480 s).
+- **A 404 on a ring tile** stays Pending.
+- **Any other status** (0, 5xx, 429, 403…) leaves the tile Pending. It is
+  retried at 1, 2, 4, 8 and 16 s, then on the 30 s wake grid.
+- **Wake grid.** Every long wait is due at the next point strictly after
+  the failure on `GridPhaseMs + k · interval`, where every interval is
+  30 s · 2^n.
+- **Link down, per origin.**
+  - After 5 status-0 failures in a row, with no load or HTTP answer from
+    that origin in between, the origin is offline.
+  - It then gets one probe at a time, on the grid: first at 30 s, doubling
+    to 240 s while the view is still. A demand probe (a visible tile newly
+    held) goes at the next 30 s point. A lost probe is retried at the next
+    30 s point.
+  - A load or HTTP answer from the origin ends its offline state.
+    `OnNetworkOnline` (the browser's `online`, the page shown again) ends
+    it for every origin.
+  - `OnNetworkOnline` also cancels every request in flight, and the next
+    `Tick` asks anew: in a link that died they hang until their timeout, and
+    would take the origin offline again. One that is only slow can't be told
+    from one that hangs.
+  - The service worker marks its offline responses `X-Ona-Offline: 1`, and
+    `glTiles.js` reports them as status 0.
+  - The link state survives `Invalidate`.
+- **`NextWakeMs`** is the earliest of:
+  - a due retry or refresh of an online origin;
+  - the next probe of an offline origin that holds a tile and has no probe
+    in flight;
+  - a swap deadline;
+  - otherwise null.
+
+  After every `Tick(t)` it is null or later than `t`. A seeded fuzz test
+  holds this over three origins with dead-link spells.
+- **Caching.**
+  - A chart re-selects only when the camera `Version`, its metadata, its
+    rings or a draw-list dependency changes.
+  - It reports a change only when its tile sets or its draw list actually
+    changed.
+  - Swap checks run on replies, on a staged re-selection and once at the
+    deadline.
+  - A frame with nothing new does nothing and allocates nothing.
+- **Rings.** `TileBudget.RingsFor(chartCount, camera, chart)` runs on
+  settle, resize, a chart-list change and after a downshift. Only drawn
+  charts count.
+
+### 8.4 Source swap
+
+- A URL change is always a new handle, through `ReplaceSource`. The staged
+  source requests its visible tiles only, while the drawn source keeps
+  drawing.
+- **Coverage** (charts): the staged source takes over when at least one
+  visible tile is loaded and it covers what the drawn one has. A 404 never
+  counts as covered.
+- **Freshness** (weather frames): it takes over when its share of visible
+  tiles that are in (loaded, or 404 as no data) is at least the drawn
+  one's.
+- It takes over as soon as it is complete and covers. From
+  `SwapTimeoutMs` (10 s), it also takes over when it covers without being
+  complete.
+- A `ReplaceSource` while another is staged is queued. `IsSwapStalled` is
+  true when the staged source is past its deadline, cannot take over, and
+  nothing is in flight or retrying under 5 failures.
+- **Facade rules:**
+  - Label the step or edition from the drawn handle.
+  - Step weather only while no swap is pending.
+  - Check `IsOffline` before re-staging a stalled swap.
+  - `CancelReplacement` keeps the drawn chart. `RemoveChart` removes the
+    chain.
+
+## 9. Context loss
+
+- **While lost:**
+  - no ticks;
+  - the wake timer holds only the restore deadline,
+    `GlEngineHost.ContextRestoreTimeoutMs` (10 s of frame time) after the
+    loss (JS runs its wake timer while lost for it);
+  - pointer records and tile replies dropped;
+  - the textures gone: the tile pages, both atlases and every created
+    texture (§5.4), whose owners make it again after the restore.
+
+  JS keeps the URL templates and the slot colour chains (§5.5).
+- **Restore deadline.** A context still lost at the deadline gets one
+  restore request (`IGlBridge.RestoreContext`) and a new deadline; still
+  lost then, the engine raises `Failed`. A restore before a deadline
+  disarms it (`GlEngineHostTests`).
+- **The page hidden** (`GlEngineHost.SetPageHidden`, which `GlMapLifetime`
+  drives from `IPageVisibility` for the chart and History alike). A
+  background tab runs no frames, and a sleeping tablet freezes the page and
+  may hold the restore back until it wakes, so hidden time counts for
+  neither deadline:
+  - nothing is reported while hidden: no restore request, no `Failed`, no
+    `TilesStalled`;
+  - shown again, a context still lost gets the whole restore deadline and
+    its one restore request again; an engine that failed before stays
+    failed. Browsers give contexts back at the show, so each show is a new
+    try: `Failed` needs both deadlines to pass in one visible stretch, and
+    a page switched away from more often keeps asking, its chart blank;
+  - otherwise the tiles get a whole stall window, origins offline and
+    waits after transient failures end, and requests in flight start anew,
+    as on `online` (§8.3), so tiles the sleep cut off are requested in the
+    first frame.
+
+  See `GlEngineHostTests` and `GlMapLifetimeTests`. The page's own part of
+  a resume is §9.2.
+- **On restore**, in this order:
+  1. `SpriteAtlas.Invalidate()`;
+  2. `SceneBuffers.MarkAllDirty()`;
+  3. `MapFrame.Invalidate()`;
+  4. the camera export invalidated;
+  5. `MapCamera.ReportBounds()` (`BoundsChanged` at once);
+  6. a frame requested;
+  7. `ContextRestored` raised, on which the `GlyphAtlas` marks itself for a
+     rebuild in that first frame's Glyphs phase. A `GpuTexture` lost its
+     texture at the loss already; its owner's stage makes it again in that
+     first frame (§5.4).
+
+  The timer is re-armed after that first frame. Replies from before the
+  loss are stale.
+- **Health** (`IMapEngineHealth`):
+  - `FirstFrame` on the first draw with a visible viewport;
+  - `ContextLost`/`ContextRestored` once the engine has stopped or
+    restored itself;
+  - `TilesStalled` once, when requests are in flight and none completed
+    for 20 s;
+  - `Failed` once.
+- A GL engine creates its GPU context inside `MapEngineFactory.CreateAsync`
+  (and `CreateHistoryMapAsync`), within `MapEngineFactory.GlLoadTimeout`
+  (12 s), so a failure or a hang there falls back to Leaflet; a late load
+  is let go, and a module import that failed or timed out is retried by
+  the next map.
+- `Failed` after the session was created (a start that throws in
+  `GlMapLifetime.Start`, `MaxFailedFrames`, `OnRendererFailed`, the
+  restore deadline) is recorded by `MapEngineBootGuard.RecordFailureAsync`:
+  a persisted choice reverts to Leaflet for the next boot; an override
+  boot changes nothing.
+  - **Chart:** the page toasts `MapEngineFactory.FellBackMessage` and
+    reloads straight into Leaflet (`MapEngine.LeafletFallbackUri`): an
+    override boot reloads without `mapEngine=gl`, a saved choice through
+    `?mapEngine=leaflet&rollback=1`. Neither asks for GL, a second failure
+    in the same run reloads nothing, and a page that already left reloads
+    nothing.
+  - **History:** a toast ("failed to start" when it never drew, else
+    "stopped drawing"); the next boot of a saved choice is Leaflet.
+
+  See `MapEngineFactoryTests` and `GlMapEngineSessionTests`.
+- The error bar's rollback link (`?mapEngine=leaflet&rollback=1`) is the
+  only thing that persists Leaflet.
+
+### 9.1 The Map page's reset (`MapEngineReset`, `Map.EngineReset.razor.cs`)
+
+- The page subscribes to `ContextLost`, `ContextRestored` and
+  `TilesStalled` once the map is initialised (not when it was left during
+  the init), and unsubscribes first thing on dispose.
+- **While lost:**
+  - `MapEngineReset.ContextLost` is true. The page shows
+    `RelativePlotFallback`, a sibling of `#mapDiv` inside `.map-viewport`,
+    mounted only on an engine with a GPU context, and `.map-container`
+    carries `chart-engine-lost`.
+  - Each data tick, after the chart's own pushes and in its own
+    try/catch, builds the page's one `RelativePlotModel` in this order:
+    1. `Begin`, with the own ship from the frame's rotation and the
+       recorded orientation;
+    2. `AddTargets(AisLayerController.LatestTargets)`;
+    3. `RelativePlotMobs.AddTo`;
+    4. `SetLeg(frame.Course)`;
+    5. `SetAnchor(ServerAnchorController.RingFor)`;
+    6. `End`.
+
+    It then re-renders the fallback alone (`RefreshAsync`). The loss
+    itself builds the plot from the last frame's rotation and course.
+  - The relative plot relays out on a resize in the next animation
+    frame, never inside the observer.
+- **On restore:**
+  - `ContextLost` drops and the page re-renders the chart back in the
+    restore callback. The re-push runs after a yield, outside the engine's
+    callback, in `MapEngineReset.Order` (`MapEngineResetTests` pins it), each
+    step only for the reset kinds that run it (below):
+    1. `Distress`: the active MOB pins
+       (`MapResourceController.ResetActiveMobsAsync`, remove-then-add);
+    2. `Ais`: a full snapshot (`AisLayerController.ResetAsync`), with the
+       distress beacons;
+    3. `ControlState`: `MapControlStateReplay`;
+    4. `DisplaySettings`: `MapDisplaySettingsController.PushAllAsync`,
+       every display setting as Settings has it now, whatever was sent
+       before the loss;
+    5. `OwnShip`: the frame caches are forgotten
+       (`MapFrameBuilder.InvalidateRenderer`, the last sent frame), and a
+       frame is sent now;
+    6. `Anchor` (re-creation only): `ServerAnchorController.ResetAsync`
+       (the watch, a pending raise's look and a live radius preview), then
+       the move handle (`_anchorMoveActive`);
+    7. `Radar` (re-creation only): `RadarOverlayManager.ResetAsync`, only
+       while an overlay runs (a restart reopens its spoke sockets);
+    8. `Routes`: the enabled saved routes, except the one the active
+       overlay draws (`ActiveRouteController.SuppressesSavedRoute`, the
+       rule `ToggleRoute` uses too), then the edit's hide of the active
+       overlay, then `ActiveRouteController.ResetAsync`;
+    9. `Resources`: `MapResourceController.ResetRestAsync`, then the
+       region dialog's circle preview;
+    10. `Marks`: AtoNs and marine POIs;
+    11. `Overlays`: the weather and the server track;
+    12. `LocalTrail` (re-creation only): the local trail seeded again from
+        the track buffer, while the server track's layer is on;
+    13. `Charts`: `ChartLayerController.ResetAsync`. It comes last because
+        it settles only once every chart loop is back in line.
+  - Each step is idempotent, and does nothing while its controller does
+    not exist yet. A step that throws is logged once until it next
+    succeeds, and the next step still runs.
+  - The steps' rules are `MapPageResetSteps` (`MapPageResetStepsTests`):
+    which controllers each step reaches, the order inside a step, and
+    the conditions (radar running, server track on, circle preview,
+    anchor move). The page answers its `IMapResetPage`, one
+    controller call per member, and a page that is not live (going, map
+    not up) runs nothing.
+  - A restore during a reset runs `Distress` at once, beside the running
+    step, and the pass starts again from `Distress` at its next step
+    boundary. A loss during a reset stops the pass at the next boundary;
+    its restore runs a new one.
+- **Reset kinds** (`MapEngineResetKind`, `MapEngineReset.RunsOn`):
+  - `ContextRestored`, a GPU context loss and its restore (a reinit
+    included). Engine A's layers keep their own state through it (§9,
+    §10.0 to §10.5). It skips every step whose re-push would start over
+    what a layer kept:
+    - `Anchor`: `ServerAnchorController.ResetAsync` would start a new
+      watch, with a new swing trail, no preview and move mode dropped
+      (§10.4);
+    - `Radar`: a restart closes and reopens the spoke sockets, where the
+      layer keeps its streams and its picture in C# and uploads it whole
+      in the restore's first frame (§10.5; `GlRadarLayerTests`);
+    - `LocalTrail`: a seed replaces the trail drawn.
+
+    Every step it runs lands on the records the layers hold and changes
+    nothing, except the MOB pin, which is removed and added again (its
+    raise time kept):
+    - the AIS and mark snapshots are equal (§10.1, §10.2);
+    - a chart's remove-and-add redraws nothing (§10.0);
+    - the weather is the same URL;
+    - the replay's setters take the same values;
+    - the own-ship frame and the server track re-seed the same records
+      (§10.3);
+    - the resource and route adds skip ids already held.
+  - `EngineRecreated`, a new engine session whose layers start empty:
+    every step. Nothing asks for it yet, because changing the engine
+    reloads the page.
+  - A re-creation asked during a restore's pass widens the pass that
+    starts over. A pass still owed is never narrowed.
+  - **Rule for a new step or layer:** if the layer keeps its state across
+    a context loss and the re-push would start that state over, the step
+    runs on `EngineRecreated` only.
+- **What only the engine holds.** The page does not re-push:
+  - the search pin (`ViewLayer` holds it, `SearchPinLayer` draws it);
+  - an edit's geometry (route, polygon or measure points): `EditLayer`'s
+    sessions hold it (§10.9). A loss cancels a drag in progress, which puts
+    its vertex back, and changes nothing else;
+  - a dragged anchor position (`AnchorLayer`, §10.4).
+- **Reinit:** `IMapEngineSession.Reinit` (`MapSurfaces.Reinit`; `false`
+  on Leaflet; on GL, `GlEngineHost.Reinit` on the live engine) drops the
+  context and restores it, so the reset above runs on its restore.
+  - On `TilesStalled` the page asks `MapEngineReset.RequestReinit`:
+    - `Offline` (no reinit) while the Signal K link is down;
+    - `CoolingDown` within `MapEngineReset.ReinitCooldown` (5 min) of the
+      last reinit;
+    - deferred while an edit is in progress (`IEditSessionState`: a route
+      or polygon edit, a measurement or an anchor move). After every page
+      render and data tick, `PollDeferred` runs it once the edit ends;
+    - ignored while the context is lost.
+  - The page toasts a started or deferred reinit, and says once per page
+    when the engine cannot reinit.
+  - A real loss is never deferred, and it drops a pending reinit.
+
+### 9.2 The Map page back from the background
+
+Within 5 s of a resume the data, the AIS targets and the chart are live again
+on both engines. `background-resume.spec.js` checks that they come back, the
+unit tests below each deadline on a fake clock. The 5 s assume a server that
+answers a handshake within about a second.
+
+Leaflet asks again for the tiles it holds that aren't loaded on the show, on
+`online` and after waits of 5, 10, 20, ... up to 240 s, each tile for itself
+(`tileRetry.js`). A request that hangs, the first one too, is dropped for a
+new one on the show, on `online` and at the end of a wait of 40 s or longer.
+The new one goes 100 ms after the drop: sooner, the browser lets it join the
+one that hangs. A request that is only slow can't be told from one that
+hangs and starts anew too.
+
+The boat server's own charts go through the service worker on both engines,
+and in Chromium its request outlives the one the page dropped: it would make
+the new one wait, and six take every connection to the server, a reload's too.
+The worker aborts them on the show, on `online` and when the page goes
+(`DROP_TILES` in `service-worker.js`), and after 90 s when no event told that
+the link is back.
+Until then they hold their connections. That is longer than GL's 15 s and
+Leaflet's first two waits for a hung tile (75 s and 80 s), so a tile that is
+only slow is in the cache when the page asks again. From the third wait on
+(160 s) the worker ends the request first: on Leaflet it counts as failed and
+can lower the zoom the chart is taken to have until a tile loads. A browser
+that tells the worker of the drop ends both requests at once: nothing is held,
+and a tile slower than GL's 15 s doesn't load there.
+`hung-tiles.spec.js` checks the show and a reload with a real worker.
+
+Differences of Leaflet from GL (§8.3), since its `<img>` doesn't tell why a
+tile failed:
+
+- It also asks again for a tile the server doesn't have.
+- An outage can lower a chart's native cap. The tiles that lowered it are
+  asked for in the same way, and the cap is back once one loads
+  (`chartNativeZoom.js`).
+- Two failed tiles at the cap lower it even if others load in between.
+
+A device can also sleep with the page showing, and no event tells. Every
+250 ms, and before each message, `InstrumentFreshnessWatch` compares both
+clocks with its last look: the wall clock 2 s further than the monotonic one,
+or 10 s since the last look on either, is a sleep and does what a show does
+for the data and the link, once when both tell of one waking. (So does a
+wall clock set forward: the instruments blank for an update or two.) The AIS
+targets, aged by the wall clock, are pushed again within the usual 3 s.
+
+- **Data:** `SignalkClient.OnResumed` marks every instrument stale and asks
+  the server a question over the stream (a request query with an unknown id,
+  which it answers with a 404). Everything the browser had queued since
+  before the sleep comes before the answer: until then readings are
+  provisional (`InstrumentReadings.Backlog`) and the connection chip does
+  not count them. An AIS or radar target ages by its own fix time. An
+  arrival at a waypoint among them waits until they are through, or their
+  link was replaced. Then, and for the first arrival after any connect or
+  resume, `AutoAdvanceService` asks the server for its course and moves the
+  route only if that is still on the leg of the arrival. It does not ask
+  before the data was live for 3 s: after another plotter's advance the
+  server resets its flags only with the next position. Otherwise it tells
+  the helm to check the next waypoint, unless the server resets the arrival
+  within 8 s because another plotter was quicker. The flags do not name
+  their leg, so a flag that the server does not reset because the GPS is
+  silent for longer than 3 s counts for the leg the server is on.
+  An arrival within 8 s of the last advance, or one whose request failed,
+  is taken up again after those 8 s while the server keeps the arrival; a
+  failure is told once. The helm's "Next WP" and "Make WP N next" ask the
+  server first every time and refuse if it is on another leg than the
+  screen shows. On a banner of a server notification "Next WP" counts only
+  for the leg that was held when the notification came in.
+  - Each source's next reading after the answer is provisional too. A server
+    whose socket was full during the sleep keeps the last value of every
+    source and sends those once the socket is drained, which can be after
+    its answer. The price is one update period per instrument. For a
+    source slower than the grace of 5 s (`ProvisionalGrace`) that is long
+    enough for POSITION LOST or DEPTH LOST to show between the two readings,
+    as after a reconnect.
+  - Queued frames that the browser hands over before the page hears of the
+    show count as such after a sleep the clocks tell of (above). After a
+    shorter one they are taken for live until `OnResumed` marks them stale.
+    An arrival among those is confirmed as after a resume if the page had
+    looked at no data for 10 s; after a shorter sleep it moves the route as
+    on a page that is awake.
+  - A radar target's fix, like an AIS target's, is placed by the server's
+    clock as the last hello gave it (`ServerTime`). If that clock or the
+    device's is set during a connection, or the hello waited through a
+    sleep, new positions read older than the held ones and are ignored, or
+    read as from the future. `ServerClockWatch` then reconnects for a new
+    hello.
+    - It looks at the age of the own boat's data, for each source by itself,
+      as a GPS with a clock of its own goes on as before. It reconnects once
+      a source was 5 s without data on time after its age jumped, or while no
+      other source was on time. A hello that is itself part of a backlog
+      isn't believed at all.
+    - It may be the source that is wrong (a log played back, a receiver
+      whose clock was set). That costs one reconnect; the source isn't
+      believed again until a hello tells of a step or it was on time for
+      10 min.
+    - Steps under 10 s go unnoticed, and so does any while no source has
+      timestamps from the server's clock.
+  - After a step back the server's cache holds values with stamps ahead of
+    its clock. A value more than 10 s ahead tells no age (`Observation`), and
+    neither does one out of the cache, in the REST snapshot or a replay, with
+    a time the clock showed twice:
+    - with the stamp that is held already it is the same reading, and keeps
+      the age it had by the old clock, or has one from the first hello on
+      that explains the stamp;
+    - with another it counts as a reading of unknown age, not as a current
+      one, if nothing is held, and is ignored within 10 s of the hello;
+    - after those 10 s one with a higher stamp than any before is new, from a
+      sender whose clock is ahead, and counts as now. Nothing in the REST
+      snapshot is new that way.
+  - A Collision Alerts heartbeat that tells no age is no proof that the
+    plugin runs. One ahead of the server's clock is if another came before
+    it on this connection. Ona's own CPA rule judges the targets until then.
+  - A target known only by values that tell no age goes once they are
+    certainly older than the remove window: they are at least as old as they
+    read.
+  - A report that a radar target is lost is ignored if it reads older than
+    the target's last position, thus came late. One that reads more than 10 s
+    older counts if the clock may have been set back in between: it came
+    later than 10 s after the hello, so not out of the cache, or the clock
+    showed the time of that position twice. A target that is there after all
+    is back with its next report, but not with a value that tells no age.
+  - What this leaves, each until the target's next report:
+    - after a step forward a silent target reads as older than it is, and one
+      not held yet can go at once;
+    - a value from before a step back that wasn't held, with a stamp the new
+      clock had passed by the hello or passes within 10 s, reads too young by
+      the step. So does one a sender repeats live with its old stamp once the
+      clock shows that time again; the server repeats none by itself;
+    - a radar target lost while the link was down stays, with its age, if the
+      clock was set back meanwhile and had passed the time of its last
+      position again by the hello. It goes with the remove window;
+    - the device's own clock set forward counts as a step back too. Cached
+      values of that span then tell no age.
+- **The link** (`StreamWatchdog`): a sleep may have cut it without anyone
+  noticing. After a resume the answer has 2 s, whatever limit ran before,
+  and so has a handshake under way. A silent or broken link is replaced at
+  once, and a reconnect in its backoff goes now.
+  - The new handshake has 30 s, as every handshake has; if it fails, the
+    usual backoff follows.
+  - A server that sends nothing is no reason to reconnect as long as it
+    answers. One that does not answer request queries (they are in the
+    Signal K specification) costs a reconnect per resume, with what every
+    reconnect clears and replays (notifications, AtoNs, collision data,
+    radar coverage).
+  - So does a page hidden again before the answer, if its timers run on,
+    and a sleep during which the browser's clock ran past the usual 60 s.
+
+  See `StreamWatchdogTests` and `SignalkClientResumeTests`.
+- **AIS:** the page pushes the targets 1 s after it shows and 1 s after a
+  new link, rather than up to a whole push interval later (`AisPushTimer`).
+- **Radar:** §10.5. **Deadlines of the engine:** §9, the page hidden.
+
+## 10. The chart page (`GlMapEngineSession`)
+
+- **Availability.** `MapEngine.RunsOn(Gl, Chart)` is true only for a
+  `?mapEngine=gl` override. A saved GL choice boots Leaflet on `/map` and
+  GL on `/history` (`MapEngineBootGuardTests`).
+- **Facades.** Each `IMap*Js` method forwards to the one feature contract
+  that owns it (`GlMapLayers.cs`), with the surface's own signature (a call
+  that several features take, as night mode the charts and the track
+  palette, forwards to each in turn); a
+  surface that is one feature's alone (anchor, editing, marine POI) is its
+  own contract. A feature implements its contract and is one line in
+  `GlMapEngineSession.Wire`, which takes a `GlMapLayerContext` (what
+  the session gives every layer: the host, the map's element id, the logger
+  and the rest its record lists, and `Own(layer)`, which hands the layer's
+  teardown to the session's `TeardownAsync`). Before the engine starts and
+  after the page leaves the facades reach `GlMapLayers.Silent`: `NoOpLayers`, which
+  answer as a map without the feature (an AIS push is taken; a vessel, a
+  centre or an edit state is not found).
+- **The view** is on the chart (`ViewLayer`, §3.3c).
+- **Page callbacks** (`IMapPageCallbacks`, `Map.EngineCallbacks.razor.cs`).
+  - They are the Map page's whole `[JSInvokable]` set: the view (bounds,
+    follow, the context menu and its dismiss, keys), the AIS popup
+    (COLREGS help, buddy, snooze, unsnooze), the tab's visibility, and the
+    waypoint, note, region and route actions. The GL view calls the
+    view's; the AIS popup and resource actions are for the GL popups.
+  - Each member is the page's `[JSInvokable]` of the same name and
+    signature (no custom identifier), and every `[JSInvokable]` of the
+    page is a member, so both engines reach one body
+    (`MapPageCallbacksTests`).
+  - The page hands itself in `MapInitRequest.Callbacks`, with the edits
+    that own the presses in `MapInitRequest.Edits` (§3.3c). `GlMapLayerContext.Page` and `.Edits`
+    carry them into the wiring.
+  - Without callbacks the session uses `UnwiredPageCallbacks`, which
+    logs each callback once at Debug. Leaflet uses the page's
+    `DotNetObjectReference` instead.
+  - The page's `visibility.js` raises the visibility callbacks on every
+    engine, and no GL layer calls them. The GL radar follows the tab
+    through its own `IPageVisibility`.
+- **The view's wiring spans two lines.** The own-ship line is
+  `new ViewFrameTap(view, ownShip)`: the view reads its part of each frame
+  (follow, orientation), then the own-ship layer draws it. Without the tap,
+  follow and orientation stop.
+  `GlMapEngineSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
+  guards it. The own track (`OwnTrackLayer`) is made before the view and
+  is its `ITrackExtent` (zoom-to-track); the range scale reads the view's
+  hide flag.
+- **Gating.** Before the start, after a start that failed and after
+  `MarkDisposed` the facades reach `GlMapLayers.Silent`.
+- **Control state.** The facades are pure forwarders: `MapSurfaces` wraps
+  every engine's controls and AIS surface in `StateRecordingControls` and
+  `StateRecordingAis`, so both engines record the same state.
+- **Radar** is on the chart (§10.5). The app's radar host is the
+  session's `GlRadarHost`; a wiring without the radar layer answers
+  through `NoRadarHost.NoEngine`, which opens nothing and names its reason
+  (`IRadarOverlayHost.Unavailable`); the manager retries and shows it once
+  per session as a warning toast and as the NO OVERLAY chip.
+- **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
+  builds no zoom buttons there (the topbar has them, `data-ona-zoom-in` /
+  `data-ona-zoom-out`); it marks the
+  attribution, and `glRenderer.js` the container (`data-ona-map="gl"`).
+- **Waypoints and MOB** (`WaypointLayer`, A10a). Per frame it re-resolves
+  each pin's world copy and its batches' shared origin on a camera
+  change (the origin, a point near the camera, moves only when a float
+  offset from it would err by more than `CameraOrigin.MaxOffsetErrorPx`
+  on screen),
+  and rewrites only what changed. An active MOB's ping
+  (`MobPulse`, frame time) is one quad rewritten per frame, with the
+  next frame requested, only while it reaches the viewport; otherwise
+  the loop rests. The elapsed time on its label is the age of data: a
+  `TimeProvider` timer due at the next shown step updates it and asks
+  for a frame, so no frame stage reads a clock. Pins are the layer's
+  state: a context restore, and a pin added while the context is lost,
+  are drawn in the first frame after it. The own boat's fix reaches it
+  through `WaypointLayer.SetBoatPosition` (`IOwnPositionListener`), which
+  the own-ship layer feeds with every fix. See `WaypointLayerTests`.
+- **Per frame** the session adds the bench scene's stage and the feature
+  layers' stages (the view's: its animator, an Input stage; the own ship's,
+  its track's, the range scale's, the anchor's, the routes', the regions',
+  the notes', the circle preview's, the search pin's and the edit tools':
+  Layers stages; the anchor's, the waypoints' and the routes' label writers,
+  the edit tools' drawing and the theme colours of §10.8: Labels stages); steady frames and 1 Hz fixes allocate
+  nothing (`GlMapEngineSessionTests`,
+  `GlAisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
+  `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests`,
+  `NotesAndPinsTests`).
+
+### 10.0 Charts, weather, filter and night (`Engine/Layers/Charts`)
+
+- **Wiring.** `GlChartLayers` is `Charts` and `GlWeatherLayer` is
+  `Weather`, two lines in `Wire` over one `MapAttribution`. They drive
+  `TileLayers`; `ChartLayerController` is unchanged and calls only the
+  chart methods.
+- **Charts** (`addChartLayer` and its family). A base chart is a
+  `BaseCharts` layer, an overlay chart (`SignalkChart.IsOverlay`) a
+  `ChartOverlays` layer; both under `SwapPolicy.Coverage`, as every
+  Leaflet chart layer takes the downshift calibrator (a visible 404 is a
+  hole not asked again while in view; two at the native cap downshift
+  the chart, `ChartNativeZoomCalibrator`, the `chartDownshift.js` rule).
+  Zoom coercion, bounds (`[west, south, east,
+  north]`) and the antimeridian are `ChartTileSource`'s. A new chart is at
+  z 50; `SetChartLayerOrder` sets 50 + its rank (unknown ids skipped), ties
+  in add order. Opacities are `ChartStack`'s, redone on every add, removal
+  and reorder, as whole-layer tints. The active chart is the top base
+  chart.
+- **Rebuilds without a blank.** A removal takes effect in the next frame's
+  `Layers` stage; an add of the same id before then keeps the layer: the
+  same descriptor changes nothing (a reset's remove-and-add redraws
+  nothing), new URLs or metadata stage the new edition with
+  `TileLayers.ReplaceUrl(batch, url, now, chart)`. At most one edition is
+  staged (a newer one replaces it, the drawn one asked again drops it),
+  so the drawn edition is always known (§8.4: label from the drawn
+  handle). The rebuilt layer keeps its place and z (ties paint in batch
+  order, so moving it in the ramp alone would split ramp from paint); the
+  controller's order push after the rebuild settles it. A rebuild into
+  the other slot is a removal and an add. A plain add of a drawn id is ignored
+  (`addChartLayer` refuses it). A staged edition that stalls is cancelled
+  with a warning in the frame the host runs for it (§2.1), and the drawn
+  edition and its credit stay; asking for it again stages it again.
+- **Weather** (`weatherLayer.js`). One `WeatherTiles` layer, native to 12,
+  drawn to 22, opacity clamped to 0.05..0.95 as a tint, under
+  `SwapPolicy.Freshness`. One frame is staged at a time (§8.4): a URL
+  that comes meanwhile is held, the newest held one staged once the
+  staged frame took over or was dropped. A frame with holes never takes
+  over and, once stalled, is cancelled with one log line until a frame
+  takes over again. The same URL again changes only the opacity; an
+  empty one clears (the opacity unread, as `setWeatherOverlay`). The
+  drawn frame is fetched again every `RefreshInterval` (10 min) on the
+  `TimeProvider` and staged like any frame, since RainViewer's URL names
+  no time and the engine keeps tiles Leaflet would drop. `Coverage` is
+  the staged frame's progress.
+- **Filter and night.** `SetChartFilter` takes `ChartFilter.Format`'s
+  string, read back by `ChartFilter.TryParse` (`TryParse(Format(x))` is
+  `x` clamped); a string that does not parse is no filter, with one
+  warning until a good one. Both are slot chains (§5.5).
+- **Attribution** (`MapAttribution`), Leaflet's control: a credit shows
+  while a layer holds it, the credits joined by ", " in first-added order
+  (a credit back on keeps its place), sent only when the line changes
+  (`Replace` swaps a layer's credit with one send).
+- **Resets.** The layers are the engine's state: a lost context
+  re-requests every tile and re-uploads every batch (§9), the chains are
+  the renderer's, and the controller's `ResetAsync` re-adds keep every
+  layer (`GlChartResetTests`).
+- **Costs.** The frame stages cost a check each while nothing is pending;
+  steady and panning frames with charts, weather, filter and night
+  allocate nothing (`GlChartLayersTests`).
+
+### 10.1 AIS (`Engine/Layers/Ais`)
+
+- `GlAisLayer` is the chart's `IAisLayer` (one line in `Wire`). A push
+  goes to an `AisScene` (the `aisLayer.js` seq/baseSeq acceptance: a full
+  snapshot always applies, a delta only on the sequence held) and answers
+  whether it was taken; a refusal (a stale base, an unknown vessel, a
+  push without its arrays, a null push) answers false and the controller
+  resends a full snapshot. It never throws: a push that fails logs one
+  warning until a push is taken again. `AisLayerController` is unchanged.
+- **Origin.** Every AIS batch is written relative to one origin near the
+  camera (`Render/CameraOrigin`, shared with `WaypointLayer`): it moves to
+  the camera centre only when a float offset from it would err by more
+  than `CameraOrigin.MaxOffsetErrorPx` on screen, and then markers, lines
+  and every trail are written again. A camera change that shows a target
+  in another world copy rewrites the markers and lines too.
+- **Drawing**, as `aisLayer.js` draws it:
+  - `Tracks`: per target a `ChunkedBatch` trail (1.2 px, dashed 2 4,
+    `#94a3b8` at 0.5; 64 records per chunk), in segment numbering, so a
+    fix in and one out write one record and upload at most two chunks.
+    Its path lengths restart from 0 past `AisTrails.LengthRestartWorld`,
+    so the dash pattern keeps its precision on a long stay.
+  - `CpaOverlays`: the COG vectors (1.5 px dashed 6 4 in the vector tone,
+    a 5 px dot at the tip) at order 0; the CPA projections (0.8 px dashed
+    2 7 at 0.5) and closest-approach segments (1.6 px at 0.85), red for an
+    alarm, amber for a warning, at order 1; the label leaders at order 2.
+    The own boat's projection to its CPA point starts at the own fix
+    (`GlAisLayer.SetBoatPosition`, an `IOwnPositionListener` the own-ship
+    layer feeds; none from a stale fix); a new fix rewrites the lines alone
+    (not the markers), only while an overlay has an own CPA point, and
+    allocates nothing.
+  - `Icons`: the crosses at order 0; the chevrons in their tone's colour
+    with the ship glyph and the radar triangles, turned with the map by
+    their course and faded by staleness, at order 1; the animated targets
+    at order 2, rewritten every frame while any is up (the beacons'
+    `sart-pulse`, then the CPA-alarm `cpa-danger-pulse` rings over their
+    markers, `AisPulse`), the layer asking for the next frame. Under the
+    system's reduced motion (`IGlBridge.PrefersReducedMotion`, read at
+    start and with every push taken) they hold still, as app.css's
+    reduced-motion rules hold Leaflet's (the ring at 1.8x, opaque), and
+    ask for no frame.
+  - Every target is a feature of its own: its marker in the copy the
+    camera shows (`WorldWrap.NearView`), its lines and crosses continuing
+    from it; a trail's points sit next to the origin.
+  - Colours resolve against the theme (`AisColors`: the `--map-*` and
+    `--sev-*` tokens, each ship colour once per theme) and again when the
+    label atlas rebuilds (a theme or night-mode change does). A new
+    sprite is built in the next frame; until then a target keeps the
+    sprite it had, and the alarm and buddy tones of every glyph are added
+    up front.
+- **Hits**: markers and crosses in `Icons`, the closest-approach segment
+  in `CpaOverlays`; the key is the vessel's slot generation, slot and part
+  (`AisHitKey`), and `TryResolveHit` names the vessel, never one that
+  left. A marker is hit where it was last drawn, and only once drawn. A
+  CPA-warning chip shows while the mouse hovers its segment or crosses,
+  and from a tap on them until a tap elsewhere (`AisLabelView.OpenWarnChip`);
+  a hover never shuts a chip a tap opened, and a target leaving the
+  warning band takes its chip. An alarm's chip always shows. `FocusVesselAsync` centres the camera
+  and raises `VesselFocused`, which opens the vessel's popup (§10.6); the
+  popup's flag image reads `SignalKBaseUrl`.
+- **Costs**: a push applies the payload; the Layers stage rewrites what
+  changed. 200 targets at 1 Hz (every one moving, its trail taking a fix
+  and dropping one, every trail crossing a chunk boundary, alarm rings
+  pulsing) allocate nothing per update or frame, and no frame is long
+  (`GlAisLayerTests`).
+
+### 10.2 AtoNs and marine POIs (`Engine/Layers/Marks`)
+
+- `AtonLayer` is the chart's `IAtonLayer` and `MarinePoiLayer` its
+  `IMapMarinePoiJs`. Both read their payloads (`AtonPayload`,
+  `MarinePoiPayload`) into a `MarkSet`: one sprite per mark, in
+  `SceneSlot.Icons`, written relative to a `CameraOrigin`, each mark in the
+  world copy the camera shows and upright on screen. In `Wire` the AIS line
+  is `ChartNamesTap` over the AIS layer (it passes every call on), and the
+  two layers are their own lines.
+- **Payloads.** The controllers push as before. `AtonPayload` also carries
+  `Name`, the mark's own name (sent to Leaflet as `name` too, unused
+  there); `MarinePoiController` hands typed `MarinePoiPayload`s that
+  serialise exactly as its anonymous projection did (`MarinePoiLayerTests`).
+- **Snapshots** are diffed by id, as the Leaflet layers do: added, updated
+  (position, sprite and name each only when they differ), removed when
+  missing. An entry without an id or a finite position (or, for POIs, of
+  another type) is skipped; of a duplicate id the later entry wins. A
+  snapshot equal to what is drawn (the same array, or equal records: both
+  controllers' `ResetAsync` re-pushes), duplicates included, changes
+  nothing, asks for no frame and allocates nothing. Marks keep their
+  arrival order (a removal closes the gap in place): a newer mark draws
+  over an older one, as the hit tie-break (the later key) picks it.
+- **Symbols.** A mark in new colours keeps its old sprite until the atlas
+  has the new one, or while it has no room for it (`AtlasSprite`); one of
+  another kind never shows the old kind's.
+  Every `AtonTypeCatalog` kind and side has its own sprite
+  (`AtonLayer.ShapeOf`), real and virtual (dashed 4 2; never the base
+  station), 28 px; every `MarinePoiCategory` its own, in its SVG's box
+  (`MarinePoiLayer.SizeOf`: 28, 26 or 22 px), centred on the POI (Leaflet
+  pins the smaller ones a few px up and left). All are in the atlas up
+  front. Colours are the Leaflet SVGs' fixed ones.
+- **Visibility** hides the marks, their names and their hits and keeps
+  the set: showing them again needs no snapshot. AtoNs start shown, POIs
+  hidden, as on Leaflet.
+- **Names.** From `AisLabelCandidates.MinLabelZoom` (read while no gesture
+  runs), while the AIS labels toggle is on and harbour mode off
+  (`ChartNamesTap`), a named mark offers its name `NameGapPx` (the AIS
+  names' 4 px) right of its symbol: `LabelPriority.Aton`, the danger
+  marks' (isolated danger, the cardinals) first, or `LabelPriority.Poi`.
+  Neither source has a Danger prefix: a buoy is not an alarm, and its
+  symbol never moves or drops a CPA, MOB, warning or own-ship label. An
+  AtoN's symbol, named or not, is kept clear of the AtoN, vessel and POI
+  names while names are shown (`KeepsSymbolFromLower`). An
+  AtoN's name is `AtonPayload.Name`, never the popup title's MMSI
+  fallback. Leaflet labels neither layer. No leader batch is made
+  (`PlacedLabelBatch` with a 0 leader width).
+- **Order.** POIs (-20) under AtoNs (-10) under the AIS layer (0 and up),
+  in `Icons` and in `Labels` alike.
+- **Hits**: a mark is its sprite box (the mouse takes that box plus its
+  edge, smaller than Leaflet's 28 px div for a small POI; a finger the
+  44 px floor), where and once it was drawn, and nothing while hidden;
+  `TryResolveHit` gives the payload (title, subtitle and detail of an
+  AtoN, id and tags of a POI) for the popup host (§10.6), never one that
+  left, and `TryGetShown` the mark under a hit's key now (none once it
+  left or while the layer is hidden).
+- Per frame (pans, origin moves, world copies), per hit test and per
+  re-push of known marks nothing is allocated (`AtonLayerTests`,
+  `MarinePoiLayerTests`); `aton-gl.spec.js` checks the marks at the
+  server's positions on the fake-data AtoNs (`FAKE_ATONS`).
+
+### 10.3 Own ship and tracks (`Engine/Layers/OwnShip`)
+
+- **`OwnShipLayer`** is the chart's `IOwnShipLayer`, behind the view's tap.
+  It draws the page's `FramePayload` as `applyFrame` does, and draws only
+  what the frame resolved: true angles from `MapFrameBuilder`, and a stale
+  fix with no COG or SOG (so no vector), no course, current or laylines.
+  - **Boat** (`OwnShipMarkers`, `Icons` at 900: above the AIS targets and
+    the waypoints, under a MOB): the own chevron (`SpriteVariant.Own`, 30 px)
+    turned by `IconTrueRad` with the chart (`NorthUp`), or `OwnRing`, never
+    turned, without one; at 0.35 on a stale fix, at its last position. No
+    boat before the first fix.
+  - **Lines** (`OwnShipLines`, `Routes` at 100..104, over the routes): the
+    distance rings (`#888` 1 px dashed 2 4 at 0.5, a Mercator circle at the
+    boat's latitude, `baseNm` x 1..count up to 8); the laylines (from the
+    boat 2 px dashed 10 6 at 0.7, from the waypoint 1.5 px dashed 6 6 at
+    0.35, starboard `--map-anchor-ok`, port `--map-mob`); the current arrow
+    (`--map-current` 1.5 px dashed 4 3 at 0.5); the course line
+    (`--map-bearing`: the bearing 2 px dashed 6 4 at 0.7, the arrival ring
+    1 px dashed 4 4 at 0.55, none at radius 0); the COG vector (`--map-own`
+    1.5 px dashed 6 4 at 0.85, a 6 px tip dot).
+  - **Stop dim**: while `FrameCourseLine.Stopping`, every course part,
+    the destination pulse included, is drawn at 0.3.
+  - **Destination pulse** (`Icons` at 800): the 24 px disc and its ping
+    ring (`DestinationPulseMarker`, frame time), rewritten each frame while the
+    pings run and the waypoint is on screen, the next frame asked for;
+    then, off screen, or under reduced motion (`PrefersReducedMotion`,
+    read when a pulse starts), at rest, asking for none. A leg advance
+    moves it without a replay. The active route's marker suppresses it
+    (`SetCoursePulseSuppressed`), and editing the route hides the course
+    line (`SetCourseOverlayHidden`); the route layer (§10.7) calls both.
+  - **Clears**, as Leaflet: the course on `ClearCourse` (a course frame
+    without a fix draws nothing and keeps the line), the current arrow on
+    `ClearCurrent`, the laylines on `ClearLaylines` or `ClearLaylinesAsync`;
+    a frame without a layline record keeps them (the builder throttles
+    them). The ship-lines toggle takes the vector and the current arrow off
+    at once and draws them again from the last frame when turned on.
+  - **Labels** (an `ILabelSource`, drawn by a `PlacedLabelBatch` at 50):
+    the boat is a protected `OwnShip` symbol, the Danger prefix; the
+    vector label (`Vector` look, `OwnShip`) 6 px right of the tip; each
+    ring's label (`RangeRing` look, `Poi`) centred on its north edge.
+  - **Stale fix**: nothing starts at it but the faded boat. The listeners
+    get no position (`SetBoatPosition(null, null)`: the MOB line and its
+    bearing label, the AIS own CPA projection go) and the distance rings and
+    their labels go, until a fresh fix. This is stricter than Leaflet's
+    `updatePosition`, which draws them from the last fix.
+  - **Listeners**: each fresh fix goes to every `IOwnPositionListener`
+    (`WaypointLayer`, `GlAisLayer`, `AnchorLayer`) and the frame's track
+    segment to the trail.
+  - **World copies**: the boat takes `WorldWrap.NearView`, and every
+    figure (all continuous with the boat) moves with it by the same whole
+    worlds; the batches share one `CameraOrigin`.
+  - **Failures**: a frame step that throws (any exception; a non-finite
+    value is the usual one) is logged once until it succeeds again; the
+    other steps still draw, the clears included.
+  - The rings are written relative to the boat, the batch's origin, so a
+    fix moves them by their origin; their chords are written again only
+    when the settings or colour change or the latitude moves the largest
+    ring by more than 0.25 px.
+  - The stop dim multiplies the disc and the ring each by 0.3, where
+    Leaflet fades the marker as one group; where the ring crosses the disc
+    the blend differs slightly.
+  - A hit on the boat is `IsOwnBoat` (`Icons`, 900); the popup host
+    (§10.6) reads `LastFix`, `OwnMmsi` and `OwnCallsign`.
+- **`OwnTrackLayer`** is the chart's `ITrackLayer` and `ITrackExtent`, in
+  `Tracks`, 2.5 px at 0.8 in `SpeedColor.PaletteFor` (night mode through
+  `SetNightModeAsync`, which `GlControls` forwards):
+  - the trail (order 0): `TrackRuns` (seed, append, Leaflet's 1000-segment
+    cap) as a ring of line records numbered like its segments, handed to a
+    `ChunkedBatch` (128 per chunk) as the ring's halves, so a fix encodes
+    one record and uploads at most two chunks;
+  - the server track (order 1, over the trail): `TrackSplit`, clipped to
+    `TrackSplit.ClipFor` the view when asked, split again when the view
+    leaves the clip, checked when the camera rests (`BoundsChanged`) or
+    moves while no gesture and no camera animation runs (a follow pan
+    counts; the view's `CameraAnimator` is the track's `Animator`).
+- **Resets**: all of it is the layers' state, so a context restore
+  re-uploads it, and the page's re-push (`InvalidateRenderer`, then
+  frames; the track seeds again) lands on the same records.
+- **Costs**: a steady 1 Hz fix (boat, vector, course, current, laylines,
+  rings, a trail at its cap taking a segment), a pulse frame and an idle or
+  panning frame allocate nothing; a vector label whose text changes
+  allocates its string (`OwnShipLayerTests`, `OwnTrackLayerTests`).
+
+### 10.4 Anchor watch (`Engine/Layers/Anchor`)
+
+- **`AnchorLayer`** is the chart's `IMapAnchorJs` (its own line in `Wire`,
+  made before the own ship, which feeds it as an `IOwnPositionListener`).
+  `ServerAnchorController` and the anchor alarms are unchanged: the alarms
+  read `NavigationData`, whatever the chart draws.
+- **State, not commands.** The facade sets state (the anchor, its radius,
+  incomplete, previewing, raising, move mode, the fixes); the look is a
+  pure function of it (`AnchorLook`), written in the next Layers stage, and
+  each call marks only the figures it changes. `SetAnchorAsync` starts a
+  new watch, as Leaflet's clear-then-draw: not raising, no preview, no move
+  mode, a new trail. A non-finite position clears the watch and draws
+  none. An anchor without a usable radius (not finite, not above 0) is
+  drawn unarmed (the incomplete look and label), and
+  `UpdateAnchorRadiusAsync` ignores such a radius. Where Leaflet's in-place
+  restyles leave a look its state lacks (arming during a raise un-dims its
+  circle there), GL draws the state.
+- **Drawing**, as `anchorLayer.js` draws it, in `Routes` at 110..114 (above
+  the own ship's lines, under every marker, as Leaflet's overlay-pane
+  paths): the pin (`circleMarker` radius 5, edge 3 when fresh, 2 once
+  incomplete, 1 once armed after that), the circle's fill and its edge,
+  the rode line (boat to anchor, 1.5 px dashed 4 3 at 0.7), the swing trail
+  (2 px dashed 2 4 at 0.55).
+  - **The circle** is the Mercator circle at the anchor's latitude on the
+    mean earth radius (`AnchorLook.RadiusWorld`, the radius Leaflet's
+    `L.circle` and the haversine distance use), in the fewest chords (a
+    power of two, 64 to 1024) that stay within 0.25 px of it at the zoom.
+    The chords are picked again on a zoom and on a change of radius or
+    latitude. Its records are written again only when the chords or the look
+    change or the radius moves 0.05 px at zoom 24 (so no zoom shows a radius
+    kept); a move or a copy change re-sets them at the new origin.
+  - **Armed**: `--map-anchor-ok`; the circle 2 px dashed 6 4, fill 0.06,
+    `--map-anchor-drag` while the last fresh fix lies outside the radius
+    drawn (great-circle distance; a preview radius counts, as the page
+    previews through the same `UpdateAnchorRadiusAsync`), decided whenever
+    the fix, the radius, the anchor or the armed state changes.
+  - **Incomplete**: pin, line and trail amber `#f59e0b`; no circle, except
+    while a radius previews (`UpdateAnchorRadiusAsync` on an incomplete
+    anchor): amber 1.5 px dashed 2 8, fill 0.04. An unarmed anchor's
+    placeholder radius is never measured. `SetAnchorIncompleteAsync` ends a
+    preview either way. "Radius not set" is a `Danger` label (the Danger
+    prefix, the pin its protected symbol), 6 px above the pin (`Above`),
+    drawn by a `PlacedLabelBatch` at 150: never hidden, as Leaflet's
+    permanent tooltip. It takes the `CpaWarn` chip look (amber border and
+    ink, bold); Leaflet's `.anchor-incomplete-tip` is the plain tooltip box
+    with `--sev-warn` ink. Its label version changes only when the label
+    does (a drag of an incomplete pin), never on an armed anchor.
+  - **Raising**: the pin's edge 0.35 and fill 0.4, the armed circle 0.35
+    dashed 4 6 fill 0.02, the line 0.3; the incomplete circle and the trail
+    are not dimmed.
+  - Colours resolve against the theme at the start and on every label
+    atlas rebuild; every pin and handle sprite is in the atlas up front.
+- **Fixes.** The rode line takes fresh fixes only: null (none, stale,
+  non-finite) takes it off. The circle measures the last fresh fix, so a
+  radius, a move or arming while the fix is stale is answered for where
+  the boat was last seen; before any fresh fix it draws as inside, as
+  Leaflet before its first fix. The trail samples fresh fixes on the
+  monotonic `TimeProvider` timestamp (`SwingTrail`: a point per 10 s, the
+  newest following the boat from 0.5 m, 60 min kept, a fixed ring of 361),
+  seeded by the drop, so a wall-clock step changes nothing. It is a
+  `ChunkedBatch` of 64-record chunks fed the ring's halves (`TrailLines`),
+  relative to its own origin, so a fix writes one record, a sample one
+  more, a trim slides the head, and a drag does not touch it. An unchanged
+  fix asks for no frame unless the trail sampled or trimmed.
+- **Move.** In move mode the handle (`.anchor-move-handle-dot`: a 30 px
+  amber ring over a 0.25 fill, a 2 px dark shadow, an 8 px dot) is drawn
+  and hit in `EditHandles` (§7). Its `Press` takes the pointer
+  (`TryCapture`); from `DragStart` the anchor follows the pointer at the
+  screen offset it was taken at (`ScreenToWorld`, so a turned chart lands
+  it under the finger). A camera move during the drag leaves the anchor
+  where it is on the chart until the pointer moves, so a lift that never
+  arrived lets no follow or turn carry it off. The moved position is null
+  until the helm drags, then the anchor as drawn (its longitude in
+  [-180, 180)), and reading it
+  (`GetAnchorMovedLatLngAsync`) ends a drag under way, so what the page
+  commits stays drawn. A cancelled drag keeps where it was dragged (a lost
+  context included). Move mode off, a new watch or a clear end the drag
+  and later moves are ignored. Move mode off puts a drag the page never
+  read back where the page last placed it (`SetAnchorAsync`,
+  `SetAnchorPositionAsync`), so an uncommitted drag is not left on the
+  chart; one it read (the commit) stays until the server's echo moves it.
+  `SetAnchorPositionAsync` moves the watch, keeps the trail, and in move
+  mode takes the handle along and drops the drag, as Leaflet does: the
+  moved position reads null until the helm drags again, so a Set never
+  undoes a server move. Outside move mode nothing of the anchor is hit.
+- **World copies**: the anchor takes `WorldWrap.NearView`; the pin, circle,
+  line and handle are relative to it, the boat end and the trail continuing
+  from it, so a pan writes nothing and a copy change re-sets the origins.
+- **Resets**: all of it is the layer's state, so a context restore
+  re-uploads the watch, a preview circle and a dragged anchor as they were
+  (the rebuilt atlas rewrites the pin and the handle), and a call while
+  lost is drawn after the restore. The GL chart needs no re-push from the
+  page; `ServerAnchorController.ResetAsync` would start a new watch (a new
+  trail, no move mode).
+- **Costs**: idle, panning and copy-change frames, 1 Hz fixes (with a
+  trail at its cap sampling and trimming), raise toggles and drag moves
+  (armed and incomplete) allocate nothing (`AnchorLayerTests`,
+  `SwingTrailTests`); `anchor-gl.spec.js` drops, previews, drags and sets
+  on the GL chart, and checks the alarm look both ways.
+
+### 10.5 Radar (`Engine/Layers/Radar`)
+
+- **Wiring.** `GlRadarLayer` is the chart's `IRadarLayer` (the helm's
+  radar settings through `GlControls`) and its `IRadarOverlayHost`
+  (`IRadarLayer.Overlays`). The page attaches the app's radar host before
+  the engine starts, so the session's host is a `GlRadarHost` that forwards
+  to the host the session hands it: `NoRadarHost.NotStarted` before the
+  start and after the page leaves (a start reports false with no reason,
+  so the manager retries quietly, with no NO OVERLAY chip or toast), the
+  wired layer's `Overlays` while the engine runs (`Follow` after the
+  layers open, `Release` in `MarkDisposed` and after a start that failed,
+  so the app's singleton host holds nothing of a gone engine). A wiring
+  without the radar layer answers through `NoRadarHost.NoEngine` (the
+  reason, one warning toast, the NO OVERLAY chip). The radar reads the
+  page's frame through `RadarFrameTap` inside the view's tap: the fix (none
+  while it is stale) and `FramePos.HeadingTrueRad`, as Leaflet's
+  `updatePosition` feeds `setBoatState`. So the radar spans three lines of
+  `Wire`: its layer, its tap and its `Radar` entry. `RadarOverlayManager`
+  is unchanged.
+- **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
+  pictures), each with its `RadarStreamStateMachine` over the layer's
+  transport (`RadarSpokeStream`, `ClientWebSocket`; no JS socket), its
+  `RadarFrameProcessor` into a `RadarPolarImage`, and a
+  `RadarAntennaAnchor`. A start throws `RadarOverlayException` (the
+  manager's start failure, toasted once per episode) for a URL that is not
+  ws/wss, a geometry `RadarPolarImage` refuses, or a picture this GPU's
+  `MaxTextureSize()` cannot hold even split (below WebGL2's 2048); a
+  second start of an open radar reports its state again and answers true.
+  The picture starts with its config's wire bearing and clutter filter;
+  the settings then reach every picture.
+- **Spoke frames** paint the C# picture on the socket's callbacks and ask
+  for a frame; nothing crosses to JS there. The picture is painted
+  untrimmed (alignment 0); the heading reaches every picture when the
+  frame's changes.
+- **Placement.** The anchor is the spokes' antenna position while it is
+  believable, else the boat (§11). A painted frame with no anchor is
+  `RadarFrameOutcome.Unanchored`: the stream reports `noFix`
+  (`RadarStreamState.NoFix`, the NO FIX chip, ahead of noGpu: an unplaced
+  picture is not drawn whatever the GPU), the picture keeps painting off
+  the chart. A placed picture whose anchor goes (the fix goes stale and
+  the spokes carry no position) leaves the chart and is cleared, as the
+  Leaflet host's detach; it comes back with the next fix. Unlike Leaflet,
+  every anchor move re-places it in the next frame (one record), with no
+  250 ms or sub-pixel throttle.
+- **No GPU room.** While a texture of the picture is not held outside a
+  context loss (the GPU made no room for it), nothing of the picture is on
+  the chart (no picture, rings or labels) and its painted frames are
+  `RadarFrameOutcome.Undrawable`: the stream reports `noGpu`
+  (`RadarStreamState.NoGpu`, the NO OVERLAY chip with a GPU tooltip),
+  never live over an empty chart. The picture keeps painting, so it is
+  current, uploaded whole, once the textures are made. A refusal counts
+  from its second frame in a row: the renderer refuses textures as soon as
+  its context goes, a moment before the loss reaches C#.
+- **The Layers stage**, per placed picture: makes its textures on first use
+  (after the mount), uploads, writes its record and its rings when what
+  they show changed (a pan or a turn writes nothing).
+  - **Textures.** The cells are R8 parts `CellsPerSpoke` wide, the rows
+    split over `RadarTextureSplit` parts no taller than
+    `MaxTextureSize()` (1 on 8192 px and up, 2 on 4096, 4 on 2048;
+    `RadarRecord.MaxParts`), each part one row run of the picture, never
+    downsampled. The colour table is a 256 x 1 RGBA8 texture, the palette
+    premultiplied, uploaded again when `RadarPalette.Version` moves (the
+    clutter filter: the whole picture at once).
+  - **Uploads.** Every row when a texture was made in this frame (first
+    use, a restore) or an upload threw after rows were taken; else each
+    dirty run (`TryTakeDirtyRun`) to its part or parts as `RowRun` views,
+    no copy. A stage that uploaded anything calls `GlEngineHost.Redraw()`
+    (§2.1): the texture changed, the record did not.
+  - **The record** (`RadarRecord`, slot `RadarSweep`): Leaflet's square
+    (`radarHost.leaflet.js` `_geoBounds`: the range over 111 320 m a degree,
+    the longitude step at the latitude clamped to the Mercator limit,
+    projected), its centre the batch origin in the world copy the camera
+    shows (`WorldWrap.NearView`), the textures, the sampling, the trim
+    (`RadarSpokeMath.BearingTrimSpokes` of the helm's degrees) and the
+    opacity of the start config. It is in the world, so north-, course-
+    and head-up turn it with the chart.
+  - **The rings** (`RadarRings`, `Routes` at 50): `RingsCount` (1..8, 4 by
+    default, on by default) rings at even fractions of the picture's range,
+    each the shape Leaflet's `L.circle` projects (an ellipse on the
+    Mercator plane between the points the radius due north and south on
+    Leaflet's 6 371 km sphere, centred half way, its east-west radius from
+    the longitude span there), inner 1 px dashed 4 5 at 0.4, the outer 2 px
+    solid at 0.9, in `--map-radar-ring` (read again on `RefreshPaletteAsync`
+    and on every label atlas rebuild); rewritten when the count, range or
+    colour changes or the latitude moves the outer ring by more than
+    0.25 px, otherwise moved by their origin.
+- **The shader** (`RADAR_VS` / `RADAR_FS`): the sampling `RadarRecord`
+  describes, the spoke and its wrap in integers (`%` on non-negative
+  operands only; the exact centre reads spoke 0), `texelFetch` only (no
+  filtering), the table on unit 3 and the parts on 4 to 7, then the slot
+  chain (`RadarSweep`: the night chain alone). A picture any of whose
+  textures the renderer does not hold is not drawn, never in part.
+- **Ring labels** (an `ILabelSource`, no Danger prefix, drawn by a
+  `PlacedLabelBatch` at 40): each ring's distance (`DistanceRings.LabelText`)
+  on its ring's top, the box above it (`LabelAlign.Above`), the inner ones
+  `LabelLook.RadarRing`, the outer `LabelLook.RadarRingActive`
+  (`.radar-ring-label`, its `--active` variant; halo and the dimmed unit
+  left out). Offered again whenever a picture's rings or their place
+  change (`RadarPicture.LabelVersion`): a new wire or control range
+  relabels them in that frame, the boat still or not. Each picture's keys
+  are its own (`LabelKeyBase`), whatever starts and stops around it; the
+  texts are built per count and range.
+- **The page hidden** (`IPageVisibility`, `js/gl/glVisibility.js` through
+  `BrowserPage.Visibility`) closes every spoke socket; shown again they
+  reopen, and a picture started while hidden opens no socket until then.
+  The last picture is shown again under the one freshness rule: while its
+  last spoke is under `StaleAfter` (5 s) old, by the monotonic or the wall
+  clock, whichever ran further (the first may stand still while the device
+  sleeps), it stays; older, or the wall clock now before that spoke, it is
+  cleared. At those 5 s every echo from before the hide that no new spoke
+  painted over goes (`RadarPolarImage.KeepAsOld` / `ClearOld`), the stream
+  live again or not; with no new spoke at all the picture blanks as stale.
+  The stream says closed, then connecting, never live before a spoke, so
+  the NO DATA chip stands meanwhile, in the Layers panel and on the HUD's
+  radar card where the helm shows it. A device that sleeps with the page
+  showing drops its old picture at the first frame after waking, or when
+  the watchdog looks, within 1 s of waking; so does Leaflet's
+  (`radarSpokeSocket.js`, `clock`). That look also replaces the socket of a
+  stream already stale for longer than 30 s, sleep included. A difference from Leaflet's
+  `setRadarPaused`, which clears at the hide. The canvas draws nothing
+  while hidden: kept or cleared is decided at the show, before its first
+  frame.
+- **Context loss** takes the textures; the picture stays in C# and the
+  restore's first frame makes them under the same ids and uploads every
+  row and the table. A restored GPU with another `MaxTextureSize()` that
+  asks for another split gets new parts and a new record in that frame;
+  one the picture does not fit takes it off the chart as noGpu, until a
+  restore on one it fits.
+- **Accuracy.** `RadarCanvasOracleTests` replays the F5c capture frame by
+  frame through the picture and `RadarPolarSampler` (the shader's sampling
+  on the CPU) against what `radarPaint.js`'s canvas shows after the same
+  frame (`fixtures/radar/*.canvas.gz`, `cellOracle.mjs`): every GL pixel's
+  colour is on the canvas within 1 px, every canvas pixel's colour is a
+  cell under that pixel, and 80 % of the lit pixels over the replay (65 %
+  in every frame lighting 200 or more) are the very same colour.
+  `GlRadarLayerTests` samples the uploaded textures with the record's
+  values, as the shader does (one part and four), against the picture.
+- **Costs.** A spoke frame with its upload, a steady frame, and a fix
+  underway with a spoke frame each frame allocate nothing
+  (`GlRadarLayerTests`).
+- See `GlRadarLayerTests`, `RadarCanvasOracleTests`, `glDraw.test.mjs`,
+  `glPrograms.test.mjs`, `glVisibility.test.mjs` and `radar-gl.spec.js`
+  (the fake radar on the GL chart, through the real shader: a 1008 close
+  keeps the picture and reopens after 500 ms, a 1011 and a lost link clear
+  it and reopen 3 s later, a 401 on the upgrade shows NO DATA and retries
+  3 s later with no error toast, the target is red on its charted spot
+  north-up and head-up and not at its mirror image, and it is back after a
+  context loss and restore), and `radar-resume-gl.spec.js` (the page
+  hidden for under and for over 5 s).
+
+### 10.6 Popups and tooltips (`Engine/Facades/Popups`, `MapPopupHost`)
+
+- **Wiring.** `MapPopupLayer` is one line in `Wire`, after the layers it
+  reads: the page's host (`MapInitRequest.Popups`, `GlMapLayerContext.Popups`;
+  `NoPopupHost` without one), the popup frame
+  (`BrowserPage.PopupFrame`: `GlPopupFrame` over `js/gl/glPopup.js` in the
+  browser, which takes the host in the `.map-viewport` of
+  `GlMapLayerContext.ElementId`; `NoPopupFrame` in tests), the view (its animator and follow
+  state), the page's edits, and one `IPopupSource` per layer with popups:
+  `OwnBoatPopups`, `AisPopups`, `WaypointPopups`, `MarkPopups.Atons`,
+  `MarkPopups.MarinePois`, `NotePopups`, `RegionPopups` (§10.8) and
+  `RoutePopups` (§10.7). A lane whose layer has popups adds its source to
+  that list; a source that opens popups by itself is an `IPopupOpener`:
+  `AisPopups` on `FocusVesselAsync` (Leaflet's `focusVessel`), `NotePopups`
+  on `OpenNotePopupAsync`, `RegionPopups` on `FocusRegionAsync`.
+- **Taps.** A `Tap` hit-tests (§7) and asks the sources in order; the first
+  `IPopupFeature` opens its popup in place of the one shown. A tap on the
+  shown feature closes it (`TapCloses`, Leaflet's `bindPopup` toggle); on
+  the shown target's CPA cross or segment, which Leaflet answers with
+  `openPopup`, it stays. A tap on open chart or on a feature without a
+  popup closes it (Leaflet's `closePopupOnClick`). While an edit owns the
+  presses (`IEditSessionState`) a tap opens nothing and closes the popup.
+  Taps on the popup itself never reach the canvas.
+- **Hover.** `HoverChanged` (mouse only) asks the sources for a tooltip:
+  a waypoint's (not an active MOB's), `formatWaypointTooltip`'s name and
+  position, `bearing-tooltip`, right of the pin; a note's, its title or
+  "(untitled)" (`NoteTooltip`), also right of its pin, where Leaflet puts
+  it above: the one place both tooltips have (`PopupPlacement.Tooltip`)
+  stays clear of the popup above the pin; and a route's vertex or
+  waypoint (§10.7). Moving on over the same feature does nothing; a lost
+  context closes it. A finger or pen cannot hover: its tap opens the same
+  tooltip along with the popup, as Leaflet's does; the next tap elsewhere, a
+  second one on the feature (which closes its popup) and one during an edit
+  close it.
+- **Features.** Each open box holds its feature, made on open:
+  `TryAnchor` (its world point now, and whether its content changed since
+  it was last asked for; false once it left, which closes the box; asked
+  every frame, allocation-free), `Content` (a `MapPopup` or `MapTooltip`
+  record, `Services/Js/MapPopups.cs`), `GapPx`, `AutoPan`, `TapCloses` and
+  `AnchorIsPlaced` (§3.4).
+  AIS popups are live (each push's payload, static and the server URL by
+  reference) and close when the vessel leaves; a focused vessel is panned
+  to through the view's animator, so a move under way does not undo it;
+  AtoN and POI popups follow their mark by hit key
+  (`TryGetShown`: closed when it leaves or the layer hides; refreshed when
+  a re-push changes it); waypoint popups follow the pin by key
+  (`WaypointLayer.TryGet`, a `WaypointInfo`): a waypoint, a cleared MOB
+  (Go and Share only) or an active MOB (`MobPopup`, with the own MMSI);
+  a note's follows its pin, and a region's stands where the region was
+  tapped (at its focus from the panel): each stays open over the page's
+  redraw, takes new content, and closes when its feature leaves. Another
+  tap in an open region moves its popup there, as a Leaflet path's does;
+  the own boat's is the last fix when it opened (`OwnShipLayer.LastFix`,
+  `OwnMmsi`, `OwnCallsign`, the AIS layer's `SignalKBaseUrl` for the
+  flag), following the boat, as Leaflet builds it on open.
+- **Failures.** A source, a feature or the page's frame that throws closes
+  the one box it was for, logged once until a box shows again; the frame,
+  the chart and the event's other handlers go on.
+- **The page.** Content reaches the host after the frame or event, never
+  inside it, in the order posted (`CallsRun` for tests); a box closed
+  before its turn is never shown, a replaced one is hidden by its own id.
+  The host renders one popup and one
+  tooltip, each `data-ona-anchor="<id>"`, the popup
+  `data-ona-popup="<kind>"` (`domHookKinds.js` `POPUP`) with its Leaflet
+  options: class, `maxWidth`, close button (`MapPopupHost.ChromeOf`). The
+  content is the Leaflet builders' markup and classes (`AisPopupView`,
+  `OwnBoatPopupView`, `WaypointPopupView`, `MobPopupView`,
+  `RoutePopupView`, `NotePopupView`, `RegionPopupView`, `MarkPopupView`),
+  its texts from `PopupText` and `Format` (`LatLonDms`, `LatDms`,
+  `LonDms`). Actions are the page's `IMapPageCallbacks` (the Leaflet
+  popups' `[JSInvokable]`s); a destructive one asks twice within 3 s
+  (`PopupConfirmButton`, `wireDeleteConfirm`); Activate closes after the
+  call, Deactivate and Edit before it; a failing action is logged, never
+  thrown. A MOB's GO is `IMapPopupControl.ShowPosition` (centre at zoom 15
+  or closer). The close button, bare Escape inside the popup and the page's Esc
+  (`DismissAsync`) close it and tell the engine (`Closed`). Focus stays
+  where it is on open and close, as on Leaflet. The host renders only on
+  its own changes, never on the page's data ticks; after the engine's
+  `Detach` or the page's dispose it shows nothing.
+- **Place.** `glPopup.js` reports each box's border-box size when it
+  appears and when it resizes, and one band per HUD element at the top
+  and bottom (`HudBands`: the corner card stacks, as far as their cards
+  reach, and the control bar, each its x range and depth) when they, a
+  card or the chart resize, and when the map container's children or style
+  change: that brings and removes them, and moves them without a resize
+  (the quick-chip bar, the stack sizes `hudLayout.js` publishes). A box keeps out of the bands over its own x
+  range only.
+  Each Layers frame with a measured box, the feature's anchor in the world
+  copy the camera shows, or as the feature placed it, gives `PopupPlacement.Popup` (above, the tip's
+  point `GapPx` off the anchor; below without room above; the roomier side
+  and no tip with room on neither; inside the padded viewport and out of
+  the bands, the bands given up only when the box cannot fit between
+  them; whole pixels) or `PopupPlacement.Tooltip` (right of the anchor,
+  left without room). A popup on its anchor keeps its side until it misses
+  the room there (a band beside it included) by more than `FlipPx`, and
+  goes back above once it fits there, so an anchor jittering either way
+  does not flip it. Only a changed box crosses
+  to JS (`IPopupFrame.Place`: one transform, the tip's x and
+  `data-ona-side`, each written only when it changed; a box is hidden until
+  its first place). Following a moving camera allocates nothing and re-renders
+  nothing in Blazor (`MapPopupLayerTests`).
+- **Auto-pan.** A popup whose feature asks for it (Leaflet's `autoPan`:
+  every popup but the AtoN's and the POI's) that cannot sit on its anchor
+  once first measured pans the chart so it fits above it
+  (`PopupPlacement.AutoPan`, Leaflet's `_adjustPan`), once a camera move
+  or turn under way has ended. Never while the view follows the boat or the helm
+  holds the chart: the popup then sits where it can. A pan of the helm's
+  own is never undone: where Leaflet's `keepInView` pans back,
+  the GL popup stays clamped in the viewport; nor does a live popup's
+  growing content pan again.
+- **Layering.** The host sits in the chart's upright `.map-viewport` over
+  the canvas, under the HUD tier, the controls and the alarm banners, and
+  hides with the chart while its context is lost.
+- See `MapPopupLayerTests`, `PopupPlacementTests`, `MapPopupHostTests`,
+  `glPopup.test.mjs`, `popups-gl.spec.js` (a tap on an AIS target and on an
+  AtoN opens their popups over them, the popup follows a pan, a tap on open
+  chart, a second tap on the mark and Escape close it) and
+  `dom-hooks.spec.js` (the own boat and an AIS target on a canvas engine).
+
+### 10.7 Routes (`Engine/Layers/Routes`)
+
+- **`RouteLayer`** is the chart's `IRouteLayer` (`routeLayer.js` and
+  `activeRouteLayer.js` on Leaflet): the saved routes (`SavedRoutes`), the
+  active route (`ActiveRoute`), the next waypoint's label, and the page's
+  "Make WP N next" by a tap. `ActiveRouteController` drives both engines
+  unchanged, and hands the active route over in the direction of travel:
+  the server counts `pointIndex` that way, from the last stored point when
+  the route is followed in reverse, and so does every waypoint number the
+  helm sees of it. A route the server no longer has, or one with a point
+  that cannot be read, is taken off, the helm is told once, and it is asked
+  for again every 30 s. That the store dropped it is word enough, whether or
+  not the server answers just then; a server that only fails to answer leaves
+  the route drawn, and is asked again every 5 s. A route's points are
+  held once, projected into one continuous world line (`RouteShape`), and
+  drawn in the world copy on screen (§3.4).
+- **Saved routes** (`Routes`): the line 2.5 px at 0.8 and a dot per vertex,
+  in `--ann-route`. `UpdateRouteAsync` draws a route, or replaces
+  the one held under its id. They are drawn in the order added.
+- **Active route** (`Routes` at 10..12, over the saved ones, under the own
+  ship's lines), in `--map-bearing`: the legs passed 2 px dotted 2 6 at
+  0.5; the current and later legs 3 px at 0.8; a dot per waypoint, radius
+  5, or 3 with a slate fill at 0.35 once passed; at the next waypoint the
+  `DestinationPulseMarker` (`Icons` at 850) instead of a dot. It pings
+  when the next waypoint is another one, not on a redraw, nor when the route
+  is taken off and drawn again to the same one. A pending Stop
+  Navigation puts lines and dots at 0.3 and leaves the pulse.
+- **The course line.** While an active route is drawn the course line's own
+  pulse is off. `SetActiveOverlayHiddenAsync(true)` (an edit of the active
+  route) takes the route and the course line off, and a push meanwhile is
+  dropped and logged; lifting it draws nothing until the page's next push.
+- **Label.** `LabelLook.RouteWaypoint` (`.route-wp-tooltip`), an `OwnShip`
+  candidate 20 px right of the next waypoint (Leaflet's offset and its
+  tip), drawn at 60: `WP 2 · <point> · <short forecast>`. The point is cut
+  to min(160 px, 30 % of the chart's width) at 6 px a character; a compact
+  chart (719 px wide or less, or 440 px high or less) leaves the forecast
+  out. The labels stay across redraws and go with `ClearActiveRouteAsync`.
+  Reaching a waypoint takes its label off in the same frame; the next one's
+  comes with the placer's next pass, at most 200 ms later, as it does when
+  the route goes to another world copy or the camera is re-based
+  (`MapCamera.WorldRebased`).
+- **Taps and hits.** The lines have a 36 px target for the mouse and the
+  44 px touch target for a finger; of several in reach the nearest wins. A
+  waypoint of the active route has a disc of at most 18 px radius, a third
+  of the gap to its neighbours and half the gap to any other waypoint, never
+  less than its dot, for a finger too, so a dense route keeps line to tap. A
+  tap on a waypoint other than the next calls `JumpToRouteWaypoint`; the
+  second tap of a double, a tap during an edit and a course without a route
+  resource ask nothing. The next waypoint's marker takes its tap and does
+  nothing. A hit before the next frame goes by the camera and the routes as
+  they are now.
+- **Popups** (`RoutePopups`): a tap on a line opens `RoutePopup` where it
+  was tapped, and another tap on it moves it. It follows its route's name,
+  waypoint count and length, stays over a redraw and closes when the route
+  goes. A course without a route resource has no popup. The tooltip (the
+  mouse over it, or a finger's tap, which has the touch target) names a saved
+  vertex (`RouteVertexTooltip`) and an active waypoint with its forecast
+  (`RouteWaypointTooltip`); for the next one, what its label may leave out.
+- **Bad data.** A route with a point that is missing or no position (not
+  finite, past a pole, half a pair) is not drawn at all, its older drawing
+  goes, and a toast (`GlMapLayerContext.Notify`) and the log say so, once
+  until it is drawn or taken off: without the point it would show a leg
+  nobody planned.
+  The page asks for no line of such a route on either engine: it takes the
+  one there is off and tells the helm (`RouteGeometry.IsWhole`).
+  An active route of fewer than two points has no leg to miss: it is logged,
+  not told. A length that is not finite reads 0.
+- **A new palette.** Dots, pulse and own boat keep their old sprites until
+  the atlas has the new ones, or while it has no room for them
+  but still for the old (`AtlasSprite`, which the anchor, the waypoints, the
+  MOBs, the marks of §10.2 and the search pin use too).
+- **Resets.** Everything drawn is the layer's state: a context restore
+  uploads it again, and the page's re-push of the same routes writes
+  nothing, asks for no frame and does not ping.
+- **Costs.** An idle, panning or hovering frame and a re-push of the same
+  routes allocate nothing, by design. A change of one saved route rewrites
+  the saved routes' two batches.
+- **Differences from Leaflet.**
+  - Slots decide a tap (§7), so an AIS target, the own boat, a waypoint
+    pin or a note's pin over a route's waypoint wins it, where Leaflet's
+    disc is on top;
+    the context menu's "Make WP N next" still reaches the waypoint.
+  - A tap on a saved vertex opens the route's popup, with a finger along
+    with the vertex's tooltip.
+  - A tap on the next waypoint's marker closes an open popup.
+  - Of two lines within reach of a tap the nearer opens its popup, not the
+    one drawn later.
+  - A route over the date line is one line drawn the short way, where
+    Leaflet draws a leg back round the world.
+  - A route with a bad point is not drawn at all (see above).
+  - The label may be left out where it would cover a Distress or Danger
+    label; its point is cut by characters, not by measured width; its fill
+    has the CSS's 0.92 without Leaflet's 0.9 over the whole tooltip.
+- See `RouteLayerTests`, `active-route-nav.spec.js`, `route-popup.spec.js`
+  and `route-wp-next.spec.js` (both engines, through `routeScene.js`).
+
+### 10.8 Notes, regions, circle preview, search pin
+
+- **Wiring.** `NotesRegionsLayer` (`INotesRegionsLayer`) is one line in
+  `Wire`, after the view, which its focus moves and which holds the search
+  pin. It makes `RegionLayer`, `CirclePreviewLayer`, `NoteLayer` and
+  `SearchPinLayer`. Editing a region's outline is §10.9.
+- **Regions** (`regionLayer.js`), in `SceneSlot.Regions`: under the tracks
+  and everything above them. Each ring is one `Triangles` batch and, over
+  it, one `Lines` batch: `--ann-region` at 18 % with a 1.8 px edge, a
+  hazard `#dc2626` at 20 % with 2.4 px, edges at 92 %. A hazard has its
+  warning glyph in `Icons` at order 200, at the circle's centre or the
+  first ring's area centroid (`RegionCentroid`); it takes no pointer.
+  A ring further off the view than `RegionLayer.ViewPad` allows is not in
+  the scene. It is triangulated once, when it first comes near; past
+  `RegionLayer.MaxFrameWork` of that in one frame, the rings left appear in
+  the next ones. A ring wider than half the world is in every copy the view
+  reaches, a narrower one in the nearest. Where the copies of a ring wider
+  than the world overlap, its fill is darker.
+- **Taps** (§7: the top slot wins). A note's pin wins over a route's line or
+  waypoint disc under it, and a route over the region it crosses. The next
+  waypoint's marker is in `Icons`, as a note's pin is: the nearer of the two
+  wins there. A region's popup is on the copy of the ring that was tapped
+  (`RegionLayer.Drawn`).
+- **Reading a ring.** `RegionRing` is the one rule, for the chart and for
+  the hazard alarm (`HazardousRegionAlarmRule`), so the alarm sounds where
+  the chart shows the hazard. Every edge goes the short way round, so a
+  region over the antimeridian is whole however its longitudes are
+  written; an edge of exactly 180 degrees goes as given. The whole ring
+  keeps its longitudes as given where the short way does not close it (a
+  ring round a pole), or where it is given as 360 degrees wide or more and
+  the short way folds it to nothing (a band round the world). An
+  edge meant to be longer than 180 degrees needs a corner on its way.
+  Edges are straight on the Mercator plane, for the alarm as on the chart.
+  A ring with a position that is not one, with fewer than two different
+  corners, wider than 720 degrees or beyond longitude 36,000 is not drawn;
+  the region's others are, and it is logged once until the region is whole
+  again. `RegionRing.Contains` passes over a position that is not one, the
+  corners beside it joined.
+- **A region the server has wrong.** `RegionApi` keeps the outer rings that
+  are an outline (`RegionRing.IsOutline`) and leaves the others out, never
+  repaired; `SignalkRegion.UnreadOutlines` says which. A region with
+  none left is kept without an outline, so it takes the place of the
+  version before it: no outline stays on the chart or in the alarm that the
+  server no longer has. `RegionFlawNotices` tells the helm of a hazard that
+  is missing or partial, by name, once per flaw and in one notice for all,
+  whichever the map engine, and that the list of regions could not be read;
+  the layer itself tells the helm only of a
+  hazard it does not fill (`GlMapLayerContext.Notify`). A region that is
+  not read whole is not saved over. A route or note that the server changes
+  to data Ona cannot use leaves the chart, and a waypoint, which may be a
+  person overboard, stays where it was; `UnusableResourceNotices` tells the
+  helm which.
+- **Filling** (`PolygonFill`), by the even-odd rule, which is what a tap
+  is tested with. `Earcut` (after mapbox/earcut) for a ring that does not
+  touch itself, `EvenOddTrapezoids` for one that does (`RingContacts`
+  decides), because ear clipping fills those wrongly, and for one that is
+  slow by ears (`PolygonFill.MaxEarWork`). A ring that crosses itself too
+  often, or needs more than `PolygonFill.MaxWork`, is too tangled to fill:
+  it keeps its edge, and is logged once until every ring of the region is
+  filled again. `PolygonFillTests` holds the property test: over seeded
+  random rings (concave, with holes, repeated and collinear corners,
+  self-touching and self-crossing, both windings, and the size and place of
+  a harbour) every sampled point is covered once if it is inside and never
+  if not.
+- **Re-pushes.** The page redraws by removing and adding. `Remove` and
+  `Clear` unlist, and the batches go in the next frame; an equal shape
+  added before then takes everything back: no fill, no upload, its popup
+  stays open, and it keeps its place in the stack. New text or a hazard
+  change is taken in place. An `Add` of an id that shows is a no-op.
+- **Notes** (`noteLayer.js`): a `MarkSet` of pins (§10.2) without names,
+  in `Icons` at order -5, over the AtoNs and the POIs and under the AIS
+  targets, the pin's tip on its position. Same re-push rules.
+- **Circle preview** (`setCirclePreview`): `--map-current`, dashed 4,4,
+  1.6 px, filled at 12 %, in `Regions` over the saved ones, by
+  `CircleFigure`, which the anchor's circles use too. It takes no
+  pointer. A place or radius that is not usable shows no circle.
+- **Search pin** (`.search-pin-dot`), in `Icons` at order 700: pulses six
+  times when set (`search-pin-pulse`; still under the system's reduced
+  motion), asking for frames only while it pulses on screen, then rests.
+- **Theme.** `ThemeColors`, which the anchor, the waypoints, the own ship
+  and the routes use too, resolves a layer's tokens when made and at every
+  rebuild of the label atlas (`GlyphAtlas.Version`), of which a theme change
+  is one, never per frame; what is on the chart recolours in the next
+  frame. The colours change together or, when the page cannot resolve one,
+  not until the next frame that can. The hazard red and the glyph are the
+  same in every theme.
+- **Costs.** Steady frames, a pan and an unchanged redraw are written to
+  allocate nothing.
+- **Other than on Leaflet.** An edge over 180 degrees goes the short way,
+  where Leaflet draws it across the world. A second search pick pulses
+  the pin anew; Leaflet's keeps still. A focus on a region of several rings
+  opens its popup at the first one drawn, Leaflet's at the last. A ring too
+  tangled to fill takes a tap on its edge only. A note's mouse target is its
+  28 px pin and the usual slack, not Leaflet's 46 x 52 px box. The half of a
+  region's stroke outside its ring takes no tap.
+- See also `MapPopupLayerTests`, `glAnnotationSprites.test.mjs` and
+  `notes-regions-gl.spec.js` (fills seen through the real shader, a
+  concave notch and the antimeridian included; popups, tooltip, panel
+  focus, preview).
+
+### 10.9 Editing and measuring (`Engine/Layers/Editing`)
+
+- **`EditLayer`** is the chart's `IMapEditJs` (`MapEditJs` on Leaflet, with
+  `routeEditLayer.js`, `polygonEditLayer.js` and the ruler in
+  `leafletInterop.js`): route editing, polygon editing and the ruler. The
+  geometry is in three sessions without drawing (`RouteEditSession`,
+  `PolygonEditSession`, `MeasureSession`, `Engine/Map/Editing`); an
+  `EditTool` each draws one and tests its hits. The page reads a session
+  back as it did from Leaflet: the same coordinates and origins, and null
+  when the tool is off.
+- **What moves the geometry:** the helm's gestures and the page's edit
+  calls. No server update reaches a session, and a lost context only
+  cancels a drag (§9.1). The one thing that follows the boat is the ruler's
+  point on it. An edit of the active route stays open through a sleep and a
+  lost context, its overlay hidden (§10.7): the leg the server is on by then
+  is drawn when the edit ends, on the route as saved.
+- **Precision.** A vertex that is not moved comes back as the doubles it
+  was loaded with. So `RouteApi` and `RegionApi` can tell what the helm left
+  alone: a save keeps an unmoved route point's altitude and its
+  `coordinatesMeta` entry, an unmoved region's stored geometry, and, when
+  its outline changed, the altitudes of the vertices that stayed, its holes
+  and a MultiPolygon's other polygons. Points are matched by position
+  (`StoredPoints`), a spot passed more than once in the order passed, or in
+  the opposite order when that fits better (a reversed route).
+- **What a save goes over.** A save of a region or a route reads it from the
+  server first, and writes over what it read (`ResourceStore`). When it is
+  not there any more, nothing is written, the helm is told, and saving again
+  stores the drawing as a new one; until then the edit counts as unsaved,
+  whatever was changed. The server has no conditional write: a
+  change that reaches it between that read and the write, a round trip, is
+  overwritten.
+- **A delete whose answer is lost**: the server is asked whether it still has
+  the resource. If not, it is deleted; otherwise it stays on the chart and the
+  helm is told that it may have been deleted (`ResourceDeletion`).
+- **Only what the helm changed is written**: the name, the hazard flag and
+  the shape each on its own, so another client's change to the rest, and
+  to the description, stands. An edit that changed nothing writes nothing,
+  says so and closes.
+- **Editing a region** (`RegionEditSession`, `RegionEditTests`,
+  `region-edit.spec.js`; on both engines). A region opens for editing only
+  when all of it could be read (`SignalkRegion.IsEditable`), which the save
+  asks for again: the helm is told before drawing, not after. The editor
+  takes its first outline. A save replaces that outline where it is by
+  then, found by its vertices, not by its place; also found is what an
+  earlier save of this edit sent and the server may have stored. When
+  another client changed or removed that outline, the save is refused with
+  the reason. A region stored anew because it was gone is without the holes
+  and other polygons of the old one. Vertices that would not be read back as
+  an outline (`RegionRing.IsOutline`) are not saved.
+- **Editing a route** (`RouteEdit`, `RouteEditTests`, `route-save.spec.js`; on
+  both engines). A route opens with two readable points or more; points that
+  cannot be read, one past a pole among them, are left out, and the helm is
+  told that a save removes them. A save writes the points only over those that
+  were opened, or that an earlier save of this edit sent: when another client
+  changed them, it is refused, and Save copy keeps the drawing beside theirs.
+  A point that did not move keeps the name and description it has on the
+  server. A copy, and a drawing stored as a new route because its own is gone,
+  keeps what the editor does not show of the original too: altitudes,
+  `coordinatesMeta` and other clients' fields. A restored draft reads the
+  original when it is saved. When that gets no answer, nothing is saved and
+  the helm is told why; when it is gone or Ona cannot use it, the drawing is
+  saved without that data and the helm is told so.
+- **A region save that fails keeps the edit open**, the circle's dialog too,
+  with what the helm drew and entered, to correct or to save again; so does
+  one with fewer than three vertices. Only a stored region ends the edit,
+  and not that either when the helm changed something while it was being
+  saved, or when the drawing cannot be read again to tell: the edit goes on
+  from what was stored. Neither Cancel nor Esc ends an edit, of a region or
+  a route, while it is being saved; the helm is told so. The circle's dialog
+  can be closed, which does not take back what was sent.
+- **A route save that fails keeps the edit open** too, and only
+  a stored route with nothing changed since ends it. A save first keeps the
+  route as a draft in the browser (`IRouteDraftStore`), one per edit, until
+  the server has it or the helm discards it. With it go the points the edit
+  was opened with, those its earlier saves sent, and whether its save writes
+  the name and the points: a restored edit knows what it may go over and
+  what it has to write. Each start of the chart offers the kept ones, newest
+  first, but not one whose edit is open, or whose save is still under way, in
+  this tab or another (`RouteDraftStore.Hold`; the tabs ask each other over a
+  `BroadcastChannel`, `TabHolds`, for the Web Locks API is missing on plain
+  http). Of tabs that offer the same draft the one whose helm answers first
+  gets it (`TakeAsync` stamps it in the storage, in one step); the others say
+  that it was opened, saved or discarded elsewhere. The question goes with
+  the chart page. A tab that the browser has suspended does not answer, so its
+  draft is offered; its edit loses nothing by it, and its next save keeps the
+  draft again. One that cannot be drawn as a route is dropped. An answer that
+  comes after the save was given up clears the draft too, unless a later save
+  has kept another by then.
+- **A new route has one place** (`RouteEdit.NewId`), a copy too, until one is
+  known to be stored there; the draft keeps it over a reload, with the names
+  and points that were sent there. After a lost answer the same save again
+  first looks there: over a route it finds it writes like a save of that
+  route, and otherwise it makes the route. Either way there is one route. When
+  another client renamed that route, changed its waypoints or left it
+  unreadable, nothing is written, and the next save puts the drawing beside
+  it. Other refusals leave the place as it is. After a stored copy the next
+  copy is another route, and so is a drawing whose own route turned out to be
+  gone. While a copy has no answer, Save on an unchanged route does not end
+  the edit, Cancel asks first, and a save that stores the route itself, or
+  finds it gone, tells the helm to look for the copy. Save & Go again after a
+  lost answer navigates that same route.
+- **Save & Go** starts the navigation only when the route was stored and
+  read back and the edit closed, the chart is still open without another
+  edit, and nobody set another destination since the tap. The server does not
+  say which waypoint the boat is steering to, only where it is, so one that
+  moves with the route counts as another too. Else the helm is told that the
+  navigation was not started.
+- **One save of a kind at a time** (`SaveGuard`), one guard for routes and
+  one for regions, and one for the dialog of the waypoints and notes. After
+  30 s a save is given up, and after 5 s the helm can give up that of a route
+  or region ("Stop waiting", beside Cancel), to have the chart back while the
+  server hangs: its token is cancelled, it sends nothing more, the edit stays
+  open and the helm is told that it may have been saved, or, once the server
+  has the route, that what follows the save got no answer. A write that is
+  already on its way cannot be called back, so it can still reach the server
+  after a later one.
+- **One edit at a time, and none is lost without a question.** Starting one
+  ends the other first (`EnterEditAsync`). That, Cancel and Esc ask first
+  when the edit has something the server is not known to have
+  (`MayEndEditAsync`). Leaving the page asks as well, in the app and when
+  the browser closes or reloads the tab (`NavigationLock`). An edit whose
+  drawing the chart cannot open ends at once, and the helm is told.
+- **A new region, waypoint or note** is written with PUT at an id made here
+  (`ResourceId`) when its dialog opens, a new route as above, a trip saved as
+  a route on the History page at one made with its first try. When the answer
+  is lost (none came, or a 408, 502 to 504 or 520 to 524 of a proxy), or the
+  save was given up, the helm is told that it may have been saved, and saving
+  again writes over it instead of making a second one, unless another client
+  changed it since: then the save is refused. An import keeps the ids of a
+  file that did not go through whole, so importing it again from the same
+  visit of the Resources page adds only what is missing.
+- **Waypoints and notes** (`PinDraft`, `PinDialog`, `PinWriteTests`). The
+  dialog keeps the place it was opened for. A save writes the name and the
+  description each only when the helm changed it, over what the server has;
+  one that fails keeps the dialog open with what was entered. A MOB waypoint
+  is not edited anywhere: the page and, with the server's copy, the save
+  refuse it. It can be deleted on the Resources page, not from the chart.
+- **A position** has a finite longitude and a latitude within the poles
+  (`ChartPosition`); the longitude may be past 180, across the antimeridian. A
+  waypoint, note or route with any other is not created. An import or an
+  export leaves it out and says so.
+- **A region, route, waypoint or note written here**, from the Map, the
+  Resources or the History page, goes into `ResourceStore` once the server has
+  taken it (its `Create…`, `Update…` and `Delete…` methods, one
+  `ResourceWriter` per type). The chart and the hazard alarm both follow from
+  there, with the WebSocket down too; so does what a save read before it
+  wrote. Neither a list the server read before that nor the answer to a write
+  whose delta has arrived undoes what came after it. When something else
+  arrives for the resource during a read or a write, the server is asked
+  again; after a write ours is in the store by then, and stays when that gets
+  no answer within 5 s; when that read fails, the list is read again, at most
+  once a minute. When the connection opens while the lists are being read,
+  they are read again.
+- **Look.** Route: `--map-current`, 2.5 px at 0.8, dashed 8,6, a length at
+  the middle of each leg up to `RouteEditSession.MaxLegLabels` legs.
+  Polygon: violet, 2 px, dashed 6,4, filled at 0.18 from three vertices on.
+  Both: numbered 24 px handles in `EditHandles`. Ruler, in `Measure`:
+  `--map-measure`, 2 px at 0.85, dashed 6,4, 12 px dots, a hollow one on the
+  boat, and at each leg's end its bearing, length and the total. A dragged
+  vertex leaves a ghost where it was, with a dashed line and the distance
+  between. Every tool's line is in `CpaOverlays` from order 100 on, above
+  the CPA overlays; the polygon's fill is in `Regions` at order 1000, above
+  the saved regions.
+- **Taps** go to one tool: the ruler while it is on, else the route, else
+  the polygon, whatever feature is under them. On a handle a tap does
+  nothing; on the route's line (40 px) or the ruler's (24 px) it inserts a
+  point in that leg; anywhere else it adds one. The ruler's point on the own
+  boat follows it. Double-tap zoom is off while a tool is on.
+- **Drags.** Handles are the layer's only hit targets. A press on one
+  captures the pointer (§3.3a) and the drag starts at the slop; the vertex
+  keeps the screen offset it was taken at, so a turned chart needs nothing
+  special. The ruler's point on the boat does not drag.
+- **Cursor.** The ruler shows a crosshair over the chart (`GlEditCursor`,
+  `js/gl/glEditCursor.js`: a class on the map, styled in `app.css`), as the
+  page's own `editing` class does for a route or a polygon.
+- **No fix.** "Measure to here" without a fix says so and starts the ruler
+  at that point; a tap on the boat adds nothing and says so. When the fix
+  goes stale, the legs at the boat turn faint and their labels, and the
+  totals past them, show dashes: an old distance never looks like a current
+  one.
+- **The date line and the poles.** A route and the ruler run the short way.
+  The polygon is read by `RegionRing` and filled by `PolygonFill` (§10.8),
+  so it looks as the region saved from it will. `PolygonGeometry`, which
+  the panel's area comes from, runs the short way on both engines.
+- **Costs.** What did not change is not built again: a label's text while it
+  reads the same, the polygon's triangles while no vertex moved, the lines
+  when only a label or a sprite came into its atlas. A drag frame writes the
+  whole tool anew, as does a fix while the ruler has a point on the boat. A
+  pan or a steady frame is written to allocate nothing.
+- **Other than on Leaflet.**
+  - A cancelled drag puts the vertex back.
+  - The second tap of a double tap adds no second point.
+  - A leg's middle and the leg nearest a tap are right over the date line,
+    where Leaflet takes them round the world.
+  - Repeated taps on the boat add it once.
+  - With two tools on, a tap on a handle of the one that does not get the
+    taps counts for the one that does.
+  - More than 400 handles near the view are drawn without their numbers.
+  - Geometry that cannot be read opens no edit, which `EditLayer` throws and
+    the page tells the helm, so that a save cannot replace the resource with
+    nothing.
+  - Leaflet keeps a leg to a stale boat as it was last measured, and
+    measures from 0°, 0° before the first fix.
+- See `EditLayerTests`, `EditTextsTests`, the session tests in
+  `OnaPlotter.Tests/Engine/Editing`, `RouteEditTests`, `SaveGuardTests`, and
+  `measure-tool.spec.js`, `route-edit.spec.js` and `route-save.spec.js` (both
+  engines, through `editScene.js`).
+
+## 11. Radar (`Engine/Radar`)
+
+- `RadarSpokeStream` (`ClientWebSocket`, behind the one-socket
+  `IRadarSpokeTransport`) feeds `RadarStreamStateMachine`, the
+  `radarSpokeSocket.js` policy. The machine reports
+  `RadarStreamState` → the `SpokeStreamState` wire strings; a frame its
+  owner painted but could not place (`RadarFrameOutcome.Unanchored`)
+  reports `noFix` and keeps the picture, as `radarLayer.js`; one it painted
+  but cannot draw (`Undrawable`, the GL chart only) reports `noGpu` the
+  same way.
+- `RadarFrameProcessor` is the one owner of the spoke checks. It decodes
+  (`RadarSpokeDecoder`) into `RadarPolarImage`: spokes × cells, dirty rows,
+  zero-copy `RowRun`s.
+- Repeated warnings and failures go through instance-owned `LogGate`s
+  (`Utilities/LogGate.cs`; an interval gate needs the event's time):
+  - a bad frame, once per socket;
+  - a too-slow link and a bad angle, once;
+  - a throwing frame handler, once a minute, with the count kept quiet.
+- Radar hosts' `onZoomEnd(listener)` returns an unsubscribe and supports
+  many listeners. It is optional; without it the sub-pixel gate is off.
+
+## 12. Test rules for the engine
+
+- Allocation asserts go through `Allocations` (`MinOf` where the action
+  repeats, `In` for one measured stretch).
+- Wall-clock budgets are `[Category(TestCategories.Perf)]`.
+- No test sleeps or polls the wall clock. Tests drive frame time as plain
+  numbers and async time with `FakeTimeProvider`, and they await what the
+  code dispatched (`GlHistoryMap.CallbacksRun`).

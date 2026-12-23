@@ -7,6 +7,7 @@
 
 import { MarkerLayer } from './markerLayer.js';
 import { esc } from './popupHelpers.js';
+import { POPUP } from './domHookKinds.js';
 
 // Sailor-distinct palette so categories are recognisable at a glance
 // from across the cockpit. Avoid red (collides with port-lateral
@@ -230,7 +231,7 @@ export function setMarinePois(pois) {
         } else {
             // Popup HTML is built on open: most POI popups never are.
             const m = L.marker([p.lat, p.lon], { icon })
-                .bindPopup('', { autoPan: false });
+                .bindPopup('', { autoPan: false, onaPopup: POPUP.marinePoi });
             m.on('popupopen', () => m.setPopupContent(buildMarinePoiPopupHtml(m._poi)));
             m._poi = p;
             m._poiKey = key;

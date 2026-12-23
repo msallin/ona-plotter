@@ -29,7 +29,7 @@ public class StartupWiringTests
         public FakeConnection(Events events) { _events = events; events.Add("ctor:connection-deps"); }
         public Task<bool> TryAutoLoginAsync(CancellationToken ct = default) { _events.Add("login"); return new TaskCompletionSource<bool>().Task; }
         public Task StartAsync(CancellationToken ct = default) { _events.Add("socket"); return Task.CompletedTask; }
-        public Task RefreshAllAsync(string cause = "manual", CancellationToken ct = default) { _events.Add("refresh:" + cause); return new TaskCompletionSource().Task; }
+        public Task RefreshAllAsync(string cause = "manual") { _events.Add("refresh:" + cause); return new TaskCompletionSource().Task; }
     }
 
     private class MobProxy : DispatchProxy
@@ -73,7 +73,6 @@ public class StartupWiringTests
         services.AddSingleton<IAutoLogin>(sp => sp.GetRequiredService<FakeConnection>());
         services.AddSingleton<ISocketStarter>(sp => sp.GetRequiredService<FakeConnection>());
         services.AddSingleton<IResourceRefresher>(sp => sp.GetRequiredService<FakeConnection>());
-        services.AddSingleton(sp => { e.Add("ctor:regions"); return new RegionStore(); });
         services.AddSingleton(StartupBootstrapTests.SettingsProxy.Create(() => { e.Add("settings"); return Task.CompletedTask; }));
         services.AddSingleton(MobProxyFor(e));
         services.AddSingleton(((AlarmsProxy)(object)DispatchProxy.Create<IAlarmManager, AlarmsProxy>()).Init(e));
@@ -83,6 +82,8 @@ public class StartupWiringTests
         services.AddSingleton(sp => Uninit<AlarmEvaluationDriver>(e, "driver"));
         services.AddSingleton(sp => Uninit<AutoAdvanceService>(e, "autoadvance"));
         services.AddSingleton(sp => Uninit<AnchorIncompleteTracker>(e, "anchorincomplete"));
+        services.AddSingleton(sp => Uninit<RegionFlawNotices>(e, "regionflaws"));
+        services.AddSingleton(sp => Uninit<UnusableResourceNotices>(e, "unusable"));
         services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(TimeProvider.System); });
         // The weather poller's first probe never answers, so it requests nothing more.
         var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
@@ -113,11 +114,10 @@ public class StartupWiringTests
 
         var hosted = provider.GetServices<IHostedService>().ToList();
 
-        // Construction of hosted services: connection deps and regions are
-        // injected; the alarm subscribers and MOB are not built yet.
+        // Construction of hosted services: connection deps are injected;
+        // the alarm subscribers and MOB are not built yet.
         await Assert.That(e.Log.Contains("ctor:connection-deps")).IsTrue();
-        await Assert.That(e.Log.Contains("ctor:regions")).IsTrue();
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete" })
+        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable" })
         {
             await Assert.That(e.Log.Contains(late)).IsFalse();
         }
@@ -134,7 +134,7 @@ public class StartupWiringTests
             .IsEqualTo("login,socket,refresh:startup,mob,alarms");
         // Snoozes are rehydrated before any alarm subscriber is built.
         await Assert.That(started.IndexOf("alarms")).IsLessThan(started.IndexOf("ctor:publisher"));
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete" })
+        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable" })
         {
             await Assert.That(started.Contains(late)).IsTrue();
         }

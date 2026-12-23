@@ -1,0 +1,347 @@
+using Bunit;
+using Bunit.TestDoubles;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Microsoft.JSInterop;
+using OnaPlotter.Components.Layout;
+using OnaPlotter.Components.Shared;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Auth;
+using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Places;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Signalk;
+using OnaPlotter.Services.State;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>
+/// Pins how the layout reaches the Map page's map: a theme or night-mode
+/// change refreshes the map palette once (no topbar use needed), so does
+/// an OS dark / light flip while the theme is "system", any other change
+/// pushes nothing, and the topbar zoom and search act on
+/// <see cref="IMapSurfacesHolder.Current"/> and send nothing to a map
+/// that is not published. Also that "Next WP" on a banner of the server
+/// comes and goes with the leg.
+/// </summary>
+public class MainLayoutMapTopbarTests
+{
+    private sealed class NoAuthApi : IAuthApi
+    {
+        public Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default) => Task.FromResult<LoginStatus?>(null);
+        public Task<LoginResult?> LoginAsync(string username, string password, CancellationToken ct = default)
+            => Task.FromResult<LoginResult?>(null);
+        public Task LogoutAsync(CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class NoCourseApi : ICourseApi
+    {
+        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        private static readonly Task<ApiResult> Ok = Task.FromResult(ApiResult.Ok);
+        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => Ok;
+        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => Ok;
+        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => Ok;
+        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default) => Ok;
+        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Ok;
+    }
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        public required BunitContext Ctx { get; init; }
+        public required FakeSettings Settings { get; init; }
+        public required IRenderedComponent<MainLayout> Cut { get; init; }
+        /// <summary>The map module. Its surfaces are published only for a
+        /// rig made with a map; otherwise nothing may reach it.</summary>
+        public required RecordingJsRef Map { get; init; }
+        public required BunitJSModuleInterop Theme { get; init; }
+        public required SignalkClient Signalk { get; init; }
+        public required ServerNotificationStore Notifications { get; init; }
+
+        public IEnumerable<string> MapCalls(string id)
+            => Map.Calls.Where(c => c.id == id).Select(c => c.id);
+
+        public int ThemeCalls(string id) => Theme.Invocations[id].Count;
+
+        public ValueTask DisposeAsync() => Ctx.DisposeAsync();
+    }
+
+    private static async Task<Rig> MakeAsync(bool withMap, string theme = "dark", bool osDark = false,
+        bool observeThrows = false)
+    {
+        var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        ctx.JSInterop.SetupModule("./js/platform/viewport.js")
+            .Setup<MainLayout.ScreenProbe>("screenProbe").SetResult(new MainLayout.ScreenProbe(1280, 800, false));
+        var themeModule = ctx.JSInterop.SetupModule("./js/platform/themeApply.js");
+        themeModule.Mode = JSRuntimeMode.Loose;
+        var observe = themeModule.Setup<bool>("observeSystemScheme", _ => true);
+        if (observeThrows) observe.SetException(new JSException("matchMedia unavailable"));
+        else observe.SetResult(osDark);
+        ctx.ComponentFactories.AddStub<NavMenu>();
+        ctx.ComponentFactories.AddStub<SearchBox>();
+        ctx.ComponentFactories.AddStub<ConfirmationDialog>();
+
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var settings = new FakeSettings { Theme = theme };
+        var toasts = new FakeToastService();
+        var notifications = new ServerNotificationStore();
+        var alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance,
+            NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create())], time, settings);
+        var baseUrl = new OnaPlotter.Tests.Services.Resources.FakeBaseUrl();
+        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
+            new AisStore(), new HttpClient(), settings, notifications, new AtonStore(), new RadarStateStore(time), time);
+        // As in the app, where the alarms hear of a notification first.
+        notifications.OnPathChanged += _ => alarms.Evaluate(signalk.Data, []);
+        var holder = new MapSurfacesHolder();
+
+        ctx.Services.AddSingleton(signalk);
+        ctx.Services.AddSingleton<IAppSettings>(settings);
+        ctx.Services.AddSingleton<IToastService>(toasts);
+        ctx.Services.AddSingleton<IAlarmManager>(alarms);
+        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, new NoCourseApi(), alarms, notifications, toasts, time));
+        ctx.Services.AddSingleton(new UpdateChecker(new HttpClient(), time));
+        ctx.Services.AddSingleton(new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance));
+        ctx.Services.AddSingleton(new StaleDataMonitor(signalk, time));
+        ctx.Services.AddSingleton(new LoginStatusPoller(new NoAuthApi(), time, NullLogger<LoginStatusPoller>.Instance));
+        ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
+        ctx.Services.AddSingleton<ILogger<MainLayout>>(NullLogger<MainLayout>.Instance);
+        ctx.Services.AddSingleton(new DeadmanTracker(time));
+        ctx.Services.AddSingleton(new MapChromeState());
+        ctx.Services.AddSingleton<IMapSurfacesHolder>(holder);
+
+        var nav = ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("map");
+
+        var mapJs = new ImportRecordingJsRuntime();
+        var factory = new MapEngineFactory(mapJs, settings, toasts, NullLogger<MapEngineFactory>.Instance, nav,
+            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost(), holder);
+        var surfaces = await factory.CreateAsync(NullLogger.Instance);
+        if (withMap) factory.Publish(surfaces);
+
+        var cut = ctx.Render<MainLayout>(p => p.Add(l => l.Body, (RenderFragment)(_ => { })));
+        return new Rig
+        {
+            Ctx = ctx, Settings = settings, Cut = cut,
+            Map = mapJs.Modules[LeafletMapEngineSession.ModulePath], Theme = themeModule,
+            Signalk = signalk, Notifications = notifications,
+        };
+    }
+
+    private static Task RaiseSettingsChangedAsync(Rig rig)
+        => rig.Cut.InvokeAsync(rig.Settings.InvokeOnSettingsChanged);
+
+    private static Task FlipOsSchemeAsync(Rig rig, bool dark)
+        => rig.Cut.InvokeAsync(() => rig.Cut.Instance.OnSystemColorSchemeChanged(dark));
+
+    [Test]
+    public async Task Next_WP_On_A_Server_Banner_Is_Redrawn_With_The_Leg()
+    {
+        const string path = "notifications.navigation.arrivalCircleEntered";
+        await using var rig = await MakeAsync(withMap: false);
+        var advance = rig.Ctx.Services.GetRequiredService<AutoAdvanceService>();
+        int Buttons() => rig.Cut.FindAll("button.alarm-action").Count(b => b.TextContent.Trim() == "Next WP");
+        Task OnLeg(int index)
+        {
+            rig.Signalk.Data.Apply("navigation.course.activeRoute.pointIndex", index);
+            return rig.Cut.InvokeAsync(advance.OnDataChanged);
+        }
+        rig.Signalk.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+        rig.Signalk.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        rig.Signalk.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        await OnLeg(3);
+
+        await rig.Cut.InvokeAsync(() => rig.Notifications.Apply(path, "alert", "arrived"));
+        await Assert.That(Buttons()).IsEqualTo(1);
+        await OnLeg(4);
+        await Assert.That(Buttons()).IsEqualTo(0);
+        // Too soon for another evaluation, and the same text.
+        await rig.Cut.InvokeAsync(() => rig.Notifications.Clear(path));
+        await rig.Cut.InvokeAsync(() => rig.Notifications.Apply(path, "alert", "arrived"));
+        await Assert.That(Buttons()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Theme_Change_Refreshes_The_Palette_Once_Without_Topbar_Use()
+    {
+        await using var rig = await MakeAsync(withMap: true);
+
+        rig.Settings.Theme = "light";
+        await RaiseSettingsChangedAsync(rig);
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+        // First render, then this one change: once each per pair.
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
+        await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Night_Mode_Change_Refreshes_The_Palette_Once()
+    {
+        await using var rig = await MakeAsync(withMap: true);
+
+        rig.Settings.NightMode = true;
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Night_Mode_On_A_Dark_Theme_Still_Refreshes()
+    {
+        // Effective theme stays "dark"; the night flag alone changes the palette.
+        await using var rig = await MakeAsync(withMap: true);
+        rig.Settings.Theme = "dark";
+        await RaiseSettingsChangedAsync(rig);
+        rig.Map.Calls.Clear();
+
+        rig.Settings.NightMode = true;
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Unrelated_Setting_Does_Not_Refresh()
+    {
+        await using var rig = await MakeAsync(withMap: true);
+        await rig.Cut.Find("button[aria-label='Zoom in']").ClickAsync(new());
+
+        rig.Settings.KeepScreenAwake = !rig.Settings.KeepScreenAwake;
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(rig.MapCalls("refreshPalette")).IsEmpty();
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(1);
+        await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Theme_Change_Without_A_Map_Restyles_The_Page_And_Calls_No_Map()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+
+        rig.Settings.Theme = "light";
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(rig.Cut.Markup).Contains("theme-light");
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
+        await Assert.That(rig.Theme.Invocations["setTheme"][^1].Arguments[0]).IsEqualTo("light");
+        await Assert.That(rig.Map.Calls).IsEmpty();
+    }
+
+    [Test]
+    public async Task Os_Scheme_Flip_Under_The_System_Theme_Refreshes_Once_Per_Change()
+    {
+        await using var rig = await MakeAsync(withMap: true, theme: "system", osDark: false);
+
+        await FlipOsSchemeAsync(rig, true);
+        await FlipOsSchemeAsync(rig, true);
+        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
+
+        await FlipOsSchemeAsync(rig, false);
+        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(2);
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(3);
+        await Assert.That(rig.Theme.Invocations["setTheme"][^1].Arguments[0]).IsEqualTo("system");
+    }
+
+    [Test]
+    public async Task Os_Scheme_Flip_Under_A_Fixed_Theme_Changes_Nothing()
+    {
+        await using var rig = await MakeAsync(withMap: true, theme: "light");
+
+        await FlipOsSchemeAsync(rig, true);
+
+        await Assert.That(rig.MapCalls("refreshPalette")).IsEmpty();
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Failing_Scheme_Observer_Still_Applies_The_Boot_Theme()
+    {
+        await using var rig = await MakeAsync(withMap: true, theme: "light", observeThrows: true);
+
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(1);
+        await Assert.That(rig.Theme.Invocations["setTheme"][0].Arguments[0]).IsEqualTo("light");
+        await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(1);
+
+        // The gate still works off the boot pair: a settings change that
+        // leaves it alone pushes nothing.
+        await RaiseSettingsChangedAsync(rig);
+        await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Os_Scheme_Read_At_Boot_Is_No_Change()
+    {
+        // The OS was dark before the layout booted: observeSystemScheme
+        // reported it, so a "dark" upcall afterwards is not a change.
+        await using var rig = await MakeAsync(withMap: true, theme: "system", osDark: true);
+
+        await FlipOsSchemeAsync(rig, true);
+
+        await Assert.That(rig.MapCalls("refreshPalette")).IsEmpty();
+        await Assert.That(rig.ThemeCalls("observeSystemScheme")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Zoom_Buttons_Zoom_The_Current_Map()
+    {
+        await using var rig = await MakeAsync(withMap: true);
+
+        await rig.Cut.Find("button[aria-label='Zoom in']").ClickAsync(new());
+        await rig.Cut.Find("button[aria-label='Zoom out']").ClickAsync(new());
+
+        var zooms = rig.Map.Calls.Where(c => c.id is "zoomIn" or "zoomOut").ToList();
+        await Assert.That(zooms.Select(c => c.id)).IsEquivalentTo(["zoomIn", "zoomOut"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(zooms.All(c => (double)c.args[0]! == 1)).IsTrue();
+    }
+
+    [Test]
+    public async Task Zoom_Buttons_Without_A_Map_Do_Nothing()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+
+        await rig.Cut.Find("button[aria-label='Zoom in']").ClickAsync(new());
+        await rig.Cut.Find("button[aria-label='Zoom out']").ClickAsync(new());
+
+        await Assert.That(rig.Map.Calls).IsEmpty();
+    }
+
+    [Test]
+    public async Task Search_Pick_And_Clear_Go_To_The_Current_Map()
+    {
+        await using var rig = await MakeAsync(withMap: true);
+        var search = rig.Cut.FindComponent<Stub<SearchBox>>();
+
+        await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnPicked)
+            .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, "photon")));
+        await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnCleared).InvokeAsync());
+
+        var fly = rig.Map.Calls.Single(c => c.id == "flyToSearchResult");
+        await Assert.That(fly.args).IsEquivalentTo(new object?[] { 59.82, 22.97, null },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.MapCalls("clearSearchPin").Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Search_Without_A_Map_Does_Nothing()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        var search = rig.Cut.FindComponent<Stub<SearchBox>>();
+
+        await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnPicked)
+            .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, "photon")));
+        await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnCleared).InvokeAsync());
+
+        await Assert.That(rig.Map.Calls).IsEmpty();
+    }
+}

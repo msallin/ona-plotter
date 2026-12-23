@@ -540,6 +540,17 @@ public sealed class AlarmManager : IAlarmManager
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc/>
+    public void Clear(AlarmInfo alarm)
+    {
+        var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
+        if (!_active.Remove(key, out var removed)) return;
+        _muted.Remove(MuteKey(key));
+        InvalidateActiveCache();
+        LogHistory(removed.Info, UtcNow(), DismissReason.AutoCleared);
+        FireAlarmsChanged();
+    }
+
     public Task DismissAsync(AlarmInfo alarm)
     {
         var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);

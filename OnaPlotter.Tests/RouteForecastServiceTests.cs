@@ -23,20 +23,22 @@ public class RouteForecastServiceTests
         public Dictionary<string, double[][]?> ByHref { get; } = [];
         public int Fetches { get; private set; }
         public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(new List<SignalkRoute>());
-        public Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
+        public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
         {
             Fetches++;
-            return Task.FromResult(ByHref.GetValueOrDefault(href));
+            return Task.FromResult(ByHref.GetValueOrDefault(href) is { } coords
+                ? ApiResult<RouteGeometry>.Ok(new(coords, null))
+                : ApiResult<RouteGeometry>.Fail("down", 503));
         }
-        public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
-            => Task.FromResult<RouteGeometry?>(null);
-        public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
+        public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
+            Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = "new-1", Name = name }));
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
+        public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
+
+        public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default) =>
+            Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
     }
 
     private sealed record Rig(RouteForecastService Service, CoordsRouteApi Routes, FakeWeatherApi Weather,
@@ -67,11 +69,13 @@ public class RouteForecastServiceTests
         return rig;
     }
 
-    private static void Activate(FakeSignalkClient client, int pointIndex, string href = Href)
+    private static void Activate(FakeSignalkClient client, int pointIndex, string href = Href, bool reverse = false)
     {
         client.Data.ApplyString("navigation.course.activeRoute.href", href);
         client.Data.Apply("navigation.course.activeRoute.pointIndex", pointIndex);
-        client.Data.ApplyCourseNextPointPosition(Coords[pointIndex][0], Coords[pointIndex][1]);
+        client.Data.ApplyBool("navigation.course.activeRoute.reverse", reverse);
+        var next = Coords[reverse ? ^(pointIndex + 1) : pointIndex];
+        client.Data.ApplyCourseNextPointPosition(next[0], next[1]);
     }
 
     [Test]
@@ -136,6 +140,41 @@ public class RouteForecastServiceTests
 
         await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 2, 3 });
         await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ReversedRoute_ForecastsTheWaypointsStillAhead_AndTurningRoundReplansAtOnce()
+    {
+        var rig = Create();
+        rig.Client.Data.ApplyPosition(54.25, 11.0);
+        Activate(rig.Client, 1, reverse: true);
+        await rig.Tick();
+        await Assert.That(rig.Service.Reverse).IsTrue();
+        await Assert.That(rig.Service.Legs.Select(l => (l.Index, l.Latitude)))
+            .IsEquivalentTo(new[] { (1, 54.2), (2, 54.1), (3, 54.0) });
+
+        // The same index on the way out.
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Reverse).IsFalse();
+        await Assert.That(rig.Service.Legs.Select(l => (l.Index, l.Latitude)))
+            .IsEquivalentTo(new[] { (1, 54.1), (2, 54.2), (3, 54.3) });
+        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ALegThatIsNoLongerKnown_ClearsTheLegs()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        rig.Client.Data.Apply("navigation.course.activeRoute.pointIndex", double.NaN);
+        rig.Client.Data.ApplyCourseNextPointPosition(50.0, 5.0);
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs).IsEmpty();
     }
 
     [Test]

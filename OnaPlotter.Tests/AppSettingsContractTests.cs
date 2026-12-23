@@ -31,7 +31,8 @@ public class AppSettingsContractTests
     // deliberate: the Map page owns the live value and applies it itself
     // (follow / layers toggles, server-track options), the value feeds no
     // other subscriber (enabled chart / route ids, stored credentials,
-    // map view), or the call is a one-shot flag (charts seeded).
+    // map view, the chart-engine boot counter), or the call is a one-shot
+    // flag (charts seeded).
     private static readonly string[] QuietSetters =
     [
         "MarkChartsSeededAsync",
@@ -48,6 +49,8 @@ public class AppSettingsContractTests
         "SetEnabledRoutesAsync",
         "SetStoredUsernameAsync",
         "SetStoredPasswordAsync",
+        "SetMapEngineQuietAsync",
+        "SetMapEngineBootAttemptsAsync",
     ];
 
     private static IEnumerable<MethodInfo> AllSetters() =>
@@ -63,6 +66,7 @@ public class AppSettingsContractTests
         : t == typeof(string) ? "x"
         : t == typeof(IEnumerable<string>) ? new[] { "a" }
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea) ? OnaPlotter.Utilities.CpaSailingArea.Harbour
+        : t == typeof(OnaPlotter.Services.Js.MapEngineKind) ? OnaPlotter.Services.Js.MapEngineKind.Gl
         : throw new NotSupportedException(t.Name);
 
     [Test]
@@ -141,6 +145,8 @@ public class AppSettingsContractTests
         : t == typeof(IEnumerable<string>) ? [new[] { "a", "b" }]
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea)
             ? Enum.GetValues<OnaPlotter.Utilities.CpaSailingArea>().Cast<object>().Append((OnaPlotter.Utilities.CpaSailingArea)99).ToArray()
+        : t == typeof(OnaPlotter.Services.Js.MapEngineKind)
+            ? Enum.GetValues<OnaPlotter.Services.Js.MapEngineKind>().Cast<object>().ToArray()
         : throw new NotSupportedException(t.Name);
 
     /// <summary>Every persisted (key, stored text) pair each setter writes

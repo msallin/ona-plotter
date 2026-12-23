@@ -287,16 +287,17 @@ export function stopRouteEdit() {
     routeEditLine = null;
     routeEditHitLine = null;
     routeEditLegLabels = [];
-}
-
-export function getEditRouteCoords() {
-    return routeEditCoords;
+    // The map click it was set for may never have come: it would swallow the
+    // first tap of the next edit.
+    routeEditSuppressNextMapClick = false;
 }
 
 // Coords and origins in one read so C# never pairs a geometry with
 // the origins of a different edit step (a tap can land between two
-// separate interop calls).
+// separate interop calls). null while no route is being edited: an
+// empty route would read as one whose points the helm took away.
 export function getEditRouteState() {
+    if (!routeEditMode) return null;
     return { coords: routeEditCoords, origins: routeEditOrigins };
 }
 
@@ -330,8 +331,7 @@ export function removeRouteEditWaypoint(index) {
     rebuildRouteEditMarkers();
 }
 
-// No route stats here: C# RouteEditing.UpdateRouteStats
-// derives (waypointCount, totalDistanceNm) from getEditRouteCoords +
+// No route stats here: C# derives them from getEditRouteState with
 // RouteProgress.TotalDistanceMeters. One haversine sum, in C#.
 
 // Load an existing saved route into edit mode for editing. Builds

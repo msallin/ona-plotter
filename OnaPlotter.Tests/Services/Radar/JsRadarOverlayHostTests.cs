@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Services.Radar;
 
 namespace OnaPlotter.Tests.Services.Radar;

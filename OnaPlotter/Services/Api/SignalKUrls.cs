@@ -48,13 +48,12 @@ public static class SignalKUrls
 
     // Course paths MUST include /vessels/self/ per the SignalK v2
     // Course API spec. Without the prefix the server returns 404 on
-    // every call (Set Destination, Set Active Route, Advance Next
-    // Point, Clear), so auto-advance never flips legs. Same prefix the Autopilot
+    // every call (Set Destination, Set Active Route, Set Point
+    // Index, Clear), so auto-advance never flips legs. Same prefix the Autopilot
     // paths already use (AutopilotStatePath, etc.).
     public const string CoursePath = "/signalk/v2/api/vessels/self/navigation/course";
     public const string CourseDestinationPath = "/signalk/v2/api/vessels/self/navigation/course/destination";
     public const string CourseActiveRoutePath = "/signalk/v2/api/vessels/self/navigation/course/activeRoute";
-    public const string CourseActiveRouteNextPointPath = "/signalk/v2/api/vessels/self/navigation/course/activeRoute/nextPoint";
     // Absolute jump to a leg index. Body is {value: N} with N the 0-based
     // pointIndex. Used by the "tap a WP on the polyline to skip to it"
     // gesture; lighter than re-PUTting the whole activeRoute because

@@ -1,103 +1,179 @@
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.JSInterop;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Components.Pages;
 
 /// <summary>
-/// Shared scaffolding for the two Map-page edit flows (route +
-/// polygon-region). The flows live in three partials so each concern
-/// can be read in isolation:
+/// What the two edits of the Map page, of a route
+/// (<c>Map.RouteEditing.razor.cs</c>) and of a polygon region
+/// (<c>Map.PolygonEditing.razor.cs</c>), have in common:
 ///
 /// <list type="bullet">
-///   <item><see cref="Map"/> partial in <c>Map.RouteEditing.razor.cs</c></item>
-///   <item><see cref="Map"/> partial in <c>Map.PolygonEditing.razor.cs</c></item>
-///   <item>This file: bits both of them need.</item>
-/// </list>
-///
-/// What lives here:
-/// <list type="bullet">
-///   <item><see cref="InstallEditNavGuard"/> / <see cref="RemoveEditNavGuard"/>:
-///     block in-app navigation (switch to another page) while an
-///     edit is active. Browser-level close / refresh is handled JS-
-///     side by the <c>startRouteEdit</c> / <c>startPolygonEdit</c>
-///     module calls.</item>
-///   <item><see cref="CoordsEqual"/>: shallow double[][] comparison
-///     used by both UpdateRouteStats + UpdatePolygonStats to skip
-///     re-renders when the poll tick returns unchanged coords.</item>
-///   <item><c>_saveInFlight</c>: re-entrancy guard on the Save /
-///     Save &amp; Go buttons. Without it a double-tap posts two
+///   <item><see cref="EnterEditAsync"/>: one edit at a time.</item>
+///   <item><see cref="OpenDrawingAsync"/>: an edit whose drawing the chart
+///     cannot open does not stay.</item>
+///   <item><see cref="MayEndEditAsync"/>: none is lost without a
+///     question.</item>
+///   <item><see cref="ConfirmLeavingEditAsync"/>: neither by leaving the page
+///     (the <c>NavigationLock</c> in the page's markup, which has the browser
+///     ask before it closes or reloads the tab).</item>
+///   <item><see cref="RouteSaves"/> / <see cref="RegionSaves"/>: the
+///     guards on the Save buttons. Without them a double-tap posts two
 ///     identical routes and activates both.</item>
 /// </list>
 /// </summary>
 public partial class Map
 {
+    private const string ChartNotReady = "The chart is not ready yet; try again in a moment";
+
     /// <summary>A route or region is being drawn or edited (the HUD
     /// steps aside; the anchor panel is not shape editing).</summary>
     private bool ShapeEditing => routeEditMode || polygonEditMode;
 
-    // Re-entrancy guard on Save / Save & Go. Without this, a double-tap
-    // posts two identical routes + activates both. Silent re-entry is
-    // the intended behaviour; the disabled button styling in the panel
-    // is the visible affordance.
-    //
-    // Stale-flag escape hatch: every entry to a save flow stamps the
-    // start time. If a future code path throws synchronously before
-    // the try/finally that clears _saveInFlight (or a JS interop
-    // hangs forever), the flag would otherwise stick "true" and every
-    // subsequent Save tap would silently no-op - the worst-case
-    // failure for a button helms hammer when the server is unhappy.
-    // SaveInFlightTimeoutSec defines how long the guard is allowed to
-    // hold; past that the next caller treats the flag as stuck and
-    // resets it. Real saves take ~1 s on a Pi-local-wifi setup;
-    // 30 s is well past pathological.
-    private bool _saveInFlight;
-    private DateTime _saveInFlightStartedUtc;
-    private const int SaveInFlightTimeoutSec = 30;
+    private SaveGuard? _routeSaves, _regionSaves;
 
-    // Registered while route-edit OR polygon-edit is active. Router
-    // fires LocationChanging before committing nav; we intercept and
-    // ask the helm to confirm.
-    private IDisposable? editNavGuard;
+    private SaveGuard RouteSaves => _routeSaves ??= NewSaveGuard(() => _routeStored
+        ? "The route is saved, but what follows the save got no answer: check on the chart that it is shown, and whether navigation started"
+        : "No answer to the save of the route. It may have been saved; the same save again writes over it");
 
-    // --- unsaved-changes guard for in-app navigation -----------------
-    // Registered while route-edit or polygon-edit is active so switching
-    // to Dashboard / Settings / etc. prompts before discarding the edit.
-    // Browser-level navigation (close tab, back) is handled JS-side via
-    // beforeunload in the same `startRouteEdit` / `startPolygonEdit`
-    // module calls. RegisterLocationChangingHandler returns IDisposable;
-    // disposing cancels the registration.
+    private SaveGuard RegionSaves => _regionSaves ??= NewSaveGuard(() =>
+        "No answer to the save of the region. It may have been saved; saving again writes over it");
 
-    private void InstallEditNavGuard()
+    private SaveGuard NewSaveGuard(Func<string> givenUp) =>
+        new(Time, Logger, () => Toasts.Warning(givenUp()), () => _ = InvokeAsync(StateHasChanged));
+
+    /// <summary>Whether leaving the page now loses something of the open edit,
+    /// or may: what its save becomes is not known yet. As of the last stats
+    /// poll.</summary>
+    private bool IsEditAtRisk =>
+        RouteSaves.InFlight || RegionSaves.InFlight
+        || _routeEdit?.IsUnsaved(routeEditName, routeEditCoords) == true
+        || _regionEdit?.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords) == true;
+
+    /// <summary>Makes room for an edit to start: ends the one that is open,
+    /// asking first when that loses something. False when the helm keeps it,
+    /// while it is being saved, before the chart is there, and once the page
+    /// is left: nothing would end an edit there. When it returns
+    /// true none is open, and none can have been started before the caller
+    /// goes on.</summary>
+    private async Task<bool> EnterEditAsync()
     {
-        if (editNavGuard is not null) return;
-        editNavGuard = Nav.RegisterLocationChangingHandler(async ctx =>
+        if (_editJs is null)
         {
-            if (!routeEditMode && !polygonEditMode) return;
-            bool ok = await Confirmations.ConfirmAsync(
-                "You have an unsaved edit. Leave and discard it?");
-            if (!ok) ctx.PreventNavigation();
-        });
-    }
-
-    private void RemoveEditNavGuard()
-    {
-        editNavGuard?.Dispose();
-        editNavGuard = null;
-    }
-
-    // Shallow check so we don't render the whole panel 2 times/second
-    // just because the polling loop fired; a drag will almost always
-    // change one row and we want to re-render then, but if nothing moved
-    // we don't.
-    private static bool CoordsEqual(double[][]? a, double[][]? b)
-    {
-        if (a is null || b is null) return a is null && b is null;
-        if (a.Length != b.Length) return false;
-        for (int i = 0; i < a.Length; i++)
-        {
-            if (a[i].Length != b[i].Length) return false;
-            for (int j = 0; j < a[i].Length; j++)
-                if (a[i][j] != b[i][j]) return false;
+            Toasts.Error(ChartNotReady);
+            return false;
         }
+        // Either menu can be what the edit was started from, and would float
+        // over its panel.
+        fabMenuOpen = false;
+        contextMenuVisible = false;
+        await SuspendAnchorPanelForEditAsync();
+        return await EndOpenEditsAsync() && !_disposing;
+    }
+
+    private async Task<bool> EndOpenEditsAsync()
+    {
+        while (ShapeEditing)
+            if (!await (polygonEditMode ? CancelPolygonEdit() : CancelRouteEdit())) return false;
         return true;
     }
+
+    /// <summary>Has the chart open the drawing of an edit. False when it could
+    /// not, which ends the edit and tells the helm, or when the edit was ended
+    /// meanwhile.</summary>
+    /// <param name="what">"route" or "region".</param>
+    /// <param name="isOpen">Whether the edit is the open one.</param>
+    /// <param name="open">Opens the drawing.</param>
+    /// <param name="end">Ends the edit.</param>
+    private async Task<bool> OpenDrawingAsync(string what, Func<bool> isOpen, Func<Task> open, Func<Task> end)
+    {
+        try
+        {
+            await open();
+        }
+        catch (Exception ex)
+        {
+            Toasts.LogException(ex, $"Open the {what} drawing");
+            if (isOpen()) await end();
+            return false;
+        }
+        return isOpen();
+    }
+
+    /// <summary>Changes the open drawing from its panel, which shows the
+    /// result at once.</summary>
+    /// <param name="what">"route" or "region".</param>
+    /// <param name="change">The change.</param>
+    /// <param name="mirror">Reads the drawing into the page.</param>
+    private async Task ChangeDrawingAsync(string what, Func<IMapEditJs, Task> change, Func<Task<bool>> mirror)
+    {
+        if (_editJs is null) return;
+        try { await change(_editJs); }
+        catch (JSException ex) { Toasts.LogException(ex, $"Change the {what} drawing"); }
+        await mirror();
+    }
+
+    /// <summary>Whether the open edit can end; asks the helm when that loses
+    /// something. False while it is being saved: what becomes of it is not in
+    /// the helm's hand until the server has answered.</summary>
+    /// <param name="what">"route" or "region".</param>
+    /// <param name="saves">The guard of its Save button.</param>
+    /// <param name="opened">The edit that is open.</param>
+    /// <param name="mirror">Reads the drawing into the page; false when it
+    /// cannot be read.</param>
+    /// <param name="isUnsaved">Whether ending it loses something.</param>
+    /// <param name="points">What is drawn, for the question.</param>
+    private async Task<bool> MayEndEditAsync(string what, SaveGuard saves, Func<object?> opened,
+        Func<Task<bool>> mirror, Func<bool> isUnsaved, Func<string> points)
+    {
+        if (opened() is not { } edit) return true;
+        if (IsBeingSaved()) return false;
+        // The last poll does not have what the helm drew since.
+        bool isRead = await mirror();
+        if (!ReferenceEquals(opened(), edit)) return opened() is null;
+        if (IsBeingSaved()) return false;
+        // Only when something is lost: a question without a reason leads to
+        // answers without a thought.
+        if (isRead && !isUnsaved()) return true;
+        // Verbs of their own, for the bar has a "Cancel" already.
+        bool ok = await Confirmations.ConfirmAsync(
+            $"Discard {what} in progress ({points()})?",
+            confirmLabel: "Discard",
+            cancelLabel: "Keep editing");
+        // While the question was open it may have been saved, and be still
+        // open for what was changed since.
+        return ok && !saves.InFlight && (opened() is null || ReferenceEquals(opened(), edit));
+
+        bool IsBeingSaved()
+        {
+            if (saves.InFlight) Toasts.Info($"The {what} is still being saved");
+            return saves.InFlight;
+        }
+    }
+
+    /// <summary>Asks before a move to another page of the app loses the open
+    /// edit.</summary>
+    private async Task ConfirmLeavingEditAsync(LocationChangingContext context)
+    {
+        bool isRead = await (polygonEditMode ? MirrorRegionAsync() : MirrorRouteAsync());
+        if (!ShapeEditing || (isRead && !IsEditAtRisk)) return;
+        string question =
+            _routeEdit is { HasDraft: true }
+                ? "The route is not on the server yet. Leave? It is kept as you last saved it, and offered again with the chart"
+            : RouteSaves.InFlight || RegionSaves.InFlight
+                ? $"The {(polygonEditMode ? "region" : "route")} is still being saved. Leave? If the save fails, your changes are lost"
+            : "You have an unsaved edit. Leave and discard it?";
+        if (!await Confirmations.ConfirmAsync(question)) context.PreventNavigation();
+    }
+
+    /// <summary>For an edit that stays open after its save, for the chart and
+    /// the panel took changes while it was under way.</summary>
+    /// <param name="what">"route" or "region".</param>
+    /// <param name="isRead">Whether the drawing could be read after the
+    /// save.</param>
+    private static string ChangedWhileSaving(string what, bool isRead = true) => isRead
+        ? $"What you changed while the {what} was being saved is not saved yet"
+        : $"The {what} is saved as it was when you saved it. Whether you changed the drawing since could not be read";
 }

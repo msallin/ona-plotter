@@ -45,6 +45,8 @@
                    QuickBarCharts="QuickBarCharts"
                    OnToggleQuickBar="OnToggleChartQuickBar"
                    OnReorder="OnReorderChart"
+                   SavedNotDrawn="SavedCharts"
+                   OnRemoveSaved="OnRemoveSavedChart"
                    ShowAll="ChartsShowAll"
                    OnToggleShowAll="OnToggleChartsShowAll"
                    ContrastPercent="ChartContrastPercent"
@@ -248,6 +250,10 @@
 
     [Parameter] public EventCallback<(SignalkChart chart, bool inQuickBar)> OnToggleChartQuickBar { get; set; }
     [Parameter] public EventCallback<(SignalkChart chart, int direction)> OnReorderChart { get; set; }
+    /// <summary>Saved chart choices that can't be drawn now, for the
+    /// Charts section's "saved, not drawn" rows.</summary>
+    [Parameter] public IReadOnlyList<OnaPlotter.Services.Map.ChartLayerController.SavedChart> SavedCharts { get; set; } = [];
+    [Parameter] public EventCallback<string> OnRemoveSavedChart { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, bool enabled)> OnToggleRadar { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, RadarPower power)> OnSetRadarPower { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, int rangeMeters)> OnSetRadarRange { get; set; }

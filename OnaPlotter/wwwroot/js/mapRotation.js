@@ -319,12 +319,44 @@ export function getOverscan() {
     return overscan;
 }
 
+// A fit's padding on every side, px (C# ViewLayer.FitPaddingPx).
+const FIT_PADDING = 40;
+
 /**
- * fitBounds padding that fits into the visible viewport rather than the
- * oversized container: `px` on every side plus the growth per side.
+ * Moves the rotatable map so that the lat/lon box `bounds` fits, with a
+ * padding, into the part of the screen that `insets` leaves, as it lies on
+ * the turned chart: Leaflet's own fitBounds would fit the north-up box into
+ * the oversized container. The zoom lands on Leaflet's step, at most on
+ * `maxZoom`. C# CameraFit is the same for the GL chart.
+ *
+ * @param {L.Map} map  the map given to attachRotation
+ * @param {L.LatLngBounds} bounds
+ * @param {number[]} insets  px covered at the left, top, right and bottom
+ * @param {number} maxZoom
  */
-export function fitPadding(px) {
-    return [px + overscan.x, px + overscan.y];
+export function fitInView(map, bounds, [left, top, right, bottom], maxZoom) {
+    const a = map.project(bounds.getSouthWest(), 0);
+    const b = map.project(bounds.getNorthEast(), 0);
+    const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+    // The box's extent along the screen's axes.
+    const rad = rotationDeg * Math.PI / 180;
+    const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
+    const view = viewportSize();
+    // At least a px, so that a tiny screen gives the least zoom.
+    const roomX = Math.max(1, view.x - left - right - 2 * FIT_PADDING);
+    const roomY = Math.max(1, view.y - top - bottom - 2 * FIT_PADDING);
+    // A point has no extent: Infinity, clamped below.
+    let zoom = Math.log2(Math.min(roomX / (w * cos + h * sin), roomY / (w * sin + h * cos)));
+    // To a hundredth of the step first, so float noise does not cost one.
+    const snap = map.options.zoomSnap;
+    if (snap) zoom = Math.floor(Math.round(zoom / (snap / 100)) / 100) * snap;
+    zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), maxZoom, zoom));
+    // The middle of the free part is this far from the screen's, where the
+    // map's centre is; in the turned container's axes.
+    const off = toContainerVector((left - right) / 2, (top - bottom) / 2);
+    const scale = 2 ** zoom;
+    map.setView(map.unproject(
+        [(a.x + b.x) / 2 * scale - off.x, (a.y + b.y) / 2 * scale - off.y], zoom), zoom);
 }
 
 // Recomputes the growth for the current viewport and resizes the map
@@ -368,6 +400,18 @@ export function setRotation(headingDeg, minStepDeg = 0) {
     rotationDeg = next;
     writeRotation(next, step < SMOOTH_ROTATION_MIN_DEG);
     return true;
+}
+
+/**
+ * The direction that points up, degrees clockwise from north in
+ * [0, 360): the rotation unwrapped by setRotation, folded back. 0 while
+ * no map rotates. Example: after setRotation(350) then setRotation(10)
+ * the stored angle is 370 and this reads 10.
+ */
+export function rotationBearing() {
+    if (!rotatedMap) return 0;
+    const deg = rotationDeg % 360;
+    return deg < 0 ? deg + 360 : deg;
 }
 
 // Writes the angle. Once rotated, the transform stays on the container

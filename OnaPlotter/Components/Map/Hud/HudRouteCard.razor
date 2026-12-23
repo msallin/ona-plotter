@@ -187,14 +187,12 @@
     [Parameter, EditorRequired] public RouteHudSnapshot Snapshot { get; set; }
 
     /// <summary>Fires when the helm taps the &lt; button next to the
-    /// WP-progress chip. Map.razor handles by computing
-    /// `Snapshot.PointIndex - 1` and calling
-    /// CourseApi.SetPointIndexAsync.</summary>
+    /// WP-progress chip. Map.razor moves the course one
+    /// leg back.</summary>
     [Parameter] public EventCallback OnPrevWaypoint { get; set; }
 
     /// <summary>Fires when the helm taps the &gt; button. Map.razor
-    /// handles by calling CourseApi.AdvanceActiveRouteAsync (server
-    /// increments its own pointIndex).</summary>
+    /// moves the course one leg on.</summary>
     [Parameter] public EventCallback OnNextWaypoint { get; set; }
 
     /// <summary>True when the helm has Big HUD mode enabled (Settings

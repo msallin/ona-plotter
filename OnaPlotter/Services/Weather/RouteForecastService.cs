@@ -46,7 +46,9 @@ public sealed class RouteForecastService
 
     // Touched by the poller's loop only.
     private string? _coordsHref;
-    private double[][]? _coords;
+    // In the travel order of _coordsReverse.
+    private double[][] _coords = [];
+    private bool _coordsReverse;
     private DateTime _coordsRetryUtc = DateTime.MinValue;
     private string? _plannedHref;
     private int _plannedLeg = -1;
@@ -73,6 +75,10 @@ public sealed class RouteForecastService
     /// <summary>The active route's href the <see cref="Legs"/> belong to;
     /// null without a forecast.</summary>
     public string? Href { get; private set; }
+
+    /// <summary>The direction <see cref="Legs"/> is planned for: the
+    /// waypoint indices count in it.</summary>
+    public bool Reverse { get; private set; }
 
     /// <summary>Upcoming waypoints, next first. Empty without an active
     /// route or a weather provider.</summary>
@@ -137,9 +143,9 @@ public sealed class RouteForecastService
         if (href != _coordsHref)
         {
             if (now < _coordsRetryUtc && href == _plannedHref) return;
-            var coords = await _routes.GetCoordinatesAsync(href, ct);
+            var geometry = await _routes.GetGeometryAsync(href, ct);
             if (ct.IsCancellationRequested) return;
-            if (coords is null || coords.Length == 0)
+            if (geometry.Value is not { Coords: { Length: > 0 } coords })
             {
                 _coordsRetryUtc = now + CoordinatesRetry;
                 _plannedHref = href;
@@ -147,18 +153,33 @@ public sealed class RouteForecastService
                 return;
             }
             _coords = coords;
+            _coordsReverse = false;
             _coordsHref = href;
+            // Another route meanwhile: its leg is not one of these points.
+            if (data.ActiveRouteHref != href) return;
         }
 
+        bool reverse = data.ActiveRouteReverse ?? false;
+        if (reverse != _coordsReverse)
+        {
+            _coords = RouteProgress.InTravelOrder(_coords, reverse: true);
+            _coordsReverse = reverse;
+            _plannedHref = null;
+        }
         if (RouteProgress.ResolveLegIndex(data.ActiveRoutePointIndex, _coords,
-                data.CourseNextPointLatitude, data.CourseNextPointLongitude) is not int leg) return;
+                data.CourseNextPointLatitude, data.CourseNextPointLongitude) is not int leg)
+        {
+            // Which waypoints are ahead is not known.
+            Clear();
+            return;
+        }
         bool due = href != _plannedHref || leg != _plannedLeg || now - _plannedUtc >= ReplanInterval;
         if (!due) return;
         _plannedHref = href;
         _plannedLeg = leg;
         _plannedUtc = now;
 
-        var plan = RouteForecast.PlanWaypoints(_coords!, leg, lat, lon,
+        var plan = RouteForecast.PlanWaypoints(_coords, leg, lat, lon,
             _speedMs(), data.CourseNextPointTimeToGo,
             data.ActiveRouteTimeToGo, now, MaxWaypoints);
         int count = CountFor(plan, now);
@@ -176,7 +197,7 @@ public sealed class RouteForecastService
             fetched[wp.Index] = result.Value.Points;
         }
         Publish(href, RouteForecast.Combine(plan,
-            wp => fetched.GetValueOrDefault(wp.Index), now, _time.LocalTimeZone), generation);
+            wp => fetched.GetValueOrDefault(wp.Index), now, _time.LocalTimeZone), reverse, generation);
     }
 
     /// <summary>Hourly records to ask for: enough to reach two hours past
@@ -192,13 +213,15 @@ public sealed class RouteForecastService
 
     /// <summary>Replaces the legs; with <paramref name="generation"/>, only
     /// if the route has not changed since the tick that planned them.</summary>
-    private void Publish(string? href, IReadOnlyList<RouteLegForecast> legs, int? generation = null)
+    private void Publish(string? href, IReadOnlyList<RouteLegForecast> legs, bool reverse = false,
+        int? generation = null)
     {
         lock (_publishGate)
         {
             if (generation is int g && g != _generation) return;
-            if (href == Href && legs.SequenceEqual(Legs)) return;
+            if (href == Href && reverse == Reverse && legs.SequenceEqual(Legs)) return;
             Href = href;
+            Reverse = reverse;
             Legs = legs;
         }
         Changed?.Invoke();

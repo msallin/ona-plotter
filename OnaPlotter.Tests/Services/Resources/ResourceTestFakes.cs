@@ -1,3 +1,6 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -25,45 +28,53 @@ internal sealed class FakeRouteApi : IRouteApi
         if (LoadHook is { } hook) await hook();
         return Routes.ToList();
     }
-    public Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
-        => Task.FromResult<double[][]?>(null);
-    public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
-        => Task.FromResult<RouteGeometry?>(null);
-    public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
+    public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
+        => Task.FromResult(ApiResult<RouteGeometry>.Fail("no geometry"));
+    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
+        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
+    public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
+        Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
+
+    public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default) =>
+        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
 }
 
 internal sealed class FakeWaypointApi : IWaypointApi
 {
-    public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
-
     public List<SignalkWaypoint> Waypoints { get; } = [];
-    public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
-        => Task.FromResult(Waypoints.ToList());
-    public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description,
-        bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
+    public int LoadCount { get; private set; }
+    /// <summary>Runs before a list is answered, with what is on the server by
+    /// then.</summary>
+    public Func<Task>? LoadHook { get; set; }
+    public async Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
+    {
+        LoadCount++;
+        if (LoadHook is { } hook) await hook();
+        return Waypoints.ToList();
+    }
+    public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
+        => Task.FromResult(Waypoints.Find(w => w.Id == id) is { } waypoint
+            ? ApiResult<SignalkWaypoint>.Ok(waypoint)
+            : ApiResult<SignalkWaypoint>.Fail("not found", 404));
+    /// <summary>The server's answer to a create.</summary>
+    public Func<NewWaypoint, ResourceWriteResult<SignalkWaypoint>>? CreateHook { get; set; }
+    public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
+        => Task.FromResult(CreateHook?.Invoke(waypoint) ?? ResourceWriteResult<SignalkWaypoint>.Stored(new SignalkWaypoint
+        {
+            Id = waypoint.Id, Name = waypoint.Name, Description = waypoint.Description,
+            Latitude = waypoint.Latitude, Longitude = waypoint.Longitude,
+        }));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
-    /// <summary>Every update as the caller sent it.</summary>
-    public List<(SignalkWaypoint Waypoint, string Name, string? Description)> Updates { get; } = [];
-    public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string newName, string? newDescription, CancellationToken ct = default)
-        => UpdateAsync(wp, newName, newDescription, null, null, null, ct);
-    public Task<ApiResult> UpdateAsync(SignalkWaypoint wp, string newName, string? newDescription,
-        bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-    {
-        Updates.Add((wp, newName, newDescription));
-        return Task.FromResult(ApiResult.Ok);
-    }
+    public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name, string? description,
+        CancellationToken ct = default)
+        => Task.FromResult(ResourceWriteResult<SignalkWaypoint>.Stored(waypoint));
+    public Task<ApiResult> UpdateMobAsync(SignalkWaypoint waypoint, string name, string? description,
+        bool isActive, string? mobAlarmId, CancellationToken ct = default)
+        => Task.FromResult(ApiResult.Ok);
     public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
         string? description, bool? isMob, bool? isActive, string? mobAlarmId,
         DateTime? createdAt, CancellationToken ct = default)
@@ -75,31 +86,44 @@ internal sealed class FakeNoteApi : INoteApi
     public List<SignalkNote> Notes { get; } = [];
     public Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default)
         => Task.FromResult(Notes.ToList());
-    public Task<ApiResult<string>> CreateAsync(string title, string description, double lat, double lon, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
+    public Task<ApiResult<SignalkNote>> GetAsync(string id, CancellationToken ct = default)
+        => Task.FromResult(Notes.Find(n => n.Id == id) is { } note
+            ? ApiResult<SignalkNote>.Ok(note)
+            : ApiResult<SignalkNote>.Fail("not found", 404));
+    public Task<ResourceWriteResult<SignalkNote>> CreateAsync(NewNote note, CancellationToken ct = default)
+        => Task.FromResult(ResourceWriteResult<SignalkNote>.Stored(new SignalkNote
+        {
+            Id = note.Id, Title = note.Title, Description = note.Description,
+            Position = new NotePosition { Latitude = note.Latitude, Longitude = note.Longitude },
+        }));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
-    /// <summary>Every update as the caller sent it.</summary>
-    public List<(SignalkNote Note, string Title, string? Description)> Updates { get; } = [];
-    public Task<ApiResult> UpdateAsync(SignalkNote n, string newTitle, string? newDescription = null, CancellationToken ct = default)
-    {
-        Updates.Add((n, newTitle, newDescription));
-        return Task.FromResult(ApiResult.Ok);
-    }
+    public Task<ResourceWriteResult<SignalkNote>> UpdateAsync(SignalkNote note, string? title, string? description,
+        CancellationToken ct = default)
+        => Task.FromResult(ResourceWriteResult<SignalkNote>.Stored(note));
 }
 
 internal sealed class FakeRegionApi : IRegionApi
 {
     public List<SignalkRegion> Regions { get; } = [];
-    public Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
-        => Task.FromResult(Regions.ToList());
-    public Task<ApiResult<string>> CreateCircleAsync(string name, string description, double lat, double lon, double radiusMeters, bool isHazard = false, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult<string>> CreatePolygonAsync(string name, string description, double[][] vertices, bool isHazard = false, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult> UpdatePolygonAsync(SignalkRegion region, string name, string description, double[][] vertices,
-            bool isHazard = false, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
+    public Action? LoadHook { get; set; }
+    public async Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
+    {
+        LoadHook?.Invoke();
+        return Regions.ToList();
+    }
+    public Task<ApiResult<SignalkRegion>> GetAsync(string id, CancellationToken ct = default)
+        => Task.FromResult(Regions.Find(r => r.Id == id) is { } region
+            ? ApiResult<SignalkRegion>.Ok(region)
+            : ApiResult<SignalkRegion>.Fail("not found", 404));
+    public Task<ResourceWriteResult<SignalkRegion>> CreateCircleAsync(NewRegion region, double lat, double lon, double radiusMeters, CancellationToken ct = default)
+        => Task.FromResult(ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name }));
+    /// <summary>The server's answer to a new polygon.</summary>
+    public Func<NewRegion, ResourceWriteResult<SignalkRegion>>? CreateHook { get; set; }
+    public Task<ResourceWriteResult<SignalkRegion>> CreatePolygonAsync(NewRegion region, double[][] vertices, CancellationToken ct = default)
+        => Task.FromResult(CreateHook?.Invoke(region) ?? ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name }));
+    public Task<ResourceWriteResult<SignalkRegion>> UpdatePolygonAsync(SignalkRegion stored, RegionEdit edit, CancellationToken ct = default)
+        => Task.FromResult(ResourceWriteResult<SignalkRegion>.Stored(stored));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
 }
@@ -111,18 +135,78 @@ internal sealed class ThrowingRouteApi : IRouteApi
 {
     public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
         => throw new HttpRequestException("simulated server outage");
-    public Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
-        => Task.FromResult<double[][]?>(null);
-    public Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
-        => Task.FromResult<RouteGeometry?>(null);
-    public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<string>.Ok(""));
-    public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
+    public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
+        => Task.FromResult(ApiResult<RouteGeometry>.Fail("no geometry"));
+    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
+        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
+    public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
+        Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
+
+    public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default) =>
+        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
+}
+
+/// <summary>The resources of one type on a signalk-server, which keeps what it
+/// is given.</summary>
+internal class FakeResourceServer(string type) : HttpMessageHandler
+{
+    public Dictionary<string, JsonNode> Server { get; } = [];
+    public int Writes { get; private set; }
+    /// <summary>The answer to a write; null keeps it and answers OK.</summary>
+    public HttpStatusCode? Refuse { get; set; }
+    /// <summary>The answer to a read of one resource; null answers what is
+    /// kept.</summary>
+    public HttpStatusCode? RefuseReads { get; set; }
+    /// <summary>Runs when a delete has reached the server.</summary>
+    public Action? BeforeDelete { get; set; }
+    /// <summary>Runs once a write is stored, before it is answered.</summary>
+    public Action? BeforeAnswer { get; set; }
+    /// <summary>Runs before a list the server has already read is answered.</summary>
+    public Func<Task>? BeforeList { get; set; }
+    /// <summary>Runs before a resource the server has already read is answered.</summary>
+    public Action? BeforeRead { get; set; }
+
+    /// <summary>Has <paramref name="change"/> happen while the first read
+    /// from now on is on its way.</summary>
+    public void DuringTheNextRead(Action change) =>
+        BeforeRead = () => { BeforeRead = null; change(); };
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        string id = request.RequestUri!.Segments[^1];
+        if (request.Method == HttpMethod.Get)
+        {
+            if (id != type)
+            {
+                if (RefuseReads is { } unread) return new HttpResponseMessage(unread);
+                var read = Server.TryGetValue(id, out var one)
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(one.ToJsonString()) }
+                    : new HttpResponseMessage(HttpStatusCode.NotFound);
+                BeforeRead?.Invoke();
+                ct.ThrowIfCancellationRequested();
+                return read;
+            }
+            string list = JsonSerializer.Serialize(Server);
+            if (BeforeList is { } wait) await wait();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(list) };
+        }
+        Writes++;
+        if (request.Method == HttpMethod.Delete) BeforeDelete?.Invoke();
+        if (Refuse is { } status) return new HttpResponseMessage(status);
+        if (request.Method == HttpMethod.Delete)
+        {
+            if (!Server.Remove(id)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+        else
+        {
+            Server[id] = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
+        }
+        BeforeAnswer?.Invoke();
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"\"{id}\"") };
+    }
 }
 
 internal sealed class FakeBaseUrl : ISignalKBaseUrl

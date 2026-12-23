@@ -34,6 +34,9 @@ describe('bundleInterop', () => {
         fs.writeFileSync(path.join(src, 'helper.js'), 'export const twice = (x) => x * 2;\n');
         fs.writeFileSync(path.join(src, 'leafletInterop.js'),
             "import { twice } from './helper.js';\nexport function initMap(x) { return twice(x); }\n");
+        fs.mkdirSync(path.join(src, 'gl'));
+        fs.writeFileSync(path.join(src, 'gl', 'glInterop.js'),
+            "import { twice } from '../helper.js';\nexport function start(x) { return twice(x); }\n");
         return src;
     }
 
@@ -41,7 +44,7 @@ describe('bundleInterop', () => {
         const { bundleInterop } = await import(pathToFileURL(path.join(scripts, 'bundle-interop.mjs')));
         const src = sourceTree();
         const out = tmp();
-        const bundle = await bundleInterop(src, out);
+        const bundle = (await bundleInterop(src, out, ['leafletInterop.js']))['leafletInterop.js'];
         assert.match(bundle, /^leafletInterop\.[A-Z0-9]{8}\.js$/);
         assert.equal(fs.readFileSync(path.join(out, 'leafletInterop.js'), 'utf8'),
             `export * from './${bundle}';\n`);
@@ -58,7 +61,7 @@ describe('bundleInterop', () => {
         fs.writeFileSync(path.join(out, 'leafletInterop.AAAAAAAA.js'), 'stale');
         // The published entry is already a re-export; the source tree wins.
         fs.writeFileSync(path.join(out, 'leafletInterop.js'), "export * from './leafletInterop.AAAAAAAA.js';\n");
-        const bundle = await bundleInterop(src, out);
+        const bundle = (await bundleInterop(src, out, ['leafletInterop.js']))['leafletInterop.js'];
         const bundles = fs.readdirSync(out).filter((f) => /^leafletInterop\.[A-Z0-9]{8}\.js$/.test(f));
         assert.deepEqual(bundles, [bundle]);
     });
@@ -67,10 +70,13 @@ describe('bundleInterop', () => {
         // A symlinked checkout must bundle, not exit 0 having written nothing.
         const src = sourceTree();
         const out = tmp();
+        // A publish copies js/gl/ before the bundle step rewrites its entry.
+        fs.mkdirSync(path.join(out, 'gl'));
         const link = path.join(tmp(), 'bundle-interop.mjs');
         fs.symlinkSync(path.join(scripts, 'bundle-interop.mjs'), link);
         execFileSync('node', [link, src, out]);
         assert.equal(fs.readdirSync(out).filter((f) => /^leafletInterop\.[A-Z0-9]{8}\.js$/.test(f)).length, 1);
+        assert.equal(fs.readdirSync(out).filter((f) => /^glInterop\.[A-Z0-9]{8}\.js$/.test(f)).length, 1);
     });
 });
 
@@ -169,12 +175,15 @@ describe('Release publish precache', () => {
     it('precaches every hashed bundle, the boot scripts and the runtime', async () => {
         const out = await publish();
         outs.push(out);
-        // Another bundle step's hashed output next to leafletInterop's.
-        fs.writeFileSync(path.join(out, 'js', 'glInterop.ABCDEFGH.js'), 'export const gl = 1;\n');
-        execFileSync('node', [path.join(scripts, 'stamp-cache-name.mjs'), path.join(out, 'service-worker.js')]);
         const cached = await precached(out);
-        for (const name of fs.readdirSync(path.join(out, 'js')).filter((f) => /\.[A-Z0-9]{8}\.js$/.test(f))) {
-            assert.ok(cached.has(`js/${name}`), name);
+        const hashed = fs.readdirSync(path.join(out, 'js')).filter((f) => /\.[A-Z0-9]{8}\.js$/.test(f));
+        // Engine A's bundle lands flat in js/ beside leafletInterop's.
+        assert.equal(hashed.filter((f) => /^glInterop\./.test(f)).length, 1, 'one hashed glInterop bundle');
+        for (const name of hashed) assert.ok(cached.has(`js/${name}`), name);
+        // The GL entry (a re-export of its bundle) and the modules both
+        // bundles import at runtime from js/ rather than inline.
+        for (const rel of ['js/gl/glInterop.js', 'js/bench.js', 'js/mapTestHandle.js']) {
+            assert.ok(cached.has(rel), rel);
         }
         for (const rel of ['', 'js/errorRelayBoot.js', 'lib/leaflet/dist/leaflet.js', 'OnaPlotter.styles.css',
                            '_framework/blazor.webassembly.js', '_framework/dotnet.js',

@@ -1,9 +1,11 @@
 // Canned SignalK delta pump for OnaPlotter dev.
 //
 // Posts a vessel track (lat/lon circling a fixed centre), wind, depth,
-// course-over-ground, and a handful of AIS targets on a fixed loop.
-// Deterministic from FAKE_SEED so the MOB / CPA / shallow scenarios
-// are reproducible across runs and CI.
+// course-over-ground, a configurable set of AIS targets and a fixed set
+// of AIS aids to navigation on a fixed loop. The scene itself (and its FAKE_* knobs) lives in scene.js;
+// this file only runs the timers and the TCP fan-out. Deterministic
+// from FAKE_SEED so the MOB / CPA / shallow scenarios are reproducible
+// across runs and CI.
 //
 // Injection path: raw TCP on port 10111, newline-delimited SignalK
 // delta JSON. signalk-server exposes this via a pipedProvider (see
@@ -12,139 +14,11 @@
 // NMEA multiplexers / hardware feeds; HTTP writes require auth.
 
 import net from 'node:net';
+import { aisDeltas, atonDeltas, buildAisTargets, mulberry32, ownVesselDelta, parseConfig } from './scene.js';
 
-const SK_HOST = process.env.SK_HOST || 'sk';
-const SK_TCP_PORT = parseInt(process.env.SK_TCP_PORT || '10111', 10);
-const TICK_MS = parseInt(process.env.FAKE_TICK_MS || '1000', 10);
-const SEED = parseInt(process.env.FAKE_SEED || '42', 10);
-
-// --- Deterministic PRNG so a given seed produces the same run ---
-function mulberry32(a) {
-    return function () {
-        let t = (a += 0x6D2B79F5);
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-const rng = mulberry32(SEED);
-
-// --- Own-vessel state ---
-// Circle a small loop around a fixed centre (default 43.2N / 7.6W).
-// Gives a track that exercises the TrackBuffer and makes AIS targets
-// pass within guard-zone distance. FAKE_CENTRE_LAT / FAKE_CENTRE_LON
-// move the whole scene, e.g. onto open water for the App Store
-// screenshots (OnaPlotter.UiTests/screenshots.spec.js).
-const CENTRE_LAT = parseFloat(process.env.FAKE_CENTRE_LAT || '43.2');
-const CENTRE_LON = parseFloat(process.env.FAKE_CENTRE_LON || '-7.6');
-const CIRCLE_RADIUS_DEG = 0.01;         // ~1 km
-const CIRCLE_PERIOD_SEC = 600;          // 10 min per lap
-const BOAT_SPEED_MS = 2.57;             // ~5 kn
-
-let tick = 0;
-
-function ownVesselDelta() {
-    const t = (tick * TICK_MS) / 1000;
-    const theta = (2 * Math.PI * t) / CIRCLE_PERIOD_SEC;
-    const lat = CENTRE_LAT + CIRCLE_RADIUS_DEG * Math.sin(theta);
-    const lon = CENTRE_LON + CIRCLE_RADIUS_DEG * Math.cos(theta);
-    // Tangent to the circle = heading. Add a tiny random jitter so the
-    // HUD compass doesn't read perfectly stable (which looks unreal).
-    const cog = (theta + Math.PI / 2) % (2 * Math.PI);
-    const depth = 8.0 + 4.0 * Math.sin(theta * 3) + (rng() - 0.5) * 0.3;
-    const twd = Math.PI;                                 // southerly
-    const tws = 7.5 + (rng() - 0.5) * 0.4;               // ~15 kn
-    const awa = 0.6 + (rng() - 0.5) * 0.1;
-    const aws = 9.0 + (rng() - 0.5) * 0.3;
-
-    const values = [
-        { path: 'navigation.position', value: { latitude: lat, longitude: lon } },
-        { path: 'navigation.speedOverGround', value: BOAT_SPEED_MS },
-        { path: 'navigation.courseOverGroundTrue', value: cog },
-        { path: 'navigation.headingTrue', value: cog },
-        { path: 'environment.depth.belowTransducer', value: depth },
-        { path: 'environment.wind.directionTrue', value: twd },
-        { path: 'environment.wind.speedTrue', value: tws },
-        { path: 'environment.wind.angleApparent', value: awa },
-        { path: 'environment.wind.speedApparent', value: aws },
-    ];
-    // Publish design data once per minute so OnaPlotter's
-    // DraftFromSignalK auto-fills without hammering the bus. Static
-    // config lives in docker/signalk-config/settings.json -> vessel.draft
-    // but those don't emit deltas, so repeat here.
-    if (tick % 60 === 0) {
-        values.push({ path: 'design.draft.current', value: 1.8 });
-        values.push({ path: 'design.draft.maximum', value: 2.0 });
-    }
-    return { context: 'vessels.self', updates: [{ timestamp: new Date().toISOString(), values }] };
-}
-
-// --- AIS targets ---
-// Five vessels at fixed offsets. One crosses near the guard zone on a
-// predictable cadence; one loiters (moored-ish); the rest are steady
-// courses. The MMSIs are in the reserved 'dev' range per EN 303213.
-const AIS_TARGETS = [
-    {
-        name: 'SALTY BREEZE', mmsi: '211999001',
-        shipType: 36, callsign: 'DEV01',
-        offsetLat: 0.015, offsetLon: 0.010,
-        sog: 2.0, cog: Math.PI * 0.75,
-    },
-    {
-        name: 'ATLANTIC STAR', mmsi: '211999002',
-        shipType: 70, callsign: 'DEV02',
-        offsetLat: -0.010, offsetLon: 0.020,
-        sog: 6.5, cog: Math.PI * 1.1,
-    },
-    {
-        name: 'MOORED PETE', mmsi: '211999003',
-        shipType: 30, callsign: 'DEV03',
-        offsetLat: 0.003, offsetLon: -0.005,
-        sog: 0.0, cog: 0,
-    },
-    {
-        name: 'FERRY JANET', mmsi: '211999004',
-        shipType: 60, callsign: 'DEV04',
-        offsetLat: -0.020, offsetLon: -0.012,
-        sog: 10.0, cog: Math.PI * 0.3,
-    },
-    {
-        name: 'FISH KING', mmsi: '211999005',
-        shipType: 30, callsign: 'DEV05',
-        offsetLat: 0.020, offsetLon: -0.018,
-        sog: 3.0, cog: Math.PI * 1.8,
-    },
-];
-
-function aisDeltas() {
-    const t = (tick * TICK_MS) / 1000;
-    return AIS_TARGETS.map(v => {
-        // Targets drift from their offsets per their cog/sog so they
-        // actually move. 1 deg lat ~ 111 km, 1 m/s = 1 m / sec.
-        const metresPerSec = v.sog;
-        const dMetres = metresPerSec * t;
-        const latOffMoved = v.offsetLat + (Math.cos(v.cog) * dMetres) / 111000;
-        const lonOffMoved = v.offsetLon + (Math.sin(v.cog) * dMetres)
-            / (111000 * Math.cos(CENTRE_LAT * Math.PI / 180));
-        return {
-            context: `vessels.urn:mrn:imo:mmsi:${v.mmsi}`,
-            updates: [{
-                timestamp: new Date().toISOString(),
-                values: [
-                    { path: '', value: { name: v.name, mmsi: v.mmsi } },
-                    { path: 'navigation.position', value: {
-                        latitude: CENTRE_LAT + latOffMoved,
-                        longitude: CENTRE_LON + lonOffMoved
-                    }},
-                    { path: 'navigation.speedOverGround', value: v.sog },
-                    { path: 'navigation.courseOverGroundTrue', value: v.cog },
-                    { path: 'design.aisShipType', value: { id: v.shipType } },
-                    { path: 'communication.callsignVhf', value: v.callsign },
-                ]
-            }]
-        };
-    });
-}
+const cfg = parseConfig(process.env);
+const rng = mulberry32(cfg.seed);
+const targets = buildAisTargets(cfg);
 
 // --- TCP server ---
 // signalk-server's providers/tcp is a CLIENT - it connects to a
@@ -175,11 +49,35 @@ function sendDelta(delta) {
     }
 }
 
-// --- Main loop ---
-console.log(`[fake-data] starting (tick=${TICK_MS}ms, seed=${SEED})`);
+// Counts AIS sends from 0, whichever cadence drives them, so static data
+// goes out on the first send and then every STATIC_EVERY_SENDS sends.
+let aisSends = 0;
 
+function sendAis(tSec) {
+    for (const d of aisDeltas(cfg, targets, tSec, new Date().toISOString(), aisSends)) sendDelta(d);
+    aisSends++;
+}
+
+// --- Main loop ---
+const aisCadence = cfg.aisRateHz === null ? 'per tick' : `${cfg.aisRateHz} Hz`;
+console.log(`[fake-data] starting (tick=${cfg.tickMs}ms, seed=${cfg.seed}, `
+    + `ais=${targets.length} @ ${aisCadence}, trackLoops=${cfg.trackLoops || 'forever'})`);
+
+let tick = 0;
 setInterval(() => {
     tick++;
-    sendDelta(ownVesselDelta());
-    for (const d of aisDeltas()) sendDelta(d);
-}, TICK_MS);
+    const timestamp = new Date().toISOString();
+    sendDelta(ownVesselDelta(cfg, tick, rng, timestamp));
+    // The AtoNs on every tick: the server answers a new subscriber with
+    // what it holds, so the chart has them as soon as it subscribes.
+    for (const d of atonDeltas(cfg, timestamp)) sendDelta(d);
+    if (cfg.aisRateHz === null) sendAis((tick * cfg.tickMs) / 1000);
+}, cfg.tickMs);
+
+if (cfg.aisRateHz !== null) {
+    let aisTick = 0;
+    setInterval(() => {
+        aisTick++;
+        sendAis(aisTick / cfg.aisRateHz);
+    }, 1000 / cfg.aisRateHz);
+}

@@ -545,6 +545,26 @@ public class NavigationDataTests
     }
 
     [Test]
+    [Arguments(48.0000005, true)]
+    [Arguments(48.1, false)]
+    public async Task ApplyCourseNextPointPosition_KeepsTheCalculatedValues_OnlyForTheSameWaypoint(double lat, bool kept)
+    {
+        var nav = new NavigationData();
+        // The values can come before the position they belong to.
+        nav.Apply("navigation.course.calcValues.distance", 10);
+        nav.Apply("navigation.course.calcValues.bearingTrue", 1);
+        nav.Apply("navigation.course.calcValues.timeToGo", 60);
+        nav.Apply("navigation.course.calcValues.velocityMadeGood", 3);
+        nav.Apply("navigation.course.calcValues.crossTrackError", 5);
+        nav.ApplyCourseNextPointPosition(48.0, 9.0);
+        nav.ApplyCourseNextPointPosition(lat, 9.0);
+
+        double?[] values = [nav.CourseNextPointDistance, nav.CourseNextPointBearing, nav.CourseNextPointTimeToGo,
+            nav.CourseNextPointVmg, nav.CrossTrackError];
+        await Assert.That(values.All(v => v is not null == kept)).IsTrue();
+    }
+
+    [Test]
     public async Task Apply_ArrivalCircle_SetsProperty()
     {
         // navigation.course.arrivalCircle (server-published per-leg
@@ -853,6 +873,63 @@ public class NavigationDataTests
         nav.Apply("navigation.course.activeRoute.pointTotal", 7.0);
         await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(2);
         await Assert.That(nav.ActiveRoutePointTotal).IsEqualTo(7);
+    }
+
+    [Test]
+    [Arguments("/resources/routes/a", true)]
+    [Arguments("/resources/routes/b", false)]
+    public async Task ActiveRouteHref_KeepsTheTotals_OnlyForTheSameRoute(string href, bool kept)
+    {
+        var nav = new NavigationData();
+        // The totals can come before the route they belong to.
+        nav.Apply("navigation.course.calcValues.route.distance", 9000);
+        nav.Apply("navigation.course.calcValues.route.timeToGo", 7200);
+        nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        nav.ApplyString("navigation.course.activeRoute.href", href);
+
+        await Assert.That(nav.ActiveRouteDistanceRemaining is not null).IsEqualTo(kept);
+        await Assert.That(nav.ActiveRouteTimeToGo is not null).IsEqualTo(kept);
+    }
+
+    [Test]
+    public async Task ActiveRouteHref_OfAnotherRoute_ForgetsWhatTheFormerOneHad()
+    {
+        // A route without a name or leg sends none.
+        var nav = new NavigationData();
+        nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        nav.ApplyString("navigation.course.activeRoute.name", "Passage A");
+        nav.Apply("navigation.course.activeRoute.pointIndex", 2);
+        nav.Apply("navigation.course.activeRoute.pointTotal", 4);
+        nav.ApplyBool("navigation.course.activeRoute.reverse", true);
+        nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        await Assert.That(nav.ActiveRouteName).IsEqualTo("Passage A");
+        await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(2);
+
+        nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/b");
+        await Assert.That(nav.ActiveRouteName).IsNull();
+        await Assert.That(nav.ActiveRoutePointIndex).IsNull();
+        await Assert.That(nav.ActiveRoutePointTotal).IsNull();
+        await Assert.That(nav.ActiveRouteReverse).IsNull();
+    }
+
+    [Test]
+    [Arguments(2, false, true)]
+    [Arguments(3, false, false)]
+    [Arguments(2, true, false)]
+    public async Task RouteTotals_KeptOnly_OnTheSameLegAndDirection(int pointIndex, bool reverse, bool kept)
+    {
+        var nav = new NavigationData();
+        // The totals can come before the leg they belong to.
+        nav.Apply("navigation.course.calcValues.route.distance", 9000);
+        nav.Apply("navigation.course.calcValues.route.timeToGo", 7200);
+        nav.Apply("navigation.course.activeRoute.pointIndex", 2);
+        nav.ApplyBool("navigation.course.activeRoute.reverse", false);
+
+        nav.Apply("navigation.course.activeRoute.pointIndex", pointIndex);
+        nav.ApplyBool("navigation.course.activeRoute.reverse", reverse);
+
+        await Assert.That(nav.ActiveRouteDistanceRemaining is not null).IsEqualTo(kept);
+        await Assert.That(nav.ActiveRouteTimeToGo is not null).IsEqualTo(kept);
     }
 
     [Test]

@@ -25,6 +25,17 @@ namespace OnaPlotter.Services.Api;
 /// which actually failed.</param>
 public sealed record ApiResult(bool Success, string? Error = null, int? StatusCode = null)
 {
+    /// <summary>Whether a request that failed with <paramref name="status"/>
+    /// may have reached the server and been carried out: no answer came (null),
+    /// or that of a proxy whose server did not answer it, or of one that
+    /// stopped waiting.</summary>
+    public static bool IsNoAnswer(int? status) =>
+        status is null or 408 or (>= 502 and <= 504) or (>= 520 and <= 524);
+
+    /// <summary>Whether the server may have done what was asked although this
+    /// is a failure (<see cref="IsNoAnswer"/>).</summary>
+    public bool IsOutcomeUnknown => !Success && IsNoAnswer(StatusCode);
+
     /// <summary>Singleton success. Allocation-free happy path.</summary>
     public static ApiResult Ok { get; } = new(true);
 

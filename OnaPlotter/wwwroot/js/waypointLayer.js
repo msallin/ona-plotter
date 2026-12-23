@@ -21,6 +21,7 @@ import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
 import { latLonDms, latDms, lonDms, mobElapsed } from './format.js';
 import { haversineMeters, bearingDeg, NM_PER_METER } from './geoMath.js';
 import { directionText } from './directionLabel.js';
+import { POPUP } from './domHookKinds.js';
 
 const waypointMarkers = new MarkerLayer();
 let mapRef = null;
@@ -298,6 +299,7 @@ function buildActiveMobOverlays(id, lat, lon, createdAtIso, marker) {
     // instead of baking a stale snapshot at marker-creation time.
     marker.bindPopup(() => buildMobPopupHtml(overlay), {
         className: 'mob-popup',
+        onaPopup: POPUP.mob,
         maxWidth: 280,
         autoPan: true,
         autoPanPadding: [24, 24],
@@ -448,6 +450,7 @@ function wireWaypointInteractions(target, id, lat, lon, name, createdAtIso, isMo
                 </div>
             </div>`, {
             className: 'note-popup',
+            onaPopup: POPUP.waypoint,
             maxWidth: 320,
             autoClose: true,
             closeButton: false,
@@ -455,6 +458,7 @@ function wireWaypointInteractions(target, id, lat, lon, name, createdAtIso, isMo
     } else {
         target.bindPopup(buildWaypointPopupHtml(id, name, lat, lon, createdAtIso), {
             className: 'note-popup',
+            onaPopup: POPUP.waypoint,
             maxWidth: 320,
             autoClose: true,
             closeButton: false,

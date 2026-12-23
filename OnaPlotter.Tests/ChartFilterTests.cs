@@ -119,4 +119,75 @@ public class ChartFilterTests
             System.Threading.Thread.CurrentThread.CurrentCulture = prev;
         }
     }
+
+    // --- TryParse ------------------------------------------------------------------------
+
+    [Test]
+    public async Task TryParse_Reads_Back_Every_Clamped_Value_Format_Writes()
+    {
+        // TryParse(Format(x)) == clamp(x), and Format of that is the same
+        // string again, over the whole slider range and past it.
+        for (int c = 40; c <= 210; c += 5)
+        {
+            for (int s = 40; s <= 210; s += 15)
+            {
+                for (int b = 40; b <= 160; b += 10)
+                {
+                    string css = ChartFilter.Format(c, s, b);
+                    bool ok = ChartFilter.TryParse(css, out int pc, out int ps, out int pb);
+                    if (!ok
+                        || pc != ChartFilter.ClampContrastSaturation(c)
+                        || ps != ChartFilter.ClampContrastSaturation(s)
+                        || pb != ChartFilter.ClampBrightness(b)
+                        || ChartFilter.Format(pc, ps, pb) != css)
+                    {
+                        Assert.Fail($"({c}, {s}, {b}) -> \"{css}\" -> {ok} ({pc}, {ps}, {pb})");
+                    }
+                }
+            }
+        }
+        await Assert.That(ChartFilter.TryParse("contrast(1.30) saturate(1.10) brightness(0.95)", out int c1, out int s1, out int b1)).IsTrue();
+        await Assert.That((c1, s1, b1)).IsEqualTo((130, 110, 95));
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task TryParse_Empty_Is_The_Identity(string? css)
+    {
+        await Assert.That(ChartFilter.TryParse(css, out int c, out int s, out int b)).IsTrue();
+        await Assert.That((c, s, b)).IsEqualTo((100, 100, 100));
+    }
+
+    [Test]
+    [Arguments("contrast(1,30) saturate(1.10) brightness(0.95)")]
+    [Arguments("saturate(1.10) contrast(1.30) brightness(0.95)")]
+    [Arguments("contrast(1.30) saturate(1.10)")]
+    [Arguments("contrast(1.30)  saturate(1.10) brightness(0.95)")]
+    [Arguments("contrast(1.30) saturate(1.10) brightness(0.95) ")]
+    [Arguments("contrast(-1.30) saturate(1.10) brightness(0.95)")]
+    [Arguments("contrast() saturate(1.10) brightness(0.95)")]
+    [Arguments("contrast(1e400) saturate(1.10) brightness(0.95)")]
+    [Arguments("brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)")]
+    public async Task TryParse_Refuses_Anything_Format_Does_Not_Write_As_The_Identity(string css)
+    {
+        // A browser drops a filter it cannot read: the chart shows unfiltered.
+        await Assert.That(ChartFilter.TryParse(css, out int c, out int s, out int b)).IsFalse();
+        await Assert.That((c, s, b)).IsEqualTo((100, 100, 100));
+    }
+
+    [Test]
+    public async Task TryParse_Clamps_A_Value_Out_Of_Range_As_Format_Would()
+    {
+        await Assert.That(ChartFilter.TryParse("contrast(3.00) saturate(0.10) brightness(9.99)", out int c, out int s, out int b)).IsTrue();
+        await Assert.That((c, s, b)).IsEqualTo((200, 50, 150));
+    }
+
+    [Test]
+    public async Task TryParse_Allocates_Nothing()
+    {
+        string css = ChartFilter.Format(130, 110, 95);
+        long bytes = Allocations.MinOf(() => ChartFilter.TryParse(css, out _, out _, out _), iterations: 50);
+        await Assert.That(bytes).IsEqualTo(0L);
+    }
 }

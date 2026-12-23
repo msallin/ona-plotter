@@ -478,6 +478,8 @@ public sealed class MobService : IMobService, IDisposable
                 continue;
             }
 
+            if (result.Success) _resources.ConfirmLocal(waypointId);
+
             // The MOB ended while the PUT was out: abandon the create;
             // the clear's deactivate (sent after this settles) owns the pin.
             if (ct.IsCancellationRequested) return null;
@@ -665,9 +667,9 @@ public sealed class MobService : IMobService, IDisposable
         try
         {
             // Preserve all current fields; only mobAlarmId changes.
-            var result = await _waypoints.UpdateAsync(
+            var result = await _waypoints.UpdateMobAsync(
                 wp, wp.Name ?? "", wp.Description,
-                isMob: true, isActive: wp.IsMobActive, mobAlarmId: newAlarmId);
+                isActive: wp.IsMobActive, mobAlarmId: newAlarmId);
             if (!result.Success)
             {
                 _logger.LogWarning(
@@ -1652,9 +1654,9 @@ public sealed class MobService : IMobService, IDisposable
                     }
                     else if (serverCopy is not null)
                     {
-                        result = await _waypoints.UpdateAsync(
+                        result = await _waypoints.UpdateMobAsync(
                             serverCopy, serverCopy.Name ?? "", serverCopy.Description,
-                            isMob: true, isActive: false,
+                            isActive: false,
                             mobAlarmId: serverCopy.MobAlarmId,
                             ct: ct).ConfigureAwait(false);
                     }
@@ -1664,9 +1666,9 @@ public sealed class MobService : IMobService, IDisposable
                         // The pin as the server last sent it: the full-
                         // replacement PUT keeps what other plotters added
                         // to it (a description, their own fields).
-                        result = await _waypoints.UpdateAsync(
+                        result = await _waypoints.UpdateMobAsync(
                             cached, cached.Name ?? pending.WaypointName ?? "", cached.Description,
-                            isMob: true, isActive: false,
+                            isActive: false,
                             mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
                             ct: ct).ConfigureAwait(false);
                     }
@@ -1694,6 +1696,7 @@ public sealed class MobService : IMobService, IDisposable
                         attempt, pending.WaypointId);
                     result = ApiResult.Fail(ex.Message);
                 }
+                if (result.Success) _resources.ConfirmLocal(pending.WaypointId);
                 if (result.Success && writesSettled)
                 {
                     waypointDone = true;

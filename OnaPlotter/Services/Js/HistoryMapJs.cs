@@ -1,40 +1,79 @@
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
+using OnaPlotter.Services.Bench;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Js;
 
-/// <summary>One base tile layer of the History map.</summary>
+/// <summary>One base tile layer of the History map. <paramref name="Overlay"/>
+/// marks a seamark-style overlay (<see cref="Models.SignalkChart.IsOverlay"/>):
+/// transparent where it has nothing, answering 404 for such tiles.</summary>
 public sealed record HistoryBaseLayer(
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("maxZoom")] int MaxZoom,
     [property: JsonPropertyName("opacity")] double Opacity,
-    [property: JsonPropertyName("attribution")] string Attribution);
+    [property: JsonPropertyName("attribution")] string Attribution,
+    [property: JsonPropertyName("overlay")] bool Overlay = false);
 
 /// <summary>
-/// Typed wrapper around <c>wwwroot/js/historyMapLayer.js</c>, the History
-/// page's own Leaflet instance. Centralises the JSDisconnected /
-/// ObjectDisposed swallow for page teardown races; after
-/// <see cref="MarkDisposed"/> every call is a silent no-op.
+/// <see cref="IHistoryMapJs"/> over <c>wwwroot/js/historyMapLayer.js</c>,
+/// the History page's own Leaflet instance, created by
+/// <see cref="MapEngineFactory.CreateHistoryMapAsync"/>. It owns the
+/// module: <see cref="DisposeAsync"/> removes the map, gates every call
+/// and releases the module. Centralises the JSDisconnected /
+/// ObjectDisposed swallow for page teardown races, so after disposal
+/// every call is a silent no-op.
 /// </summary>
-public sealed class HistoryMapJs
+public sealed class HistoryMapJs : IHistoryMapJs
 {
-    /// <summary>Module path for <c>JS.InvokeAsync&lt;IJSObjectReference&gt;("import", ...)</c>.</summary>
+    /// <summary>The module's path, for <see cref="ModuleImports.ImportModuleAsync"/>.</summary>
     public const string ModulePath = "./js/historyMapLayer.js";
 
+    private readonly IJSObjectReference _module;
     private readonly SafeJsModule _js;
+    private readonly ILogger _logger;
+    private readonly MapEngineHealth _health = new();
+    private DotNetObjectReference<CallbackRelay>? _callbacks;
+    private bool _disposed;
 
-    public HistoryMapJs(IJSObjectReference module)
+    /// <summary>The <c>[JSInvokable]</c> end of the JS callbacks
+    /// (<c>historyMapLayer.js</c> invokes these names), forwarding to the
+    /// page's <see cref="IHistoryMapCallbacks"/>.</summary>
+    internal sealed class CallbackRelay(IHistoryMapCallbacks page)
     {
-        _js = new SafeJsModule(module);
+        [JSInvokable]
+        public void OnHistoryViewportChanged(double south, double west, double north, double east)
+            => page.OnHistoryViewportChanged(south, west, north, east);
+
+        [JSInvokable]
+        public Task OpenTripDetailFromMap(int idx) => page.OpenTripDetailFromMap(idx);
     }
+
+    /// <param name="module">The imported <see cref="ModulePath"/>; this
+    /// wrapper disposes it.</param>
+    /// <param name="logger">The History page's logger, for a failed
+    /// teardown.</param>
+    public HistoryMapJs(IJSObjectReference module, ILogger logger)
+    {
+        _module = module ?? throw new ArgumentNullException(nameof(module));
+        _js = new SafeJsModule(module);
+        _logger = logger;
+        Bench = new LeafletBenchJs(_js);
+    }
+
+    public MapEngineKind Kind => MapEngineKind.Leaflet;
+    public IMapEngineHealth Health => _health;
+    public IMapTestApi TestApi => NoGpuContextTestApi.Instance;
+    public IBenchApi Bench { get; }
 
     /// <summary>OSM basemap plus the OpenSeaMap seamark overlay, taken
     /// from <see cref="BuiltInCharts"/> so the tile URLs and attributions
     /// exist once in the codebase.</summary>
     public static IReadOnlyList<HistoryBaseLayer> DefaultBaseLayers { get; } =
         BuiltInCharts.All
-            .Select(c => new HistoryBaseLayer(c.Url ?? "", c.MaxZoom ?? 19, c.Opacity, c.Attribution))
+            .Select(c => new HistoryBaseLayer(c.Url ?? "", c.MaxZoom ?? 19, c.Opacity, c.Attribution, c.IsOverlay))
             .ToArray();
 
     /// <summary>Convert a SignalK chart's <c>[west, south, east, north]</c>
@@ -43,17 +82,31 @@ public sealed class HistoryMapJs
     /// hand-rolled tile sets), which leaves the layer unclipped.</summary>
     public static double[][]? ToLeafletBounds(double[]? westSouthEastNorth)
     {
-        if (westSouthEastNorth is not { Length: 4 } b || !b.All(double.IsFinite)) return null;
+        if (westSouthEastNorth is not { Length: 4 } b || !AllFinite(b)) return null;
         return [[b[1], b[0]], [b[3], b[2]]];
     }
 
-    public void MarkDisposed() => _js.MarkDisposed();
+    private static bool AllFinite(double[] values)
+    {
+        foreach (double v in values)
+        {
+            if (!double.IsFinite(v)) return false;
+        }
+        return true;
+    }
 
-    public Task InitAsync(string elementId, double lat, double lon, int zoom,
-        IReadOnlyList<HistoryBaseLayer> baseLayers, object dotNetRef)
-        => _js.InvokeVoidAsync("initHistoryMap", elementId, lat, lon, zoom, baseLayers, dotNetRef);
-
-    public Task DisposeMapAsync() => _js.InvokeVoidAsync("disposeHistoryMap");
+    /// <summary>Leaflet draws as soon as the map exists, so a returned
+    /// <c>initHistoryMap</c> is the first frame (as on the chart page). A
+    /// map disposed before the call landed never drew.</summary>
+    public async Task InitAsync(string elementId, double lat, double lon, int zoom,
+        IReadOnlyList<HistoryBaseLayer> baseLayers, IHistoryMapCallbacks callbacks)
+    {
+        ArgumentNullException.ThrowIfNull(callbacks);
+        _callbacks?.Dispose();
+        _callbacks = DotNetObjectReference.Create(new CallbackRelay(callbacks));
+        await _js.InvokeVoidAsync("initHistoryMap", elementId, lat, lon, zoom, baseLayers, _callbacks);
+        if (!_disposed) _health.RaiseFirstFrame();
+    }
 
     public Task SetViewAsync(double lat, double lon, int zoom)
         => _js.InvokeVoidAsync("setView", lat, lon, zoom);
@@ -86,8 +139,23 @@ public sealed class HistoryMapJs
         try
         {
             var raw = await _js.InvokeAsync<double[]?>(null, "getViewportBounds");
-            return raw is { Length: 4 } && raw.All(double.IsFinite) ? raw : null;
+            return raw is { Length: 4 } && AllFinite(raw) ? raw : null;
         }
         catch (JSException) { return null; }
+    }
+
+    /// <summary>Remove the map, gate every later call and release the
+    /// module. A Leaflet teardown error is logged, never thrown: the helm
+    /// is already navigating away. Idempotent.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { await _js.InvokeVoidAsync("disposeHistoryMap"); }
+        catch (JSException ex) { _logger.LogHandledError("[history] dispose failed", ex); }
+        catch (TaskCanceledException) { }
+        _js.MarkDisposed();
+        _callbacks?.Dispose();
+        await _module.DisposeQuietlyAsync();
     }
 }

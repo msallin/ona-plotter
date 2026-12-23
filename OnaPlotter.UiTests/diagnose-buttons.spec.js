@@ -2,7 +2,8 @@
 // log console/page errors plus the Blazor error banner state. Locates the
 // exact button that triggers a crash.
 
-import { test } from '@playwright/test';
+import { test } from './fixtures.js';
+import { waitForMapReady } from './helpers.js';
 
 test.setTimeout(240_000);
 
@@ -31,8 +32,7 @@ test('click each map control-bar button', async ({ page }) => {
         page.on('console', onConsole);
 
         await page.goto('map');
-        await page.waitForSelector('#app > *:not(:empty)');
-        await page.waitForTimeout(2000);
+        await waitForMapReady(page);
 
         const btn = page.locator(`.map-controls .ctrl-btn:has-text("${label}")`).first();
         if (!(await btn.isVisible().catch(() => false))) {

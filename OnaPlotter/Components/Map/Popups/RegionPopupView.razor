@@ -1,0 +1,53 @@
+@* A region's popup on the GL chart (regionLayer.js buildRegionPopupHtml):
+   title, description, the hazard line, area, place and creation (UTC), and
+   Edit (closing first: the polygon-edit panel takes over) / Delete. *@
+
+@{
+    var area = Popup.AreaSqM is double sqm && sqm > 0 ? PopupText.Area(sqm) : null;
+    var coords = PopupText.RegionCoords(Popup.CenterLat, Popup.CenterLon, Popup.RadiusMeters,
+        Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount);
+    var created = PopupText.CreatedUtc(Popup.CreatedAtIso);
+}
+<div class="region-popup-inner @(Popup.IsHazard ? "region-popup-hazard-bg" : "")">
+    <div class="region-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled region)" : Popup.Title)</div>
+    @if (!string.IsNullOrEmpty(Popup.Description))
+    {
+        <div class="region-popup-body">@PopupLines.Render(Popup.Description)</div>
+    }
+    @if (Popup.IsHazard)
+    {
+        <div class="region-popup-meta region-popup-hazard"><span aria-hidden="true">&#9888;</span> Hazard area</div>
+    }
+    @if (area is not null)
+    {
+        <div class="region-popup-meta"><span class="region-popup-k">Area:</span> @area</div>
+    }
+    @if (coords is not null)
+    {
+        <div class="region-popup-meta"><span class="region-popup-k">Coords:</span> @coords</div>
+    }
+    @if (created is not null)
+    {
+        <div class="region-popup-meta"><span class="region-popup-k">Created:</span> @created</div>
+    }
+    <div class="region-popup-actions">
+        <button class="region-edit-btn" type="button" @onclick="Edit" @onclick:stopPropagation>Edit</button>
+        <PopupConfirmButton CssClass="region-delete-btn"
+                            OnConfirm="() => Host.Call(p => p.DeleteRegion(Popup.Id), WhatDelete)" />
+    </div>
+</div>
+
+@code {
+    private const string WhatDelete = "region delete";
+
+    [Parameter, EditorRequired] public RegionPopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+
+    private Task Edit()
+    {
+        var id = Popup.Id;
+        Host.ClosePopup();
+        return Host.Call(p => p.EditRegion(id), "region edit");
+    }
+}

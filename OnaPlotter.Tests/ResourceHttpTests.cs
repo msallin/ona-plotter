@@ -250,12 +250,12 @@ public class ResourceHttpTests
     }
 
     [Test]
-    public async Task RouteApi_GetCoordinates_TransportTimeoutOrMalformed_ReturnsNull()
+    public async Task RouteApi_GetGeometry_TransportTimeoutOrMalformed_Fails()
     {
         foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
         {
             var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
-            await Assert.That(await api.GetCoordinatesAsync("/resources/routes/abc")).IsNull();
+            await Assert.That((await api.GetGeometryAsync("/resources/routes/abc")).Success).IsFalse();
         }
     }
 

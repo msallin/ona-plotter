@@ -7,8 +7,8 @@ import {
     normalizeDeltaDeg, unwrapRotation, rotateVector,
     clientToContainerPoint, containerPointToLayoutPoint, overscanFor,
     attachRotation, detachRotation, setRotation, setOverscanEnabled,
-    getOverscan, fitPadding, toLayoutPoint, viewportSize, unrotatedLayer,
-    orientationDeg,
+    getOverscan, fitInView, toLayoutPoint, viewportSize, unrotatedLayer,
+    orientationDeg, rotationBearing,
 } from './mapRotation.js';
 
 const near = (actual, expected, eps = 1e-9) =>
@@ -295,15 +295,78 @@ describe('rotation state on a map', () => {
         detachRotation();
     });
 
-    it('fitBounds padding and layout points account for the overscan', () => {
+    describe('fitInView', () => {
+        // The world is 256 px wide at zoom 0, x right and y down.
+        const bounds = (x0, y0, x1, y1) => ({
+            getSouthWest: () => ({ x: x0, y: y1 }), getNorthEast: () => ({ x: x1, y: y0 }) });
+        function fit(deg, box, insets, maxZoom, snap = 0) {
+            const views = [];
+            const f = fakeMap(1024, 768);
+            Object.assign(f.map, {
+                options: { zoomSnap: snap }, getMinZoom: () => 2, getMaxZoom: () => 19,
+                project: (p) => p, unproject: ([x, y], z) => ({ x: x / 2 ** z, y: y / 2 ** z }),
+                setView: (center, zoom) => views.push({ center, zoom }),
+            });
+            attachRotation(f.map);
+            setOverscanEnabled(deg !== 0);
+            setRotation(deg);
+            fitInView(f.map, bounds(...box), insets, maxZoom);
+            detachRotation();
+            assert.equal(views.length, 1);
+            return views[0];
+        }
+
+        for (const deg of [0, 90, 333]) {
+            it(`keeps every corner in the free part of a chart turned ${deg} deg`, () => {
+                const [left, top, right, bottom] = [300, 100, 20, 0];
+                const { center, zoom } = fit(deg, [100, 100, 100.3, 100.1], [left, top, right, bottom], 19);
+                const room = [[left + 40, 1024 - right - 40], [top + 40, 768 - bottom - 40]];
+                const gaps = [];
+                for (const [x, y] of [[100, 100], [100.3, 100], [100, 100.1], [100.3, 100.1]]) {
+                    // The chart is turned by -deg about the screen's middle.
+                    const v = rotateVector((x - center.x) * 2 ** zoom, (y - center.y) * 2 ** zoom, -deg);
+                    [v.x + 512, v.y + 384].forEach((p, axis) =>
+                        gaps.push(p - room[axis][0], room[axis][1] - p));
+                }
+                // The tightest zoom: none outside, one on the padding.
+                near(Math.min(...gaps), 0, 1e-6);
+            });
+        }
+
+        it('lands on the zoom step, at most on the given zoom', () => {
+            // min(944, 688) / 0.256 px = 2688; log2 = 11.39.
+            const box = [128, 128, 128.256, 128.256];
+            assert.equal(fit(0, box, [0, 0, 0, 0], 16, 1).zoom, 11);
+            assert.equal(fit(0, box, [0, 0, 0, 0], 10, 1).zoom, 10);
+            const point = fit(0, [50, 60, 50, 60], [0, 0, 0, 0], 16, 0.5);
+            assert.deepEqual(point, { center: { x: 50, y: 60 }, zoom: 16 });
+            // More covered than there is: the least zoom.
+            assert.equal(fit(0, box, [1024, 0, 0, 0], 16, 1).zoom, 2);
+        });
+    });
+
+    it('layout points account for the overscan', () => {
         const f = fakeMap(390, 844);
         attachRotation(f.map);
-        assert.deepEqual(fitPadding(40), [40, 40]);
         setOverscanEnabled(true);
-        assert.deepEqual(fitPadding(40), [310, 83]);
         // North-up angle with overscan: container centre is viewport centre.
         nearPt(toLayoutPoint(270 + 195, 43 + 422), 195, 422);
         detachRotation();
+    });
+
+    it('rotationBearing folds the unwrapped angle into [0, 360)', () => {
+        assert.equal(rotationBearing(), 0);
+        const f = fakeMap(390, 844);
+        attachRotation(f.map);
+        setRotation(350);
+        assert.equal(rotationBearing(), 350);
+        // Unwrapped to 370 (the short way through north) -> 10.
+        setRotation(10);
+        assert.equal(rotationBearing(), 10);
+        setRotation(-90);
+        assert.equal(rotationBearing(), 270);
+        detachRotation();
+        assert.equal(rotationBearing(), 0);
     });
 
     it('small heading-follow steps snap, large turns ease', () => {

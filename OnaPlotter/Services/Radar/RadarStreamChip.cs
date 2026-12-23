@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 namespace OnaPlotter.Services.Radar;
 
 /// <summary>The pill beside a radar's name. <see cref="CssSuffix"/>
@@ -21,6 +22,11 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 ///   be placed north-up. The canvas is cleared.</item>
 ///   <item><c>noFix</c>: NO FIX (danger ink, the NO HDG style). Spokes
 ///   arrive but nothing says where the boat is. The canvas is cleared.</item>
+///   <item><c>noGpu</c>: NO OVERLAY (warning ink). Spokes arrive but the
+///   chart's engine cannot draw the picture on this device's GPU; the
+///   tooltip says so.</item>
+///   <item><see cref="NoEngineState"/>: NO OVERLAY (warning ink). The
+///   chart engine draws no radar yet; the tooltip says so.</item>
 ///   <item><c>connecting</c>, <c>live</c>, unknown or none: the status
 ///   chip (TRANSMIT, STANDBY, ...). A first connect is brief; the manager
 ///   keeps a reconnect after a dead stream as stale / closed.</item>
@@ -28,6 +34,22 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 /// </summary>
 public static class RadarStreamChip
 {
+    /// <summary>The state <see cref="RadarOverlayManager"/> records for
+    /// a radar whose overlay it would open, while the chart engine's host
+    /// can open none (<see cref="IRadarOverlayHost.Unavailable"/>). It
+    /// never comes from a spoke stream.</summary>
+    public const string NoEngineState = "noEngine";
+
+    /// <summary>The tooltip of the NO OVERLAY chip: the chart engine has
+    /// no radar yet.</summary>
+    public const string NoEngineTitle = "Radar is not on this chart engine yet";
+
+    private static readonly RadarChipInfo NoEngine = new("NO OVERLAY", "nodata", NoEngineTitle);
+
+    private static readonly RadarChipInfo NoGpu = new(
+        "NO OVERLAY", "nodata",
+        "No radar picture: this device's graphics memory cannot hold the radar picture");
+
     private static readonly RadarChipInfo NoData = new(
         "NO DATA", "nodata",
         "No radar picture: no usable spokes are arriving (radar warming or in standby, or the stream dropped)");
@@ -73,6 +95,8 @@ public static class RadarStreamChip
         SpokeStreamState.Stale or SpokeStreamState.Closed => NoData,
         SpokeStreamState.NoHeading => NoHeading,
         SpokeStreamState.NoFix => NoFix,
+        SpokeStreamState.NoGpu => NoGpu,
+        NoEngineState => NoEngine,
         _ => null,
     };
 

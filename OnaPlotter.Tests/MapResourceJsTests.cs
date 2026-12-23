@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Tests;
@@ -200,17 +201,18 @@ public class MapResourceJsTests
     }
 
     [Test]
-    public async Task FocusRegionAsync_PassesIdAndFirstRing()
+    public async Task FocusRegionAsync_PassesIdFirstRingAndInsets()
     {
         var fake = new RecordingJsRef();
         var sut = new MapResourceJs(fake);
         var ring = new[] { new[] { 54.5, 11.2 }, new[] { 54.6, 11.3 } };
 
-        await sut.FocusRegionAsync("rg1", ring);
+        await sut.FocusRegionAsync("rg1", ring, new FitInsets(1, 2, 3, 4));
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("focusRegion");
         await Assert.That(fake.Calls[0].args[0]).IsEqualTo("rg1");
         await Assert.That(fake.Calls[0].args[1]).IsSameReferenceAs(ring);
+        await Assert.That(fake.Calls[0].args[2..]).IsEquivalentTo(new object?[] { 1.0, 2.0, 3.0, 4.0 });
     }
 
     [Test]

@@ -3,8 +3,7 @@
 // route-edit ghost + delta tooltip on drag.
 //
 // Parallel to routeEditLayer but the saved shape is a closed polygon,
-// not an open polyline. When the user saves, Map.razor pulls the
-// coords and POSTs them through RegionApi.CreatePolygonAsync.
+// not an open polyline. The Map page reads the coords and saves them.
 
 import { attachDragGhost } from './dragGhost.js';
 
@@ -139,7 +138,9 @@ export function stopPolygonEdit() {
     polygonEditLine = null;
 }
 
-export function getPolygonEditCoords() { return polygonEditCoords; }
+// null while no polygon is being edited: an empty outline would read as one
+// whose vertices the helm took away.
+export function getPolygonEditCoords() { return polygonEditMode ? polygonEditCoords : null; }
 
 // Vertex count + polygon area are derived in C# (see
 // OnaPlotter.Utilities.PolygonGeometry) from the coords returned above

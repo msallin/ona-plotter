@@ -112,10 +112,16 @@ public sealed class SignalkCourseSeeder
                     seeded |= _data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref, href.GetString());
                 if (ar.TryGetProperty("name", out var rn) && rn.ValueKind == JsonValueKind.String)
                     seeded |= _data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteName, rn.GetString());
+                // A leg the server does not tell is unknown, never the one
+                // held from before.
                 if (ar.TryGetProperty("pointIndex", out var pi) && pi.ValueKind == JsonValueKind.Number)
                     seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex, pi);
+                else if (_data.ActiveRoutePointIndex is not null)
+                    seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex, double.NaN);
                 if (ar.TryGetProperty("pointTotal", out var pt) && pt.ValueKind == JsonValueKind.Number)
                     seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal, pt);
+                else if (_data.ActiveRoutePointTotal is not null)
+                    seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal, double.NaN);
                 // No reverse member means forward: a value left from an
                 // earlier route must not reverse this one on Undo.
                 bool reverse = ar.TryGetProperty("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;

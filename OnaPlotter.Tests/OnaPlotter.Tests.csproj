@@ -40,6 +40,12 @@
     <!-- Small live captures replayed by tests (the large openplotter
          corpus stays out of the output). -->
     <None Include="fixtures/sk*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A synthetic radar capture and the JS cell oracle recorded from it
+         (RadarCaptureOracleTests). -->
+    <None Include="fixtures/radar/*.gz" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Chromium's CSS filter functions on a cube of colours
+         (ColorChainTests; OnaPlotter.UiTests/css-filter-oracle.mjs). -->
+    <None Include="fixtures/css-filter/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

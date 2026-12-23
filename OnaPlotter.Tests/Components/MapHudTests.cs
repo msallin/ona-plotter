@@ -1212,6 +1212,140 @@ public class MapHudTests
             await Assert.That(buttons).Contains("Auto");
     }
 
+    // - Autopilot that fell silent ----------------------------------------
+
+    private static (IRenderedComponent<MapHud> cut, NavigationData data, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
+        RenderAutopilot(Bunit.BunitContext ctx, Action<NavigationData, Microsoft.Extensions.Time.Testing.FakeTimeProvider> feed,
+            bool editing = false)
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        feed(data, time);
+        data.RefreshFreshness();
+        var cut = Render(ctx, data, time, editing);
+        cut.Render(p => p.Add(x => x.ShowAutopilotHud, true));
+        return (cut, data, time);
+    }
+
+    /// <summary>"auto", 120 degrees and 5 degrees of rudder every second
+    /// for 15 s, then nothing for 20.</summary>
+    private static void AutoThenDead(NavigationData data, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
+    {
+        for (int i = 0; i < 15; i++)
+        {
+            long now = time.GetUtcNow().UtcTicks;
+            data.ApplyString("steering.autopilot.state", "auto", now, "pilot");
+            data.Apply("steering.autopilot.target.headingTrue", 120 * Math.PI / 180, now, "pilot");
+            data.Apply("steering.rudderAngle", 5 * Math.PI / 180, now, "pilot");
+            time.Advance(TimeSpan.FromSeconds(1));
+        }
+        time.Advance(TimeSpan.FromSeconds(20));
+    }
+
+    /// <summary>"auto" and 120 degrees said once, a minute ago.</summary>
+    private static void AutoSaidOnce(NavigationData data, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
+    {
+        long now = time.GetUtcNow().UtcTicks;
+        data.ApplyString("steering.autopilot.state", "auto", now, "pilot");
+        data.Apply("steering.autopilot.target.headingTrue", 120 * Math.PI / 180, now, "pilot");
+        time.Advance(TimeSpan.FromMinutes(1));
+    }
+
+    [Test]
+    public async Task Autopilot_Dead_ShowsNoStateAndNoTarget_ButKeepsStby()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, _, _) = RenderAutopilot(ctx, AutoThenDead);
+        var panel = cut.Find(".autopilot-panel");
+        await Assert.That(panel.QuerySelector(".ap-state")!.TextContent).IsEqualTo("--");
+        await Assert.That(panel.QuerySelector(".hud-stale-badge")!.TextContent).IsEqualTo("No live AP");
+        await Assert.That(panel.QuerySelector(".route-value")).IsNull();
+        await Assert.That(panel.ClassList.Contains("ap-engaged")).IsFalse();
+        await Assert.That(panel.QuerySelectorAll(".ap-btn").All(b => b.HasAttribute("disabled"))).IsTrue();
+        await Assert.That(panel.QuerySelectorAll(".ap-mode-btn").Select(b => b.TextContent.Trim()))
+            .IsEquivalentTo(new[] { "Stby" });
+
+        cut.Find(".hud-stack-br > .hud-panel:not(.autopilot-panel)").Click();
+        await Assert.That(HdgExtraValue(cut, "AP").TextContent).IsEqualTo("--");
+        await Assert.That(HdgExtraValue(cut, "Rudder").TextContent).IsEqualTo("--");
+    }
+
+    [Test]
+    public async Task Autopilot_LastReported_IsMarked_AndNotEngaged()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, data, _) = RenderAutopilot(ctx, AutoSaidOnce);
+        var panel = cut.Find(".autopilot-panel");
+        await Assert.That(panel.QuerySelector(".ap-state")!.TextContent).IsEqualTo("AUTO");
+        await Assert.That(panel.QuerySelector(".hud-stale-badge")!.TextContent).IsEqualTo("Last reported");
+        await Assert.That(panel.QuerySelector(".route-value")!.ClassList).Contains("hud-last-reported");
+        await Assert.That(panel.ClassList.Contains("ap-engaged")).IsFalse();
+        await Assert.That(panel.QuerySelectorAll(".active").Length).IsEqualTo(0);
+        // The pilot may well be steering: it takes a nudge.
+        await Assert.That(panel.QuerySelectorAll(".ap-btn").Any(b => b.HasAttribute("disabled"))).IsFalse();
+
+        // It speaks again.
+        data.ApplyString("steering.autopilot.state", "auto");
+        data.Apply("steering.autopilot.target.headingTrue", 2.0);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+        panel = cut.Find(".autopilot-panel");
+        await Assert.That(panel.ClassList).Contains("ap-engaged");
+        await Assert.That(panel.QuerySelector(".hud-stale-badge")).IsNull();
+        await Assert.That(panel.QuerySelector(".hud-last-reported")).IsNull();
+    }
+
+    [Test]
+    [Arguments("wind")]
+    [Arguments("route")]
+    [Arguments("standby")]
+    public async Task Autopilot_InAnotherMode_ShowsNoLastReportedHeadingTarget(string mode)
+    {
+        // The 120 degrees belong to the auto leg before.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, _, _) = RenderAutopilot(ctx, (data, time) =>
+        {
+            AutoSaidOnce(data, time);
+            data.ApplyString("steering.autopilot.state", mode, time.GetUtcNow().UtcTicks, "pilot");
+        });
+        await Assert.That(cut.Find(".autopilot-panel .ap-state").TextContent).IsEqualTo(mode.ToUpperInvariant());
+        await Assert.That(cut.FindAll(".autopilot-panel .route-value").Count).IsEqualTo(0);
+        cut.Find(".hud-stack-br > .hud-panel:not(.autopilot-panel)").Click();
+        await Assert.That(cut.FindAll(".hud-extra-k").Any(k => k.TextContent.Trim() is "AP tgt" or "HDG err")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("auto", true)]
+    [Arguments("off-line", true)]
+    [Arguments("standby", false)]
+    public async Task Autopilot_ThatMaySteer_KeepsItsCardWhileEditing(string state, bool kept)
+    {
+        // app.css hides every card but .ap-engaged and .ap-unconfirmed.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, _, _) = RenderAutopilot(ctx, (data, time) =>
+        {
+            data.ApplyString("steering.autopilot.state", state, time.GetUtcNow().UtcTicks, "pilot");
+            time.Advance(TimeSpan.FromMinutes(1));
+        }, editing: true);
+        await Assert.That(cut.Find(".autopilot-panel").ClassList.Contains("ap-unconfirmed")).IsEqualTo(kept);
+    }
+
+    [Test]
+    public async Task Autopilot_ThatRepeatedStandbyAndDied_KeepsItsCardWhileEditing()
+    {
+        // Nobody knows what it does now.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, _, _) = RenderAutopilot(ctx, (data, time) =>
+        {
+            for (int i = 0; i < 15; i++)
+            {
+                data.ApplyString("steering.autopilot.state", "standby", time.GetUtcNow().UtcTicks, "pilot");
+                time.Advance(TimeSpan.FromSeconds(1));
+            }
+            time.Advance(TimeSpan.FromMinutes(1));
+        }, editing: true);
+        await Assert.That(cut.Find(".autopilot-panel").ClassList).Contains("ap-unconfirmed");
+    }
+
     // - Autopilot hold-to-engage ----------------------------------------
 
     /// <summary>Records every state the HUD asks the autopilot for.</summary>
@@ -1408,7 +1542,7 @@ public class MapHudTests
             .Add(x => x.Autopilot, new FakeAutopilot())
             .Add(x => x.BigType, true));
 
-        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", 1, "Next WP 14:20 \u00b7 14 kn"));
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", false, 1, "Next WP 14:20 \u00b7 14 kn"));
 
         cut.WaitForAssertion(() =>
         {
@@ -1432,7 +1566,7 @@ public class MapHudTests
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
             .Add(x => x.BigType, true));
-        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", 1, "Next WP 14:20"));
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", false, 1, "Next WP 14:20"));
         await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(1);
 
         // Leg advance; the replacement forecast fetch failed, so nothing new
@@ -1441,6 +1575,15 @@ public class MapHudTests
         data.ApplyCourseNextPointPosition(54.7, 11.4);
         cut.Render();
         await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(0);
+
+        // Back on the leg, then turned round at the same index.
+        data.Apply("navigation.course.activeRoute.pointIndex", 1);
+        cut.Render();
+        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(1);
+        data.ApplyBool("navigation.course.activeRoute.reverse", true);
+        cut.Render();
+        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(0);
+        data.ApplyBool("navigation.course.activeRoute.reverse", false);
 
         // Another route activated at the same index.
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r2");

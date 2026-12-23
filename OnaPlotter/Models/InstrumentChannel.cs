@@ -18,6 +18,10 @@ namespace OnaPlotter.Models;
 /// <c>Read</c> case) and to <c>NavigationData.ChannelOf</c> (nulls), and
 /// expose its getter through <c>NavigationData.Live</c>.</item>
 /// <item>Badge it where it is shown (<c>StaleBadges</c>).</item>
+/// <item>If a healthy source may send it only when it changes, its case is
+/// a <c>Report</c> instead of a <c>Read</c>, and its view shows
+/// <see cref="NavigationData.Reported"/> marked as last reported while it
+/// is not live.</item>
 /// </list>
 /// </summary>
 public enum InstrumentChannel
@@ -63,6 +67,22 @@ public enum InstrumentChannel
     /// (<c>maxRadius</c>) is a setting, not a reading, and never goes
     /// stale.</summary>
     AnchorCurrentRadius,
+    /// <summary><c>steering.autopilot.state</c>. A string, and some pilots
+    /// send it only when it changes: see
+    /// <see cref="NavigationData.AutopilotStateReported"/>.</summary>
+    AutopilotState,
+    /// <summary><c>steering.autopilot.target.headingTrue</c>; may be sent
+    /// only when it changes, like the other two targets.</summary>
+    AutopilotTargetHeadingTrue,
+    /// <summary><c>steering.autopilot.target.headingMagnetic</c>.</summary>
+    AutopilotTargetHeadingMagnetic,
+    /// <summary><c>steering.autopilot.target.windAngleApparent</c>.</summary>
+    AutopilotTargetWindAngle,
+    /// <summary><c>steering.rudderAngle</c>.</summary>
+    RudderAngle,
+    /// <summary><c>steering.autopilot.rudderAngle</c>, which stands in
+    /// while there is no live <see cref="RudderAngle"/>.</summary>
+    AutopilotRudderAngle,
 }
 
 /// <summary>
@@ -128,6 +148,14 @@ public static class InstrumentFreshness
     /// the SOG / STW pair the helm compares goes stale together.</summary>
     public static readonly TimeSpan SpeedThroughWaterStaleAfter = TimeSpan.FromSeconds(10);
 
+    /// <summary>The autopilot's state, its targets and the rudder. The
+    /// pilots on a bus repeat them about once a second (SeaTalk gateways at
+    /// 1 to 2 Hz, NMEA 2000 rudder, PGN 127245, at 10 Hz): ten missed
+    /// updates. Pilots that send only changes go stale between them;
+    /// <see cref="InstrumentReadings.IsLastReported"/> keeps their last
+    /// word apart.</summary>
+    public static readonly TimeSpan SteeringStaleAfter = TimeSpan.FromSeconds(10);
+
     /// <summary>Age at which a reading is lost, not just stale: its last
     /// known value stops feeding the alarms that ride through a short
     /// gap (CPA on the last own motion, SHALLOW on the last depth, the
@@ -159,6 +187,12 @@ public static class InstrumentFreshness
             or InstrumentChannel.DepthBelowSurface => DepthStaleAfter,
         InstrumentChannel.AnchorCurrentRadius => AnchorRadiusStaleAfter,
         InstrumentChannel.SpeedThroughWater => SpeedThroughWaterStaleAfter,
+        InstrumentChannel.AutopilotState
+            or InstrumentChannel.AutopilotTargetHeadingTrue
+            or InstrumentChannel.AutopilotTargetHeadingMagnetic
+            or InstrumentChannel.AutopilotTargetWindAngle
+            or InstrumentChannel.RudderAngle
+            or InstrumentChannel.AutopilotRudderAngle => SteeringStaleAfter,
         _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, "No stale threshold for this channel"),
     };
 
@@ -180,6 +214,14 @@ public static class InstrumentFreshness
     /// <summary>Bits of the two heading channels.</summary>
     public static readonly int HeadingBits =
         Bit(InstrumentChannel.HeadingTrue) | Bit(InstrumentChannel.HeadingMagnetic);
+
+    /// <summary>Bits of the two rudder channels.</summary>
+    public static readonly int RudderBits =
+        Bit(InstrumentChannel.RudderAngle) | Bit(InstrumentChannel.AutopilotRudderAngle);
+
+    /// <summary>Bits of the two autopilot target headings.</summary>
+    public static readonly int AutopilotTargetHeadingBits =
+        Bit(InstrumentChannel.AutopilotTargetHeadingTrue) | Bit(InstrumentChannel.AutopilotTargetHeadingMagnetic);
 
     /// <summary>Bits of the two COG channels.</summary>
     public static readonly int CogBits =

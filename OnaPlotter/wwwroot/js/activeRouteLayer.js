@@ -14,6 +14,7 @@
 
 import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
 import * as courseLineLayerMod from './courseLineLayer.js';
+import { FEATURE, POPUP } from './domHookKinds.js';
 
 const activeWpIcon = L.divIcon({
     className: 'active-wp-icon',
@@ -211,7 +212,8 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
             weight: 2,
             opacity: 0.5,
             dashArray: '2,6',
-            lineCap: 'round'
+            lineCap: 'round',
+            onaFeature: FEATURE.activeRouteLeg,
         }).addTo(activeRouteLayer);
     }
 
@@ -221,12 +223,12 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
     const futureStart = idx > 0 ? idx - 1 : 0;
     if (futureStart < coords.length - 1) {
         L.polyline(coords.slice(futureStart), {
-            color: colors.bearing, weight: 3, opacity: 0.8
+            color: colors.bearing, weight: 3, opacity: 0.8, onaFeature: FEATURE.activeRouteLeg,
         }).addTo(activeRouteLayer);
     }
 
     // Tap-target hit polyline covering the whole route. Same trick as
-    // addRoute: the visible polylines (2-3 px) are a miserable touch
+    // routeLayer.js: the visible polylines (2-3 px) are a miserable touch
     // target, so a 36 px transparent sibling carries the popup.
     // Bound only when we have a routeId AND a dotNetRef - a single-
     // waypoint course (no route resource on the server) has nothing
@@ -236,9 +238,9 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
     if (tappable) {
         const hitLine = L.polyline(coords, {
             color: colors.bearing, weight: 36, opacity: 0, interactive: true,
-            className: HIT_LINE_CLASS,
+            className: HIT_LINE_CLASS, onaFeature: FEATURE.activeRouteHit,
         }).addTo(activeRouteLayer);
-        const popupOptions = { className: 'route-popup', maxWidth: 320, autoClose: true };
+        const popupOptions = { className: 'route-popup', maxWidth: 320, autoClose: true, onaPopup: POPUP.route };
         hitLine.bindPopup(() => buildActiveRoutePopupHtml(routeId, routeName, coords.length, totalNm), popupOptions);
         hitLine.on('popupopen', (ev) => {
             // Non-destructive (the route resource stays; only the active
@@ -305,6 +307,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
             fillOpacity: 0,
             interactive: true,
             className: WP_HIT_CLASS,
+            onaFeature: FEATURE.activeRouteWpHit,
         });
         hit.bindTooltip(waypointTooltip(i), {
             permanent: false,
@@ -413,10 +416,11 @@ function attachJumpHandler(layer, routeId, pointIndex) {
 }
 
 // The route went away (deactivated, switched, refetched): its forecast
-// labels go with it.
+// labels go with it, and a refresh brings nothing back.
 export function clearActiveRoute() {
     removeActiveRouteLayer();
     wpLabels = [];
+    lastSetArgs = null;
 }
 
 function removeActiveRouteLayer() {
@@ -460,9 +464,8 @@ export function refreshActiveRoute() {
 // and never reach the underlying drag handle - the helm taps
 // the WP, nothing happens, and the route edit feels broken.
 //
-// C# pairs every true with a false on edit cancel / save - the
-// next position frame's SyncActiveRouteAsync(force: true) then
-// redraws everything from the updated coords.
+// C# pairs every true with a false when the edit ends, and then
+// pushes the overlay again: what it draws meanwhile is dropped.
 export function setActiveOverlayHidden(hidden) {
     activeOverlayHidden = !!hidden;
     if (hidden) {

@@ -73,7 +73,7 @@ describe('loadRouteForEdit', () => {
         assert.equal(counts.tooltip, 9, 'no label is created twice');
         assert.equal(counts.removed, 0);
         assert.equal(counts.group.count('tooltip'), 9);
-        assert.deepEqual(mod.getEditRouteCoords(), route(10));
+        assert.deepEqual(mod.getEditRouteState().coords, route(10));
     });
 
     it('labels every leg up to the limit', async () => {
@@ -227,10 +227,15 @@ describe('origins', () => {
         assert.deepEqual(mod.getEditRouteState().coords[1], [60.2, 23.6]);
     });
 
-    it('stopping the edit clears the origins', async () => {
-        const { mod } = await editable(3);
+    it('there is no state without an edit, and none is left for the next', async () => {
+        const { mod, counts } = await editable(3);
+        const hitLine = [...counts.group.layers].find(l => l.kind === 'polyline' && l.handlers.click);
+        hitLine.handlers.click({ latlng: { lat: 60.05, lng: 23.401 } });
         mod.stopRouteEdit();
-        assert.deepEqual(origins(mod), []);
+        assert.equal(mod.getEditRouteState(), null);
+        mod.startRouteEdit();
+        assert.deepEqual(mod.getEditRouteState(), { coords: [], origins: [] });
+        assert.equal(mod.consumeSuppressNextMapClick(), false);
     });
 
     it('a fresh route numbers nothing from a source', async () => {

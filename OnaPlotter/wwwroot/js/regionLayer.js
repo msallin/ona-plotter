@@ -12,7 +12,8 @@
 
 import { MarkerLayer } from './markerLayer.js';
 import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
-import { fitPadding } from './mapRotation.js';
+import { fitInView } from './mapRotation.js';
+import { POPUP } from './domHookKinds.js';
 
 const regionLayers = new MarkerLayer();
 let mapRef = null;
@@ -177,7 +178,7 @@ export function addRegion(id, rings, title, description,
             weight: isHazard ? 2.4 : 1.8,
             opacity: 0.92,
         });
-        poly.bindPopup(popupHtml, { className: 'region-popup', maxWidth: 280 });
+        poly.bindPopup(popupHtml, { className: 'region-popup', maxWidth: 280, onaPopup: POPUP.region });
         // Route / polygon / measure edit: clicks on regions append
         // to the in-progress shape instead of opening the region popup.
         poly.on('click', (ev) => {
@@ -244,13 +245,12 @@ export function clearRegions() { regionLayers.clear(); }
 
 // Pan to a region and open its popup. Accepts the first ring and
 // uses its bounds so we frame whatever the user clicked in the
-// Layers panel.
-export function focusRegion(id, firstRing) {
+// Layers panel. `insets`: as fitBounds in leafletInterop.js.
+export function focusRegion(id, firstRing, ...insets) {
     const layer = regionLayers.get(id);
     if (!layer || !mapRef) return;
     if (Array.isArray(firstRing) && firstRing.length > 0) {
-        const bounds = L.latLngBounds(firstRing);
-        mapRef.fitBounds(bounds, { padding: fitPadding(40), maxZoom: 14 });
+        fitInView(mapRef, L.latLngBounds(firstRing), insets, 14);
     }
     // Open popup on the first polygon in the group.
     layer.eachLayer(l => { if (l.openPopup) l.openPopup(); return false; });

@@ -9,7 +9,7 @@ using OnaPlotter.Models;
 /// be unit-tested with a list-backed fake instead of standing up the
 /// full resource subsystem (HTTP + WS + dedup + change events).
 /// <para>The shape is deliberately tiny - if a future consumer needs
-/// more than these three operations, prefer adding methods here over
+/// more than these operations, prefer adding methods here over
 /// reaching into <see cref="ResourceStore"/> directly. A growing
 /// surface here is a signal that the consumer should subscribe to
 /// the store's change events instead of polling.</para>
@@ -41,4 +41,9 @@ public interface IWaypointReader
     /// same id but different content overwrites and fires Changed
     /// (matches the WS-delta contract).</para></summary>
     void ApplyLocal(SignalkWaypoint wp);
+
+    /// <summary>The server took the app's own version of the waypoint. Until
+    /// then one it does not list stays all the same, so a MOB raised without
+    /// a link is not lost to the first list read after it.</summary>
+    void ConfirmLocal(string id);
 }

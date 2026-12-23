@@ -33,6 +33,10 @@ public static class StaleBadges
     private static readonly MarkupString Current = Chip(
         "No live current", Title("current set / drift", InstrumentFreshness.CurrentStaleAfter));
 
+    private static readonly MarkupString AutopilotLastReported = Chip(
+        "Last reported",
+        "This autopilot reports only changes, and none lately: the state and target shown are its last ones. Whether it is still running can't be told from here");
+
     private static readonly MarkupString Fix = Chip(
         "No live fix", "No live GPS fix: the position shown is the last one received, not where the boat is now");
 
@@ -70,6 +74,34 @@ public static class StaleBadges
             : ByChannel[(int)InstrumentChannel.CourseOverGroundTrue];
     }
 
+    /// <summary>The autopilot's chip while its state is not live: that the
+    /// state shown is the last one reported, or that there is none.</summary>
+    public static MarkupString? Autopilot(NavigationData data) =>
+        !data.HasReading(InstrumentChannel.AutopilotState) || data.IsLive(InstrumentChannel.AutopilotState) ? null
+        : data.AutopilotStateReported is null ? ByChannel[(int)InstrumentChannel.AutopilotState]
+        : AutopilotLastReported;
+
+    /// <summary>The chip of an autopilot whose target fell silent in the
+    /// mode that has one: a heading in auto, a wind angle in wind. In the
+    /// others pilots send none.</summary>
+    public static MarkupString? AutopilotTarget(NavigationData data)
+    {
+        string? state = data.AutopilotStateReported;
+        bool gone = AutopilotStates.IsAuto(state)
+            ? data.AutopilotTargetHeadingReported is null
+              && (data.StaleInstruments & InstrumentFreshness.AutopilotTargetHeadingBits) != 0
+            : AutopilotStates.IsWind(state)
+              && data.Reported(InstrumentChannel.AutopilotTargetWindAngle) is null
+              && data.IsStale(InstrumentChannel.AutopilotTargetWindAngle);
+        return gone ? ByChannel[(int)InstrumentChannel.AutopilotTargetHeadingTrue] : null;
+    }
+
+    /// <summary>The rudder's chip: it had an angle, and neither path has a
+    /// live one.</summary>
+    public static MarkupString? Rudder(NavigationData data) =>
+        data.RudderAngle is null && (data.StaleInstruments & InstrumentFreshness.RudderBits) != 0
+            ? ByChannel[(int)InstrumentChannel.RudderAngle] : null;
+
     private static string Title(string what, TimeSpan after) =>
         $"No live {what} for {after.TotalSeconds:0} s or more: the last value is not shown";
 
@@ -106,6 +138,11 @@ public static class StaleBadges
             or InstrumentChannel.DepthBelowSurface => ("depth", "depth"),
         InstrumentChannel.AnchorCurrentRadius => ("distance", "anchor distance"),
         InstrumentChannel.SpeedThroughWater => ("STW", "speed through water"),
+        InstrumentChannel.AutopilotState => ("AP", "autopilot state"),
+        InstrumentChannel.AutopilotTargetHeadingTrue
+            or InstrumentChannel.AutopilotTargetHeadingMagnetic
+            or InstrumentChannel.AutopilotTargetWindAngle => ("AP target", "autopilot target"),
+        InstrumentChannel.RudderAngle or InstrumentChannel.AutopilotRudderAngle => ("rudder", "rudder angle"),
         _ => throw new ArgumentOutOfRangeException(nameof(c), c, "No badge label for this channel"),
     };
 }

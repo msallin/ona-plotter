@@ -58,7 +58,8 @@ async function freshLayer(deps = {}) {
         const p = addable({
             options: opts,
             styles: [],
-            bindPopup: () => p,
+            popupOptions: null,
+            bindPopup(_content, popupOpts) { p.popupOptions = popupOpts; return p; },
             on: () => p,
             setStyle(style) { p.styles.push(style); Object.assign(opts, style); },
         });
@@ -412,6 +413,18 @@ describe('waypoint hit targets', () => {
         for (const l of rebuilt) assert.equal(l.options.opacity, 0.3);
     });
 
+    it('a palette change after the route was taken off does not bring it back', async () => {
+        const { mod, markers, polylines } = await freshLayer();
+        mod.setActiveRoute(COORDS, 1, 'r1', '', 1.0, false);
+        mod.clearActiveRoute();
+        const markerCount = markers.length, polylineCount = polylines.length;
+
+        mod.refreshActiveRoute();
+
+        assert.equal(markers.length, markerCount);
+        assert.equal(polylines.length, polylineCount);
+    });
+
     it('a lifted dim stays lifted through a palette change', async () => {
         const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
         mod.setActiveRoute(COORDS, 2, 'r1', '', 1.0, true);
@@ -509,3 +522,30 @@ describe('waypoint hit targets', () => {
     });
 });
 
+// The data-ona-* kinds the Playwright specs select the drawn route by
+// (domHooks.leaflet.js writes them from these options onto the elements).
+describe('spec hook kinds', () => {
+    it('names both legs, the hit line and the waypoint discs', async () => {
+        const { mod, markers, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        // WP 3 next: a passed (dotted) leg, then the planned leg.
+        mod.setActiveRoute(COORDS, 2, 'r1', 'Passage', 1.0);
+
+        assert.deepEqual(polylines.map(p => p.options.onaFeature),
+            ['active-route-leg', 'active-route-leg', 'active-route-hit']);
+        assert.deepEqual(hitDiscs(markers).map(d => d.options.onaFeature),
+            ['active-route-wp-hit', 'active-route-wp-hit']);
+        // The visible dots and the pulse stay unnamed: no spec selects them.
+        const others = markers.filter(m => m.options.className !== 'route-wp-hit');
+        assert.ok(others.length > 0);
+        for (const m of others) assert.equal(m.options.onaFeature, undefined);
+    });
+
+    it('binds the hit line popup as a route popup', async () => {
+        const { mod, polylines } = await freshLayer({ getDotNetRef: () => recordingDotNetRef() });
+        mod.setActiveRoute(COORDS, 1, 'r1', 'Passage', 1.0);
+
+        const hit = polylines.find(p => p.options.onaFeature === 'active-route-hit');
+        assert.ok(hit, 'hit line drawn');
+        assert.equal(hit.popupOptions.onaPopup, 'route');
+    });
+});

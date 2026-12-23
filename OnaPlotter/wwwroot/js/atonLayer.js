@@ -13,6 +13,7 @@
 
 import { MarkerLayer } from './markerLayer.js';
 import { esc } from './popupHelpers.js';
+import { POPUP } from './domHookKinds.js';
 
 // IALA Region A palette. Cardinal marks use yellow + black bands;
 // lateral red = port (Region A), green = starboard. Other marks
@@ -184,7 +185,7 @@ export function setAtons(atons) {
             // hides the layer, a reconnect repopulates the store, and
             // the buoys reappear despite the toggle being off.
             const m = L.marker([a.lat, a.lon], { icon })
-                .bindPopup(html, { autoPan: false });
+                .bindPopup(html, { autoPan: false, onaPopup: POPUP.aton });
             m._lastIcon = icon;
             m._lastPopupHtml = html;
             if (atonsVisible) m.addTo(mapRef);

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Radar;
@@ -36,40 +37,18 @@ public interface IRadarOverlayHost
     /// pass. Never throws for a JS failure.</summary>
     Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
 
+    /// <summary>Why this host can open no overlay at all (a chart engine
+    /// that has no radar yet), or null for a host that can. While it is
+    /// set, a start reports false as when the map is not ready, so the
+    /// manager keeps retrying; the manager also toasts the reason once
+    /// and shows it as the radar's chip
+    /// (<see cref="RadarStreamChip.NoEngineState"/>).</summary>
+    string? Unavailable { get; }
+
     /// <summary>Raised when an overlay's spoke stream changes state:
     /// (radarId, state) with state one of <see cref="SpokeStreamState"/>'s
     /// values. Reported by the JS layer.</summary>
     event Action<string, string>? SpokeStreamStateChanged;
-}
-
-/// <summary>
-/// The spoke-stream states the JS overlay reports through
-/// <see cref="IRadarOverlayHost.SpokeStreamStateChanged"/>. Strings on
-/// the wire (JS emits them); constants here so C# readers never spell
-/// them by hand.
-/// </summary>
-public static class SpokeStreamState
-{
-    /// <summary>Socket opening, no spoke yet.</summary>
-    public const string Connecting = "connecting";
-    /// <summary>Spokes arriving and painted.</summary>
-    public const string Live = "live";
-    /// <summary>Socket open but no spoke for the staleness window; the
-    /// canvas is cleared.</summary>
-    public const string Stale = "stale";
-    /// <summary>Socket closed (reconnecting) or the page paused; the
-    /// canvas is cleared.</summary>
-    public const string Closed = "closed";
-    /// <summary>Spokes arriving but none can be placed north-up: no
-    /// true heading and no wire bearing.</summary>
-    public const string NoHeading = "noHeading";
-    /// <summary>Spokes arriving but nothing says where to place them: no
-    /// antenna position on the spokes and no live own fix.</summary>
-    public const string NoFix = "noFix";
-    /// <summary>The JS layer dropped the overlay on its own (its map
-    /// failed). Never recorded as a state: the manager forgets the
-    /// overlay and reopens it on an immediate auto pass.</summary>
-    public const string Dropped = "dropped";
 }
 
 /// <summary>Configuration handed to the JS layer when starting an

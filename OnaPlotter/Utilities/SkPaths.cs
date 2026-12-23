@@ -17,6 +17,25 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class SkPaths
 {
+    public static class Steering
+    {
+        /// <summary>Rudder angle, negative to port.</summary>
+        public const string RudderAngle = "steering.rudderAngle";
+
+        public static class Autopilot
+        {
+            /// <summary>"standby", "auto", "wind", "route", ...
+            /// (<see cref="AutopilotStates"/>).</summary>
+            public const string State = "steering.autopilot.state";
+            public const string TargetHeadingTrue = "steering.autopilot.target.headingTrue";
+            public const string TargetHeadingMagnetic = "steering.autopilot.target.headingMagnetic";
+            public const string TargetWindAngleApparent = "steering.autopilot.target.windAngleApparent";
+            /// <summary>Where some autopilot plugins publish the rudder
+            /// instead of <see cref="Steering.RudderAngle"/>.</summary>
+            public const string RudderAngle = "steering.autopilot.rudderAngle";
+        }
+    }
+
     public static class Navigation
     {
         public const string Position = "navigation.position";

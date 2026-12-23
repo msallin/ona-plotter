@@ -20,6 +20,10 @@ public class ChartLayerControllerTests
         public List<string> Removed { get; } = [];
         public List<string[]> OrderPushes { get; } = [];
 
+        /// <summary>Every add and remove call, refused or not, in call
+        /// order ("add:id", "remove:id").</summary>
+        public List<string> Calls { get; } = [];
+
         public Microsoft.JSInterop.JSException? NextAddError { get; set; }
         public Microsoft.JSInterop.JSException? NextRemoveError { get; set; }
         public Microsoft.JSInterop.JSException? NextOrderError { get; set; }
@@ -66,6 +70,7 @@ public class ChartLayerControllerTests
         {
             SingleThreadedExecutor.RequireOneThread();
             AddAttempts++;
+            Calls.Add("add:" + id);
             if (NextAddError is not null) { var e = NextAddError; NextAddError = null; throw e; }
             if (FailAdds > 0) { FailAdds--; throw new Microsoft.JSInterop.JSException("addLayer is undefined"); }
             Added.Add(id);
@@ -88,6 +93,7 @@ public class ChartLayerControllerTests
         public Task RemoveChartLayerAsync(string id)
         {
             SingleThreadedExecutor.RequireOneThread();
+            Calls.Add("remove:" + id);
             if (NextRemoveError is not null) { var e = NextRemoveError; NextRemoveError = null; throw e; }
             if (FailRemoves > 0) { FailRemoves--; throw new Microsoft.JSInterop.JSException("removeLayer is undefined"); }
             Removed.Add(id);
@@ -114,14 +120,18 @@ public class ChartLayerControllerTests
         /// completes the source.</summary>
         public TaskCompletionSource? NextOrderGate { get; set; }
 
-        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => Task.CompletedTask;
-        public Task SetWeatherOverlayOpacityAsync(double opacity) => Task.CompletedTask;
-        public Task ClearWeatherOverlayAsync() => Task.CompletedTask;
-        public Task SetColoredTrackAsync(OnaPlotter.Utilities.TrackPolylineRun[] runs) => Task.CompletedTask;
-        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => Task.CompletedTask;
-        public Task SetServerTrackClipToBoundsAsync(bool enabled) => Task.CompletedTask;
-        public Task ClearServerTrackAsync() => Task.CompletedTask;
-        public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;
+        // The controller's contract: only the chart methods above.
+        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => throw NotAChartCall();
+        public Task SetWeatherOverlayOpacityAsync(double opacity) => throw NotAChartCall();
+        public Task ClearWeatherOverlayAsync() => throw NotAChartCall();
+        public Task SetColoredTrackAsync(OnaPlotter.Utilities.TrackPolylineRun[] runs) => throw NotAChartCall();
+        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => throw NotAChartCall();
+        public Task SetServerTrackClipToBoundsAsync(bool enabled) => throw NotAChartCall();
+        public Task ClearServerTrackAsync() => throw NotAChartCall();
+        public Task SetChartFilterAsync(string cssFilter) => throw NotAChartCall();
+
+        private static InvalidOperationException NotAChartCall() =>
+            new("ChartLayerController calls only the IMapOverlaysJs chart methods");
     }
 
     private static SignalkChart Chart(string id, string name = "Chart") => new()
@@ -2124,5 +2134,558 @@ public class ChartLayerControllerTests
         await Assert.That(settings.MarkSeededCalls).IsEqualTo(1);
         await Assert.That(settings.EnabledChartIds).IsEmpty();
         await Assert.That(ctrl.EnabledCharts).IsEmpty();
+    }
+
+    // --- Format gate: only charts Ona can draw reach JS ---
+
+    private static SignalkChart VectorChart(string id) => new()
+    {
+        Identifier = id,
+        Name = "Vector " + id,
+        Type = "tilelayer",
+        Format = "pbf",
+        TilemapUrl = $"/signalk/chart-tiles/{id}/{{z}}/{{x}}/{{y}}",
+    };
+
+    [Test]
+    public async Task Toggle_On_Vector_Chart_Is_Refused_With_One_Toast()
+    {
+        // The helm taps a pbf chart: one clear toast, no JS call, nothing
+        // saved, so the chart is never "on" but blank.
+        var (ctrl, js, settings, _, errors) = New();
+
+        await ctrl.ToggleAsync(VectorChart("v1"), true);
+
+        await Assert.That(errors).IsEquivalentTo([("Vector v1", "vector charts are not supported yet")]);
+        await Assert.That(js.AddAttempts).IsEqualTo(0);
+        await Assert.That(js.OrderPushAttempts).IsEqualTo(0);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(ctrl.QuickBarCharts).IsEmpty();
+        await Assert.That(settings.EnabledWrites + settings.QuickBarWrites + settings.OrderWrites).IsEqualTo(0);
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+    }
+
+    [Test]
+    public async Task Toggle_On_Unsupported_Type_Is_Refused()
+    {
+        var (ctrl, js, settings, _, errors) = New();
+        var wms = Chart("w1");
+        wms.Type = "WMS";
+
+        await ctrl.ToggleAsync(wms, true);
+
+        await Assert.That(errors).IsEquivalentTo([("Chart", "this chart format is not supported")]);
+        await Assert.That(js.AddAttempts).IsEqualTo(0);
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Enable_Refuses_Only_The_Charts_Ona_Cannot_Draw()
+    {
+        // One call with two vector charts and a raster one: the raster one
+        // is drawn, the other two share one toast.
+        var (ctrl, js, settings, _, errors) = New();
+
+        await ctrl.EnableAsync([VectorChart("v1"), Chart("r1"), VectorChart("v2")]);
+
+        await Assert.That(errors).IsEquivalentTo([("Vector v1 and Vector v2", "vector charts are not supported yet")]);
+        await Assert.That(js.Added).IsEquivalentTo(["r1"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["r1"]);
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["r1"]);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["r1"]);
+    }
+
+    [Test]
+    public async Task Toggle_Off_Vector_Chart_Is_Never_Refused()
+    {
+        // Off is always allowed, so a saved chart Ona can't draw can still
+        // be let go of.
+        var saved = new ChartFakeSettings(enabled: ["v1"]);
+        var (ctrl, _, settings, _, errors) = New(saved);
+
+        await ctrl.ToggleAsync(VectorChart("v1"), false);
+
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+    }
+
+    [Test]
+    public async Task Quick_Bar_Tick_Vector_Chart_Is_Refused_With_One_Toast()
+    {
+        // The Layers checkbox is disabled for such a chart; any other path
+        // to a tick must not leave a chip that can only toast.
+        var (ctrl, js, settings, _, errors) = New();
+        int versionBefore = ctrl.QuickBarVersion;
+
+        await ctrl.ToggleQuickBarAsync(VectorChart("v1"), true);
+
+        await Assert.That(errors.Count).IsEqualTo(1);
+        await Assert.That(js.AddAttempts).IsEqualTo(0);
+        await Assert.That(ctrl.QuickBarCharts).IsEmpty();
+        await Assert.That(ctrl.QuickBarVersion).IsEqualTo(versionBefore);
+        await Assert.That(settings.QuickBarWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Restore_Skips_A_Saved_Vector_Chart_Quietly_And_Keeps_It_Saved()
+    {
+        // The saved set names a pbf chart. On reload the raster chart comes
+        // back and the vector one is skipped without a toast (its Layers row
+        // shows the badge); it stays saved, so a later fix brings it back,
+        // and gets no chip or order slot meanwhile.
+        var saved = new ChartFakeSettings(enabled: ["v1", "r1"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+
+        await ctrl.RestoreAsync([VectorChart("v1"), Chart("r1")]);
+
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(_infos).IsEmpty();
+        await Assert.That(js.Added).IsEquivalentTo(["r1"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["r1"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["v1", "r1"]);
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["r1"]);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["r1"]);
+    }
+
+    [Test]
+    public async Task A_Refused_Saved_Id_Survives_Later_Writes()
+    {
+        // Every later on / off rewrites the saved set; the refused id must
+        // survive them all.
+        var saved = new ChartFakeSettings(enabled: ["v1", "r1"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([VectorChart("v1"), Chart("r1"), Chart("r2")]);
+
+        await ctrl.ToggleAsync(Chart("r2"), true);
+        await ctrl.ToggleAsync(Chart("r1"), false);
+
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["v1", "r2"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["r2"]);
+    }
+
+    [Test]
+    public async Task A_Saved_Chart_Comes_Back_Once_Its_Descriptor_Can_Be_Drawn()
+    {
+        // First list: the descriptor is refused, the id kept. A later list
+        // (the server fixed the chart's metadata) draws it, quietly, with
+        // a chip and an order slot.
+        var saved = new ChartFakeSettings(enabled: ["c1"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+        var refused = Chart("c1");
+        refused.Type = "WMS";
+        await ctrl.RestoreAsync([refused, Chart("r1")]);
+        await Assert.That(js.Added).IsEmpty();
+
+        await ctrl.RestoreAsync([Chart("c1"), Chart("r1")]);
+
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(js.Added).IsEquivalentTo(["c1"]);
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["c1"]);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["c1"]);
+    }
+
+    [Test]
+    public async Task Disable_Forgets_A_Refused_Saved_Id()
+    {
+        // An explicit off is the helm letting go of the chart.
+        var saved = new ChartFakeSettings(enabled: ["v1"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([VectorChart("v1")]);
+
+        await ctrl.ToggleAsync(VectorChart("v1"), false);
+
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=pk.abc", null, null)]
+    [Arguments("https://t.example/tile.php?z={z}&x={x}&y={y}", null, null)]
+    [Arguments("https://t.example/{z}/{x}/{y}.gif", null, null)]
+    [Arguments("/signalk/chart-tiles/c/{z}/{x}/{y}", "tilelayer", "image/jpg")]
+    [Arguments("/signalk/chart-tiles/c/{z}/{x}/{y}", "xyz", "gif")]
+    public async Task Toggle_On_Raster_Variants_Reaches_Js(string url, string? type, string? format)
+    {
+        // Tile servers name raster tiles freely; none of these may be refused.
+        var (ctrl, js, settings, _, errors) = New();
+        var chart = new SignalkChart { Identifier = "c", Name = "C", TilemapUrl = url, Type = type, Format = format };
+
+        await ctrl.ToggleAsync(chart, true);
+
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(js.Added).IsEquivalentTo(["c"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["c"]);
+    }
+
+    [Test]
+    public async Task A_Drawn_Chart_Re_Described_As_Vector_Comes_Off_With_A_Notice()
+    {
+        // The server re-lists a drawn chart as vector tiles: the raster
+        // layer would draw it blank, so it comes off; the helm is told and
+        // the choice stays saved.
+        var saved = new ChartFakeSettings(enabled: ["c1"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([Chart("c1")]);
+        var vector = Chart("c1");
+        vector.Format = "pbf";
+
+        await ctrl.RestoreAsync([vector]);
+
+        await Assert.That(js.Removed).IsEquivalentTo(["c1"]);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(_infos).IsEquivalentTo([("Chart", "vector charts are not supported yet; hidden")]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["c1"]);
+    }
+
+    [Test]
+    public async Task Seeding_Skips_A_Sea_Map_Ona_Cannot_Draw()
+    {
+        // A vector "sea map" would only be refused with a toast on the
+        // helm's first visit.
+        var (ctrl, js, settings, _, errors) = New();
+        var vectorSeaMap = VectorChart("v1");
+        vectorSeaMap.Name = "Bahamas sea map";
+        List<SignalkChart> listed = [.. BuiltInCharts.All, vectorSeaMap];
+        await ctrl.RestoreAsync(listed);
+
+        await ctrl.SeedDefaultsOnceAsync(listed);
+        await ctrl.WhenIdleAsync();
+
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(ChartLayerController.IsSeedDefault(vectorSeaMap)).IsFalse();
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo([BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier]);
+        await Assert.That(js.Added).DoesNotContain("v1");
+    }
+
+    // --- Saved, not drawn (the Layers rows with an explicit remove) ---
+
+    [Test]
+    public async Task Saved_Not_Drawn_Lists_Each_Saved_Chart_That_Cannot_Be_Drawn_And_Why()
+    {
+        // OSM draws, a saved vector chart is listed but refused, two saved
+        // server charts aren't listed. Listed rows come first in catalog
+        // order, then the unlisted ones by id.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-zulu", "v1", "sk-alpha"]);
+        var (ctrl, _, _, _, _) = New(saved);
+
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorChart("v1")]);
+
+        await Assert.That(ctrl.SavedNotDrawn).IsEquivalentTo(
+            [
+                new ChartLayerController.SavedChart("v1", "Vector v1", "vector charts are not supported yet"),
+                new ChartLayerController.SavedChart("sk-alpha", "sk-alpha", "not offered by the server right now"),
+                new ChartLayerController.SavedChart("sk-zulu", "sk-zulu", "not offered by the server right now"),
+            ],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Saved_Not_Drawn_Names_A_Listed_Chart_Without_A_Tile_Address()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, _, _, _, _) = New(saved);
+        var chart = Chart("sk-a", "Bahamas");
+        chart.TilemapUrl = null;
+
+        await ctrl.RestoreAsync([chart]);
+
+        await Assert.That(ctrl.SavedNotDrawn).IsEquivalentTo(
+            [new ChartLayerController.SavedChart("sk-a", "Bahamas", "the server gives no tile address for it")]);
+    }
+
+    [Test]
+    public async Task Saved_Not_Drawn_Is_Empty_Before_The_First_List()
+    {
+        // Before the catalog answers every saved chart is unlisted; that
+        // says nothing about the server yet.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, _, _, _, _) = New(saved);
+
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+    }
+
+    [Test]
+    public async Task Saved_Not_Drawn_Follows_The_List_And_The_Choices()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, _, _, _, _) = New(saved);
+        await ctrl.RestoreAsync(OfflineList());
+        await Assert.That(ctrl.SavedNotDrawn.Select(r => r.Id)).IsEquivalentTo(["sk-a"]);
+
+        // The server comes up and lists it: drawn, so no row.
+        await ctrl.RestoreAsync(OnlineList("sk-a"));
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+
+        // A chart saved by a tap while offline gets a row.
+        await ctrl.RestoreAsync(OfflineList());
+        await ctrl.ToggleAsync(Chart("sk-b"), true);
+        await Assert.That(ctrl.SavedNotDrawn.Select(r => r.Id)).IsEquivalentTo(["sk-a", "sk-b"]);
+    }
+
+    [Test]
+    public async Task Saved_Not_Drawn_Leaves_Out_A_Chart_Whose_Layer_Only_Fails()
+    {
+        // A listed raster chart JS refuses keeps its own Layers row; it
+        // isn't one the helm needs to remove.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        js.FailAdds = 1;
+
+        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+        await DriveAsync(restore);
+    }
+
+    [Test]
+    public async Task Remove_Saved_Forgets_The_Choice_And_The_Chip()
+    {
+        // The chart was deleted from the server for good: the explicit
+        // remove stops it coming back on every boot.
+        var saved = new ChartFakeSettings(enabled: ["sk-gone", "osm"], quickBar: ["sk-gone", "osm"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+        await ctrl.RestoreAsync(OfflineList());
+        int version = ctrl.QuickBarVersion;
+
+        await ctrl.RemoveSavedAsync("sk-gone");
+
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm"]);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["osm"]);
+        await Assert.That(ctrl.QuickBarVersion).IsEqualTo(version + 1);
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+        await Assert.That(js.Removed).IsEmpty();
+        await Assert.That(errors).IsEmpty();
+    }
+
+    // --- Engine reset ---
+
+    [Test]
+    public async Task Reset_Draws_Every_Drawn_Chart_Again_And_Pushes_The_Order()
+    {
+        // The GL context was lost with three charts drawn: they come back
+        // in catalog order, the saved order is pushed after them, and the
+        // chips never blink off. Nothing is written.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b", "osm"], order: ["sk-b", "osm", "sk-a"]);
+        var (ctrl, js, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync(OnlineList("sk-a", "sk-b"));
+        js.Added.Clear();
+        int writes = settings.EnabledWrites + settings.QuickBarWrites + settings.OrderWrites;
+        int pushes = js.OrderPushes.Count;
+        int drawnChanges = 0;
+        ctrl.OnDrawnChanged = () => drawnChanges++;
+
+        await ctrl.ResetAsync();
+
+        await Assert.That(js.Added).IsEquivalentTo(["osm", "sk-a", "sk-b"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(js.OrderPushes.Count).IsEqualTo(pushes + 1);
+        await Assert.That(js.OrderPushes[^1]).IsEquivalentTo(["sk-b", "osm", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a", "sk-b"]);
+        await Assert.That(drawnChanges).IsEqualTo(0);
+        await Assert.That(settings.EnabledWrites + settings.QuickBarWrites + settings.OrderWrites).IsEqualTo(writes);
+    }
+
+    [Test]
+    public async Task Reset_Draws_Nothing_That_Is_Not_Wanted_Or_Drawable()
+    {
+        // A saved vector chart and an unlisted one stay off; with nothing
+        // drawn there is no order to push.
+        var saved = new ChartFakeSettings(enabled: ["v1", "sk-gone"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync([VectorChart("v1")]);
+
+        await ctrl.ResetAsync();
+
+        await Assert.That(js.AddAttempts).IsEqualTo(0);
+        await Assert.That(js.OrderPushAttempts).IsEqualTo(0);
+        await Assert.That(js.Removed).IsEmpty();
+    }
+
+    [Test]
+    public async Task Reset_Twice_Ends_As_One()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync(OnlineList("sk-a"));
+
+        await ctrl.ResetAsync();
+        await ctrl.ResetAsync();
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a", "sk-a", "sk-a"]);
+        await Assert.That(js.Removed).IsEmpty();
+    }
+
+    [Test]
+    public async Task Reset_With_An_Add_In_Flight_Removes_Before_It_Adds_Again()
+    {
+        // The add was out when the engine reset: it may have landed on the
+        // old engine (gone) or the new one (still there). The loop removes
+        // (a no-op in JS without a layer) and adds again, one call at a
+        // time, so either way exactly one layer ends up drawn.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+
+        var reset = ctrl.ResetAsync();
+        await Assert.That(js.Added).IsEquivalentTo(["sk-a"]);
+        js.AddGates.Remove("sk-a");
+        gate.SetResult();
+        await Task.WhenAll(restore, reset).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(js.Calls).IsEquivalentTo(["add:sk-a", "remove:sk-a", "add:sk-a"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task Reset_During_A_Retry_Wait_Tries_The_New_Engine_At_Once()
+    {
+        // The old engine refused the add while it went away, and the loop
+        // waits to retry when the engine resets: the wait ends at once (no
+        // clock moves here) and the chart is drawn on the new engine, after
+        // a remove, as for any call that may have landed either side.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        js.FailAdds = 1;
+        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+
+        var reset = ctrl.ResetAsync();
+        await Task.WhenAll(restore, reset).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(js.Calls).IsEquivalentTo(["add:sk-a", "remove:sk-a", "add:sk-a"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+    }
+
+    [Test]
+    public async Task A_Reset_Restarts_The_Retry_Schedule()
+    {
+        // Three refusals from the engine that is going leave the loop on
+        // its last wait; the new engine refuses once more while it starts.
+        // That is a first refusal on a fresh schedule, not a give-up.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        js.FailAdds = 4;
+        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+        for (int i = 0; i < 200 && js.AddAttempts < 3; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Yield();
+        }
+        await Assert.That(js.AddAttempts).IsEqualTo(3);
+
+        var reset = ctrl.ResetAsync();
+        await DriveAsync(Task.WhenAll(restore, reset));
+        FlushToasts();
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.GaveUp).IsEmpty();
+        await Assert.That(errors.Exists(e => e.msg.StartsWith("still could not", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task Reset_With_A_Remove_In_Flight_Removes_Again()
+    {
+        // The helm switched the chart off and the remove was out when the
+        // engine reset: it may have landed on the old engine only, so the
+        // loop removes once more and the chart ends off.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync(OnlineList("sk-a"));
+        var gate = new TaskCompletionSource();
+        js.RemoveGates["sk-a"] = gate;
+        var off = ctrl.ToggleAsync(Chart("sk-a", "sk-a"), false);
+
+        var reset = ctrl.ResetAsync();
+        js.RemoveGates.Remove("sk-a");
+        gate.SetResult();
+        await Task.WhenAll(off, reset).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(js.Calls).IsEquivalentTo(["add:sk-a", "remove:sk-a", "remove:sk-a"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Restore_Runs_An_Unknown_Ids_Loop_That_Gave_Up()
+    {
+        // The engine reset with an add out, the helm then switched the
+        // chart off and every remove was refused until the loop gave up.
+        // JS may still hold that layer: the next list runs its loop again.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+        var reset = ctrl.ResetAsync();
+        js.AddGates.Remove("sk-a");
+        js.FailRemoves = 4;
+        var off = ctrl.ToggleAsync(Chart("sk-a", "sk-a"), false);
+        gate.SetResult();
+        await DriveAsync(Task.WhenAll(restore, reset, off));
+        await Assert.That(ctrl.GaveUp).Contains("sk-a");
+
+        await ctrl.RestoreAsync(OfflineList());
+
+        await Assert.That(js.Removed).IsEquivalentTo(["sk-a"]);
+        await Assert.That(ctrl.GaveUp).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Tap_Is_Judged_By_The_Listed_Descriptor()
+    {
+        // A chip rendered before the list re-described the chart as vector
+        // tiles: the tap is refused by what the list says now. And the
+        // other way round, a chart the list now lists as raster is drawn.
+        var (ctrl, js, settings, _, errors) = New();
+        var raster = Chart("c1");
+        var vector = Chart("c1");
+        vector.Format = "pbf";
+        await ctrl.RestoreAsync([vector, Chart("c2")]);
+
+        await ctrl.ToggleAsync(raster, true);
+        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(["vector charts are not supported yet"]);
+        await Assert.That(settings.EnabledChartIds).IsEmpty();
+
+        var vectorC2 = Chart("c2");
+        vectorC2.Format = "pbf";
+        await ctrl.ToggleAsync(vectorC2, true);
+        await Assert.That(js.Added).IsEquivalentTo(["c2"]);
+    }
+
+    [Test]
+    public async Task A_Call_Refused_Before_The_Reset_Is_Tried_Again_At_Once()
+    {
+        // JS refused the add while the engine was going; the new engine is
+        // tried at once, not after the retry wait, and without a toast.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, errors) = New(saved);
+        var gate = new TaskCompletionSource();
+        js.AddGates["sk-a"] = gate;
+        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+        var reset = ctrl.ResetAsync();
+        js.AddGates.Remove("sk-a");
+
+        gate.SetException(new Microsoft.JSInterop.JSException("context lost"));
+        await Task.WhenAll(restore, reset).WaitAsync(TimeSpan.FromSeconds(10));
+        FlushToasts();
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task Reset_After_The_Page_Went_Does_Nothing()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        var (ctrl, js, _, _, _) = New(saved);
+        await ctrl.RestoreAsync(OnlineList("sk-a"));
+        ctrl.MarkDisposed();
+
+        await ctrl.ResetAsync();
+
+        await Assert.That(js.AddAttempts).IsEqualTo(1);
     }
 }

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
@@ -28,36 +30,37 @@ public sealed class NoteApi : INoteApi
         ResourceHttp.GetResourcesAsync<SignalkNote>(
             _http, _baseUrl.Combine(SignalKUrls.NotesPath), _logger, ResourceNormalizer.Note, ct);
 
-    public Task<ApiResult<string>> CreateAsync(string title, string description, double lat, double lon, CancellationToken ct = default)
-    {
-        // Stamp createdAt on first PUT so the note popup can show
-        // "when did this appear" without standing up a sidecar
-        // resource. ISO-8601 UTC ("o" format) round-trips through
-        // System.Text.Json's DateTime parser unambiguously. Notes
-        // authored by peer SignalK clients won't carry this and the
-        // UI renders a dash; that's the honest "we don't know".
-        var body = new
-        {
-            title,
-            description,
-            position = new { latitude = lat, longitude = lon },
-            createdAt = _time.GetUtcNow().UtcDateTime.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-        };
-        var url = _baseUrl.Combine(SignalKUrls.NotesPath);
-        return ResourceHttp.PostCreateAsync(_http, url, body, ct);
-    }
+    public Task<ApiResult<SignalkNote>> GetAsync(string id, CancellationToken ct = default) =>
+        ResourceHttp.GetResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Note(id)), _logger, json => Read(id, json), ct);
 
-    public Task<ApiResult> UpdateAsync(SignalkNote note, string title, string? description, CancellationToken ct = default)
-    {
-        // SignalK replaces the whole resource on PUT (no PATCH), so the
-        // edit goes over the stored note: position, createdAt ("when was
-        // this pinned", not "when did the title change"), mimeType, url
-        // and other clients' fields all round-trip unchanged.
-        if (note.Position is null) return Task.FromResult(ApiResult.Fail("note has no position"));
-        var body = ResourceBodyMerge.Merge(note, new { title, description });
-        var url = _baseUrl.Combine(SignalKUrls.Note(note.Id));
-        return ResourceHttp.PutAsync(_http, url, body, ct);
-    }
+    private static SignalkNote? Read(string id, JsonElement value) =>
+        ResourceNormalizer.Read<SignalkNote>(value) is { } note ? ResourceNormalizer.Note(id, note) : null;
+
+    public Task<ResourceWriteResult<SignalkNote>> CreateAsync(NewNote note, CancellationToken ct = default) =>
+        ChartPosition.IsValid(note.Latitude, note.Longitude)
+            ? PutAsync(note.Id, new
+            {
+                title = note.Title,
+                description = note.Description,
+                // The server refuses a note's longitude past 180, unlike that
+                // of the other resources.
+                position = new { latitude = note.Latitude, longitude = ChartPosition.WithinHalfTurn(note.Longitude) },
+                // For the popup's "when did this appear". Not of the schema;
+                // the server keeps fields it does not know.
+                createdAt = SignalkTimestamp.FormatUtc(_time.GetUtcNow().UtcDateTime),
+            }, ct)
+            : Task.FromResult(ResourceWriteResult<SignalkNote>.Refused("its position is not on the chart"));
+
+    // SignalK replaces the whole resource on PUT (no PATCH), so the edit goes
+    // over the stored note: position, createdAt ("when was this pinned", not
+    // "when did the title change"), mimeType, url and other clients' fields all
+    // round-trip unchanged.
+    public Task<ResourceWriteResult<SignalkNote>> UpdateAsync(SignalkNote note, string? title, string? description,
+        CancellationToken ct = default) =>
+        PutAsync(note.Id, ResourceBodyMerge.Merge(note, new { title, description }), ct);
+
+    private Task<ResourceWriteResult<SignalkNote>> PutAsync(string id, object body, CancellationToken ct) =>
+        ResourceHttp.PutResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Note(id)), body, json => Read(id, json), ct);
 
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Note(id)), ct);

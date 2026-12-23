@@ -91,6 +91,10 @@ public sealed class AnchorPanelReopenPolicy
     /// radius: don't reopen it for that pin again on this page.</summary>
     public void MarkDismissed(double lat, double lon) => _dismissedPin = (lat, lon);
 
+    /// <summary>The helm drops anew: the reminder is due for that anchor,
+    /// also at the spot of one it was closed for.</summary>
+    public void ForgetDismissal() => _dismissedPin = null;
+
     private static bool SamePin((double Lat, double Lon) pin, double lat, double lon) =>
         GeoMath.HaversineMeters(pin.Lat, pin.Lon, lat, lon) <= DismissMatchMeters;
 }

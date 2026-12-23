@@ -1470,13 +1470,279 @@ public class AisLayerControllerTests
         await Assert.That(v.OwnCpaPointLat).IsNotNull();
         await Assert.That(v.ColregsGiveWay).IsTrue();
     }
+
+    // --- ResetAsync ------------------------------------------------------
+
+    /// <summary>The <c>updateAisTargets</c> payloads a recording module
+    /// received, in order.</summary>
+    private static AisUpdatePayload[] AisPushes(RecordingJsRef js) =>
+        js.Calls.Where(c => c.id == "updateAisTargets").Select(c => (AisUpdatePayload)c.args[0]!).ToArray();
+
+    [Test]
+    public async Task Reset_Sends_A_Full_Snapshot_Of_Every_Target_With_Its_Band_And_Trail()
+    {
+        // A GL context loss in a crossing situation: the renderer comes
+        // back empty and the next push must carry every target in full,
+        // the crosser still in the alarm band, not a delta it can't apply.
+        var store = new AisStore();
+        double ownLat = 47.0, ownLon = 8.0;
+        SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 50);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.2, 8.2, name: "Far");
+        var js = new RecordingJsRef();
+        js.Returns["updateAisTargets"] = true;
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var svc = NewService(store, new MapAisJs(js), time: time);
+        await svc.PushAsync(OwnAt(ownLat, ownLon));
+        time.Advance(TimeSpan.FromSeconds(10));
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.21, 8.21, name: "Far");
+        await svc.PushAsync(OwnAt(ownLat, ownLon));
+        await Assert.That(AisPushes(js).Last().IsFull).IsFalse();
+        js.Calls.Clear();
+
+        await svc.ResetAsync(OwnAt(ownLat, ownLon));
+        await svc.ResetAsync(OwnAt(ownLat, ownLon));
+
+        var resets = AisPushes(js);
+        await Assert.That(resets.Length).IsEqualTo(2);
+        foreach (var u in resets)
+        {
+            await Assert.That(u.BaseSeq).IsEqualTo(AisUpdatePayload.FullSnapshot);
+            await Assert.That(u.Removed).IsEmpty();
+            await Assert.That(u.Vessels.Select(v => v.Context).Order())
+                .IsEquivalentTo(["vessels.urn:mrn:imo:mmsi:111", "vessels.urn:mrn:imo:mmsi:222"],
+                    TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            await Assert.That(u.Vessels.All(v => v.Static is not null && v.Trail is not null)).IsTrue();
+            var crosser = u.Vessels.Single(v => v.Context.EndsWith(":111"));
+            await Assert.That(crosser.CpaThreat).IsEqualTo("alarm");
+            await Assert.That(crosser.MarkerTone).IsEqualTo(AisTone.Danger);
+        }
+        // Idempotent: the second reset sends the same picture, one seq on.
+        await Assert.That(resets[1].Seq).IsEqualTo(resets[0].Seq + 1);
+        await Assert.That(resets[1].Vessels.OrderBy(v => v.Context).Select(Describe))
+            .IsEquivalentTo(resets[0].Vessels.OrderBy(v => v.Context).Select(Describe),
+                TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // The trail survived the reset: the far target's two fixes.
+        await Assert.That(resets[0].Vessels.Single(v => v.Context.EndsWith(":222")).Trail!.Length).IsEqualTo(4);
+    }
+
+    /// <summary>The drawn state of one target, trail included, as text
+    /// (record equality would compare the arrays by reference).</summary>
+    private static string Describe(AisVesselPayload v) =>
+        $"{(v with { Static = null, Trail = null })} {v.Static} {string.Join(",", v.Trail ?? [])}";
+
+    [Test]
+    public async Task Reset_After_The_Snapshot_Returns_To_Deltas()
+    {
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
+        var js = new FakeAisJs();
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var svc = NewService(store, js, time: time);
+        await svc.PushAsync(new NavigationData());
+
+        await svc.ResetAsync(new NavigationData());
+        time.Advance(TimeSpan.FromSeconds(10));
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
+        await svc.PushAsync(new NavigationData());
+
+        await Assert.That(js.Updates[1].IsFull).IsTrue();
+        await Assert.That(js.Updates[2].IsFull).IsFalse();
+        await Assert.That(js.Updates[2].BaseSeq).IsEqualTo(js.Updates[1].Seq);
+    }
+
+    [Test]
+    public async Task Reset_During_A_Push_Completes_Once_The_Snapshot_Is_Answered()
+    {
+        // The push in flight was answered by the renderer that lost its
+        // state: its "accepted" proves nothing, and the full snapshot
+        // follows at once rather than on the next 3 s tick. Awaiting the
+        // reset waits for that snapshot.
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
+        var js = new GatedAisJs();
+        var svc = NewService(store, js);
+        var first = svc.PushAsync(new NavigationData());
+
+        var reset = svc.ResetAsync(new NavigationData());
+        await Assert.That(reset.IsCompleted).IsFalse();
+        await Assert.That(js.Calls).IsEqualTo(1);
+        js.Gate.SetResult(true);
+        await reset;
+
+        await Assert.That(first.IsCompleted).IsTrue();
+        await Assert.That(js.Calls).IsEqualTo(2);
+        await Assert.That(js.Updates[0].IsFull).IsTrue();
+        await Assert.That(js.Updates[1].IsFull).IsTrue();
+        await Assert.That(js.Updates[1].Seq).IsEqualTo(js.Updates[0].Seq + 1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Delta_In_Flight_At_A_Reset_Is_Followed_By_One_Full_Snapshot(bool deltaAccepted)
+    {
+        // Under way, a delta is out when the context is lost. Whatever the
+        // old renderer answers, exactly one more call follows, a full
+        // snapshot: no full retry of the delta to the renderer that is
+        // gone, and no trust in its acceptance.
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
+        var js = new GatedAisJs { PassThrough = true };
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var svc = NewService(store, js, time: time);
+        await svc.PushAsync(new NavigationData());
+        js.PassThrough = false;
+        time.Advance(TimeSpan.FromSeconds(10));
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
+        var delta = svc.PushAsync(new NavigationData());
+
+        var reset = svc.ResetAsync(new NavigationData());
+        js.Gate.SetResult(deltaAccepted);
+        await reset;
+        await delta;
+
+        await Assert.That(js.Calls).IsEqualTo(3);
+        await Assert.That(js.Updates[1].IsFull).IsFalse();
+        await Assert.That(js.Updates[2].IsFull).IsTrue();
+        await Assert.That(js.Updates[2].Seq).IsEqualTo(js.Updates[1].Seq + (deltaAccepted ? 1 : 0));
+    }
+
+    [Test]
+    public async Task A_Push_That_Throws_During_A_Reset_Is_Followed_By_The_Snapshot()
+    {
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
+        var js = new GatedAisJs();
+        var svc = NewService(store, js);
+        var first = svc.PushAsync(new NavigationData());
+
+        var reset = svc.ResetAsync(new NavigationData());
+        js.Gate.SetException(new Microsoft.JSInterop.JSException("map gone"));
+        await reset;
+        await first;
+
+        // The snapshot went out (and failed the same way: the next tick
+        // sends a full snapshot again).
+        await Assert.That(js.Calls).IsEqualTo(2);
+        await Assert.That(js.Updates[1].IsFull).IsTrue();
+    }
+
+    // --- LatestTargets ----------------------------------------------------
+
+    [Test]
+    public async Task ThreatFromWireString_Reads_Back_Every_Band_And_Nothing_Else()
+    {
+        foreach (var t in Enum.GetValues<Cpa.Threat>())
+            await Assert.That(AisLayerController.ThreatFromWireString(AisLayerController.ThreatToWireString(t))).IsEqualTo(t);
+        await Assert.That(() => AisLayerController.ThreatFromWireString("Alarm")).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => AisLayerController.ThreatFromWireString("")).Throws<ArgumentOutOfRangeException>();
+    }
+
+    private static (string Context, string Band, bool Beacon)[] Latest(AisLayerController svc)
+    {
+        var list = new List<(string, string, bool)>();
+        foreach (var t in svc.LatestTargets) list.Add((t.Payload.Context, t.Payload.CpaThreat, t.Static.SartCategory is not null));
+        return [.. list.OrderBy(x => x.Item1)];
+    }
+
+    [Test]
+    public async Task LatestTargets_Follow_Every_Build_Even_One_The_Renderer_Refused()
+    {
+        // With its GPU context gone the chart refuses pushes; the
+        // relative plot reads the targets from here and must still see the
+        // crosser close in and the AIS-MOB beacon appear.
+        var store = new AisStore();
+        double ownLat = 47.0, ownLon = 8.0;
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.2, 8.2, name: "Far");
+        var js = new FakeAisJs();
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var svc = NewService(store, js, time: time);
+        await Assert.That(svc.LatestTargets.Count).IsEqualTo(0);
+        await svc.PushAsync(OwnAt(ownLat, ownLon));
+        await Assert.That(Latest(svc)).IsEquivalentTo([("vessels.urn:mrn:imo:mmsi:111", "none", false)]);
+
+        // Refused from now on: the old context answers nothing useful.
+        for (int i = 0; i < 10; i++) js.Answers.Enqueue(false);
+        time.Advance(TimeSpan.FromSeconds(10));
+        SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:222", ownLat, ownLon, aheadM: 50);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:972000001", 47.001, 8.001);
+        await svc.PushAsync(OwnAt(ownLat, ownLon));
+
+        await Assert.That(Latest(svc)).IsEquivalentTo(
+        [
+            ("vessels.urn:mrn:imo:mmsi:111", "none", false),
+            ("vessels.urn:mrn:imo:mmsi:222", "alarm", false),
+            ("vessels.urn:mrn:imo:mmsi:972000001", "none", true),
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task LatestTargets_Keeps_Every_Target_Through_A_Refused_Then_An_Accepted_Build_And_Enumerates_Without_Allocating()
+    {
+        var store = new AisStore();
+        for (int i = 0; i < 20; i++) SeedVessel(store, $"vessels.urn:mrn:imo:mmsi:{100 + i}", 47 + i * 0.001, 8.0);
+        var js = new FakeAisJs();
+        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var svc = NewService(store, js, time: time);
+        js.Answers.Enqueue(false);
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
+        time.Advance(TimeSpan.FromSeconds(10));
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
+
+        // A dictionary builds its values view once, on first use; after
+        // that a walk allocates nothing.
+        foreach (var _ in svc.LatestTargets) { }
+        int seen = 0;
+        long allocated = Allocations.MinOf(() =>
+        {
+            seen = 0;
+            foreach (var t in svc.LatestTargets) if (t.Payload.Lat > 0) seen++;
+        });
+
+        await Assert.That(seen).IsEqualTo(20);
+        await Assert.That(allocated).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task LatestTargets_Carry_When_They_Were_Built()
+    {
+        // The relative plot names an AIS picture that stopped updating.
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
+        var js = new FakeAisJs();
+        var start = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var time = new FakeTime(start);
+        var svc = NewService(store, js, time: time);
+        await Assert.That(svc.LatestTargets.BuiltAtUtc).IsNull();
+
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(svc.LatestTargets.BuiltAtUtc).IsEqualTo(start);
+
+        // Refused builds count: the targets are that fresh.
+        js.Answers.Enqueue(false);
+        js.Answers.Enqueue(false);
+        time.Advance(TimeSpan.FromSeconds(10));
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(svc.LatestTargets.BuiltAtUtc).IsEqualTo(start.AddSeconds(10));
+    }
 }
 
 internal sealed class GatedAisJs : IMapAisJs
 {
     public TaskCompletionSource<bool> Gate { get; } = new();
     public int Calls;
-    public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) { Calls++; return Gate.Task; }
+    public List<AisUpdatePayload> Updates { get; } = [];
+    /// <summary>Answer "accepted" at once instead of waiting on the gate.</summary>
+    public bool PassThrough { get; set; }
+    public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
+    {
+        Calls++;
+        Updates.Add(update);
+        return PassThrough ? Task.FromResult(true) : Gate.Task;
+    }
     public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
     public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
     public Task SetAisLabelsVisibleAsync(bool visible) => Task.CompletedTask;

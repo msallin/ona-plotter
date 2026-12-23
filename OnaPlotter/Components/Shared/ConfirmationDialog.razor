@@ -1,5 +1,7 @@
+@using Microsoft.AspNetCore.Components.Routing
 @using OnaPlotter.Services
 @inject IConfirmationService Confirm
+@inject NavigationManager Navigation
 @implements IDisposable
 
 @* Global confirmation modal. Hosted once from MainLayout so every
@@ -21,7 +23,10 @@
                           Cancel. Picks the set of checked options
                           on Export; null on Cancel/Esc.
    Enter-to-submit on the input lets the helm rename things without
-   reaching for the OK button, same muscle memory as window.prompt. *@
+   reaching for the OK button, same muscle memory as window.prompt.
+
+   A question goes with the page that asked it, as if cancelled: answered on
+   another page it would change what the helm no longer sees. *@
 
 @if (Confirm.IsPending)
 {
@@ -117,8 +122,31 @@
     private ElementReference _inputRef;
     private bool _needsFocus;
 
-    protected override void OnInitialized() => Confirm.OnChanged += OnStateChanged;
-    public void Dispose() => Confirm.OnChanged -= OnStateChanged;
+    // The page shown, without its query, which a page changes for itself.
+    private string _page = "";
+
+    protected override void OnInitialized()
+    {
+        _page = PageOf(Navigation.Uri);
+        Confirm.OnChanged += OnStateChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    public void Dispose()
+    {
+        Confirm.OnChanged -= OnStateChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+
+    private static string PageOf(string uri) => new Uri(uri).AbsolutePath;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        string page = PageOf(e.Location);
+        if (page == _page) return;
+        _page = page;
+        if (Confirm.IsPending) Confirm.Resolve(false);
+    }
 
     private void OnStateChanged()
     {

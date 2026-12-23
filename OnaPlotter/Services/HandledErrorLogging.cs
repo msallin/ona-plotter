@@ -21,5 +21,5 @@ public static class HandledErrorLogging
     /// summary. The exception's type, message and stack follow the
     /// message in the browser console and the relayed entry.</summary>
     public static void LogHandledError(this ILogger logger, string message, Exception? exception = null)
-        => logger.LogError(exception, "{HandledError}", message);
+        => Engine.EngineLogging.LogHandledError(logger, message, exception);
 }

@@ -1,8 +1,16 @@
 namespace OnaPlotter.Services.Api;
 
+/// <summary>The server's place on the active route.</summary>
+/// <param name="Href">The route's resource path.</param>
+/// <param name="PointIndex">0-based index of the next waypoint in the
+/// direction of travel: with <paramref name="Reverse"/>, 0 is the route's
+/// last stored point. Null when the server does not tell it.</param>
+/// <param name="Reverse">The route is followed from its end.</param>
+public sealed record ActiveRoutePoint(string Href, int? PointIndex, bool Reverse);
+
 /// <summary>
 /// Controls the active navigation course: set destination to a waypoint,
-/// activate a saved route, clear course, advance to next waypoint.
+/// activate a saved route, clear course, change the leg.
 ///
 /// Every method is a thin PUT/DELETE over the SignalK v2
 /// <c>/navigation/course</c> endpoint family - OnaPlotter does NOT
@@ -19,25 +27,24 @@ public interface ICourseApi
 
     /// <summary>Activates a saved route so SignalK will drive the
     /// active-course delta stream through it leg-by-leg. Sets the active
-    /// waypoint to <paramref name="pointIndex"/> (0-based). Matches the
-    /// shape peer SignalK clients send so every client can start the
-    /// same route.</summary>
+    /// waypoint to <paramref name="pointIndex"/> (0-based, in the
+    /// direction of travel). Matches the shape peer SignalK clients send
+    /// so every client can start the same route.</summary>
     Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0,
         bool reverse = false, CancellationToken ct = default);
 
-    /// <summary>Advances the active route to the next waypoint. PUT with
-    /// an empty body; the server increments its own pointIndex. Used by
-    /// the Next-WP button on the APPROACH alarm banner so the helm can
-    /// confirm "arrived, on to the next leg" in one tap.</summary>
-    Task<ApiResult> AdvanceActiveRouteAsync(CancellationToken ct = default);
-
-    /// <summary>Jumps the active route to an absolute leg index. Used by
-    /// the "tap a WP on the route polyline to skip to it" gesture so the
-    /// helm can re-route inside an active route without dropping it.
-    /// <paramref name="pointIndex"/> is 0-based; the server clamps to
+    /// <summary>Jumps the active route to an absolute leg index. A move
+    /// the helm asks for goes through
+    /// <see cref="RouteLegMoves.MoveLegAsync"/>, which checks the leg first.
+    /// <paramref name="pointIndex"/> is 0-based, in the direction of travel
+    /// (see <see cref="ActiveRoutePoint"/>); the server clamps to
     /// the valid range and recomputes nextPoint / previousPoint /
     /// calcValues for the new leg.</summary>
     Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default);
+
+    /// <summary>The leg the server is on; a success with a null value when
+    /// no route is active.</summary>
+    Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default);
 
     Task<ApiResult> ClearAsync(CancellationToken ct = default);
 }

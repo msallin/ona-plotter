@@ -8,7 +8,7 @@
     "test": "playwright test",
     "test:smoke": "playwright test smoke.spec.js",
     "test:fuzz": "playwright test fuzz.spec.js",
-    "install:deps": "playwright install chromium",
+    "install:deps": "playwright install chromium webkit",
     "screenshots": "playwright test -c playwright.screenshots.config.js"
   },
   "devDependencies": {

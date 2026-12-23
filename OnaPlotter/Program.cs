@@ -6,6 +6,7 @@ using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Auth;
+using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.Places;
 using OnaPlotter.Services.Pois;
@@ -68,10 +69,13 @@ builder.Services.AddSingleton<IMarinePoiSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
 builder.Services.AddSingleton<IServerSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
+builder.Services.AddSingleton<IMapEngineSettings>(
+    sp => sp.GetRequiredService<IAppSettings>());
 // In-progress route-edit snapshots survive a page reload via
 // localStorage. The store is consulted on app start so a save that
 // failed mid-edit (no network, not logged in, accidental refresh)
 // can be recovered rather than silently lost.
+builder.Services.AddSingleton<ITabHolds, TabHolds>();
 builder.Services.AddSingleton<IRouteDraftStore, RouteDraftStore>();
 // Detected once per session (navigator.hardwareConcurrency + UA).
 // Drives renderer / tile-prefetch decisions; no user-facing knob.
@@ -115,11 +119,10 @@ builder.Services.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
 // Pauses the plugin with Harbor mode and reports its pause to the map.
 builder.Services.AddSingleton<CollisionAlertsPauseService>();
 builder.Services.AddSingleton<IAlarmRule, CpaAlarmRule>();
-// RegionStore subscribes to ResourceStore on construction, so
-// HazardousRegionAlarmRule sees fresh regions with Map unmounted.
-builder.Services.AddSingleton<RegionStore>();
 builder.Services.AddSingleton<IRegionStore>(
-    sp => sp.GetRequiredService<RegionStore>());
+    sp => sp.GetRequiredService<ResourceStore>());
+builder.Services.AddSingleton<RegionFlawNotices>();
+builder.Services.AddSingleton<UnusableResourceNotices>();
 builder.Services.AddSingleton<IAlarmRule, HazardousRegionAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, WindShiftAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, WaypointApproachAlarmRule>();
@@ -166,6 +169,7 @@ builder.Services.AddScoped(sp =>
         warning: msg => toasts.Warning(msg),
         sp.GetRequiredService<TimeProvider>());
 });
+builder.Services.AddScoped<OnaPlotter.Services.Map.AnchorDropFlow>();
 builder.Services.AddSingleton<INotificationsApi, NotificationsApi>();
 
 // Survives a reload so the MOB chart marker reappears (signalk-server drops the POSTed position).
@@ -193,10 +197,19 @@ builder.Services.AddSingleton<IRadarApi, RadarApi>();
 // Radar status / range from the stream (radars.*.controls.*), written by
 // SignalkClient's dispatcher and read by RadarOverlayManager.
 builder.Services.AddSingleton<RadarStateStore>();
-// The host's module ref is wired by the page once the JS module loads.
+// The manager drives one switchable host for the app's life; the map
+// engine factory attaches the running engine's host to it (Leaflet: the
+// JS host, given its module once the page has imported it).
 builder.Services.AddSingleton<JsRadarOverlayHost>();
+builder.Services.AddSingleton<SwitchableRadarOverlayHost>();
 builder.Services.AddSingleton<IRadarOverlayHost>(
-    sp => sp.GetRequiredService<JsRadarOverlayHost>());
+    sp => sp.GetRequiredService<SwitchableRadarOverlayHost>());
+// Chart engine seam: the factory builds the Map page's surfaces, the
+// holder publishes them to the topbar.
+builder.Services.AddScoped<OnaPlotter.Services.Js.MapSurfacesHolder>();
+builder.Services.AddScoped<OnaPlotter.Services.Js.IMapSurfacesHolder>(
+    sp => sp.GetRequiredService<OnaPlotter.Services.Js.MapSurfacesHolder>());
+builder.Services.AddScoped<OnaPlotter.Services.Js.MapEngineFactory>();
 builder.Services.AddSingleton<RadarOverlayManager>();
 // Optional: detects sbender9/signalk-buddylist-plugin at runtime.
 builder.Services.AddSingleton<IBuddyListApi, BuddyListApi>();

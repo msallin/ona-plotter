@@ -3,20 +3,19 @@
 // SignalK server required - these test UI-only flows (dialogs,
 // panels, navigation) that don't need live data to open/close.
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 import { collectErrors, waitForMapReady } from './helpers.js';
 
 /** Right-clicks the middle of the chart and waits for the context menu.
- * waitForMapReady only waits for the app shell plus a fixed settle delay,
- * which a cold WebKit can outlast before Map.razor reaches initMap; a
- * right-click then lands on a bare div with no handler. initMap creates
- * the Leaflet container and registers the contextmenu handler in one
- * synchronous call, so the leaflet-container class is the signal that the
- * handler is attached. The menu itself takes a JS -> .NET -> render round
- * trip that can queue behind the map bootstrap, hence the default expect
- * timeout rather than a tighter one. */
+ * A right-click before the engine attached its input handlers lands on a
+ * bare div with no handler. The engine marks its container
+ * [data-ona-map] once they, the contextmenu one among them, are
+ * attached (before waitForMapReady's data-map-ready), so that attribute
+ * is the signal for a caller that did not wait. The menu itself takes a
+ * JS -> .NET -> render round trip, hence the default expect timeout
+ * rather than a tighter one. */
 async function openMapContextMenu(page) {
-    const map = page.locator('#mapDiv.leaflet-container');
+    const map = page.locator('[data-ona-map]');
     await expect(map).toBeVisible({ timeout: 30_000 });
     const box = await map.boundingBox();
     if (!box) throw new Error('map not laid out');
@@ -178,7 +177,7 @@ test('keyboard shortcut ? opens and Esc closes the shortcut overlay', async ({ p
     await waitForMapReady(page);
     // Wait for the JS keyboard listener to actually attach.
     // Map.razor.OnAfterRenderAsync calls enableKeyboardShortcuts AFTER
-    // initMap + many other async setup steps, so '.leaflet-container'
+    // initMap + many other async setup steps, so '[data-ona-map]'
     // is in the DOM well before the listener exists. The handler
     // stamps html[data-ona-key-shortcuts="on"] when it attaches; wait
     // for that as the deterministic ready signal.

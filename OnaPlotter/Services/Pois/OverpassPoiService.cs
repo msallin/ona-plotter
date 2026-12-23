@@ -22,7 +22,7 @@ namespace OnaPlotter.Services.Pois;
 /// the new one waits.</para>
 ///
 /// <para>Failure handling matches <see cref="IMarinePoiService"/>:
-/// every transient error path returns an empty list. Logged at
+/// every transient error path returns null. Logged at
 /// warning so a deploy regression shows up in the SK server log via
 /// <see cref="OnaPlotter.Services.ClientErrorRelay"/>, but never
 /// throws into the controller (which would crash the layer toggle).</para>
@@ -59,13 +59,13 @@ public sealed class OverpassPoiService : IMarinePoiService
         _endpoint = endpoint;
     }
 
-    public async Task<IReadOnlyList<MarinePoi>> FetchAsync(
+    public async Task<MarinePoiAnswer?> FetchAsync(
         double south, double west, double north, double east,
         IReadOnlySet<MarinePoiCategory> categories,
         CancellationToken ct = default)
     {
         var query = OverpassQueryBuilder.Build(south, west, north, east, categories);
-        if (query is null) return [];
+        if (query is null) return new([], Complete: true);
 
         // Linked CTS so an external cancel (helm panned again) wins
         // immediately, but the call also self-times-out at CallTimeout
@@ -86,7 +86,7 @@ public sealed class OverpassPoiService : IMarinePoiService
         }
         catch (OperationCanceledException)
         {
-            return [];
+            return null;
         }
         try
         {
@@ -94,7 +94,7 @@ public sealed class OverpassPoiService : IMarinePoiService
         }
         catch (OperationCanceledException)
         {
-            return [];
+            return null;
         }
         finally
         {
@@ -102,7 +102,7 @@ public sealed class OverpassPoiService : IMarinePoiService
         }
     }
 
-    private async Task<IReadOnlyList<MarinePoi>> DoFetchAsync(string query, CancellationToken ct)
+    private async Task<MarinePoiAnswer?> DoFetchAsync(string query, CancellationToken ct)
     {
         // Overpass takes the QL string in the POST body under the
         // "data" form field. Documented at the wiki link in
@@ -119,15 +119,14 @@ public sealed class OverpassPoiService : IMarinePoiService
         }
         catch (TaskCanceledException)
         {
-            // External cancel (helm panned) or our timeout. Either way:
-            // empty list, the next moveend tick will retry from cache
-            // first and only fetch if the bbox actually changed.
-            return [];
+            // External cancel (helm panned) or our timeout: the next
+            // viewport report asks again.
+            return null;
         }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning("[marine-poi] overpass http failed: {Message}", ex.Message);
-            return [];
+            return null;
         }
 
         using (response)
@@ -139,14 +138,14 @@ public sealed class OverpassPoiService : IMarinePoiService
                 // is visible without spamming.
                 _logger.LogWarning("[marine-poi] overpass returned HTTP {Code}",
                     (int)response.StatusCode);
-                return [];
+                return null;
             }
 
             OverpassResponse? parsed;
             try
             {
                 var json = await response.Content.ReadAsStringAsync(ct);
-                if (string.IsNullOrWhiteSpace(json)) return [];
+                if (string.IsNullOrWhiteSpace(json)) return null;
                 parsed = JsonSerializer.Deserialize(json, OnaJsonContext.Default.OverpassResponse);
             }
             catch (Exception ex) when (ex is JsonException
@@ -154,14 +153,18 @@ public sealed class OverpassPoiService : IMarinePoiService
                                           or IOException)
             {
                 _logger.LogWarning("[marine-poi] overpass read/parse failed: {Message}", ex.Message);
-                return [];
+                return null;
             }
             catch (TaskCanceledException)
             {
-                return [];
+                return null;
             }
 
-            return OverpassResponseParser.Parse(parsed, _time.GetUtcNow().UtcDateTime);
+            // Overpass answers 200 also when the query ran out of time or
+            // memory, with whatever it had found by then.
+            bool gaveUp = parsed?.Remark?.Contains("error", StringComparison.OrdinalIgnoreCase) == true;
+            if (gaveUp) _logger.LogWarning("[marine-poi] overpass gave up: {Remark}", parsed!.Remark);
+            return new(OverpassResponseParser.Parse(parsed, _time.GetUtcNow().UtcDateTime), Complete: !gaveUp);
         }
     }
 }

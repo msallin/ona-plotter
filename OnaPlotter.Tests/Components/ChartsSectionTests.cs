@@ -138,4 +138,101 @@ public class ChartsSectionTests
 
         await Assert.That(captured!.Value.direction).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task Vector_Chart_Row_Greyed_With_Badge_And_Disabled_Checkbox()
+    {
+        // A pbf chart is listed so the helm sees the server has it, but
+        // cannot be ticked: the badge says why. The raster row beside it
+        // is unchanged.
+        using var ctx = new Bunit.BunitContext();
+        var vector = new SignalkChart
+        {
+            Identifier = "v", Name = "Vector", Type = "tilelayer", Format = "pbf",
+            TilemapUrl = "/signalk/chart-tiles/v/{z}/{x}/{y}",
+        };
+        var charts = new[] { Chart("a", "A"), vector };
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, charts)
+            .Add(x => x.Enabled, new HashSet<string>())
+            // The persisted quick-bar set names the vector chart.
+            .Add(x => x.QuickBarCharts, new HashSet<string> { "a", "v" }));
+        cut.Find(".section-toggle").Click();
+
+        var rows = cut.FindAll(".chart-item");
+        var raster = rows[0];
+        var vec = rows[1];
+        await Assert.That(raster.ClassList.Contains("chart-item-unsupported")).IsFalse();
+        await Assert.That(raster.QuerySelector(".chart-format-badge")).IsNull();
+        var rasterBox = raster.QuerySelector("input[type=checkbox]")!;
+        await Assert.That(rasterBox.HasAttribute("disabled")).IsFalse();
+        await Assert.That(rasterBox.HasAttribute("checked")).IsTrue();
+
+        await Assert.That(vec.ClassList.Contains("chart-item-unsupported")).IsTrue();
+        await Assert.That(vec.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("Vector");
+        await Assert.That(vec.GetAttribute("title")).IsEqualTo("Vector: vector charts are not supported yet");
+        // Visible text too: the helm's touch screens show no tooltip.
+        await Assert.That(vec.QuerySelector(".chart-refusal")!.TextContent).IsEqualTo("vector charts are not supported yet");
+        await Assert.That(raster.QuerySelector(".chart-refusal")).IsNull();
+        var vecBox = vec.QuerySelector("input[type=checkbox]")!;
+        await Assert.That(vecBox.HasAttribute("disabled")).IsTrue();
+        await Assert.That(vecBox.HasAttribute("checked")).IsFalse();
+    }
+
+    // ---- Saved, not drawn ----
+
+    [Test]
+    public async Task Saved_Not_Drawn_Rows_Show_Why_And_Remove_Fires_The_Id()
+    {
+        // The server is down: the saved chart has no row of its own to
+        // untick, so its "saved, not drawn" row carries a Remove.
+        using var ctx = new Bunit.BunitContext();
+        string? removed = null;
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, new[] { Chart("osm", "OSM") })
+            .Add(x => x.Enabled, new HashSet<string> { "osm" })
+            .Add(x => x.SavedNotDrawn, new[]
+            {
+                new OnaPlotter.Services.Map.ChartLayerController.SavedChart("sk-a", "sk-a", "not offered by the server right now"),
+            })
+            .Add(x => x.OnRemoveSaved, EventCallback.Factory.Create<string>(this, id => removed = id)));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.Find(".chart-saved-title").TextContent).IsEqualTo("Saved, not drawn");
+        var row = cut.Find(".chart-saved-item");
+        await Assert.That(row.QuerySelector(".chart-name")!.TextContent).IsEqualTo("sk-a");
+        await Assert.That(row.QuerySelector(".chart-desc")!.TextContent).IsEqualTo("not offered by the server right now");
+        // The saved row is not a chart row (those count the catalogue).
+        await Assert.That(cut.FindAll(".chart-item").Count).IsEqualTo(1);
+
+        row.QuerySelector(".chart-saved-remove")!.Click();
+        await Assert.That(removed).IsEqualTo("sk-a");
+    }
+
+    [Test]
+    public async Task Section_Shows_For_Saved_Rows_Alone()
+    {
+        // Nothing listed in view, but a saved chart can't be drawn: the
+        // section still shows, so the helm can remove it.
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, Array.Empty<SignalkChart>())
+            .Add(x => x.Enabled, new HashSet<string>())
+            .Add(x => x.SavedNotDrawn, new[]
+            {
+                new OnaPlotter.Services.Map.ChartLayerController.SavedChart("v1", "Vector", "vector charts are not supported yet"),
+            }));
+
+        await Assert.That(cut.FindAll(".section-toggle").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task No_Saved_Rows_Without_Saved_Undrawn_Charts()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Chart("a", "A")], ["a"]);
+
+        await Assert.That(cut.FindAll(".chart-saved-title").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".chart-saved-item").Count).IsEqualTo(0);
+    }
 }

@@ -4,5 +4,8 @@
   "private": true,
   "type": "module",
   "description": "Posts canned SignalK deltas for OnaPlotter dev.",
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {}
 }

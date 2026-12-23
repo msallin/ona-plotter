@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Engine.Radar;
 
 namespace OnaPlotter.Services.Radar;
 
@@ -19,6 +20,9 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost, IDisposable
     private DotNetObjectReference<JsRadarOverlayHost>? _selfRef;
 
     public event Action<string, string>? SpokeStreamStateChanged;
+
+    /// <summary>Leaflet draws the radar overlay.</summary>
+    public string? Unavailable => null;
 
     /// <summary>Page-side wiring step: hand over the loaded module
     /// reference once it's available. Subsequent calls overwrite,
@@ -82,7 +86,7 @@ public sealed class JsRadarOverlayHost : IRadarOverlayHost, IDisposable
         catch (JSException) { return false; }
     }
 
-    /// <summary>Called by <c>radarLayer.js</c> when an overlay's spoke
+    /// <summary>Called by <c>radarSpokeSocket.js</c> when an overlay's spoke
     /// stream changes state (see <see cref="SpokeStreamState"/>).</summary>
     [JSInvokable]
     public void OnSpokeStreamState(string radarId, string state) =>

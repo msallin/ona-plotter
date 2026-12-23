@@ -8,11 +8,28 @@ namespace OnaPlotter.Models;
 /// When adding a property, compare it in
 /// <c>ChartListMerge.SameChart</c> too, or a re-fetched chart whose new
 /// field changed is taken for the one already listed.
+/// <para><see cref="RenderKind"/> and <see cref="IsOverlay"/> are worked out
+/// from the descriptor on their first read and stored, not recomputed on
+/// every read. Changing <see cref="Identifier"/>, <see cref="Type"/>,
+/// <see cref="Format"/> or a tile URL marks the chart for a fresh
+/// classification on the next read, so a value is never stale: a chart
+/// <c>ChartApi</c> deserialised and then resolved against the server
+/// origin classifies by its final URL. One mechanism, no call to forget.</para>
 /// </summary>
 public sealed class SignalkChart
 {
+    private string _identifier = "";
+    private string? _type;
+    private string? _format;
+    private string? _tilemapUrl;
+    private string? _url;
+
+    private bool _classified;
+    private ChartRenderKind _renderKind;
+    private bool _isOverlay;
+
     [JsonPropertyName("identifier")]
-    public string Identifier { get; set; } = "";
+    public string Identifier { get => _identifier; set { _identifier = value; _classified = false; } }
 
     [JsonPropertyName("name")]
     public string Name { get; set; } = "";
@@ -21,22 +38,22 @@ public sealed class SignalkChart
     public string? Description { get; set; }
 
     [JsonPropertyName("type")]
-    public string? Type { get; set; }
+    public string? Type { get => _type; set { _type = value; _classified = false; } }
 
     [JsonPropertyName("format")]
-    public string? Format { get; set; }
+    public string? Format { get => _format; set { _format = value; _classified = false; } }
 
     /// <summary>
     /// V1 tile URL template, e.g. "/signalk/chart-tiles/openseamap/{z}/{x}/{y}".
     /// </summary>
     [JsonPropertyName("tilemapUrl")]
-    public string? TilemapUrl { get; set; }
+    public string? TilemapUrl { get => _tilemapUrl; set { _tilemapUrl = value; _classified = false; } }
 
     /// <summary>
     /// V2 tile URL (same role as tilemapUrl).
     /// </summary>
     [JsonPropertyName("url")]
-    public string? Url { get; set; }
+    public string? Url { get => _url; set { _url = value; _classified = false; } }
 
     [JsonPropertyName("minzoom")]
     public int? MinZoom { get; set; }
@@ -145,28 +162,154 @@ public sealed class SignalkChart
     /// type "tilelayer", id "noaa-enc", url "/charts/noaa/{z}/{x}/{y}" -> base chart.</para>
     /// </summary>
     [JsonIgnore]
-    public bool IsOverlay =>
-        string.Equals(Type, "overlay", StringComparison.OrdinalIgnoreCase)
-        || HasIdToken("overlay")
-        || Identifier == OnaPlotter.Utilities.BuiltInCharts.OpenSeaMapIdentifier
-        || Identifier.Contains("seamark", StringComparison.OrdinalIgnoreCase)
-        || (GetTileUrl()?.Contains("/seamark/", StringComparison.OrdinalIgnoreCase) ?? false);
-
-    private static readonly char[] IdTokenDelimiters = ['-', '_', '.', ':'];
+    public bool IsOverlay
+    {
+        get
+        {
+            if (!_classified) Classify();
+            return _isOverlay;
+        }
+    }
 
     /// <summary>
-    /// True when <paramref name="token"/> is one of the delimiter-separated
-    /// words of <see cref="Identifier"/>, ignoring case.
+    /// How this chart's tiles would be drawn, from <see cref="Type"/>,
+    /// <see cref="Format"/> and the tile URL's file extension, all compared
+    /// case-insensitively. Ona draws <see cref="ChartRenderKind.RasterXyz"/>
+    /// only; see <see cref="IsRenderable"/>. A chart is refused only on
+    /// positive evidence that it is not raster: refusing a raster chart
+    /// costs the helm a chart, and tile servers name their tiles freely.
+    /// <list type="number">
+    /// <item>Type "mapstyleJSON" -> StyleJson. The other known non-tile
+    /// types ("tileJSON", "S-57", "WMS", "WMTS") -> Unsupported. Any other
+    /// type, known ("tilelayer", the MBTiles "overlay" / "baselayer") or not
+    /// ("raster", "xyz"), lets the format or extension decide.</item>
+    /// <item>An explicit format is strict: png / jpg / jpeg / webp / gif ->
+    /// RasterXyz, pbf / mvt -> VectorPbf, anything else -> Unsupported. The
+    /// media types the MBTiles spec also allows ("image/png", "image/jpg",
+    /// "application/x-protobuf", ...) count as their short form.</item>
+    /// <item>Without a format, the URL extension pbf / mvt -> VectorPbf and
+    /// json (a style or TileJSON document) -> Unsupported. Any other
+    /// extension (jpg90, png256, php, aspx, ...) or none (the plugin's own
+    /// "/signalk/chart-tiles/noaa/{z}/{x}/{y}") -> RasterXyz.</item>
+    /// </list>
+    /// <para>Example: type "tilelayer", format "PBF" -> VectorPbf;
+    /// no type or format, url "https://tile.openstreetmap.org/{z}/{x}/{y}.png" -> RasterXyz;
+    /// no format, url ".../{z}/{x}/{y}@2x.jpg90?access_token=t" -> RasterXyz;
+    /// no format, url ".../tile.php?z={z}&amp;x={x}&amp;y={y}" -> RasterXyz;
+    /// no format, url ".../{z}/{x}/{y}.mvt?key=k" -> VectorPbf;
+    /// type "raster", format "png" -> RasterXyz;
+    /// type "WMS", format "png" -> Unsupported.</para>
+    /// </summary>
+    [JsonIgnore]
+    public ChartRenderKind RenderKind
+    {
+        get
+        {
+            if (!_classified) Classify();
+            return _renderKind;
+        }
+    }
+
+    /// <summary>True when Ona can draw the chart, i.e. it is
+    /// <see cref="ChartRenderKind.RasterXyz"/>. Anything else is listed but
+    /// cannot be enabled.</summary>
+    [JsonIgnore]
+    public bool IsRenderable => RenderKind == ChartRenderKind.RasterXyz;
+
+    // Works out RenderKind and IsOverlay from the descriptor as it is now.
+    private void Classify()
+    {
+        string? tileUrl = GetTileUrl();
+        _renderKind = ClassifyRenderKind(_type, _format, tileUrl);
+        _isOverlay = ClassifyOverlay(_identifier, _type, tileUrl);
+        _classified = true;
+        ClassificationCount++;
+    }
+
+    /// <summary>How often this chart's descriptor has been classified, so
+    /// tests can pin "once per descriptor change, not once per read".</summary>
+    internal int ClassificationCount { get; private set; }
+
+    private static ChartRenderKind ClassifyRenderKind(string? type, string? format, string? tileUrl)
+    {
+        var t = type.AsSpan().Trim();
+        if (t.Equals("mapstyleJSON", StringComparison.OrdinalIgnoreCase)) return ChartRenderKind.StyleJson;
+        if (IsNonTileType(t)) return ChartRenderKind.Unsupported;
+        var f = format.AsSpan().Trim();
+        if (!f.IsEmpty)
+        {
+            if (IsAny(f, "png", "jpg", "jpeg", "webp", "gif",
+                    "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"))
+                return ChartRenderKind.RasterXyz;
+            if (IsAny(f, "pbf", "mvt", "application/x-protobuf", "application/vnd.mapbox-vector-tile"))
+                return ChartRenderKind.VectorPbf;
+            return ChartRenderKind.Unsupported;
+        }
+        var ext = TileUrlExtension(tileUrl);
+        if (IsAny(ext, "pbf", "mvt")) return ChartRenderKind.VectorPbf;
+        if (ext.Equals("json", StringComparison.OrdinalIgnoreCase)) return ChartRenderKind.Unsupported;
+        return ChartRenderKind.RasterXyz;
+    }
+
+    private static bool ClassifyOverlay(string identifier, string? type, string? tileUrl) =>
+        string.Equals(type, "overlay", StringComparison.OrdinalIgnoreCase)
+        || HasIdToken(identifier, "overlay")
+        || identifier == OnaPlotter.Utilities.BuiltInCharts.OpenSeaMapIdentifier
+        || identifier.Contains("seamark", StringComparison.OrdinalIgnoreCase)
+        || (tileUrl?.Contains("/seamark/", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    /// <summary>
+    /// True when <paramref name="token"/> is one of the '-' / '_' / '.' /
+    /// ':' delimited words of <paramref name="identifier"/>, ignoring case.
     /// <para>Example: "signalk-charts:depth_overlay" splits into
     /// "signalk", "charts", "depth", "overlay" -> matches "overlay".</para>
     /// </summary>
-    private bool HasIdToken(string token)
+    private static bool HasIdToken(string identifier, string token)
     {
-        foreach (var part in Identifier.Split(IdTokenDelimiters))
+        var id = identifier.AsSpan();
+        foreach (var part in id.SplitAny("-_.:"))
         {
-            if (part.Equals(token, StringComparison.OrdinalIgnoreCase)) return true;
+            if (id[part].Equals(token, StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
+    }
+
+    private static bool IsAny(ReadOnlySpan<char> value, params ReadOnlySpan<string> options)
+    {
+        foreach (var option in options)
+        {
+            if (value.Equals(option, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>True for a <see cref="Type"/> known not to describe an XYZ
+    /// tile layer: "mapstyleJSON", "tileJSON", "S-57", "WMS", "WMTS"
+    /// (case-insensitive, trimmed). Every other type, including one Ona
+    /// has never seen, is treated as a tile layer.</summary>
+    internal static bool IsNonTileType(string? type) => IsNonTileType(type.AsSpan().Trim());
+
+    private static bool IsNonTileType(ReadOnlySpan<char> trimmedType) =>
+        IsAny(trimmedType, "mapstyleJSON", "tileJSON", "S-57", "WMS", "WMTS");
+
+    /// <summary>
+    /// File extension of a tile URL template's last path segment, or empty
+    /// when it has none. Query string and fragment are ignored.
+    /// <para>Example: "https://t.example/{z}/{x}/{y}.PNG?key=a.b" -> "PNG";
+    /// "/signalk/chart-tiles/noaa/{z}/{x}/{y}" -> "";
+    /// "https://t.example/{z}/{x}/{y}@2x.webp" -> "webp";
+    /// "https://t.example/{z}/{x}/{y}.{ext}" -> "" (a placeholder says nothing).</para>
+    /// </summary>
+    private static ReadOnlySpan<char> TileUrlExtension(string? url)
+    {
+        var path = url.AsSpan();
+        int end = path.IndexOfAny('?', '#');
+        if (end >= 0) path = path[..end];
+        var segment = path[(path.LastIndexOf('/') + 1)..];
+        int dot = segment.LastIndexOf('.');
+        if (dot < 0 || dot == segment.Length - 1) return default;
+        var ext = segment[(dot + 1)..];
+        return ext.Contains('{') ? default : ext;
     }
 
     /// <summary>

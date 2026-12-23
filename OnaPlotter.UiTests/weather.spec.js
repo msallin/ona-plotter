@@ -5,8 +5,8 @@
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test weather.spec.js
 
-import { test, expect } from '@playwright/test';
-import { collectErrors, mockWeather, mockWeatherAbsent, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { test, expect } from './fixtures.js';
+import { CORS_HEADERS, collectErrors, mockWeather, mockWeatherAbsent, stubSelfDelta, twoFrames, waitForMapReady } from './helpers.js';
 
 const POSITION = [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }];
 // The poller ticks every 10 s; the first forecast follows the first fix.
@@ -14,7 +14,7 @@ const FORECAST_WAIT = { timeout: 25_000 };
 
 /** Right-click the chart off-centre (the boat sits in the middle). */
 async function openContextMenu(page) {
-    const map = page.locator('#mapDiv.leaflet-container');
+    const map = page.locator('[data-ona-map]');
     await expect(map).toBeVisible({ timeout: 30_000 });
     const box = await map.boundingBox();
     await map.click({ button: 'right', position: { x: box.width * 0.3, y: box.height * 0.35 } });
@@ -57,24 +57,41 @@ function warning(type, hoursFromNow = 6) {
     };
 }
 
+// A server that does run lends the page neither its AIS targets nor its
+// notifications: the CPA and MOB alarms they raise stay on top by design and
+// would cover the menu on a phone.
+test.beforeEach(async ({ page }) => {
+    await page.route(/\/signalk\/v1\/api\/vessels\/?(\?.*)?$/, route => route.fulfill({
+        status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}',
+    }));
+    await page.route(/\/signalk\/v2\/api\/notifications\/?(\?.*)?$/, route => (route.request().method() === 'GET'
+        ? route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}' })
+        : route.fallback()));
+});
+
 test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     const unexpected = await mockWeatherAbsent(page);
     await stubSelfDelta(page, POSITION);
+    await page.clock.install();
+    const probe = page.waitForResponse(/\/weather\/_providers/);
 
     await page.goto('map');
     await waitForMapReady(page);
-    // Long enough for the boot probe and one more tick with the position.
-    await page.waitForTimeout(12_000);
+    await probe;
+    await expect(page.locator('.hud-position')).toContainText('43');
+    await twoFrames(page);
+    // The app's next look, now with a provider list and a position.
+    await page.clock.fastForward(10_000);
 
     await expect(page.locator('.hud-wx-card')).toHaveCount(0);
     await openContextMenu(page);
     await expect(page.locator('.ctx-menu-item', { hasText: 'Forecast here' })).toHaveCount(0);
-    expect(unexpected, 'weather requests besides _providers').toEqual([]);
 
     await page.goto('');
     await waitForMapReady(page);
     await expect(page.locator('.dash-weather')).toHaveCount(0);
+    expect(unexpected, 'weather requests besides _providers').toEqual([]);
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
@@ -236,12 +253,17 @@ test('provider without warnings (open-meteo 400): no WEATHER banner', async ({ p
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page);
     await stubSelfDelta(page, POSITION);
+    await page.clock.install();
+    const answered = page.waitForResponse(/\/weather\/warnings/);
 
     await page.goto('map');
     await waitForMapReady(page);
-    // The warnings request goes out right after the forecast.
     await expect(page.locator('.hud-wx-summary')).toContainText('kn', FORECAST_WAIT);
-    await page.waitForTimeout(1500);
+    expect((await answered).status()).toBe(400);
+    await twoFrames(page);
+    // The alarms are looked at once a second.
+    await page.clock.runFor(2_000);
+    await twoFrames(page);
 
     await expect(page.locator('.alarm-banner', { hasText: 'WEATHER' })).toHaveCount(0);
     await assertBlazorErrorNotVisible();

@@ -21,7 +21,7 @@ namespace OnaPlotter.Tests;
 /// code under test has started so far.
 /// </para>
 /// </summary>
-internal sealed class TimerAwareFakeTimeProvider(DateTimeOffset startDateTime)
+internal class TimerAwareFakeTimeProvider(DateTimeOffset startDateTime)
     : FakeTimeProvider(startDateTime)
 {
     /// <summary>Safety net for a wait that never completes. Generous
@@ -31,6 +31,8 @@ internal sealed class TimerAwareFakeTimeProvider(DateTimeOffset startDateTime)
 
     private readonly Lock _gate = new();
     private readonly List<(int Target, TaskCompletionSource Signal)> _waiters = [];
+    private readonly List<(TimeSpan DueTime, int Target, TaskCompletionSource Signal)> _dueWaiters = [];
+    private readonly Dictionary<TimeSpan, int> _createdByDue = [];
     private int _created;
 
     /// <summary>Number of timers created so far.</summary>
@@ -56,6 +58,15 @@ internal sealed class TimerAwareFakeTimeProvider(DateTimeOffset startDateTime)
                     _waiters.RemoveAt(i);
                 }
             }
+            int byDue = _createdByDue[dueTime] = _createdByDue.GetValueOrDefault(dueTime) + 1;
+            for (int i = _dueWaiters.Count - 1; i >= 0; i--)
+            {
+                if (_dueWaiters[i].DueTime == dueTime && _dueWaiters[i].Target <= byDue)
+                {
+                    ready.Add(_dueWaiters[i].Signal);
+                    _dueWaiters.RemoveAt(i);
+                }
+            }
         }
         foreach (var signal in ready) signal.TrySetResult();
         return timer;
@@ -76,6 +87,22 @@ internal sealed class TimerAwareFakeTimeProvider(DateTimeOffset startDateTime)
             // test's next step (an Advance) inline before it returns.
             signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _waiters.Add((count, signal));
+        }
+        return signal.Task.WaitAsync(timeout ?? DefaultTimeout);
+    }
+
+    /// <summary>Completes once the <paramref name="occurrence"/>-th timer
+    /// armed with exactly <paramref name="dueTime"/> exists: a way to wait
+    /// for one particular wait of the code under test (its hold, its
+    /// backoff) whatever other timers it arms around it.</summary>
+    public Task WaitForTimerAsync(TimeSpan dueTime, int occurrence, TimeSpan? timeout = null)
+    {
+        TaskCompletionSource signal;
+        lock (_gate)
+        {
+            if (_createdByDue.GetValueOrDefault(dueTime) >= occurrence) return Task.CompletedTask;
+            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _dueWaiters.Add((dueTime, occurrence, signal));
         }
         return signal.Task.WaitAsync(timeout ?? DefaultTimeout);
     }

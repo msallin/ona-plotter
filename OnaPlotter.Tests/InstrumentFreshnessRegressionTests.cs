@@ -168,6 +168,110 @@ public class InstrumentFreshnessRegressionTests
         await Assert.That(nav.IsPositionFixLost).IsTrue();
     }
 
+    [Test]
+    public async Task Wake_QueuedReadings_AreNotLive_UntilTheBacklogIsOver()
+    {
+        // The browser hands over what it queued before the sleep: from a
+        // known source, without a timestamp, and from a source never seen.
+        var nav = new NavigationData(new SplitClock());
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.Zero), "wind");
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0);
+        nav.Resume();
+        nav.BeginBacklog();
+        for (int s = 1; s <= 3; s++)
+        {
+            nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0 + s, At(TimeSpan.FromSeconds(s)), "wind");
+            nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0 + s);
+            nav.ApplyPosition(54.0 + s, 11.0, At(TimeSpan.FromSeconds(s)), "gps");
+        }
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        await Assert.That(nav.DepthBelowKeel).IsNull();
+        await Assert.That(nav.IsPositionStale).IsTrue();
+
+        nav.EndBacklog(linkLives: true);
+        // What the server kept while its socket was full.
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 9.0, At(TimeSpan.FromSeconds(4)), "wind");
+        nav.ApplyPosition(58.0, 11.0, At(TimeSpan.FromSeconds(4)), "gps");
+        nav.Apply(SkPaths.Environment.Depth.BelowTransducer, 9.0, At(TimeSpan.FromSeconds(4)), "new since");
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        await Assert.That(nav.IsPositionStale).IsTrue();
+        await Assert.That(nav.IsConfirmed(InstrumentChannel.DepthBelowTransducer)).IsFalse();
+
+        nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 9.5, At(TimeSpan.FromSeconds(5)), "wind");
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 7.5);
+        nav.ApplyPosition(59.0, 11.0, At(TimeSpan.FromSeconds(5)), "gps");
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(9.5);
+        await Assert.That(nav.DepthBelowKeel).IsEqualTo(7.5);
+        await Assert.That(nav.IsPositionStale).IsFalse();
+    }
+
+    [Test]
+    public async Task AfterABacklog_AReplayOrAClockStepBackIsNotTheProof()
+    {
+        var nav = new NavigationData(new SplitClock());
+        void Wind(double value, int minute) =>
+            nav.Apply(SkPaths.Environment.Wind.SpeedTrue, value, At(TimeSpan.FromMinutes(minute)), "wind");
+        Wind(6.0, 0);
+        nav.Resume();
+        nav.BeginBacklog();
+        Wind(7.0, 61);
+        nav.EndBacklog(linkLives: true);
+
+        Wind(7.0, 61);
+        Wind(8.0, 62);
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        // The server's clock was set back by an hour.
+        Wind(9.0, 2);
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        Wind(9.5, 3);
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(9.5);
+    }
+
+    // --- many sources on one path ----------------------------------------------
+
+    [Test]
+    [Arguments(5)]
+    [Arguments(9)]
+    public async Task AChannelWithManySources_ConfirmsEachOfThem(int sources)
+    {
+        // After a subscribe every source's first reading may come from the
+        // server's cache; each one's second is live, however many take turns.
+        var nav = new NavigationData(NewClock());
+        nav.BeginSubscription();
+        for (int s = 0; s < sources; s++)
+            nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0 + s, At(TimeSpan.FromSeconds(s)), $"wind {s}");
+        await Assert.That(nav.WindSpeedTrue).IsNull();
+        for (int s = 0; s < sources; s++)
+        {
+            nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 20.0 + s, At(TimeSpan.FromSeconds(sources + s)), $"wind {s}");
+            await Assert.That(nav.WindSpeedTrue).IsEqualTo(20.0 + s);
+        }
+    }
+
+    [Test]
+    public async Task ASourceSilentForLong_IsForgotten_OnlyWhenItsPlaceIsNeeded()
+    {
+        var clock = NewClock();
+        var nav = new NavigationData(clock);
+        nav.BeginSubscription();
+        void Wind(double value, int second, string source) =>
+            nav.Apply(SkPaths.Environment.Wind.SpeedTrue, value, At(TimeSpan.FromSeconds(second)), source);
+        for (int s = 0; s < InstrumentReadings.InitialSources; s++) Wind(6.0, s, $"wind {s}");
+        clock.Advance(InstrumentReadings.SourceForgottenAfter);
+
+        // Known: its second reading is live. "new" takes the place of the
+        // next one, which starts over.
+        Wind(7.0, 700, "wind 0");
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(7.0);
+        nav.BeginSubscription();
+        Wind(7.5, 701, "wind 0");
+        Wind(8.0, 701, "new");
+        Wind(8.5, 702, "new");
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(8.5);
+        Wind(9.0, 703, "wind 1");
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(8.5);
+    }
+
     // --- M3: a null from another source -------------------------------------------
 
     [Test]
@@ -313,6 +417,55 @@ public class InstrumentFreshnessRegressionTests
         clock.Wall += TimeSpan.FromMinutes(10);
         nav.Resume();
         await Assert.That(nav.IsDepthLost).IsTrue();
+    }
+
+    [Test]
+    public async Task Resume_WithAQueuedFixOnADeadLink_RaisesNoLostAlarmBeforeTheReplay()
+    {
+        var (nav, clock) = AsleepForTenMinutes();
+        nav.BeginBacklog();
+        nav.ApplyPosition(54.1, 11.0, At(TimeSpan.FromSeconds(1)), "gps");
+        clock.Monotonic += StreamWatchdog.ResumeLimit;
+        nav.EndBacklog(linkLives: false);
+        nav.BeginSubscription();
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        nav.ApplyPosition(54.2, 11.0, At(TimeSpan.FromSeconds(2)), "gps");
+        clock.Monotonic += InstrumentReadings.ProvisionalGrace - TimeSpan.FromMilliseconds(1);
+        await Assert.That(nav.IsPositionFixLost).IsFalse();
+        clock.Monotonic += TimeSpan.FromMilliseconds(1);
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    // The link lived and the fix was lost all the same: a reconnect much
+    // later must not clear the alarm and raise it again.
+    [Arguments(true, true)]
+    public async Task Resume_WithAQueuedFix_OnlyADeadLinkKeepsTheGraceForALateReplay(bool linkLives, bool lost)
+    {
+        var (nav, clock) = AsleepForTenMinutes();
+        nav.BeginBacklog();
+        nav.ApplyPosition(54.1, 11.0, At(TimeSpan.FromSeconds(1)), "gps");
+        nav.EndBacklog(linkLives);
+        clock.Monotonic += InstrumentReadings.ProvisionalGrace;
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+
+        nav.BeginSubscription();
+        nav.ApplyPosition(54.2, 11.0, At(TimeSpan.FromSeconds(2)), "gps");
+        await Assert.That(nav.IsPositionFixLost).IsEqualTo(lost);
+    }
+
+    /// <summary>A live fix, then a sleep, then the resume.</summary>
+    private static (NavigationData Nav, SplitClock Clock) AsleepForTenMinutes()
+    {
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.0, 11.0, At(TimeSpan.Zero), "gps");
+        nav.RefreshFreshness();
+        clock.Wall += TimeSpan.FromMinutes(10);
+        clock.Monotonic += TimeSpan.FromSeconds(1);
+        nav.Resume();
+        return (nav, clock);
     }
 
     // --- Round 3, M-b: a replay never un-loses a lost channel ---------------------------

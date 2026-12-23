@@ -114,17 +114,13 @@ public interface IAlarmThresholds
     /// back to observed swing + tide + margin.</summary>
     double AnchorChainLengthMeters { get; }
 
-    /// <summary>When true (default), OnaPlotter mutes its client-side
-    /// APPROACH alarm and instead surfaces the SK course-provider
-    /// plugin's <c>notifications.navigation.arrivalCircleEntered</c>
-    /// + <c>perpendicularPassed</c> + <c>routeComplete</c>
-    /// notifications via <c>ServerNotificationsAlarmRule</c>. One
-    /// source of truth: whatever radius the autopilot is steering
-    /// against, the helm sees the alarm against. When false the
-    /// client <c>WaypointApproachAlarmRule</c> takes over, also
-    /// using the server's <c>navigation.course.arrivalCircle</c> as
-    /// the threshold so client and server agree on the boundary.
-    /// </summary>
+    /// <summary>When true (default), the APPROACH alarm goes by the
+    /// server's course provider: a waypoint is reached when its
+    /// <c>arrivalCircleEntered</c> or <c>perpendicularPassed</c> becomes
+    /// true, the same moment auto-advance goes by. When false this plotter
+    /// compares the distance itself, with the server's
+    /// <c>navigation.course.arrivalCircle</c> as the threshold. See
+    /// <c>WaypointApproachAlarmRule</c>.</summary>
     bool ServerSideApproachAlarms { get; }
 
     /// <summary>When true (default), targets the server's Signal K

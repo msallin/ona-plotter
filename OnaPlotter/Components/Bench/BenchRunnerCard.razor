@@ -1,0 +1,226 @@
+@* The bake-off bench on a map page (?bench=loop|soak|ctxloss, plan
+   WP-F6b): runs BenchRunner on the page's map as soon as the page hands
+   over its BenchTarget, shows what it is doing, and on completion the
+   results (BenchResultView) with the ways to get the JSON off the device.
+   The page hosts it only when the address asks for a run. *@
+@using OnaPlotter.Services.Alarms
+@using OnaPlotter.Services.Api
+@using OnaPlotter.Services.Bench
+@using OnaPlotter.Services.Radar
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject AlarmEvaluationDriver Alarms
+@inject RadarOverlayManager Radar
+@inject IChartApi Charts
+@inject IKeyValueStore Store
+@inject TimeProvider Time
+@inject ShareService Share
+@inject HttpClient Http
+@inject ISignalKBaseUrl SkBaseUrl
+@inject ILogger<BenchRunnerCard> Logger
+@inject NavigationManager Nav
+
+<section class="bench-card" data-bench-state="@StateName" aria-label="Bench run">
+    <header class="bench-card-head">
+        <strong>Bench @ModeName</strong>
+        <span class="bench-card-meta">@EngineName · @Request.Device · run @Request.Run</span>
+    </header>
+    @switch (_state)
+    {
+        case RunState.Done:
+            <BenchResultView Result="_result!" PostStatus="@_postStatus"
+                             OnShare="ShareAsync" OnDownload="DownloadAsync" OnPost="PostAsync" />
+            break;
+        case RunState.Failed:
+            <p class="bench-error" role="alert">@_error</p>
+            break;
+        default:
+            <p class="bench-status" role="status">@_status</p>
+            <p class="bench-hint">Leave the screen alone until the results show.</p>
+            break;
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BenchRequest Request { get; set; } = null!;
+
+    /// <summary>The page's map; null until it has one. The run starts the
+    /// first time it is set.</summary>
+    [Parameter] public BenchTarget? Target { get; set; }
+
+    /// <summary>Why this page cannot run the bench (its engine has no
+    /// scene here); shown instead of starting.</summary>
+    [Parameter] public string? Unavailable { get; set; }
+
+    private enum RunState { Waiting, Running, Done, Failed }
+
+    private readonly CancellationTokenSource _cts = new();
+    private RunState _state = RunState.Waiting;
+    private string _status = "Waiting for the chart";
+    private string? _error;
+    private BenchResult? _result;
+    private string? _postStatus;
+    private BenchJs? _js;
+    private Task _run = Task.CompletedTask;
+    private bool _started;
+    private bool _disposed;
+
+    /// <summary>How long leaving the page waits for a cancelled run to
+    /// stop its probes and clear its mark before letting go of bench.js.</summary>
+    public static readonly TimeSpan TeardownWait = TimeSpan.FromSeconds(2);
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    // Blazor keeps the page instance when only the query changes, so a
+    // helm going from /map?bench=loop to /map keeps this card: the run
+    // stops the moment the address no longer asks for it.
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (BenchRequest.FromUri(e.Location) == Request || _cts.IsCancellationRequested) return;
+        _ = StopForNavigationAsync();
+    }
+
+    private async Task StopForNavigationAsync()
+    {
+        await StopRunAsync();
+        if (_state is RunState.Waiting or RunState.Running)
+        {
+            _state = RunState.Failed;
+            _error = "Bench stopped: the page left bench mode. Open the bench link again to run it.";
+        }
+        await RefreshAsync();
+    }
+
+    // Cancels the run, stops what it left going in the page and waits
+    // (bounded) for it to clear its in-progress mark.
+    private async Task StopRunAsync()
+    {
+        await _cts.CancelAsync();
+        if (_js is not null) await _js.StopAllAsync();
+        try { await _run.WaitAsync(TeardownWait); }
+        catch (TimeoutException) { }
+    }
+
+    private string StateName => _state switch
+    {
+        RunState.Waiting => "waiting",
+        RunState.Running => "running",
+        RunState.Done => "done",
+        RunState.Failed => "failed",
+        _ => throw new InvalidOperationException(_state.ToString()),
+    };
+
+    private string ModeName => Request.Mode switch
+    {
+        BenchRunMode.Loop => "loop",
+        BenchRunMode.Soak => "soak",
+        BenchRunMode.CtxLoss => "ctxloss",
+        _ => throw new InvalidOperationException(Request.Mode.ToString()),
+    };
+
+    private string EngineName => Target is null ? "" : MapEngine.DisplayName(Target.Engine);
+
+    protected override void OnParametersSet()
+    {
+        if (_started) return;
+        if (Unavailable is not null)
+        {
+            _state = RunState.Failed;
+            _error = Unavailable;
+            return;
+        }
+        if (Target is null) return;
+        _started = true;
+        _run = RunAsync(Target);
+    }
+
+    private async Task RunAsync(BenchTarget target)
+    {
+        try
+        {
+            var js = await BenchJs.ImportAsync(JS);
+            // The page left while the module imported: DisposeAsync found
+            // nothing to release, so release it here and run nothing.
+            if (_disposed)
+            {
+                await js.DisposeAsync();
+                return;
+            }
+            _js = js;
+            var runner = new BenchRunner(_js, Alarms, Radar, Charts, new BenchRunGuard(Store, Time), Time,
+                BenchBuildInfo.Current);
+            runner.Progress += ShowProgress;
+            _state = RunState.Running;
+            _result = await runner.RunAsync(Request, target, _cts.Token);
+            _state = RunState.Done;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return; }
+        catch (JSDisconnectedException) { return; }
+        // A cancelled run's probes are stopped under it, so a probe call may
+        // end in a JS error rather than the cancellation: the run was left,
+        // not failed.
+        catch (Exception) when (_cts.IsCancellationRequested) { return; }
+        // The run drives an engine and a browser through many probes; any
+        // of them failing ends this run with its message on the card, and
+        // must not reach Blazor's error UI on the page under test.
+        catch (Exception ex)
+        {
+            _state = RunState.Failed;
+            _error = $"The run failed: {ex.Message}";
+            Logger.LogHandledError("[bench] run failed", ex);
+        }
+        await RefreshAsync();
+    }
+
+    private void ShowProgress(string status)
+    {
+        _status = status;
+        _ = RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_disposed) return;
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private Task ShareAsync(string json) => Share.ShareTextAsync("Ona bench result", json, "Bench result");
+
+    private async Task DownloadAsync(string json)
+    {
+        if (_js is not null && _result is not null)
+            await _js.DownloadTextAsync(BenchResultFile.FileNameOf(_result), json);
+    }
+
+    private async Task PostAsync(string json)
+    {
+        if (_result is null) return;
+        _postStatus = "Posting...";
+        BenchPostOutcome outcome;
+        try
+        {
+            outcome = await new BenchResultApi(Http, SkBaseUrl).PostAsync(_result, json, _cts.Token);
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return; }
+        _postStatus = outcome switch
+        {
+            BenchPostOutcome.Posted => $"Posted to the server as {BenchResultFile.StemOf(_result)}",
+            BenchPostOutcome.NotSignedIn => "Not posted: sign in to the server first (Settings)",
+            BenchPostOutcome.Failed => "Not posted: the server did not take it; share or download instead",
+            _ => throw new InvalidOperationException(outcome.ToString()),
+        };
+    }
+
+    /// <summary>Stops the run and what it left going in the page before
+    /// letting go of bench.js, so a page left mid-run keeps nothing of
+    /// the bench running. The token is cancelled, not disposed: a post or
+    /// the run's teardown may still read it.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Nav.LocationChanged -= OnLocationChanged;
+        await StopRunAsync();
+        if (_js is not null) await _js.DisposeAsync();
+    }
+}

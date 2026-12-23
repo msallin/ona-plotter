@@ -7,7 +7,9 @@ namespace OnaPlotter.Services.Map;
 /// <summary>
 /// One AtoN as <c>atonLayer.setAtons</c> renders it: symbol kind and
 /// side resolved through <see cref="AtonTypeCatalog"/>, popup text
-/// pre-built.
+/// pre-built. <see cref="Name"/> is the mark's own name, without the
+/// MMSI or "AtoN" a nameless title falls back to: what the GL chart
+/// labels it with (none when null).
 /// </summary>
 public sealed record AtonPayload(
     [property: JsonPropertyName("context")] string Context,
@@ -18,7 +20,8 @@ public sealed record AtonPayload(
     [property: JsonPropertyName("virtual")] bool Virtual,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("subtitle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Subtitle,
-    [property: JsonPropertyName("detail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail);
+    [property: JsonPropertyName("detail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail,
+    [property: JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null);
 
 /// <summary>
 /// Builds the AtoN snapshot from <see cref="AtonStore"/> and pushes it
@@ -32,7 +35,8 @@ public sealed record AtonPayload(
 /// once per AIS tick, so a burst becomes one push.</para>
 ///
 /// Lifecycle: instantiated by Map.razor once the JS module reference is
-/// available; <see cref="PushAsync"/> once after init.
+/// available; <see cref="PushAsync"/> once after init;
+/// <see cref="ResetAsync"/> when the chart engine lost its state.
 /// </summary>
 public sealed class AtonLayerController
 {
@@ -53,6 +57,20 @@ public sealed class AtonLayerController
 
     /// <summary>Pushes when something changed since the last push.</summary>
     public Task PushIfDirtyAsync() => _dirty ? PushAsync() : Task.CompletedTask;
+
+    /// <summary>
+    /// The renderer lost what it drew: pushes the current snapshot even
+    /// though the store version is the one already pushed. The store is
+    /// the record of what is drawn, so nothing extra is retained; the
+    /// snapshot is the only allocation. Idempotent. The layer's visibility
+    /// flag is the page's (<see cref="IMapAisJs.SetAtonsVisibleAsync"/>
+    /// from Settings) and is re-pushed by the page.
+    /// </summary>
+    public Task ResetAsync()
+    {
+        _lastPushedVersion = -1;
+        return PushAsync();
+    }
 
     /// <summary>
     /// Builds and pushes the current snapshot, unless the store version is
@@ -103,7 +121,8 @@ public sealed class AtonLayerController
                 Subtitle: !string.IsNullOrEmpty(a.TypeName) ? a.TypeName
                     : a.TypeId is int id ? $"Type {id}" : null,
                 Detail: !string.IsNullOrEmpty(a.Name) && !string.IsNullOrEmpty(a.Mmsi)
-                    ? $"MMSI {a.Mmsi}" : null));
+                    ? $"MMSI {a.Mmsi}" : null,
+                Name: string.IsNullOrEmpty(a.Name) ? null : a.Name));
         }
         return result.ToArray();
     }

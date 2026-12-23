@@ -7,8 +7,8 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// <see cref="Map.ParseRouteCoords"/> turns a route resource's GeoJSON
-/// LineString into the Leaflet [lat, lon] pairs that drawing, bounds
-/// and the route editor use. A route resource read from the server is
+/// LineString into the Leaflet [lat, lon] pairs that bounds and the
+/// route editor use. A route resource read from the server is
 /// untrusted: one bad vertex must cost that vertex, not throw out of
 /// the Edit button's handler and take the chart page down.
 /// </summary>

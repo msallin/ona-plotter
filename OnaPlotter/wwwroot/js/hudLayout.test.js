@@ -5,7 +5,7 @@
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bottomStackOffset, sideStackOffset, anchorRightOffset, observeBottomStack, detachBottomStack } from './hudLayout.js';
+import { bottomStackOffset, sideStackOffset, anchorRightOffset, observeBottomStack, detachBottomStack, measureOverlays } from './hudLayout.js';
 
 describe('bottomStackOffset', () => {
     it('is zero for an empty stack', () => {
@@ -81,6 +81,26 @@ describe('anchorRightOffset', () => {
     });
 });
 
+describe('measureOverlays', () => {
+    const rect = (left, top, right, bottom) => ({
+        getBoundingClientRect: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+    });
+
+    it('gives the chart size and each box shown, from the chart corner', () => {
+        // The chart sits right of a 60 px sidebar; the second card is hidden.
+        const container = { ...rect(60, 10, 1060, 810),
+            querySelectorAll: () => [rect(68, 18, 268, 118), rect(0, 0, 0, 0), rect(400, 750, 700, 800)] };
+        // The alarm banners reach over the top bar above the chart.
+        assert.deepEqual(measureOverlays('mapDiv', page(container, [rect(400, 0, 700, 60)])),
+            [1000, 800, 8, 8, 208, 108, 340, 740, 640, 790, 340, -10, 640, 50]);
+    });
+
+    it('is empty without a chart', () => {
+        assert.deepEqual(measureOverlays('mapDiv', page(null)), []);
+        assert.deepEqual(measureOverlays('gone', page(null)), []);
+    });
+});
+
 // Minimal DOM + observer stand-ins: a map div inside a .map-container
 // that holds a .hud-stack-bc and, unless brHeight is null, a
 // .hud-stack-br of the given heights. `children` is mutable: push
@@ -115,11 +135,20 @@ function fakeControlBar(buttonRight) {
         querySelector: (sel) => (sel === '.ctrl-btn-layers' ? button : null),
     };
 }
+// A document whose #mapDiv sits in `container` (null: in none).
+function page(container, banners = []) {
+    const map = { closest: (sel) => (sel === '.map-container' ? container : null) };
+    return {
+        getElementById: (id) => (id === 'mapDiv' ? map : null),
+        querySelectorAll: (sel) => (sel === '.alarm-banner-stack' ? banners : []),
+    };
+}
 // `left: true` adds the two left corner stacks (.hud-stack-bl / -tl).
 // `controlBar` is a fakeControlBar() or null (no bar rendered); the
 // container's right edge is `right` px (mutable: `container.right`).
 function fakeMap(stackHeight, brHeight = null, { left = false, controlBar = null, right = 1280 } = {}) {
     const props = {};
+    const writes = [];
     const stack = fakeStack(stackHeight);
     const br = brHeight === null ? null : fakeStack(brHeight);
     const bl = left ? fakeStack(56) : null;
@@ -127,23 +156,23 @@ function fakeMap(stackHeight, brHeight = null, { left = false, controlBar = null
     const container = {
         right,
         controlBar,
+        bl,
         style: {
-            setProperty: (k, v) => { props[k] = v; },
+            setProperty: (k, v) => { props[k] = v; writes.push(k); },
             removeProperty: (k) => { delete props[k]; },
         },
         children: [],
         getBoundingClientRect() { return { right: this.right }; },
-        querySelector: (sel) => (sel === '.hud-stack-bc' ? stack
-            : sel === '.hud-stack-br' ? br
-            : sel === '.hud-stack-bl' ? bl
-            : sel === '.hud-stack-tl' ? tl
-            : sel === '.map-controls' ? container.controlBar
+        querySelector: (sel) => (sel === ':scope > .hud-stack-bc' ? stack
+            : sel === ':scope > .hud-stack-br' ? br
+            : sel === ':scope > .hud-stack-bl' ? container.bl
+            : sel === ':scope > .hud-stack-tl' ? tl
+            : sel === ':scope > .map-controls' ? container.controlBar
             : sel === EDIT_BAR_SELECTOR ? firstEditBar(container.children)
             : sel === SAFETY_STRIP_SELECTOR ? container.children.find(c => c.classes.includes('hud-safety-strip')) ?? null
             : null),
     };
-    const mapElement = { closest: (sel) => (sel === '.map-container' ? container : null) };
-    return { mapElement, container, stack, br, bl, tl, props };
+    return { doc: page(container), container, stack, br, bl, tl, props, writes };
 }
 
 function installObserverStub() {
@@ -189,7 +218,8 @@ function fireResize(observers) {
 
 describe('observeBottomStack', () => {
     afterEach(() => {
-        detachBottomStack();
+        // Nothing on the page: ends the test's attachment.
+        observeBottomStack('mapDiv', { getElementById: () => null });
         delete globalThis.ResizeObserver;
         delete globalThis.MutationObserver;
         delete globalThis.getComputedStyle;
@@ -197,15 +227,10 @@ describe('observeBottomStack', () => {
         delete globalThis.cancelAnimationFrame;
     });
 
-    it('is a no-op without a map container', () => {
-        assert.doesNotThrow(() => observeBottomStack(null));
-        assert.doesNotThrow(() => observeBottomStack({}));
-    });
-
     it('publishes the stack offset at once and on resize', () => {
         const observers = installObserverStub();
-        const { mapElement, stack, props } = fakeMap(72);
-        observeBottomStack(mapElement);
+        const { doc, stack, props } = fakeMap(72);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--bc-stack-h'], '80px');
         assert.equal(observers[0].target, stack);
 
@@ -219,8 +244,8 @@ describe('observeBottomStack', () => {
         // Writing inside the ResizeObserver delivery would resize the
         // centre stack in the same frame (a reported ResizeObserver loop).
         const observers = installObserverStub();
-        const { mapElement, stack, props } = fakeMap(72);
-        observeBottomStack(mapElement);
+        const { doc, stack, props } = fakeMap(72);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--bc-stack-h'], '80px', 'the first publish is at once');
 
         stack.height = 40;
@@ -239,10 +264,24 @@ describe('observeBottomStack', () => {
         assert.equal(props['--bc-stack-h'], '0px');
     });
 
+    it('writes only what changed', () => {
+        // The popups watch the container's style (glPopup.js).
+        const observers = installObserverStub();
+        const { doc, stack, writes } = fakeMap(72, 108);
+        observeBottomStack('mapDiv', doc);
+        writes.length = 0;
+
+        fireResize(observers);
+        assert.deepEqual(writes, []);
+        stack.height = 40;
+        fireResize(observers);
+        assert.deepEqual(writes, ['--bc-stack-h']);
+    });
+
     it('a child added publishes at once', () => {
         const observers = installObserverStub();
-        const { mapElement, container, props } = fakeMap(0);
-        observeBottomStack(mapElement);
+        const { doc, container, props } = fakeMap(0);
+        observeBottomStack('mapDiv', doc);
         container.children.push(fakeStrip(64));
         observers.mutation[0].cb();
         assert.equal(props['--safety-strip-h'], '72px');
@@ -251,11 +290,11 @@ describe('observeBottomStack', () => {
 
     it('detaching cancels a pending frame', () => {
         const observers = installObserverStub();
-        const { mapElement, stack, props } = fakeMap(72);
-        observeBottomStack(mapElement);
+        const { doc, stack, props } = fakeMap(72);
+        const gen = observeBottomStack('mapDiv', doc);
         stack.height = 0;
         observers[0].cb();
-        detachBottomStack();
+        detachBottomStack(gen);
         assert.equal(observers.frames.cancelled.length, 1);
         observers.frames.flush();
         assert.equal(props['--bc-stack-h'], '80px', 'no publish after detach');
@@ -265,8 +304,8 @@ describe('observeBottomStack', () => {
         // Desktop with the HDG card bottom right: the edit-mode waypoint
         // list keeps clear of it.
         const observers = installObserverStub();
-        const { mapElement, container, stack, br, props } = fakeMap(0, 108);
-        observeBottomStack(mapElement);
+        const { doc, container, stack, br, props } = fakeMap(0, 108);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--bc-stack-h'], '0px');
         assert.equal(props['--br-stack-h'], '116px');
         assert.equal(observers.length, 1);
@@ -278,39 +317,80 @@ describe('observeBottomStack', () => {
         assert.equal(props['--br-stack-h'], '0px');
     });
 
-    it('is a no-op without any stack', () => {
-        const observers = installObserverStub();
-        const container = { style: { setProperty() {} }, querySelector: () => null };
-        observeBottomStack({ closest: () => container });
-        assert.equal(observers.length, 0);
-    });
-
     it('re-attaching disconnects the previous observer', () => {
         const observers = installObserverStub();
-        observeBottomStack(fakeMap(10).mapElement);
-        observeBottomStack(fakeMap(20).mapElement);
+        observeBottomStack('mapDiv', fakeMap(10).doc);
+        const gen = observeBottomStack('mapDiv', fakeMap(20).doc);
         assert.equal(observers.length, 2);
         assert.equal(observers[0].disconnected, true);
         assert.equal(observers[1].disconnected, false);
         assert.equal(observers.mutation[0].disconnected, true);
         assert.equal(observers.mutation[1].disconnected, false);
-        detachBottomStack();
+        detachBottomStack(gen);
         assert.equal(observers[1].disconnected, true);
         assert.equal(observers.mutation[1].disconnected, true);
     });
 
+    it('answers 0 when nothing attaches', () => {
+        const observers = installObserverStub();
+        const { doc } = fakeMap(72);
+        assert.equal(observeBottomStack('otherDiv', doc), 0, 'no such element');
+        assert.equal(observeBottomStack('mapDiv', page(null)), 0, 'no map container');
+        const bare = { style: { setProperty() {} }, querySelector: () => null };
+        assert.equal(observeBottomStack('mapDiv', page(bare)), 0, 'no stacks');
+        assert.equal(observers.length, 0);
+    });
+
+    it('answers a new generation per attachment', () => {
+        installObserverStub();
+        const first = observeBottomStack('mapDiv', fakeMap(10).doc);
+        const second = observeBottomStack('mapDiv', fakeMap(20).doc);
+        assert.ok(first > 0);
+        assert.equal(second, first + 1);
+    });
+
+    it('a detach of an earlier generation leaves the later attachment', () => {
+        // A chart torn down after the next one attached (leaving
+        // and coming back at once) must not stop the new one's sizes.
+        const observers = installObserverStub();
+        const old = observeBottomStack('mapDiv', fakeMap(10).doc);
+        const now = observeBottomStack('mapDiv', fakeMap(20).doc);
+        detachBottomStack(old);
+        assert.equal(observers[1].disconnected, false);
+        assert.equal(observers.mutation[1].disconnected, false);
+        detachBottomStack(now);
+        assert.equal(observers[1].disconnected, true);
+        assert.equal(observers.mutation[1].disconnected, true);
+    });
+
+    it('leaves nothing attached when the first publish throws', () => {
+        const observers = installObserverStub();
+        globalThis.getComputedStyle = () => { throw new Error('no layout'); };
+        assert.throws(() => observeBottomStack('mapDiv', fakeMap(10).doc), /no layout/);
+        assert.equal(observers[0].disconnected, true);
+        assert.equal(observers.mutation[0].disconnected, true);
+    });
+
+    it('a detach without the current generation ends nothing', () => {
+        const observers = installObserverStub();
+        observeBottomStack('mapDiv', fakeMap(10).doc);
+        detachBottomStack(undefined);
+        detachBottomStack(0);
+        assert.equal(observers[0].disconnected, false);
+    });
+
     it('publishes no edit bar offset outside edit mode', () => {
         installObserverStub();
-        const { mapElement, props } = fakeMap(0, 108);
-        observeBottomStack(mapElement);
+        const { doc, props } = fakeMap(0, 108);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--edit-bar-h'], '0px');
     });
 
     it('tracks the edit bar as it comes and goes', () => {
         // Phone portrait: the wrapped edit bar is 112 px tall.
         const observers = installObserverStub();
-        const { mapElement, container, props } = fakeMap(0, 108);
-        observeBottomStack(mapElement);
+        const { doc, container, props } = fakeMap(0, 108);
+        observeBottomStack('mapDiv', doc);
         const mutations = observers.mutation[0];
         assert.equal(mutations.target, container);
         assert.deepEqual(mutations.opts, { childList: true });
@@ -338,8 +418,8 @@ describe('observeBottomStack', () => {
     it('tracks the editing safety strip as it comes and goes', () => {
         // Phone portrait: the depth + SOG strip is 92 px tall while editing.
         const observers = installObserverStub();
-        const { mapElement, container, props } = fakeMap(0, 108);
-        observeBottomStack(mapElement);
+        const { doc, container, props } = fakeMap(0, 108);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--safety-strip-h'], '0px');
 
         const strip = fakeStrip(92);
@@ -363,10 +443,10 @@ describe('observeBottomStack', () => {
     it('ignores the anchor panel bar, which shares the edit bar styling', () => {
         // Anchor panel open (66 px) while a route is being edited (112 px).
         const observers = installObserverStub();
-        const { mapElement, container, props } = fakeMap(0, 108);
+        const { doc, container, props } = fakeMap(0, 108);
         const anchorBar = fakeBar(66, 'anchor-edit-bar');
         container.children.push(anchorBar);
-        observeBottomStack(mapElement);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--edit-bar-h'], '0px');
 
         const routeBar = fakeBar(112);
@@ -378,10 +458,10 @@ describe('observeBottomStack', () => {
 
     it('follows a bar replaced in one mutation (route edit to polygon edit)', () => {
         const observers = installObserverStub();
-        const { mapElement, container, props } = fakeMap(0, 108);
+        const { doc, container, props } = fakeMap(0, 108);
         const routeBar = fakeBar(112);
         container.children.push(routeBar);
-        observeBottomStack(mapElement);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--edit-bar-h'], '120px');
 
         // Starting a polygon edit cancels the route edit in the same
@@ -397,11 +477,11 @@ describe('observeBottomStack', () => {
     it('publishes the widest bottom-right card and follows its width', () => {
         // Phone landscape: the full autopilot card above the compass.
         const observers = installObserverStub();
-        const { mapElement, br, props } = fakeMap(0, 247);
+        const { doc, br, props } = fakeMap(0, 247);
         const autopilot = fakeCard(266);
         const compass = fakeCard(86);
         br.children.push(autopilot, compass);
-        observeBottomStack(mapElement);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--br-stack-w'], '274px');
         assert.ok(observers[0].targets.includes(autopilot));
         assert.ok(observers[0].targets.includes(compass));
@@ -435,8 +515,8 @@ describe('observeBottomStack', () => {
     it('publishes no corner width without that stack', () => {
         // CSS reads the missing property as 0 (var fallback).
         installObserverStub();
-        const { mapElement, props } = fakeMap(72);
-        observeBottomStack(mapElement);
+        const { doc, props } = fakeMap(72);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--br-stack-w'], undefined);
         assert.equal(props['--bl-stack-w'], undefined);
         assert.equal(props['--tl-stack-w'], undefined);
@@ -446,12 +526,12 @@ describe('observeBottomStack', () => {
         // Phone landscape: SOG/COG top left, depth bottom left; the helm
         // taps the depth card and it expands.
         const observers = installObserverStub();
-        const { mapElement, bl, tl, props } = fakeMap(100, 247, { left: true });
+        const { doc, bl, tl, props } = fakeMap(100, 247, { left: true });
         const depth = fakeCard(73);
         const sog = fakeCard(82);
         bl.children.push(depth);
         tl.children.push(sog);
-        observeBottomStack(mapElement);
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--bl-stack-w'], '81px');
         assert.equal(props['--tl-stack-w'], '90px');
         assert.equal(props['--br-stack-w'], '0px');
@@ -465,13 +545,38 @@ describe('observeBottomStack', () => {
         assert.equal(props['--bl-stack-w'], '148px');
     });
 
+    it('follows a corner stack that comes and goes with the default HUD', () => {
+        // The helm hides the default HUD cards and shows them again: Blazor
+        // removes the bottom-left stack and renders a new one.
+        const observers = installObserverStub();
+        const { doc, container, bl, props } = fakeMap(0, 108, { left: true });
+        const depth = fakeCard(73);
+        bl.children.push(depth);
+        observeBottomStack('mapDiv', doc);
+        assert.equal(props['--bl-stack-w'], '81px');
+
+        container.bl = null;
+        observers.mutation[0].cb();
+        assert.equal(props['--bl-stack-w'], undefined);
+        assert.ok(!observers[0].targets.includes(depth));
+
+        const again = fakeStack(56);
+        const wider = fakeCard(140);
+        again.children.push(wider);
+        container.bl = again;
+        observers.mutation[0].cb();
+        assert.equal(props['--bl-stack-w'], '148px');
+        assert.ok(observers[0].targets.includes(wider));
+        assert.ok(observers.mutation[0].targets.includes(again));
+    });
+
     it('publishes the Layers button offset at attach and observes bar and map', () => {
         // Notebook (1440 x 900, sidebar open): 1280 px map, Layers button
         // ends 390 px in from its right edge.
         const observers = installObserverStub();
         const controlBar = fakeControlBar(890);
-        const { mapElement, container, props } = fakeMap(0, 108, { controlBar });
-        observeBottomStack(mapElement);
+        const { doc, container, props } = fakeMap(0, 108, { controlBar });
+        observeBottomStack('mapDiv', doc);
         assert.equal(props['--layers-btn-right'], '390px');
         assert.ok(observers[0].targets.includes(controlBar));
         assert.ok(observers[0].targets.includes(container));
@@ -482,8 +587,8 @@ describe('observeBottomStack', () => {
         // both ways and moves the Layers button right.
         const observers = installObserverStub();
         const controlBar = fakeControlBar(890);
-        const { mapElement, props } = fakeMap(0, 108, { controlBar });
-        observeBottomStack(mapElement);
+        const { doc, props } = fakeMap(0, 108, { controlBar });
+        observeBottomStack('mapDiv', doc);
 
         controlBar.button.right = 930;
         fireResize(observers);
@@ -495,8 +600,8 @@ describe('observeBottomStack', () => {
         // follows half of it.
         const observers = installObserverStub();
         const controlBar = fakeControlBar(890);
-        const { mapElement, container, props } = fakeMap(0, 108, { controlBar });
-        observeBottomStack(mapElement);
+        const { doc, container, props } = fakeMap(0, 108, { controlBar });
+        observeBottomStack('mapDiv', doc);
 
         container.right = 1120;
         controlBar.button.right = 810;
@@ -507,13 +612,13 @@ describe('observeBottomStack', () => {
     it('publishes no offset without a bar or a Layers button', () => {
         // CSS then falls back to the map edge (var fallback).
         installObserverStub();
-        const { mapElement, props } = fakeMap(0, 108);
-        observeBottomStack(mapElement);
+        const { doc, props } = fakeMap(0, 108);
+        const gen = observeBottomStack('mapDiv', doc);
         assert.equal(props['--layers-btn-right'], undefined);
 
-        detachBottomStack();
+        detachBottomStack(gen);
         const noButton = fakeMap(0, 108, { controlBar: fakeControlBar(null) });
-        observeBottomStack(noButton.mapElement);
+        observeBottomStack('mapDiv', noButton.doc);
         assert.equal(noButton.props['--layers-btn-right'], undefined);
     });
 
@@ -522,8 +627,8 @@ describe('observeBottomStack', () => {
         // being observed, the new one is, and the offset follows it.
         const observers = installObserverStub();
         const first = fakeControlBar(890);
-        const { mapElement, container, props } = fakeMap(0, 108, { controlBar: first });
-        observeBottomStack(mapElement);
+        const { doc, container, props } = fakeMap(0, 108, { controlBar: first });
+        observeBottomStack('mapDiv', doc);
 
         container.controlBar = null;
         observers.mutation[0].cb();
@@ -535,13 +640,5 @@ describe('observeBottomStack', () => {
         observers.mutation[0].cb();
         assert.equal(props['--layers-btn-right'], '380px');
         assert.ok(observers[0].targets.includes(second));
-    });
-
-    it('re-attaching with a bar still disconnects the previous observer', () => {
-        const observers = installObserverStub();
-        observeBottomStack(fakeMap(10, null, { controlBar: fakeControlBar(890) }).mapElement);
-        observeBottomStack(fakeMap(20, null, { controlBar: fakeControlBar(890) }).mapElement);
-        assert.equal(observers[0].disconnected, true);
-        assert.equal(observers[1].disconnected, false);
     });
 });

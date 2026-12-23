@@ -1,0 +1,47 @@
+@* A waypoint's popup on the GL chart (waypointLayer.js
+   buildWaypointPopupHtml): name, position, creation, and Go / Edit / Share /
+   Delete. A cleared MOB's (wireWaypointInteractions' isMob branch) says so
+   and keeps Go and Share only: the page refuses a MOB's edit and delete
+   anyway, so the popup offers no affordance it cannot use. *@
+@using OnaPlotter.Utilities
+@inject TimeProvider Time
+
+<div class="note-popup-inner waypoint-popup-inner">
+    <div class="note-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? PopupText.Prefix(Popup.Id, 8) : Popup.Name)</div>
+    <div class="note-popup-meta">
+        <div><span class="note-popup-meta-label">Coords:</span> <code>@Coords</code></div>
+        <div><span class="note-popup-meta-label">Created:</span> @PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone)</div>
+        @if (Popup.ClearedMob)
+        {
+            <div><span class="note-popup-meta-label">Status:</span> <em>cleared MOB</em></div>
+        }
+    </div>
+    <div class="note-popup-actions">
+        <button class="waypoint-go-btn map-btn" type="button" title="Navigate to this waypoint"
+                @onclick="() => Host.Call(p => p.WaypointGoTo(Popup.Id), WhatGo)">Go</button>
+        @if (!Popup.ClearedMob)
+        {
+            <button class="waypoint-edit-btn map-btn" type="button" title="Edit name + description"
+                    @onclick="() => Host.Call(p => p.WaypointEdit(Popup.Id), WhatEdit)">Edit</button>
+        }
+        <button class="waypoint-share-btn map-btn" type="button" title="Share this waypoint via system share or copy to clipboard"
+                @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
+        @if (!Popup.ClearedMob)
+        {
+            <PopupConfirmButton CssClass="waypoint-delete-btn note-delete-btn"
+                                OnConfirm="() => Host.Call(p => p.DeleteWaypoint(Popup.Id), WhatDelete)" />
+        }
+    </div>
+</div>
+
+@code {
+    private const string WhatGo = "waypoint go", WhatEdit = "waypoint edit", WhatShare = "waypoint share",
+        WhatDelete = "waypoint delete";
+
+    [Parameter, EditorRequired] public WaypointPopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+
+    // latLonDms(lat, lon, ', '): the hover tooltip's form, so the two agree.
+    private string Coords => Format.LatLonDms(Popup.Lat, Popup.Lon, ", ");
+}

@@ -71,16 +71,18 @@ internal sealed class SelfDeltaHandler
     private readonly AisDeltaHandler _radar;
     private readonly RadarControlDeltaHandler _radarControls;
     private readonly ServerNotificationDeltaHandler _notifications;
+    private readonly ServerClockWatch _serverClock;
     private readonly ILogger _logger;
 
     public SelfDeltaHandler(NavigationData data, AisDeltaHandler radar,
         RadarControlDeltaHandler radarControls,
-        ServerNotificationDeltaHandler notifications, ILogger logger)
+        ServerNotificationDeltaHandler notifications, ServerClockWatch serverClock, ILogger logger)
     {
         _data = data;
         _radar = radar;
         _radarControls = radarControls;
         _notifications = notifications;
+        _serverClock = serverClock;
         _logger = logger;
     }
 
@@ -90,9 +92,13 @@ internal sealed class SelfDeltaHandler
     /// arrival does not count as a navigation change.</summary>
     public string? OwnCallsign { get; private set; }
 
-    /// <summary>Client-clock instant of the update being applied; null
-    /// when it carried no timestamp.</summary>
-    private DateTime? _observedUtc;
+    /// <summary>When the update being applied was observed; now when it
+    /// carried no timestamp.</summary>
+    private Observation _seen;
+
+    /// <summary>The same instant on the server clock; null when it carried
+    /// no timestamp.</summary>
+    private DateTime? _serverUtc;
 
     /// <summary>Ticks of the update's own timestamp (server clock), 0 when
     /// it carried none. With <see cref="_source"/> it tells a cache replay
@@ -117,9 +123,11 @@ internal sealed class SelfDeltaHandler
             // (e.g. "2025-01-01T12:00:00.000Z"), mapped onto the client
             // clock; null falls back to arrival time.
             bool hasTimestamp = SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts);
-            _observedUtc = _radar.ToClientClock(hasTimestamp ? ts : null);
+            _serverUtc = hasTimestamp ? ts : null;
+            _seen = _radar.Place(_serverUtc);
             _sourceTicks = hasTimestamp ? ts.Ticks : 0;
             _source = update.Source;
+            if (hasTimestamp) _serverClock.Saw(_source, _radar.AgeOf(ts));
 
             foreach (var val in update.Values)
             {
@@ -141,8 +149,9 @@ internal sealed class SelfDeltaHandler
         if (path.StartsWith("radars.", StringComparison.Ordinal))
         {
             // Radar state is not navigation state: neither branch
-            // reports a change.
-            if (!_radarControls.Apply(path, value, _observedUtc)) _radar.ApplyRadar(path, value);
+            // reports a change. A control's cached value is its current
+            // one, so a replay may count as now (RadarStateStore).
+            if (!_radarControls.Apply(path, value, _seen.Utc)) _radar.ApplyRadar(path, value, _serverUtc);
             return false;
         }
 
@@ -162,7 +171,7 @@ internal sealed class SelfDeltaHandler
         if (value.TryGetBool(out var b) && _data.ApplyBool(path, b)) return true;
 
         // String-valued paths (route href, autopilot state, ...).
-        if (value.TryGetString(out var s) && _data.ApplyString(path, s)) return true;
+        if (value.TryGetString(out var s) && _data.ApplyString(path, s, _sourceTicks, _source)) return true;
 
         // Numbers, and nulls that withdraw an instrument reading.
         return _data.Apply(path, value, _sourceTicks, _source);
@@ -234,20 +243,25 @@ internal sealed class SelfDeltaHandler
                 _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href.GetString());
             if (ar.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
                 _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name.GetString());
-            if (ar.TryGetProperty("pointIndex", out var idx) && idx.ValueKind == JsonValueKind.Number
-                && idx.TryGetDouble(out var idxD))
-                _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, idxD);
-            if (ar.TryGetProperty("pointTotal", out var tot) && tot.ValueKind == JsonValueKind.Number
-                && tot.TryGetDouble(out var totD))
-                _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, totD);
-            // No reverse member means forward, never a value left from
-            // an earlier route.
+            // What the server does not send is unknown (no reverse: forward),
+            // never a value left from an earlier route or leg.
+            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, NumberOrNaN(ar, "pointIndex"));
+            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, NumberOrNaN(ar, "pointTotal"));
             _data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
                 ar.TryGetProperty("reverse", out var rev) && rev.ValueKind == JsonValueKind.True);
             return Outcome.Changed;
         }
-        return ClearCourseIfNull(value);
+        if (!value.IsNull) return Outcome.NotHandled;
+        // Only the route is gone: the server sends this for a go-to as
+        // well, again and again, and nulls the next point on its own when
+        // the course is cleared.
+        _data.ClearActiveRoute();
+        return Outcome.Changed;
     }
+
+    private static double NumberOrNaN(JsonElement parent, string member) =>
+        parent.TryGetProperty(member, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d)
+            ? d : double.NaN;
 
     // Course next-point: the server publishes either the parent object
     // ({type, position: {...}}) on a state change or the bare position
@@ -285,13 +299,12 @@ internal sealed class SelfDeltaHandler
         return Outcome.Changed;
     }
 
-    // Route deactivation: after DELETE /navigation/course the server
+    // Course cleared: after DELETE /navigation/course the server
     // publishes one of two shapes depending on version, and both must
     // clear:
     //   (a) navigation.course.activeRoute.href = null (course-provider
     //       plugin; the leaf flips to null)
-    //   (b) navigation.course.activeRoute = null OR
-    //       navigation.course.nextPoint = null (signalk-server 2.x's
+    //   (b) navigation.course.nextPoint = null (signalk-server 2.x's
     //       course API nulls the parent instead of every leaf)
     // Other shapes fall through to the generic string / number paths.
     private Outcome ClearCourseIfNull(DeltaValue value)
@@ -317,7 +330,8 @@ internal sealed class SelfDeltaHandler
     //   null                                                -> unknown
     //   anything else (malformed)                           -> not evaluating
     // Stamped with the update's timestamp on the client clock, so a value
-    // replayed on resubscribe isn't mistaken for a fresh heartbeat.
+    // replayed on resubscribe isn't mistaken for a fresh heartbeat; one
+    // that tells no age has none until the next has come.
     /// <summary>The pause flag, published by the plugin on start and on
     /// every change. Seen from the plugin's own <c>$source</c> it is also
     /// the proof that the plugin is on this server
@@ -333,7 +347,9 @@ internal sealed class SelfDeltaHandler
     private Outcome OnCollisionAlertsStatus(DeltaValue value)
     {
         if (ClosestApproachPublishers.IsCollisionAlerts(_source)) _data.MarkCollisionAlertsSeen();
-        var sentUtc = _observedUtc ?? _data.Now;
+        bool ageless = _seen.Kind == ObservationKind.Ageless
+            || (_seen.IsUndated && _data.CollisionAlertsStatus is null);
+        var sentUtc = ageless ? DateTime.MinValue : _seen.Utc;
         CollisionAlertsStatus? status = value.IsNull
             ? null
             : value.TryGetElement(out var el)

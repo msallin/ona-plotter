@@ -64,26 +64,41 @@ public sealed class AisLayerController
     /// <param name="Static">Last sent identity fields.</param>
     /// <param name="StaticKey">Inputs <paramref name="Static"/> was built
     /// from; lets an unchanged vessel skip rebuilding its strings.</param>
-    private sealed record SentVessel(AisVesselPayload Payload, AisVesselStatic Static, StaticKey StaticKey);
+    internal sealed record SentVessel(AisVesselPayload Payload, AisVesselStatic Static, StaticKey StaticKey);
 
     /// <summary>The other half of the <see cref="_sent"/> double buffer:
     /// each tick fills this and swaps it in on acceptance, so a push
     /// doesn't allocate a fresh dictionary per tick.</summary>
     private Dictionary<string, SentVessel> _spare = new(StringComparer.Ordinal);
 
+    /// <summary>The most recently completed build: <see cref="_sent"/>
+    /// once accepted, or <see cref="_spare"/> while the renderer refused
+    /// it. Never a dictionary that is being filled.</summary>
+    private Dictionary<string, SentVessel> _latest;
+    /// <summary>When <see cref="_latest"/> was built; null before the first
+    /// build.</summary>
+    private DateTime? _latestBuiltAtUtc;
+
     /// <summary>Inputs to <see cref="AisVesselStatic"/>.</summary>
-    private readonly record struct StaticKey(
+    internal readonly record struct StaticKey(
         string? Name, string? Mmsi, string? Callsign, string? ShipType,
         double? LoaM, double? BeamM, bool Buddy, bool Radar, string Context);
 
     private int _seq;
     /// <summary>True until the renderer has accepted a full snapshot, and
-    /// again after any failed or refused push.</summary>
+    /// again after any failed or refused push or a reset.</summary>
     private bool _needsFull = true;
     /// <summary>A push is awaiting the renderer. A timer tick that lands
     /// meanwhile is skipped: a second delta built on the same base would
     /// be refused and force a full resend.</summary>
     private bool _inFlight;
+    /// <summary>Bumped by <see cref="ResetAsync"/>. A push the renderer
+    /// answered after a reset was answered by the renderer that lost its
+    /// state, so its acceptance proves nothing.</summary>
+    private int _resetGeneration;
+    /// <summary>The push in flight, or the last one; what a reset during
+    /// a push awaits.</summary>
+    private Task _pushTask = Task.CompletedTask;
 
     /// <summary>Inputs of the last successful push; when all are unchanged
     /// and <see cref="MaxSkipInterval"/> hasn't elapsed the tick is a
@@ -128,16 +143,112 @@ public sealed class AisLayerController
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _latest = _sent;
+    }
+
+    /// <summary>
+    /// Every target of the latest build, as the chart chip shows it
+    /// (position, rotation, colour role, CPA band), whether or not the
+    /// renderer accepted the push: a chart engine that lost its GPU
+    /// context refuses pushes, and the relative-plot fallback that stands
+    /// in for it must still follow the boats. Empty before the first
+    /// push. Enumerate it synchronously: the next push refills the
+    /// dictionary it reads.
+    /// </summary>
+    public LatestTargetsView LatestTargets => new(_latest, _latestBuiltAtUtc);
+
+    /// <summary>One target of <see cref="LatestTargets"/>: its dynamic
+    /// state (trail fields unset) and its identity fields.</summary>
+    public readonly record struct LatestTarget(AisVesselPayload Payload, AisVesselStatic Static);
+
+    /// <summary>Allocation-free view over the latest build; see
+    /// <see cref="LatestTargets"/>.</summary>
+    public readonly struct LatestTargetsView
+    {
+        private readonly Dictionary<string, SentVessel> _map;
+
+        internal LatestTargetsView(Dictionary<string, SentVessel> map, DateTime? builtAtUtc)
+        {
+            _map = map;
+            BuiltAtUtc = builtAtUtc;
+        }
+
+        public int Count => _map.Count;
+
+        /// <summary>The instant of the build, null before the first. Builds
+        /// run on every AIS tick that changed something and at least every
+        /// <see cref="MaxSkipInterval"/>; an older one means pushes stopped
+        /// (a push hanging on a dead renderer, the page's timer gone).</summary>
+        public DateTime? BuiltAtUtc { get; }
+
+        public Enumerator GetEnumerator() => new(_map.Values.GetEnumerator());
+
+        public struct Enumerator
+        {
+            private Dictionary<string, SentVessel>.ValueCollection.Enumerator _inner;
+
+            internal Enumerator(Dictionary<string, SentVessel>.ValueCollection.Enumerator inner) => _inner = inner;
+
+            public readonly LatestTarget Current => new(_inner.Current.Payload, _inner.Current.Static);
+
+            public bool MoveNext() => _inner.MoveNext();
+        }
     }
 
     /// <summary>
     /// Builds and pushes the current AIS state. A JS-side failure is
     /// caught and logged so a hot-path bug doesn't take down the Blazor
-    /// render pass; the next tick resends a full snapshot.
+    /// render pass; the next tick resends a full snapshot. A tick that
+    /// lands while a push is in flight is skipped.
     /// </summary>
-    public async Task PushAsync(NavigationData ownship)
+    public Task PushAsync(NavigationData ownship)
     {
-        if (ownship is null || _inFlight) return;
+        if (ownship is null || _inFlight) return Task.CompletedTask;
+        // PushLoopAsync marks the push in flight before its first await.
+        _pushTask = PushLoopAsync(ownship);
+        return _pushTask;
+    }
+
+    private async Task PushLoopAsync(NavigationData ownship)
+    {
+        _inFlight = true;
+        try
+        {
+            int generation;
+            do
+            {
+                generation = _resetGeneration;
+                await PushOnceAsync(ownship, generation);
+                // A reset that landed while the renderer was answering is
+                // served here, at once, instead of on the next tick.
+            } while (generation != _resetGeneration);
+        }
+        finally
+        {
+            _inFlight = false;
+        }
+    }
+
+    /// <summary>
+    /// The renderer lost what it drew (GPU context loss, engine
+    /// re-initialisation): sends a full snapshot
+    /// (<see cref="AisUpdatePayload.FullSnapshot"/> as its base) of every
+    /// target, its CPA band as the chart chip shows it. The returned task
+    /// completes once the snapshot was answered. A push already in flight
+    /// finishes first, its answer counting for nothing, and sends the
+    /// snapshot from its own <see cref="NavigationData"/> (the page's one
+    /// instance) before its task, which this returns, completes.
+    /// Idempotent: each call sends a full snapshot of the same state.
+    /// </summary>
+    public Task ResetAsync(NavigationData ownship)
+    {
+        _needsFull = true;
+        _resetGeneration++;
+        return _inFlight ? _pushTask : PushAsync(ownship);
+    }
+
+    private async Task PushOnceAsync(NavigationData ownship, int generation)
+    {
         int storeVersion = _aisStore.Version;
         bool harbor = _settings.HarborMode;
         bool localCpaOff = LocalCpaOff(ownship);
@@ -170,15 +281,23 @@ public sealed class AisLayerController
             return;
         }
 
-        _inFlight = true;
         try
         {
             bool accepted = await BuildAndSendAsync(ownship, nowUtc, full: _needsFull);
+            // A reset during the await set _needsFull, so a refused delta is
+            // never retried at the renderer the reset replaced.
             if (!accepted && !_needsFull)
             {
                 // The renderer lost the base this delta applies to (map
                 // re-init); answer with a full snapshot straight away.
                 accepted = await BuildAndSendAsync(ownship, nowUtc, full: true);
+            }
+            if (generation != _resetGeneration)
+            {
+                // Answered by the renderer the reset replaced: PushAsync
+                // sends the full snapshot next.
+                _needsFull = true;
+                return;
             }
             _needsFull = !accepted;
             if (!accepted) return;
@@ -209,10 +328,6 @@ public sealed class AisLayerController
             // handled-and-recovered case.
             _needsFull = true;
             Console.WriteLine($"[interop] PushAisTargets: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            _inFlight = false;
         }
     }
 
@@ -263,6 +378,9 @@ public sealed class AisLayerController
             _pluginAlarms.Count == 0 ? null : v => _pluginAlarms.ContainsKey(v.Context));
 
         var next = _spare;
+        // A refused build is the latest until this one completes; never
+        // let a reader see the dictionary half filled.
+        if (ReferenceEquals(_latest, next)) _latest = _sent;
         next.Clear();
         var changed = new List<AisVesselPayload>(full ? visible.Count : 8);
         foreach (var v in visible)
@@ -323,6 +441,8 @@ public sealed class AisLayerController
             }
         }
         _trailBuffer.EndSweep();
+        _latest = next;
+        _latestBuiltAtUtc = nowUtc;
 
         string[] removed = full ? [] : RemovedContexts(_sent, next);
 
@@ -685,5 +805,17 @@ public sealed class AisLayerController
         Cpa.Threat.Warn => "warn",
         Cpa.Threat.None => "none",
         _ => throw new ArgumentOutOfRangeException(nameof(t), t, null),
+    };
+
+    /// <summary>Reads back a band this controller wrote with
+    /// <see cref="ThreatToWireString"/> (a consumer of
+    /// <see cref="LatestTargets"/> takes the chip's band as it stands,
+    /// never classifying again). Throws for any other text.</summary>
+    internal static Cpa.Threat ThreatFromWireString(string wire) => wire switch
+    {
+        "alarm" => Cpa.Threat.Alarm,
+        "warn" => Cpa.Threat.Warn,
+        "none" => Cpa.Threat.None,
+        _ => throw new ArgumentOutOfRangeException(nameof(wire), wire, null),
     };
 }

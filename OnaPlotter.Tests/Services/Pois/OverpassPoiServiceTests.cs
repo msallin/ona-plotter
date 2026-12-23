@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Services.Pois;
 
 /// <summary>
 /// HTTP-tolerance pin for <see cref="OverpassPoiService"/>: every
-/// transient failure path collapses to an empty list (the
+/// transient failure path collapses to null (the
 /// <see cref="IMarinePoiService"/> contract). No throws into the
 /// controller, no toast spam, no half-rendered overlays.
 /// </summary>
@@ -37,36 +37,36 @@ public class OverpassPoiServiceTests
         // circuit before allocating an HTTP request.
         var svc = NewService(new ThrowingHandler());
         var pois = await svc.FetchAsync(40, -75, 41, -74, Cat());
-        await Assert.That(pois.Count).IsEqualTo(0);
+        await Assert.That(pois!.Pois).IsEmpty();
     }
 
     [Test]
-    public async Task TransportError_ReturnsEmpty()
+    public async Task TransportError_ReturnsNull()
     {
-        // Network down / dropped TLS -> empty list, no throw. The
+        // Network down / dropped TLS -> null, no throw. The
         // controller falls back to the cache.
         var svc = NewService(new ThrowingHandler());
         var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
-        await Assert.That(pois.Count).IsEqualTo(0);
+        await Assert.That(pois).IsNull();
     }
 
     [Test]
-    public async Task NonSuccessStatus_ReturnsEmpty()
+    public async Task NonSuccessStatus_ReturnsNull()
     {
         // 429 from the public Overpass instance is the most common
         // failure mode; the service must not surface it as an
         // exception into the controller.
         var svc = NewService(new StatusHandler(HttpStatusCode.TooManyRequests, "rate limited"));
         var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
-        await Assert.That(pois.Count).IsEqualTo(0);
+        await Assert.That(pois).IsNull();
     }
 
     [Test]
-    public async Task MalformedJson_ReturnsEmpty()
+    public async Task MalformedJson_ReturnsNull()
     {
         var svc = NewService(new StatusHandler(HttpStatusCode.OK, "not json {{{"));
         var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
-        await Assert.That(pois.Count).IsEqualTo(0);
+        await Assert.That(pois).IsNull();
     }
 
     [Test]
@@ -99,12 +99,13 @@ public class OverpassPoiServiceTests
         var svc = NewService(new StatusHandler(HttpStatusCode.OK, body));
         var pois = await svc.FetchAsync(40, -75, 41, -74,
             Cat(MarinePoiCategory.Marina, MarinePoiCategory.Fuel));
-        await Assert.That(pois.Count).IsEqualTo(2);
-        await Assert.That(pois[0].Id).IsEqualTo("n100");
-        await Assert.That(pois[0].Category).IsEqualTo(MarinePoiCategory.Marina);
-        await Assert.That(pois[0].Name).IsEqualTo("Test Marina");
-        await Assert.That(pois[1].Id).IsEqualTo("w200");
-        await Assert.That(pois[1].Category).IsEqualTo(MarinePoiCategory.Fuel);
+        await Assert.That(pois!.Complete).IsTrue();
+        await Assert.That(pois.Pois.Count).IsEqualTo(2);
+        await Assert.That(pois.Pois[0].Id).IsEqualTo("n100");
+        await Assert.That(pois.Pois[0].Category).IsEqualTo(MarinePoiCategory.Marina);
+        await Assert.That(pois.Pois[0].Name).IsEqualTo("Test Marina");
+        await Assert.That(pois.Pois[1].Id).IsEqualTo("w200");
+        await Assert.That(pois.Pois[1].Category).IsEqualTo(MarinePoiCategory.Fuel);
     }
 
     [Test]
@@ -115,11 +116,23 @@ public class OverpassPoiServiceTests
         var svc = NewService(new StatusHandler(HttpStatusCode.OK,
             "{\"version\":0.6,\"elements\":[]}"));
         var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
-        await Assert.That(pois.Count).IsEqualTo(0);
+        await Assert.That(pois!.Pois).IsEmpty();
     }
 
     [Test]
-    public async Task ExternalCancellation_ReturnsEmpty()
+    public async Task QueryThatRanOutOfTime_ReturnsWhatItFound_AsIncomplete()
+    {
+        // Overpass reports it in a 200 answer with what it had by then.
+        var svc = NewService(new StatusHandler(HttpStatusCode.OK, """
+            {"elements":[{"type":"node","id":1,"lat":40.5,"lon":-74.5,"tags":{"leisure":"marina"}}],"remark":"runtime error: Query timed out in \"query\" at line 1 after 26 seconds."}
+            """));
+        var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
+        await Assert.That(pois!.Complete).IsFalse();
+        await Assert.That(pois.Pois.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ExternalCancellation_ReturnsNull()
     {
         // Helm panned again before the fetch returned. The service
         // must respect the token and exit cleanly.
@@ -128,7 +141,7 @@ public class OverpassPoiServiceTests
         cts.Cancel();
         var pois = await svc.FetchAsync(40, -75, 41, -74,
             Cat(MarinePoiCategory.Marina), cts.Token);
-        await Assert.That(pois.Count).IsEqualTo(0);
+        await Assert.That(pois).IsNull();
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler

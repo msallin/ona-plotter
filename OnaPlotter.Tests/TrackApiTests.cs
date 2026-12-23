@@ -386,12 +386,16 @@ public class TrackApiTests
     }
 
     [Test]
-    public async Task RichFetch_SkipsRowWithNullPosition()
+    [Arguments("null")]
+    [Arguments("[-76.82, 95.0]")]
+    [Arguments("[1e999, 24.6]")]
+    [Arguments("""{"latitude": -95.0, "longitude": -76.82}""")]
+    public async Task RichFetch_SkipsRowWithoutAPositionOnTheChart(string position)
     {
         // Position null on a row = GPS outage at that aggregation tick.
         // Skip that row (no fix to plot) but keep neighbouring rows
         // that DO have a position.
-        string body = """
+        string body = $$"""
         {
             "values": [
                 {"path":"navigation.position","method":"first"},
@@ -399,7 +403,7 @@ public class TrackApiTests
             ],
             "data": [
                 ["2026-04-23T14:00:00Z", [-76.82, 24.60], 2.5],
-                ["2026-04-23T14:00:30Z", null, 2.6],
+                ["2026-04-23T14:00:30Z", {{position}}, 2.6],
                 ["2026-04-23T14:01:00Z", [-76.83, 24.61], 2.7]
             ]
         }

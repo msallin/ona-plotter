@@ -399,7 +399,7 @@ public class MobServiceTests
         var (f, waypoints) = NewFixtureWithWaypoints();
         using (f)
         {
-            waypoints.NextCreateResult = ApiResult<string>.Fail("simulated network error");
+            waypoints.NextCreateResult = ApiResult.Fail("simulated network error");
             f.Api.SuspendRaise = true;
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
@@ -428,7 +428,7 @@ public class MobServiceTests
         var waypoints = new FakeWaypointApi();
         var toastService = new FakeToastService();
         using var svc = NewService(api, store, kv, positions, clock, waypoints: waypoints, toasts: toastService);
-        waypoints.NextCreateResult = ApiResult<string>.Fail("server 500");
+        waypoints.NextCreateResult = ApiResult.Fail("server 500");
         api.SuspendRaise = true;
 
         await svc.RaiseAsync("MOB", 47.5, 8.5);
@@ -460,7 +460,7 @@ public class MobServiceTests
         var (f, waypoints) = NewFixtureWithWaypoints();
         using (f)
         {
-            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            waypoints.NextCreateResult = ApiResult.Fail("offline");
             f.Api.SuspendRaise = true;   // notification side parked - irrelevant to this test
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
@@ -534,8 +534,12 @@ public class MobServiceTests
             // eventual WS echo lands at a different cache slot and the
             // helm sees two pins (the seeded one and the server's twin).
             await Assert.That(seeded.Id).IsEqualTo(waypoints.PutCalls[0].Id);
+            await Assert.That(reader.Confirmed.Count).IsEqualTo(0);
 
+            var create = f.Service.GetWaypointCreateForTest(localId)!;
             waypoints.CreateGate.TrySetResult();
+            await create.WaitAsync(LoopSafetyTimeout);
+            await Assert.That(reader.Confirmed).IsEquivalentTo([seeded.Id]);
         }
     }
 
@@ -756,7 +760,6 @@ public class MobServiceTests
 
             await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(1);
             var update = waypoints.UpdateCalls[0];
-            await Assert.That(update.IsMob).IsTrue();
             await Assert.That(update.IsActive).IsTrue();   // still active until clear
             await Assert.That(update.MobAlarmId).IsEqualTo("srv-distinct");
         }
@@ -902,7 +905,7 @@ public class MobServiceTests
         var (f, waypoints) = NewFixtureWithWaypoints();
         using (f)
         {
-            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            waypoints.NextCreateResult = ApiResult.Fail("offline");
             f.Api.NextServerId = "srv-offline-wp";
             f.Api.BeforeRaiseSucceeds = serverId => f.Store.Apply(
                 MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
@@ -948,7 +951,7 @@ public class MobServiceTests
         var (f, waypoints) = NewFixtureWithWaypoints();
         using (f)
         {
-            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            waypoints.NextCreateResult = ApiResult.Fail("offline");
             f.Api.NextServerId = "srv-persist";
             f.Kv.BeforeSetCompletes = (key, value) =>
             {
@@ -1496,7 +1499,6 @@ public class MobServiceTests
             // The server's JSON (via the local deactivated copy of the pin).
             await Assert.That(deactivate.Waypoint.Stored?.GetRawText()).IsEqualTo(cached.Stored?.GetRawText());
             await Assert.That(deactivate.Description).IsEqualTo("Crew: Anna, red jacket");
-            await Assert.That(deactivate.IsMob).IsTrue();
             await Assert.That(deactivate.IsActive).IsFalse();
             await Assert.That(deactivate.MobAlarmId).IsEqualTo("previous-session-id");
         }
@@ -1800,7 +1802,7 @@ public class MobServiceTests
                       + "\"WaypointPostPending\":true}]";
             await f.Kv.SetAsync("mob.pendingRaise.v1", saved);
             f.Api.SuspendRaise = true;   // keep the replayed raise loop parked
-            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            waypoints.NextCreateResult = ApiResult.Fail("offline");
 
             await f.Service.InitializeAsync();
             // The replayed PUT fails and parks on its 1 s backoff.
@@ -2342,7 +2344,7 @@ public class MobServiceTests
         using (f)
         {
             var raisedUtc = f.Clock.GetUtcNow().UtcDateTime;
-            waypoints.NextCreateResult = ApiResult<string>.Fail("offline");
+            waypoints.NextCreateResult = ApiResult.Fail("offline");
             f.Api.SuspendRaise = true;
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
@@ -2615,16 +2617,19 @@ public class MobServiceTests
             var idx = WaypointsList.FindIndex(w => w.Id == wp.Id);
             if (idx >= 0) WaypointsList[idx] = wp; else WaypointsList.Add(wp);
         }
+
+        public List<string> Confirmed { get; } = [];
+        public void ConfirmLocal(string id) => Confirmed.Add(id);
     }
 
     /// <summary>Records every waypoint API call so MOB-composition
     /// tests can verify what MobService posted. Returns success by
     /// default; <see cref="NextCreateResult"/> overrides the outcome
-    /// of the next CreateAsync (used by the resource-failure test to
-    /// prove the notification path still fires when the waypoint POST
+    /// of the next create (used by the resource-failure test to
+    /// prove the notification path still fires when the waypoint PUT
     /// fails). <see cref="NextUpdateThrow"/> arms a one-shot exception
-    /// for the next UpdateAsync call, draining after firing once.
-    /// <see cref="CreateGate"/> parks CreateAsync until released, so
+    /// for the next UpdateMobAsync call, draining after firing once.
+    /// <see cref="CreateGate"/> parks a create until released, so
     /// tests can drive the helm-clears-during-create race deterministically.
     /// Lightweight: only the verbs MobService actually calls are
     /// implemented.</summary>
@@ -2636,24 +2641,18 @@ public class MobServiceTests
 
         public sealed record UpdateCall(
             SignalkWaypoint Waypoint, string Name, string? Description,
-            bool? IsMob, bool? IsActive, string? MobAlarmId);
+            bool IsActive, string? MobAlarmId);
 
         public List<CreateCall> CreateCalls { get; } = [];
         public List<UpdateCall> UpdateCalls { get; } = [];
         public List<string> DeleteCalls { get; } = [];
 
-        /// <summary>Override for the next CreateAsync result.
+        /// <summary>Override for the next create's result.
         /// Resets to null after the call so the failure stays
         /// scoped.</summary>
-        public ApiResult<string>? NextCreateResult { get; set; }
+        public ApiResult? NextCreateResult { get; set; }
 
-        /// <summary>Server-assigned id returned on success when
-        /// <see cref="NextCreateResult"/> is null. Tests can vary
-        /// this to pin a specific waypoint id through the
-        /// composition.</summary>
-        public string NextCreateId { get; set; } = "wp-id-1";
-
-        /// <summary>One-shot exception arming for the next UpdateAsync
+        /// <summary>One-shot exception arming for the next UpdateMobAsync
         /// call. Drains after firing once. Used to drive the
         /// "PUT throws" failure path without leaving the fake in a
         /// permanently-throwing state.</summary>
@@ -2665,7 +2664,7 @@ public class MobServiceTests
         /// continues across transient throws on the deactivate PUT.</summary>
         public Exception? NextPutThrow { get; set; }
 
-        /// <summary>Optional gate on CreateAsync. When set, the call
+        /// <summary>Optional gate on a create. When set, the call
         /// records itself in <see cref="CreateCalls"/>, then awaits
         /// the gate's Task before returning. Lets tests open and
         /// close the helm-clears-during-create race window
@@ -2675,29 +2674,12 @@ public class MobServiceTests
         public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
             => Task.FromResult(new List<SignalkWaypoint>());
 
-        public Task<ApiResult<string>> CreateAsync(
-            string name, double lat, double lon, string? description = null,
-            CancellationToken ct = default)
-            => CreateAsync(name, lat, lon, description, null, null, null, ct);
+        public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
+            => throw new NotSupportedException();
 
-        public async Task<ApiResult<string>> CreateAsync(
-            string name, double lat, double lon, string? description,
-            bool? isMob, bool? isActive, string? mobAlarmId,
-            CancellationToken ct = default)
-        {
-            CreateCalls.Add(new CreateCall(name, lat, lon, description, isMob, isActive, mobAlarmId));
-            if (CreateGate is { } gate)
-            {
-                try { await gate.Task.WaitAsync(ct); }
-                catch (OperationCanceledException) { return ApiResult<string>.Fail("cancelled"); }
-            }
-            if (NextCreateResult is { } result)
-            {
-                NextCreateResult = null;
-                return result;
-            }
-            return ApiResult<string>.Ok(NextCreateId);
-        }
+        public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(
+            SignalkWaypoint waypoint, string? name, string? description, CancellationToken ct = default)
+            => throw new NotSupportedException();
 
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         {
@@ -2705,24 +2687,19 @@ public class MobServiceTests
             return Task.FromResult(ApiResult.Ok);
         }
 
-        public Task<ApiResult> UpdateAsync(
-            SignalkWaypoint waypoint, string name, string? description = null,
-            CancellationToken ct = default)
-            => UpdateAsync(waypoint, name, description, null, null, null, ct);
-
-        public async Task<ApiResult> UpdateAsync(
+        public async Task<ApiResult> UpdateMobAsync(
             SignalkWaypoint waypoint, string name, string? description,
-            bool? isMob, bool? isActive, string? mobAlarmId,
+            bool isActive, string? mobAlarmId,
             CancellationToken ct = default)
         {
-            UpdateCalls.Add(new UpdateCall(waypoint, name, description, isMob, isActive, mobAlarmId));
+            UpdateCalls.Add(new UpdateCall(waypoint, name, description, isActive, mobAlarmId));
             if (NextUpdateThrow is { } ex)
             {
                 NextUpdateThrow = null;
                 throw ex;
             }
             var write = new ServerWrite(waypoint.Id, isActive, mobAlarmId, name, description,
-                waypoint.Latitude, waypoint.Longitude, isMob);
+                waypoint.Latitude, waypoint.Longitude, IsMob: true);
             if (UpdateGate is { } gate)
             {
                 try { await gate.Task.WaitAsync(ct); }
@@ -2739,7 +2716,7 @@ public class MobServiceTests
             return ApiResult.Ok;
         }
 
-        /// <summary>When set, UpdateAsync requests are applied by the
+        /// <summary>When set, UpdateMobAsync requests are applied by the
         /// server, and answered, only once this is resolved.</summary>
         public TaskCompletionSource? UpdateGate { get; set; }
 
@@ -2799,13 +2776,8 @@ public class MobServiceTests
             }));
         }
 
-        // PUT-with-id: the MOB-pipeline create path. Records the same
-        // CreateCall shape so existing assertions on CreateCalls keep
-        // working after the production switch from POST to idempotent
-        // PUT-with-client-id. CreateGate gates this method too so the
-        // race-during-create test still arms its window via the same
-        // knob. NextCreateResult drives a one-shot failure per the
-        // toast / retry tests.
+        // The create of the MOB pipeline. CreateGate and NextCreateResult
+        // work on it.
         public sealed record PutCall(
             string Id, string Name, double Latitude, double Longitude,
             string? Description, bool? IsMob, bool? IsActive, string? MobAlarmId,
@@ -2826,12 +2798,6 @@ public class MobServiceTests
             DateTime? createdAt, CancellationToken ct = default)
         {
             PutCalls.Add(new PutCall(id, name, lat, lon, description, isMob, isActive, mobAlarmId, createdAt));
-            // Mirror onto CreateCalls too so the existing
-            // composition tests (which assert "MobService called
-            // create with isMob=true" via CreateCalls) keep working
-            // after the production switch from POST CreateAsync to
-            // PUT-with-id. The id is captured in PutCalls when a
-            // test specifically wants to pin it.
             CreateCalls.Add(new CreateCall(name, lat, lon, description, isMob, isActive, mobAlarmId));
             if (isActive == false && DeactivateGate is { } deactivateGate)
             {
@@ -2867,7 +2833,7 @@ public class MobServiceTests
             if (NextCreateResult is { } result)
             {
                 NextCreateResult = null;
-                if (!result.Success) return ApiResult.Fail(result.Error ?? "fail");
+                if (!result.Success) return result;
             }
             RecordServerWrite(new ServerWrite(id, isActive, mobAlarmId, name, description, lat, lon, isMob));
             return ApiResult.Ok;

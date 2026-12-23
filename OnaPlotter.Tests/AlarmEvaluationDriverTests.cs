@@ -23,9 +23,15 @@ public class AlarmEvaluationDriverTests
         public int ProviderCalls { get; private set; }
         public RecordingManager(AlarmManager inner) => _inner = inner;
         public AlarmManager Inner => _inner;
+        /// <summary>Runs inside each evaluation (bench tests use it to
+        /// let fake time pass while the manager is "busy").</summary>
+        public Action? DuringEvaluate { get; set; }
 
         public void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels)
-            => _inner.Evaluate(data, () => { ProviderCalls++; return vessels(); });
+        {
+            DuringEvaluate?.Invoke();
+            _inner.Evaluate(data, () => { ProviderCalls++; return vessels(); });
+        }
         public void Evaluate(NavigationData data, IReadOnlyCollection<AisVessel> vessels)
             => _inner.Evaluate(data, vessels);
 
@@ -44,6 +50,7 @@ public class AlarmEvaluationDriverTests
         public event Action? OnAlarmsChanged { add => _inner.OnAlarmsChanged += value; remove => _inner.OnAlarmsChanged -= value; }
         public Task DismissAsync() => _inner.DismissAsync();
         public Task DismissAsync(AlarmInfo alarm) => _inner.DismissAsync(alarm);
+        public void Clear(AlarmInfo alarm) => _inner.Clear(alarm);
         public Task SnoozeActiveAsync() => _inner.SnoozeActiveAsync();
         public Task SnoozeAsync(AlarmInfo alarm) => _inner.SnoozeAsync(alarm);
         public Task MuteAsync(AlarmInfo alarm) => _inner.MuteAsync(alarm);
@@ -139,6 +146,64 @@ public class AlarmEvaluationDriverTests
 
         f.Time.Advance(AlarmEvaluationDriver.TickInterval);
         await Assert.That(f.Manager.ProviderCalls).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task BenchMode_Off_ReportsNoMeasurement()
+    {
+        using var f = NewFixture();
+        f.Manager.DuringEvaluate = () => f.Time.Advance(TimeSpan.FromMilliseconds(30));
+        f.Driver.Evaluate();
+        await Assert.That(f.Driver.BenchMode).IsFalse();
+        await Assert.That(f.Driver.MaxEvaluationMs).IsNull();
+    }
+
+    [Test]
+    public async Task BenchMode_On_KeepsTheSlowestEvaluation()
+    {
+        using var f = NewFixture();
+        f.Driver.BenchMode = true;
+        await Assert.That(f.Driver.MaxEvaluationMs).IsEqualTo(0.0);
+
+        foreach (int ms in new[] { 12, 180, 40 })
+        {
+            f.Manager.DuringEvaluate = () => f.Time.Advance(TimeSpan.FromMilliseconds(ms));
+            f.Driver.Evaluate();
+        }
+
+        await Assert.That(f.Driver.MaxEvaluationMs).IsEqualTo(180.0);
+    }
+
+    [Test]
+    public async Task BenchMode_TimesAFaultingEvaluation()
+    {
+        // A throwing rule is logged and swallowed; its time still counts,
+        // since the main thread was blocked for it.
+        using var f = NewFixture();
+        f.Driver.BenchMode = true;
+        f.Manager.DuringEvaluate = () =>
+        {
+            f.Time.Advance(TimeSpan.FromMilliseconds(300));
+            throw new InvalidOperationException("rule fault");
+        };
+        f.Driver.Evaluate();
+        await Assert.That(f.Driver.MaxEvaluationMs).IsEqualTo(300.0);
+    }
+
+    [Test]
+    public async Task BenchMode_SwitchingOnAgain_StartsAFreshRun()
+    {
+        using var f = NewFixture();
+        f.Driver.BenchMode = true;
+        f.Manager.DuringEvaluate = () => f.Time.Advance(TimeSpan.FromMilliseconds(90));
+        f.Driver.Evaluate();
+        f.Driver.BenchMode = true;  // already on: keeps the max
+        await Assert.That(f.Driver.MaxEvaluationMs).IsEqualTo(90.0);
+
+        f.Driver.BenchMode = false;
+        await Assert.That(f.Driver.MaxEvaluationMs).IsNull();
+        f.Driver.BenchMode = true;
+        await Assert.That(f.Driver.MaxEvaluationMs).IsEqualTo(0.0);
     }
 
     [Test]

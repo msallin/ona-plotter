@@ -880,6 +880,64 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.KeepScreenAwake).IsFalse();
     }
 
+    // --- Map engine ----------------------------------------------------
+
+    [Test]
+    public async Task MapEngine_DefaultsToLeaflet_WithNoBootAttempts()
+    {
+        var svc = new AppSettingsService(new InMemoryKv());
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
+        await Assert.That(svc.MapEngineBootAttempts).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task MapEngine_And_BootAttempts_RoundTrip()
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await svc.SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind.MapLibre);
+        await svc.SetMapEngineBootAttemptsAsync(2);
+
+        var svc2 = new AppSettingsService(kv);
+        await svc2.InitializeAsync();
+        await Assert.That(svc2.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.MapLibre);
+        await Assert.That(svc2.MapEngineBootAttempts).IsEqualTo(2);
+        await Assert.That(await kv.GetAsync(SettingKeys.MapEngine)).IsEqualTo("maplibre");
+    }
+
+    [Test]
+    [Arguments("vulkan")]
+    [Arguments("")]
+    [Arguments("LEAFLET")]
+    public async Task MapEngine_UnknownStoredValue_ReadsAsLeaflet(string stored)
+    {
+        // A value written by a newer build (or hand-edited) never
+        // strands the chart.
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.MapEngine, stored);
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
+    }
+
+    [Test]
+    [Arguments("-3", 0)]
+    [Arguments("garbage", 0)]
+    [Arguments("1", 1)]
+    public async Task MapEngineBootAttempts_IsNeverNegative(string stored, int expected)
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.MapEngineBootAttempts, stored);
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.MapEngineBootAttempts).IsEqualTo(expected);
+    }
+
     // --- MapView persistence ------------------------------------------
 
     [Test]

@@ -149,6 +149,18 @@
     // Kept inline so the table row declaration stays one-liner-shaped.
     // Each returns null when the underlying value is null so the column
     // can render "-" rather than stale/zero data.
+
+    // An autopilot that sends only changes keeps its last word, marked:
+    // "auto (last reported)".
+    internal static string? LiveOrLastReportedPilotState(NavigationData d) =>
+        MarkLastReported(d.AutopilotStateReported, d.IsLive(InstrumentChannel.AutopilotState));
+
+    private static string? LiveOrLastReported(NavigationData d, InstrumentChannel channel) =>
+        MarkLastReported(DegFromRad(d.Reported(channel)), d.IsLive(channel));
+
+    private static string? MarkLastReported(string? value, bool live) =>
+        value is null || live ? value : $"{value} (last reported)";
+
     private static string? DegFromRad(double? rad) =>
         rad is double v ? $"{v * Format.RadToDeg:F1}°" : null;
     private static string? KnFromMs(double? ms) =>
@@ -432,7 +444,7 @@
                     "SK v2 server core (<code>signalk-server</code> &gt;= 2.x)",
                     GetValue: d => string.IsNullOrEmpty(d.ActiveRouteHref) ? null
                         : ShortRouteHref(d.ActiveRouteHref)),
-                new("navigation.course.calcValues.distance", "Next-waypoint HUD, APPROACH alarm",
+                new("navigation.course.calcValues.distance", "Next-waypoint HUD, APPROACH alarm judged by this plotter",
                     "<code>course-provider-plugin</code>",
                     GetValue: d => Metres(d.CourseNextPointDistance, "F0")),
                 new("navigation.course.calcValues.bearingTrue", "Next-waypoint HUD, SailSteer waypoint line",
@@ -458,16 +470,16 @@
             [
                 new("steering.autopilot.state", "AP state HUD (auto / wind / route / standby)",
                     "<code>signalk-autopilot</code> or N2K PGN 65360",
-                    GetValue: d => string.IsNullOrEmpty(d.AutopilotState) ? null : d.AutopilotState),
+                    GetValue: LiveOrLastReportedPilotState),
                 new("steering.autopilot.target.headingTrue", "AP target-heading row (true) in extended HDG HUD",
                     "<code>signalk-autopilot</code>",
-                    GetValue: d => DegFromRad(d.AutopilotTargetHeading)),
+                    GetValue: d => LiveOrLastReported(d, InstrumentChannel.AutopilotTargetHeadingTrue)),
                 new("steering.autopilot.target.headingMagnetic", "AP target-heading row (magnetic) in extended HDG HUD",
                     "<code>signalk-autopilot</code> (AP heads steering in magnetic)",
-                    GetValue: d => DegFromRad(d.AutopilotTargetHeadingMagnetic)),
+                    GetValue: d => LiveOrLastReported(d, InstrumentChannel.AutopilotTargetHeadingMagnetic)),
                 new("steering.autopilot.target.windAngleApparent", "AP target-TWA HUD (wind mode)",
                     "<code>signalk-autopilot</code> (wind-steering pilots)",
-                    GetValue: d => DegFromRad(d.AutopilotTargetWindAngle)),
+                    GetValue: d => LiveOrLastReported(d, InstrumentChannel.AutopilotTargetWindAngle)),
                 new("steering.rudderAngle", "Rudder indicator in extended HDG HUD",
                     "Rudder sensor via NMEA 0183 RSA / PGN 127245, or AP plugin",
                     GetValue: d => DegFromRad(d.RudderAngle)),

@@ -1,0 +1,171 @@
+using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Map.Geometry;
+
+namespace OnaPlotter.Engine.Layers.OwnShip;
+
+/// <summary>
+/// The range-scale chip's page element (<c>js/gl/glRangeScale.js</c>): the
+/// Leaflet chart's <c>.ona-range-scale</c> DOM chip, laid out and faded by
+/// the same CSS. Each call writes only what differs from the last.
+/// </summary>
+public interface IRangeScaleChip : IDisposable
+{
+    /// <summary>The chip's reading: the label ("0.5 nm"), the bar's width in
+    /// CSS px and the camera zoom (shown rounded; the title shows it whole).</summary>
+    void Update(string label, double widthPx, double zoom);
+
+    /// <summary>Shows the chip and cancels a pending fade.</summary>
+    void Show();
+
+    /// <summary>Fades the chip <paramref name="ms"/> from now.</summary>
+    void Linger(double ms);
+
+    /// <summary>Hides the chip whatever else asks (an active route card in
+    /// its place).</summary>
+    void SetHidden(bool hidden);
+}
+
+/// <summary>A chip with no page to show on (outside the browser).</summary>
+public sealed class NoRangeScaleChip : IRangeScaleChip
+{
+    public static NoRangeScaleChip Instance { get; } = new();
+
+    private NoRangeScaleChip()
+    {
+    }
+
+    public void Update(string label, double widthPx, double zoom)
+    {
+    }
+
+    public void Show()
+    {
+    }
+
+    public void Linger(double ms)
+    {
+    }
+
+    public void SetHidden(bool hidden)
+    {
+    }
+
+    public void Dispose()
+    {
+    }
+}
+
+/// <summary>
+/// The range scale on the GL chart, as <c>initRangeScale</c> runs it on
+/// Leaflet: the chip shows from a zoom's first frame, follows it with the
+/// nice-round reading for the camera (<see cref="RangeScale.ForCamera"/>,
+/// the ground distance at the centre's latitude), and fades
+/// <see cref="LingerMs"/> after the camera comes to rest
+/// (<see cref="MapCamera.BoundsChanged"/>, Leaflet's <c>zoomend</c>). The
+/// page hides it while the active-route card holds its place
+/// (<see cref="ViewLayer.RangeScaleHidden"/>). The chip is DOM over the
+/// canvas, so it stays upright whatever the chart's bearing.
+/// <para>A Layers stage: a frame without a zoom change sends nothing, and a
+/// zoom frame sends only a reading that changed; the labels are one string
+/// per ladder step. Allocation free.</para>
+/// </summary>
+public sealed class RangeScaleLayer : IFrameStage, IDisposable
+{
+    /// <summary>The chip's stay after a zoom ends (<c>PINCH_PREVIEW_LINGER_MS</c>).</summary>
+    public const double LingerMs = 700;
+
+    private readonly GlEngineHost _host;
+    private readonly ViewLayer _view;
+    private readonly IRangeScaleChip _chip;
+    private readonly Action<GeoBounds> _onRest;
+    private double _zoom;
+    private bool _shown;
+    private bool _lingering;
+    private bool _rested;
+    private bool _hidden;
+    private string? _label;
+    private double _widthPx = double.NaN;
+    private double _zoomSent = double.NaN;
+    private bool _disposed;
+
+    /// <param name="host">The chart's engine.</param>
+    /// <param name="view">The view, which holds the page's hide flag.</param>
+    /// <param name="chip">The page element.</param>
+    public RangeScaleLayer(GlEngineHost host, ViewLayer view, IRangeScaleChip chip)
+    {
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _view = view ?? throw new ArgumentNullException(nameof(view));
+        _chip = chip ?? throw new ArgumentNullException(nameof(chip));
+        _zoom = host.Camera.Zoom;
+        _hidden = view.RangeScaleHidden;
+        if (_hidden) chip.SetHidden(true);
+        // The reading is there before the first zoom.
+        Send();
+        _onRest = OnRest;
+        host.Camera.BoundsChanged += _onRest;
+        host.AddStage(FramePhase.Layers, this);
+    }
+
+    void IFrameStage.Run(double t)
+    {
+        if (_view.RangeScaleHidden != _hidden)
+        {
+            _hidden = _view.RangeScaleHidden;
+            _chip.SetHidden(_hidden);
+        }
+        var camera = _host.Camera;
+        if (camera.Zoom != _zoom)
+        {
+            _zoom = camera.Zoom;
+            if (!_shown || _lingering)
+            {
+                _chip.Show();
+                _shown = true;
+                _lingering = false;
+            }
+            Send();
+        }
+        // A rest seen in this frame ends the zoom; a rest before any zoom
+        // (a pan) is nothing to the chip.
+        if (_rested)
+        {
+            _rested = false;
+            if (_shown && !_lingering)
+            {
+                _chip.Linger(LingerMs);
+                _lingering = true;
+            }
+        }
+    }
+
+    // The camera came to rest: the frame this asks for fades the chip. A
+    // programmatic move rests before its first frame, so the rest is kept
+    // for the frame that sees the zoom change.
+    private void OnRest(GeoBounds bounds)
+    {
+        _rested = true;
+        if (_shown && !_lingering || _host.Camera.Zoom != _zoom) _host.RequestFrame();
+    }
+
+    private void Send()
+    {
+        var pick = RangeScale.ForCamera(_host.Camera);
+        double zoom = _host.Camera.Zoom;
+        if (ReferenceEquals(pick.Label, _label) && pick.WidthPx == _widthPx && zoom == _zoomSent) return;
+        _label = pick.Label;
+        _widthPx = pick.WidthPx;
+        _zoomSent = zoom;
+        _chip.Update(pick.Label, pick.WidthPx, zoom);
+    }
+
+    /// <summary>Takes the stage off the engine and the chip off the page.
+    /// Idempotent.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _host.Camera.BoundsChanged -= _onRest;
+        _host.RemoveStage(FramePhase.Layers, this);
+        _chip.Dispose();
+    }
+}

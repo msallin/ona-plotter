@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Auth;
@@ -36,6 +37,10 @@ public class RadarOverlayManagerTests
         /// <summary>What StartOverlayAsync reports: false = map not
         /// ready, nothing opened.</summary>
         public bool StartResult { get; set; } = true;
+
+        /// <summary>The host's reason it can open no overlay (a chart
+        /// engine without radar); null for a host that can.</summary>
+        public string? Unavailable { get; set; }
 
         /// <summary>When set, StartOverlayAsync awaits it after recording
         /// the call - holds an enable "in flight".</summary>
@@ -1218,6 +1223,108 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
     }
 
+    // --- a chart engine without radar -----------------------------------------
+
+    private static Rig NoRadarEngineRig(List<string> warnings)
+    {
+        var r = NewRig();
+        r.Host.StartResult = false;
+        r.Host.Unavailable = "Radar is not on this chart engine yet";
+        r.Mgr.OnWarning = warnings.Add;
+        return r;
+    }
+
+    [Test]
+    public async Task An_Engine_Without_Radar_Is_Retried_Toasted_Once_And_Shown_On_The_Chip()
+    {
+        var warnings = new List<string>();
+        var r = NoRadarEngineRig(warnings);
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2")));
+        var statesAfterFirst = r.Mgr.SpokeStreamStates;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2")));
+
+        // Retried on every pass, as for a map that is not ready.
+        await Assert.That(r.Host.Started.Count(c => c.RadarId == "nav1")).IsEqualTo(2);
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        // One warning toast for the session, no error toast at all.
+        await Assert.That(warnings).IsEquivalentTo(["Radar is not on this chart engine yet"]);
+        await Assert.That(r.Errors).IsEmpty();
+        // The chip says why, and a repeated pass changes nothing.
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamChip.NoEngineState);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav2"]).IsEqualTo(RadarStreamChip.NoEngineState);
+        await Assert.That(r.Mgr.SpokeStreamStates).IsSameReferenceAs(statesAfterFirst);
+        var chip = RadarStreamChip.ForRadar("nav1", "transmit", r.Mgr.SpokeStreamStates)!;
+        await Assert.That(chip.Label).IsEqualTo("NO OVERLAY");
+        await Assert.That(chip.Title).Contains(RadarStreamChip.NoEngineTitle);
+    }
+
+    [Test]
+    public async Task The_No_Overlay_Chip_Goes_With_Standby_An_Untick_Or_Another_Engine()
+    {
+        var warnings = new List<string>();
+        var r = NoRadarEngineRig(warnings);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2"), Radar("nav3")));
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby"), Radar("nav2"), Radar("nav3")));
+        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav1")).IsFalse();
+
+        await r.Mgr.OnUserToggleAsync(Radar("nav2"), enabled: false);
+        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
+
+        r.Mgr.OnHostModuleReplaced();
+        await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
+        // Back on the engine without radar: the chip again, no second toast.
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby"), Radar("nav2"), Radar("nav3")));
+        await Assert.That(r.Mgr.SpokeStreamStates["nav3"]).IsEqualTo(RadarStreamChip.NoEngineState);
+        await Assert.That(warnings.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Pass_Before_The_Page_Listens_Keeps_The_Toast_For_It()
+    {
+        var r = NewRig();
+        r.Host.StartResult = false;
+        r.Host.Unavailable = "Radar is not on this chart engine yet";
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        var warnings = new List<string>();
+        r.Mgr.OnWarning = warnings.Add;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(warnings.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task An_Overlay_That_Opens_Drops_The_No_Overlay_Chip()
+    {
+        var warnings = new List<string>();
+        var r = NoRadarEngineRig(warnings);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        r.Host.Unavailable = null;
+        r.Host.StartResult = true;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav1")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Host_That_Is_Only_Not_Ready_Shows_No_Chip_And_No_Toast()
+    {
+        var warnings = new List<string>();
+        var r = NewRig();
+        r.Mgr.OnWarning = warnings.Add;
+        r.Host.StartResult = false;
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
+        await Assert.That(warnings).IsEmpty();
+    }
+
     // --- dual-range --------------------------------------------------------
 
     [Test]
@@ -2138,6 +2245,56 @@ public class RadarOverlayManagerTests
 
         page.Cancel();
         await Assert.That(tokens.HasSubscribers).IsFalse();
+    }
+
+    [Test]
+    public async Task Reset_Restarts_Every_Running_Overlay_And_Repeats_Identically()
+    {
+        // The chart engine lost its GPU context while two radars were
+        // transmitting: both overlays stop and start again on the JS host,
+        // with the same config, and a second reset does exactly the same.
+        var js = new RecordingJsRef();
+        js.Returns["startRadarOverlay"] = true;
+        using var host = new JsRadarOverlayHost();
+        host.SetModule(js);
+        var time = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var mgr = new RadarOverlayManager(new FakeRadarApi(), host, new FakeBaseUrl(), new FakeSettings(),
+            new RadarStateStore(time), time, NullLogger<RadarOverlayManager>.Instance, new FakeTokens("t"));
+        await mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2")));
+        var startsBefore = js.Calls.Where(c => c.id == "startRadarOverlay").Select(c => c.args[0]!.ToString()!).ToArray();
+        js.Calls.Clear();
+
+        await mgr.ResetAsync();
+        var first = js.Calls.Select(c => (c.id, Arg: c.args[0]!.ToString()!)).ToArray();
+        js.Calls.Clear();
+        await mgr.ResetAsync();
+        var second = js.Calls.Select(c => (c.id, Arg: c.args[0]!.ToString()!)).ToArray();
+
+        await Assert.That(first.Select(c => c.id)).IsEquivalentTo(
+            ["stopRadarOverlay", "stopRadarOverlay", "startRadarOverlay", "startRadarOverlay"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(first.Where(c => c.id == "stopRadarOverlay").Select(c => c.Arg))
+            .IsEquivalentTo(["nav1", "nav2"]);
+        // The anonymous start payload prints its fields: same config.
+        await Assert.That(first.Where(c => c.id == "startRadarOverlay").Select(c => c.Arg))
+            .IsEquivalentTo(startsBefore);
+        await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(mgr.EnabledRadarIds).IsEquivalentTo(["nav1", "nav2"]);
+    }
+
+    [Test]
+    public async Task Reset_With_No_Overlay_Running_Sends_Nothing()
+    {
+        var js = new RecordingJsRef();
+        using var host = new JsRadarOverlayHost();
+        host.SetModule(js);
+        var time = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var mgr = new RadarOverlayManager(new FakeRadarApi(), host, new FakeBaseUrl(), new FakeSettings(),
+            new RadarStateStore(time), time, NullLogger<RadarOverlayManager>.Instance);
+
+        await mgr.ResetAsync();
+
+        await Assert.That(js.Calls).IsEmpty();
     }
 
     [Test]

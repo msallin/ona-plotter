@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -62,12 +63,78 @@ internal static class ResourceBodyMerge
     public static JsonObject Merge(IStoredResource stored, object edit)
     {
         var body = stored.Stored is { ValueKind: JsonValueKind.Object } json
-            ? JsonObject.Create(json)!
+            ? ToObject(json)
             : JsonSerializer.SerializeToNode(stored, stored.GetType(), s_typedOptions) as JsonObject ?? [];
         foreach (var key in s_serverStamps) body.Remove(key);
         var over = edit as JsonObject ?? JsonSerializer.SerializeToNode(edit, edit.GetType(), s_editOptions) as JsonObject;
         if (over is not null) Overlay(body, over, EnvelopeLevel.Resource);
         return body;
+    }
+
+    // As the models read it: of a name that is there more than once the last
+    // counts, which a JsonObject made from the element throws at. A name that
+    // is no valid Unicode cannot be written, so its field is left out.
+    private static JsonObject ToObject(JsonElement json)
+    {
+        var result = new JsonObject();
+        foreach (var field in json.EnumerateObject())
+        {
+            string name;
+            try { name = field.Name; }
+            catch (InvalidOperationException) { continue; }
+            result[name] = field.Value.ValueKind switch
+            {
+                JsonValueKind.Object => ToObject(field.Value),
+                JsonValueKind.Array => JsonArray.Create(field.Value),
+                _ => JsonValue.Create(field.Value),
+            };
+        }
+        return result;
+    }
+
+    /// <summary>The stored resource with one field changed, or taken out by
+    /// a null value. Whatever is in the way of the path gives way to it.
+    /// <c>{ "name": "A" } + "feature.properties.isHazard" = true ->
+    /// { "name": "A", "feature": { "properties": { "isHazard": true } } }</c>
+    /// The other fields are taken over as they are written, so nothing in
+    /// them, such as text that is no valid Unicode, can make it fail.</summary>
+    public static JsonElement WithField(JsonElement stored, string path, JsonElement value)
+    {
+        var text = new StringBuilder();
+        Write(stored, path.Split('.'));
+        return JsonElement.Parse(text.ToString());
+
+        void Write(JsonElement was, ReadOnlySpan<string> names)
+        {
+            if (names.IsEmpty)
+            {
+                text.Append(value.GetRawText());
+                return;
+            }
+            JsonElement inner = default;
+            string separator = "";
+            text.Append('{');
+            if (was.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in was.EnumerateObject())
+                {
+                    if (ResourceNormalizer.IsNamed(field, names[0]))
+                    {
+                        inner = field.Value;
+                        continue;
+                    }
+                    // The property as it is written, name included.
+                    text.Append(separator).Append(field.ToString());
+                    separator = ",";
+                }
+            }
+            if (names.Length > 1 || value.ValueKind != JsonValueKind.Null)
+            {
+                text.Append(separator).Append('"').Append(JsonEncodedText.Encode(names[0])).Append("\":");
+                Write(inner, names[1..]);
+            }
+            text.Append('}');
+        }
     }
 
     private enum EnvelopeLevel { Resource, Feature, Properties }
