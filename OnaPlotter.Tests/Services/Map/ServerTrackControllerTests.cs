@@ -293,6 +293,50 @@ public class ServerTrackControllerTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Refresh_Without_Points_Keeps_The_Drawn_Track(bool failed)
+    {
+        var (ctrl, js, api, infos) = New();
+        await ctrl.ToggleAsync(true);
+        api.Result = failed ? null : [];
+
+        await ctrl.RefreshAsync();
+
+        await Assert.That(js.Clears).IsEqualTo(0);
+        await Assert.That(infos).IsEmpty();
+        await ctrl.ResetAsync();
+        await Assert.That(js.ServerSets.Count).IsEqualTo(2)
+            .Because("the kept track is still there for an engine reset");
+    }
+
+    [Test]
+    public async Task A_Refresh_Without_Points_Is_Silent_When_Nothing_Is_Drawn()
+    {
+        var (ctrl, _, api, infos) = New();
+        api.Result = null;
+        await ctrl.ToggleAsync(true);
+
+        await ctrl.RefreshAsync();
+
+        await Assert.That(infos.Count).IsEqualTo(1).Because("the helm was told at the first load");
+    }
+
+    [Test]
+    public async Task A_New_Window_Without_Points_Clears_The_Track_And_Says_So()
+    {
+        var (ctrl, js, api, infos) = New();
+        await ctrl.ToggleAsync(true);
+        api.Result = [];
+
+        await ctrl.SetDurationAsync("1h");
+        await ctrl.SetResolutionAsync("4h");
+
+        await Assert.That(js.Clears).IsEqualTo(2);
+        await Assert.That(infos.Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task RefreshAsync_Returns_True_When_Hidden()
     {
         // No-op path: a refresh on an invisible polyline is not a
