@@ -23,6 +23,10 @@ public sealed class MapResourceController
     private bool _notesVisible = true;
     private bool _regionsVisible = true;
 
+    /// <summary>For each batch being drawn, what was redrawn or dropped since
+    /// it began: its own copy of that is stale.</summary>
+    private readonly List<HashSet<(Type, string)>> _staleInBatches = [];
+
     /// <summary>Whether the notes layer is currently shown (tests).</summary>
     internal bool NotesVisible => _notesVisible;
 
@@ -40,10 +44,20 @@ public sealed class MapResourceController
     /// Used at page init; the CRUD flow on Map.razor.cs pushes
     /// individual markers as the helm creates / deletes them.
     /// </summary>
-    public async Task DrawAllAsync(
+    public Task DrawAllAsync(
         IEnumerable<SignalkWaypoint> waypoints,
         IEnumerable<SignalkNote> notes,
-        IEnumerable<SignalkRegion> regions)
+        IEnumerable<SignalkRegion> regions) => DrawAsync(waypoints, notes, regions);
+
+    /// <summary>Draws a batch. While the chart is at an earlier call, an
+    /// item may be redrawn or dropped, or its layer hidden; the batch then
+    /// leaves it alone.</summary>
+    /// <param name="replaceWaypoints">Takes each waypoint off first.</param>
+    private async Task DrawAsync(
+        IEnumerable<SignalkWaypoint> waypoints,
+        IEnumerable<SignalkNote> notes,
+        IEnumerable<SignalkRegion> regions,
+        bool replaceWaypoints = false)
     {
         // Copied before the first await: the page passes its live lists,
         // and its store-delta drains may upsert into them while an interop
@@ -52,10 +66,29 @@ public sealed class MapResourceController
         var noteSnapshot = notes.ToArray();
         var regionSnapshot = regions.ToArray();
 
-        foreach (var wp in waypointSnapshot) await AddWaypointAsync(wp);
-        foreach (var n in noteSnapshot) await AddNoteAsync(n);
-        foreach (var r in regionSnapshot) await AddRegionAsync(r);
+        var stale = new HashSet<(Type, string)>();
+        _staleInBatches.Add(stale);
+        try
+        {
+            foreach (var wp in waypointSnapshot)
+            {
+                if (replaceWaypoints) await _resourceJs.RemoveWaypointMarkerAsync(wp.Id);
+                if (!stale.Contains((typeof(SignalkWaypoint), wp.Id))) await AddWaypointAsync(wp);
+            }
+            foreach (var n in noteSnapshot)
+                if (!stale.Contains((typeof(SignalkNote), n.Id))) await AddNoteAsync(n);
+            foreach (var r in regionSnapshot)
+                if (!stale.Contains((typeof(SignalkRegion), r.Id))) await AddRegionAsync(r);
+        }
+        finally { _staleInBatches.Remove(stale); }
     }
+
+    private void MarkStale<T>(string id)
+    {
+        foreach (var stale in _staleInBatches) stale.Add((typeof(T), id));
+    }
+
+    private static bool IsActiveMob(SignalkWaypoint wp) => wp.IsMob && wp.IsMobActive;
 
     /// <summary>
     /// First step after the renderer lost what it drew: every active MOB
@@ -64,36 +97,22 @@ public sealed class MapResourceController
     /// still holds, and the pin must be drawn even by a layer that kept its
     /// id map through the reset. <see cref="ResetRestAsync"/> draws the rest
     /// once the safety picture is back (<see cref="MapEngineReset"/>).
-    /// <para>The page owns the list; it is copied before the first await
-    /// (see <see cref="DrawAllAsync"/>). Idempotent.</para>
+    /// <para>Idempotent.</para>
     /// </summary>
-    public async Task ResetActiveMobsAsync(IEnumerable<SignalkWaypoint> waypoints)
-    {
-        foreach (var wp in waypoints.ToArray())
-            if (wp.IsMob && wp.IsMobActive) await RedrawWaypointAsync(wp);
-    }
+    public Task ResetActiveMobsAsync(IEnumerable<SignalkWaypoint> waypoints) =>
+        DrawAsync(waypoints.Where(wp => IsActiveMob(wp) && HasPlace(wp)), [], [], replaceWaypoints: true);
 
     /// <summary>
     /// Second step after the renderer lost what it drew: every waypoint but
     /// an active MOB (which <see cref="ResetActiveMobsAsync"/> drew), then
-    /// the notes and regions unless their layer is hidden. Copied before the
-    /// first await, as there. Idempotent: adding a marker that exists is a
-    /// no-op in the renderer.
+    /// the notes and regions unless their layer is hidden. Idempotent.
     /// </summary>
-    public async Task ResetRestAsync(
+    public Task ResetRestAsync(
         IEnumerable<SignalkWaypoint> waypoints,
         IEnumerable<SignalkNote> notes,
-        IEnumerable<SignalkRegion> regions)
-    {
-        var waypointSnapshot = waypoints.ToArray();
-        var noteSnapshot = _notesVisible ? notes.ToArray() : [];
-        var regionSnapshot = _regionsVisible ? regions.ToArray() : [];
+        IEnumerable<SignalkRegion> regions) => DrawAsync(waypoints.Where(wp => !IsActiveMob(wp)), notes, regions);
 
-        foreach (var wp in waypointSnapshot)
-            if (!(wp.IsMob && wp.IsMobActive)) await AddWaypointAsync(wp);
-        foreach (var n in noteSnapshot) await AddNoteAsync(n);
-        foreach (var r in regionSnapshot) await AddRegionAsync(r);
-    }
+    private static bool HasPlace(SignalkWaypoint wp) => wp.Latitude is not null && wp.Longitude is not null;
 
     // Waypoints have nullable lat/lon on the model; guard each even
     // though GetAllAsync usually filters position-less rows out before
@@ -109,9 +128,9 @@ public sealed class MapResourceController
 
     // Notes use a bare position (not a GeoJSON Feature); GetAllAsync
     // already filters out entries without a position so the nullability
-    // check is just defensive.
+    // check is just defensive. Nothing is added to a hidden layer.
     private Task AddNoteAsync(SignalkNote n) =>
-        n.Position is not null
+        _notesVisible && n.Position is not null
             ? _resourceJs.AddNoteMarkerAsync(
                 n.Id, n.Position.Latitude, n.Position.Longitude,
                 n.Title, n.Description,
@@ -122,7 +141,7 @@ public sealed class MapResourceController
     // one ring per polygon (MultiPolygon produces multiple). Without a valid
     // one there is nothing to draw; RegionFlawNotices tells the helm.
     private Task AddRegionAsync(SignalkRegion r) =>
-        r.OuterRings.Count > 0
+        _regionsVisible && r.OuterRings.Count > 0
             ? _resourceJs.AddRegionAsync(
                 r.Id, r.OuterRings, r.Name, r.Description,
                 r.IsHazard,
@@ -137,7 +156,7 @@ public sealed class MapResourceController
     /// (null renders a dash).</summary>
     private string? WaypointTimeIso(SignalkWaypoint wp)
     {
-        if (wp.IsMob && wp.IsMobActive) return FormatCreatedAt(_mobRaiseTime.Resolve(wp));
+        if (IsActiveMob(wp)) return FormatCreatedAt(_mobRaiseTime.Resolve(wp));
         if (wp.IsMob) _mobRaiseTime.Forget(wp.Id);
         return FormatCreatedAt(wp.CreatedAt);
     }
@@ -164,7 +183,8 @@ public sealed class MapResourceController
     /// path's defensive null-check).</summary>
     public async Task RedrawWaypointAsync(SignalkWaypoint wp)
     {
-        if (wp.Latitude is null || wp.Longitude is null) return;
+        if (!HasPlace(wp)) return;
+        MarkStale<SignalkWaypoint>(wp.Id);
         await _resourceJs.RemoveWaypointMarkerAsync(wp.Id);
         await AddWaypointAsync(wp);
     }
@@ -176,6 +196,7 @@ public sealed class MapResourceController
     {
         if (!_notesVisible) return;
         if (note.Position is null) return;
+        MarkStale<SignalkNote>(note.Id);
         await _resourceJs.RemoveNoteMarkerAsync(note.Id);
         await AddNoteAsync(note);
     }
@@ -186,6 +207,7 @@ public sealed class MapResourceController
     public async Task RedrawRegionAsync(SignalkRegion region)
     {
         if (!_regionsVisible) return;
+        MarkStale<SignalkRegion>(region.Id);
         await _resourceJs.RemoveRegionAsync(region.Id);
         await AddRegionAsync(region);
     }
@@ -193,15 +215,24 @@ public sealed class MapResourceController
     /// <summary>Drop a waypoint marker after a store-side delete.</summary>
     public Task DropWaypointAsync(string id)
     {
+        MarkStale<SignalkWaypoint>(id);
         _mobRaiseTime.Forget(id);
         return _resourceJs.RemoveWaypointMarkerAsync(id);
     }
 
     /// <summary>Drop a note marker after a store-side delete.</summary>
-    public Task DropNoteAsync(string id) => _resourceJs.RemoveNoteMarkerAsync(id);
+    public Task DropNoteAsync(string id)
+    {
+        MarkStale<SignalkNote>(id);
+        return _resourceJs.RemoveNoteMarkerAsync(id);
+    }
 
     /// <summary>Drop a region polygon after a store-side delete.</summary>
-    public Task DropRegionAsync(string id) => _resourceJs.RemoveRegionAsync(id);
+    public Task DropRegionAsync(string id)
+    {
+        MarkStale<SignalkRegion>(id);
+        return _resourceJs.RemoveRegionAsync(id);
+    }
 
     /// <summary>
     /// Show / hide the notes layer. Hide tears down every marker via
@@ -214,8 +245,7 @@ public sealed class MapResourceController
         _notesVisible = visible;
         if (visible)
         {
-            // Snapshot: see DrawAllAsync.
-            foreach (var n in notes.ToArray()) await AddNoteAsync(n);
+            await DrawAsync([], notes, []);
         }
         else
         {
@@ -229,8 +259,7 @@ public sealed class MapResourceController
         _regionsVisible = visible;
         if (visible)
         {
-            // Snapshot: see DrawAllAsync.
-            foreach (var r in regions.ToArray()) await AddRegionAsync(r);
+            await DrawAsync([], [], regions);
         }
         else
         {

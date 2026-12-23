@@ -3304,14 +3304,9 @@
     private readonly ResourceMirror<SignalkRegion> _regions;
 
     /// <summary>Holds every resource queue until the first-render
-    /// bootstrap has drawn the resource snapshot. That draw walks the
-    /// mirrors' lists across JS-interop awaits, and a drain landing in one
-    /// of those awaits would upsert into the list being enumerated
-    /// (InvalidOperationException, page dead) or drop a marker that the
-    /// walk then draws back. Changes that arrive meanwhile stay queued and
-    /// apply on top of the drawn snapshot. Opened in a finally, so a failed
-    /// draw degrades to the old unordered behaviour instead of freezing
-    /// marker updates.</summary>
+    /// bootstrap has drawn the resource snapshot. Changes that arrive
+    /// meanwhile stay queued and apply on top of it. Opened in a finally, so
+    /// a failed draw doesn't freeze marker updates.</summary>
     private readonly TaskCompletionSource _resourceBootstrapDone =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
