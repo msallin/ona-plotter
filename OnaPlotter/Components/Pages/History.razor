@@ -295,6 +295,7 @@
        the pre-load idle. *@
     @if (viewMode == "map")
     {
+        var visibleCharts = VisibleCharts().ToList();
         <div class="history-controls">
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <button class="map-btn" @onclick="GoToBoat" title="Center on current boat position">
@@ -311,11 +312,11 @@
                    chart selection is per-session here so opening
                    History to review a passage doesn't clobber the
                    helm's chart preferences on the live Map page. *@
-                @if (VisibleChartCount() > 0 || enabledChartIds.Count > 0)
+                @if (visibleCharts.Count > 0 || enabledChartIds.Count > 0)
                 {
                     <button class="map-btn" @onclick="ToggleChartsPanel"
                             title="Show / hide chart layers (filtered to map viewport)">
-                        Charts (@enabledChartIds.Count / @VisibleChartCount())
+                        Charts (@enabledChartIds.Count / @visibleCharts.Count)
                     </button>
                 }
             </div>
@@ -323,7 +324,7 @@
             @if (chartsPanelOpen)
             {
                 <div class="history-charts-panel">
-                    @foreach (var chart in VisibleCharts())
+                    @foreach (var chart in visibleCharts)
                     {
                         @* Same gate as the Map page's Layers panel: a chart
                            Ona cannot draw is listed greyed with its format
@@ -345,7 +346,7 @@
                             }
                         </label>
                     }
-                    @if (!VisibleCharts().Any())
+                    @if (visibleCharts.Count == 0)
                     {
                         <div class="history-empty-msg">
                             No charts cover the current viewport.
@@ -814,8 +815,6 @@
         }
     }
 
-    private int VisibleChartCount() => VisibleCharts().Count();
-
     /// <summary>Filter segments according to the table's current
     /// stationary toggle. Used by both the row count and the table
     /// body iteration so they stay in sync.</summary>
@@ -934,10 +933,14 @@
     /// trip-detail panel + by the per-trip Export / Share /
     /// Save-as-route paths so they share one slicing rule. Returns
     /// an empty array when <c>points</c> is null (lifecycle race).
+    /// The same trip of the same load returns the same list, so the
+    /// open panel keeps its figures through a playback step; a new
+    /// load brings new arrays and with them a new slice.
     /// </summary>
     private IReadOnlyList<TrackPoint> SegmentPoints(TrackSegment s)
     {
         if (points is null || points.Length == 0) return [];
+        if (ReferenceEquals(_sliceSegment, s) && ReferenceEquals(_sliceSource, points)) return _slice;
         var slice = new List<TrackPoint>();
         foreach (var p in points)
         {
@@ -945,8 +948,13 @@
             if (p.Timestamp > s.EndUtc) break;
             slice.Add(p);
         }
+        (_sliceSegment, _sliceSource, _slice) = (s, points, slice);
         return slice;
     }
+
+    private TrackSegment? _sliceSegment;
+    private TrackPoint[]? _sliceSource;
+    private IReadOnlyList<TrackPoint> _slice = [];
 
     /// <summary>GPX or GeoJSON download of the trip. The format
     /// chooser uses the shared confirmation modal so the helm sees

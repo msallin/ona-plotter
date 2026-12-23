@@ -240,11 +240,18 @@
     private (double Lat, double Lon)? AveragePosition => _averagePosition ??= ComputeAveragePosition();
     private (double Lat, double Lon)? _averagePosition;
 
+    /// <summary>The points the two cached figures come from.</summary>
+    private IReadOnlyList<TrackPoint>? _figuresOf;
+
     protected override void OnParametersSet()
     {
-        // Drop caches when the parent swaps the segment under us
-        // (helm clicks a different row while the panel is open). The
-        // ?? assignments in the properties handle re-build lazily.
+        // Drop caches when the parent swaps the trip under us (helm
+        // clicks a different row, or a new load replaces the track).
+        // The page also re-renders the panel on every playback step
+        // with the same trip; the figures hold for those. The ??
+        // assignments in the properties handle re-build lazily.
+        if (ReferenceEquals(_figuresOf, Points)) return;
+        _figuresOf = Points;
         _headingBuckets = null;
         _averagePosition = null;
     }
