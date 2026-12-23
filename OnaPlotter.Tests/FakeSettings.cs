@@ -147,7 +147,14 @@ internal sealed class FakeSettings : IAppSettings
         LastManualNightOverrideSunCluster = null;
         return Task.CompletedTask;
     }
-    public Task MarkChartsSeededAsync() { ChartsSeeded = true; return Task.CompletedTask; }
+    /// <summary>Marking the charts seeded fails with this.</summary>
+    public Exception? ChartsSeededFault { get; set; }
+    public Task MarkChartsSeededAsync()
+    {
+        if (ChartsSeededFault is { } fault) return Task.FromException(fault);
+        ChartsSeeded = true;
+        return Task.CompletedTask;
+    }
     public Task SetNightModeAutoAsync(bool v) => Task.CompletedTask;
     public Task SetThemeAsync(string v) => Task.CompletedTask;
     public Task SetWindHeroModeAsync(string v) { WindHeroMode = v; return Task.CompletedTask; }

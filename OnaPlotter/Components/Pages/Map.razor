@@ -3508,16 +3508,19 @@
     /// yet).</summary>
     private async Task DrawFirstChartsAsync()
     {
+        // Left meanwhile: the catalog and the chart controller are disposed,
+        // so nothing below draws or saves.
         await _catalog!.StartAsync();
-        // A page left meanwhile must not seed: it would save nothing yet
-        // could still be marked done.
-        if (_disposing) return;
         _catalog.Changed += HandleChartCatalogChanged;
         if (_catalog.Charts.Count == 0) return;
         HandleChartCatalogChanged();
         // First-run seeding (once per device; the rules sit with the
         // controller).
-        await _charts!.SeedDefaultsOnceAsync(_catalog.Charts);
+        try { await _charts!.SeedDefaultsOnceAsync(_catalog.Charts); }
+        catch (Exception ex)
+        {
+            if (!_disposing) Logger.LogHandledError("[map] saving the first charts failed", ex);
+        }
     }
 
     private async void HandleChartCatalogChanged()
