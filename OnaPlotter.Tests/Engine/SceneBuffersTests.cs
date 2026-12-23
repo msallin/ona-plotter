@@ -363,6 +363,126 @@ public class SceneBuffersTests
     }
 
     [Test]
+    public async Task DrawOrder_HoldsThroughHideShowReorderAndRemove_AlsoWhileHidden()
+    {
+        var s = new SceneBuffers();
+        var a = Quads(s);
+        var b = Quads(s);
+        var c = Quads(s);
+        var d = Quads(s);
+        s.Set(a, O, [1], order: 1);
+        s.Set(b, O, [1], order: 2);
+        s.Set(c, O, [1], order: 3);
+        await Expect(true, a, b, c);
+
+        // Hidden from the middle, and back in its place.
+        s.Show(b, false);
+        await Expect(true, a, c);
+        s.Show(b, true);
+        await Expect(true, a, b, c);
+
+        // Reordered while hidden: nothing drawn changed until it is shown,
+        // in its new place.
+        s.Show(a, false);
+        await Expect(true, b, c);
+        s.Set(a, O, [1], order: 9);
+        await Expect(false, b, c);
+        s.Show(a, true);
+        await Expect(true, b, c, a);
+
+        // Added while hidden, shown between the others.
+        s.Show(d, false);
+        s.Set(d, O, [1], order: 5);
+        await Expect(false, b, c, a);
+        s.Show(d, true);
+        await Expect(true, b, c, d, a);
+
+        // Removed while hidden, showing it brings nothing back; set again, it
+        // takes the place of its order.
+        s.Show(c, false);
+        s.Remove(c);
+        await Expect(true, b, d, a);
+        s.Show(c, true);
+        await Expect(false, b, d, a);
+        s.Set(c, O, [1], order: 1);
+        await Expect(true, c, b, d, a);
+
+        // Hidden and destroyed, another of its order made and one reordered,
+        // all in one frame.
+        s.Show(d, false);
+        s.Destroy(d);
+        s.Set(b, O, [1], order: 10);
+        var e = Quads(s);
+        s.Set(e, O, [1], order: 5);
+        await Expect(true, c, e, a, b);
+
+        async Task Expect(bool changed, params BatchHandle[] order)
+        {
+            await Assert.That(s.TakeChanges().DrawOrderChanged).IsEqualTo(changed);
+            await Assert.That(s.InDrawOrder().ToArray().Select(x => x.Handle)).IsEquivalentTo(order, CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
+    public async Task DrawOrder_OfRandomChanges_IsTheShownBatchesSorted()
+    {
+        // Sets at changing orders, hides, shows, removals and destroys over
+        // two slots, read back now and then: always the shown batches of the
+        // scene by (slot, order, handle), and flagged whenever they differ
+        // from what was read last.
+        var s = new SceneBuffers();
+        var rng = new Random(3);
+        var model = new Dictionary<BatchHandle, (SceneSlot Slot, int Order, bool InScene, bool Shown)>();
+        List<BatchHandle> last = [];
+        int read = 0;
+        for (int step = 0; step < 4000; step++)
+        {
+            int roll = rng.Next(10);
+            if (model.Count < 5 || (roll == 0 && model.Count < 40))
+            {
+                var slot = rng.Next(2) == 0 ? SceneSlot.Icons : SceneSlot.Labels;
+                model.Add(Quads(s, slot), (slot, 0, false, true));
+                continue;
+            }
+            var h = model.Keys.ElementAt(rng.Next(model.Count));
+            var m = model[h];
+            if (roll == 1)
+            {
+                s.Destroy(h);
+                model.Remove(h);
+            }
+            else if (roll == 2)
+            {
+                s.Remove(h);
+                model[h] = m with { InScene = false };
+            }
+            else if (roll < 6)
+            {
+                s.Show(h, !m.Shown);
+                model[h] = m with { Shown = !m.Shown };
+            }
+            else
+            {
+                int order = rng.Next(4);
+                s.Set(h, O, [step], order: order);
+                model[h] = m with { Order = order, InScene = true };
+            }
+            if (rng.Next(3) != 0) continue;
+
+            var expected = model.Where(e => e.Value.InScene && e.Value.Shown)
+                .OrderBy(e => e.Value.Slot).ThenBy(e => e.Value.Order).ThenBy(e => e.Key.Value).Select(e => e.Key).ToList();
+            bool changed = s.TakeChanges().DrawOrderChanged;
+            var drawn = s.InDrawOrder().ToArray().Select(b => b.Handle).ToList();
+            if (!drawn.SequenceEqual(expected))
+                Assert.Fail($"step {step}: {string.Join(", ", drawn)}, not {string.Join(", ", expected)}");
+            if (!changed && !drawn.SequenceEqual(last)) Assert.Fail($"step {step}: the renderer was not told of the change");
+            read++;
+            last = drawn;
+        }
+        await Assert.That(read).IsGreaterThan(1000);
+    }
+
+    [Test]
     public async Task DrawOrderChanged_OnAddRemoveAndContextRestore_OncePerChange()
     {
         var s = new SceneBuffers();

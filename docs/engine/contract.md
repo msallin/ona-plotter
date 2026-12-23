@@ -528,6 +528,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   the world copy a feature is drawn in): the AIS trails (§10.1) and the
   history track's segments. They stay batches of their own, not one merged
   batch, because each is a coverage group: where two cross, both show.
+  `SceneBuffers` keeps the whole scene sorted, hidden batches included, so
+  showing or hiding filters the draw order and only adding, removing or
+  reordering a batch sorts it.
 - **Moves** (`SceneChanges.Moves`): the same vertices set at another origin
   cross as `MoveBatch` alone; another order crosses with the draw order.
 

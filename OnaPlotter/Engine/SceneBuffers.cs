@@ -316,8 +316,11 @@ public sealed class SceneChanges
 /// <para><b>Draw order</b> is (slot, <see cref="SceneBatch.Order"/>,
 /// coverage group, handle), so a group's batches are contiguous within
 /// their slot and order, and otherwise batches draw in the order they were
-/// made; sorted only when a batch was added, removed, reordered, shown or
-/// hidden (<see cref="SceneChanges.DrawOrderChanged"/>).</para>
+/// made. The whole scene, hidden batches included, is kept sorted and
+/// sorted again only when a batch was added, removed or reordered; showing
+/// or hiding one only filters it, so a pan that moves features in and out of
+/// view costs no sort. <see cref="SceneChanges.DrawOrderChanged"/> tells the
+/// renderer when what is drawn changed.</para>
 /// </summary>
 public sealed class SceneBuffers
 {
@@ -325,10 +328,14 @@ public sealed class SceneBuffers
     private readonly List<SceneBatch> _dirty = [];
     private readonly HashSet<int> _removed = [];
     private readonly SceneChanges _changes = new();
+    // Every batch in the scene in draw order, and the shown ones of it.
+    private readonly List<SceneBatch> _sorted = [];
     private readonly List<SceneBatch> _drawOrder = [];
     private int _lastHandle;
     private int _inScene;
-    // _drawOrder needs a re-sort; and the renderer has not been told.
+    // _sorted needs a re-sort, _drawOrder a new filter (a re-sort brings
+    // one), and the renderer has not been told.
+    private bool _sortedStale;
     private bool _drawOrderStale;
     private bool _drawOrderUnsent;
 
@@ -583,17 +590,26 @@ public sealed class SceneBuffers
 
     /// <summary>The batches drawn (in the scene and shown) in draw order
     /// (slot, order, coverage group, handle), re-sorted only after a batch was
-    /// added, removed, reordered, shown or hidden. Valid until the next
+    /// added, removed or reordered, and filtered again after one was shown or
+    /// hidden. Valid until the next
     /// <see cref="Set"/>, <see cref="Show"/>, <see cref="Remove"/> or
     /// <see cref="Destroy"/>.</summary>
     public ReadOnlySpan<SceneBatch> InDrawOrder()
     {
+        if (_sortedStale)
+        {
+            _sorted.Clear();
+            foreach (var b in _batches.Values)
+                if (b.InScene) _sorted.Add(b);
+            _sorted.Sort(BatchDrawOrder);
+            _sortedStale = false;
+            _drawOrderStale = true;
+        }
         if (_drawOrderStale)
         {
             _drawOrder.Clear();
-            foreach (var b in _batches.Values)
-                if (b.InScene && b.Shown) _drawOrder.Add(b);
-            _drawOrder.Sort(BatchDrawOrder);
+            foreach (var b in _sorted)
+                if (b.Shown) _drawOrder.Add(b);
             _drawOrderStale = false;
         }
         return CollectionsMarshal.AsSpan(_drawOrder);
@@ -603,10 +619,13 @@ public sealed class SceneBuffers
         _batches.TryGetValue(handle.Value, out var batch) ? batch
         : throw new InvalidOperationException($"{handle} is not a live batch of this scene");
 
-    // A hidden batch is in no draw order, whatever becomes of it.
+    // A batch was added, removed or reordered. A hidden one is not drawn,
+    // so the renderer need not know, but it takes its place for when it is
+    // shown.
     private void DrawOrderChanged(SceneBatch batch)
     {
-        if (batch.Shown) _drawOrderStale = _drawOrderUnsent = true;
+        _sortedStale = true;
+        if (batch.Shown) _drawOrderUnsent = true;
     }
 
     // A cached Comparison: List.Sort(IComparer) allocates a delegate per call.
