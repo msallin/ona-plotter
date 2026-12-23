@@ -1081,18 +1081,10 @@
     /// </summary>
     private async Task NavigateToNote(SignalkNote n)
     {
-        if (n.Position is null) return;
-        try
-        {
-            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(n.Position.Latitude, n.Position.Longitude));
-            if (!r.Success)
-            {
-                Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}");
-                return;
-            }
-            Toasts.Success($"Navigating to {(string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title)}");
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
+        if (n.Position is not { } at) return;
+        await Toasts.CommandAsync("Navigate",
+            () => SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(at.Latitude, at.Longitude)),
+            success: $"Navigating to {(string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title)}");
     }
 
     /// <summary>Layers-panel "Delete" button for notes. The
@@ -3264,13 +3256,9 @@
         // effect. Failures surface as toasts so "Navigate Here" never
         // silently does nothing.
         double lat = contextMenuLat, lon = contextMenuLon;
-        try
-        {
-            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(lat, lon));
-            if (!r.Success) { Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}"); return; }
-            Toasts.Success($"Navigating to {lat:F4}, {lon:F4}");
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
+        await Toasts.CommandAsync("Navigate",
+            () => SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(lat, lon)),
+            success: $"Navigating to {lat:F4}, {lon:F4}");
     }
 
     /// <summary>Position of the open "Forecast here" sheet; null when closed.</summary>
@@ -3370,17 +3358,9 @@
     private async Task NavigateToWaypoint(SignalkWaypoint wp)
     {
         if (wp.Latitude is null || wp.Longitude is null) return;
-        try
-        {
-            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationAsync(wp.Id));
-            if (!r.Success)
-            {
-                Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}");
-                return;
-            }
-            Toasts.Success($"Navigating to {wp.Name ?? "waypoint"}");
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
+        await Toasts.CommandAsync("Navigate",
+            () => SetOwnCourseAsync(() => CourseApi.SetDestinationAsync(wp.Id)),
+            success: $"Navigating to {wp.Name ?? "waypoint"}");
     }
 
     /// <summary>
