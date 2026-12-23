@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using OnaPlotter.Models;
 
@@ -21,10 +22,10 @@ namespace OnaPlotter.Services.Resources;
 /// a stable cruise.</para>
 ///
 /// <para><b>Comparison strategy:</b> field by field, and
-/// <see cref="JsonElement.DeepEquals"/> for what the models keep as JSON
-/// (the GeoJSON <c>coordinates</c>, the point names, the resource as the
-/// server sent it). It compares by content, so 1.0 and 1.00 are equal,
-/// and allocates nothing.</para>
+/// <see cref="JsonContentEquals"/> for what the models keep as JSON. The
+/// GeoJSON feature is read from the resource as the server sent it, so
+/// where both have that JSON it covers the feature too, and the
+/// coordinates are compared once.</para>
 ///
 /// <para><b>Future-proofing:</b> when a new field is added to any of
 /// these DTOs, add a clause here too. A missing clause means the
@@ -42,8 +43,7 @@ internal static class ResourceContentEquality
             && a.Name == b.Name
             && a.Description == b.Description
             && a.Distance == b.Distance
-            && FeatureEquals(a.Feature, b.Feature)
-            && StoredEquals(a.Stored, b.Stored);
+            && FeatureAndStoredEqual(a.Feature, a.Stored, b.Feature, b.Stored);
     }
 
     public static bool WaypointEquals(SignalkWaypoint a, SignalkWaypoint b)
@@ -58,8 +58,7 @@ internal static class ResourceContentEquality
             && a.IsMob == b.IsMob
             && a.IsMobActive == b.IsMobActive
             && a.MobAlarmId == b.MobAlarmId
-            && FeatureEquals(a.Feature, b.Feature)
-            && StoredEquals(a.Stored, b.Stored);
+            && FeatureAndStoredEqual(a.Feature, a.Stored, b.Feature, b.Stored);
     }
 
     public static bool NoteEquals(SignalkNote a, SignalkNote b)
@@ -86,11 +85,14 @@ internal static class ResourceContentEquality
             && a.CenterLat == b.CenterLat
             && a.CenterLon == b.CenterLon
             && a.RadiusMeters == b.RadiusMeters
-            && FeatureEquals(a.Feature, b.Feature)
             && OuterRingsEqual(a.OuterRings, b.OuterRings)
             && a.UnreadOutlines.SequenceEqual(b.UnreadOutlines)
-            && StoredEquals(a.Stored, b.Stored);
+            && FeatureAndStoredEqual(a.Feature, a.Stored, b.Feature, b.Stored);
     }
+
+    private static bool FeatureAndStoredEqual(
+        GeoJsonFeature? featureA, JsonElement? storedA, GeoJsonFeature? featureB, JsonElement? storedB) =>
+        StoredEquals(storedA, storedB) && (storedA is not null || FeatureEquals(featureA, featureB));
 
     private static bool FeatureEquals(GeoJsonFeature? a, GeoJsonFeature? b)
     {
@@ -106,7 +108,7 @@ internal static class ResourceContentEquality
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
         if (a.Type != b.Type) return false;
-        return JsonElementContentEquals(a.Coordinates, b.Coordinates);
+        return JsonContentEquals(a.Coordinates, b.Coordinates);
     }
 
     private static bool PropertiesEquals(GeoJsonProperties? a, GeoJsonProperties? b)
@@ -129,7 +131,7 @@ internal static class ResourceContentEquality
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
-        return JsonElementContentEquals(a.Value, b.Value);
+        return JsonContentEquals(a.Value, b.Value);
     }
 
     private static bool PositionEquals(NotePosition? a, NotePosition? b)
@@ -152,18 +154,18 @@ internal static class ResourceContentEquality
     {
         if (a is not { } x || b is not { } y) return a is null && b is null;
         try { return EqualsBesidesStamps(x, y); }
-        catch (InvalidOperationException) { return false; }   // see JsonElementContentEquals
+        catch (InvalidOperationException) { return false; }   // a field name that is no valid Unicode
     }
 
     private static bool EqualsBesidesStamps(JsonElement x, JsonElement y)
     {
         if (x.ValueKind != JsonValueKind.Object || y.ValueKind != JsonValueKind.Object)
-            return JsonElement.DeepEquals(x, y);
+            return JsonContentEquals(x, y);
         int unmatched = 0;
         foreach (var p in x.EnumerateObject())
         {
             if (OnaPlotter.Services.Api.ResourceBodyMerge.IsServerStamp(p.Name)) continue;
-            if (!y.TryGetProperty(p.Name, out var other) || !JsonElement.DeepEquals(p.Value, other)) return false;
+            if (!y.TryGetProperty(p.Name, out var other) || !JsonContentEquals(p.Value, other)) return false;
             unmatched++;
         }
         foreach (var p in y.EnumerateObject())
@@ -173,10 +175,13 @@ internal static class ResourceContentEquality
         return unmatched == 0;
     }
 
-    /// <summary>Text that is no valid Unicode makes DeepEquals throw and
-    /// counts as a change: one such resource must not stop the refresh of
-    /// the others.</summary>
-    private static bool JsonElementContentEquals(JsonElement a, JsonElement b)
+    /// <summary>By content, so 1.0 and 1.00 are equal. The same bytes are
+    /// the same content; most comparisons end there, and it is many times
+    /// faster than <see cref="JsonElement.DeepEquals"/>. That one throws on
+    /// text that is no valid Unicode and on a number whose exponent does
+    /// not fit an int. Both count as a change: one such resource must not
+    /// stop the refresh of the others.</summary>
+    private static bool JsonContentEquals(JsonElement a, JsonElement b)
     {
         // Default JsonElement (ValueKind.Undefined): treat as equal so
         // a route document missing the geometry block doesn't bounce
@@ -184,8 +189,9 @@ internal static class ResourceContentEquality
         if (a.ValueKind == JsonValueKind.Undefined && b.ValueKind == JsonValueKind.Undefined)
             return true;
         if (a.ValueKind != b.ValueKind) return false;
+        if (JsonMarshal.GetRawUtf8Value(a).SequenceEqual(JsonMarshal.GetRawUtf8Value(b))) return true;
         try { return JsonElement.DeepEquals(a, b); }
-        catch (InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException) { return false; }
     }
 
     private static bool OuterRingsEqual(

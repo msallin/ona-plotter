@@ -298,6 +298,20 @@ public class ResourceContentEqualityTests
         await Assert.That(ResourceContentEquality.RouteEquals(a, b)).IsTrue();
     }
 
+    [Test]
+    [Arguments("1e99999999999", "10e99999999998", false)]  // cannot be compared as numbers
+    [Arguments("1e99999999999", "1e99999999999", true)]
+    public async Task RouteEquals_NumberWithAHugeExponent_DoesNotThrow(string was, string now, bool isEqual)
+    {
+        string Stored(string number) => $$"""{ "name": "R", "speed": {{number}} }""";
+        string Coordinates(string number) => $"[[0,{number}]]";
+
+        await Assert.That(ResourceContentEquality.RouteEquals(
+            Parse<SignalkRoute>(Stored(was)), Parse<SignalkRoute>(Stored(now)))).IsEqualTo(isEqual);
+        await Assert.That(ResourceContentEquality.RouteEquals(
+            MakeRoute("r1", "R", Coordinates(was)), MakeRoute("r1", "R", Coordinates(now)))).IsEqualTo(isEqual);
+    }
+
     // --- Helpers -----------------------------------------------------
 
     private static SignalkRoute MakeRoute(
