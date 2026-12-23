@@ -1,12 +1,16 @@
 using System.Net;
 using Bunit;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// What the Map page makes of an anchor drop or radius whose answer is lost:
-/// the panel it shows, what the helm is told, and that the course is left
-/// alone. When a drop counts as down is in AnchorDropFlowTests.
+/// The anchor on the Map page: which panel is open, what is written to the
+/// server and in which order, and what the helm is told, also when an answer
+/// is late, lost or a refusal and when the server changes the anchor
+/// meanwhile. When a drop counts as down is in AnchorDropFlowTests.
 /// </summary>
 public class MapPageAnchorTests
 {
@@ -35,9 +39,13 @@ public class MapPageAnchorTests
     /// has every write as "METHOD path body".</summary>
     private static async Task<(MapPageFixture Page, List<string> Writes)> PageAsync(
         Dictionary<string, Func<Task<HttpResponseMessage>>> answers, params (string, string)[] values)
+        => await PageAsync(MapEngineKind.Gl, answers, values);
+
+    private static async Task<(MapPageFixture Page, List<string> Writes)> PageAsync(MapEngineKind engine,
+        Dictionary<string, Func<Task<HttpResponseMessage>>> answers, params (string, string)[] values)
     {
         List<string> writes = [];
-        var page = new MapPageFixture();
+        var page = new MapPageFixture(engine);
         page.Answer = request =>
         {
             if (request.Method == HttpMethod.Get) return null;
@@ -61,7 +69,7 @@ public class MapPageAnchorTests
     }
 
     private static Task PressAsync(MapPageFixture page, string button) =>
-        page.Cut.Find($"{Panel} {button}").ClickAsync(new());
+        page.ClickElementAsync($"{Panel} {button}");
 
     private static List<string> Messages(MapPageFixture page) => [.. page.Toasts.Active.Select(t => t.Message)];
 
@@ -149,5 +157,685 @@ public class MapPageAnchorTests
 
         await page.Until(() => page.Cut.FindAll(Panel).Count == 0);
         await Assert.That(Messages(page)).DoesNotContain(m => m.Contains("set elsewhere"));
+    }
+
+    private const string NeedsPlugin = "anchor plugin v2.0.0+ required (open SignalK admin -> App Store -> Anchor Alarm)";
+    private const string Handle = "setAnchorMoveMode";
+
+    private static Task<HttpResponseMessage> Status(HttpStatusCode code) => Task.FromResult(new HttpResponseMessage(code));
+
+    private static bool HasPanel(MapPageFixture page) => page.Cut.FindAll(Panel).Count == 1;
+
+    private static bool HasPanel(MapPageFixture page, string title) =>
+        HasPanel(page) && page.Cut.Find(Panel).TextContent.Contains(title);
+
+    private static bool Says(MapPageFixture page, string message) =>
+        page.Toasts.Active.Any(t => t.Message == message);
+
+    /// <summary>The page with an anchor down that has no radius, and the
+    /// panel that opens for it.</summary>
+    private static async Task<(MapPageFixture Page, List<string> Writes)> FirstArmAsync(MapEngineKind engine,
+        Dictionary<string, Func<Task<HttpResponseMessage>>> answers)
+    {
+        var (page, writes) = await PageAsync(engine, answers, Boat, Pin, Radius("null"));
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+        await page.Until(() => page.Cut.FindAll($"{Panel} .anchor-edit-move").Count == 1);
+        return (page, writes);
+    }
+
+    /// <summary>The page with an armed anchor and the panel the helm opened
+    /// from its HUD card.</summary>
+    private static async Task<(MapPageFixture Page, List<string> Writes)> AdjustAsync(MapEngineKind engine,
+        Dictionary<string, Func<Task<HttpResponseMessage>>> answers)
+    {
+        var (page, writes) = await PageAsync(engine, answers, Boat, Pin, Radius("50"));
+        await page.Until(() => page.Cut.FindAll(".anchor-panel-tappable").Count == 1);
+        await OpenAdjustAsync(page);
+        return (page, writes);
+    }
+
+    /// <summary>Returns once the page made what it makes of these values: the
+    /// HUD, here with a new depth, is the last to follow.</summary>
+    private static async Task ReceiveAndHandleAsync(MapPageFixture page, params (string, string)[] values)
+    {
+        await page.ReceiveAsync(Self, [.. values, ("environment.depth.belowTransducer", "7.7")]);
+        await page.Until(() => page.Cut.Markup.Contains("7.7"));
+    }
+
+    private static Task OpenAdjustAsync(MapPageFixture page) =>
+        page.ClickElementAsync(".anchor-panel-tappable");
+
+    private static Task PickAsync(MapPageFixture page, int metres) =>
+        page.ClickAsync($"{metres} m swing radius", Panel);
+
+    private static async Task StartEditAsync(MapPageFixture page)
+    {
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Polygon");
+        await page.ClickAsync("Start drawing");
+    }
+
+    private static Task EndEditAsync(MapPageFixture page) => page.ClickAsync("Cancel", ".route-edit-bar");
+
+    // --- Raise ---
+
+    private static async Task<Task> RaiseAsync(MapPageFixture page)
+    {
+        await page.Until(() => page.Cut.FindAll("button[title='Raise anchor (A)']").Count == 1);
+        await page.ClickAsync("Raise anchor (A)");
+        return page.ClickElementAsync(".map-controls button[title='Tap again to raise anchor']");
+    }
+
+    [Test]
+    public async Task Raising_Clears_The_Position_Once_And_Dims_The_Anchor_Meanwhile()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await PageAsync(MapEngineKind.Leaflet, new() { [Position] = () => answer.Task }, Boat, Pin, Radius("50"));
+        await using var _ = page;
+
+        var first = await RaiseAsync(page);
+        await page.Until(() => page.LastLeafletCall("setAnchorRaising") is [true]);
+        var second = await RaiseAsync(page);
+        answer.SetResult(Done());
+        await Task.WhenAll(first, second);
+
+        await Assert.That(writes).Count().IsEqualTo(1);
+        await Assert.That(writes[0]).StartsWith("PUT").And.EndsWith(Position + """ {"value":null}""");
+        await Assert.That(Messages(page)).Contains("Anchor raised");
+    }
+
+    [Test]
+    public async Task A_Refused_Raise_Says_Why_And_Leaves_The_Anchor_As_It_Was()
+    {
+        var (page, writes) = await PageAsync(MapEngineKind.Leaflet,
+            new() { [Position] = () => Status(HttpStatusCode.Forbidden) }, Boat, Pin, Radius("50"));
+        await using var _ = page;
+
+        await await RaiseAsync(page);
+
+        await Assert.That(Messages(page)).Contains("Raise failed: permission denied - check your SignalK login role");
+        await Assert.That(page.Toasts.Active.Single().ExpiresAt - page.Time.GetUtcNow().UtcDateTime)
+            .IsEqualTo(TimeSpan.FromSeconds(6));
+        await page.Until(() => page.LastLeafletCall("setAnchorRaising") is [false]);
+        await await RaiseAsync(page);
+        await Assert.That(writes).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task The_Reminder_Of_The_Radius_Waits_For_A_Raise_Under_Way()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, _) = await PageAsync(new() { [Position] = () => answer.Task }, Boat, Pin, Radius("50"));
+        await using var __ = page;
+        var raising = await RaiseAsync(page);
+        await page.ReceiveAsync(Self, Radius("null"));
+        await page.Until(() => page.Cut.FindAll(".anchor-panel.anchor-incomplete").Count == 1);
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+
+        answer.SetResult(new(HttpStatusCode.Forbidden));
+        await raising;
+        await page.ReceiveAsync(Self, Boat);
+
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+    }
+
+    // --- Drop ---
+
+    [Test]
+    public async Task Without_A_Fix_There_Is_No_Drop()
+    {
+        var (page, writes) = await PageAsync([]);
+        await using var _ = page;
+
+        await page.ClickAsync("Drop anchor (A)");
+
+        await Assert.That(Messages(page)).Contains("No GPS fix - can't drop anchor");
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await Assert.That(writes).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK)]
+    [Arguments(HttpStatusCode.Forbidden)]
+    public async Task A_Drop_That_Is_Down_Asks_For_The_Radius_And_Stops_The_Course(HttpStatusCode stopAnswer)
+    {
+        var (page, writes) = await PageAsync(new() { ["navigation/course"] = () => Status(stopAnswer) }, Boat, Course);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+
+        await PressAsync(page, ".anchor-edit-drop");
+
+        await Assert.That(Messages(page)).Contains("Anchor dropped - back down, then tap Auto or pick a radius");
+        await Assert.That(writes.Select(w => w.Split(' ')[0])).IsEquivalentTo(["PUT", "POST", "DELETE"]);
+        await Assert.That(page.Toasts.Active.Any(t => t.Message.StartsWith("Stop course failed: ")
+            && t.Message.EndsWith(" - still navigating"))).IsEqualTo(stopAnswer != HttpStatusCode.OK);
+        // Step 2 of the drop is not to be skipped: no way to close it.
+        await Assert.That(HasPanel(page, "Set alarm radius")).IsTrue();
+        await Assert.That(page.Cut.FindAll($"{Panel} button").Select(b => b.TextContent.Trim())).DoesNotContain("Close");
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.Forbidden, "Drop failed: permission denied - check your SignalK login role")]
+    [Arguments(HttpStatusCode.NotFound, "Drop failed: " + NeedsPlugin)]
+    public async Task A_Refused_Drop_Says_Why_And_Can_Be_Tried_Again(HttpStatusCode answer, string message)
+    {
+        var (page, writes) = await PageAsync(new() { [Drop] = () => Status(answer) }, Boat, Course);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+
+        await PressAsync(page, ".anchor-edit-drop");
+        await Assert.That(Messages(page)).Contains(message);
+        await Assert.That(writes).DoesNotContain(w => w.StartsWith("DELETE"));
+
+        await PressAsync(page, ".anchor-edit-drop");
+        await Assert.That(writes.Count(w => w.StartsWith("POST"))).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task An_Anchor_Armed_Elsewhere_Closes_The_Drop_Panel()
+    {
+        var (page, _) = await PageAsync([], Boat);
+        await using var __ = page;
+        await OpenDropPanelAsync(page);
+
+        await page.ReceiveAsync(Self, Pin, Radius("40"));
+
+        await page.Until(() => !HasPanel(page));
+        await Assert.That(Messages(page)).Contains("An anchor is down already, dropped elsewhere - panel closed");
+    }
+
+    [Test]
+    public async Task An_Anchor_Dropped_Elsewhere_Turns_The_Drop_Panel_Into_Its_Radius()
+    {
+        var (page, writes) = await PageAsync([], Boat);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+
+        await page.ReceiveAsync(Self, Pin);
+
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+        await Assert.That(writes).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Tap_While_The_Drop_Waits_For_Its_Position_Offers_The_Radius_With_A_Way_Out()
+    {
+        var (page, writes) = await PageAsync([], Boat);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+        await PressAsync(page, ".anchor-edit-drop");
+
+        await page.ClickAsync("Anchor dropping, waiting for the server", ".map-controls");
+
+        await Assert.That(Messages(page)).Contains("Anchor drop sent - waiting for its position from the server");
+        await Assert.That(writes.Count(w => w.StartsWith("POST"))).IsEqualTo(1);
+        await page.ClickAsync("Close", Panel);
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        // The panel comes back with the pin, as a reminder.
+        await page.ReceiveAsync(Self, Pin);
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+    }
+
+    [Test]
+    public async Task A_Tap_While_The_Drop_Is_Asked_For_Sends_No_Second_One()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await PageAsync(new() { [Drop] = () => answer.Task }, Boat);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+        var dropping = PressAsync(page, ".anchor-edit-drop");
+
+        await page.ClickAsync("Anchor dropping, waiting for the server", ".map-controls");
+
+        await Assert.That(Messages(page)).Contains("Anchor drop already in progress");
+        answer.SetResult(Done());
+        await dropping;
+        await Assert.That(writes.Count(w => w.StartsWith("POST"))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task An_Accepted_Drop_That_Never_Arrives_Closes_The_Panel_And_Warns()
+    {
+        var (page, _) = await PageAsync([], Boat);
+        await using var __ = page;
+        await OpenDropPanelAsync(page);
+        await PressAsync(page, ".anchor-edit-drop");
+        await Assert.That(HasPanel(page, "Set alarm radius")).IsTrue();
+
+        // Timers run on the page's thread, as in the browser.
+        await page.Cut.InvokeAsync(() =>
+        {
+            for (int i = 0; i < AnchorDropFlow.LinkSeconds; i++) page.Time.Advance(TimeSpan.FromSeconds(1));
+        });
+
+        await page.Until(() => !HasPanel(page));
+        await Assert.That(Messages(page)).Contains(AnchorDropFlow.NotConfirmed);
+        await Assert.That(Messages(page)).DoesNotContain(m => m.Contains("raised"));
+    }
+
+    [Test]
+    public async Task A_Drop_Answered_During_An_Edit_Asks_For_The_Radius_After_It()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, _) = await PageAsync(new() { [Drop] = () => answer.Task }, Boat);
+        await using var __ = page;
+        await OpenDropPanelAsync(page);
+        var dropping = PressAsync(page, ".anchor-edit-drop");
+        await StartEditAsync(page);
+
+        answer.SetResult(Done());
+        await dropping;
+        await ReceiveAndHandleAsync(page, Pin);
+
+        await Assert.That(HasPanel(page)).IsFalse();
+        await EndEditAsync(page);
+        await page.ReceiveAsync(Self, Boat);
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+    }
+
+    [Test]
+    public async Task A_Radius_May_Follow_The_Drop_At_Once_Unless_One_Came_From_Elsewhere()
+    {
+        var (page, writes) = await PageAsync(new() { [MaxRadius] = () => Status(HttpStatusCode.BadGateway) }, Boat);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+        await PressAsync(page, ".anchor-edit-drop");
+        await PickAsync(page, 75);
+
+        await PressAsync(page, ".anchor-edit-set");
+        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":75}""");
+        int sent = writes.Count;
+        await page.ReceiveAsync(Self, Radius("40"));
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes).Count().IsEqualTo(sent);
+        await Assert.That(HasPanel(page)).IsFalse();
+        await Assert.That(Messages(page)).Contains("Alarm radius was set elsewhere - panel closed");
+    }
+
+    [Test]
+    public async Task A_Drop_Survives_A_Reconnect_While_Its_Position_Is_Due()
+    {
+        var (page, writes) = await PageAsync([], Boat);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+        await PressAsync(page, ".anchor-edit-drop");
+
+        page.Signalk.MarkConnectionClosed();
+        page.Signalk.MarkConnectionOpened();
+        await page.ReceiveAsync(Self, Boat);
+        await Assert.That(HasPanel(page, "Set alarm radius")).IsTrue();
+        await page.ReceiveAsync(Self, Pin);
+        await page.Until(() => page.Cut.FindAll(".anchor-panel.anchor-incomplete").Count == 1);
+        await PickAsync(page, 30);
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":30}""");
+        await page.ReceiveAsync(Self, Radius("30"));
+        await page.Until(() => !HasPanel(page) && page.Cut.FindAll(".anchor-panel.anchor-incomplete").Count == 0);
+    }
+
+    // --- Set, first radius ---
+
+    [Test]
+    public async Task A_Radius_Set_Once_Is_Stored_And_Closes_The_Panel()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Gl, new() { [MaxRadius] = () => answer.Task });
+        await using var _ = page;
+        await PickAsync(page, 75);
+
+        // Both taps are in before the panel shows that it is busy.
+        var set = page.Cut.Find($"{Panel} .anchor-edit-set");
+        var taps = page.Cut.InvokeAsync(() => Task.WhenAll(set.ClickAsync(new()), set.ClickAsync(new())));
+        await page.Until(() => page.Cut.Find($"{Panel} .anchor-edit-set").TextContent.Trim() == "Setting...");
+        answer.SetResult(Done());
+        await taps;
+
+        await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await Assert.That(page.Settings.ManualAnchorRadiusMeters).IsEqualTo(75);
+    }
+
+    [Test]
+    public async Task An_Anchor_Armed_Elsewhere_Closes_The_Panel_Of_Its_First_Radius()
+    {
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Gl, []);
+        await using var _ = page;
+
+        await page.ReceiveAsync(Self, Radius("40"));
+
+        await page.Until(() => !HasPanel(page));
+        await Assert.That(Messages(page)).Contains("Alarm radius was set elsewhere - panel closed");
+        await Assert.That(writes).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Anchor_Raised_Elsewhere_Closes_The_Panel()
+    {
+        var (page, _) = await FirstArmAsync(MapEngineKind.Gl, []);
+        await using var __ = page;
+
+        await page.ReceiveAsync(Self, ("navigation.anchor.position", "null"));
+
+        await page.Until(() => !HasPanel(page));
+        await Assert.That(Messages(page)).Contains("Anchor was raised by another plotter or the server - panel closed");
+    }
+
+    [Test]
+    public async Task An_Anchor_Raised_Elsewhere_While_Its_Radius_Is_Written_Closes_The_Panel()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, _) = await FirstArmAsync(MapEngineKind.Gl, new() { [MaxRadius] = () => answer.Task });
+        await using var __ = page;
+        await PickAsync(page, 75);
+        var setting = PressAsync(page, ".anchor-edit-set");
+
+        await page.ReceiveAsync(Self, ("navigation.anchor.position", "null"));
+        await page.Until(() => !HasPanel(page));
+        answer.SetResult(Done());
+        await setting;
+
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await Assert.That(Messages(page)).Contains("Anchor was raised by another plotter or the server - panel closed");
+    }
+
+    [Test]
+    public async Task A_Closed_Panel_Stays_Closed_For_Its_Pin_And_Returns_For_Another()
+    {
+        var (page, _) = await FirstArmAsync(MapEngineKind.Gl, []);
+        await using var __ = page;
+
+        await page.ClickAsync("Close", Panel);
+        await ReceiveAndHandleAsync(page);
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+
+        await page.ReceiveAsync(Self, ("navigation.anchor.position", """{"latitude":47.0012,"longitude":8}"""));
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+    }
+
+    [Test]
+    public async Task An_Edit_Takes_The_Strip_And_The_Reminder_Returns_After_It()
+    {
+        var (page, _) = await FirstArmAsync(MapEngineKind.Gl, []);
+        await using var __ = page;
+
+        await StartEditAsync(page);
+        await Assert.That(HasPanel(page)).IsFalse();
+        await EndEditAsync(page);
+        await page.ReceiveAsync(Self, Boat);
+
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+    }
+
+    [Test]
+    public async Task A_Radius_Written_While_An_Edit_Replaced_Its_Panel_Closes_The_Next_One_Without_A_Warning()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Gl, new() { [MaxRadius] = () => answer.Task });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        var setting = PressAsync(page, ".anchor-edit-set");
+        await StartEditAsync(page);
+        await Assert.That(HasPanel(page)).IsFalse();
+        await EndEditAsync(page);
+        await page.ReceiveAsync(Self, Boat);
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+        await Assert.That(page.Cut.Find($"{Panel} .anchor-edit-set").HasAttribute("disabled")).IsTrue();
+
+        answer.SetResult(Done());
+        await setting;
+        await Assert.That(HasPanel(page)).IsTrue();
+        await page.ReceiveAsync(Self, Radius("75"));
+
+        await page.Until(() => !HasPanel(page));
+        await Assert.That(writes).Count().IsEqualTo(1);
+        await Assert.That(Messages(page)).DoesNotContain(m => m.Contains("elsewhere"));
+    }
+
+    [Test]
+    [Arguments(".anchor-edit-drop", Drop)]
+    [Arguments(".anchor-edit-set", MaxRadius)]
+    public async Task An_Answer_After_The_Helm_Left_The_Chart_Ends_The_Command(string button, string path)
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var answers = new Dictionary<string, Func<Task<HttpResponseMessage>>> { [path] = () => answer.Task };
+        bool isDrop = path == Drop;
+        var (page, writes) = isDrop ? await PageAsync(answers, Boat, Course) : await FirstArmAsync(MapEngineKind.Gl, answers);
+        await using var _ = page;
+        if (isDrop) await OpenDropPanelAsync(page);
+        else await PickAsync(page, 75);
+        var command = PressAsync(page, button);
+
+        await page.LeaveAsync();
+        answer.SetResult(Done());
+        await command;
+
+        if (isDrop) await Assert.That(writes[^1]).StartsWith("DELETE");
+        else await Assert.That(page.Settings.ManualAnchorRadiusMeters).IsEqualTo(75);
+    }
+
+    // --- Set, armed anchor ---
+
+    [Test]
+    public async Task A_Radius_Changed_Elsewhere_Is_Said_While_The_Panel_Is_Open()
+    {
+        var (page, _) = await AdjustAsync(MapEngineKind.Gl, []);
+        await using var __ = page;
+
+        await page.ReceiveAsync(Self, Radius("80"));
+
+        await page.Until(() => Says(page, "Alarm radius changed elsewhere to 80 m"));
+        await Assert.That(HasPanel(page)).IsTrue();
+    }
+
+    [Test]
+    public async Task The_First_Change_After_Our_Own_Radius_Is_Not_From_Elsewhere_But_The_Next_One_Is()
+    {
+        var (page, _) = await AdjustAsync(MapEngineKind.Gl, []);
+        await using var __ = page;
+        await PickAsync(page, 75);
+        await PressAsync(page, ".anchor-edit-set");
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await OpenAdjustAsync(page);
+
+        await ReceiveAndHandleAsync(page, Radius("75"));
+        await page.ReceiveAsync(Self, Radius("50"));
+        await page.Until(() => Says(page, "Alarm radius changed elsewhere to 50 m"));
+        await page.ReceiveAsync(Self, Radius("75"));
+
+        await page.Until(() => Says(page, "Alarm radius changed elsewhere to 75 m"));
+    }
+
+    [Test]
+    public async Task A_Radius_Cleared_Elsewhere_Closes_The_Panel_And_Asks_For_A_New_One()
+    {
+        var (page, _) = await AdjustAsync(MapEngineKind.Gl, []);
+        await using var __ = page;
+        await PickAsync(page, 75);
+
+        await page.ReceiveAsync(Self, Radius("null"));
+
+        await page.Until(() => Says(page, "Alarm radius was cleared elsewhere - panel closed"));
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+        // A new panel: the pick of the one before is gone.
+        await page.Until(() => page.Cut.Find($"{Panel} .anchor-edit-auto").GetAttribute("aria-checked") == "true");
+    }
+
+    // --- Move ---
+
+    private static readonly (string, string) Moved = ("navigation.anchor.position", """{"latitude":47.0005,"longitude":8}""");
+
+    private static async Task DragAsync(MapPageFixture page, double lat = 47.0005)
+    {
+        await PressAsync(page, ".anchor-edit-move");
+        page.DragAnchorTo(lat, 8);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Move_Is_Sent_Before_The_Radius(bool isArmed)
+    {
+        var (page, writes) = isArmed ? await AdjustAsync(MapEngineKind.Leaflet, []) : await FirstArmAsync(MapEngineKind.Leaflet, []);
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes).Count().IsEqualTo(2);
+        await Assert.That(writes[0]).EndsWith(Position + """ {"value":{"latitude":47.0005,"longitude":8}}""");
+        await Assert.That(writes[1]).EndsWith(MaxRadius + """ {"value":75}""");
+        await Assert.That(Messages(page)).Contains("Anchor moved");
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await page.Until(() => page.LastLeafletCall(Handle) is [false]);
+    }
+
+    [Test]
+    public async Task A_Drag_Of_Less_Than_Half_A_Metre_Is_No_Move()
+    {
+        var (page, writes) = await AdjustAsync(MapEngineKind.Leaflet, []);
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page, 47.0001 + 0.000004);
+
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes.Single()).Contains(MaxRadius);
+        await page.Until(() => page.LastLeafletCall(Handle) is [false]);
+    }
+
+    [Test]
+    public async Task A_Refused_Move_Sends_No_Radius_And_Keeps_The_Drag()
+    {
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet, new() { [Position] = () => Status(HttpStatusCode.Forbidden) });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(Messages(page)).Contains("Move anchor failed: permission denied - check your SignalK login role");
+        await Assert.That(writes).DoesNotContain(w => w.Contains(MaxRadius));
+        await Assert.That(page.Cut.Find($"{Panel} .anchor-edit-move").TextContent.Trim()).IsEqualTo("Moving");
+        await Assert.That(page.LastLeafletCall(Handle)!).IsEquivalentTo(new object?[] { true });
+    }
+
+    [Test]
+    public async Task A_Drag_That_Cannot_Be_Read_Sends_Nothing()
+    {
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet, []);
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await PressAsync(page, ".anchor-edit-move");
+        page.FailAnchorDrag();
+
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes).IsEmpty();
+        await Assert.That(HasPanel(page, "Drag the pin")).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Radius_Refused_After_Its_Move_Is_Set_By_A_Second_Try()
+    {
+        bool isRefused = true;
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet,
+            new() { [MaxRadius] = () => isRefused ? Status(HttpStatusCode.Forbidden) : Task.FromResult(Done()) });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+        await PressAsync(page, ".anchor-edit-set");
+        await Assert.That(Messages(page)).Contains(
+            "Anchor moved, but the alarm radius is NOT set - Set radius failed: permission denied - check your SignalK login role");
+
+        // The move has arrived: the pin is another one, but ours.
+        await ReceiveAndHandleAsync(page, Moved);
+        isRefused = false;
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes.Count(w => w.Contains(Position))).IsEqualTo(1);
+        await Assert.That(writes.Count(w => w.Contains(MaxRadius))).IsEqualTo(2);
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await Assert.That(Messages(page)).DoesNotContain(m => m.Contains("elsewhere"));
+    }
+
+    [Test]
+    public async Task A_Move_Without_An_Answer_That_Arrives_Is_Ours()
+    {
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet, new() { [Position] = NoAnswer });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+        await PressAsync(page, ".anchor-edit-set");
+        await Assert.That(Messages(page)).Contains(m => m.StartsWith("Move anchor failed: "));
+
+        await ReceiveAndHandleAsync(page, Moved);
+        await PressAsync(page, ".anchor-edit-set");
+
+        // Dragged to where the anchor now is, there is nothing left to move.
+        await Assert.That(writes.Count(w => w.Contains(Position))).IsEqualTo(1);
+        await Assert.That(writes[^1]).Contains(MaxRadius);
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Anchor_Moved_Elsewhere_Is_Neither_Moved_Nor_Armed()
+    {
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet, []);
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+
+        await page.ReceiveAsync(Self, ("navigation.anchor.position", """{"latitude":47.0009,"longitude":8}"""));
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(Messages(page)).Contains("Anchor was moved elsewhere - panel closed");
+        await Assert.That(writes).IsEmpty();
+        await page.Until(() => page.LastLeafletCall(Handle) is [false]);
+    }
+
+    [Test]
+    public async Task An_Anchor_Armed_Elsewhere_During_Our_Move_Keeps_That_Radius()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet, new() { [Position] = () => answer.Task });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+        var setting = PressAsync(page, ".anchor-edit-set");
+        await page.ReceiveAsync(Self, Radius("40"));
+
+        answer.SetResult(Done());
+        await setting;
+
+        await Assert.That(Messages(page)).Contains("Anchor moved; alarm radius was set elsewhere - panel closed");
+        await Assert.That(writes).DoesNotContain(w => w.Contains(MaxRadius));
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("Moving")]
+    [Arguments("Close")]
+    [Arguments("Adjust")]
+    [Arguments("Edit")]
+    public async Task A_Drag_That_Is_Given_Up_Puts_The_Pin_Back(string wayOut)
+    {
+        var (page, writes) = await AdjustAsync(MapEngineKind.Leaflet, []);
+        await using var _ = page;
+        await DragAsync(page);
+
+        await (wayOut switch
+        {
+            "Adjust" => OpenAdjustAsync(page),
+            "Edit" => StartEditAsync(page),
+            _ => page.ClickAsync(wayOut, Panel),
+        });
+
+        await page.Until(() => page.LastLeafletCall(Handle) is [false]
+            && page.LastLeafletCall("setAnchorPosition") is [47.0001, 8.0]);
+        await Assert.That(writes).IsEmpty();
     }
 }

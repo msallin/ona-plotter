@@ -212,7 +212,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetAnchorTideHorizonHoursAsync(double v) { AnchorTideHorizonHours = v; return Task.CompletedTask; }
     public Task SetAnchorIncompleteAlarmMinutesAsync(double v) { AnchorIncompleteAlarmMinutes = v; return Task.CompletedTask; }
     public Task SetAnchorAutoRadiusSafetyMarginAsync(double v) { AnchorAutoRadiusSafetyMargin = v; return Task.CompletedTask; }
-    public Task SetManualAnchorRadiusMetersAsync(double v) => Task.CompletedTask;
+    public Task SetManualAnchorRadiusMetersAsync(double v) { ManualAnchorRadiusMeters = v; return Task.CompletedTask; }
     public Task SetAnchorChainLengthMetersAsync(double v) { AnchorChainLengthMeters = Math.Max(0, v); return Task.CompletedTask; }
     public Task SetDeadmanTimeoutMinutesAsync(double v) { DeadmanTimeoutMinutes = v; return Task.CompletedTask; }
     public Task SetDeadmanNightMinutesAsync(double v) { DeadmanNightMinutes = v; return Task.CompletedTask; }
