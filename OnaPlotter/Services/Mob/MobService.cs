@@ -33,9 +33,10 @@ namespace OnaPlotter.Services.Mob;
 /// that request gets the MOB through <c>/notifications/mob</c>, which
 /// names the path after the alarm id. That entry is a twin of the
 /// synthetic until <see cref="ReconcileMobPath"/> drops the latter. Other
-/// devices raise at a path they use again, among them
-/// <c>notifications.mob</c> itself. Everything here is kept by the key of
-/// the path (<see cref="MobPath"/>).</para>
+/// devices raise at a path they use again and may share, among them
+/// <c>notifications.mob</c> itself. Each device's MOB there is one of its
+/// own. A MOB is kept by its key, what is known of a path by its name (both
+/// <see cref="MobPath"/>).</para>
 ///
 /// <para><b>What ends a MOB</b>: a cancel here, or the server's explicit
 /// word that its state is normal. A lost link, silence or a list without
@@ -118,8 +119,8 @@ public sealed class MobService : IMobService, IDisposable
     private readonly Dictionary<string, LiveWaypointCreate> _waypointCreates =
         new(StringComparer.Ordinal);
 
-    /// <summary>What happened at each MOB path of this session, by the
-    /// path's tail: one small entry per MOB.</summary>
+    /// <summary>What happened to each MOB of this session, by its key, and
+    /// at each path several devices share, by its name.</summary>
     private readonly Dictionary<string, PathState> _paths = new(StringComparer.Ordinal);
     private int _changeCount;
 
@@ -640,10 +641,11 @@ public sealed class MobService : IMobService, IDisposable
             }
         }
         // Until the rewrite has landed the pin still carries the localId.
+        var name = MobPath.NameOf(id);
         foreach (var w in _resources.Waypoints)
         {
             if (!w.IsMob) continue;
-            if (w.MobAlarmId == id) return w;
+            if (w.MobAlarmId == name) return w;
             if (matchedLocalId is not null && w.MobAlarmId == matchedLocalId) return w;
         }
         return null;
@@ -652,7 +654,26 @@ public sealed class MobService : IMobService, IDisposable
     /// <inheritdoc/>
     public Task ClearAsync(string id, CancellationToken ct = default)
     {
-        // The id is the tail of the MOB's path. The waypoint create
+        // The name of a path several devices share stands for every MOB
+        // there.
+        var there = ShownKeys(path => MobPath.IsAt(path, MobPath.Of(id)));
+        if (there.Length == 0) CancelMob(id);
+        foreach (var key in there) CancelMob(key);
+        // The local clear is done; the server follows in the clear loop,
+        // which nobody waits for.
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The keys of the MOBs in the store, copied: a cancel changes
+    /// it.</summary>
+    private string[] ShownKeys(Func<string, bool> at) =>
+        _store.Active.Where(n => at(n.Path)).Select(n => MobPath.KeyOf(n.Path)).ToArray();
+
+    /// <summary>Ends one MOB on this plotter and queues what the server has
+    /// to be told.</summary>
+    private void CancelMob(string id)
+    {
+        // The id is the key of the MOB. The waypoint create
         // outlives the pending raise (the WS echo retires the raise), so
         // either may know the MOB: a clear after the echo still has to stop
         // a PUT that is in flight or retrying.
@@ -678,7 +699,7 @@ public sealed class MobService : IMobService, IDisposable
         // The id the server gave the alarm: the shown entry's, unless that
         // is the synthetic. Null while it is not known.
         string? alarmId = _store.TryGet(MobPath.Of(tail), out var shown) ? shown.Id : null;
-        if (alarmId is null && NamesOneMob(tail)) alarmId = tail;
+        if (alarmId is null && MobPath.NamesOneMob(tail)) alarmId = tail;
         if (alarmId == localId) alarmId = null;
         // Its path is not used again, whatever its tail looks like.
         if (localId is not null) StateOf(localId).Cancelled = StateOf(tail).Cancelled = true;
@@ -720,7 +741,7 @@ public sealed class MobService : IMobService, IDisposable
             // localId and adds the server's id when its POST returns.
             var clearKey = unanswered ? localId! : id;
             var pendingClear = new PendingClear(
-                NotificationId: tail,
+                NotificationId: MobPath.NameOf(tail),
                 NotificationDeletePending: needDelete,
                 WaypointId: needWaypointDeactivate ? mobWp!.Id : null,
                 WaypointDeactivatePending: needWaypointDeactivate,
@@ -732,14 +753,11 @@ public sealed class MobService : IMobService, IDisposable
                 AlarmId: needDelete ? alarmId : null,
                 LandUntil: landUntil,
                 AlarmMessage: shown?.Message,
-                AlarmCreatedAt: shown?.CreatedAt);
+                AlarmCreatedAt: shown?.CreatedAt,
+                AlarmSource: shown?.Source);
             QueuePendingClear(clearKey, pendingClear,
                 settleBeforeDeactivate: endedCreate is null ? null : WaypointWritesSettledAsync(endedCreate));
         }
-
-        // The local clear is done; the server follows in the clear loop,
-        // which nobody waits for.
-        return Task.CompletedTask;
     }
 
     /// <summary>A copy of <paramref name="src"/> that is not active. A copy,
@@ -785,6 +803,7 @@ public sealed class MobService : IMobService, IDisposable
                 LandUntil = pending.LandUntil ?? (samePath ? queued.LandUntil : null),
                 AlarmMessage = pending.NotificationDeletePending ? pending.AlarmMessage : queued.AlarmMessage,
                 AlarmCreatedAt = pending.NotificationDeletePending ? pending.AlarmCreatedAt : queued.AlarmCreatedAt,
+                AlarmSource = pending.NotificationDeletePending ? pending.AlarmSource : queued.AlarmSource,
                 NotificationDeletePending = queued.NotificationDeletePending || pending.NotificationDeletePending,
                 WaypointId = pending.WaypointId ?? queued.WaypointId,
                 WaypointDeactivatePending = queued.WaypointDeactivatePending || pending.WaypointDeactivatePending,
@@ -811,10 +830,10 @@ public sealed class MobService : IMobService, IDisposable
         if (pending.NotificationDeletePending)
         {
             var state = StateOf(pending.NotificationId);
-            if (pending.LandUntil is not null || NamesOneMob(pending.NotificationId)) state.Cancelled = true;
-            else state.Dismiss(new MobAlarm(pending.AlarmId, pending.AlarmMessage, pending.AlarmCreatedAt));
+            if (pending.LandUntil is not null || MobPath.NamesOneMob(pending.NotificationId)) state.Cancelled = true;
+            else state.Dismiss(pending.Alarm);
             // The server's echo may have shown it already.
-            _store.Drop(MobPath.Of(pending.NotificationId));
+            _store.DropMob(MobPath.Of(pending.NotificationId), pending.Alarm);
         }
         PersistPendingClears();
         if (merged) RetryNow();
@@ -843,6 +862,9 @@ public sealed class MobService : IMobService, IDisposable
         state.Over = over;
     }
 
+    private bool HasChangedSince(int count, string tail) =>
+        _paths.TryGetValue(tail, out var state) && state.ChangedAt > count;
+
     private bool IsOver(string tail) => _paths.TryGetValue(tail, out var state) && state.Over;
 
     /// <summary>Whether the one MOB at the path that ends in
@@ -850,17 +872,17 @@ public sealed class MobService : IMobService, IDisposable
     private bool IsCancelled(string tail) =>
         _paths.TryGetValue(tail, out var state) && state.Cancelled || IsDeletePending(tail);
 
-    private bool IsDeletePending(string tail)
+    /// <summary>Whether the server still has to be told of a cancel at a
+    /// path, of <paramref name="alarm"/> if given.</summary>
+    private bool IsDeletePending(string name, MobAlarm? alarm = null)
     {
         foreach (var live in _pendingClears.Values)
-            if (live.Clear.NotificationDeletePending && live.Clear.NotificationId == tail) return true;
+        {
+            if (live.Clear.NotificationDeletePending && live.Clear.NotificationId == name
+                && (alarm is not { } one || live.Clear.Alarm.Is(one))) return true;
+        }
         return false;
     }
-
-    /// <summary>Plotters name each MOB's path by a UUID of its own. Any
-    /// other is a plugin's or device's, which raises all its MOBs
-    /// there.</summary>
-    private static bool NamesOneMob(string tail) => Guid.TryParse(tail, out _);
 
     /// <summary>Asked by the store before a MOB arms: whether this very one
     /// was cancelled here. Its DELETE may be on the way, the server may
@@ -881,8 +903,8 @@ public sealed class MobService : IMobService, IDisposable
     /// One the server still has to be told about stays cancelled.</summary>
     private void ForgetDismissals()
     {
-        foreach (var (tail, state) in _paths)
-            if (!IsDeletePending(tail)) state.Dismissed.Clear();
+        foreach (var (name, state) in _paths)
+            state.Dismissed.RemoveAll(alarm => !IsDeletePending(name, alarm));
     }
 
     /// <inheritdoc/>
@@ -890,18 +912,11 @@ public sealed class MobService : IMobService, IDisposable
     {
         // Raises from here first, whether or not the store shows them:
         // their loops would still send them. Then whatever is left in
-        // the store; each path's tail is the server id. No clear waits
-        // for the one before it.
-        // Ids are copied before the first clear changes the collection.
-        var clears = _pending
-            .Where(p => !p.Value.Raise.ClearRequested)
-            .Select(p => p.Key).ToArray()
-            .Select(id => ClearAsync(id, ct)).ToList();
-        clears.AddRange(_store.Active
-            .Where(n => MobPath.Is(n.Path))
-            .Select(n => MobPath.KeyOf(n.Path)).ToArray()
-            .Select(id => ClearAsync(id, ct)));
-        return Task.WhenAll(clears);
+        // the store: every MOB up at this moment, whoever raised it. Keys
+        // are copied before the first clear changes the collection.
+        foreach (var id in _pending.Where(p => !p.Value.Raise.ClearRequested).Select(p => p.Key).ToArray()) CancelMob(id);
+        foreach (var key in ShownKeys(MobPath.Is)) CancelMob(key);
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>
@@ -942,15 +957,15 @@ public sealed class MobService : IMobService, IDisposable
         if (_disposed) return;
 
         // Clears first: a MOB cancelled in the last session must not arm.
-        // Keyed by NotificationId, which only has to be stable for the
-        // lifetime of the loop.
+        // The key only has to be stable for the lifetime of the loop, and
+        // each device's its own.
         foreach (var pc in clears)
         {
             // Only a raise from here can have an alarm id that is not
             // known. A record without either was written by an older build,
             // whose path tail is the id.
-            QueuePendingClear(pc.NotificationId,
-                pc.LandUntil is null && NamesOneMob(pc.NotificationId)
+            QueuePendingClear(MobPath.ForRaiser(pc.NotificationId, pc.Alarm.Raiser),
+                pc.LandUntil is null && MobPath.NamesOneMob(pc.NotificationId)
                     ? pc with { AlarmId = pc.AlarmId ?? pc.NotificationId } : pc);
         }
 
@@ -1019,12 +1034,14 @@ public sealed class MobService : IMobService, IDisposable
         // The store refuses the cancelled ones.
         foreach (var mob in known)
         {
-            var path = MobPath.Of(mob.Id);
-            if (_store.Contains(path) || IsOver(mob.Id)) continue;
-            _store.Apply(path, mob.State ?? "emergency", mob.Message,
-                mob.AlarmId ?? (NamesOneMob(mob.Id) ? mob.Id : null),
+            var path = MobPath.ServerPathOf(MobPath.Of(mob.Id));
+            var name = MobPath.KeyOf(path);
+            var raiser = new MobRaiser(mob.AlarmId ?? (MobPath.NamesOneMob(name) ? name : null), mob.Source);
+            // The stream was faster.
+            if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(name, raiser).Any(IsOver)) continue;
+            _store.Apply(path, mob.State ?? "emergency", mob.Message, raiser.Id,
                 new NotificationStatus(false, false, false, true, true),
-                mob.Latitude, mob.Longitude, mob.CreatedAt);
+                mob.Latitude, mob.Longitude, mob.CreatedAt, source: raiser.Source);
         }
 
         PersistPending();
@@ -1037,9 +1054,10 @@ public sealed class MobService : IMobService, IDisposable
     /// connect edge, so one raised before the page was open or while the
     /// link was down shows here. An entry the server states as normal ends
     /// that MOB; one it does not list stays up, as the server forgets its
-    /// alarms when it restarts. Without an answer
-    /// <see cref="RetryListAsync"/> keeps asking. Returns whether the
-    /// server answered on the current link.</summary>
+    /// alarms when it restarts. The list has the MOBs of other vessels too,
+    /// which are not ours. Without an answer, or while it is not known which
+    /// vessel is ours, <see cref="RetryListAsync"/> keeps asking. Returns
+    /// whether the server answered on the current link.</summary>
     private async Task<bool> ReconcileFromServerAsync(CancellationToken ct)
     {
         int epoch = _linkEpoch;
@@ -1056,26 +1074,30 @@ public sealed class MobService : IMobService, IDisposable
         // what was raised since. Without a link, the connect edge is the
         // next to ask.
         bool answered = active is not null && epoch == _linkEpoch;
-        if (!answered && _wasConnected) _ = RetryListAsync();
-        if (active is null) return false;
         HashSet<string>? armed = null;
-        // Several alarms may share a path; the MOB is over once all are.
-        foreach (var env in active.Values.OrderBy(e => ServerNotificationStore.MapSeverity(e?.Value?.State) is null))
+        // Several alarms may be one MOB; it is over once all are.
+        foreach (var env in (active?.Values ?? []).OrderBy(e => ServerNotificationStore.MapSeverity(e?.Value?.State) is null))
         {
             if (env?.Path is null
                 || !MobPath.Is(env.Path))
                 continue;
             var dto = env.Value;
             if (dto?.State is null) continue;
+            bool? own = _signalk.IsOwnVessel(env.Context);
+            // Its own MOBs come by the stream meanwhile.
+            answered &= own is not null;
+            if (own != true) continue;
+            var alarmId = string.IsNullOrEmpty(dto.Id) ? null : dto.Id;
+            var key = MobPath.KeyOf(_store.KeyFor(env.Path, new(alarmId, null)));
+            bool isArmed = armed?.Contains(key) == true;
             // Changed while the list was on its way.
-            if (_paths.TryGetValue(MobPath.KeyOf(env.Path), out var path) && path.ChangedAt > asked
-                && armed?.Contains(env.Path) != true) continue;
+            if (!isArmed && (HasChangedSince(asked, key) || HasChangedSince(asked, MobPath.KeyOf(env.Path)))) continue;
             if (ServerNotificationStore.MapSeverity(dto.State) is null)
             {
-                if (armed?.Contains(env.Path) != true) _store.Clear(env.Path);
+                if (!isArmed) _store.Clear(env.Path, alarmId);
                 continue;
             }
-            (armed ??= new(StringComparer.Ordinal)).Add(env.Path);
+            (armed ??= new(StringComparer.Ordinal)).Add(key);
             var status = dto.Status is { } s
                 ? new NotificationStatus(s.Silenced, s.Acknowledged,
                     s.CanSilence, s.CanAcknowledge, s.CanClear)
@@ -1095,10 +1117,10 @@ public sealed class MobService : IMobService, IDisposable
                 lat = null;
                 lon = null;
             }
-            _store.Apply(env.Path, dto.State, dto.Message, string.IsNullOrEmpty(dto.Id) ? null : dto.Id, status,
-                lat, lon, dto.CreatedAt);
+            _store.Apply(env.Path, dto.State, dto.Message, alarmId, status, lat, lon, dto.CreatedAt);
         }
         if (answered) _listedEpoch = epoch;
+        else if (_wasConnected) _ = RetryListAsync();
         return answered;
     }
 
@@ -1135,20 +1157,35 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>The server states that the MOB whose path ends in
-    /// <paramref name="serverId"/> is over, whether or not it shows here.
+    /// <summary>The keys a MOB raised at the path <paramref name="name"/> may
+    /// have: one saved before a server restart has another alarm id, but the
+    /// same source.</summary>
+    private static string[] KeysOf(string name, MobRaiser raiser)
+    {
+        string Key(MobRaiser by) => MobPath.ForRaiser(name, by);
+        return raiser is { Id: not null, Device: { } device }
+            ? [Key(raiser), Key(new(null, device))]
+            : [Key(raiser)];
+    }
+
+    /// <summary>The server states that the MOB <paramref name="raiser"/>
+    /// raised at the path <paramref name="serverId"/> names is over, whether
+    /// or not it shows here; every one there when it does not say whose.
     /// Stops what is still being sent for it and drops its
     /// synthetic.</summary>
-    private void EndMob(string serverId)
+    private void EndMob(string serverId, MobRaiser raiser = default)
     {
-        DropShown(serverId);
+        foreach (var key in KeysOf(serverId, raiser)) DropShown(key);
         var state = StateOf(serverId);
-        state.Dismissed.Clear();
-        // The cancel of this one must not touch the next one there.
-        if (!NamesOneMob(serverId))
+        state.Dismissed.RemoveAll(alarm => raiser.Is(alarm.Raiser));
+        // The cancel of this one must not touch the device's next.
+        if (!MobPath.NamesOneMob(serverId))
         {
             foreach (var clear in _pendingClears.Values)
-                if (clear.Clear.NotificationId == serverId) clear.Clear = clear.Clear with { NotificationDeletePending = false };
+            {
+                if (clear.Clear.NotificationId == serverId && raiser.Is(clear.Clear.Alarm.Raiser))
+                    clear.Clear = clear.Clear with { NotificationDeletePending = false };
+            }
             PersistPendingClears();
         }
         // A repeated POST that lands now would raise it once more.
@@ -1176,8 +1213,8 @@ public sealed class MobService : IMobService, IDisposable
         }
     }
 
-    /// <summary>Reconciliation: any MOB path mutated
-    /// in the store. When an armed one is the server's entry for a pending
+    /// <summary>Reconciliation: any MOB mutated in the store, by the path it
+    /// is kept at. When an armed one is the server's entry for a pending
     /// raise, the raise is retired, and with it the synthetic if that is
     /// at another path (a raise through <c>/notifications/mob</c>), so the
     /// helm sees one banner / one marker.</summary>
@@ -1209,7 +1246,7 @@ public sealed class MobService : IMobService, IDisposable
         if (_resolvedPositions.TryGet(serverId, out double lat, out double lon) && IsValidLatLon(lat, lon)
             && (entry.Latitude != lat || entry.Longitude != lon))
         {
-            _store.Apply(path, entry.State, entry.Message,
+            _store.Apply(MobPath.ServerPathOf(path), entry.State, entry.Message,
                 entry.Id, entry.Status, lat, lon, entry.CreatedAt,
                 entry.MethodIncludesSound, entry.Collision, entry.TargetRef, entry.Source);
             return;
@@ -1617,10 +1654,11 @@ public sealed class MobService : IMobService, IDisposable
 
     /// <summary>Deletes every alarm of a cancelled MOB: the one known here
     /// and all the server lists at its path, as a repeated raise leaves one
-    /// more. Another MOB at the path of a plugin is left alone. Done when
-    /// none is left but those the server does not let be cleared
-    /// (<c>Refused</c>). Not done without an error means that a raise may
-    /// still land.</summary>
+    /// more. Another MOB at the path, and one of another vessel, is left
+    /// alone. Done when none is left but those the server does not let be
+    /// cleared (<c>Refused</c>). Not done without an error means that a raise
+    /// may still land, or that it is not known yet which vessel is
+    /// ours.</summary>
     private async Task<(bool Done, bool Refused, string? Error)> DeleteAlarmsAsync(PendingClear clear, CancellationToken ct)
     {
         try
@@ -1629,14 +1667,18 @@ public sealed class MobService : IMobService, IDisposable
             var state = StateOf(clear.NotificationId);
             var list = await _api.ListActiveAsync(ct).ConfigureAwait(false);
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            bool knownIsAnother = false;
+            bool knownIsAnother = false, ownIsUnknown = false;
             foreach (var (key, env) in list ?? new Dictionary<string, ServerNotificationEnvelope>())
             {
                 if (env?.Path != path || env.Value is not { } listed
                     || ServerNotificationStore.MapSeverity(listed.State) is null) continue;
-                var alarm = new MobAlarm(string.IsNullOrEmpty(listed.Id) ? null : listed.Id, listed.Message, listed.CreatedAt);
+                bool? own = _signalk.IsOwnVessel(env.Context);
+                ownIsUnknown |= own is null;
+                if (own != true) continue;
+                var alarm = new MobAlarm(string.IsNullOrEmpty(listed.Id) ? null : listed.Id, listed.Message, listed.CreatedAt, null);
                 var id = alarm.Id ?? key;
-                if (state.Cancelled || state.IsDismissed(alarm)) ids.Add(id);
+                // One cancelled beside this has a clear of its own.
+                if (state.Cancelled || (clear.Alarm.Is(alarm) && state.IsDismissed(alarm))) ids.Add(id);
                 else knownIsAnother |= id == clear.AlarmId;
             }
             int listedCount = ids.Count;
@@ -1670,7 +1712,7 @@ public sealed class MobService : IMobService, IDisposable
                 state.Settled.Add(id);
             }
             if (clearsNothing) error = null;
-            return (error is null && !(_time.GetUtcNow().UtcDateTime < clear.LandUntil), refused, error);
+            return (error is null && !ownIsUnknown && !(_time.GetUtcNow().UtcDateTime < clear.LandUntil), refused, error);
         }
         catch (Exception ex)
         {
@@ -1702,7 +1744,7 @@ public sealed class MobService : IMobService, IDisposable
     private void PersistKnownMobs() => Save(KnownStorageKey, _store.Active
         .Where(n => MobPath.Is(n.Path)
             && !_pending.ContainsKey(MobPath.KeyOf(n.Path)))
-        .Select(n => new KnownMob(MobPath.KeyOf(n.Path), n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State)),
+        .Select(n => new KnownMob(MobPath.KeyOf(n.Path), n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State, n.Source)),
         OnaPlotter.Services.Json.OnaJsonContext.Default.KnownMobArray);
 
     private void Save<T>(string key, IEnumerable<T> records, JsonTypeInfo<T[]> type)
@@ -1799,10 +1841,11 @@ public sealed class MobService : IMobService, IDisposable
         return la >= -90d && la <= 90d && lo >= -180d && lo <= 180d;
     }
 
-    /// <summary>What happened at one MOB path. A plotter's MOB has a path of
-    /// its own, so its cancel holds for the path. A plugin raises all its
-    /// MOBs at one path, so there a cancel holds for the alarm it was made
-    /// for (<see cref="MobAlarm"/>).</summary>
+    /// <summary>What happened to one MOB or at one MOB path. A plotter's MOB
+    /// has a path of its own, so its cancel holds for the path. Plugins raise
+    /// all their MOBs at one path, so there a cancel holds for the alarm it
+    /// was made for (<see cref="MobAlarm"/>), under the name of the path; the
+    /// changes are those of each MOB, under its key.</summary>
     private sealed class PathState
     {
         /// <summary>The last change, as a count of changes. An answer that
@@ -1949,8 +1992,9 @@ public sealed record PendingRaise(
 /// while it is not known. <see cref="LandUntil"/> marks the clear of a
 /// raise the server never answered: until then a POST may still land, so
 /// a list without the MOB does not finish the clear.
-/// <see cref="AlarmMessage"/> and <see cref="AlarmCreatedAt"/> tell the
-/// alarm from a later one at the path of a plugin.</para></summary>
+/// <see cref="AlarmMessage"/>, <see cref="AlarmCreatedAt"/> and
+/// <see cref="AlarmSource"/> tell the alarm from another one at the path of
+/// a plugin.</para></summary>
 public sealed record PendingClear(
     string NotificationId,
     bool NotificationDeletePending,
@@ -1965,7 +2009,11 @@ public sealed record PendingClear(
     string? AlarmId = null,
     DateTime? LandUntil = null,
     string? AlarmMessage = null,
-    DateTime? AlarmCreatedAt = null);
+    DateTime? AlarmCreatedAt = null,
+    string? AlarmSource = null)
+{
+    internal MobAlarm Alarm => new(AlarmId, AlarmMessage, AlarmCreatedAt, AlarmSource);
+}
 
 /// <summary>Persistable record of the pin of a MOB raised here, kept
 /// until the MOB ends. <see cref="Created"/>: the server has it under
@@ -1984,8 +2032,8 @@ public sealed record PendingPin(
     bool Created = false,
     bool Rewritten = false);
 
-/// <summary>Persistable record of a MOB the server holds, by the tail of
-/// its path. A page opened without a link shows it until the server
+/// <summary>Persistable record of a MOB the server holds, by its key
+/// (<see cref="MobPath"/>). A page opened without a link shows it until the server
 /// answers.</summary>
 public sealed record KnownMob(
     string Id,
@@ -1994,4 +2042,5 @@ public sealed record KnownMob(
     double? Longitude,
     DateTime? CreatedAt,
     string? AlarmId = null,
-    string? State = null);
+    string? State = null,
+    string? Source = null);

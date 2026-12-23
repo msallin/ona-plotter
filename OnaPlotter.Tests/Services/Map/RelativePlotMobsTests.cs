@@ -96,9 +96,11 @@ public class RelativePlotMobsTests
         var (farLat, farLon) = Offset(500);
         var byId = Collect([Waypoint("wp", Lat, Lon, alarmId: "a1")], Store(("notifications.mob.x", "a1", farLat, farLon, null)));
         var byPath = Collect([Waypoint("wp", Lat, Lon, alarmId: "a1")], Store(("notifications.mob.a1", null, farLat, farLon, null)));
+        var byName = Collect([Waypoint("wp", Lat, Lon, alarmId: "beacon")], Store(("notifications.mob.beacon", "a1", farLat, farLon, null)));
 
         await Assert.That(byId.Mobs.Length).IsEqualTo(1);
         await Assert.That(byPath.Mobs.Length).IsEqualTo(1);
+        await Assert.That(byName.Mobs.Length).IsEqualTo(1);
     }
 
     [Test]

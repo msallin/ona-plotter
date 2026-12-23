@@ -181,11 +181,13 @@ internal sealed class SignalkDeltaDispatcher
     /// <summary>Own-boat data may arrive before the self context
     /// resolves, or only in URN form; all three shapes count as self:
     /// empty, <c>vessels.self</c>, and the resolved URN.</summary>
-    public bool IsSelfContext(string? context)
+    public bool IsSelfContext(string? context) => IsOwnVessel(context) == true;
+
+    /// <inheritdoc cref="ISignalkClient.IsOwnVessel"/>
+    public bool? IsOwnVessel(string? context)
     {
-        if (string.IsNullOrEmpty(context)) return true;
-        if (context == "vessels.self") return true;
-        if (string.IsNullOrEmpty(_selfContext)) return false;
+        if (string.IsNullOrEmpty(context) || context == "vessels.self") return true;
+        if (string.IsNullOrEmpty(_selfContext)) return null;
         return context == _selfContext;
     }
 

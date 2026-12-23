@@ -271,4 +271,25 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Radar.Covers("nav1")).IsFalse();
         await Assert.That(r.Radar.Entries["nav1"].Status).IsEqualTo("transmit");
     }
+
+    /// <summary>As signalk-server 2.38 sends them.</summary>
+    [Test]
+    [Arguments("""{"state":"normal","method":[],"message":"","id":"70a8be31-0be7-4879-acbf-ad0c3e293b6d"}""")]
+    [Arguments("null")]
+    public async Task End_Of_One_Devices_Mob_Leaves_The_Others_At_The_Same_Path(string end)
+    {
+        const string self = "vessels.urn:mrn:signalk:uuid:14edec57-12e0-4865-9ec0-6613e8e39fb0";
+        var r = NewRig();
+        Dispatch(r, $$"""{"name":"signalk-server","version":"2.38.2","self":"{{self}}"}""");
+        bool Mob(string source, string value) => Dispatch(r,
+            $$$"""{"context":"{{{self}}}","updates":[{"$source":"{{{source}}}","values":[{"path":"notifications.mob","value":{{{value}}}}]}]}""");
+        static string Raised(string id) =>
+            $$$"""{"state":"emergency","method":["visual","sound"],"message":"MOB","id":"{{{id}}}","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":false}}""";
+        Mob("devA", Raised("70a8be31-0be7-4879-acbf-ad0c3e293b6d"));
+        Mob("devB", Raised("0c15d4eb-af14-4c59-ae8a-ddfab123551c"));
+        await Assert.That(r.Notifications.Active.Count()).IsEqualTo(2);
+
+        Mob("devA", end);
+        await Assert.That(r.Notifications.Active.Single().Source).IsEqualTo("devB");
+    }
 }

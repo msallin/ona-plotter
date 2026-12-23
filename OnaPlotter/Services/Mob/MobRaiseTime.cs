@@ -71,7 +71,7 @@ public sealed class MobRaiseTime : IDisposable
         }
         entry.AlarmId = mob.MobAlarmId;
         entry.Shown = Earliest(entry.Shown, Plausible(mob.CreatedAt, now));
-        entry.Shown = Earliest(entry.Shown, Plausible(NotificationCreatedAt(mob.MobAlarmId), now));
+        entry.Shown = NotifiedBefore(entry.Shown, mob.MobAlarmId, now);
         return entry.Shown;
     }
 
@@ -93,7 +93,7 @@ public sealed class MobRaiseTime : IDisposable
         {
             return;
         }
-        var alarmId = MobPath.KeySpanOf(path);
+        var alarmId = MobPath.NameSpanOf(path);
         var plausible = Plausible(stamped, _time.GetUtcNow().UtcDateTime);
         if (plausible is null) return;
         List<string>? moved = null;
@@ -108,11 +108,18 @@ public sealed class MobRaiseTime : IDisposable
         foreach (var waypointId in moved) RaiseTimeChanged?.Invoke(waypointId);
     }
 
-    private DateTime? NotificationCreatedAt(string? mobAlarmId) =>
-        !string.IsNullOrEmpty(mobAlarmId)
-        && _notifications.TryGet(MobPath.Of(mobAlarmId), out var notification)
-            ? notification.CreatedAt
-            : null;
+    /// <summary>The earliest stamp among the notifications of a MOB, when
+    /// before <paramref name="shown"/>.</summary>
+    private DateTime NotifiedBefore(DateTime shown, string? mobAlarmId, DateTime now)
+    {
+        if (string.IsNullOrEmpty(mobAlarmId)) return shown;
+        foreach (var n in _notifications.ActiveView)
+        {
+            if (n.CreatedAt is not null && MobPath.Is(n.Path) && MobPath.NameSpanOf(n.Path).SequenceEqual(mobAlarmId))
+                shown = Earliest(shown, Plausible(n.CreatedAt, now));
+        }
+        return shown;
+    }
 
     private static DateTime? Plausible(DateTime? stamped, DateTime now) =>
         stamped is DateTime t && t <= now + FutureTolerance ? t : null;

@@ -27,6 +27,11 @@ public interface ISignalkClient
     /// <summary>Own-boat VHF callsign, when the server publishes it.</summary>
     string? OwnCallsign { get; }
 
+    /// <summary>Whether a delta or resource context is this boat, null while
+    /// the server has not said yet which one is. No context is this
+    /// boat.</summary>
+    bool? IsOwnVessel(string? context);
+
     /// <summary>Own-boat navigation data changed. Raised on the receive
     /// loop; subscribers marshal to their own context.</summary>
     event Action? OnDataChanged;

@@ -1054,6 +1054,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <inheritdoc cref="SignalkDeltaDispatcher.IsSelfContext"/>
     internal bool IsSelfContext(string? context) => _dispatcher.IsSelfContext(context);
 
+    /// <inheritdoc/>
+    public bool? IsOwnVessel(string? context) => _dispatcher.IsOwnVessel(context);
+
     /// <summary>Runs the REST course seed directly; tests drive it with
     /// a mock HttpClient instead of opening a socket.</summary>
     internal Task SeedSelfCourseFromRestAsync(CancellationToken ct) => _seeding.SeedCourseAsync(ct);

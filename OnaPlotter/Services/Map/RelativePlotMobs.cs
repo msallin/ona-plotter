@@ -36,7 +36,6 @@ public static class RelativePlotMobs
     /// taken for a waypoint's MOB.</summary>
     public const double SamePlaceMeters = 25;
 
-
     /// <summary>Waypoints tracked on the stack; a larger list borrows a
     /// pooled array.</summary>
     private const int StackWaypoints = 256;
@@ -89,7 +88,7 @@ public static class RelativePlotMobs
     /// match takes the pin.</summary>
     private static bool IsPinned(ServerNotification n, IReadOnlyList<SignalkWaypoint> waypoints, Span<bool> taken)
     {
-        var pathId = MobPath.KeySpanOf(n.Path);
+        var pathId = MobPath.NameSpanOf(n.Path);
         for (int i = 0; i < waypoints.Count; i++)
         {
             var wp = waypoints[i];

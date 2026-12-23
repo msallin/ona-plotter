@@ -48,7 +48,7 @@ internal sealed class ServerNotificationDeltaHandler
         if (rawValue.IsNull)
         {
             if (!closestApproach || ClosestApproachPublishers.IsCollisionAlerts(source))
-                return _store.Clear(path);
+                return _store.Clear(path, source: source);
             bool cleared = _store.Clear(ClosestApproachPublishers.OtherPublisherKey(path, source));
             if (string.Equals(source, ClosestApproachPublishers.NotificationsApiSource, StringComparison.Ordinal))
                 cleared |= _store.Clear(path);
@@ -65,7 +65,7 @@ internal sealed class ServerNotificationDeltaHandler
                 : path;
             return rawValue.TryGetBool(out var armed) && armed
                 ? _store.Apply(key, "alarm", null, source: source)
-                : _store.Clear(key);
+                : _store.Clear(key, source: source);
         }
 
         // A flat {latitude, longitude} object is still an object
