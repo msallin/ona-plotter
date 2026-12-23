@@ -76,7 +76,7 @@ public class StalenessOpacityTests
         // 75 s is halfway through a 30..120 window: 1 - 0.65 * 0.5.
         var op = double.Parse(StalenessOpacity.Compute(75, fadedSeconds: 120)!,
             System.Globalization.CultureInfo.InvariantCulture);
-        await Assert.That(op).IsEqualTo(0.675).Within(0.006);
+        await Assert.That(op).IsEqualTo(0.675).Within(0.0251);
     }
 
     [Test]
@@ -110,18 +110,21 @@ public class StalenessOpacityTests
     }
 
     [Test]
-    public async Task Compute_TableText_MatchesDirectTwoDecimalFormatting()
+    [Arguments(120.0)]
+    [Arguments(300.0)]
+    [Arguments(900.0)]
+    public async Task Compute_FadesInStepsOfFiveHundredths_CloseToTheLine(double faded)
     {
-        // The wire text comes from a 101-entry table; it must equal what
-        // formatting the opacity directly produces, across the whole fade.
-        for (double age = StalenessOpacity.FreshSeconds; age <= 400; age += 0.37)
+        var seen = new List<double>();
+        for (double age = StalenessOpacity.FreshSeconds; age < faded; age += 0.37)
         {
-            double op = age >= StalenessOpacity.StaleSeconds
-                ? StalenessOpacity.StaleOpacity
-                : 1.0 - StalenessOpacity.FadeSpan * (age - StalenessOpacity.FreshSeconds)
-                    / (StalenessOpacity.StaleSeconds - StalenessOpacity.FreshSeconds);
-            string expected = op.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-            await Assert.That(StalenessOpacity.Compute(age)).IsEqualTo(expected);
+            double op = double.Parse(StalenessOpacity.Compute(age, faded)!, System.Globalization.CultureInfo.InvariantCulture);
+            double line = 1.0 - 0.65 * (age - StalenessOpacity.FreshSeconds) / (faded - StalenessOpacity.FreshSeconds);
+            await Assert.That(op).IsEqualTo(line).Within(0.0251);
+            if (seen.Count == 0 || seen[^1] != op) seen.Add(op);
         }
+
+        // 1.00, 0.95 .. 0.35, each once.
+        await Assert.That(seen).IsEquivalentTo(Enumerable.Range(0, 14).Select(i => Math.Round(1 - i * 0.05, 2)));
     }
 }
