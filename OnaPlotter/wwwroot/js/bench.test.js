@@ -13,6 +13,7 @@ import {
     startLongAnimationFrames, stopLongAnimationFrames, startEventTiming, stopEventTiming,
     sameCamera, createFullFrameWaiter, createConsoleErrorCounter, readJsHeapBytes,
     setTextureBytesProvider, setPendingTilesProvider, sampleMemory, coldStartOf,
+    measureInputToPhoton,
 } from './bench.js';
 import { CAMERA_LENGTH } from './mapTestHandle.js';
 
@@ -799,5 +800,56 @@ describe('stopping a run that was abandoned', () => {
         f.frame(16);
         assert.equal(f.pending, 0);
         await probe.run('pan', 0, 0, { samples: 0 });
+    });
+});
+
+describe('measureInputToPhoton', () => {
+    // Runs one pan and returns the event types each target received. Every
+    // pointer move changes the camera, whichever target it reaches.
+    async function panOn({ hasCanvas }, t) {
+        const received = { canvas: [], element: [] };
+        let moves = 0;
+        const target = (name) => ({
+            dispatchEvent(e) {
+                received[name].push(e.type);
+                if (e.type === 'pointermove') moves++;
+            },
+        });
+        const canvas = target('canvas');
+        const element = {
+            ...target('element'),
+            querySelector: (s) => (hasCanvas && s === '.ona-gl-canvas' ? canvas : null),
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
+        };
+        const globals = {
+            document: { getElementById: () => element },
+            window: { __onaMap: { cameraInto: (out) => out.fill(moves) } },
+            PointerEvent: class { constructor(type) { this.type = type; } },
+            requestAnimationFrame: (cb) => setImmediate(cb),
+        };
+        for (const [name, value] of Object.entries(globals)) {
+            const before = Object.getOwnPropertyDescriptor(globalThis, name);
+            Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+            t.after(() => {
+                if (before) Object.defineProperty(globalThis, name, before);
+                else delete globalThis[name];
+            });
+        }
+        await measureInputToPhoton('map', 'pan', { samples: 1, timeoutMs: 50, settleMs: 0 });
+        return received;
+    }
+
+    it('puts the finger on Engine A\'s canvas', async (t) => {
+        const { canvas, element } = await panOn({ hasCanvas: true }, t);
+        assert.equal(canvas[0], 'pointerdown');
+        assert.equal(canvas.at(-1), 'pointerup');
+        assert.deepEqual(element, []);
+    });
+
+    it('puts the finger on the map element of an engine without one', async (t) => {
+        const { canvas, element } = await panOn({ hasCanvas: false }, t);
+        assert.equal(element[0], 'pointerdown');
+        assert.equal(element.at(-1), 'pointerup');
+        assert.deepEqual(canvas, []);
     });
 });

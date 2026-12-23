@@ -62,4 +62,68 @@ public class RecordSaverTests
         saver.Save("k", "1");
         await Assert.That(storage.Writes).IsEmpty();
     }
+
+    /// <summary>Holds the first read until the test answers it.</summary>
+    private sealed class SlowRead : IKeyValueStore
+    {
+        public TaskCompletionSource<string?> Read { get; } = new();
+        public string? Stored { get; private set; } = "old";
+        public bool IsFull { get; set; }
+
+        public Task<string?> GetAsync(string key, CancellationToken ct = default) => Read.Task;
+
+        public Task SetAsync(string key, string value, CancellationToken ct = default)
+        {
+            if (IsFull) return Task.FromException(new InvalidOperationException("full"));
+            Stored = value;
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            Stored = null;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Test]
+    public async Task Removal_During_The_First_Read_Reaches_Storage()
+    {
+        var storage = new SlowRead();
+        using var saver = new RecordSaver(storage, (_, _) => { });
+        var read = saver.ReadAsync("k");
+        saver.Save("k", null);
+        storage.Read.SetResult("old");
+        await read;
+        await Assert.That(storage.Stored).IsNull();
+    }
+
+    [Test]
+    public async Task Late_Read_Does_Not_Hide_What_Was_Saved_Meanwhile()
+    {
+        var storage = new SlowRead();
+        using var saver = new RecordSaver(storage, (_, _) => { });
+        var read = saver.ReadAsync("k");
+        saver.Save("k", "new");
+        storage.Read.SetResult("old");
+        await read;
+        saver.Save("k", "old");
+        await Assert.That(storage.Stored).IsEqualTo("old");
+    }
+
+    [Test]
+    public async Task Late_Read_Is_Not_Believed_After_A_Failed_Save()
+    {
+        var storage = new SlowRead();
+        using var saver = new RecordSaver(storage, (_, _) => { });
+        var read = saver.ReadAsync("k");
+        saver.Save("k", "a");
+        storage.IsFull = true;
+        saver.Save("k", "b");
+        storage.Read.SetResult("old");
+        await read;
+        storage.IsFull = false;
+        saver.Save("k", "old");
+        await Assert.That(storage.Stored).IsEqualTo("old");
+    }
 }

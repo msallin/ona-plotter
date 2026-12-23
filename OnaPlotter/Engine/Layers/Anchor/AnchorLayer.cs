@@ -209,6 +209,7 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
     public Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete)
     {
         if (_disposed) return Task.CompletedTask;
+        _host.TakeInput();
         Clear();
         if (double.IsFinite(lat) && double.IsFinite(lon))
         {
@@ -232,6 +233,7 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
     public Task ClearAnchorAsync()
     {
         if (_disposed) return Task.CompletedTask;
+        _host.TakeInput();
         Clear();
         _figures.RemoveAll();
         OfferLabel();
@@ -283,6 +285,7 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
     public Task SetAnchorMoveModeAsync(bool enable)
     {
         if (_disposed || !_set || enable == _moveMode) return Task.CompletedTask;
+        _host.TakeInput();
         _moveMode = enable;
         if (!enable)
         {
@@ -304,6 +307,7 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
     public Task SetAnchorPositionAsync(double lat, double lon)
     {
         if (_disposed || !_set || !double.IsFinite(lat) || !double.IsFinite(lon)) return Task.CompletedTask;
+        _host.TakeInput();
         _placedLat = lat;
         _placedLon = lon;
         _dragged = false;
@@ -318,7 +322,9 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
     /// drawn (a later press takes the handle again).</summary>
     public Task<AnchorLatLng?> GetAnchorMovedLatLngAsync()
     {
-        if (_disposed || !_set || !_dragged) return Task.FromResult<AnchorLatLng?>(null);
+        if (_disposed || !_set) return Task.FromResult<AnchorLatLng?>(null);
+        _host.TakeInput();
+        if (!_dragged) return Task.FromResult<AnchorLatLng?>(null);
         EndDrag();
         _unread = false;
         return Task.FromResult<AnchorLatLng?>(new AnchorLatLng(_lat, _lon));

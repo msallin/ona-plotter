@@ -98,10 +98,9 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
         if (disabled) localStorage.setItem('ona.disabledAlarmRules.v1', disabled);
         if (orientation) localStorage.setItem('ona.mapOrientation.v1', orientation);
     }, { theme: themeOf(c), big: !!c.big, disabled: disabledAlarmRules, orientation });
-    // Hermetic: any Signal K request the mocks below do not answer fails,
-    // as without a server. A live server (CI's dev stack, a local one)
-    // would otherwise add AIS targets, notifications and server-side
-    // settings. Routes registered later take precedence.
+    // Signal K requests outside the REST API (the login) fail, as without a
+    // server; mockActiveRoute answers the rest. Routes registered later take
+    // precedence.
     await page.route(/\/signalk\//, route => route.abort());
     const { nextDelta } = await mockActiveRoute(page, { extraValues, omitPaths });
     await page.clock.install();

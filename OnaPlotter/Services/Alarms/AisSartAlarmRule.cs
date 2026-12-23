@@ -88,8 +88,8 @@ public sealed class AisSartAlarmRule : IAlarmRule
         const double NmPerDegLat = 60.0;
         // Wrap dLonDeg into (-180, 180]. Worked example: ownLon=179.9,
         // vLon=-179.9 -> raw delta -359.8 -> wrap to +0.2 (the actual
-        // 0.2 deg short-way distance across the dateline). Same shape
-        // as the unwrap in Utilities/Cpa.cs:50.
+        // 0.2 deg short-way distance across the dateline). Same
+        // unwrap as in Cpa.
         double dLonDeg = ((vLon - ownLon + 540.0) % 360.0) - 180.0;
         double dLat = (vLat - ownLat) * NmPerDegLat;
         double dLon = dLonDeg * NmPerDegLat * Math.Cos((ownLat + vLat) * 0.5 * Math.PI / 180);

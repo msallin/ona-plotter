@@ -15,7 +15,7 @@
 // change to evaluate the design.
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, seedMapView, twoFrames } from './helpers.js';
+import { collectErrors, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
@@ -134,25 +134,7 @@ async function stubSignalk(page, delta) {
         localStorage.setItem('ona.serverTrackVisible.v1', 'false');
     });
 
-    // Stub the SignalK HTTP API endpoints the app fetches on
-    // boot (resources/routes, /waypoints, /notes, /regions, etc.).
-    // Without these the fetches throw and the toast-stack pile up
-    // four error toasts per page load - they obscure the bottom
-    // of the screenshot.
-    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => {
-        route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({}),
-        });
-    });
-
-    // Server notifications come from the stubbed stream only: a
-    // SignalK server left running on the dev port would otherwise add
-    // its own alarms (a MOB raised by another session) to the banner.
-    await page.route(/\/signalk\/v2\/api\/notifications(\/.*)?$/, route => {
-        route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-    });
+    await stubEmptyServer(page);
 
     // Mock the SignalK WebSocket: the app sends a subscribe payload,
     // we just stream the values back. Keep the connection open

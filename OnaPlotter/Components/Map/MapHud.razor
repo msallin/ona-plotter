@@ -533,7 +533,7 @@
             {
             <div class="ap-modes">
                 <button class="ap-mode-btn"
-                        @onclick='() => Autopilot.SetStateAsync("standby")'>Stby</button>
+                        @onclick='() => SetAutopilotStateAsync("standby")'>Stby</button>
             </div>
             }
             else
@@ -560,7 +560,7 @@
                accidental tap does nothing. *@
             <div class="ap-modes">
                 <button class="ap-mode-btn @(AutopilotStates.IsStandby(Data.AutopilotState) ? "active" : "")"
-                        @onclick='() => Autopilot.SetStateAsync("standby")'>Stby</button>
+                        @onclick='() => SetAutopilotStateAsync("standby")'>Stby</button>
                 @if (EngageButtonsShown)
                 {
                     <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsAuto(Data.AutopilotState) ? "active" : "") @(holding == "auto" ? "holding" : "")"
@@ -811,16 +811,24 @@
     private async Task NudgeAutopilotHeading(int deltaDeg)
     {
         if (!ApSteering) return;
-        try
-        {
-            await Autopilot.AdjustHeadingAsync(deltaDeg);
-            string sign = deltaDeg >= 0 ? "+" : "";
-            Toasts.Show($"Autopilot {sign}{deltaDeg}°", ToastLevel.Info, durationSec: 2);
-        }
-        catch (Exception ex)
-        {
-            Toasts.LogException(ex, "Autopilot nudge");
-        }
+        string change = $"{(deltaDeg >= 0 ? "+" : "")}{deltaDeg}°";
+        if (TellAutopilotFailure(await Autopilot.AdjustHeadingAsync(deltaDeg), change)) return;
+        Toasts.Show($"Autopilot {change}", ToastLevel.Info, durationSec: 2);
+    }
+
+    private async Task SetAutopilotStateAsync(string state) =>
+        TellAutopilotFailure(await Autopilot.SetStateAsync(state), state);
+
+    /// <summary>Tells the helm that the pilot did not take a command, or may
+    /// not have: the card goes on showing what the pilot reports, which looks
+    /// like a slow answer. True when it told.</summary>
+    private bool TellAutopilotFailure(ApiResult result, string command)
+    {
+        if (result.Success) return false;
+        Toasts.Error(result.IsOutcomeUnknown
+            ? $"Autopilot: no answer to {command}. Check the pilot"
+            : $"Autopilot refused {command}: {result.Error}");
+        return true;
     }
 
     private (string Href, bool Reverse, int Index, string Line)? _nextWpForecast;
@@ -1543,7 +1551,7 @@
             // the HUD repainted.
             if (ct.IsCancellationRequested || !EngageButtonsShown) return;
             holding = null;
-            await Autopilot.SetStateAsync(mode);
+            await SetAutopilotStateAsync(mode);
             await InvokeAsync(StateHasChanged);
         }
         catch (OperationCanceledException) { /* user released before the threshold */ }

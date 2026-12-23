@@ -11,7 +11,7 @@
 //     npx playwright test region-edit.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { centreOn, controllableStream, fulfillJson, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './glPixels.js';
 import {
     answerDialog, clickAt, darkChart, dialog, editBar, editPoints, mouseDrag, openLayersAt, toast, toggleLayers,
@@ -67,10 +67,7 @@ test.describe('Region editing', () => {
         stored = { g1: region('Reef', REEF, FAR), g2: NOT_WHOLE, g3: NO_OUTLINE };
         let listed = false;
         await darkChart(page);
-        await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
-        // The app raises a hazard alarm on the server too.
-        await page.route(/\/signalk\/v2\/api\/notifications(\/.*)?$/, route =>
-            fulfillJson(route, 200, route.request().method() === 'POST' ? { id: 'n1' } : {}));
+        await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/resources\/regions(\/[\w-]+)?$/, async route => {
             const method = route.request().method();
             if (method === 'OPTIONS') return fulfillJson(route, 200, {});

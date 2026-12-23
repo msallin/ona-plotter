@@ -248,6 +248,8 @@ test('a random walk over the chart page', async ({ page, request, browserName })
             const did = await steps[name]();
             log.push(`${i} ${name} ${did ?? '- not done'}`);
             doneOf[name] = (doneOf[name] ?? 0) + (did === null ? 0 : 1);
+            // What stopped the step may be a dialog over the chart, which would stop the next ones too.
+            if (did === null) log.push(`${i} way out: ${await steps.wayOut() ?? 'not done'}`);
             await page.waitForTimeout(SETTLE_MIN_MS + Math.floor(rng() * SETTLE_JITTER_MS));
             await assertBlazorErrorNotVisible();
             expect(errors, `console errors after step ${i}`).toEqual([]);

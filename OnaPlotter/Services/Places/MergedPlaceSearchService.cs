@@ -5,18 +5,17 @@ namespace OnaPlotter.Services.Places;
 /// results in the search dropdown. Composition is the helm-facing
 /// IPlaceSearchService:
 ///
-///   MergedPlaceSearchService(OwnPlacesIndex, CachingPlaceSearchService(Photon))
+///   MergedPlaceSearchService(OwnPlacesSearch, CachingPlaceSearchService(Photon))
 ///
 /// Own-data first because the helm searching "anchorage cay" is
 /// almost always looking for THEIR saved anchorage, not the OSM
 /// entry of the same name on the other side of the ocean.
 ///
-/// <para>Both lookups run in parallel: even if Photon is slow, the
-/// own-data hits land in the dropdown without waiting on the
-/// network. The SearchBox renders a separator between source-tiers
-/// (own-data Source values: "waypoint" / "note" / "region";
-/// online: "photon" / "nominatim") so the helm reads the two
-/// blocks distinctly.</para>
+/// <para>Both lookups run in parallel, and the hits come together when
+/// the slower one is through. The SearchBox renders a separator between
+/// source-tiers (own-data Source values: "waypoint" / "note" / "region";
+/// online: "photon" / "nominatim") so the helm reads the two blocks
+/// distinctly.</para>
 /// </summary>
 public sealed class MergedPlaceSearchService : IPlaceSearchService
 {
@@ -24,7 +23,7 @@ public sealed class MergedPlaceSearchService : IPlaceSearchService
     private readonly IPlaceSearchService _online;
 
     /// <summary>Production wiring: the helm-facing
-    /// <c>OwnPlacesIndex</c> implements <see cref="IPlaceSearchService"/>
+    /// <c>OwnPlacesSearch</c> implements <see cref="IPlaceSearchService"/>
     /// directly so it can be threaded in here through the same
     /// abstraction as the online side. That lets test fixtures stub
     /// both branches with a unified <c>IPlaceSearchService</c> stub

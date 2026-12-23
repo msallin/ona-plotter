@@ -2,7 +2,7 @@
 // assert the Blazor error UI never shows and no page errors surface.
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, waitForMapReady } from './helpers.js';
+import { collectErrors, layoutWired, waitForMapReady, watchNetwork } from './helpers.js';
 
 // Relative paths so they compose with BASE_URL's subpath
 // (e.g. https://openplotter.local/signalk-onaplotter/). Mirrors every
@@ -24,13 +24,15 @@ test('every top-level page renders without crashing', async ({ page }) => {
     // against that by asserting the NotFound paragraph never renders.
     const notFound = page.locator('p[role="alert"]:has-text("nothing at this address")');
 
+    const network = watchNetwork(page);
     for (const route of ROUTES) {
         await page.goto(route);
         await waitForMapReady(page);
-        // A page's async start (its REST fetches, module imports) has
-        // run once the network goes quiet: an error it throws shows
-        // before the next route replaces the page.
-        await page.waitForLoadState('networkidle');
+        // An error of the page's async start (its REST fetches, module
+        // imports) shows before the next route replaces the page, which
+        // would also fail the imports under way.
+        await layoutWired(page);
+        await network.quiet();
         await assertBlazorErrorNotVisible();
         expect(await notFound.count(),
             `route '${route || "/"}' has no matching @page binding`).toBe(0);

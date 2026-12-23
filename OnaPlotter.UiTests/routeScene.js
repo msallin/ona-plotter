@@ -5,7 +5,7 @@
 
 import { expect, feature, popup, EXPECTED_ENGINE, FEATURE, POPUP } from './fixtures.js';
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { centreOn, fulfillJson, screenPointOf, waitForMapReady } from './helpers.js';
+import { centreOn, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { CANVAS_ONLY, drawnAround } from './glPixels.js';
 
 /** The route, its waypoints about 5.6 km apart, running north. */
@@ -49,8 +49,8 @@ const RESOURCE = {
  * then counts the waypoints from there. The own boat has no fix, so nothing
  * pulls the view; `values` (path/value pairs) are the first delta the stream
  * sends. A pointIndex PUT ("Make WP N next") moves the course as on a
- * server, which tells of it over the stream. Every other resources / vessels
- * request answers `{}`, and chart tiles are refused. A more specific
+ * server, which tells of it over the stream. The rest of the server is empty
+ * (`stubEmptyServer`), and chart tiles are refused. A more specific
  * `page.route` registered after this wins.
  * Returns the bodies of the pointIndex PUTs, in order; `follow`, by which
  * another plotter changes the course: `next` as above, `reverse` as given;
@@ -82,7 +82,7 @@ export async function mockRoute(page, { active = true, next = 1, reverse = false
     const sendCourse = () =>
         send(Object.entries(course()).map(([leaf, value]) => ({ path: `navigation.course.${leaf}`, value })));
     await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, route => route.abort());
-    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
+    await stubEmptyServer(page);
     await page.route(/\/signalk\/v2\/api\/resources\/routes$/, route => fulfillJson(route, 200, { [ROUTE.id]: RESOURCE }));
     await page.route(new RegExp(`/signalk/v[12]/api/resources/routes/${ROUTE.id}\\b.*`), route => fulfillJson(route, 200, RESOURCE));
     if (active) {

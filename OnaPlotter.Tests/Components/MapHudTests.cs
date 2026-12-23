@@ -1352,12 +1352,13 @@ public class MapHudTests
     private sealed class RecordingAutopilot : IAutopilotApi
     {
         public List<string> States { get; } = [];
+        public ApiResult Answer { get; set; } = ApiResult.Ok;
         public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default)
         {
             lock (States) States.Add(state);
-            return Task.FromResult(ApiResult.Ok);
+            return Task.FromResult(Answer);
         }
-        public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
+        public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default) => Task.FromResult(Answer);
     }
 
     private static (IRenderedComponent<MapHud> cut, RecordingAutopilot ap, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
@@ -1395,6 +1396,37 @@ public class MapHudTests
         await SettleAsync(ctx);
 
         await Assert.That(ap.States).IsEquivalentTo(new[] { "auto" });
+    }
+
+    [Test]
+    [Arguments("Stby", 403, "Autopilot refused standby: no")]
+    [Arguments("Stby", null, "Autopilot: no answer to standby. Check the pilot")]
+    [Arguments("Stby while editing", 403, "Autopilot refused standby: no")]
+    [Arguments("Auto", 403, "Autopilot refused auto: no")]
+    [Arguments("+10", 403, "Autopilot refused +10°: no")]
+    [Arguments("-1", null, "Autopilot: no answer to -1°. Check the pilot")]
+    public async Task A_Command_The_Autopilot_Did_Not_Take_Is_Told_As_An_Error(string command, int? status, string told)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+        ap.Answer = ApiResult.Fail("no", status);
+        if (command != "Auto") cut.Instance.Data.ApplyString("steering.autopilot.state", "auto");
+        cut.Render(p => p.Add(x => x.Editing, command.EndsWith("editing")));
+
+        if (command == "Auto")
+        {
+            await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+            time.Advance(TimeSpan.FromMilliseconds(700));
+            await SettleAsync(ctx);
+        }
+        else
+        {
+            string label = command.Split(' ')[0];
+            await cut.InvokeAsync(() => cut.FindAll(".ap-btn, .ap-mode-btn").Single(b => b.TextContent == label).Click());
+        }
+
+        var toast = ctx.Services.GetRequiredService<IToastService>().Active.Single();
+        await Assert.That((toast.Level, toast.Message)).IsEqualTo((ToastLevel.Error, told));
     }
 
     [Test]

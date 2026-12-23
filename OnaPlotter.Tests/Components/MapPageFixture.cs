@@ -129,7 +129,6 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
         s.AddSingleton<ResourceStore>();
         s.AddSingleton<IWaypointReader>(sp => sp.GetRequiredService<ResourceStore>());
-        s.AddSingleton<OwnPlacesIndex>();
         s.AddSingleton<ResolvedPositionStore>();
         s.AddSingleton<IMobService, MobService>();
         s.AddSingleton<MobRaiseTime>();
@@ -167,6 +166,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public IRenderedComponent<MapPage> Cut => _cut ?? throw new InvalidOperationException("RenderAsync first.");
     public SignalkClient Signalk => _ctx.Services.GetRequiredService<SignalkClient>();
     public MapSurfaces Surfaces => _ctx.Services.GetRequiredService<MapSurfacesHolder>().Current!;
+    public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
 
     /// <summary>The engine's health as the engine raises it.</summary>
     public MapEngineHealth Health => (MapEngineHealth)Surfaces.Health;
@@ -185,7 +185,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public async Task<MapPageFixture> RenderAsync()
     {
         Signalk.MarkConnectionOpened();
-        await _ctx.Services.GetRequiredService<ResourceStore>().RefreshAllAsync(cause: "startup");
+        await Resources.RefreshAllAsync(cause: "startup");
         _ctx.Services.GetRequiredService<NavigationManager>()
             .NavigateTo(_engine == MapEngineKind.Gl ? "map?mapEngine=gl" : "map?mapEngine=leaflet");
         _cut = _ctx.Render<MapPage>();

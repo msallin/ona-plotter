@@ -160,6 +160,29 @@ export async function waitForMapReady(page) {
     await dismissInitialOverlays(page);
 }
 
+/** Waits until MainLayout has imported and wired its modules: the banner's
+ * height is the last of them to show on the page. */
+export async function layoutWired(page) {
+    await page.waitForFunction(() =>
+        document.documentElement.style.getPropertyValue('--alarm-banner-h') !== '');
+}
+
+/** `quiet()` waits until no request has been under way for 500 ms.
+ * Playwright's 'networkidle' tells the first such pause of a page load,
+ * which may be the one in which the app starts up. */
+export function watchNetwork(page) {
+    const open = new Set();
+    let changed = Date.now();
+    page.on('request', r => { open.add(r); changed = Date.now(); });
+    const done = r => { open.delete(r); changed = Date.now(); };
+    page.on('requestfinished', done);
+    page.on('requestfailed', done);
+    return {
+        quiet: () => expect.poll(() => open.size === 0 && Date.now() - changed >= 500,
+            { message: 'the network goes quiet', timeout: 30_000 }).toBe(true),
+    };
+}
+
 /** Dismiss the click-blocking overlays that are up now: the welcome
  * card, the touch coachmark and load-failure toasts. Silent if none is.
  * Each dismissal waits for its overlay to go, never for a set time. */
@@ -296,6 +319,21 @@ export function fulfillJson(route, status, body) {
     });
 }
 
+/**
+ * Answers the Signal K REST API (not the login) as a server that holds
+ * nothing does: what other specs leave on the real one, such as a MOB alarm,
+ * would show in this page. A `page.route` registered after this wins.
+ */
+export function stubEmptyServer(page) {
+    return page.route(/\/signalk\/v\d+\/api\//, route => {
+        const { pathname } = new URL(route.request().url());
+        // Its answer is the own vessel's context, not an object.
+        if (pathname.endsWith('/api/self')) return fulfillJson(route, 404, {});
+        const isRaise = pathname.endsWith('/api/notifications') && route.request().method() === 'POST';
+        return fulfillJson(route, 200, isRaise ? { id: 'n1' } : {});
+    });
+}
+
 /** Waits two animation frames: enough for what a ResizeObserver changed to be drawn. */
 export function twoFrames(page) {
     return page.evaluate(async () => {
@@ -377,7 +415,7 @@ export async function mockWeatherAbsent(page) {
 /** Opens the chart with a silent SignalK stream and empty resources. */
 export async function openChartWithoutServer(page) {
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => { ws.onMessage(() => { /* ignore subscribe messages */ }); });
-    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
+    await stubEmptyServer(page);
     await page.goto('map');
     await waitForMapReady(page);
 }
@@ -469,7 +507,7 @@ export const ACTIVE_ROUTE = {
  * the route resource, and a self stream carrying own-ship data plus the
  * course provider's calcValues (DTW 8.95 nm, BRG 101°, XTE 296 m to
  * starboard, VMG 6.0 kn, route ETA a day ahead), the shape of a phone
- * report. Every other resources / vessels request answers `{}`.
+ * report. The rest of the server is empty (`stubEmptyServer`).
  * The delta repeats every second, like a live instrument: a source's
  * first reading only counts once the next one confirms it, and none goes
  * stale during a test. `extraValues` (path/value pairs) ride along in the
@@ -482,7 +520,7 @@ export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] }
     const href = `/resources/routes/${id}`;
     const next = { latitude: coordinates[1][1], longitude: coordinates[1][0] };
     const prev = { latitude: coordinates[0][1], longitude: coordinates[0][0] };
-    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
+    await stubEmptyServer(page);
     await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course$/, route => fulfillJson(route, 200, {
         activeRoute: { href, name, pointIndex: 1, pointTotal: coordinates.length },
         nextPoint: { type: 'RoutePoint', position: next },

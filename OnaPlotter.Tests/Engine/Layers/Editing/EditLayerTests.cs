@@ -117,6 +117,16 @@ public class EditLayerTests
             Up(to.X, to.Y, kind);
         }
 
+        /// <summary>A drag, all of it before the next frame.</summary>
+        public void DragWithinAFrame((double X, double Y) from, (double X, double Y) to)
+        {
+            Bridge.Clock += 1000;
+            Bridge.Pointer(PointerEventType.Down, ++_pointer, from.X, from.Y);
+            Bridge.Pointer(PointerEventType.Move, _pointer, (from.X + to.X) / 2, (from.Y + to.Y) / 2, atMs: 4);
+            Bridge.Pointer(PointerEventType.Move, _pointer, to.X, to.Y, atMs: 8);
+            Bridge.Pointer(PointerEventType.Up, _pointer, to.X, to.Y, buttons: 0, atMs: 12);
+        }
+
         public void LongPress(double x, double y)
         {
             Down(x, y, PointerKind.Touch);
@@ -531,6 +541,38 @@ public class EditLayerTests
         await IsAt(rig.On(last.Lat, last.Lon), 400, 650);
         rig.Do(e => e.RemovePolygonEditVertexAsync(0));
         await Assert.That(rig.Records(tool.FillBatch)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Save_Right_After_The_Lift_Has_The_Vertex_Where_The_Drag_Ended()
+    {
+        var route = new Rig();
+        route.Do(e => e.LoadRouteForEditAsync(route.Path((300, 300), (500, 300))));
+        route.DragWithinAFrame((500, 300), (560, 400));
+        var saved = (await route.Edit.GetEditRouteStateAsync())!.Coords;
+
+        var polygon = new Rig();
+        polygon.Do(e => e.LoadPolygonForEditAsync(polygon.Path((300, 300), (500, 300), (400, 500))));
+        polygon.DragWithinAFrame((500, 300), (560, 400));
+        var ring = (await polygon.Edit.GetPolygonEditCoordsAsync())!;
+
+        await IsAt(route.On(saved[1][0], saved[1][1]), 560, 400);
+        await IsAt(polygon.On(ring[1][0], ring[1][1]), 560, 400);
+    }
+
+    [Test]
+    public async Task An_Edit_By_The_Page_Comes_After_A_Drag_That_Ended_Before_It()
+    {
+        // The other way round the press finds no vertex and adds one.
+        var rig = new Rig();
+        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((300, 300), (500, 300))));
+
+        rig.DragWithinAFrame((500, 300), (560, 400));
+        rig.Do(e => e.RemoveRouteEditWaypointAsync(1));
+
+        await Assert.That(rig.Route.Count).IsEqualTo(1);
+        var left = (await rig.Edit.GetEditRouteStateAsync())!.Coords[0];
+        await IsAt(rig.On(left[0], left[1]), 300, 300);
     }
 
     [Test]
