@@ -1,6 +1,7 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
 
@@ -144,7 +145,7 @@ public class AlarmRulePublishPathTests
         // notifications.navigation.course.* deltas directly when the
         // boat approaches a waypoint. Republishing would race the
         // server's own emission.
-        IAlarmRule rule = new WaypointApproachAlarmRule();
+        IAlarmRule rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
         var info = new AlarmInfo(AlarmRuleId.Approach, "APPROACH", "100m to WP", AlarmSeverity.Warn);
         await Assert.That(rule.GetPublishPath(info)).IsNull();
     }

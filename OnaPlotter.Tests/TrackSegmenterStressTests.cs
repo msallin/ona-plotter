@@ -20,6 +20,7 @@ namespace OnaPlotter.Tests;
 public class TrackSegmenterStressTests
 {
     [Test]
+    [Category(TestCategories.Perf)]
     public async Task Segment_50kPoints_CoversEveryPointAndCompletesUnderBudget()
     {
         // 50k points at 1 sample / 2 s = ~28 hours of cruising data.

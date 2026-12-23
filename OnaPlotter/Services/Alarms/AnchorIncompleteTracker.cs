@@ -196,7 +196,7 @@ public sealed class AnchorIncompleteTracker
     /// <paramref name="expectedJson"/>, in one store call: another tab may
     /// have written a newer drop under the same key.</summary>
     private Task RemoveIfStillAsync(string expectedJson) =>
-        _kv.RemoveIfEqualsAsync(StorageKey, expectedJson);
+        _kv.ReplaceIfEqualsAsync(StorageKey, expectedJson, null);
 
     private static string Serialize(AnchorIncompleteRecord record) =>
         JsonSerializer.Serialize(record, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);

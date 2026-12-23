@@ -1,5 +1,7 @@
 // Shared helpers for Playwright UI tests.
 
+import { expect, popup } from './fixtures.js';
+
 /** True for errorRelayBoot.js's POST target, `<base>/log`. */
 function isRelayUrl(url) {
     return new URL(url).pathname.endsWith('/log');
@@ -44,8 +46,15 @@ export function collectErrors(page) {
         errors.push(`relayed client error: ${String(message).slice(0, 2000)}`);
     });
     page.on('console', (msg) => {
-        if (msg.type() !== 'error') return;
         const text = msg.text();
+        // A data-ona-* hook Leaflet could not install (domHooks.leaflet.js
+        // warns and keeps the chart): name it rather than leave the specs
+        // that select by it to time out.
+        if (msg.type() === 'warning' && text.startsWith('[domHooks]')) {
+            errors.push(`console.warn: ${text}`);
+            return;
+        }
+        if (msg.type() !== 'error') return;
         if (text.includes('crit:')) {
             // Capture for the assertion thrower; don't fail the test
             // here because Blazor still renders the rest of the page.
@@ -127,89 +136,121 @@ export function seededRandom(seed) {
     };
 }
 
-/** Wait for the Blazor app's #app shell to populate, then settle briefly.
- * Not a Leaflet-ready signal: on the map page wait for
- * '#mapDiv.leaflet-container' before interacting with the chart itself.
- * Also dismisses the welcome card + touch-coachmark + any transient load
- * toasts so follow-up clicks aren't intercepted by overlays. The real
- * app persists the "welcome dismissed" flag in localStorage per device
- * so the card only shows once; Playwright gets a fresh browser per test
- * so without a dismiss step every test would hit the overlay. */
+/** Upper bound on the app's boot, and on a map's readiness after it. */
+const BOOT_TIMEOUT_MS = 30_000;
+
+/** Wait for the routed page, then for its map when it has one (README
+ * "DOM hooks"):
+ * - Blazor rendered the layout: `#main-content` is MainLayout's, which
+ *   index.html's boot shell lacks, and the routed page renders with it;
+ * - a page with a shown map (Map, History) renders its map element with
+ *   data-map-ready="0" in that same render and sets "1" once the engine
+ *   drew its first frame (its input handlers, [data-ona-map], attached
+ *   before) and the page restored its state onto it; a page without a
+ *   map is ready once rendered.
+ * Then dismisses whatever first-run overlay or toast is up, so follow-up
+ * clicks aren't intercepted. The storage state every spec starts from
+ * (global-setup.js) marks the first-run hints dismissed, so none appears
+ * late; a spec with its own storage dismisses them itself. */
 export async function waitForMapReady(page) {
-    await page.waitForSelector('#app > *:not(:empty)', { timeout: 30_000 });
-    // The Map page has a div#mapDiv once initMap() runs; other pages may not.
-    await page.waitForTimeout(1500);
+    await page.waitForSelector('#main-content', { state: 'attached', timeout: BOOT_TIMEOUT_MS });
+    if (await page.locator('[data-map-ready]').count() > 0) {
+        await page.waitForSelector('[data-map-ready="1"]', { state: 'attached', timeout: BOOT_TIMEOUT_MS });
+    }
     await dismissInitialOverlays(page);
 }
 
-/** Dismiss any of the three click-blocking overlays that can appear on
- * a fresh session: welcome card, touch coachmark, load-failure toasts.
- * Silent if none of them are present - the map page on day-2 of a
- * device has none of these, and the test must work there too.
- *
- * The welcome card surfaces inside Map.razor.OnAfterRenderAsync after
- * a chain of async work (Settings.Initialize, JS module imports, REST
- * seeds). On slow CI it can appear AFTER the first dismiss pass. We
- * therefore poll for it for a few seconds rather than try-once. */
+/** Dismiss the click-blocking overlays that are up now: the welcome
+ * card, the touch coachmark and load-failure toasts. Silent if none is.
+ * Each dismissal waits for its overlay to go, never for a set time. */
 export async function dismissInitialOverlays(page) {
-    // Welcome card: first-visit "Got it" button. A backdrop click would
-    // ALSO dismiss but we pick the button to avoid accidentally clicking
-    // through to a map marker behind it. Poll for up to 5 s so a late-
-    // rendering card on a slow runner still gets dismissed; clicks
-    // intercepted by the still-pending welcome dialog were the dominant
-    // cause of CI e2e flake before this loop.
-    const gotIt = page.locator('button.welcome-dismiss');
-    const pollDeadline = Date.now() + 5_000;
-    while (Date.now() < pollDeadline) {
-        if (await gotIt.count() > 0 && await gotIt.first().isVisible()) {
-            try {
-                await gotIt.first().click({ force: true, timeout: 500 });
-                await page.waitForTimeout(150);
-                // Verify gone - card hides after click. If something
-                // re-rendered it, loop continues.
-                if (await gotIt.count() === 0) break;
-                if (!(await gotIt.first().isVisible())) break;
-            } catch { /* card disappeared mid-click */ break; }
-        }
-        // Also bail if the card doesn't appear in the first second of
-        // polling - on day-2 devices and pre-seeded test contexts the
-        // welcome dismissed flag is already set so the card never
-        // surfaces. No need to wait the full 5 s in that case.
-        if (Date.now() > pollDeadline - 4_000
-            && await gotIt.count() === 0) break;
-        await page.waitForTimeout(200);
+    // The card's "Got it" rather than its backdrop, which could click
+    // through to a map marker; then the coachmark (its @onclick is on
+    // the whole div).
+    for (const selector of ['button.welcome-dismiss', '.touch-coachmark']) {
+        const overlay = page.locator(selector).first();
+        if (!(await overlay.isVisible())) continue;
+        await overlay.click({ force: true });
+        await overlay.waitFor({ state: 'hidden' });
     }
 
-    // Touch coachmark: tap anywhere (its @onclick is on the whole div).
-    // Same poll shape as the welcome card - coachmark is gated on the
-    // welcome-dismissed flag so it can also appear late.
-    const coachmark = page.locator('.touch-coachmark');
-    const coachmarkDeadline = Date.now() + 2_000;
-    while (Date.now() < coachmarkDeadline) {
-        if (await coachmark.count() > 0 && await coachmark.first().isVisible()) {
-            try {
-                await coachmark.first().click({ force: true, timeout: 500 });
-                await page.waitForTimeout(100);
-                if (await coachmark.count() === 0) break;
-                if (!(await coachmark.first().isVisible())) break;
-            } catch { break; }
-        }
-        if (Date.now() > coachmarkDeadline - 1_500
-            && await coachmark.count() === 0) break;
-        await page.waitForTimeout(200);
-    }
-
-    // Dismiss transient toasts by tapping them. Load-failure toasts like
-    // "Couldn't load regions" auto-clear eventually but block clicks in
-    // the meantime. Clicking them closes. Skip silently if the stack is
-    // empty.
+    // Transient toasts ("Couldn't load regions") auto-clear eventually
+    // but block clicks in the meantime; a tap on the message closes one
+    // (not its action button, which would run the action). A later click
+    // that a closing toast still covers is retried by Playwright's
+    // actionability check, so nothing waits here.
     const toasts = page.locator('.toast-message');
-    const toastCount = await toasts.count();
-    for (let i = 0; i < toastCount; i++) {
+    for (let i = await toasts.count() - 1; i >= 0; i--) {
         try { await toasts.nth(i).click({ force: true, timeout: 500 }); }
         catch { /* toast may have auto-dismissed between count and click */ }
     }
-    await page.waitForTimeout(100);
+}
+
+/** The Signal K server the app under test reads. */
+export const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
+
+/** The server's own vessel (`self`), AIS targets and AtoNs with a position,
+ * each `{ id, name, latitude, longitude }` (name: null without one). */
+export async function scene(request) {
+    const get = async (path) => {
+        const res = await request.get(`${SK_URL}/signalk/v1/api/${path}`);
+        return res.ok() ? res.json() : null;
+    };
+    const placed = (all) => Object.entries(all ?? {}).flatMap(([id, v]) => {
+        const p = v?.navigation?.position?.value;
+        // The full model gives a name bare; a server may wrap it as a value.
+        const name = v?.name?.value ?? v?.name ?? null;
+        return p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude) ? [{ id, name, ...p }] : [];
+    });
+    const [vessels, self, atons] = [placed(await get('vessels')), await get('self'), placed(await get('atons'))];
+    const own = String(self).replace(/^vessels\./, '');
+    return {
+        self: vessels.find(v => v.id === own) ?? null,
+        targets: vessels.filter(v => v.id !== own),
+        atons,
+    };
+}
+
+/** Page point where the engine draws `position` ({ latitude, longitude }). */
+export function screenPointOf(page, { latitude, longitude }) {
+    return page.evaluate(([la, lo]) => window.__onaMap.screenPointOf(la, lo), [latitude, longitude]);
+}
+
+/** Whether a click at (x, y) reaches a canvas engine's chart (no HUD over
+ * it). */
+export function onCanvas(page, x, y) {
+    return page.evaluate(([px, py]) =>
+        document.elementFromPoint(px, py)?.matches?.('[data-ona-map] canvas') ?? false, [x, y]);
+}
+
+/** Centres the drawn camera on `position`, north up, and waits for the
+ * frame. */
+export async function centreOn(page, { latitude, longitude }, zoom) {
+    await page.evaluate(([la, lo, z]) => window.__onaMap.setView(la, lo, z), [latitude, longitude, zoom]);
+    await expect.poll(() => page.evaluate(([la, lo, z]) => {
+        const out = new Float64Array(4);
+        window.__onaMap.cameraInto(out);
+        return Math.abs(out[0] - la) < 1e-6 && Math.abs(out[1] - lo) < 1e-6 && Math.abs(out[2] - z) < 1e-6;
+    }, [latitude, longitude, zoom]), { message: 'camera on the feature' }).toBe(true);
+}
+
+/** Taps a canvas engine's chart where it draws the position `pick()` gives
+ * (null: not there yet; asked again each time, as a vessel moves at 1 Hz)
+ * until the popup of `kind` shows, centring on it first when `zoom` is
+ * given. A second tap on the feature would close its popup, so each tap gets
+ * the time to show it, and one that took longer is seen before the next. */
+export async function tapUntilOpen(page, kind, pick, { zoom = null, timeout = 30_000 } = {}) {
+    const shown = page.locator(`${popup(kind)}[data-ona-placed]`);
+    await expect.poll(async () => {
+        if (await shown.isVisible()) return true;
+        const position = await pick();
+        if (!position) return false;
+        if (zoom !== null) await centreOn(page, position, zoom);
+        const at = await screenPointOf(page, position);
+        if (!await onCanvas(page, at.x, at.y)) return false;
+        await page.mouse.click(at.x, at.y);
+        return shown.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false);
+    }, { timeout, message: `the ${kind} popup opened by a tap on its feature` }).toBe(true);
 }
 
 /** Hourly point-forecast records from the current hour on, shaped like
@@ -237,30 +278,57 @@ export function weatherForecast(hours = 36) {
     }));
 }
 
-// Weather API responses go to the SignalK origin, which is another
-// origin than the app on the dev host: answer with CORS allowed.
-function fulfillJson(route, status, body) {
+/** Headers of a stubbed answer for the SignalK origin or a tile server,
+ * which is another origin than the app on the dev host: CORS allowed. */
+export const CORS_HEADERS = Object.freeze({ 'access-control-allow-origin': '*' });
+
+/** Answers `route` with `body` as JSON. */
+export function fulfillJson(route, status, body) {
     return route.fulfill({
         status,
         contentType: 'application/json',
-        headers: { 'access-control-allow-origin': '*' },
+        headers: CORS_HEADERS,
         body: JSON.stringify(body),
     });
+}
+
+/** Waits two animation frames: enough for what a ResizeObserver changed to be drawn. */
+export function twoFrames(page) {
+    return page.evaluate(async () => {
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    });
+}
+
+/** Makes the chart open on `p` at `zoom`, as saved by the last visit. Call before page.goto. */
+export function seedMapView(page, p, zoom) {
+    return page.addInitScript((view) => localStorage.setItem('ona.mapView.v1', view),
+        `${p.latitude}|${p.longitude}|${zoom}`);
 }
 
 /**
  * Stubs the SignalK Weather API (/signalk/v2/api/weather) with one
  * provider. `warnings` is the warnings array to serve; null answers
  * the way open-meteo does (400, the provider throws). No SignalK server
- * is needed.
+ * is needed. Call before page.goto.
  */
 export async function mockWeather(page, { provider = 'OpenMeteo', forecast = weatherForecast(), warnings = null } = {}) {
+    // Noted in the page, for expectWeather: the route handler here learns of
+    // a request some time after the page sent it.
+    await page.addInitScript(() => {
+        const send = window.fetch;
+        window.fetch = (input, init) => {
+            if (String(input?.url ?? input).includes('/weather/forecasts/point')) window.__forecastAsked = true;
+            return send.call(window, input, init);
+        };
+    });
     await page.route(/\/signalk\/v2\/api\/weather\/.*/, route => {
         const path = new URL(route.request().url()).pathname;
         if (path.endsWith('/_providers')) {
             return fulfillJson(route, 200, { '@signalk/open-meteo-provider': { name: provider, isDefault: true } });
         }
-        if (path.endsWith('/forecasts/point')) return fulfillJson(route, 200, forecast);
+        if (path.endsWith('/forecasts/point')) {
+            return fulfillJson(route, 200, forecast);
+        }
         if (path.endsWith('/warnings')) {
             return warnings === null
                 ? fulfillJson(route, 400, { statusCode: 400, state: 'FAILED', message: 'open-meteo' })
@@ -268,6 +336,25 @@ export async function mockWeather(page, { provider = 'OpenMeteo', forecast = wea
         }
         return fulfillJson(route, 404, { message: 'not stubbed' });
     });
+}
+
+/**
+ * Waits for the weather card to show `text`, without waiting out the app's
+ * 10 s between two looks at the Weather API: puts the page's clock ahead by
+ * that much, once. Only when the card is there, so the app has the provider
+ * list, and has not asked for a forecast (it had no position yet): the jump
+ * runs out the time limit of a request still on its way, and the app asks
+ * again a minute later. Live readings go stale with the jump, until the
+ * stream's next ones. Needs mockWeather and `page.clock.install()` before
+ * page.goto, and the boat's position on the stream.
+ */
+export async function expectWeather(page, text) {
+    const summary = page.locator('.hud-wx-summary');
+    await expect(summary).toBeVisible({ timeout: 25_000 });
+    // With a position, the look that brought the card asks for the forecast too.
+    await twoFrames(page);
+    if (!await page.evaluate(() => window.__forecastAsked === true)) await page.clock.fastForward(10_000);
+    await expect(summary).toContainText(text, { timeout: 25_000 });
 }
 
 /** Stubs a server with the Weather API but no provider plugin
@@ -281,6 +368,24 @@ export async function mockWeatherAbsent(page) {
         return fulfillJson(route, 400, { statusCode: 400, state: 'FAILED', message: 'No providers registered!' });
     });
     return unexpected;
+}
+
+/** Opens the chart with a silent SignalK stream and empty resources. */
+export async function openChartWithoutServer(page) {
+    await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => { ws.onMessage(() => { /* ignore subscribe messages */ }); });
+    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
+    await page.goto('map');
+    await waitForMapReady(page);
+}
+
+/**
+ * The app's own leafletInterop.js module (a JSHandle for `page.evaluate`),
+ * for a spec that drives the Leaflet layers itself. Import it as the app
+ * does, from the page's base: another URL would be a second module instance,
+ * without the map, or none (the app is served under a subpath on the boat).
+ */
+export function leafletInterop(page) {
+    return page.evaluateHandle(() => import(new URL('js/leafletInterop.js', document.baseURI).href));
 }
 
 /** Replaces the SignalK stream with one that sends a single self delta
@@ -299,11 +404,12 @@ export async function stubSelfDelta(page, values) {
 /** Replaces the SignalK stream with one a test can drive: `initial`
  * (path/value pairs) goes out once the app connects, and the returned
  * `send(values)` pushes later self deltas (another plotter dropping or
- * moving the anchor). The own fix repeats every second, like a live
- * GPS: a source's first reading only counts once the next one confirms
- * it, and the Auto anchor radius ignores a fix that isn't live. The
- * last `navigation.position` sent is the one that repeats; a stream
- * without one repeats nothing. */
+ * arming the anchor). The own fix repeats every second, as a live
+ * instrument streams: a source's first reading only counts once the next
+ * one confirms it (NavigationData), and the anchor's Auto radius goes
+ * without an unconfirmed or stale fix, which leaves Set disabled. The last
+ * `navigation.position` sent is the one that repeats; a stream without one
+ * repeats nothing. */
 export async function controllableStream(page, initial) {
     let socket = null;
     let fix = null;
@@ -333,6 +439,19 @@ export async function controllableStream(page, initial) {
     return values => (socket ? socket.send(frame(values)) : pending.push(values));
 }
 
+/** Lets `window.__setHidden` say whether the page is hidden. */
+export function emulateVisibility(page) {
+    return page.addInitScript(() => {
+        let hidden = false;
+        Object.defineProperty(document, 'hidden', { get: () => hidden });
+        Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+        window.__setHidden = (value) => {
+            hidden = value;
+            document.dispatchEvent(new Event('visibilitychange'));
+        };
+    });
+}
+
 /** The active route `mockActiveRoute` serves: five waypoints off Ferrol,
  * heading for the second (pointIndex 1). */
 export const ACTIVE_ROUTE = {
@@ -355,20 +474,20 @@ export const ACTIVE_ROUTE = {
  */
 export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] } = {}) {
     const { id, name, coordinates } = ACTIVE_ROUTE;
+    const waiting = [];
     const href = `/resources/routes/${id}`;
     const next = { latitude: coordinates[1][1], longitude: coordinates[1][0] };
     const prev = { latitude: coordinates[0][1], longitude: coordinates[0][0] };
-    const json = body => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
-    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => route.fulfill(json({})));
-    await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course$/, route => route.fulfill(json({
+    await page.route(/\/signalk\/v\d+\/api\/(resources|vessels)\/.*/, route => fulfillJson(route, 200, {}));
+    await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course$/, route => fulfillJson(route, 200, {
         activeRoute: { href, name, pointIndex: 1, pointTotal: coordinates.length },
         nextPoint: { type: 'RoutePoint', position: next },
         previousPoint: { type: 'VesselPosition', position: prev },
-    })));
-    await page.route(new RegExp(`/signalk/v[12]/api/resources/routes/${id}\\b.*`), route => route.fulfill(json({
+    }));
+    await page.route(new RegExp(`/signalk/v[12]/api/resources/routes/${id}\\b.*`), route => fulfillJson(route, 200, {
         name,
         feature: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { name } },
-    })));
+    }));
     const delta = () => JSON.stringify({
         context: 'vessels.self',
         updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values: [
@@ -402,9 +521,103 @@ export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] }
     });
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
         ws.onMessage(() => { /* ignore subscribe messages */ });
-        const send = () => { try { ws.send(delta()); } catch { /* socket closed */ } };
+        const send = () => {
+            try { ws.send(delta()); } catch { return; /* socket closed */ }
+            for (const sent of waiting.splice(0)) sent();
+        };
         setTimeout(send, 200);
         const timer = setInterval(send, 1000);
         ws.onClose(() => clearInterval(timer));
     });
+    return { nextDelta: () => new Promise(resolve => { waiting.push(resolve); }) };
+}
+
+/**
+ * Watches the MOBs `page` raises on the server (smoke clicks every button of
+ * the control bar). Returns the clear that takes them off it again, the
+ * notifications and their waypoints: an active MOB draws its line over the
+ * charts of the specs that follow. It throws for those it could not take
+ * off, and warns of one it cannot name.
+ */
+export function watchRaisedMobs(page) {
+    const writes = [];
+    const blocked = new WeakSet();
+    const record = (request) => {
+        const stored = mobWrite(request, blocked);
+        if (stored) writes.push({ request, stored });
+    };
+    page.on('request', record);
+    return async () => {
+        // The page answers the removal of its MOB by storing the waypoint
+        // as inactive, which would bring it back, and a click at the end of
+        // the test may still have a raise to send. Requests on their way are
+        // not stopped; awaiting `stored` lets them finish.
+        if (!page.isClosed()) {
+            await page.route(/\/signalk\/v2\/api\//, (route) => {
+                if (route.request().method() === 'GET') return route.fallback();
+                blocked.add(route.request());
+                return route.abort();
+            });
+        }
+        page.off('request', record);
+        const headersOf = new Map();
+        for (const { request, stored } of writes) {
+            const url = await stored;
+            const { authorization } = request.headers();
+            if (url) headersOf.set(url, authorization ? { authorization } : {});
+        }
+        const errors = [];
+        for (const [url, headers] of headersOf) {
+            await removeFromServer(page.context().request, url, headers).catch((e) => errors.push(e.message));
+        }
+        if (errors.length > 0) throw new Error(`MOB clean-up: ${errors.join('; ')}`);
+    };
+}
+
+/**
+ * For a request that raises a MOB or stores its waypoint, a promise, never
+ * rejected, of the URL to take off the server once the request is done (null
+ * for nothing); null for any other request. Those in `blocked` never left
+ * the browser.
+ */
+function mobWrite(request, blocked) {
+    const method = request.method();
+    if (method !== 'POST' && method !== 'PUT') return null;
+    const url = new URL(request.url());
+    if (method === 'POST') return url.pathname.endsWith('/signalk/v2/api/notifications/mob') ? raisedMob(request, url, blocked) : null;
+    if (!url.pathname.includes('/signalk/v2/api/resources/waypoints/')) return null;
+    const { mobAlarmId, isActive } = request.postDataJSON()?.feature?.properties ?? {};
+    if (!mobAlarmId) return null;
+    // An inactive one is only waited for: it must not land after the
+    // removal. A lost reply counts as stored: the server may have it.
+    const stored = () => isActive && !blocked.has(request) ? url.href : null;
+    return request.response().then(stored, stored);
+}
+
+/** The URL of the notification `request` raised; null when the server
+ *  refused it, or, with a warning, when no reply names it. */
+async function raisedMob(request, url, blocked) {
+    let why = 'got no reply';
+    try {
+        const response = await request.response();
+        if (response) {
+            if (!response.ok()) return null;
+            // Read at once: the body goes with the document.
+            const id = (await response.json())?.id;
+            if (id) return new URL(id, url).href;
+            why = 'got a reply without an id';
+        }
+    } catch (e) {
+        why = `got no readable reply (${e.message})`;
+    }
+    if (blocked.has(request)) return null;
+    console.warn(`MOB clean-up: a raise ${why}; a MOB may be left on ${url.origin}`);
+    return null;
+}
+
+/** Deletes `url`; one the server no longer has is fine. */
+async function removeFromServer(server, url, headers) {
+    const reply = await server.delete(url, { headers });
+    if (reply.ok() || (await server.get(url, { headers })).status() === 404) return;
+    throw new Error(`${url} is still on the server, DELETE answered ${reply.status()}`);
 }

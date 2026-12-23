@@ -63,3 +63,11 @@ internal sealed record SignalkUnsubscribeRequest(
 
 internal sealed record SignalkUnsubscribePath(
     [property: JsonPropertyName("path")] string Path);
+
+/// <summary>Asks for the state of an earlier request over the stream; the
+/// server answers an id it does not know too. Spec:
+/// https://signalk.org/specification/1.7.0/doc/request_response.html
+/// </summary>
+internal sealed record SignalkRequestQuery(
+    [property: JsonPropertyName("requestId")] string RequestId,
+    [property: JsonPropertyName("query")] bool Query);

@@ -72,8 +72,6 @@ export function wireDeleteConfirm(popup, selector, dotNetMethod, id, getDotNetRe
         const dotNetRef = getDotNetRef();
         if (dotNetRef) dotNetRef.invokeMethodAsync(dotNetMethod, id).catch(() => {});
     });
-    // Closing the popup resets confirm state so re-opening starts fresh.
-    popup.once('popupclose', reset);
 }
 
 /**

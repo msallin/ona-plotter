@@ -8,8 +8,21 @@
 // between a usable light theme and one where every page-level h1/h2
 // renders dark-on-dark because the body never repainted.
 //
-// Both functions are called from MainLayout on toggle and on
-// settings-change.
+// setTheme / setNightMode are called from MainLayout whenever the
+// palette changes: a theme or night-mode setting, or an OS dark / light
+// flip that observeSystemScheme reports (the theme "system" follows it).
+// MainLayout gates all three in one place, so the map palette refreshes
+// once per real change.
+
+// The one OS colour-scheme query: data-bs-theme, theme-effective-light
+// and the scheme listener all read it, so they never disagree (a browser
+// reporting no preference is light for all three).
+export const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
+
+function osIsDark() {
+    return typeof window !== 'undefined' && !!window.matchMedia
+        && window.matchMedia(DARK_SCHEME_QUERY).matches;
+}
 
 export function setNightMode(enabled) {
     const html = document.documentElement;
@@ -39,16 +52,13 @@ export function setTheme(theme) {
     // two palettes; our high-contrast is a light variant with thicker
     // chrome, not a third Bootstrap palette. System resolves through
     // prefers-color-scheme so iOS dark-at-night flows match.
+    const systemDark = safe === 'system' && osIsDark();
     let bs;
     if (safe === 'dark') bs = 'dark';
-    else if (safe === 'system') {
-        bs = (typeof window !== 'undefined'
-            && window.matchMedia
-            && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-    }
+    else if (safe === 'system') bs = systemDark ? 'dark' : 'light';
     else bs = 'light';   // light + high-contrast
     html.setAttribute('data-bs-theme', bs);
-    applyEffectiveLight(safe);
+    applyEffectiveLight(safe, systemDark);
 }
 
 // Synthetic class that's true when the page should render in a light
@@ -59,35 +69,34 @@ export function setTheme(theme) {
 // mirror), which keeps app.css overrides single-source and the cascade
 // and specificity calm.
 //
-// Listener: matchMedia change events propagate at runtime so a sunset
-// flip on iOS / macOS automatically re-applies the class without
-// needing a re-toggle from the helm. Stored on the function so a
-// second setTheme() call doesn't pile listeners.
-let _systemMql = null;
-let _systemListener = null;
-function applyEffectiveLight(safeTheme) {
-    const html = document.documentElement;
+// An OS flip is not handled here: MainLayout hears it through
+// observeSystemScheme and calls setTheme again.
+function applyEffectiveLight(safeTheme, systemDark) {
     const isLightExplicit = safeTheme === 'light' || safeTheme === 'high-contrast';
-    const isSystem = safeTheme === 'system';
-    const updateClass = () => {
-        const systemIsLight = !!(typeof window !== 'undefined'
-            && window.matchMedia
-            && window.matchMedia('(prefers-color-scheme: light)').matches);
-        const effective = isLightExplicit || (isSystem && systemIsLight);
-        html.classList.toggle('theme-effective-light', effective);
-    };
-    updateClass();
-    // Tear down any previous listener so toggling between themes
-    // doesn't pile callbacks. matchMedia change reflects an OS-level
-    // prefers-color-scheme flip (sunset, manual switch, schedule).
-    if (_systemMql && _systemListener) {
-        _systemMql.removeEventListener('change', _systemListener);
-        _systemMql = null;
-        _systemListener = null;
-    }
-    if (isSystem && typeof window !== 'undefined' && window.matchMedia) {
-        _systemMql = window.matchMedia('(prefers-color-scheme: light)');
-        _systemListener = () => updateClass();
-        _systemMql.addEventListener('change', _systemListener);
-    }
+    document.documentElement.classList.toggle('theme-effective-light',
+        isLightExplicit || (safeTheme === 'system' && !systemDark));
+}
+
+// The one OS colour-scheme listener: reports every prefers-color-scheme
+// flip (sunset, manual switch, schedule) to `dotNetRef.method(isDark)`
+// and returns whether the OS is dark now. A second call replaces the
+// first listener. False, and no listener, without matchMedia.
+let _schemeMql = null;
+let _schemeListener = null;
+
+export function observeSystemScheme(dotNetRef, method) {
+    unobserveSystemScheme();
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    _schemeMql = window.matchMedia(DARK_SCHEME_QUERY);
+    // A rejected upcall (the layout gone mid-teardown, a circuit drop) is
+    // noise, as in visibility.js and deadman.js: swallow it.
+    _schemeListener = (e) => { dotNetRef.invokeMethodAsync(method, !!e.matches).catch(() => {}); };
+    _schemeMql.addEventListener('change', _schemeListener);
+    return !!_schemeMql.matches;
+}
+
+export function unobserveSystemScheme() {
+    if (_schemeMql && _schemeListener) _schemeMql.removeEventListener('change', _schemeListener);
+    _schemeMql = null;
+    _schemeListener = null;
 }

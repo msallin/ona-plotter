@@ -111,6 +111,8 @@ public static class SettingKeys
     public const string StandaloneUsername = "standaloneUsername.v1";
     public const string StandalonePassword = "standalonePassword.v1";
     public const string Polar = "polar.v1";
+    public const string MapEngine = "mapEngine.v1";
+    public const string MapEngineBootAttempts = "mapEngine.bootAttempts.v1";
 
     // Pre-convention spellings. Each is moved to its ".v1" successor on
     // first load (Renamed below; the polar pair by PolarService).

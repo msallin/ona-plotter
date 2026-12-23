@@ -71,14 +71,14 @@
           Condition="'@(_JsToMinify)' != ''" />
   </Target>
 
-  <!-- Bundle leafletInterop.js and its static imports into one hashed
-       module (js/leafletInterop.<HASH>.js) and turn the published
-       leafletInterop.js into a one-line re-export of it, so a cold boot
-       loads two scripts instead of ~30 through the service worker's
-       network-first race. The bundle's name changes with its content,
-       so the service worker serves it cache-first as immutable. Built
-       from the source tree; C# keeps importing ./js/leafletInterop.js
-       in both configurations (Debug serves the unbundled modules). -->
+  <!-- Bundle each interop entry (leafletInterop.js, gl/glInterop.js)
+       and its static imports into one hashed module, flat in js/
+       (js/leafletInterop.<HASH>.js, js/glInterop.<HASH>.js), and turn
+       each published entry into a short re-export of its bundle, so a
+       cold boot loads two scripts per entry instead of dozens. A
+       bundle's name changes with its content. Built from the source
+       tree; C# keeps importing the entry paths in both configurations
+       (Debug serves the unbundled modules). -->
   <Target Name="BundleInteropModules"
           AfterTargets="MinifyPublishedJs"
           Condition="'$(Configuration)' == 'Release'">

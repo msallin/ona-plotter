@@ -3,33 +3,41 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// LocalStorage-backed snapshot of an in-progress route edit. Holds
-/// at most one draft (single-edit-at-a-time UX); a future extension
-/// could promote to keyed-by-routeId if the helm asks for parallel
-/// edits.
+/// LocalStorage-backed snapshots of route edits whose save is not known to
+/// have reached the server, one per edit (<see cref="RouteDraft.Id"/>), so
+/// that no edit can overwrite or drop the draft of another.
 ///
-/// <para>Lifecycle: route-edit start (or each tick while editing)
-/// calls <see cref="SaveAsync"/>; save-success and explicit Cancel
-/// call <see cref="ClearAsync"/>; app-startup checks
-/// <see cref="LoadAsync"/> and prompts the helm to restore if a
-/// draft survives across reload (network drop, accidental tab
-/// close, "logged out" save failure).</para>
+/// <para>Lifecycle: a save calls <see cref="SaveAsync"/> before it writes to
+/// the server and <see cref="ClearAsync"/> once the server has it; so does
+/// the helm discarding the edit. The start of the chart page offers what
+/// <see cref="LoadAsync"/> still finds (network drop, accidental tab close,
+/// "logged out" save failure).</para>
 /// </summary>
 public interface IRouteDraftStore
 {
-    /// <summary>Read the persisted draft, or null when none exists
-    /// or the stored JSON is malformed (schema-version mismatch,
-    /// localStorage tampering). Caller treats null as "nothing to
-    /// restore" - the prompt stays hidden.</summary>
-    Task<RouteDraft?> LoadAsync(CancellationToken ct = default);
+    /// <summary>The kept drafts, oldest first, without those under a
+    /// <see cref="Hold"/> in this tab or another. One that cannot be drawn as
+    /// a route is dropped. Takes half a second when there are any: the other
+    /// tabs are asked.</summary>
+    Task<IReadOnlyList<RouteDraft>> LoadAsync(CancellationToken ct = default);
 
-    /// <summary>Persist the current edit snapshot. Replaces any
-    /// previous draft (single-slot store).</summary>
+    /// <summary>Keeps <paramref name="draft"/>, in the place of an earlier one
+    /// of the same edit.</summary>
     Task SaveAsync(RouteDraft draft, CancellationToken ct = default);
 
-    /// <summary>Drop the persisted draft. Called on save-success
-    /// (no longer "unsaved") and on Cancel (helm explicitly
-    /// discarded). Idempotent - a Clear with no draft present
-    /// is a no-op.</summary>
-    Task ClearAsync(CancellationToken ct = default);
+    /// <summary>Has <see cref="LoadAsync"/> leave the draft with
+    /// <paramref name="id"/> out, in every tab, until the hold is disposed:
+    /// its edit is open, or a save of it is under way and what becomes of it
+    /// is not known yet.</summary>
+    IDisposable Hold(string? id);
+
+    /// <summary>Takes a draft that was offered, to restore or discard it: it
+    /// is under a <see cref="Hold"/> until the result is disposed. Null when
+    /// it was taken, saved again or cleared since <see cref="LoadAsync"/> gave
+    /// it: of the tabs that offer the same draft one gets it.</summary>
+    Task<IDisposable?> TakeAsync(RouteDraft offered);
+
+    /// <summary>Drops the draft with <paramref name="id"/>; nothing happens
+    /// when there is none.</summary>
+    Task ClearAsync(string? id, CancellationToken ct = default);
 }

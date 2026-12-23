@@ -382,3 +382,121 @@ describe('applyFrame', () => {
         });
     });
 });
+
+describe('showFirstFix', () => {
+    let views;
+    let listeners;
+
+    // A map that keeps its movestart listeners and the views it is set to.
+    function open() {
+        views = [];
+        listeners = [];
+        map = stubMap();
+        map.setView = (centre, zoom, options) => { views.push({ centre, zoom, options }); return map; };
+        map.once = (type, listener) => { if (type === 'movestart') listeners.push(listener); return map; };
+        mod.initMap('mapDiv', 0, 0, 3, inert(), false, { speedPalette: [] });
+        views = [];
+    }
+
+    const moveStarts = () => listeners.splice(0).forEach(listener => listener());
+
+    beforeEach(open);
+    afterEach(() => mod.dispose());
+
+    it('shows the position at once on a map nobody moved', () => {
+        mod.showFirstFix(48, 7.85, 14);
+        assert.deepEqual(views, [{ centre: [48, 7.85], zoom: 14, options: { animate: false } }]);
+    });
+
+    it('leaves a map that was moved, until the next one opens', () => {
+        moveStarts();
+        mod.showFirstFix(48, 7.85, 14);
+        assert.deepEqual(views, []);
+
+        mod.dispose();
+        open();
+        mod.showFirstFix(48, 7.85, 14);
+        assert.equal(views.length, 1);
+    });
+});
+
+describe('a drag while following', () => {
+    let drag;
+    let told;
+
+    beforeEach(() => {
+        told = [];
+        map = stubMap();
+        map.on = (type, listener) => { if (type === 'dragstart') drag = listener; return map; };
+        const page = { invokeMethodAsync: async (...call) => { told.push(call); } };
+        mod.initMap('mapDiv', 0, 0, 3, page, false, { speedPalette: [] });
+        mod.setFollow(true);
+    });
+    afterEach(() => mod.dispose());
+
+    const followCalls = () => told.filter(([method]) => method === 'SetFollowFromJs');
+
+    it('ends follow before the first fix, and the page is told once', () => {
+        drag();
+        drag();
+        assert.deepEqual(followCalls(), [['SetFollowFromJs', false]]);
+    });
+
+    it('keeps follow once the boat has a position', () => {
+        mod.applyFrame(frame({}));
+        drag();
+        assert.deepEqual(followCalls(), []);
+    });
+});
+
+describe('the bounds the page is told while following', () => {
+    const [WIDTH, HEIGHT] = [1000, 400];
+    const PX_PER_DEGREE = 1000;
+    let told;
+
+    const px = (x, y) => ({ x, y, add: p => px(x + p.x, y + p.y), distanceTo: p => Math.hypot(x - p.x, y - p.y) });
+
+    // A flat chart: a degree is 1000 px, north up.
+    beforeEach(() => {
+        told = [];
+        let centre = { lat: 48, lng: 7 };
+        map = stubMap();
+        map.project = p => px((p.lng ?? p[1]) * PX_PER_DEGREE, -(p.lat ?? p[0]) * PX_PER_DEGREE);
+        map.unproject = p => ({ lat: -p.y / PX_PER_DEGREE, lng: p.x / PX_PER_DEGREE });
+        map.getCenter = () => centre;
+        map.getZoom = () => 13;
+        const container = inert();
+        Object.assign(container.parentElement, { clientWidth: WIDTH, clientHeight: HEIGHT });
+        map.getContainer = () => container;
+        map.panTo = to => { centre = to; return map; };
+        map.getBounds = () => ({
+            getWest: () => centre.lng - 0.5, getEast: () => centre.lng + 0.5,
+            getSouth: () => centre.lat - 0.2, getNorth: () => centre.lat + 0.2,
+        });
+    });
+    afterEach(() => mod.dispose());
+
+    it('come again each quarter of the view the chart has moved', async (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const L = globalThis.L;
+        globalThis.L = new Proxy(L, { get: (target, key) => (key === 'point' ? px : target[key]) });
+        t.after(() => { globalThis.L = L; });
+        const page = { invokeMethodAsync: async (method, ...args) => { if (method === 'OnMapBoundsChanged') told.push(args); } };
+        mod.initMap('mapDiv', 48, 7, 13, page, false, { speedPalette: [] });
+        t.mock.timers.tick(0);
+        assert.equal(told.length, 1);
+        mod.setFollow(true);
+
+        // East, in steps of 30 px; a quarter of the shorter side is 100 px.
+        const sail = (from, to) => {
+            for (let i = from; i <= to; i++) mod.applyFrame(frame({ pos: pos({ lat: 48, lon: 7 + i * 30 / PX_PER_DEGREE }) }));
+        };
+        sail(1, 3);
+        assert.equal(told.length, 1);
+        sail(4, 4);
+        assert.equal(told.length, 2);
+        assert.ok(Math.abs(told[1][5] - 7.12) < 1e-9);
+        sail(5, 12);
+        assert.equal(told.length, 4);
+    });
+});

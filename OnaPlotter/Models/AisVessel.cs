@@ -107,7 +107,21 @@ public sealed class AisVessel
     /// <see cref="Apply"/> only advances this clock for paths in the
     /// AIS-evidence whitelist.
     /// </summary>
-    public DateTime LastAisSeen { get; set; }
+    public DateTime LastAisSeen
+    {
+        get => _lastSeen.Utc;
+        set => _lastSeen = new Held { Utc = value };
+    }
+    private Held _lastSeen;
+    private DateTime _undatedUtc;
+
+    /// <summary>The server's timestamp of the newest AIS evidence.</summary>
+    internal long LastSeenServerTicks => _lastSeen.ServerTicks;
+
+    /// <summary>What a vessel without AIS evidence of known age is aged by:
+    /// the latest that evidence can be from, or else when it was
+    /// added.</summary>
+    internal DateTime UnprovenSinceUtc => _undatedUtc == default ? CreatedUtc : _undatedUtc;
 
     /// <summary>
     /// Client-clock instant the current <see cref="Latitude"/> /
@@ -115,7 +129,8 @@ public sealed class AisVessel
     /// was never set through <see cref="Apply"/> (hand-built fixtures).
     /// The SK update timestamp mapped onto the client clock (so server
     /// clock skew doesn't over- or under-age the fix), or receive time
-    /// when the wire carried none. Consumed by
+    /// when the wire carried none. MinValue when nothing tells its age.
+    /// Consumed by
     /// <see cref="OnaPlotter.Utilities.AisDeadReckoning.PositionAt"/>.
     /// </summary>
     public DateTime? PositionUpdatedUtc { get; set; }
@@ -185,6 +200,27 @@ public sealed class AisVessel
 
     private readonly TimeProvider _time;
 
+    /// <summary>When a value held was observed.</summary>
+    private struct Held
+    {
+        /// <summary>Client clock. MinValue before the first value, and for
+        /// one whose age nothing tells.</summary>
+        public DateTime Utc;
+
+        /// <summary>The timestamp the server sent, 0 for none. The same
+        /// again is the same observation, whatever its clock says since.</summary>
+        public long ServerTicks;
+
+        /// <summary>The highest timestamp that came so far, also one that
+        /// was ignored. Only a higher one ahead of the server's time is
+        /// news.</summary>
+        public long HighestTicks;
+    }
+
+    private Held _heading, _course, _speed, _state, _serverCpa;
+    /// <summary>Its time is <see cref="PositionUpdatedUtc"/>.</summary>
+    private Held _position;
+
     /// <summary>System clock; <see cref="AisStore"/> passes its own.</summary>
     public AisVessel(string context) : this(context, TimeProvider.System) { }
 
@@ -210,14 +246,21 @@ public sealed class AisVessel
     /// </summary>
     /// <param name="path">SK path of the value being applied.</param>
     /// <param name="rawValue">Value payload.</param>
-    /// <param name="observedUtc">Client-clock instant the value was observed:
-    /// the SK update's <c>timestamp</c>, already mapped onto the client clock
-    /// by <see cref="OnaPlotter.Services.AisStore.ToClientClock"/>. Source of
-    /// truth for <see cref="LastAisSeen"/> and <see cref="PositionUpdatedUtc"/>
-    /// so a cached value replayed on reconnect or by the REST seed keeps its
-    /// real age. Pass null when the wire didn't carry one (radar legacy
-    /// shape, test fixtures); both fall back to the vessel's clock.</param>
-    public bool Apply(string path, DeltaValue rawValue, DateTime? observedUtc = null)
+    /// <param name="observedUtc">Client-clock instant the value was observed;
+    /// null for now.</param>
+    public bool Apply(string path, DeltaValue rawValue, DateTime? observedUtc = null) =>
+        Apply(path, rawValue, new Observation(observedUtc ?? UtcNow()));
+
+    /// <summary>
+    /// Applies a SignalK path/value pair. Returns true if the value was recognized.
+    /// </summary>
+    /// <param name="path">SK path of the value being applied.</param>
+    /// <param name="rawValue">Value payload.</param>
+    /// <param name="seen">When the value was observed. Source of truth for
+    /// <see cref="LastAisSeen"/> and <see cref="PositionUpdatedUtc"/>, so a
+    /// cached value replayed on reconnect or by the REST seed keeps its real
+    /// age.</param>
+    public bool Apply(string path, DeltaValue rawValue, in Observation seen)
     {
         LastSeen = UtcNow();
 
@@ -234,10 +277,13 @@ public sealed class AisVessel
         // We want the staleness clock to track "the latest moment we have
         // AIS evidence", so we only advance forward; an older-timestamped
         // delta on a different field can't drag the clock backward.
+        //
+        // A timestamp that tells no age is evidence only once the
+        // value it came with is known to be newer (IsNewSighting).
         if (AisEvidencePaths.Contains(path))
         {
-            var ts = observedUtc ?? UtcNow();
-            if (ts > LastAisSeen) LastAisSeen = ts;
+            if (!seen.IsUndated) IsInOrder(ref _lastSeen, seen);
+            else if (seen.Utc > _undatedUtc) _undatedUtc = seen.Utc;
         }
 
         // Empty-path deltas carry an object payload that's a partial vessel
@@ -250,7 +296,7 @@ public sealed class AisVessel
         if (path.Length == 0 && rawValue.TryGetElement(out var identityEl)
             && identityEl.ValueKind == JsonValueKind.Object)
         {
-            return FlattenAndApply("", identityEl, depth: 0, observedUtc);
+            return FlattenAndApply("", identityEl, depth: 0, seen);
         }
 
         switch (path)
@@ -263,31 +309,41 @@ public sealed class AisVessel
             case "position":
                 if (rawValue.TryGetLatLon(out var lat, out var lon))
                 {
-                    // An older fix than the one held (a REST snapshot or a
-                    // reconnect replay racing live deltas) must not move
-                    // the target back along its track.
-                    var fixUtc = observedUtc ?? UtcNow();
-                    if (PositionUpdatedUtc is { } held && fixUtc < held) return false;
+                    // An older fix would move the target back along its track.
+                    _position.Utc = PositionUpdatedUtc ?? default;
+                    if (!IsNewSighting(ref _position, seen)) return false;
                     Latitude = lat;
                     Longitude = lon;
-                    PositionUpdatedUtc = fixUtc;
+                    PositionUpdatedUtc = _position.Utc;
                     return true;
                 }
                 return false;
 
             case OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue:
-                Heading = ToDouble(rawValue);
-                return Heading is not null;
+                {
+                    if (!IsNewSighting(ref _heading, seen)) return false;
+                    bool had = Heading is not null;
+                    Heading = ToDouble(rawValue);
+                    return had || Heading is not null;
+                }
 
             case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue:
             case "course":
-                CourseOverGround = ToDouble(rawValue);
-                return CourseOverGround is not null;
+                {
+                    if (!IsNewSighting(ref _course, seen)) return false;
+                    bool had = CourseOverGround is not null;
+                    CourseOverGround = ToDouble(rawValue);
+                    return had || CourseOverGround is not null;
+                }
 
             case OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround:
             case "speed":
-                SpeedOverGround = ToDouble(rawValue);
-                return SpeedOverGround is not null;
+                {
+                    if (!IsNewSighting(ref _speed, seen)) return false;
+                    bool had = SpeedOverGround is not null;
+                    SpeedOverGround = ToDouble(rawValue);
+                    return had || SpeedOverGround is not null;
+                }
 
             case OnaPlotter.Utilities.SkPaths.Navigation.State:
                 {
@@ -295,7 +351,7 @@ public sealed class AisVessel
                     // (MooredVesselTracker compares against fixed lower-
                     // case strings). SK servers vary on capitalisation.
                     var parsed = TryGetString(rawValue);
-                    if (parsed is null) return false;
+                    if (parsed is null || !IsNewSighting(ref _state, seen)) return false;
                     NavigationState = parsed.Trim().ToLowerInvariant();
                     return true;
                 }
@@ -308,23 +364,24 @@ public sealed class AisVessel
                 //   null                           -> no approach ahead
                 if (rawValue.IsNull)
                 {
-                    return ClearServerCpa();
+                    if (!IsInOrder(ref _serverCpa, seen)) return false;
+                    var withdrawn = _serverCpa;
+                    bool had = ClearServerCpa();
+                    _serverCpa = withdrawn;
+                    return had;
                 }
                 if (rawValue.TryGetElement(out var caEl)
                     && caEl.ValueKind == JsonValueKind.Object
                     && TryGetFinite(caEl, "distance") is { } caDistance
                     && TryGetFinite(caEl, "timeTo") is { } caTime)
                 {
-                    var reportedUtc = observedUtc ?? UtcNow();
-                    // A replayed older report must not move the clock back.
-                    if (ServerCpaUpdatedUtc is { } prior)
-                    {
-                        if (reportedUtc < prior) return false;
-                        if (reportedUtc > prior) (_serverCpaGaps ??= new()).Add(reportedUtc - prior);
-                    }
+                    if (!IsInOrder(ref _serverCpa, seen)) return false;
+                    // No gap from one of unknown age.
+                    if (ServerCpaUpdatedUtc is { } prior && prior != default && _serverCpa.Utc > prior)
+                        (_serverCpaGaps ??= new()).Add(_serverCpa.Utc - prior);
                     ServerCpaMetres = caDistance;
                     ServerTcpaSeconds = caTime;
-                    ServerCpaUpdatedUtc = reportedUtc;
+                    ServerCpaUpdatedUtc = _serverCpa.Utc;
                     return true;
                 }
                 return false;
@@ -470,6 +527,7 @@ public sealed class AisVessel
         bool had = ServerCpaUpdatedUtc is not null;
         ServerCpaMetres = ServerTcpaSeconds = null;
         ServerCpaUpdatedUtc = null;
+        _serverCpa = default;
         _serverCpaGaps?.Clear();
         return had;
     }
@@ -485,6 +543,71 @@ public sealed class AisVessel
         if (idx < 0) return null;
         return context[(idx + prefix.Length)..];
     }
+
+    /// <summary>True when a value may replace the one <paramref name="held"/>,
+    /// which then takes its time. False for an older one: a REST snapshot, a
+    /// reconnect replay or a second receiver's late report racing the live
+    /// deltas. The time of arrival is all that tells about a value without a
+    /// timestamp, so it counts as newest, and holds off a source with one
+    /// for as long as that one's data is old on arrival.</summary>
+    private bool IsInOrder(ref Held held, in Observation seen)
+    {
+        if (seen.IsReplayOf(held.ServerTicks))
+        {
+            if (seen.ServerTicks != held.ServerTicks) return false;
+            // The same once more, so no newer than it was. It reads older
+            // when a clock was set since, and nothing tells whose. One of
+            // unknown age has one once the server told its time again.
+            if (seen.Utc < held.Utc || (held.Utc == default && !seen.IsUndated)) held.Utc = seen.Utc;
+            return true;
+        }
+        long highest = held.HighestTicks;
+        held.HighestTicks = Math.Max(highest, seen.ServerTicks);
+        if (seen.IsUndated
+            && (seen.Kind == ObservationKind.Ageless || highest == 0 || seen.ServerTicks <= highest))
+        {
+            // Nothing tells how old this is: no reason to give up a value of
+            // known age, but all there is to show if none is held.
+            if (held.Utc != default) return false;
+            held.ServerTicks = seen.ServerTicks;
+            return true;
+        }
+        if (IsSuperseded(seen.Utc, held.Utc)) return false;
+        held.Utc = seen.Utc;
+        held.ServerTicks = seen.ServerTicks;
+        return true;
+    }
+
+    /// <summary><see cref="IsInOrder"/> for AIS evidence.</summary>
+    private bool IsNewSighting(ref Held held, in Observation seen)
+    {
+        if (!IsInOrder(ref held, seen)) return false;
+        if (seen.IsUndated && held.Utc > _lastSeen.Utc) _lastSeen = held;
+        return true;
+    }
+
+    /// <summary>True when evidence of this target is newer than
+    /// <paramref name="lost"/>, a report that it is gone and came late.</summary>
+    /// <param name="lost">When the target was lost.</param>
+    /// <param name="clockSetBack">The server's clock may have been set back
+    /// between the two. A loss that reads clearly older then counts: a
+    /// target still there comes back with its next report, one that is gone
+    /// would stay.</param>
+    public bool WasSeenAfter(in Observation lost, bool clockSetBack)
+    {
+        var late = lost.IsReplayOf(_lastSeen.ServerTicks) ? new TimeSpan(_lastSeen.ServerTicks - lost.ServerTicks)
+            : !lost.IsUndated && IsSuperseded(lost.Utc, _lastSeen.Utc) ? _lastSeen.Utc - lost.Utc
+            : TimeSpan.Zero;
+        return late > TimeSpan.Zero && (!clockSetBack || late <= Observation.ClearGap);
+    }
+
+    /// <summary>True when what was observed at <paramref name="observedUtc"/>
+    /// is out of date by something known since <paramref name="heldUtc"/>.
+    /// A held time ahead of the clock says nothing (the client's clock was
+    /// set back): it would shut out every new value until the clock caught
+    /// up.</summary>
+    private bool IsSuperseded(DateTime observedUtc, DateTime heldUtc) =>
+        observedUtc < heldUtc && heldUtc <= UtcNow();
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
@@ -523,7 +646,7 @@ public sealed class AisVessel
     // or buggy delta driving unbounded recursion.
     private const int MaxIdentityFlattenDepth = 4;
 
-    private bool FlattenAndApply(string prefix, JsonElement obj, int depth, DateTime? observedUtc = null)
+    private bool FlattenAndApply(string prefix, JsonElement obj, int depth, in Observation seen)
     {
         if (depth > MaxIdentityFlattenDepth) return false;
         bool anyChange = false;
@@ -536,12 +659,12 @@ public sealed class AisVessel
                 // switch take an object (design.aisShipType = { id, name }).
                 // Then recurse so deeper-nested scalars (rare but possible)
                 // also get dispatched.
-                anyChange |= Apply(fullPath, prop.Value, observedUtc);
-                anyChange |= FlattenAndApply(fullPath, prop.Value, depth + 1, observedUtc);
+                anyChange |= Apply(fullPath, prop.Value, seen);
+                anyChange |= FlattenAndApply(fullPath, prop.Value, depth + 1, seen);
             }
             else
             {
-                anyChange |= Apply(fullPath, prop.Value, observedUtc);
+                anyChange |= Apply(fullPath, prop.Value, seen);
             }
         }
         return anyChange;

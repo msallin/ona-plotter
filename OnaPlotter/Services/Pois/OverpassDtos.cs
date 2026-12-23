@@ -23,6 +23,11 @@ public sealed record OverpassResponse
 {
     [JsonPropertyName("elements")]
     public OverpassElement[]? Elements { get; init; }
+
+    /// <summary>What went wrong while the query ran ("runtime error: Query
+    /// timed out ..."). <see cref="Elements"/> is then incomplete.</summary>
+    [JsonPropertyName("remark")]
+    public string? Remark { get; init; }
 }
 
 /// <summary>

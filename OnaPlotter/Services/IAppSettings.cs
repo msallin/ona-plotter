@@ -29,7 +29,8 @@ public interface IAppSettings :
     IPersistedView,
     IWindPageSettings,
     IMarinePoiSettings,
-    IServerSettings
+    IServerSettings,
+    IMapEngineSettings
 {
     /// <summary>Fires after any setter persists. Existing
     /// consumers do their own per-property diffing in handlers;

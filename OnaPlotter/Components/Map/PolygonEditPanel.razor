@@ -30,6 +30,7 @@
                     <button class="route-edit-wp-remove"
                             title="Remove vertex @(idx + 1)"
                             aria-label="Remove vertex @(idx + 1)"
+                            disabled="@Saving"
                             @onclick="() => OnRemoveVertex.InvokeAsync(idx)">
                         ×
                     </button>
@@ -59,12 +60,19 @@
     @{ int vertexCount = Coords?.Length ?? 0; }
     <span class="route-edit-stats">@(vertexCount is > 0 and < MinVertices ? $"{vertexCount} of {MinVertices} vertices" : Stats)</span>
     <button class="map-btn" @onclick="OnUndo"
-            disabled="@((Coords?.Length ?? 0) == 0)"
-            title="@((Coords?.Length ?? 0) == 0 ? "Nothing to undo" : "Remove last vertex")">Undo</button>
+            disabled="@(Saving || vertexCount == 0)"
+            title="@(vertexCount == 0 ? "Nothing to undo" : "Remove last vertex")">Undo</button>
     <button class="map-btn active" @onclick="OnSave"
-            disabled="@(vertexCount < MinVertices)"
-            title="@(vertexCount < MinVertices ? $"Need at least {MinVertices} vertices" : "Save region")">Save</button>
+            disabled="@(Saving || vertexCount < MinVertices)"
+            title="@(vertexCount < MinVertices ? $"Need at least {MinVertices} vertices" : "Save region")">@(Saving ? "Saving..." : "Save")</button>
     <button class="map-btn" @onclick="OnCancel">Cancel</button>
+    @* A save that hangs must not keep the helm from the chart. There from the
+       start of the save, so that no button moves while the helm waits. *@
+    @if (Saving)
+    {
+        <button class="map-btn" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
+                title="Go on without the server's answer; the region may be saved or not">Stop waiting</button>
+    }
 </div>
 
 @code {
@@ -81,6 +89,15 @@
     /// fire on edit-then-save.</summary>
     [Parameter] public bool IsHazard { get; set; }
     [Parameter] public EventCallback<bool> IsHazardChanged { get; set; }
+    /// <summary>True while a save is in flight, when Save is
+    /// off.</summary>
+    [Parameter] public bool Saving { get; set; }
+    /// <summary>True while a save takes so long that the helm is offered to
+    /// stop waiting for it.</summary>
+    [Parameter] public bool IsSaveSlow { get; set; }
+    /// <summary>Raised when the helm does not want to wait for the save any
+    /// longer. The edit stays open.</summary>
+    [Parameter] public EventCallback OnStopWaiting { get; set; }
     [Parameter] public EventCallback OnUndo { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }

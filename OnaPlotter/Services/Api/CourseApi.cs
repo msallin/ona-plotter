@@ -1,11 +1,13 @@
 namespace OnaPlotter.Services.Api;
 
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Settings;
 
 /// <summary>HTTP client for the SignalK v2 Course API
 /// (<c>/signalk/v2/api/vessels/self/navigation/course/...</c>). Owns the
 /// active-route / destination / Navigate-Here verbs (Set Destination,
-/// Set Active Route, Advance, Reverse, Cancel). The
+/// Set Active Route, Set Point Index, Cancel). The
 /// <see cref="INavPreferences"/> dep threads the helm-configured
 /// arrival circle radius through every request so the server's
 /// arrival logic stays in sync with the plotter's HUD ring.</summary>
@@ -14,12 +16,14 @@ public sealed class CourseApi : ICourseApi
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
     private readonly INavPreferences _navPrefs;
+    private readonly ILogger<CourseApi> _logger;
 
-    public CourseApi(HttpClient http, ISignalKBaseUrl baseUrl, INavPreferences navPrefs)
+    public CourseApi(HttpClient http, ISignalKBaseUrl baseUrl, INavPreferences navPrefs, ILogger<CourseApi> logger)
     {
         _http = http;
         _baseUrl = baseUrl;
         _navPrefs = navPrefs;
+        _logger = logger;
     }
 
     public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default)
@@ -70,17 +74,6 @@ public sealed class CourseApi : ICourseApi
         return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseActiveRoutePath), body, ct);
     }
 
-    public Task<ApiResult> AdvanceActiveRouteAsync(CancellationToken ct = default)
-    {
-        // SignalK v2 Course API: PUT /activeRoute/nextPoint with body
-        // {"value": n} where n is the number of positions to advance.
-        // +1 = next waypoint, -1 = previous. An empty body works on
-        // some server builds but is non-spec; the explicit value is what
-        // the docs mandate.
-        var url = _baseUrl.Combine(SignalKUrls.CourseActiveRouteNextPointPath);
-        return ResourceHttp.PutAsync(_http, url, body: new { value = 1 }, ct);
-    }
-
     public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
     {
         // SignalK v2 Course API: PUT /activeRoute/pointIndex with body
@@ -89,6 +82,25 @@ public sealed class CourseApi : ICourseApi
         // course state on its end.
         var url = _baseUrl.Combine(SignalKUrls.CourseActiveRoutePointIndexPath);
         return ResourceHttp.PutAsync(_http, url, body: new { value = pointIndex }, ct);
+    }
+
+    public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) =>
+        ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger, ParseActiveRoute, ct);
+
+    /// <code>
+    /// {"activeRoute":{"href":"/resources/routes/x","pointIndex":3,"reverse":false}} -> x, 3, forward
+    /// {"activeRoute":null}                                                         -> null
+    /// </code>
+    private static ActiveRoutePoint? ParseActiveRoute(JsonElement course)
+    {
+        if (course.ValueKind != JsonValueKind.Object
+            || !course.TryGetProperty("activeRoute", out var route) || route.ValueKind != JsonValueKind.Object
+            || !route.TryGetProperty("href", out var href) || href.ValueKind != JsonValueKind.String)
+            return null;
+        int? pointIndex = route.TryGetProperty("pointIndex", out var index) && index.ValueKind == JsonValueKind.Number
+            && index.TryGetInt32(out int i) ? i : null;
+        bool reverse = route.TryGetProperty("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;
+        return new(href.GetString()!, pointIndex, reverse);
     }
 
     public Task<ApiResult> ClearAsync(CancellationToken ct = default) =>

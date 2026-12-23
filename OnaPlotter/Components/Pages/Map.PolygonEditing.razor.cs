@@ -1,166 +1,132 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Resources;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
 
 /// <summary>
-/// Map-page partial: polygon-region edit flow. Starts via
-/// <see cref="StartPolygonEdit"/> from the Add button's "Region (polygon)"
-/// option; ends via <see cref="SavePolygonRegion"/> or
-/// <see cref="CancelPolygonEdit"/>. Shares the nav-guard plumbing +
-/// CoordsEqual helper in <c>Map.Editing.razor.cs</c> with the route
-/// flow and the <c>polygonEditMode</c> state machine lives here
-/// so the route file stays focused on its own lifecycle.
-///
-/// Poll cadence reuses <c>RouteStatsPollIntervalMs</c> from the
-/// main Map page constants. Interop goes through the typed
-/// <c>MapEditJs</c> / <c>IMapResourceJs</c> wrappers; lifecycle
-/// exceptions are absorbed inside the wrapper.
+/// Map-page partial: the edit of a polygon region. It starts with
+/// <see cref="StartPolygonEdit"/> (a new one, from the Add menu) or
+/// <see cref="EditRegion"/>, and ends with a save that got through or
+/// <see cref="CancelPolygonEdit"/>. What a save writes decides
+/// <see cref="RegionEditSession"/>; what it shares with the edit of a route is
+/// in <c>Map.Editing.razor.cs</c>.
 /// </summary>
 public partial class Map
 {
     // ---- Polygon editing state -----------------------------------------
-    private bool polygonEditMode;
     private string polygonEditName = "";
     private string polygonEditStats = "0 vertices";
-    private double[][]? polygonEditCoords;
+    // The drawing as of the last stats poll.
+    private double[][] polygonEditCoords = [];
     private System.Threading.Timer? polygonStatsTimer;
-    // The region being edited, or null when drawing a fresh one.
-    // Non-null means Save should PUT in place rather than POST a new
-    // region, over the stored region so the full-replacement PUT keeps
-    // its createdAt, circle metadata and other clients' fields.
-    private Models.SignalkRegion? polygonEditSource;
-    private string? polygonEditId => polygonEditSource?.Id;
-    // Description carried across Save for edit flows. The new-region
-    // dialog drops its entered description into newRegionDescription;
-    // edit flows stash the existing region's description here.
-    private string polygonEditDescription = "";
+    // What is being drawn; null while nothing is. Decides whether Save creates
+    // a region or edits one, and which.
+    private RegionEditSession? _regionEdit;
+    private bool polygonEditMode => _regionEdit is not null;
     // Hazard flag carried through edit -> save. New regions start
     // false (decorative); edit flows seed from the existing region's
     // IsHazard so a re-save preserves the flag without forcing the
     // helm to re-tick it. Bound to the panel's `IsHazard` parameter.
     private bool polygonEditIsHazard;
 
-    private async Task StartPolygonEdit()
+    /// <summary>Starts the drawing of <paramref name="region"/>; its name and
+    /// hazard flag can still be changed in the bar. Call it once
+    /// <see cref="EnterEditAsync"/> has made room.</summary>
+    private Task StartPolygonEdit(NewRegion region) =>
+        OpenPolygonEditAsync(new RegionEditSession(region.Id, region.Description), region.Name, region.IsHazard);
+
+    /// <summary>Opens the first outline of a region for editing.</summary>
+    private async Task EditRegion(SignalkRegion region)
     {
-        // Mutually exclusive with route editing.
-        if (routeEditMode) await CancelRouteEdit();
-        // Close the Layers panel so the chart is visible while editing,
-        // as EditRegion does.
-        chartPanelOpen = false;
-        await SuspendAnchorPanelForEditAsync();
-        polygonEditMode = true;
-        polygonEditName = "";
-        polygonEditStats = "0 vertices";
-        polygonEditCoords = null;
-        polygonEditSource = null;
-        polygonEditDescription = "";
-        polygonEditIsHazard = false;
-        InstallEditNavGuard();
-        if (_editJs is not null)
-            await _editJs.StartPolygonEditAsync();
-        polygonStatsTimer = new System.Threading.Timer(
-            _ => _ = UpdatePolygonStats(), null,
-            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
+        // Now, not after the helm has given up another edit for it.
+        if (!CanEditRegion(region) || !await EnterEditAsync()) return;
+        // Another client may have changed it while the helm was asked.
+        region = ResourceStore.GetRegion(region.Id) ?? region;
+        if (!CanEditRegion(region)) return;
+        if (region.OuterRings.Count > 1)
+            Toasts.Warning("Editing the first ring only (multi-ring not yet supported)");
+        await OpenPolygonEditAsync(new RegionEditSession(region), region.Name ?? "", region.IsHazard);
     }
 
-    /// <summary>Open an existing region for editing. Loads the first
-    /// outer ring into polygon-edit mode so the user can drag vertices
-    /// / insert / remove; Save PUTs the update in place (see
-    /// <see cref="SavePolygonRegion"/>). Regions with multiple rings
-    /// surface a toast - we don't yet have a multi-ring UI.</summary>
-    private async Task EditRegion(Models.SignalkRegion region)
+    /// <summary>Whether a save of an edit of <paramref name="region"/> would be
+    /// accepted. Tells the helm when not.</summary>
+    private bool CanEditRegion(SignalkRegion region)
     {
-        if (_editJs is null) return;
-        if (region.OuterRings.Count == 0)
-        {
-            Toasts.Error("Region has no editable geometry");
-            return;
-        }
-        if (region.OuterRings.Count > 1)
-        {
-            Toasts.Warning("Editing the first ring only (multi-ring not yet supported)");
-        }
-        if (routeEditMode) await CancelRouteEdit();
-        // A polygon edit already in progress (user was drawing a
-        // fresh region, then clicked Edit on an existing one in the
-        // Layers panel) leaves the old polygonStatsTimer running
-        // against a torn-down Leaflet state. Cancel the prior session
-        // cleanly so the timer is disposed and the nav guard
-        // reference-count stays balanced.
-        if (polygonEditMode) await CancelPolygonEdit();
+        if (region.IsEditable) return true;
+        Toasts.Error(region.OuterRings.Count == 0
+            ? $"Region '{region.DisplayName}' has no outline that can be edited"
+            : $"Region '{region.DisplayName}' cannot be edited here: part of it on the server could not be read");
+        return false;
+    }
+
+    private async Task OpenPolygonEditAsync(RegionEditSession edit, string name, bool isHazard)
+    {
         // Close the Layers panel so the chart is visible while editing.
         chartPanelOpen = false;
-        await SuspendAnchorPanelForEditAsync();
-        polygonEditMode = true;
-        polygonEditName = region.Name ?? "";
-        polygonEditStats = "0 vertices";
-        polygonEditCoords = null;
-        polygonEditSource = region;
-        polygonEditDescription = region.Description ?? "";
-        polygonEditIsHazard = region.IsHazard;
-        InstallEditNavGuard();
-        // The stored ring is closed (last point == first); drop the
-        // duplicate before seeding the edit vertices so the user
-        // doesn't see a zero-length segment at vertex N.
-        var ring = region.OuterRings[0];
-        var drawn = ring.Length > 1
-            && ring[0].Length >= 2 && ring[^1].Length >= 2
-            && ring[0][0] == ring[^1][0] && ring[0][1] == ring[^1][1]
-            ? ring[..^1]
-            : ring;
-        await _editJs.LoadPolygonForEditAsync(drawn);
+        _regionEdit = edit;
+        polygonEditName = name;
+        polygonEditIsHazard = isHazard;
+        polygonEditCoords = edit.OpenedOutline;
+        polygonEditStats = RegionStats(polygonEditCoords);
+        if (!await OpenDrawingAsync("region", () => ReferenceEquals(_regionEdit, edit),
+                () => edit.IsNew ? _editJs!.StartPolygonEditAsync() : _editJs!.LoadPolygonForEditAsync(edit.OpenedOutline),
+                EndPolygonEditAsync)) return;
         polygonStatsTimer = new System.Threading.Timer(
-            _ => _ = UpdatePolygonStats(), null,
+            _ => _ = MirrorRegionAsync(), null,
             RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
+        await MirrorRegionAsync();
     }
 
-    private async Task CancelPolygonEdit()
+    /// <summary>Ends the open edit, which asks the helm when that loses
+    /// something. False when it goes on.</summary>
+    private async Task<bool> CancelPolygonEdit()
     {
-        polygonEditMode = false;
-        polygonEditCoords = null;
-        polygonEditSource = null;
-        polygonEditDescription = "";
+        if (_regionEdit is not { } edit) return true;
+        if (!await MayEndEditAsync("region", RegionSaves, () => _regionEdit, MirrorRegionAsync,
+                () => _regionEdit!.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords),
+                () => $"{polygonEditCoords.Length} vertices")) return false;
+        if (ReferenceEquals(_regionEdit, edit)) await EndPolygonEditAsync();
+        return true;
+    }
+
+    /// <summary>Ends the open region edit without a question.</summary>
+    private async Task EndPolygonEditAsync()
+    {
+        _regionEdit = null;
+        polygonEditCoords = [];
         polygonEditIsHazard = false;
-        newRegionDescription = "";
         polygonStatsTimer?.Dispose();
         polygonStatsTimer = null;
-        RemoveEditNavGuard();
-        if (_editJs is not null)
-            await _editJs.StopPolygonEditAsync();
+        if (_editJs is null) return;
+        try { await _editJs.StopPolygonEditAsync(); }
+        catch (JSException ex) { Toasts.LogException(ex, "Close the region drawing"); }
     }
 
-    private async Task UndoLastPolygonVertex()
+    private Task UndoLastPolygonVertex() =>
+        ChangeDrawingAsync("region", static js => js.UndoLastPolygonVertexAsync(), MirrorRegionAsync);
+
+    /// <summary>Reads the drawing into the panel. False when it cannot be
+    /// read, or its edit has ended.</summary>
+    private async Task<bool> MirrorRegionAsync()
     {
-        if (_editJs is null) return;
-        await _editJs.UndoLastPolygonVertexAsync();
-        await UpdatePolygonStats();
+        if (_editJs is null || _regionEdit is not { } edit) return false;
+        double[][]? coords;
+        try { coords = await _editJs.GetPolygonEditCoordsAsync(); }
+        catch (JSException) { return false; }   // the next poll reads it again
+        if (coords is null || !ReferenceEquals(_regionEdit, edit)) return false;
+        if (StoredPoints.Same(coords, polygonEditCoords)) return true;
+        polygonEditCoords = coords;
+        polygonEditStats = RegionStats(coords);
+        await InvokeAsync(StateHasChanged);
+        return true;
     }
 
-    private async Task UpdatePolygonStats()
-    {
-        if (_editJs is null) return;
-        var coords = await _editJs.GetPolygonEditCoordsAsync();
-        bool dirty = false;
-        if (coords is not null)
-        {
-            int n = coords.Length;
-            // Vertex count + area both derive from the coords we
-            // just fetched, so the C# side computes them directly
-            // instead of round-tripping a second JS interop call.
-            // PolygonGeometry returns 0 below 3 vertices.
-            double area = OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(coords);
-            var s = n < 3
-                ? $"{n} vertices"
-                : $"{n} vertices / {FormatArea(area)}";
-            if (s != polygonEditStats) { polygonEditStats = s; dirty = true; }
-            if (!CoordsEqual(coords, polygonEditCoords))
-            {
-                polygonEditCoords = coords;
-                dirty = true;
-            }
-        }
-        if (dirty) await InvokeAsync(StateHasChanged);
-    }
+    private static string RegionStats(double[][] coords) => coords.Length < 3
+        ? $"{coords.Length} vertices"
+        : $"{coords.Length} vertices / {FormatArea(PolygonGeometry.AreaSquareMeters(coords))}";
 
     // Metric area formatter. Under 1 ha show square metres; above,
     // switch to hectares or km^2 - matches what sailors expect for
@@ -172,124 +138,103 @@ public partial class Map
         return $"{squareMeters / 1_000_000:F2} km\u00B2";
     }
 
-    private async Task RemovePolygonVertex(int index)
-    {
-        if (_editJs is null) return;
-        await _editJs.RemovePolygonEditVertexAsync(index);
-        await UpdatePolygonStats();
-    }
+    private Task RemovePolygonVertex(int index) =>
+        ChangeDrawingAsync("region", js => js.RemovePolygonEditVertexAsync(index), MirrorRegionAsync);
 
-    private async Task SavePolygonRegion()
+    private Task SavePolygonRegion() => RegionSaves.RunAsync(SavePolygonRegionInner);
+
+    // Only a save that succeeded ends the edit: after any other the drawing is
+    // still there to correct or to save again, and Cancel is one tap away.
+    private async Task SavePolygonRegionInner(CancellationToken ct)
     {
-        if (_editJs is null || _resourceJs is null) return;
-        double[][]? coords = await _editJs.GetPolygonEditCoordsAsync();
-        if (coords is null || coords.Length < 3)
+        if (_regionEdit is not { } edit) return;
+        if (_editJs is null)
         {
-            Toasts.Show("Add at least 3 vertices before saving");
-            // Defer the full state reset to CancelPolygonEdit so any
-            // future field added to the cancel path (e.g. a new edit-
-            // mode flag) automatically applies here too. Without this
-            // the abort path would leave polygonEditId populated from
-            // the prior edit, which would make the next Save PUT over
-            // that old region instead of creating a fresh one.
-            await CancelPolygonEdit();
+            Toasts.Error(ChartNotReady);
             return;
         }
-        string name = string.IsNullOrWhiteSpace(polygonEditName)
-            ? $"Region {DateTime.Now:yyyyMMdd-HHmm}"
-            : polygonEditName;
-        // New region: description comes from the Add-Region dialog
-        // (newRegionDescription). Edit: description is the one the
-        // region already had, stashed in polygonEditDescription at
-        // EditRegion time. The edit-bar doesn't currently expose a
-        // description field; if we add one later, polygonEditDescription
-        // becomes the bound state.
-        string description = polygonEditId is null
-            ? (newRegionDescription ?? "")
-            : polygonEditDescription;
-
-        string? savedId = null;
-        string? failReason = null;
+        string entered = polygonEditName;
+        string name = edit.NameToSave(entered, $"Region {Time.GetLocalNow():yyyyMMdd-HHmm}");
+        bool isHazard = polygonEditIsHazard;
+        double[][] coords;
+        ResourceWriteResult<SignalkRegion> r;
         try
         {
-            if (polygonEditSource is { } source)
+            var drawn = await _editJs.GetPolygonEditCoordsAsync();
+            ct.ThrowIfCancellationRequested();
+            // Cancelled meanwhile: there is nothing to save.
+            if (!ReferenceEquals(_regionEdit, edit)) return;
+            if (drawn is null)
             {
-                // In-place update over the region as the server holds
-                // it now (another client may have changed it while the
-                // helm was drawing), else as the edit opened it.
-                var stored = ResourceStore.GetRegion(source.Id) ?? source;
-                var upd = await RegionApi.UpdatePolygonAsync(
-                    stored, name, description, coords, polygonEditIsHazard);
-                if (upd.Success) savedId = source.Id;
-                else failReason = upd.Error ?? "server rejected";
+                Toasts.Error("The drawing could not be read, so nothing was saved");
+                return;
+            }
+            coords = drawn;
+            if (coords.Length < 3)
+            {
+                Toasts.Warning("Add at least 3 vertices before saving");
+                return;
+            }
+            if (edit.IsNew)
+            {
+                r = await ResourceStore.CreatePolygonRegionAsync(
+                    new NewRegion(edit.RegionId, name, edit.Description, isHazard), coords, ct);
             }
             else
             {
-                // Fresh region.
-                var create = await RegionApi.CreatePolygonAsync(
-                    name, description, coords, polygonEditIsHazard);
-                if (create is { Success: true, Value: { Length: > 0 } }) savedId = create.Value;
-                else failReason = create?.Error ?? "server rejected";
+                var changes = edit.Changes(name, isHazard, coords);
+                if (changes.IsEmpty)
+                {
+                    Toasts.Info("Nothing was changed on the region");
+                    await EndPolygonEditAsync();
+                    return;
+                }
+                edit.Sending(changes);
+                r = await ResourceStore.UpdateRegionAsync(edit.RegionId, changes, ct);
+                edit.Answered(changes, r.Outcome);
             }
         }
-        catch (Exception ex) { failReason = ex.Message; }
-
-        if (savedId is not null)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Toasts.Success(polygonEditId is null
-                ? $"Saved region '{name}' ({coords.Length} vertices)"
-                : $"Updated region '{name}' ({coords.Length} vertices)");
-            loadedRegions = await SafeLoad(() => RegionApi.GetAllAsync(), "regions") ?? loadedRegions;
-            // Re-draw on the map. For edits, the existing Leaflet layer
-            // still shows the old polygon; remove it first before adding
-            // the updated one so we don't stack two overlapping shapes.
-            if (polygonEditId is string editedId)
-                await _resourceJs.RemoveRegionAsync(editedId);
-            var saved = loadedRegions.FirstOrDefault(rg => rg.Id == savedId);
-            if (saved is not null)
+            Toasts.LogException(ex, $"Save region '{name}'");
+            return;
+        }
+
+        // The helm may have cancelled meanwhile, and started another edit.
+        bool isOpen = ReferenceEquals(_regionEdit, edit);
+        if (!r.Success)
+        {
+            string next = "";
+            if (isOpen && r.Outcome == WriteOutcome.Gone && !ct.IsCancellationRequested)
             {
-                await _resourceJs.AddRegionAsync(
-                    saved.Id, saved.OuterRings, saved.Name, saved.Description,
-                    saved.IsHazard,
-                    AreaForRings(saved.OuterRings),
-                    saved.CenterLat, saved.CenterLon, saved.RadiusMeters,
-                    FormatCreatedAt(saved.CreatedAt));
+                _regionEdit = edit.AsNew();
+                next = ". Save again to store this outline as a new region"
+                    + (edit.IsPart ? ", without the other polygons and holes of the old one" : "");
             }
-            RebuildFilteredLayers();
+            Toasts.Error($"Save region '{name}' failed: {r.Error}{next}");
+            return;
         }
-        else
+        // The chart and the panel took changes while the save was under way.
+        // Once it was given up the helm goes on with the edit, or has saved
+        // it again; which outlines the server may have, it knows.
+        double[][]? drawnNow = null;
+        if (isOpen && !ct.IsCancellationRequested)
         {
-            Toasts.Error($"Save region failed: {failReason}");
+            try { drawnNow = await _editJs.GetPolygonEditCoordsAsync(); }
+            catch (JSException) { }
         }
-        polygonEditMode = false;
-        polygonEditCoords = null;
-        polygonEditSource = null;
-        polygonEditDescription = "";
-        polygonEditIsHazard = false;
-        polygonStatsTimer?.Dispose();
-        polygonStatsTimer = null;
-        newRegionDescription = "";
-        RemoveEditNavGuard();
-        await _editJs.StopPolygonEditAsync();
+        // Only now: until here the save can be given up, which says that it
+        // may have been saved.
+        Toasts.Success($"{(edit.IsNew ? "Saved" : "Updated")} region '{r.Value.DisplayName}' ({coords.Length} vertices){RegionsHiddenNote}");
+        if (!ReferenceEquals(_regionEdit, edit) || ct.IsCancellationRequested) return;
+        if (polygonEditName == entered) polygonEditName = name;
+        var saved = edit.AfterSaving(name, isHazard, coords);
+        if (drawnNow is not null && !saved.IsUnsaved(polygonEditName, polygonEditIsHazard, drawnNow))
+        {
+            await EndPolygonEditAsync();
+            return;
+        }
+        _regionEdit = saved;
+        Toasts.Warning(ChangedWhileSaving("region", isRead: drawnNow is not null));
     }
-
-    /// <summary>Square metres of the FIRST outer ring of a region.
-    /// Multi-ring regions only render the first; the popup metric
-    /// follows the same scope so the displayed area matches the
-    /// drawn polygon. Returns 0 for an empty list (the popup then
-    /// hides the area row rather than showing "0 m^2").</summary>
-    private static double AreaForRings(IReadOnlyList<double[][]> rings)
-    {
-        if (rings is null || rings.Count == 0) return 0;
-        return OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(rings[0]);
-    }
-
-    /// <summary>ISO-8601 UTC string for a region's createdAt (or null
-    /// for regions that don't carry one). Same shape the note +
-    /// waypoint markers use so the JS-side popup formatter is
-    /// shared.</summary>
-    private static string? FormatCreatedAt(DateTime? createdAt) =>
-        createdAt is DateTime t
-            ? t.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture)
-            : null;
 }

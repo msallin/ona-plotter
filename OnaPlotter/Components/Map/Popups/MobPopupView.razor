@@ -1,0 +1,45 @@
+@* An active MOB's popup on the GL chart (waypointLayer.js buildMobPopupHtml):
+   when it was raised and how long ago (as the popup opened), where, and the
+   own MMSI for the VHF. GO brings the casualty to the chart's centre at
+   zoom 15 or closer (the helm steers back by hand: no autopilot goto);
+   Share is the waypoint's. No Edit or Delete: a MOB is immutable. *@
+@using OnaPlotter.Engine.Layers
+@using OnaPlotter.Utilities
+@inject TimeProvider Time
+
+@{
+    var raised = TimeZoneInfo.ConvertTime(Popup.RaisedAt, Time.LocalTimeZone);
+    // mobElapsed(seconds): whole seconds since the raise, 0 before it.
+    var elapsed = MobText.Elapsed((long)Math.Max(0, Math.Floor((Time.GetUtcNow() - Popup.RaisedAt).TotalSeconds)));
+}
+<div class="mob-popup-body">
+    <div class="mob-popup-title">MOB <span class="mob-popup-elapsed">@elapsed</span></div>
+    <table class="mob-popup-table">
+        <tbody>
+            <tr><td>Time</td><td>@raised.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</td></tr>
+            <tr><td>Lat</td><td>@Format.LatDms(Popup.Lat)</td></tr>
+            <tr><td>Lon</td><td>@Format.LonDms(Popup.Lon)</td></tr>
+            @if (!string.IsNullOrEmpty(Popup.OwnMmsi))
+            {
+                <tr><td>MMSI</td><td>@Popup.OwnMmsi</td></tr>
+            }
+        </tbody>
+    </table>
+    <div class="mob-popup-actions">
+        <button class="mob-popup-go-btn" type="button" data-ona-mob-go="1"
+                @onclick="() => Host.ShowPosition(Popup.Lat, Popup.Lon, GoMinZoom)">GO</button>
+        <button class="mob-popup-share-btn" type="button" data-ona-mob-share="1"
+                @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
+    </div>
+</div>
+
+@code {
+    /// <summary>GO's least zoom (<c>Math.max(mapRef.getZoom(), 15)</c>).</summary>
+    public const double GoMinZoom = 15;
+
+    private const string WhatShare = "MOB share";
+
+    [Parameter, EditorRequired] public MobPopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+}

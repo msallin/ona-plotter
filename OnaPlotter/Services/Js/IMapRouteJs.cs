@@ -2,7 +2,7 @@ namespace OnaPlotter.Services.Js;
 
 /// <summary>
 /// Typed C# wrapper over the leafletInterop.js route + active-route
-/// surface. Covers the saved-route polylines (add / remove) and the
+/// surface. Covers the saved-route polylines (update / remove) and the
 /// active-course overlay (set / clear / dim-while-stopping / hide
 /// during edit / live ETA push). Same JSDisconnected / ObjectDisposed
 /// swallow as the other Map* JS wrappers so call sites stop
@@ -10,27 +10,18 @@ namespace OnaPlotter.Services.Js;
 /// </summary>
 public interface IMapRouteJs
 {
-    /// <summary>Draw a saved route as a polyline. Coords are
-    /// Leaflet-ordered <c>[lat, lon]</c> pairs.
-    /// <paramref name="totalNm"/> is the precomputed sum-of-haversines
-    /// distance in nautical miles, used by the popup's
-    /// "<c>N WP &middot; X.X nm</c>" line. Computed C#-side via
-    /// <c>RouteProgress.TotalDistanceMeters</c> so the JS render path
-    /// doesn't have to re-derive it.
-    /// <paramref name="pointLabels"/> is parallel to
-    /// <paramref name="coords"/>: the text shown in each waypoint dot's
-    /// tooltip next to the route name and number (see
-    /// <c>RoutePointLabels</c>); null when no point has one.</summary>
-    Task AddRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null);
-
-    /// <summary>Update an existing route's geometry / name / total nm
-    /// in place. Mirrors REST PUT semantics: same id, possibly different
-    /// waypoint count + name. The leaflet polyline + popup update via
-    /// <c>setLatLngs</c> / <c>setPopupContent</c>; vertex dots rebuild.
-    /// Click handlers + popupopen wiring survive (no flicker, no
-    /// active-route diff thrash). Falls through to <c>addRoute</c> when
-    /// the id is unknown so callers can use this as upsert without
-    /// branching on cache state.</summary>
+    /// <summary>Draws a saved route as a polyline, or changes the one drawn
+    /// under this id: an open popup stays open and shows the route as it is
+    /// now, and the waypoint dots are rebuilt.</summary>
+    /// <param name="id">The route's id.</param>
+    /// <param name="name">Its name, if it has one.</param>
+    /// <param name="coords">Its points, <c>[lat, lon]</c> each.</param>
+    /// <param name="totalNm">Its length for the popup's
+    /// "<c>N WP &middot; X.X nm</c>" line, worked out here
+    /// (<c>RouteProgress.TotalDistanceMeters</c>) so that JS need not.</param>
+    /// <param name="pointLabels">Parallel to <paramref name="coords"/>: the
+    /// text in each waypoint dot's tooltip next to the route name and number
+    /// (see <c>RoutePointLabels</c>); null when no point has one.</param>
     Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null);
 
     /// <summary>Remove a previously-added saved-route polyline.</summary>

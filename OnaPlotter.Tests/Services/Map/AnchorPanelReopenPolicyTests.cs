@@ -86,6 +86,17 @@ public class AnchorPanelReopenPolicyTests
     }
 
     [Test]
+    public async Task Dismissed_Then_Dropped_Again_At_The_Same_Spot_Reopens()
+    {
+        var p = new AnchorPanelReopenPolicy();
+        await Assert.That(Tick(p)).IsTrue();
+        p.MarkDismissed(Lat, Lon);
+        await Assert.That(Tick(p, incomplete: false)).IsFalse();
+        p.ForgetDismissal();
+        await Assert.That(Tick(p)).IsTrue();
+    }
+
+    [Test]
     public async Task Dismissed_Then_ReDrop_5m_Away_Reopens()
     {
         var p = new AnchorPanelReopenPolicy();

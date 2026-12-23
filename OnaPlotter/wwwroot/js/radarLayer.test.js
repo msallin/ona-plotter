@@ -1,22 +1,14 @@
-// Tests for the radar overlay's lifecycle: teardown, pause / resume on
-// page visibility, reconnect backoff, the stale watchdog timer, the
-// radar pane and the canvas layer's map events.
+// Tests for the radar overlay's lifecycle in radarLayer.js: teardown,
+// pause / resume on page visibility, the watchdog timer and a failing
+// map host. A fake map host stands in for the chart, so no Leaflet is
+// loaded; the Leaflet host has its own suite (radarHost.leaflet.test.js)
+// and the socket policy (backoff, stale, 1008) is pinned in
+// __tests__/radarSpokeSocket.test.mjs.
 // Run with: node --test OnaPlotter/wwwroot/js/radarLayer.test.js
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Captures the CanvasGeoLayer definition so its map wiring can be
-// driven with a fake map.
-let geoLayerProps = null;
-globalThis.L = {
-    Layer: { extend: (props) => { geoLayerProps = props; return function () {}; } },
-    latLngBounds: (sw, ne) => ({
-        getNorthWest: () => ({ lat: ne[0], lng: sw[1] }),
-        getSouthEast: () => ({ lat: sw[0], lng: ne[1] }),
-    }),
-    DomUtil: { setPosition(el, p) { el.position = p; }, setTransform() {} },
-};
 // Reposition frames are never run here; the paint suite covers them.
 globalThis.requestAnimationFrame = () => 0;
 
@@ -42,9 +34,12 @@ const printInfo = console.info;
 console.info = (...args) => {
     if (args[0] !== '[radar] spoke socket closed') printInfo.apply(console, args);
 };
+// noContext: getContext('2d') answers null, as iOS does under canvas
+// memory pressure.
+const canvasStub = { noContext: false };
 globalThis.document = {
     createElement: () => ({
-        getContext: () => ({
+        getContext: () => (canvasStub.noContext ? null : {
             createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
             clearRect() {},
         }),
@@ -54,26 +49,63 @@ globalThis.document = {
 const radar = await import('./radarLayer.js');
 const { overlayFor } = radar._internal;
 after(() => radar.tearDownAllRadarOverlays());
-const map = { on() {}, off() {}, getPanes: () => ({}) };
+
+/** Map host (see radarHost.leaflet.js) recording its calls. */
+function fakeMapHost(overrides = {}) {
+    const calls = [];
+    const record = (name) => (...args) => { calls.push([name, ...args]); };
+    return {
+        calls,
+        attach: record('attach'),
+        updateAnchor: record('updateAnchor'),
+        setRings: record('setRings'),
+        moveRings: record('moveRings'),
+        detach: record('detach'),
+        dispose: record('dispose'),
+        isAlive: () => true,
+        isZooming: () => false,
+        onZoomEnd: () => () => {},
+        metresPerPixel: () => 1,
+        ...overrides,
+    };
+}
+const deps = () => ({ mapHost: fakeMapHost() });
 const cfg = (id) => ({
     radarId: id, spokeDataUrl: `ws://radar/${id}`,
     spokesPerRevolution: 8, maxSpokeLength: 4, range: 1000,
 });
 const open = () => FakeSocket.all.filter(s => !s.closed);
 
-test('teardown closes every spoke socket', () => {
+test('teardown closes every spoke socket and disposes every map host', () => {
     FakeSocket.all = [];
-    radar.enableRadarOverlay({ map }, cfg('a'));
-    radar.enableRadarOverlay({ map }, cfg('b'));
+    const a = deps();
+    const b = deps();
+    radar.enableRadarOverlay(a, cfg('a'));
+    radar.enableRadarOverlay(b, cfg('b'));
     assert.equal(open().length, 2);
     radar.tearDownAllRadarOverlays();
     assert.equal(open().length, 0);
     assert.equal(radar.getActiveRadarCount(), 0);
+    for (const host of [a.mapHost, b.mapHost]) {
+        assert.deepEqual(host.calls.filter(c => c[0] === 'dispose'), [['dispose']]);
+    }
+});
+
+test('a second start for the same id keeps the first overlay and leaves the new host unused', () => {
+    FakeSocket.all = [];
+    radar.enableRadarOverlay(deps(), cfg('a'));
+    const first = overlayFor('a');
+    const unused = deps();
+    assert.equal(radar.enableRadarOverlay(unused, cfg('a')), true);
+    assert.equal(overlayFor('a'), first);
+    assert.equal(FakeSocket.all.length, 1);
+    assert.deepEqual(unused.mapHost.calls, []);
+    radar.tearDownAllRadarOverlays();
 });
 
 test('pause closes sockets without scheduling a reconnect; resume reopens', () => {
     FakeSocket.all = [];
-    radar.enableRadarOverlay({ map }, cfg('a'));
+    radar.enableRadarOverlay(deps(), cfg('a'));
     radar.setRadarPaused(true);
     assert.equal(open().length, 0);
     assert.equal(FakeSocket.all.length, 1, 'no reconnect while paused');
@@ -86,7 +118,7 @@ test('pause closes sockets without scheduling a reconnect; resume reopens', () =
 test('an overlay enabled while hidden waits for resume', () => {
     FakeSocket.all = [];
     radar.setRadarPaused(true);
-    radar.enableRadarOverlay({ map }, cfg('a'));
+    radar.enableRadarOverlay(deps(), cfg('a'));
     assert.equal(FakeSocket.all.length, 0);
     radar.setRadarPaused(false);
     assert.equal(open().length, 1);
@@ -95,7 +127,7 @@ test('an overlay enabled while hidden waits for resume', () => {
 
 test('resume is idempotent', () => {
     FakeSocket.all = [];
-    radar.enableRadarOverlay({ map }, cfg('a'));
+    radar.enableRadarOverlay(deps(), cfg('a'));
     radar.setRadarPaused(false);
     radar.setRadarPaused(false);
     assert.equal(FakeSocket.all.length, 1);
@@ -107,64 +139,16 @@ function fire(socket, type, ev = {}) {
     for (const fn of socket.listeners[type] ?? []) fn(ev);
 }
 
-test('backoff keeps doubling while sockets close without a spoke; a frame resets it', (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-    FakeSocket.all = [];
-    radar.enableRadarOverlay({ map }, cfg('a'));
-    const rec = overlayFor('a');
-    try {
-        // The server accepts the upgrade, then drops the socket: an
-        // `open` must not reset the ladder.
-        fire(FakeSocket.all[0], 'open');
-        FakeSocket.all[0].close();
-        assert.equal(rec._reconnectMs, 6000, 'first retry after 3 s, next after 6 s');
-        t.mock.timers.tick(3000);
-        assert.equal(FakeSocket.all.length, 2);
-        fire(FakeSocket.all[1], 'open');
-        FakeSocket.all[1].close();
-        assert.equal(rec._reconnectMs, 12000);
-        t.mock.timers.tick(5999);
-        assert.equal(FakeSocket.all.length, 2, 'still waiting');
-        t.mock.timers.tick(1);
-        assert.equal(FakeSocket.all.length, 3);
-
-        // A frame (even an empty one) proves the stream works.
-        fire(FakeSocket.all[2], 'open');
-        fire(FakeSocket.all[2], 'message', { data: new ArrayBuffer(0) });
-        assert.equal(rec._reconnectMs, null);
-        FakeSocket.all[2].close();
-        assert.equal(rec._reconnectMs, 6000, 'back at the bottom of the ladder');
-    } finally {
-        radar.tearDownAllRadarOverlays();
-    }
-});
-
-test('the backoff is capped at 60 s', (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-    FakeSocket.all = [];
-    radar.enableRadarOverlay({ map }, cfg('a'));
-    const rec = overlayFor('a');
-    try {
-        for (let i = 0; i < 8; i++) {
-            FakeSocket.all.at(-1).close();
-            t.mock.timers.tick(60_000);
-        }
-        assert.equal(rec._reconnectMs, 60_000);
-    } finally {
-        radar.tearDownAllRadarOverlays();
-    }
-});
-
 test('the watchdog timer runs only while an overlay exists and marks a silent stream stale', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     FakeSocket.all = [];
     const states = [];
     const host = { invokeMethodAsync: (_m, id, st) => { states.push(st); return Promise.resolve(); } };
-    radar.enableRadarOverlay({ map }, { ...cfg('a'), host });
+    radar.enableRadarOverlay(deps(), { ...cfg('a'), host });
     const rec = overlayFor('a');
     fire(FakeSocket.all[0], 'open');
     // Opened long ago and silent since.
-    rec._openedAt = performance.now() - 10_000;
+    rec.socket._openedAt = performance.now() - 10_000;
     t.mock.timers.tick(1000);
     assert.deepEqual(states, ['connecting', 'stale']);
 
@@ -173,9 +157,9 @@ test('the watchdog timer runs only while an overlay exists and marks a silent st
 
     // A timer leaked by the stop would make the next overlay's check
     // run twice per second.
-    radar.enableRadarOverlay({ map }, cfg('b'));
+    radar.enableRadarOverlay(deps(), cfg('b'));
     let checks = 0;
-    overlayFor('b').checkStale = () => { checks++; };
+    overlayFor('b').socket.checkStale = () => { checks++; };
     t.mock.timers.tick(1000);
     assert.equal(checks, 1);
     radar.tearDownAllRadarOverlays();
@@ -186,12 +170,11 @@ test('the watchdog timer runs only while an overlay exists and marks a silent st
 test('a ring refresh that throws drops the overlay', (t) => {
     t.mock.method(console, 'warn', () => {});
     FakeSocket.all = [];
-    const live = { on() {}, off() {}, getPanes: () => ({ overlayPane: {} }) };
     const states = [];
     const host = { invokeMethodAsync: (_m, _id, st) => { states.push(st); return Promise.resolve(); } };
-    radar.enableRadarOverlay({ map: live }, { ...cfg('a'), host });
-    // A boat fix makes the refresh build rings; the stub L has no
-    // layerGroup, so the build throws.
+    const failing = { mapHost: fakeMapHost({ setRings() { throw new Error('dead map'); } }) };
+    radar.enableRadarOverlay(failing, { ...cfg('a'), host });
+    // A boat fix makes the refresh build rings, which throws.
     radar.setBoatState(10, 20, 0);
     try {
         radar.setRangeRingsConfig(true, 4);
@@ -204,86 +187,84 @@ test('a ring refresh that throws drops the overlay', (t) => {
     }
 });
 
-/** Leaflet map stand-in for the pane and the canvas layer. */
-function fakeLeafletMap() {
-    const panes = {};
-    const events = [];
-    return {
-        panes, events,
-        getPane: (name) => panes[name],
-        createPane(name) {
-            const pane = {
-                name, style: {}, children: [],
-                appendChild(el) { this.children.push(el); el.parentNode = this; },
-                removeChild(el) { this.children = this.children.filter(c => c !== el); el.parentNode = null; },
-            };
-            panes[name] = pane;
-            return pane;
-        },
-        on(types, fn) { events.push(...types.split(' ').map(type => ({ type, fn, on: true }))); },
-        off(types, fn) { events.push(...types.split(' ').map(type => ({ type, fn, on: false }))); },
-        scale: 1,
-        latLngToLayerPoint(ll) {
-            // Leaflet rounds layer points to whole pixels.
-            const p = { x: Math.round(ll.lng * 1000 * this.scale), y: Math.round(-ll.lat * 1000 * this.scale) };
-            p.subtract = (o) => ({ x: p.x - o.x, y: p.y - o.y });
-            return p;
-        },
-    };
-}
-
-test('ensureRadarPane creates one pane between the chart overlays and the vector overlays', () => {
-    const m = fakeLeafletMap();
-    const pane = radar.ensureRadarPane(m);
-    assert.equal(pane.name, radar.RADAR_PANE);
-    assert.equal(pane.style.zIndex, '350');
-    assert.ok(Number(pane.style.zIndex) > 260 && Number(pane.style.zIndex) < 400);
-    assert.equal(pane.style.pointerEvents, 'none');
-    assert.equal(radar.ensureRadarPane(m), pane, 'idempotent');
+test('a ring refresh skips overlays whose map is gone', () => {
+    FakeSocket.all = [];
+    const dead = fakeMapHost({ isAlive: () => false });
+    radar.enableRadarOverlay({ mapHost: dead }, cfg('a'));
+    radar.setBoatState(10, 20, 0);
+    try {
+        const before = dead.calls.length;
+        radar.setRangeRingsConfig(true, 3);
+        radar.setRadarRingColor('#123456');
+        assert.equal(dead.calls.length, before, 'nothing asked of a dead map');
+        assert.equal(radar.getActiveRadarCount(), 1, 'kept for the teardown');
+    } finally {
+        radar.setRadarRingColor('#94a3b8');
+        radar.setBoatState(null, null, null);
+        radar.tearDownAllRadarOverlays();
+    }
 });
 
-test('the canvas layer lives in the radar pane and follows pinch zoom', () => {
-    const m = fakeLeafletMap();
-    m._zoomAnimated = true;
-    const classes = [];
-    const canvas = { style: {}, classList: { add: (c) => classes.push(c) } };
-    const layer = Object.create(geoLayerProps);
-    layer.initialize(canvas, 10, 20, 1000);
-    layer.onAdd(m);
-    assert.equal(canvas.parentNode, m.panes[radar.RADAR_PANE]);
-    const resets = m.events.filter(e => e.on && e.fn === layer._reset).map(e => e.type);
-    // Touch zoom moves the map through `zoom` events with no zoomanim.
-    assert.ok(resets.includes('zoom'), 'zoom');
-    assert.ok(resets.includes('zoomend') && resets.includes('viewreset'));
-    assert.ok(m.events.some(e => e.on && e.type === 'zoomanim'));
-    assert.deepEqual(classes, ['leaflet-zoom-animated'], 'rides the zoom-animation transition');
+test('ring specs carry even fractions of the range, the outer one active, and the ring colour', () => {
+    FakeSocket.all = [];
+    const d = deps();
+    radar.setBoatState(10, 20, 0);
+    radar.enableRadarOverlay(d, cfg('a'));
+    try {
+        radar.setRangeRingsConfig(true, 3);
+        const specs = d.mapHost.calls.filter(c => c[0] === 'setRings').map(c => c[1]);
+        assert.deepEqual(specs.at(-1), {
+            lat: 10, lon: 20, color: '#94a3b8',
+            rings: [
+                { radiusM: 1000 / 3, active: false },
+                { radiusM: 2000 / 3, active: false },
+                { radiusM: 1000, active: true },
+            ],
+        });
+        assert.equal(specs.at(-2), null, 'the old rings go first');
 
-    layer.onRemove(m);
-    assert.equal(canvas.parentNode, null);
-    const offs = m.events.filter(e => !e.on && e.fn === layer._reset).map(e => e.type);
-    assert.deepEqual(offs.sort(), resets.sort(), 'every reset event unregistered');
+        radar.setRangeRingsConfig(false, 3);
+        assert.deepEqual(d.mapHost.calls.at(-1), ['setRings', null], 'disabled: removed, none built');
+        // Out-of-range counts clamp to 1..8; garbage falls back to 4.
+        for (const [count, n] of [[0, 1], [-5, 1], [99, 8], ['x', 4], [2.6, 3]]) {
+            radar.setRangeRingsConfig(true, count);
+            assert.equal(d.mapHost.calls.at(-1)[1].rings.length, n, String(count));
+        }
+    } finally {
+        radar.setRangeRingsConfig(true, 4);
+        radar.setBoatState(null, null, null);
+        radar.tearDownAllRadarOverlays();
+    }
 });
 
-test('the canvas layer writes its size only when range or zoom changed', () => {
-    const m = fakeLeafletMap();
-    const writes = [];
-    const style = new Proxy({}, { set(o, k, v) { if (k === 'width' || k === 'height') writes.push(k); o[k] = v; return true; } });
-    const canvas = { style, classList: { add() {} } };
-    const layer = Object.create(geoLayerProps);
-    layer.initialize(canvas, 10, 20, 1000);
-    layer.onAdd(m);
-    assert.deepEqual(writes, ['width', 'height']);
-    const first = canvas.position;
+test('an overlay that cannot get a canvas context throws and leaves a passed-in host alone', () => {
+    FakeSocket.all = [];
+    const d = deps();
+    canvasStub.noContext = true;
+    try {
+        assert.throws(() => radar.enableRadarOverlay(d, cfg('a')), TypeError);
+    } finally {
+        canvasStub.noContext = false;
+    }
+    assert.equal(radar.getActiveRadarCount(), 0);
+    assert.equal(FakeSocket.all.length, 0, 'no socket opened');
+    assert.deepEqual(d.mapHost.calls, [], 'the host stays its owner\'s');
+});
 
-    // Same range, moved anchor: position only.
-    layer.updateAnchor(10, 20.001, 1000);
-    assert.deepEqual(writes, ['width', 'height']);
-    assert.notDeepEqual(canvas.position, first);
+test('destroy runs every teardown step even when one throws, in order', () => {
+    FakeSocket.all = [];
+    const order = [];
+    const d = { mapHost: fakeMapHost({ dispose() { order.push('host'); throw new Error('host gone'); } }) };
+    radar.enableRadarOverlay(d, cfg('a'));
+    const rec = overlayFor('a');
+    const socketDestroy = rec.socket.destroy.bind(rec.socket);
+    rec.socket.destroy = () => { order.push('socket'); socketDestroy(); throw new Error('socket gone'); };
+    const painterDispose = rec.painter.dispose.bind(rec.painter);
+    rec.painter.dispose = () => { order.push('painter'); painterDispose(); };
 
-    // A new range resizes; so does a zoom step.
-    layer.updateAnchor(10.001, 20, 2000);
-    assert.deepEqual(writes, ['width', 'height', 'width', 'height']);
-    m.scale = 2;
-    layer._reset();
-    assert.equal(writes.length, 6);
+    assert.throws(() => radar.disableRadarOverlay('a'), /gone/);
+    assert.deepEqual(order, ['socket', 'host', 'painter']);
+    assert.equal(rec.painter.canvas, null, 'pixel buffers dropped');
+    assert.equal(rec.canvasAttached, false);
+    radar.tearDownAllRadarOverlays();
 });

@@ -87,13 +87,13 @@ public class JsonElementExtensionsTests
     public async Task ReadableLineStringIndices_MatchesWhatToLeafletLineStringKeeps()
     {
         // Same skip rule as ToLeafletLineString: null member, string
-        // member and a one-number position are left out.
-        var json = """[[8.5,47.4],[9.0,null],["x",1],[1],[9.1,48.1,2.0]]""";
+        // member, a one-number position and one past a pole are left out.
+        var json = """[[8.5,47.4],[9.0,null],["x",1],[1],[48.0,120.0],[48.0,-90.1],[9.1,48.1,2.0],[9.1,-90]]""";
         using var doc = JsonDocument.Parse(json);
 
         var indices = doc.RootElement.ReadableLineStringIndices();
 
-        await Assert.That(string.Join(",", indices)).IsEqualTo("0,4");
+        await Assert.That(string.Join(",", indices)).IsEqualTo("0,6,7");
         await Assert.That(doc.RootElement.ToLeafletLineString().Length).IsEqualTo(indices.Length);
     }
 
@@ -121,28 +121,6 @@ public class JsonElementExtensionsTests
         using var doc = JsonDocument.Parse("{}");
         var result = doc.RootElement.ToLatLonPoint();
         await Assert.That(result.HasValue).IsFalse();
-    }
-
-    [Test]
-    public async Task LineStringBounds_ComputesMinMax()
-    {
-        var json = "[[8.0,47.0],[9.5,48.5],[7.5,47.2]]";
-        using var doc = JsonDocument.Parse(json);
-        var bounds = doc.RootElement.LineStringBounds();
-
-        await Assert.That(bounds.HasValue).IsTrue();
-        await Assert.That(bounds!.Value.MinLat).IsEqualTo(47.0);
-        await Assert.That(bounds.Value.MaxLat).IsEqualTo(48.5);
-        await Assert.That(bounds.Value.MinLon).IsEqualTo(7.5);
-        await Assert.That(bounds.Value.MaxLon).IsEqualTo(9.5);
-    }
-
-    [Test]
-    public async Task LineStringBounds_NullForEmpty()
-    {
-        using var doc = JsonDocument.Parse("[]");
-        var bounds = doc.RootElement.LineStringBounds();
-        await Assert.That(bounds.HasValue).IsFalse();
     }
 
     // --- TryGetLatLon ------------------------------------------------

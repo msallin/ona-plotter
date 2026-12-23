@@ -362,8 +362,7 @@
         if (_jsModule is not null) return _jsModule;
         try
         {
-            _jsModule = await JS.InvokeAsync<IJSObjectReference>(
-                "import", "./js/searchBoxJs.js");
+            _jsModule = await JS.ImportModuleAsync("./js/searchBoxJs.js");
             return _jsModule;
         }
         catch { return null; }

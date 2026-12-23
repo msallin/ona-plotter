@@ -1,3 +1,5 @@
+using OnaPlotter.Engine;
+
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
@@ -77,9 +79,11 @@ public interface IMapResourceJs
     /// <summary>Drop every region polygon currently on the map.</summary>
     Task ClearRegionsAsync();
 
-    /// <summary>Pan + fit-bounds onto the named region's first ring.
-    /// Used by the Resources-panel Focus button.</summary>
-    Task FocusRegionAsync(string id, double[][] firstRing);
+    /// <summary>Pan + fit-bounds onto the named region's first ring, in
+    /// the part of the chart <paramref name="insets"/> leaves
+    /// (<see cref="HudLayout.FreeAreaAsync"/>). Used by the Resources-panel
+    /// Focus button.</summary>
+    Task FocusRegionAsync(string id, double[][] firstRing, FitInsets insets);
 
     // ---- Circle preview ----------------------------------------------
 

@@ -17,8 +17,7 @@ public sealed class SignalkNote : IStoredResource
     [JsonIgnore]
     public System.Text.Json.JsonElement? Stored { get; set; }
 
-    /// <summary>Server-assigned resource ID. Only set on notes loaded from
-    /// the server; ignored in POST payloads.</summary>
+    /// <summary>The resource id; not part of the note on the wire.</summary>
     [JsonIgnore]
     public string Id { get; set; } = "";
 
@@ -49,23 +48,15 @@ public sealed class SignalkNote : IStoredResource
     [JsonPropertyName("createdAt")]
     [JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     public DateTime? CreatedAt { get; set; }
-
-    /// <summary>Copy with a new title and description; every other field
-    /// carries over.</summary>
-    public SignalkNote WithText(string? title, string? description)
-    {
-        var copy = (SignalkNote)MemberwiseClone();
-        copy.Title = title;
-        copy.Description = description;
-        return copy;
-    }
 }
 
+/// <summary>Where a note is. A value the server left out is NaN, not the
+/// equator or Greenwich.</summary>
 public sealed class NotePosition
 {
     [JsonPropertyName("latitude")]
-    public double Latitude { get; set; }
+    public double Latitude { get; set; } = double.NaN;
 
     [JsonPropertyName("longitude")]
-    public double Longitude { get; set; }
+    public double Longitude { get; set; } = double.NaN;
 }

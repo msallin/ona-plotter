@@ -88,7 +88,7 @@ public class ServiceClockTests
         });
         var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), NewClock(), NullLogger<NoteApi>.Instance);
 
-        await api.CreateAsync("Anchorage", "Good holding", 47.0, 8.0);
+        await api.CreateAsync(new("n1", "Anchorage", "Good holding", 47.0, 8.0));
 
         await Assert.That(body).Contains("\"createdAt\":\"2025-01-01T12:00:00.0000000Z\"");
     }

@@ -34,9 +34,10 @@ public class AppCssTokenTests
     // Layers button offset it publishes there (--layers-btn-right), the alarm banner
     // height alarmBannerLayout.js publishes on the document root
     // (--alarm-banner-h), and the context-menu room ContextMenuPlacement
-    // writes inline (--ctx-room).
+    // writes inline (--ctx-room), and the popup tip's x glPopup.js writes
+    // on each GL popup (--ona-popup-tip-x).
     private static readonly Regex ExternallyDefined = new(
-        @"^--(bs-|map-rot$|map-overscan-[xy]$|b[cr]-stack-h$|(br|bl|tl)-stack-w$|edit-bar-h$|safety-strip-h$|layers-btn-right$|alarm-banner-h$|ctx-room$)", RegexOptions.Compiled);
+        @"^--(bs-|map-rot$|map-overscan-[xy]$|b[cr]-stack-h$|(br|bl|tl)-stack-w$|edit-bar-h$|safety-strip-h$|layers-btn-right$|alarm-banner-h$|ctx-room$|ona-popup-tip-x$)", RegexOptions.Compiled);
 
     // "/* ... */" comments, including multi-line ones.
     private static readonly Regex Comment = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);

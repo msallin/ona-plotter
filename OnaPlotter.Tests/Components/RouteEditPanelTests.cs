@@ -45,6 +45,25 @@ public class RouteEditPanelTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task While_Saving_Cancel_Works_And_Once_It_Is_Slow_Stop_Waiting(bool isSlow)
+    {
+        using var ctx = NewContext();
+        List<string> raised = [];
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Saving, true)
+            .Add(x => x.IsSaveSlow, isSlow)
+            .Add(x => x.Coords, ThreeWaypoints)
+            .Add(x => x.OnCancel, () => raised.Add("Cancel"))
+            .Add(x => x.OnStopWaiting, () => raised.Add("Stop waiting")));
+
+        foreach (var button in cut.FindAll("button.map-btn").Where(b => !b.HasAttribute("disabled"))) button.Click();
+
+        await Assert.That(raised).IsEquivalentTo(isSlow ? ["Cancel", "Stop waiting"] : (string[])["Cancel"]);
+    }
+
+    [Test]
     public async Task NameInput_Raises_NameChanged()
     {
         using var ctx = NewContext();

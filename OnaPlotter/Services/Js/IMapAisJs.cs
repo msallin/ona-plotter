@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
@@ -10,11 +12,11 @@ namespace OnaPlotter.Services.Js;
 public interface IMapAisJs
 {
     /// <summary>Push an AIS update (full snapshot or versioned delta,
-    /// see <see cref="OnaPlotter.Services.Map.AisUpdatePayload"/>).
+    /// see <see cref="AisUpdatePayload"/>).
     /// Returns false when the renderer refused it (it doesn't hold the
     /// delta's base, or it deferred the update mid-drag), in which case
     /// the caller must resend a full snapshot.</summary>
-    Task<bool> UpdateAisTargetsAsync(OnaPlotter.Services.Map.AisUpdatePayload update);
+    Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update);
 
     /// <summary>Push the current AtoN snapshot. The JS side renders
     /// each entry as a static buoy / beacon symbol; static enough not

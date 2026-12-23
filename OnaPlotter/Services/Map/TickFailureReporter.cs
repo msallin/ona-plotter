@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -18,7 +19,8 @@ public sealed class TickFailureReporter
 
     private readonly ILogger _logger;
     private readonly IToastService _toasts;
-    private readonly RepeatedFailureFilter _reported = new();
+    // One gate per failure kind, until the next completed tick.
+    private readonly Dictionary<string, LogGate> _reported = [];
 
     public TickFailureReporter(ILogger logger, IToastService toasts)
     {
@@ -31,11 +33,14 @@ public sealed class TickFailureReporter
     /// different faults in one streak are each logged.</summary>
     public void Failed(string kind, string message, Exception ex)
     {
-        if (!_reported.ShouldReport(kind)) return;
+        if (!_reported.ShouldLog(kind)) return;
         _logger.LogHandledError(message, ex);
         _toasts.Error(ToastMessage);
     }
 
     /// <summary>A tick completed: the streak is over.</summary>
-    public void Succeeded() => _reported.RecoveredAll();
+    public void Succeeded()
+    {
+        if (_reported.Count > 0) _reported.Clear();
+    }
 }

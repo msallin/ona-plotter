@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Places;
+using OnaPlotter.Tests.Services.Resources;
 
 namespace OnaPlotter.Tests.Services.Places;
 
@@ -68,8 +69,7 @@ public class OwnPlacesIndexTests
     public async Task TryMapRegion_Centroids_The_First_Outer_Ring()
     {
         // Square from (0,0) to (10,10), expected centroid (5, 5).
-        // OuterRings stores [lat, lon] (Leaflet order); centroid math
-        // averages both columns.
+        // OuterRings stores [lat, lon] (Leaflet order).
         var r = new SignalkRegion
         {
             Id = "rg",
@@ -93,64 +93,54 @@ public class OwnPlacesIndexTests
     }
 
     [Test]
+    [Arguments(181.0, -179.0)]
+    [Arguments(-181.0, 179.0)]
+    [Arguments(180.0, 180.0)]
+    public async Task APlaceStoredPast180Degrees_IsFoundWhereItLies(double stored, double found)
+    {
+        var waypoint = OwnPlacesIndex.TryMapWaypoint(
+            new SignalkWaypoint { Id = "w", Name = "Taveuni", Latitude = -16.8, Longitude = stored });
+        var note = OwnPlacesIndex.TryMapNote(
+            new SignalkNote { Id = "n", Title = "Taveuni", Position = new NotePosition { Latitude = -16.8, Longitude = stored } });
+
+        await Assert.That(waypoint!.Lon).IsEqualTo(found).Within(1e-9);
+        await Assert.That(note!.Lon).IsEqualTo(found).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments(91.0, 0.0)]
+    [Arguments(double.NaN, 0.0)]
+    [Arguments(0.0, double.PositiveInfinity)]
+    public async Task APlaceThatIsNowhere_IsNotFound(double lat, double lon)
+    {
+        await Assert.That(OwnPlacesIndex.TryMapWaypoint(
+            new SignalkWaypoint { Id = "w", Name = "Nowhere", Latitude = lat, Longitude = lon })).IsNull();
+        await Assert.That(OwnPlacesIndex.TryMapNote(
+            new SignalkNote { Id = "n", Title = "Nowhere", Position = new NotePosition { Latitude = lat, Longitude = lon } })).IsNull();
+    }
+
+    [Test]
+    [Arguments(179.0, -177.0, -179.0)]
+    [Arguments(179.0, 183.0, -179.0)]
+    [Arguments(177.0, -179.0, 179.0)]
+    public async Task ARegionAcrossTheAntimeridian_IsFoundInItsMiddle(double west, double east, double middle)
+    {
+        var mapped = OwnPlacesIndex.TryMapRegion(new SignalkRegion
+        {
+            Id = "rg",
+            Name = "Reef",
+            OuterRings = [[[-18.0, west], [-18.0, east], [-16.0, east], [-16.0, west]]],
+        });
+
+        await Assert.That(mapped!.Lat).IsEqualTo(-17.0).Within(1e-9);
+        await Assert.That(mapped.Lon).IsEqualTo(middle).Within(1e-9);
+    }
+
+    [Test]
     public async Task TryMapRegion_Null_When_No_Outer_Rings()
     {
         var r = new SignalkRegion { Id = "rg", Name = "Empty" };
         await Assert.That(OwnPlacesIndex.TryMapRegion(r)).IsNull();
-    }
-
-    private sealed class FakeWaypointApi : IWaypointApi
-    {
-        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
-
-        public List<SignalkWaypoint> Waypoints { get; } = [];
-        public int LoadCount { get; private set; }
-        public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
-        { LoadCount++; return Task.FromResult(Waypoints.ToList()); }
-        public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description = null, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description,
-            bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string newName, string? newDescription = null, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string newName, string? newDescription,
-            bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
-            string? description, bool? isMob, bool? isActive, string? mobAlarmId,
-            DateTime? createdAt, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-    }
-
-    private sealed class FakeNoteApi : INoteApi
-    {
-        public Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default) =>
-            Task.FromResult(new List<SignalkNote>());
-        public Task<ApiResult<string>> CreateAsync(string title, string description, double lat, double lon, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkNote n, string newTitle, string? newDescription = null, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-    }
-
-    private sealed class FakeRegionApi : IRegionApi
-    {
-        public Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default) =>
-            Task.FromResult(new List<SignalkRegion>());
-        public Task<ApiResult<string>> CreateCircleAsync(string name, string description, double lat, double lon, double radiusMeters, bool isHazard = false, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult<string>> CreatePolygonAsync(string name, string description, double[][] vertices, bool isHazard = false, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> UpdatePolygonAsync(SignalkRegion region, string name, string description, double[][] vertices,
-            bool isHazard = false, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
     }
 
     [Test]
@@ -247,42 +237,16 @@ public class OwnPlacesIndexTests
         await Assert.That(wpts.LoadCount).IsEqualTo(2);
     }
 
-    /// <summary>FakeWaypointApi variant whose GetAllAsync parks on a
-    /// TaskCompletionSource until the test releases it. Used to drive
-    /// concurrent-first-call coalescing + invalidate-mid-load races
-    /// deterministically (no Task.Delay sleeps).</summary>
-    private sealed class GatedWaypointApi : IWaypointApi
+    /// <summary>A server that answers a list of waypoints only once
+    /// <c>Gate</c> is set; <c>Started</c> says that it was asked.</summary>
+    private static (FakeWaypointApi Api, TaskCompletionSource Started, TaskCompletionSource Gate) NewGatedWaypoints()
     {
-        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
-
-        public List<SignalkWaypoint> Waypoints { get; } = [];
-        public int LoadCount { get; private set; }
-        public TaskCompletionSource Gate { get; } = new();
-        public TaskCompletionSource Started { get; } = new();
-        public async Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
+        TaskCompletionSource started = new(), gate = new();
+        var api = new FakeWaypointApi
         {
-            LoadCount++;
-            Started.TrySetResult();
-            await Gate.Task;
-            return Waypoints.ToList();
-        }
-        public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description = null, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description,
-            bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string newName, string? newDescription = null, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string newName, string? newDescription,
-            bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
-            string? description, bool? isMob, bool? isActive, string? mobAlarmId,
-            DateTime? createdAt, CancellationToken ct = default)
-            => Task.FromResult(ApiResult.Ok);
+            LoadHook = () => { started.TrySetResult(); return gate.Task; },
+        };
+        return (api, started, gate);
     }
 
     [Test]
@@ -294,7 +258,7 @@ public class OwnPlacesIndexTests
         // (e.g. clearing the field too early, swapping the order of
         // assign+await) would silently double the API load on every
         // first paint of the search box.
-        var wpts = new GatedWaypointApi();
+        var (wpts, started, gate) = NewGatedWaypoints();
         wpts.Waypoints.Add(new SignalkWaypoint
             { Id = "1", Name = "Berlin", Latitude = 52.5, Longitude = 13.4 });
         var idx = new OwnPlacesIndex(
@@ -308,13 +272,13 @@ public class OwnPlacesIndexTests
 
         // Wait for the load to actually start (so we know both
         // SearchAsync calls have run their EnsureLoadedAsync prelude).
-        await wpts.Started.Task;
+        await started.Task;
         // LoadCount is incremented at the top of GetAllAsync; the
         // coalescer means it should NEVER hit 2 even with two
         // concurrent SearchAsync waiters.
         await Assert.That(wpts.LoadCount).IsEqualTo(1);
 
-        wpts.Gate.SetResult();
+        gate.SetResult();
         await Task.WhenAll(first, second);
 
         await Assert.That(wpts.LoadCount).IsEqualTo(1);
@@ -332,7 +296,7 @@ public class OwnPlacesIndexTests
         // fresh timestamp - which is exactly what Invalidate exists
         // to prevent. The generation-counter guard discards the
         // stale load; the next SearchAsync triggers a real reload.
-        var wpts = new GatedWaypointApi();
+        var (wpts, started, gate) = NewGatedWaypoints();
         // Pre-CRUD: empty.
         var idx = new OwnPlacesIndex(
             wpts, new FakeNoteApi(), new FakeRegionApi(),
@@ -340,7 +304,7 @@ public class OwnPlacesIndexTests
 
         // Kick off a search; LoadAsync awaits the gate.
         var firstSearch = idx.SearchAsync("ber");
-        await wpts.Started.Task;
+        await started.Task;
 
         // CRUD lands. The waypoint API now reflects the new entry
         // (simulate by adding to Waypoints) - but the in-flight load
@@ -358,7 +322,7 @@ public class OwnPlacesIndexTests
         // wpts.Waypoints; the generation guard discards it.
         wpts.Waypoints.Add(new SignalkWaypoint
             { Id = "1", Name = "Berlin Anchorage", Latitude = 52.5, Longitude = 13.4 });
-        wpts.Gate.SetResult();
+        gate.SetResult();
         var firstResult = await firstSearch;
         // The first search returns whatever the (now-discarded) load
         // had in _entries - which is null because Invalidate ran. So
@@ -370,14 +334,7 @@ public class OwnPlacesIndexTests
         await Assert.That(firstResult.Count).IsEqualTo(0);
 
         // Second call after invalidate: triggers a fresh load that
-        // sees the post-CRUD state. Use a new gate for this load.
-        var secondGate = new TaskCompletionSource();
-        wpts.Gate.TrySetResult(); // already set; harmless
-        // Reset Started for the second load.
-        var secondLoadStarted = new TaskCompletionSource();
-        // Switch the gate behaviour by replacing the API.
-        // Simpler: just call SearchAsync again; the gate is already
-        // set so the new GetAllAsync resolves immediately.
+        // sees the post-CRUD state.
         var second = await idx.SearchAsync("ber");
         await Assert.That(wpts.LoadCount).IsEqualTo(2);
         await Assert.That(second.Count).IsEqualTo(1);

@@ -60,6 +60,7 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(LoginStatus))]
 [JsonSerializable(typeof(LoginResult))]
 [JsonSerializable(typeof(RouteDraft))]
+[JsonSerializable(typeof(List<RouteDraft>))]
 [JsonSerializable(typeof(SnoozedTarget[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingRaise[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingClear[]))]
@@ -67,6 +68,7 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(OnaPlotter.Services.Alarms.AnchorIncompleteRecord))]
 [JsonSerializable(typeof(SignalkSubscribeRequest))]
 [JsonSerializable(typeof(SignalkUnsubscribeRequest))]
+[JsonSerializable(typeof(SignalkRequestQuery))]
 // Bare string for RadarDtos' typed Serialize call; registering it keeps
 // that call on the source-gen overload instead of the reflection-based
 // generic, which would emit trim warnings at TrimMode=full.

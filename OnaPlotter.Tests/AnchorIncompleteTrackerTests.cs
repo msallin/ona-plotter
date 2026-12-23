@@ -379,11 +379,12 @@ public class AnchorIncompleteTrackerTests
         { Inner[key] = value; return Task.CompletedTask; }
         public Task RemoveAsync(string key, CancellationToken ct = default)
         { PlainRemoves++; Inner.Remove(key); return Task.CompletedTask; }
-        public Task<bool> RemoveIfEqualsAsync(string key, string expected, CancellationToken ct = default)
+        public Task<bool> ReplaceIfEqualsAsync(string key, string? expected, string? value, CancellationToken ct = default)
         {
-            ConditionalRemoves.Add(expected);
+            if (value is null) ConditionalRemoves.Add(expected!);
             bool match = Inner.TryGetValue(key, out var v) && v == expected;
-            if (match) Inner.Remove(key);
+            if (match && value is null) Inner.Remove(key);
+            else if (match) Inner[key] = value!;
             return Task.FromResult(match);
         }
     }

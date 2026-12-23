@@ -27,7 +27,8 @@ namespace OnaPlotter.Services.Map;
 /// failure never changes it.</para>
 ///
 /// <para>Rules that follow: a layer is drawn exactly when its chart is
-/// wanted, listed and has a tile URL. A saved chart the server doesn't
+/// wanted, listed, has a tile URL and is a kind Ona draws
+/// (<see cref="SignalkChart.IsRenderable"/>). A saved chart the server doesn't
 /// list (server not up yet, provider unmounted, chart deleted) stays
 /// saved and is drawn once a later list carries it; a drawn chart that a
 /// later list drops is taken off the map (its saved choice stays), so no
@@ -35,7 +36,23 @@ namespace OnaPlotter.Services.Map;
 /// pruned against a list: a charts plugin still scanning its MBTiles
 /// looks the same as a deleted chart. Switching a chart on gives it a
 /// quick-bar chip and a slot in the draw order; only an explicit off
-/// (chip, Layers untick) removes the wanted id.</para>
+/// (chip, Layers untick, the "saved, not drawn" row's remove) removes
+/// the wanted id.</para>
+///
+/// <para>Charts Ona cannot draw (vector, style, S-57, WMS, ...): switching
+/// one on is refused with a toast and changes no desired state, so it
+/// never gets a chip, an order slot or a saved id; a raster tile layer
+/// would draw it blank without an error. A saved id whose chart the list
+/// describes as one is skipped quietly and stays saved, so a later
+/// descriptor (or classifier) that can be drawn brings it back.</para>
+///
+/// <para>Engine reset: <see cref="ResetAsync"/> is the hook for a map
+/// engine that lost every layer (a WebGL context loss); applied state is
+/// dropped and the loops draw the desired state again.</para>
+///
+/// <para>Contract with JS: only the <see cref="IMapOverlaysJs"/> chart
+/// methods are called (add, remove, order), and each id has at most one
+/// add or remove in flight, because only its loop calls them.</para>
 ///
 /// <para>Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the JS module reference is available. The settings must be
@@ -77,6 +94,10 @@ public sealed class ChartLayerController
     private readonly Action<string, string> _toastInfo;        // (chart names, message)
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposedToken;
+    /// <summary>Ends every retry wait at once: cancelled (and replaced) by
+    /// an engine reset, so a loop waiting out a refusal from the engine
+    /// that went tries the new one now; linked to the page's lifetime.</summary>
+    private CancellationTokenSource _retryWaitCts;
 
     // Desired state.
     private readonly HashSet<string> _wanted = new(StringComparer.Ordinal);
@@ -94,6 +115,14 @@ public sealed class ChartLayerController
     // Applied state.
     private readonly Dictionary<string, SignalkChart> _applied = new(StringComparer.Ordinal);
     private readonly HashSet<string> _drawn = new(StringComparer.Ordinal);
+    /// <summary>Ids whose layer JS may or may not hold: their loop was
+    /// running when the engine reset, so a call it had out may have landed
+    /// on either side of it. The loop removes the layer (a no-op in JS when
+    /// there is none) before it adds again.</summary>
+    private readonly HashSet<string> _unknown = new(StringComparer.Ordinal);
+    /// <summary>Bumps on every <see cref="ResetAsync"/>, so a loop knows a
+    /// JS answer it awaited predates the reset.</summary>
+    private int _resetEpoch;
 
     // The reconciler.
     private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
@@ -122,6 +151,9 @@ public sealed class ChartLayerController
     private readonly HashSet<string> _gaveUp = new(StringComparer.Ordinal);
     private bool _haveList;
     private bool _disposed;
+    /// <summary><see cref="SavedNotDrawn"/>, built on the first read after
+    /// the wanted set or the list changed.</summary>
+    private List<SavedChart>? _savedNotDrawn;
 
     /// <summary>Chart ids drawn on the map, as of each chart's last settled
     /// loop (a rebuild in progress still counts as drawn). Bound directly
@@ -137,6 +169,20 @@ public sealed class ChartLayerController
 
     /// <summary>Charts whose loop gave up and that aren't in line since.</summary>
     internal IReadOnlySet<string> GaveUp => _gaveUp;
+
+    /// <summary>
+    /// Saved chart choices that can't be drawn now, for the Layers panel's
+    /// "saved, not drawn" rows: the list doesn't carry the chart (server
+    /// down, chart deleted), gives it no tile URL, or describes a kind Ona
+    /// can't draw. Listed ones first, in catalog order, then the rest by
+    /// id. Empty until the first list arrives, while every saved chart is
+    /// still unlisted. A chart whose layer is only failing is not here: its
+    /// own Layers row shows it.
+    /// </summary>
+    public IReadOnlyList<SavedChart> SavedNotDrawn => _savedNotDrawn ??= BuildSavedNotDrawn();
+
+    /// <summary>A saved choice that can't be drawn, and why (Layers text).</summary>
+    public readonly record struct SavedChart(string Id, string Name, string Reason);
 
     /// <summary>Bumps on every change to <see cref="QuickBarCharts"/>, so
     /// a renderer can cache what it derives from the set.</summary>
@@ -174,6 +220,7 @@ public sealed class ChartLayerController
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
         _toastInfo = toastInfo ?? throw new ArgumentNullException(nameof(toastInfo));
         _disposedToken = _disposeCts.Token;
+        _retryWaitCts = CancellationTokenSource.CreateLinkedTokenSource(_disposedToken);
         _wanted.UnionWith(_settings.EnabledChartIds);
         _quickBar.UnionWith(_settings.QuickBarChartIds);
     }
@@ -210,38 +257,77 @@ public sealed class ChartLayerController
         var touched = new List<string>(nextOrder);
         touched.AddRange(_listedOrder.Where(id => !next.ContainsKey(id)));
         touched.AddRange(_applied.Keys.Where(id => !next.ContainsKey(id) && !_listed.ContainsKey(id)).Order(StringComparer.Ordinal));
+        // An id an engine reset left unknown whose loop gave up: JS may
+        // still hold a layer for it, so its loop runs again.
+        foreach (var id in _unknown)
+            if (!touched.Contains(id)) touched.Add(id);
         InBatch(() =>
         {
             // A drawn chart the server stops offering comes off the map
             // below; say so, or it would just vanish.
+            // So does one it now describes as a kind Ona can't draw.
             foreach (var id in touched)
             {
-                if (next.ContainsKey(id) || !_wanted.Contains(id) || !_applied.TryGetValue(id, out var shown)) continue;
-                _logger.LogInformation("Chart {Id} is no longer in the server's chart list; hiding it until it is back", id);
-                Report(error: false, shown.Name, "no longer offered by the server; hidden until it is back");
+                if (!_wanted.Contains(id) || !_applied.TryGetValue(id, out var shown)) continue;
+                if (!next.TryGetValue(id, out var listedNow))
+                {
+                    _logger.LogInformation("Chart {Id} is no longer in the server's chart list; hiding it until it is back", id);
+                    Report(error: false, shown.Name, "no longer offered by the server; hidden until it is back");
+                }
+                else if (ChartRenderKindText.Refusal(listedNow.RenderKind) is { } refusal)
+                {
+                    _logger.LogInformation("Chart {Id} is now listed as {Kind}; hiding it", id, listedNow.RenderKind);
+                    Report(error: false, shown.Name, $"{refusal}; hidden");
+                }
             }
             _listed = next;
             _listedOrder = nextOrder;
             _haveList = true;
+            _savedNotDrawn = null;
             // In catalog order, so charts without a slot yet keep the
             // server's order among themselves (IChartSettings.ChartOrder).
+            // A chart Ona can't draw gets neither: its chip could only
+            // toast.
             foreach (var id in _listedOrder)
-                if (_wanted.Contains(id)) Adopt(id);
+                if (_wanted.Contains(id) && _listed[id].IsRenderable) Adopt(id);
             Kick(touched);
         });
         return PersistAndSettleAsync(touched);
     }
 
     /// <summary>
-    /// Switches charts on (taps, first-run seeding): wanted, with a chip
-    /// and an order slot, persisted at once, drawn by the reconciler.
+    /// Switches charts on (taps): wanted, with a chip and an order slot,
+    /// persisted at once, drawn by the reconciler. A chart Ona can't draw
+    /// is refused with a toast (one per message, naming every chart the
+    /// call refused) and changes nothing.
     /// </summary>
-    public Task EnableAsync(IEnumerable<SignalkChart> charts) => CommitAsync(Want(charts));
+    public Task EnableAsync(IEnumerable<SignalkChart> charts)
+    {
+        List<string> touched = [];
+        InBatch(() =>
+        {
+            var drawable = new List<SignalkChart>();
+            foreach (var chart in charts)
+            {
+                // The list's descriptor, not the one a render that predates
+                // it passed in: it says what would be drawn.
+                var current = _haveList && _listed.TryGetValue(chart.Identifier, out var listed) ? listed : Owned(chart);
+                if (ChartRenderKindText.Refusal(current.RenderKind) is { } refusal)
+                    Report(error: true, current.Name, refusal);
+                else
+                    drawable.Add(chart);
+            }
+            touched = Want(drawable);
+            Kick(touched);
+        });
+        return PersistAndSettleAsync(touched);
+    }
 
     /// <summary>
-    /// Toggles a chart on (<see cref="EnableAsync"/>) or off. Off is the
-    /// helm's explicit choice and the only way a chart leaves the wanted
-    /// set; it is saved at once, whatever JS then makes of the remove.
+    /// Toggles a chart on (<see cref="EnableAsync"/>, which refuses a chart
+    /// Ona can't draw) or off. Off is the helm's explicit choice and the
+    /// way a chart leaves the wanted set; it is saved at once, whatever JS
+    /// then makes of the remove, and never refused.
     /// </summary>
     public Task ToggleAsync(SignalkChart chart, bool enabled) =>
         enabled ? EnableAsync([chart]) : DisableAsync(chart);
@@ -253,7 +339,9 @@ public sealed class ChartLayerController
     /// doesn't linger as a ghost layer (or come back on the next
     /// restore) without a chip to toggle it off; on tick we activate
     /// the chart so the membership tap doubles as "I want this chart"
-    /// and a separate quick-bar tap isn't required.
+    /// and a separate quick-bar tap isn't required. A tick on a chart Ona
+    /// can't draw is refused like <see cref="EnableAsync"/>, so it never
+    /// joins the bar.
     /// </summary>
     public Task ToggleQuickBarAsync(SignalkChart chart, bool inQuickBar)
     {
@@ -293,16 +381,69 @@ public sealed class ChartLayerController
 
     /// <summary>The built-ins (matched by id: a server could also publish
     /// a chart named "OpenStreetMap") and any chart named like a sea
-    /// map.</summary>
+    /// map, if Ona can draw it: a vector "seamap" would only be refused on
+    /// the helm's first visit.</summary>
     public static bool IsSeedDefault(SignalkChart chart) =>
-        BuiltInCharts.IsBuiltIn(chart.Identifier)
-        || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
-        || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase);
+        chart.IsRenderable
+        && (BuiltInCharts.IsBuiltIn(chart.Identifier)
+            || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
+            || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase));
 
-    private Task DisableAsync(SignalkChart chart)
+    /// <summary>
+    /// The Layers panel's explicit remove for a saved chart that isn't
+    /// drawn (<see cref="SavedNotDrawn"/>): forgets the choice and the
+    /// chip, so a chart deleted from the server, or one Ona can't draw,
+    /// stops coming back. Its draw-order slot stays, as on any off.
+    /// </summary>
+    public Task RemoveSavedAsync(string id)
     {
-        _wanted.Remove(chart.Identifier);
-        return CommitAsync([chart.Identifier]);
+        if (_quickBar.Remove(id)) QuickBarVersion++;
+        return ForgetAsync(id);
+    }
+
+    /// <summary>
+    /// The map engine lost every layer (a WebGL context loss, a new engine
+    /// session): every applied descriptor counts as not applied and the
+    /// loops draw the desired state again, then push the order. Desired
+    /// state and settings are untouched, and nothing is drawn that wasn't
+    /// wanted. Idempotent. Completes once the touched layers are in line
+    /// (or their loops gave up).
+    /// </summary>
+    public Task ResetAsync()
+    {
+        if (_disposed) return Task.CompletedTask;
+        _resetEpoch++;
+        // A running loop can't tell which side of the reset its call out
+        // landed on; one waiting to retry holds nothing either way, and
+        // pays one remove.
+        _unknown.UnionWith(_loops.Keys);
+        var affected = new HashSet<string>(_applied.Keys, StringComparer.Ordinal);
+        affected.UnionWith(_wanted);
+        affected.UnionWith(_unknown);
+        _applied.Clear();
+        // JS holds no draw order now; every re-add counts as an add, which
+        // pushes it again. A refusal run of the engine that went says
+        // nothing about the new one.
+        _pushFailing = false;
+        _pushRetryUsed = false;
+        // Retry waits end now and start the new engine on a fresh schedule.
+        var waits = _retryWaitCts;
+        _retryWaitCts = CancellationTokenSource.CreateLinkedTokenSource(_disposedToken);
+        waits.Cancel();
+        waits.Dispose();
+        var touched = _listedOrder.Where(affected.Contains)
+            .Concat(affected.Where(id => !_listed.ContainsKey(id)).Order(StringComparer.Ordinal))
+            .ToList();
+        InBatch(() => Kick(touched));
+        return SettleAsync(touched);
+    }
+
+    private Task DisableAsync(SignalkChart chart) => ForgetAsync(chart.Identifier);
+
+    private Task ForgetAsync(string id)
+    {
+        if (_wanted.Remove(id)) _savedNotDrawn = null;
+        return CommitAsync([id]);
     }
 
     /// <summary>Marks charts wanted, with a chip and an order slot.</summary>
@@ -312,7 +453,7 @@ public sealed class ChartLayerController
         foreach (var chart in charts)
         {
             Know(chart);
-            _wanted.Add(chart.Identifier);
+            if (_wanted.Add(chart.Identifier)) _savedNotDrawn = null;
             Adopt(chart.Identifier);
             ids.Add(chart.Identifier);
         }
@@ -426,15 +567,43 @@ public sealed class ChartLayerController
     }
 
     private SignalkChart? Target(string id) =>
-        _wanted.Contains(id) && _listed.TryGetValue(id, out var chart) && chart.GetTileUrl() is not null
+        _wanted.Contains(id) && _listed.TryGetValue(id, out var chart)
+            && chart.IsRenderable && chart.GetTileUrl() is not null
             ? chart
             : null;
 
     private bool InLine(string id)
     {
+        if (_unknown.Contains(id)) return false;
         var target = Target(id);
         _applied.TryGetValue(id, out var applied);
         return target is null ? applied is null : applied is not null && ChartListMerge.SameChart(applied, target);
+    }
+
+    private List<SavedChart> BuildSavedNotDrawn()
+    {
+        var rows = new List<SavedChart>();
+        if (!_haveList) return rows;
+        foreach (var id in _listedOrder)
+        {
+            if (!_wanted.Contains(id)) continue;
+            var chart = _listed[id];
+            if (ChartRenderKindText.Refusal(chart.RenderKind) is { } refusal)
+                rows.Add(new SavedChart(id, chart.Name, refusal));
+            else if (chart.GetTileUrl() is null)
+                rows.Add(new SavedChart(id, chart.Name, "the server gives no tile address for it"));
+        }
+        int listedRows = rows.Count;
+        foreach (var id in _wanted)
+            if (!_listed.ContainsKey(id)) rows.Add(new SavedChart(id, id, "not offered by the server right now"));
+        rows.Sort(listedRows, rows.Count - listedRows, SavedById.Instance);
+        return rows;
+    }
+
+    private sealed class SavedById : IComparer<SavedChart>
+    {
+        public static readonly SavedById Instance = new();
+        public int Compare(SavedChart x, SavedChart y) => string.CompareOrdinal(x.Id, y.Id);
     }
 
     /// <summary>
@@ -461,21 +630,38 @@ public sealed class ChartLayerController
                 // flips; each flip is a new list or a tap, so that is bounded
                 // by what the server and the helm do.
                 if (failures > 0 && !SameTarget(target, failedFor)) failures = 0;
-                bool adding = !_applied.ContainsKey(id);
+                bool unknown = _unknown.Contains(id);
+                bool adding = !unknown && !_applied.ContainsKey(id);
                 string verb = adding ? "enable" : target is null ? "disable" : "update";
+                int epoch = _resetEpoch;
                 try
                 {
                     if (adding)
                     {
                         await AddLayerAsync(target!);
-                        _applied[id] = target!;
-                        _addsSeen++;
+                        // An answer from before an engine reset says nothing
+                        // about the layer now: the id is unknown since.
+                        if (epoch == _resetEpoch)
+                        {
+                            _applied[id] = target!;
+                            _addsSeen++;
+                        }
                     }
                     else
                     {
                         await _overlaysJs.RemoveChartLayerAsync(id);
-                        _applied.Remove(id);
+                        if (epoch == _resetEpoch)
+                        {
+                            _applied.Remove(id);
+                            if (unknown) _unknown.Remove(id);
+                        }
                     }
+                    failures = 0;
+                }
+                catch (Microsoft.JSInterop.JSException) when (epoch != _resetEpoch)
+                {
+                    // Refused by the engine the reset replaced: try the new
+                    // one at once, on a fresh schedule.
                     failures = 0;
                 }
                 catch (Microsoft.JSInterop.JSException ex)
@@ -496,7 +682,17 @@ public sealed class ChartLayerController
                     }
                     if (failures == 0) Report(error: true, name, $"could not {verb} ({ex.Message})");
                     failedFor = target;
-                    await Task.Delay(RetrySchedule[failures++], _time, _disposedToken);
+                    try
+                    {
+                        await Task.Delay(RetrySchedule[failures++], _time, _retryWaitCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!_disposedToken.IsCancellationRequested)
+                    {
+                        // An engine reset ended the wait.
+                    }
+                    // A refusal before a reset says nothing about the new
+                    // engine: its schedule starts afresh.
+                    if (epoch != _resetEpoch) failures = 0;
                 }
             }
         }

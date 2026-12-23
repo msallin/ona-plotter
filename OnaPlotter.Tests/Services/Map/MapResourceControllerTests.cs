@@ -86,7 +86,7 @@ public class MapResourceControllerTests
 
         public Task ClearRegionsAsync() { RegionClears++; return Task.CompletedTask; }
 
-        public Task FocusRegionAsync(string id, double[][] firstRing)
+        public Task FocusRegionAsync(string id, double[][] firstRing, OnaPlotter.Engine.FitInsets insets)
         {
             RegionFocus.Add((id, firstRing));
             return Task.CompletedTask;
@@ -99,6 +99,22 @@ public class MapResourceControllerTests
         }
 
         public Task ClearCirclePreviewAsync() { CirclePreviewClears++; return Task.CompletedTask; }
+    }
+
+    private static SignalkRegion Region(string id) =>
+        new() { Id = id, OuterRings = [[[47.4, 8.5], [47.5, 8.5], [47.5, 8.6]]] };
+
+    [Test]
+    public async Task RedrawRegion_WithoutAValidOutline_TakesItOffTheChart()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+
+        await ctrl.RedrawRegionAsync(Region("r1"));
+        await ctrl.RedrawRegionAsync(new SignalkRegion { Id = "r2" });
+
+        await Assert.That(js.RegionRemoves).IsEquivalentTo(new[] { "r1", "r2" });
+        await Assert.That(js.Regions.Select(r => r.id).ToArray()).IsEquivalentTo(new[] { "r1" });
     }
 
     [Test]
@@ -116,7 +132,7 @@ public class MapResourceControllerTests
         };
         var regions = new[]
         {
-            new SignalkRegion { Id = "r1", Name = "Reg" },
+            Region("r1"),
         };
 
         await ctrl.DrawAllAsync(waypoints, notes, regions);
@@ -180,8 +196,8 @@ public class MapResourceControllerTests
         var ctrl = NewController(js);
         var regions = new[]
         {
-            new SignalkRegion { Id = "r1", Name = "A" },
-            new SignalkRegion { Id = "r2", Name = "B" },
+            Region("r1"),
+            Region("r2"),
         };
 
         await ctrl.SetRegionsVisibleAsync(true, regions);
@@ -280,7 +296,7 @@ public class MapResourceControllerTests
     private static List<SignalkNote> NoteList(int n) =>
         [.. Enumerable.Range(0, n).Select(i => new SignalkNote { Id = $"n{i}", Position = new NotePosition { Latitude = 47.0, Longitude = 8.0 + i } })];
     private static List<SignalkRegion> RegionList(int n) =>
-        [.. Enumerable.Range(0, n).Select(i => new SignalkRegion { Id = $"r{i}", Name = $"R{i}" })];
+        [.. Enumerable.Range(0, n).Select(i => Region($"r{i}"))];
 
     [Test]
     public async Task DrawAll_SourceListsMutatedMidWalk_DrawsTheSnapshot()
@@ -328,7 +344,7 @@ public class MapResourceControllerTests
         var js = new FakeResourceJs();
         var ctrl = NewController(js);
         var regions = RegionList(3);
-        js.AfterAdd = () => regions.Add(new SignalkRegion { Id = "late" });
+        js.AfterAdd = () => regions.Add(Region("late"));
 
         await ctrl.SetRegionsVisibleAsync(true, regions);
 
@@ -346,7 +362,7 @@ public class MapResourceControllerTests
     private static string Iso(DateTime utc) =>
         utc.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static MapResourceController NewController(FakeResourceJs js,
+    private static MapResourceController NewController(IMapResourceJs js,
         TimeProvider? clock = null, ServerNotificationStore? notifications = null)
     {
         clock ??= new FakeTimeProvider(new DateTimeOffset(Now));
@@ -460,5 +476,107 @@ public class MapResourceControllerTests
         }
 
         await Assert.That(redraws).IsEmpty();
+    }
+
+    [Test]
+    public async Task Reset_Re_Draws_Every_Resource_With_The_Active_Mob_First()
+    {
+        // A person in the water while the GL context is lost: their MOB
+        // pin is the first marker the restored chart gets, then the other
+        // waypoints (a cleared MOB among them), notes and regions; a
+        // second reset sends the same.
+        var js = new RecordingJsRef();
+        var created = new DateTime(2026, 7, 1, 14, 32, 7, DateTimeKind.Utc);
+        var clock = new FakeTimeProvider(new DateTimeOffset(created.AddMinutes(3)));
+        var ctrl = new MapResourceController(new MapResourceJs(js),
+            new MobRaiseTime(clock, new ServerNotificationStore(clock)));
+        SignalkWaypoint[] waypoints =
+        [
+            new() { Id = "w1", Name = "Harbour", Latitude = 47.0, Longitude = 8.0 },
+            new() { Id = "old", Name = "MOB: 09:12:00", Latitude = 47.1, Longitude = 8.1, IsMob = true },
+            new() { Id = "mob", Name = "MOB: 14:32:07", Latitude = 47.2, Longitude = 8.2, IsMob = true, IsMobActive = true, CreatedAt = created },
+            new() { Id = "nopos", Name = "No fix" },
+        ];
+        SignalkNote[] notes = [new() { Id = "n1", Title = "Fuel", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
+        var rocks = Region("r1");
+        (rocks.Name, rocks.IsHazard) = ("Rocks", true);
+        SignalkRegion[] regions = [rocks];
+
+        var first = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
+        var second = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
+
+        await Assert.That(first.Select(w => w[..w.IndexOf('[')])).IsEquivalentTo(
+            ["removeWaypointMarker", "addWaypointMarker", "addWaypointMarker", "addWaypointMarker", "addNoteMarker", "addRegion"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // Remove-then-add: drawn even by a layer that still holds the id.
+        await Assert.That(first[0]).IsEqualTo("removeWaypointMarker[\"mob\"]");
+        await Assert.That(first[1]).IsEqualTo(
+            "addWaypointMarker[\"mob\",47.2,8.2,\"MOB: 14:32:07\",\"2026-07-01T14:32:07.0000000Z\",true,true]");
+        await Assert.That(first[2]).StartsWith("addWaypointMarker[\"w1\"");
+        await Assert.That(first[3]).StartsWith("addWaypointMarker[\"old\"");
+        await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // The same markers a first draw sends, in a safety-first order.
+        await Assert.That(first.Skip(1).Order()).IsEquivalentTo(
+            (await js.WireOf(() => ctrl.DrawAllAsync(waypoints, notes, regions))).Order(),
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Reset_Leaves_Hidden_Notes_And_Regions_Hidden()
+    {
+        var js = new RecordingJsRef();
+        var ctrl = NewController(new MapResourceJs(js));
+        SignalkNote[] notes = [new() { Id = "n1", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
+        SignalkRegion[] regions = [new() { Id = "r1", Name = "Rocks" }];
+        SignalkWaypoint[] waypoints = [new() { Id = "w1", Latitude = 47.0, Longitude = 8.0 }];
+        await ctrl.SetNotesVisibleAsync(false, notes);
+        await ctrl.SetRegionsVisibleAsync(false, regions);
+
+        var wire = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
+
+        await Assert.That(wire.Length).IsEqualTo(1);
+        await Assert.That(wire[0]).StartsWith("addWaypointMarker[\"w1\"");
+    }
+
+    [Test]
+    public async Task Reset_Walks_A_Snapshot_Of_The_Live_Lists()
+    {
+        // Same use case as DrawAll: a store delta upserts into the page's
+        // list while the reset awaits interop.
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+        var waypoints = Waypoints(3);
+        js.AfterAdd = () => waypoints.Add(new SignalkWaypoint { Id = "late", Latitude = 1, Longitude = 1 });
+
+        await ctrl.ResetAsync(waypoints, NoteList(1), RegionList(1));
+
+        await Assert.That(js.Waypoints.Select(w => w.id)).IsEquivalentTo(["w0", "w1", "w2"]);
+    }
+
+    [Test]
+    public async Task Reset_Halves_Send_What_The_Whole_Reset_Sends_Active_Mobs_First()
+    {
+        // The page's engine reset draws the active MOBs before anything
+        // else and the rest later: together the two halves are one reset.
+        var js = new RecordingJsRef();
+        var ctrl = NewController(new MapResourceJs(js));
+        SignalkWaypoint[] waypoints =
+        [
+            new() { Id = "w1", Latitude = 47.0, Longitude = 8.0 },
+            new() { Id = "mob", Latitude = 47.2, Longitude = 8.2, IsMob = true, IsMobActive = true },
+            new() { Id = "old", Latitude = 47.1, Longitude = 8.1, IsMob = true },
+        ];
+        SignalkNote[] notes = [new() { Id = "n1", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
+        SignalkRegion[] regions = [new() { Id = "r1", Name = "Rocks" }];
+
+        var mobs = await js.WireOf(() => ctrl.ResetActiveMobsAsync(waypoints));
+        var rest = await js.WireOf(() => ctrl.ResetRestAsync(waypoints, notes, regions));
+        var whole = await js.WireOf(() => ctrl.ResetAsync(waypoints, notes, regions));
+
+        await Assert.That(mobs.Select(w => w[..w.IndexOf('[')])).IsEquivalentTo(
+            ["removeWaypointMarker", "addWaypointMarker"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(mobs[1]).StartsWith("addWaypointMarker[\"mob\"");
+        await Assert.That(rest.Any(w => w.Contains("\"mob\""))).IsFalse();
+        await Assert.That(mobs.Concat(rest)).IsEquivalentTo(whole, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 }

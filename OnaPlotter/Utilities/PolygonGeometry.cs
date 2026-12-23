@@ -1,3 +1,5 @@
+using OnaPlotter.Engine.Map.Geometry;
+
 namespace OnaPlotter.Utilities;
 
 /// <summary>
@@ -9,6 +11,27 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class PolygonGeometry
 {
+    /// <summary>True when the rings have the same vertices in the same order,
+    /// whether or not either repeats its first vertex at the end. The compare
+    /// is exact: an untouched vertex comes back from the editor as the doubles
+    /// it was loaded with.
+    /// <c>[[a],[b],[c],[a]] vs [[a],[b],[c]] -> true</c></summary>
+    public static bool SameRing(double[][] a, double[][] b)
+    {
+        int n = OpenLength(a);
+        if (n != OpenLength(b)) return false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!a[i].AsSpan().SequenceEqual(b[i])) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The number of vertices without the one that closes the
+    /// ring.</summary>
+    public static int OpenLength(double[][] ring) =>
+        ring.Length > 1 && ring[0].AsSpan().SequenceEqual(ring[^1]) ? ring.Length - 1 : ring.Length;
+
     /// <summary>
     /// Area of a polygon defined by [lat, lon] vertex pairs, in square
     /// metres. Uses the shoelace formula on an equirectangular projection
@@ -23,7 +46,8 @@ public static class PolygonGeometry
     /// to the first; callers do not need to repeat the opening point.
     /// Sign of the signed area is discarded so winding order does not
     /// matter (helms drawing clockwise vs counter-clockwise both get a
-    /// positive metric).
+    /// positive metric). Edges go the way <see cref="RegionRing"/> reads
+    /// them, so a ring over the antimeridian has the area the chart shows.
     /// </remarks>
     public static double AreaSquareMeters(double[][] coords)
     {
@@ -36,6 +60,9 @@ public static class PolygonGeometry
         double cosLat = Math.Cos(lat0Rad);
         double metersPerDegLon = CircleGeometry.MetersPerDegLatitude * cosLat;
 
+        var reading = RegionRing.Of(coords);
+        // Whole turns of a's longitude and b's.
+        double turnA = 0, turnB = 0;
         double signedDoubleArea = 0;
         int n = coords.Length;
         for (int i = 0; i < n; i++)
@@ -44,9 +71,12 @@ public static class PolygonGeometry
             double[] b = coords[(i + 1) % n];
             if (a is null || b is null || a.Length < 2 || b.Length < 2) continue;
 
-            double x1 = a[1] * metersPerDegLon;
+            turnA = turnB;
+            // Closed at the first vertex as it was, not a turn further on.
+            turnB = i + 1 == n ? 0 : turnA + reading.Turn(b[1], a[1]);
+            double x1 = (a[1] + turnA) * metersPerDegLon;
             double y1 = a[0] * CircleGeometry.MetersPerDegLatitude;
-            double x2 = b[1] * metersPerDegLon;
+            double x2 = (b[1] + turnB) * metersPerDegLon;
             double y2 = b[0] * CircleGeometry.MetersPerDegLatitude;
             signedDoubleArea += (x1 * y2) - (x2 * y1);
         }

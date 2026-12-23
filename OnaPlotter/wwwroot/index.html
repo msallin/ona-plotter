@@ -133,6 +133,15 @@
     <div id="blazor-error-ui">
         An unhandled error has occurred.
         <a href="" class="reload">Reload</a>
+        <!-- Rollback for a chart engine that keeps failing on a PWA with
+             no URL bar: rollback=1 makes Leaflet the setting and clears the
+             failed-boot counter before the chart starts
+             (MapEngineBootGuard), then the flag is dropped from the
+             address so Back cannot roll back a later pick; a plain
+             ?mapEngine= lasts one boot. target="_top" keeps Blazor's router
+             from turning it into an in-app navigation: it must be a full
+             page load. -->
+        <a href="./map?mapEngine=leaflet&amp;rollback=1" target="_top" class="use-leaflet">Chart: use Leaflet</a>
         <a class="dismiss">X</a>
     </div>
 
@@ -167,6 +176,16 @@
     <script>
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('service-worker.js');
+
+            // Shown again or back online, the chart drops the tile requests
+            // on their way for new ones, as they may hang in a dead link.
+            // The worker has to drop its own too, also those for a view the
+            // chart has left. And when the page goes: they would keep the
+            // next one's requests from a connection.
+            const dropTiles = () => navigator.serviceWorker.controller?.postMessage(
+                { type: 'DROP_TILES', before: Date.now() });
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) dropTiles(); });
+            for (const type of ['online', 'pagehide']) window.addEventListener(type, dropTiles);
         }
 
         // Settings page filter helper. Settings.razor calls this on every

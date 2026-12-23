@@ -416,32 +416,79 @@ public class ResourceImporterTests
     }
 
     [Test]
-    public async Task ParseGpx_OutOfRangeLatLon_PointSkipped()
+    public async Task ARouteAcrossTheAntimeridian_GoesTheShortWay()
     {
-        // A coordinate off the globe is never a usable waypoint.
+        var gpx = ResourceImporter.ParseGpx("""
+            <gpx xmlns="http://www.topografix.com/GPX/1/1">
+                <rte><rtept lat="-17" lon="179"/><rtept lat="-18" lon="-179"/><rtept lat="-19" lon="-178"/><rtept lat="-18" lon="179.5"/></rte>
+            </gpx>
+            """);
+        var track = ResourceImporter.ParseGpx("""
+            <gpx xmlns="http://www.topografix.com/GPX/1/1">
+                <trk><trkseg><trkpt lat="-17" lon="-179"/><trkpt lat="-18" lon="179"/></trkseg></trk>
+            </gpx>
+            """);
+        var geoJson = ResourceImporter.ParseGeoJson("""
+            { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[179,-17],[-179,-18]] } }
+            """);
+
+        static double[] Longitudes(ImportResult r) => [.. r.Routes.Single().CoordsLatLon.Select(p => p[1])];
+        await Assert.That(Longitudes(gpx)).IsEquivalentTo([179.0, 181, 182, 179.5]);
+        await Assert.That(Longitudes(track)).IsEquivalentTo([-179.0, -181]);
+        await Assert.That(Longitudes(geoJson)).IsEquivalentTo([179.0, 181]);
+    }
+
+    [Test]
+    public async Task ParseGpx_WhatIsNotOnTheChart_IsLeftOut_AndSaidSo()
+    {
         var gpx = """
         <?xml version="1.0"?>
         <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
             <wpt lat="999" lon="-999"><name>Outlandish</name></wpt>
-            <wpt lat="47" lon="181"><name>LonTooFar</name></wpt>
+            <wpt lat="47" lon="181"/>
+            <wpt lon="-123.0"><name>NoLat</name></wpt>
             <wpt lat="-90" lon="180"><name>Edge</name></wpt>
-            <rte><name>Shrinks</name>
-                <rtept lat="47" lon="8"/>
-                <rtept lat="95" lon="8"/>
+            <rte><name>Stub</name></rte>
+            <rte><name>Short</name><rtept lat="47" lon="8"/></rte>
+            <rte><name>Gap</name>
+                <rtept lat="47" lon="8"/><rtept lat="91" lon="8"/><rtept lat="48" lon="9"/>
             </rte>
-            <rte><name>Survives</name>
-                <rtept lat="47" lon="8"/>
-                <rtept lat="91" lon="8"/>
-                <rtept lat="48" lon="9"/>
+            <rte><name>Typo</name>
+                <rtept lat="47" lon="8"/><rtept lat="not-a-number" lon="8"/><rtept lat="48" lon="9"/>
             </rte>
         </gpx>
         """;
         var result = ResourceImporter.ParseGpx(gpx);
 
-        await Assert.That(result.Waypoints.Select(w => w.Name)).IsEquivalentTo(new[] { "Edge" });
-        await Assert.That(result.Routes.Count).IsEqualTo(1);
-        await Assert.That(result.Routes[0].Name).IsEqualTo("Survives");
-        await Assert.That(result.Routes[0].CoordsLatLon.Length).IsEqualTo(2);
+        await Assert.That(result.Waypoints.Single().Name).IsEqualTo("Edge");
+        await Assert.That(result.Routes.Count).IsEqualTo(0);
+        await Assert.That(string.Join("\n", result.Unusable.Select(u => $"{u.Item}: {u.Reason}"))).IsEqualTo("""
+            route 'Short': it has fewer than 2 points on the chart
+            route 'Gap': a waypoint of it is missing its position or not on the chart
+            route 'Typo': a waypoint of it is missing its position or not on the chart
+            waypoint 'Outlandish': its position is missing or not on the chart
+            waypoint 'Imported waypoint': its position is missing or not on the chart
+            waypoint 'NoLat': its position is missing or not on the chart
+            """);
+    }
+
+    [Test]
+    public async Task ParseGpx_ATrack_GoesOnWithoutAFixThatIsNotOnTheChart()
+    {
+        // Like over a gap in the recording; how many were left out is told.
+        var gpx = """
+        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+            <trk><name>Day</name><trkseg>
+                <trkpt lat="47" lon="8"/><trkpt lat="95" lon="8"/><trkpt lat="48" lon="9"/>
+            </trkseg></trk>
+            <trk><name>Dead</name><trkseg><trkpt lat="47" lon="8"/><trkpt lat="x" lon="8"/></trkseg></trk>
+        </gpx>
+        """;
+        var result = ResourceImporter.ParseGpx(gpx);
+
+        await Assert.That(result.Routes.Single().CoordsLatLon.Length).IsEqualTo(2);
+        await Assert.That(result.LostTrackFixes).IsEqualTo(1);
+        await Assert.That(result.Unusable.Single().Item).IsEqualTo("track 'Dead'");
     }
 
     [Test]
@@ -470,38 +517,6 @@ public class ResourceImporterTests
         {
             CultureInfo.CurrentCulture = saved;
         }
-    }
-
-    [Test]
-    public async Task ParseGpx_RouteWithSomeMalformedPoints_KeepsTheGoodOnes()
-    {
-        var gpx = """
-        <?xml version="1.0"?>
-        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
-            <rte><name>Partial</name>
-                <rtept lat="48.0" lon="-123.0"/>
-                <rtept lat="not-a-number" lon="-123.5"/>
-                <rtept lat="48.5" lon="-123.5"/>
-            </rte>
-        </gpx>
-        """;
-        var r = ResourceImporter.ParseGpx(gpx).Routes.Single();
-        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
-        await Assert.That(r.CoordsLatLon[1]).IsEquivalentTo(new[] { 48.5, -123.5 });
-    }
-
-    [Test]
-    public async Task ParseGpx_WaypointWithMissingLat_DroppedSilently()
-    {
-        var gpx = """
-        <?xml version="1.0"?>
-        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
-            <wpt lon="-123.0"><name>NoLat</name></wpt>
-            <wpt lat="48.5" lon="-123.5"><name>Good</name></wpt>
-        </gpx>
-        """;
-        var result = ResourceImporter.ParseGpx(gpx);
-        await Assert.That(result.Waypoints.Select(w => w.Name)).IsEquivalentTo(new[] { "Good" });
     }
 
     [Test]
@@ -660,25 +675,6 @@ public class ResourceImporterTests
         // Not bare numbers: kept as written.
         await Assert.That(meta[2]).IsEqualTo(new RoutePointMeta(null, "WP 5"));
         await Assert.That(meta[3]).IsEqualTo(new RoutePointMeta(null, "3a"));
-    }
-
-    [Test]
-    public async Task ParseGpx_SkippedRtept_KeepsMetaAligned()
-    {
-        var gpx = """
-        <?xml version="1.0"?>
-        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
-            <rte><name>R</name>
-                <rtept lat="47" lon="8"><name>first</name></rtept>
-                <rtept lat="bad" lon="8"><name>skipped</name></rtept>
-                <rtept lat="48" lon="9"><name>third</name></rtept>
-            </rte>
-        </gpx>
-        """;
-        var r = ResourceImporter.ParseGpx(gpx).Routes.Single();
-
-        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
-        await Assert.That(r.PointMeta!.Select(m => m!.Description!)).IsEquivalentTo(new[] { "first", "third" });
     }
 
     [Test]
@@ -895,18 +891,6 @@ public class ResourceImporterTests
     }
 
     [Test]
-    public async Task ParseGeoJson_CoordinatesMeta_SkippedPositionKeepsAlignment()
-    {
-        // The middle position is unreadable; the third point keeps entry 3.
-        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
-            "[[8.1,47.1],[8.2],[8.3,47.3]]",
-            """[{"description":"a"},{"description":"b"},{"description":"c"}]""")).Routes.Single();
-
-        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
-        await Assert.That(string.Join(",", r.PointMeta!.Select(m => m?.Description))).IsEqualTo("a,c");
-    }
-
-    [Test]
     [Arguments("""[{"description":"a"}]""")]                          // shorter than the coordinates
     [Arguments("""[{"description":"a"},{},{},{}]""")]                 // longer
     [Arguments("""{"description":"a"}""")]                            // not an array
@@ -963,29 +947,45 @@ public class ResourceImporterTests
     [Arguments("[8.2,null]")]
     [Arguments("[\"x\",47.2]")]
     [Arguments("[8.2,true]")]
+    [Arguments("[8.2,95]")]
     [Arguments("[8.2]")]
-    public async Task ParseGeoJson_UnreadablePosition_SkippedWithMetaAligned(string bad)
+    public async Task ParseGeoJson_WhatIsNotOnTheChart_IsLeftOut_AndSaidSo(string bad)
     {
-        // The chart and the exporter skip such a position; the import
-        // must too, not throw into the page.
-        var r = ResourceImporter.ParseGeoJson(LineStringWithMeta(
-            $"[[8.1,47.1],{bad},[8.3,47.3]]",
-            """[{"description":"a"},{"description":"b"},{"description":"c"}]""")).Routes.Single();
-
-        await Assert.That(r.CoordsLatLon.Length).IsEqualTo(2);
-        await Assert.That(string.Join(",", r.PointMeta!.Select(m => m?.Description))).IsEqualTo("a,c");
-    }
-
-    [Test]
-    [Arguments("[8.2,null]")]
-    [Arguments("[\"x\",47.2]")]
-    public async Task ParseGeoJson_PointWithNonNumericCoordinate_Skipped(string coordinates)
-    {
-        var json = $$$"""{"type":"Feature","properties":{"name":"W"},"geometry":{"type":"Point","coordinates":{{{coordinates}}}}}""";
+        static string Feature(string props, string type, string coordinates) =>
+            $$$"""{"type":"Feature","properties":{{{{props}}}},"geometry":{"type":"{{{type}}}","coordinates":{{{coordinates}}}}}""";
+        var json = $"""
+            [ {Feature("\"name\":\"R\"", "LineString", $"[[8.1,47.1],{bad},[8.3,47.3]]")},
+              {Feature("\"name\":\"W\"", "Point", bad)},
+              {Feature("\"title\":\"N\"", "Point", bad)},
+              {Feature("\"name\":\"A\"", "Polygon", $"[[[8.1,47.1],{bad},[8.3,47.3],[8.1,47.1]]]")} ]
+            """;
 
         var result = ResourceImporter.ParseGeoJson(json);
 
         await Assert.That(result.TotalCount).IsEqualTo(0);
+        await Assert.That(string.Join("\n", result.Unusable.Select(u => $"{u.Item}: {u.Reason}"))).IsEqualTo("""
+            route 'R': a waypoint of it is missing its position or not on the chart
+            waypoint 'W': its position is missing or not on the chart
+            note 'N': its position is missing or not on the chart
+            region 'A': its outline is not one the chart can show
+            """);
+    }
+
+    [Test]
+    public async Task ParseGeoJson_WhatIsNoRouteOrPin_IsLeftOut_AndSaidSo()
+    {
+        var result = ResourceImporter.ParseGeoJson("""
+            { "type": "FeatureCollection", "features": [
+                { "type": "Feature", "properties": { "name": "Tracks" }, "geometry": { "type": "MultiLineString", "coordinates": [] } },
+                { "type": "Feature", "properties": { "title": "Idea" }, "geometry": null },
+                5 ] }
+            """);
+
+        await Assert.That(string.Join("\n", result.Unusable.Select(u => $"{u.Item}: {u.Reason}"))).IsEqualTo("""
+            'Tracks': a MultiLineString cannot be imported
+            'Idea': it has no place on the chart
+            'unnamed': it has no place on the chart
+            """);
     }
 
     [Test]

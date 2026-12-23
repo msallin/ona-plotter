@@ -1,0 +1,281 @@
+using OnaPlotter.Engine.Map.Geometry;
+using static OnaPlotter.Engine.Map.Labels.LabelLayout;
+
+namespace OnaPlotter.Engine.Map.Labels;
+
+/// <summary>
+/// The budgeted pass of <see cref="LabelPlacer"/> over every label but
+/// Danger: started for one camera, it reads and projects its candidates
+/// once, starts from the Danger stage's obstacles for that camera (symbols,
+/// Danger labels, leaders: <see cref="DangerLabels.AddObstaclesTo"/>), and
+/// places greedily, most important first,
+/// dropping every label that collides with anything kept. It can run over
+/// several frames (<see cref="Run"/> stops at the deadline), and where the
+/// slices fall never changes the result.
+///
+/// <para><b>Order.</b> By priority; within one, the labels the last
+/// completed pass kept first, so two colliding labels do not swap when a
+/// source reorders; then source and source order. A counting sort over
+/// (priority, kept), linear and stable.</para>
+///
+/// <para><b>Mark symbols.</b> The symbols of the aids to navigation
+/// (<see cref="LabelPriorities.KeepsSymbolFromLower"/>) become obstacles when
+/// the order reaches their priority: no name of theirs or below covers a
+/// buoy, and no label above them moves or drops for one.</para>
+/// </summary>
+internal sealed class LabelPass
+{
+    // Labels placed between two reads of the clock.
+    internal const int ClockCheckInterval = 8;
+
+    private readonly LabelGrid _grid = new();
+    private Work[] _work = [];
+    private int[] _order = [];
+    private int _count;
+    private int _cursor;
+    // Mark symbols on screen, until the order reaches their priority.
+    private LabelBox[] _symbols = [];
+    private int _symbolCount;
+    private PlacedLabel[] _building = [];
+    private int _buildingCount;
+    private PlacedLabel[] _result = [];
+    private int _resultCount;
+    // The labels the last completed pass kept, with their sizes: kept
+    // first, and an unmeasured one keeps its size (an atlas rebuild must not
+    // blank the chart's names for a frame).
+    private Dictionary<(ILabelSource, long), (float W, float H)> _kept = [];
+    private double _width;
+    private double _height;
+
+    /// <summary>A pass has started and not finished.</summary>
+    public bool IsRunning { get; private set; }
+
+    /// <summary>Candidates the running pass has not decided yet.</summary>
+    public int Deferred => IsRunning ? _count - _cursor : 0;
+
+    /// <summary>The labels of the last completed pass, sources removed
+    /// since filtered out, in placement order.</summary>
+    public ReadOnlySpan<PlacedLabel> Result => _result.AsSpan(0, _resultCount);
+
+    public int DroppedCount { get; private set; }
+
+    /// <summary>Candidates past the sources' Danger prefixes the last
+    /// completed pass skipped as invalid, or because they belong in the
+    /// prefix (a Danger label or a protected symbol after it: a source bug,
+    /// since the Danger stage never reads them).</summary>
+    public int InvalidCount { get; private set; }
+    public int OffscreenCount { get; private set; }
+    public int UnmeasuredCount { get; private set; }
+
+    /// <summary>Whether the last completed pass showed a label pending (at
+    /// its last size): the next pass, which keeps no pending size, decides
+    /// it from the metrics again.</summary>
+    public bool HadPending { get; private set; }
+
+    private int _dropped;
+    private int _offscreen;
+    private int _unmeasured;
+    private int _invalid;
+
+    /// <summary>Starts a pass for <paramref name="camera"/> as it is now, on
+    /// top of the obstacles of <paramref name="danger"/>'s run for the same
+    /// camera and data, reading candidates in the same order (the ordinals
+    /// match).</summary>
+    public void Start(MapCamera camera, List<ILabelSource> sources, ILabelMetrics metrics, DangerLabels danger)
+    {
+        Abort();
+        _width = camera.ViewportWidth;
+        _height = camera.ViewportHeight;
+        _dropped = _offscreen = _unmeasured = _invalid = 0;
+        IsRunning = true;
+        if (!camera.IsVisible) return;
+        _grid.Reset(_width, _height);
+        danger.AddObstaclesTo(_grid);
+        Gather(camera, sources, metrics);
+        SortByPriority();
+    }
+
+    /// <summary>Throws the running pass away, if any.</summary>
+    public void Abort()
+    {
+        _work.AsSpan(0, _count).Clear();
+        _building.AsSpan(0, _buildingCount).Clear();
+        _count = _cursor = _symbolCount = _buildingCount = 0;
+        IsRunning = false;
+    }
+
+    /// <summary>Places labels until the pass is done or, after at least
+    /// <see cref="ClockCheckInterval"/> of them, the clock passes
+    /// <paramref name="deadline"/>. Returns true when the pass completed;
+    /// its labels are then <see cref="Result"/>.</summary>
+    public bool Run(TimeProvider clock, long deadline, List<ILabelSource> sources)
+    {
+        int sinceCheck = 0;
+        while (_cursor < _count)
+        {
+            Place(_order[_cursor++]);
+            if (++sinceCheck < ClockCheckInterval) continue;
+            sinceCheck = 0;
+            if (_cursor < _count && clock.GetTimestamp() >= deadline) return false;
+        }
+        Complete(sources);
+        return true;
+    }
+
+    private void Gather(MapCamera camera, List<ILabelSource> sources, ILabelMetrics metrics)
+    {
+        int ordinal = 0;
+        for (int s = 0; s < sources.Count; s++)
+        {
+            var source = sources[s];
+            var candidates = source.LabelCandidates;
+            int prefix = DangerPrefix(source, candidates.Length);
+            EnsureWorkCapacity(_count + candidates.Length);
+            for (int i = 0; i < candidates.Length; i++, ordinal++)
+            {
+                ref readonly var c = ref candidates[i];
+                if (!IsValid(c) || (i >= prefix && IsDangerStage(c)))
+                {
+                    // The prefix's invalid ones are the Danger stage's count.
+                    if (i >= prefix) _invalid++;
+                    continue;
+                }
+                if (c.Priority.IsNeverDropped()) continue;
+                bool keepsSymbol = c.SymbolSizePx > 0 && c.Priority.KeepsSymbolFromLower();
+                if (IsSymbolOnly(c) && !keepsSymbol) continue;
+                var anchor = LabelLayout.DrawnAnchor(c.Anchor, c.AnchorIsPlaced, camera);
+                var screen = camera.WorldToScreen(anchor);
+                if (keepsSymbol) KeepSymbol(Symbol(screen, c.SymbolSizePx, ordinal));
+                if (IsSymbolOnly(c)) continue;
+                bool kept = _kept.TryGetValue((source, c.Key), out var keptSize);
+                bool pending = !metrics.TryMeasure(c.Text, c.Look, out float width, out float height)
+                    || !float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0;
+                if (pending)
+                {
+                    if (!kept)
+                    {
+                        _unmeasured++;
+                        continue;
+                    }
+                    (width, height) = keptSize;
+                }
+                var (left, top) = BoxOffset(c, width, height);
+                _work[_count++] = new Work(c, source, ordinal, anchor, screen.X, screen.Y, left, top, width, height, kept, pending);
+            }
+        }
+    }
+
+    private void KeepSymbol(in LabelBox symbol)
+    {
+        if (!Intersects(symbol, _width, _height)) return;
+        if (_symbolCount == _symbols.Length) Array.Resize(ref _symbols, Math.Max(16, _symbols.Length * 2));
+        _symbols[_symbolCount++] = Padded(symbol);
+    }
+
+    // Stable counting sort over (priority, kept), highest first.
+    private void SortByPriority()
+    {
+        Span<int> next = stackalloc int[LabelPriorities.Count * 2];
+        next.Clear();
+        for (int i = 0; i < _count; i++) next[Bucket(_work[i])]++;
+        int position = 0;
+        for (int b = next.Length - 1; b >= 0; b--)
+        {
+            int n = next[b];
+            next[b] = position;
+            position += n;
+        }
+        for (int i = 0; i < _count; i++) _order[next[Bucket(_work[i])]++] = i;
+    }
+
+    private static int Bucket(in Work w) => (int)w.Candidate.Priority * 2 + (w.Kept ? 1 : 0);
+
+    private void Place(int index)
+    {
+        ref readonly var w = ref _work[index];
+        if (_symbolCount > 0 && w.Candidate.Priority <= LabelPriorities.HighestKeptOffMarks)
+        {
+            for (int i = 0; i < _symbolCount; i++) _grid.Add(_symbols[i]);
+            _symbolCount = 0;
+        }
+        double left = w.ScreenX + w.Left;
+        double top = w.ScreenY + w.Top;
+        var label = new LabelBox(left, top, left + w.Width, top + w.Height, w.Ordinal);
+        if (!Intersects(label, _width, _height))
+        {
+            _offscreen++;
+            return;
+        }
+        var padded = Padded(label);
+        if (_grid.Overlaps(padded, w.Ordinal))
+        {
+            _dropped++;
+            return;
+        }
+        _grid.Add(padded);
+        if (_buildingCount == _building.Length) Array.Resize(ref _building, Math.Max(16, _building.Length * 2));
+        ref readonly var c = ref w.Candidate;
+        _building[_buildingCount++] = new PlacedLabel(w.Source, c.Key, c.Priority, c.Look, c.Text, w.Anchor,
+            w.Left, w.Top, w.Width, w.Height, HasLeader: false, IsPending: w.Pending) { AnchorIsPlaced = c.AnchorIsPlaced };
+    }
+
+    // Swaps the finished pass in as the result, leaving out the labels of
+    // sources removed while it ran, and lets go of what the pass held.
+    private void Complete(List<ILabelSource> sources)
+    {
+        _result.AsSpan(0, _resultCount).Clear();
+        (_result, _building) = (_building, _result);
+        int n = 0;
+        for (int i = 0; i < _buildingCount; i++)
+        {
+            if (sources.Contains(_result[i].Source)) _result[n++] = _result[i];
+        }
+        _result.AsSpan(n, _buildingCount - n).Clear();
+        _resultCount = n;
+        _buildingCount = 0;
+        _work.AsSpan(0, _count).Clear();
+        _count = _cursor = _symbolCount = 0;
+        IsRunning = false;
+        DroppedCount = _dropped;
+        OffscreenCount = _offscreen;
+        UnmeasuredCount = _unmeasured;
+        InvalidCount = _invalid;
+        // A label shown pending keeps its size for one pass, not for ever: an
+        // atlas rebuild measures in the frame it happens in, so a label still
+        // unmeasured a pass later was left out of the atlas and goes.
+        _kept.Clear();
+        HadPending = false;
+        foreach (ref readonly var p in Result)
+        {
+            if (p.IsPending) HadPending = true;
+            else _kept[(p.Source, p.Key)] = (p.Width, p.Height);
+        }
+    }
+
+    private void EnsureWorkCapacity(int needed)
+    {
+        if (needed <= _work.Length) return;
+        int size = Math.Max(Math.Max(16, _work.Length * 2), needed);
+        Array.Resize(ref _work, size);
+        Array.Resize(ref _order, size);
+    }
+
+    // A candidate as the pass reads it. Fields rather than properties so
+    // the hot loop reads them by reference.
+    private readonly struct Work(LabelCandidate candidate, ILabelSource source, int ordinal, WorldPoint anchor,
+        double screenX, double screenY, float left, float top, float width, float height, bool kept, bool pending)
+    {
+        public readonly LabelCandidate Candidate = candidate;
+        public readonly ILabelSource Source = source;
+        public readonly int Ordinal = ordinal;
+        public readonly WorldPoint Anchor = anchor;
+        public readonly double ScreenX = screenX;
+        public readonly double ScreenY = screenY;
+        public readonly float Left = left;
+        public readonly float Top = top;
+        public readonly float Width = width;
+        public readonly float Height = height;
+        public readonly bool Kept = kept;
+        public readonly bool Pending = pending;
+    }
+}

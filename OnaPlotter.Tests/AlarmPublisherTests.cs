@@ -103,9 +103,13 @@ public class AlarmPublisherTests
         public Task DismissAsync() { Set([]); return Task.CompletedTask; }
         public Task DismissAsync(AlarmInfo a)
         {
+            Clear(a);
+            return Task.CompletedTask;
+        }
+        public void Clear(AlarmInfo a)
+        {
             _active.RemoveAll(x => x.Title == a.Title && x.TargetKey == a.TargetKey);
             OnAlarmsChanged?.Invoke();
-            return Task.CompletedTask;
         }
         public Task SnoozeActiveAsync() => Task.CompletedTask;
         public Task SnoozeAsync(AlarmInfo a) => Task.CompletedTask;

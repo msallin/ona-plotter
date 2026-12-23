@@ -64,7 +64,7 @@ public class ChartApiTests
             },
             "noaa": {
                 "name": "NOAA RNC",
-                "tilemapUrl": "/signalk/v1/chart-tiles/noaa/{z}/{x}/{y}"
+                "tilemapUrl": "/signalk/chart-tiles/noaa/{z}/{x}/{y}"
             }
         }
         """;
@@ -103,6 +103,42 @@ public class ChartApiTests
     }
 
     [Test]
+    public async Task GetAllAsync_Lists_Vector_Chart_With_Its_RenderKind()
+    {
+        // @signalk/charts-plugin lists an .mbtiles vector chart as type
+        // "tilelayer", format "pbf". It stays in the list (the Layers panel
+        // shows it greyed with a badge); ChartLayerController refuses to
+        // enable it.
+        var body = """
+        {
+            "osm-vector": {
+                "identifier": "osm-vector",
+                "name": "OSM vector",
+                "type": "tilelayer",
+                "format": "pbf",
+                "tilemapUrl": "/signalk/chart-tiles/osm-vector/{z}/{x}/{y}"
+            },
+            "noaa": {
+                "name": "NOAA RNC",
+                "type": "tilelayer",
+                "format": "png",
+                "tilemapUrl": "/signalk/chart-tiles/noaa/{z}/{x}/{y}"
+            }
+        }
+        """;
+        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+
+        var skCharts = SkOnly(await api.GetAllAsync());
+
+        await Assert.That(skCharts.Count).IsEqualTo(2);
+        var vector = skCharts.First(c => c.Identifier == "osm-vector");
+        await Assert.That(vector.Format).IsEqualTo("pbf");
+        await Assert.That(vector.RenderKind).IsEqualTo(ChartRenderKind.VectorPbf);
+        await Assert.That(vector.IsRenderable).IsFalse();
+        await Assert.That(skCharts.First(c => c.Identifier == "noaa").IsRenderable).IsTrue();
+    }
+
+    [Test]
     public async Task GetAllAsync_Falls_Back_To_Dict_Key_For_Missing_Identifier()
     {
         // A lot of signalk-charts-provider installs omit the inner
@@ -119,11 +155,11 @@ public class ChartApiTests
     [Test]
     public async Task GetAllAsync_Resolves_Relative_Tile_Url_Against_BaseUrl()
     {
-        // A relative tilemapUrl like "/signalk/v1/chart-tiles/noaa/{z}/{x}/{y}"
+        // A relative tilemapUrl like "/signalk/chart-tiles/noaa/{z}/{x}/{y}"
         // must be absolutised or Leaflet can't fetch. The absolute form
         // uses the SignalK server's origin, not the webapp's mount path.
         var body = """
-        { "noaa": { "name":"NOAA","tilemapUrl":"/signalk/v1/chart-tiles/noaa/{z}/{x}/{y}" } }
+        { "noaa": { "name":"NOAA","tilemapUrl":"/signalk/chart-tiles/noaa/{z}/{x}/{y}" } }
         """;
         var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
 
@@ -131,7 +167,7 @@ public class ChartApiTests
 
         await Assert.That(skCharts.Count).IsEqualTo(1);
         await Assert.That(skCharts[0].GetTileUrl())
-            .IsEqualTo($"{ApiTestHelpers.TestBase}/signalk/v1/chart-tiles/noaa/{{z}}/{{x}}/{{y}}");
+            .IsEqualTo($"{ApiTestHelpers.TestBase}/signalk/chart-tiles/noaa/{{z}}/{{x}}/{{y}}");
     }
 
     [Test]

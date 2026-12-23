@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 
 namespace OnaPlotter.Services.Js;
 
@@ -53,8 +54,8 @@ public sealed class MapResourceJs : IMapResourceJs
     public Task ClearRegionsAsync()
         => _js.InvokeVoidAsync("clearRegions");
 
-    public Task FocusRegionAsync(string id, double[][] firstRing)
-        => _js.InvokeVoidAsync("focusRegion", id, firstRing);
+    public Task FocusRegionAsync(string id, double[][] firstRing, FitInsets insets)
+        => _js.InvokeVoidAsync("focusRegion", id, firstRing, insets.Left, insets.Top, insets.Right, insets.Bottom);
 
     public Task SetCirclePreviewAsync(double lat, double lon, double radiusMeters)
         => _js.InvokeVoidAsync("setCirclePreview", lat, lon, radiusMeters);

@@ -463,6 +463,29 @@ public class MapControlsTests
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task Dropping_SaysSo_AndTheTapStillReachesThePage()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int toggles = 0;
+        var cut = RenderWithMoreController(ctx, out _, p => p
+            .Add(x => x.AnchorDropping, true)
+            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
+
+        var btn = cut.Find("button[title^='Anchor dropping']");
+        await Assert.That(btn.TextContent).Contains("Dropping...");
+        await Assert.That(btn.ClassList).DoesNotContain("active");
+        btn.Click();
+        await Assert.That(toggles).IsEqualTo(1);
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+        MenuRow(cut, "Dropping Anchor...").Click();
+        await Assert.That(toggles).IsEqualTo(2);
+
+        cut.Render(p => p.Add(x => x.AnchorDropping, false));
+        await Assert.That(cut.Markup).DoesNotContain("Dropping");
+    }
+
     // - Anchor dropped without a radius (not armed) ------------------
 
     [Test]

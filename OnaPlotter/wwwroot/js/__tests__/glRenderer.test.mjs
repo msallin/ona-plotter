@@ -1,0 +1,790 @@
+// Tests for gl/glRenderer.js with a fake browser and WebGL2 context: the
+// contexts it refuses (none, software without allowSoftware, too few depth
+// bits), mount into an element of its own (the page's element untouched),
+// the test handle and the three bench providers (installed and released),
+// the frame loop that runs only when asked and measures its work, the one
+// wake timer (firing calls C#'s Wake), the online event, context loss and
+// restore driven by the extension's real events (a restore that fails is
+// reported), reinit, draw sizing from the unrounded CSS box, the atlas
+// (capped by the GPU, its canvas let go), colour resolution and unmount,
+// the created textures (the GPU's limit, forgotten with the context,
+// deleted on unmount) and a slot colour matrix that outlives a loss.
+// Run with: node --test OnaPlotter/wwwroot/js/__tests__/glRenderer.test.mjs
+
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
+import {
+    createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, contextAttributes, atlasMaxSize, ATLAS_MAX_SIZE,
+} from '../gl/glRenderer.js';
+import { sampleMemory } from '../bench.js';
+import { setFrameCostProvider, setTextureBytesProvider, setPendingTilesProvider } from '../benchProviders.js';
+import { BATCH_LINES, LINE_FLOATS, UNIT_GLYPHS } from '../gl/glPrograms.js';
+import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
+
+class FakeElement {
+    constructor(tag) {
+        this.tagName = tag;
+        this.children = [];
+        this.listeners = new Map();
+        this.style = {};
+        this.attributes = {};
+        this.className = '';
+        this.innerHTML = '';
+        this.textContent = '';
+        this.offsetWidth = 120;
+        this.offsetHeight = 40;
+        this.rect = { left: 0, top: 0, width: 800, height: 600 };
+        this.parent = null;
+        const classes = new Set();
+        this.classes = classes;
+        this.classList = {
+            add: (...c) => c.forEach((x) => classes.add(x)),
+            remove: (...c) => c.forEach((x) => classes.delete(x)),
+            toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+            contains: (c) => classes.has(c),
+        };
+    }
+    getBoundingClientRect() { return { ...this.rect }; }
+    append(...els) { for (const e of els) { e.parent = this; this.children.push(e); } }
+    prepend(e) { e.parent = this; this.children.unshift(e); }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+    setAttribute(k, v) { this.attributes[k] = v; }
+    addEventListener(type, fn) { this.listeners.set(type, fn); }
+    removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); }
+    fire(type, e = {}) {
+        let prevented = false;
+        this.listeners.get(type)?.({ preventDefault() { prevented = true; }, ...e });
+        return prevented;
+    }
+}
+
+function fake2d() {
+    return { fillStyle: '#000000', measureText: (t) => ({ width: t.length * 6 }), save() {}, restore() {}, translate() {}, beginPath() {}, arc() {}, arcTo() {}, fill() {}, stroke() {}, fillText() {}, strokeText() {}, moveTo() {}, lineTo() {}, closePath() {} };
+}
+
+const NET_EXPORTS = [
+    'Frame', 'Wake', 'NetworkOnline', 'RendererFailed', 'CameraStep', 'CameraEnd', 'CameraPanBy', 'CameraJump',
+    'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ZoomButton', 'TileLoaded', 'TileFailed', 'ContextLost', 'ContextRestored',
+];
+
+function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExtension = true } = {}) {
+    const gl = createFakeGl({ width: 1600, height: 1200, ...glOptions });
+    if (!loseExtension) gl.getExtension = () => null;
+    const parent = new FakeElement('div');
+    const doc = new FakeElement('document');
+    doc.visibilityState = 'visible';
+    doc.documentElement = new FakeElement('html');
+    let canvasEl = null;
+    let attributes = null;
+    const created = [];
+    doc.createElement = (tag) => {
+        const el = new FakeElement(tag);
+        created.push(el);
+        if (tag === 'canvas') {
+            canvasEl ??= el;
+            el.getContext = (kind, attrs) => {
+                if (kind !== 'webgl2') return fake2d();
+                attributes = attrs;
+                return webgl ? gl : null;
+            };
+        }
+        return el;
+    };
+    doc.getElementById = (id) => (id === 'map' ? parent : null);
+    const win = new FakeElement('window');
+    win.matchMedia = () => ({ addEventListener() {}, removeEventListener() {} });
+    win.getComputedStyle = () => ({ getPropertyValue: (name) => (name === '--map-own' ? ' #112233 ' : '') });
+    const rafs = [];
+    const timers = new Map();
+    let nextTimer = 1;
+    let now = 1000;
+    let observer = null;
+    const atlasCanvases = [];
+    const net = { calls: [] };
+    for (const name of NET_EXPORTS) {
+        net[name] = (...args) => { net.calls.push([name, ...args]); if (name === 'Frame') now += 3; };
+    }
+    net.PendingTiles = () => 7;
+    const env = {
+        document: doc,
+        window: win,
+        now: () => now,
+        raf: (cb) => { rafs.push(cb); return rafs.length; },
+        cancelRaf: (id) => { rafs[id - 1] = null; },
+        setTimeout: (fn, ms, arg) => { const h = nextTimer++; timers.set(h, { fn, ms, arg }); return h; },
+        clearTimeout: (h) => timers.delete(h),
+        fetch: () => new Promise(() => {}),
+        createImageBitmap: async () => ({ width: 256, height: 256, close() {} }),
+        createCanvas: (w, h) => {
+            const c = new FakeElement('canvas');
+            c.width = w;
+            c.height = h;
+            c.getContext = () => fake2d();
+            atlasCanvases.push(c);
+            return c;
+        },
+        ResizeObserver: class { constructor(cb) { observer = cb; } observe() {} disconnect() { observer = null; } },
+        devicePixelRatio: () => 2,
+        userAgent: 'test',
+        platform: 'Linux x86_64',
+    };
+    const renderer = createGlRenderer(env, net, { allowSoftware });
+    gl.dispatch = (type) => canvasEl.fire(type);
+    return {
+        gl, env, net, renderer, parent, rafs, timers, win, atlasCanvases, created,
+        get attributes() { return attributes; },
+        get canvas() { return canvasEl; },
+        get host() { return renderer.element; },
+        get observer() { return observer; },
+        setNow: (t) => { now = t; },
+        runFrame(t) { const cb = rafs.at(-1); rafs[rafs.length - 1] = null; cb?.(t); },
+        pendingFrames: () => rafs.filter(Boolean).length,
+        runTimers() { for (const [h, { fn, arg }] of [...timers]) { timers.delete(h); fn(arg); } },
+        named: (name) => net.calls.filter((c) => c[0] === name),
+    };
+}
+
+afterEach(() => {
+    delete globalThis.__onaMap;
+    setFrameCostProvider(null);
+    setTextureBytesProvider(null);
+    setPendingTilesProvider(null);
+});
+
+test('no WebGL2 context throws, so the factory falls back to Leaflet', () => {
+    assert.throws(() => rig({ webgl: false }), /WebGL2 is not available/);
+});
+
+test('the context asks for premultiplied alpha, a depth buffer, no antialias and no software rasteriser', () => {
+    assert.equal(CONTEXT_ATTRIBUTES.premultipliedAlpha, true);
+    assert.equal(CONTEXT_ATTRIBUTES.depth, true);
+    assert.equal(CONTEXT_ATTRIBUTES.antialias, false);
+    assert.equal(CONTEXT_ATTRIBUTES.powerPreference, 'default');
+    assert.equal(rig().attributes.failIfMajorPerformanceCaveat, true);
+    // CI's SwiftShader (?glSoftware=1).
+    assert.equal(rig({ allowSoftware: true }).attributes.failIfMajorPerformanceCaveat, false);
+    assert.equal(contextAttributes(false), CONTEXT_ATTRIBUTES);
+});
+
+test('a depth buffer under 16 bits is refused (and its context let go)', () => {
+    assert.throws(() => rig({ gl: { depthBits: 8 } }), /8-bit depth buffer, 16 needed/);
+    assert.equal(rig({ gl: { depthBits: 16 } }).renderer.depthBits, 16);
+});
+
+test('the atlas is at most 4096 px, less where the GPU\'s textures are smaller', () => {
+    assert.equal(atlasMaxSize(16384), ATLAS_MAX_SIZE);
+    assert.equal(atlasMaxSize(2048), 2048);
+    assert.equal(atlasMaxSize(0), ATLAS_MAX_SIZE);
+    assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.atlasMaxSize, 2048);
+});
+
+test('mount builds its own element in the page\'s, installs the test handle and the bench providers', async () => {
+    const r = rig();
+    r.renderer.mount('map');
+
+    assert.equal(r.parent.children.length, 1);
+    assert.equal(r.parent.children[0], r.host);
+    assert.equal(r.host.children[0], r.canvas);
+    assert.ok(r.host.className.includes('leaflet-container'));
+    assert.equal(r.parent.classes.size, 0, 'the page\'s element keeps its own classes');
+    // The map container's DOM hook, set once input and chrome are attached.
+    assert.equal(r.host.attributes['data-ona-map'], 'gl');
+    assert.equal(r.parent.attributes['data-ona-map'], undefined);
+    assert.equal(typeof globalThis.__onaMap.cameraInto, 'function');
+    // Nothing on the GPU yet.
+    assert.equal((await sampleMemory()).textureBytes, 0);
+    assert.equal(globalThis.__onaBenchProviders.pendingTiles(), 7);
+    assert.throws(() => r.renderer.mount('nope'), /no element #nope/);
+    assert.throws(() => r.renderer.mount('map'), /already mounted/);
+});
+
+test('the test handle\'s setCamera / endCamera are C#\'s camera step and settle', () => {
+    const r = rig();
+    r.renderer.mount('map');
+
+    globalThis.__onaMap.setCamera(54.1, 10.2, 12.5, 30);
+    globalThis.__onaMap.endCamera();
+
+    assert.deepEqual(r.named('CameraStep'), [['CameraStep', 54.1, 10.2, 12.5, 30]]);
+    assert.equal(r.named('CameraEnd').length, 1);
+    assert.equal(globalThis.__onaMap.depthBits, 24);
+});
+
+test('the test handle\'s panBy / setView are C#\'s settled moves; screenPointOf is in client px from the drawn view', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.host.rect = { left: 10, top: 20, width: 256, height: 256 };
+    // Drawn: centre (0.5, 0.5), zoom 0, east up (bearing 90); set since: zoom 1.
+    r.renderer.setCamera(0.5, 0.5, 256, 1, 0, 256, 256);
+    r.renderer.draw();
+    r.renderer.setCamera(0.5, 0.5, 512, 0, 1, 256, 256);
+
+    // Both moves go to C# as they are, so a second before the next frame
+    // starts from where the first left C#'s camera.
+    globalThis.__onaMap.panBy(0, -64);
+    globalThis.__onaMap.panBy(5, 6);
+    assert.deepEqual(r.named('CameraPanBy'), [['CameraPanBy', 0, -64], ['CameraPanBy', 5, 6]]);
+    globalThis.__onaMap.setView(43.2, -7.6, 13);
+    assert.deepEqual(r.named('CameraJump'), [['CameraJump', 43.2, -7.6, 13]]);
+    assert.equal(r.named('CameraStep').length, 0);
+    assert.equal(r.named('CameraEnd').length, 0);
+
+    // (0, 90), a quarter world east, is drawn a quarter viewport above
+    // centre on the drawn (east-up) frame.
+    const p = globalThis.__onaMap.screenPointOf(0, 90);
+    assert.ok(Math.abs(p.x - (10 + 128)) < 1e-9 && Math.abs(p.y - (20 + 64)) < 1e-9, JSON.stringify(p));
+});
+
+test('the loop runs one frame per request and measures C#\'s work', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.requestFrame();
+    r.renderer.requestFrame();
+    assert.equal(r.pendingFrames(), 1);
+
+    r.runFrame(1234);
+
+    assert.deepEqual(r.named('Frame'), [['Frame', 1234]]);
+    assert.equal(r.renderer.frameCostMs, 3);
+    assert.equal(r.pendingFrames(), 0);
+});
+
+test('a pointerdown starts the loop by itself', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.canvas.setPointerCapture = () => {};
+
+    r.canvas.fire('pointerdown', { pointerId: 1, clientX: 1, clientY: 2, timeStamp: 5, buttons: 1, pointerType: 'touch' });
+
+    assert.equal(r.pendingFrames(), 1);
+    assert.equal(r.net.calls.at(-1)[0], 'Pointer');
+});
+
+test('one wake timer: re-arming replaces it; firing calls C#\'s Wake with the time', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.armWake(500);
+    r.renderer.armWake(250);
+    assert.equal(r.timers.size, 1);
+    const [{ ms }] = r.timers.values();
+    assert.equal(ms, 250);
+
+    r.setNow(1250);
+    r.runTimers();
+    assert.deepEqual(r.named('Wake'), [['Wake', 1250]]);
+    // C# decides whether to draw: the timer asks for no frame itself.
+    assert.equal(r.pendingFrames(), 0);
+    r.renderer.armWake(100);
+    r.renderer.clearWake();
+    assert.equal(r.timers.size, 0);
+});
+
+test('the browser coming online calls C#\'s NetworkOnline, until unmount', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.setNow(4000);
+
+    r.win.fire('online');
+    r.renderer.unmount();
+    r.win.fire('online');
+
+    assert.deepEqual(r.named('NetworkOnline'), [['NetworkOnline', 4000]]);
+});
+
+test('context loss is prevented, stops the loop and the timer and drops GPU work; the restore deadline still wakes C#', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.requestFrame();
+    r.renderer.armWake(500);
+
+    const prevented = r.canvas.fire('webglcontextlost');
+
+    assert.ok(prevented);
+    assert.ok(r.renderer.isLost);
+    assert.equal(r.pendingFrames(), 0);
+    assert.equal(r.timers.size, 0);
+    assert.deepEqual(r.net.calls.at(-1), ['ContextLost', 1000]);
+    r.renderer.requestFrame();
+    r.renderer.uploadBatch(1, BATCH_LINES, 0, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS)));
+    r.renderer.requestTiles(memoryView(Int32Array.of(1, 1, 1, 0, 0)));
+    r.renderer.draw();
+    assert.equal(r.pendingFrames(), 0);
+    assert.equal(r.timers.size, 0);
+    // The one timer C# keeps while lost, its restore deadline, still runs.
+    r.setNow(11000);
+    r.renderer.armWake(10_000);
+    r.runTimers();
+    assert.deepEqual(r.net.calls.at(-1), ['Wake', 11000]);
+    assert.equal(r.renderer.batches.size, 0);
+    assert.equal(r.renderer.tiles.inflight, 0);
+    assert.equal(r.gl.draws.length, 0);
+});
+
+test('the test handle loses and restores the context through the extension\'s own events', () => {
+    const r = rig();
+    r.renderer.mount('map');
+
+    assert.equal(globalThis.__onaMap.loseContext(), true);
+    r.gl.flushEvents();
+    assert.ok(r.renderer.isLost);
+    assert.equal(globalThis.__onaMap.loseContext(), false, 'already lost');
+    // The extension was kept from before the loss.
+    assert.equal(globalThis.__onaMap.restoreContext(), true);
+    r.gl.flushEvents();
+
+    assert.ok(!r.renderer.isLost);
+    assert.deepEqual(r.net.calls.filter((c) => c[0].startsWith('Context')).map((c) => c[0]), ['ContextLost', 'ContextRestored']);
+    assert.equal(globalThis.__onaMap.restoreContext(), false, 'not lost');
+});
+
+test('reinit loses the context and restores it from the lost handler on a later task', () => {
+    const r = rig();
+    r.renderer.mount('map');
+
+    assert.equal(r.renderer.reinit(), true);
+    assert.equal(r.renderer.reinit(), false, 'one at a time');
+    r.gl.flushEvents();
+    assert.deepEqual(r.net.calls.at(-1)[0], 'ContextLost');
+    assert.equal(r.timers.size, 1, 'the restore waits for its own task');
+    r.runTimers();
+    r.gl.flushEvents();
+
+    assert.ok(!r.renderer.isLost);
+    assert.deepEqual(r.net.calls.filter((c) => c[0].startsWith('Context')).map((c) => c[0]), ['ContextLost', 'ContextRestored']);
+    // A later loss (the browser's own) is not restored by the renderer.
+    r.canvas.fire('webglcontextlost');
+    assert.equal(r.timers.size, 0);
+});
+
+test('without the extension, reinit and the handle\'s loss say false and leave nothing pending', () => {
+    const r = rig({ loseExtension: false });
+    r.renderer.mount('map');
+
+    assert.equal(r.renderer.reinit(), false);
+    assert.equal(r.renderer.loseContext(), false);
+    assert.equal(r.renderer.restoreContext(), false);
+    r.canvas.fire('webglcontextlost');
+    assert.equal(r.timers.size, 0);
+});
+
+test('restore rebuilds the programs and tells C#, and the loop works again', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.canvas.fire('webglcontextlost');
+    const links = r.gl.calls.filter((c) => c[0] === 'linkProgram').length;
+
+    r.canvas.fire('webglcontextrestored');
+
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'linkProgram').length, links + 4);
+    assert.deepEqual(r.net.calls.at(-1), ['ContextRestored', 1000]);
+    r.renderer.requestFrame();
+    assert.equal(r.pendingFrames(), 1);
+});
+
+test('a restore reads the limits again and builds on them', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    assert.equal(r.renderer.createTexture(1, 8192, 1, R8, NEAREST), true);
+    r.canvas.fire('webglcontextlost');
+    const limits = new Map([[r.gl.DEPTH_BITS, 16], [r.gl.MAX_TEXTURE_SIZE, 2048], [r.gl.MAX_ARRAY_TEXTURE_LAYERS, 3]]);
+    r.gl.getParameter = (p) => limits.get(p);
+
+    r.canvas.fire('webglcontextrestored');
+
+    assert.deepEqual(r.net.calls.at(-1), ['ContextRestored', 1000]);
+    assert.equal(r.renderer.maxTextureSize(), 2048);
+    assert.equal(r.renderer.maxAtlasSize(), 2048);
+    assert.equal(r.renderer.depthBits, 16);
+    assert.equal(r.renderer.createTexture(1, 8192, 1, R8, NEAREST), false);
+    assert.equal(r.renderer.createTexture(1, 2048, 1, R8, NEAREST), true);
+    r.renderer.pool.add(9, { width: 256, height: 256 });
+    assert.equal(r.renderer.pool.allocatedBytes, 256 * 256 * 4 * 3);
+});
+
+test('a restore with too shallow a depth buffer reports RendererFailed', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.canvas.fire('webglcontextlost');
+    r.gl.getParameter = () => 8;
+
+    r.canvas.fire('webglcontextrestored');
+
+    assert.deepEqual(r.net.calls.at(-1), ['RendererFailed', 1000]);
+    assert.ok(r.renderer.isLost);
+});
+
+test('a restore whose programs do not build reports RendererFailed and stays lost', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.canvas.fire('webglcontextlost');
+    r.gl.getShaderParameter = () => false;
+
+    assert.doesNotThrow(() => r.canvas.fire('webglcontextrestored'));
+
+    assert.deepEqual(r.net.calls.at(-1), ['RendererFailed', 1000]);
+    assert.ok(r.renderer.isLost);
+    assert.equal(r.named('ContextRestored').length, 0);
+});
+
+test('a context lost again while it is rebuilt waits for the next restore, C#\'s restore deadline running on', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.canvas.fire('webglcontextlost');
+    r.renderer.armWake(10_000);
+    // What a lost context answers.
+    const { getParameter } = r.gl;
+    r.gl.getParameter = () => null;
+    r.gl.isContextLost = () => true;
+
+    r.canvas.fire('webglcontextrestored');
+    assert.equal(r.named('RendererFailed').length, 0);
+    assert.equal(r.named('ContextRestored').length, 0);
+    assert.ok(r.renderer.isLost);
+
+    r.gl.getParameter = getParameter;
+    r.gl.isContextLost = () => false;
+    r.canvas.fire('webglcontextlost');
+    assert.equal(r.timers.size, 1);
+    r.canvas.fire('webglcontextrestored');
+    assert.deepEqual(r.net.calls.at(-1), ['ContextRestored', 1000]);
+});
+
+test('draw sizes the backing store to the unrounded CSS box times the ratio and records the drawn camera', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.host.rect = { left: 0, top: 0, width: 800.5, height: 600.25 };
+    r.observer();
+    r.renderer.setCamera(0.5, 0.5, 256 * 2 ** 13, 0, 1, 800.5, 600.25);
+    const out = new Float64Array(4);
+    globalThis.__onaMap.cameraInto(out);
+    assert.equal(out[2], 13);
+
+    r.renderer.draw();
+    r.renderer.setCamera(0.5, 0.5, 256 * 2 ** 14, 0, 1, 800.5, 600.25);
+    globalThis.__onaMap.cameraInto(out);
+
+    assert.equal(r.canvas.width, 1601);
+    assert.equal(r.canvas.height, 1201);
+    // The handle reports the frame drawn, not the camera set since.
+    assert.equal(out[2], 13);
+});
+
+test('a resize reports the CSS box and ratio to C#', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.host.rect = { left: 0, top: 0, width: 400.5, height: 600 };
+
+    r.observer();
+
+    assert.deepEqual(r.net.calls.at(-1), ['Resize', 400.5, 600, 2]);
+    const out = new Float64Array(3);
+    r.renderer.measureViewport(memoryView(out));
+    assert.deepEqual(Array.from(out), [400.5, 600, 2]);
+});
+
+test('a loaded tile goes into the pool under its request id', async () => {
+    const r = rig();
+    r.env.fetch = async () => ({ ok: true, status: 200, headers: new Headers(), blob: async () => ({}) });
+    const renderer = createGlRenderer(r.env, r.net);
+    renderer.addSource(1, 'https://t/{z}/{x}/{y}.png');
+
+    renderer.requestTiles(memoryView(Int32Array.of(41, 1, 3, 1, 2)));
+    await new Promise((done) => setImmediate(done));
+
+    assert.equal(r.named('TileLoaded').at(-1)[1], 41);
+    assert.ok(renderer.pool.slot(41) >= 0);
+    renderer.freeTiles(memoryView(Int32Array.of(41)));
+    assert.equal(renderer.pool.slot(41), -1);
+});
+
+// One 14 px circle sprite (SpriteSpec.Stride doubles).
+const CIRCLE = Float64Array.of(SHAPE_CIRCLE, 14, 2, -1, -1, 0, 0);
+
+test('the bench reads what the GPU holds: the tile pages (slack included) and both atlases', async () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.pool.add(1, { width: 256, height: 256 });
+    const out = new Float64Array(2 + 4);
+
+    r.renderer.buildSprites(1, memoryView(CIRCLE), memoryView(out));
+    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
+
+    // One 16 MB page for one tile, the sprite atlas's w x h x 4 and the label atlas's.
+    const atlas = out[0] * out[1] * 4;
+    assert.equal((await sampleMemory()).textureBytes, 16 * 1024 * 1024 + atlas + 512 * 256 * 4);
+    r.canvas.fire('webglcontextlost');
+    assert.equal((await sampleMemory()).textureBytes, 0);
+});
+
+// The look table of LabelLooks.Dark: the Name pill, then the two chips.
+const LOOKS = Float64Array.of(
+    11, 400, 11, 400, 1.5, 6, 2, 0, 4, -1, -1, 0,
+    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1,
+    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1);
+
+test('labels are measured in device px, padding and border included, the chip title on line 1', () => {
+    const r = rig();
+    const out = new Float64Array(4);
+
+    // fake2d measures 6 device px per character, whatever the font.
+    r.renderer.measureLabels(2, 'x', memoryView(LOOKS), ['Ona', 'Freya\n0.12nm'], memoryView(Float64Array.of(0, 1)), 2, memoryView(out));
+
+    // Name at 2: 18 + 2 * 6 * 2 = 42 wide; (16.5 + 4) * 2 = 41 tall.
+    // Chip: 36 + 2 * 9 * 2 = 72; (14.375 + 13.75 + 8) * 2 = 72.25 -> 73.
+    assert.deepEqual(Array.from(out), [42, 41, 72, 73]);
+});
+
+test('texts past the count (C#\'s reused array holds nulls there) are not read', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const out = new Float64Array(2);
+
+    r.renderer.measureLabels(1, 'x', memoryView(LOOKS), ['Ona', null, null], memoryView(Float64Array.of(0, 0, 0)), 1, memoryView(out));
+    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona', null, null], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
+    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Tern', null], memoryView(Float64Array.of(0, 33, 1, 36, 21)), 1, 512, 256, false);
+
+    assert.deepEqual(Array.from(out), [30, 21]);
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 2);
+});
+
+test('a label atlas reset makes a clear texture of the size asked and uploads every label once, then lets the canvas go', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const placements = Float64Array.of(0, 1, 1, 30, 21, 1, 33, 1, 72, 73);
+
+    r.renderer.drawLabels(2, 'x', memoryView(LOOKS), ['Ona', 'Freya\n0.12nm'], memoryView(placements), 2, 2048, 256, true);
+
+    const create = r.gl.calls.filter((c) => c[0] === 'texImage2D');
+    assert.equal(create.length, 1);
+    assert.equal(create[0][1], null, 'created clear, not from a canvas');
+    const uploads = r.gl.calls.filter((c) => c[0] === 'texSubImage2D');
+    assert.equal(uploads.length, 1);
+    // From (0, 0), as tall as the lowest slot with its padding, premultiplied, on the label unit.
+    assert.deepEqual(uploads[0].slice(2, 8), [0, 0, 2048, 75, true, UNIT_GLYPHS]);
+    const canvas = r.atlasCanvases.find((c) => c.width === 0 && c.height === 0 && c !== r.atlasCanvases[0]);
+    assert.ok(canvas, 'the canvas let go');
+});
+
+test('one new label is drawn into its own slot and uploaded alone', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.drawLabels(2, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 2048, 256, true);
+    const before = r.gl.calls.length;
+
+    r.renderer.drawLabels(2, 'x', memoryView(LOOKS), ['Tern'], memoryView(Float64Array.of(0, 33, 1, 36, 21)), 1, 2048, 256, false);
+
+    const calls = r.gl.calls.slice(before);
+    assert.equal(calls.filter((c) => c[0] === 'texImage2D').length, 0, 'no new texture');
+    const uploads = calls.filter((c) => c[0] === 'texSubImage2D');
+    assert.equal(uploads.length, 1);
+    // The slot: the box and one clear pixel around it.
+    assert.deepEqual(uploads[0].slice(2, 7), [32, 0, 38, 23, true]);
+    const last = r.atlasCanvases.at(-1);
+    assert.equal(last.width, 0, 'the slot canvas let go');
+});
+
+test('the label texture is freed by a 0 x 0 reset, dropped with the context and deleted on unmount', async () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const draw = (count, w, h, reset) => r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'],
+        memoryView(Float64Array.of(0, 1, 1, 30, 21)), count, w, h, reset);
+    draw(1, 512, 256, true);
+
+    draw(0, 0, 0, true);
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length, 1);
+    assert.equal((await sampleMemory()).textureBytes, 0);
+    // Nothing to draw into: an incremental draw does nothing.
+    draw(1, 0, 0, false);
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 1);
+
+    draw(1, 512, 256, true);
+    r.canvas.fire('webglcontextlost');
+    assert.equal((await sampleMemory()).textureBytes, 0);
+    draw(1, 512, 256, true);
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'texImage2D').length, 2, 'nothing is drawn into a lost context');
+    r.canvas.fire('webglcontextrestored');
+    draw(1, 512, 256, true);
+    const deletes = r.gl.calls.filter((c) => c[0] === 'deleteTexture').length;
+    r.renderer.unmount();
+    assert.ok(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length > deletes);
+});
+
+test('the light theme is the class themeApply.js sets on the document', () => {
+    const r = rig();
+    const doc = r.env.document.documentElement;
+    assert.equal(r.renderer.isLightTheme(), false);
+    doc.classList.add('theme-effective-light');
+    assert.equal(r.renderer.isLightTheme(), true);
+});
+
+test('reduced motion is the system\'s prefers-reduced-motion', () => {
+    const r = rig();
+    assert.equal(r.renderer.prefersReducedMotion(), false);
+    r.env.window.matchMedia = (query) => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+    assert.equal(r.renderer.prefersReducedMotion(), true);
+});
+
+test('the label atlas keeps within the GPU\'s largest texture', () => {
+    assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.maxAtlasSize(), 2048);
+    assert.equal(rig().renderer.maxAtlasSize(), ATLAS_MAX_SIZE);
+});
+
+test('a draw binds the sprite atlas and the label atlas on their units', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.buildSprites(1, memoryView(CIRCLE), memoryView(new Float64Array(6)));
+    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
+    const before = r.gl.calls.length;
+
+    r.renderer.draw();
+
+    const binds = r.gl.calls.slice(before).filter((c) => c[0] === 'bindTexture' && c[2] !== null);
+    assert.equal(binds.length, 2);
+    assert.notEqual(binds[0][2], binds[1][2]);
+});
+
+test('unmount while the context is lost still lets the drawing buffer go', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.draw();
+    r.canvas.fire('webglcontextlost');
+
+    r.renderer.unmount();
+
+    assert.equal(r.canvas.width, 0);
+    assert.equal(r.canvas.height, 0);
+    assert.ok(!r.gl.calls.some((c) => c[0] === 'loseContext'), 'a lost context is not lost again');
+});
+
+test('the sprite atlas uploads premultiplied, then lets its canvas go', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const out = new Float64Array(2 + 4);
+
+    r.renderer.buildSprites(2, memoryView(CIRCLE), memoryView(out));
+
+    const upload = r.gl.calls.filter((c) => c[0] === 'texImage2D').at(-1);
+    assert.equal(upload[2], true);
+    assert.equal(upload[1].width, 0);
+    assert.equal(upload[1].height, 0);
+    assert.ok(out[0] > 0 && out[4] > 0);
+});
+
+test('colours resolve theme tokens and pack as little-endian RGBA', () => {
+    const r = rig();
+    assert.equal(packCssColor('#112233'), (0x11 | (0x22 << 8) | (0x33 << 16) | (255 << 24)) | 0);
+    assert.equal(packCssColor('rgba(1, 2, 3, 0.5)'), (1 | (2 << 8) | (3 << 16) | (128 << 24)) | 0);
+    assert.equal(packCssColor('rgb(4, 5, 6)'), (4 | (5 << 8) | (6 << 16) | (255 << 24)) | 0);
+    assert.equal(packCssColor('garbage'), (255 << 24) | 0);
+    assert.equal(r.renderer.resolveColor('var(--map-own, #ec4899)'), packCssColor('#112233'));
+});
+
+test('the tooltip is placed where C# says', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.setTooltip('<b>x</b>');
+
+    r.renderer.placeTooltip(100, 50);
+
+    const tooltip = r.created.find((e) => e.className === 'leaflet-tooltip leaflet-tooltip-top');
+    assert.equal(tooltip.style.transform, 'translate3d(40px, 10px, 0)');
+});
+
+test('unmount takes everything down, leaves the page\'s element as it was and hands the GPU memory back', async () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.requestFrame();
+
+    r.renderer.unmount();
+
+    assert.equal(globalThis.__onaMap, undefined);
+    assert.equal((await sampleMemory()).textureBytes, null);
+    assert.equal(globalThis.__onaBenchProviders.pendingTiles, null);
+    assert.equal(r.parent.children.length, 0);
+    assert.equal(r.pendingFrames(), 0);
+    assert.ok(r.gl.calls.some((c) => c[0] === 'loseContext'));
+    assert.equal(r.canvas.listeners.size, 0);
+});
+
+test('unmount releases only its own providers: a newer map\'s stay', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const newer = () => 1;
+    setPendingTilesProvider(newer);
+
+    r.renderer.unmount();
+
+    assert.equal(globalThis.__onaBenchProviders.pendingTiles, newer);
+});
+
+const R8 = 1;
+const NEAREST = 0;
+
+test('created textures: the GPU\'s limit, not the atlas cap; made, filled and freed; counted for the bench', async () => {
+    const r = rig({ gl: { maxTextureSize: 8192 } });
+    r.renderer.mount('map');
+
+    assert.equal(r.renderer.maxTextureSize(), 8192);
+    assert.equal(r.renderer.createTexture(5, 1024, 8192, R8, NEAREST), true);
+    assert.equal(r.renderer.createTexture(6, 8193, 4, R8, NEAREST), false);
+    r.renderer.updateTextureRows(5, 10, 2, memoryView(new Uint8Array(2048)));
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 1);
+    assert.equal((await sampleMemory()).textureBytes, 1024 * 8192);
+
+    r.renderer.freeTexture(5);
+    assert.equal((await sampleMemory()).textureBytes, 0);
+    assert.equal(r.renderer.textures.size, 0);
+});
+
+test('a lost context forgets the created textures (their owners make them again) and makes none until restored', async () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.createTexture(5, 16, 16, R8, NEAREST);
+    const deletes = r.gl.calls.filter((c) => c[0] === 'deleteTexture').length;
+
+    r.canvas.fire('webglcontextlost');
+
+    assert.equal(r.renderer.textures.size, 0);
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length, deletes, 'not deleted: gone with the context');
+    assert.equal((await sampleMemory()).textureBytes, 0);
+    assert.equal(r.renderer.createTexture(5, 16, 16, R8, NEAREST), false);
+    r.renderer.updateTextureRows(5, 0, 1, memoryView(new Uint8Array(16)));
+    r.renderer.freeTexture(5);
+    assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 0);
+
+    r.canvas.fire('webglcontextrestored');
+    assert.equal(r.renderer.createTexture(5, 16, 16, R8, NEAREST), true);
+});
+
+test('unmount deletes the created textures it holds', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.createTexture(5, 16, 16, R8, NEAREST);
+    const texture = r.renderer.textures.get(5).texture;
+
+    r.renderer.unmount();
+
+    assert.ok(r.gl.calls.some((c) => c[0] === 'deleteTexture' && c[1] === texture.id));
+});
+
+test('a slot colour matrix outlives a context loss: the restored programs draw with it', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const matrix = Float32Array.from({ length: 20 }, (_, i) => (i % 6 === 0 ? 0.5 : 0));
+    r.renderer.setSlotColorMatrix(5, memoryView(matrix));
+    r.canvas.fire('webglcontextlost');
+    r.canvas.fire('webglcontextrestored');
+
+    r.renderer.uploadBatch(1, BATCH_LINES, 5, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS)));
+    assert.equal(r.renderer.batches.get(1).slot, 5, 'the slot lands on the batch');
+    r.renderer.setDrawOrder(memoryView(Int32Array.of(1)));
+    r.renderer.setCamera(0.5, 0.5, 1024, 0, 1, 800, 600);
+    r.renderer.draw();
+
+    const d = r.gl.draws.at(-1);
+    assert.equal(d.uniforms.get('u_batch')[3], 1);
+    assert.equal(d.uniforms.get('u_colorMatrix')[0], 0.5);
+    assert.throws(() => r.renderer.uploadBatch(2, BATCH_LINES, 12, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS))),
+        /no scene slot 12/);
+});

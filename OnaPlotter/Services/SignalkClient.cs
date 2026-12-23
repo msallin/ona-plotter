@@ -9,6 +9,7 @@ using OnaPlotter.Services.Json;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Signalk;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
 
@@ -34,16 +35,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// SignalK delta - even a 200-vessel bulk AIS push is single-digit KB.</summary>
     private const int MaxMessageBufferBytes = 4 * 1024 * 1024;
     private const int StaleDataThresholdSec = 5;
-
-    /// <summary>
-    /// Silence after which the socket is presumed half-open and torn down.
-    /// When an access point drops without a FIN, ReceiveAsync otherwise
-    /// waits for the browser's TCP timeout (minutes) while the helm sits
-    /// on frozen data. Far above the 1 s self tier so a GPS hiccup doesn't
-    /// churn the connection; a server with every source silent reconnects
-    /// once a minute, which only costs a resubscribe and the REST seeds.
-    /// </summary>
-    internal static readonly TimeSpan ReceiveWatchdog = TimeSpan.FromSeconds(60);
 
     /// <summary>
     /// Default SignalK subscription period for our standard paths:
@@ -178,16 +169,16 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // some AP plugins publish the target on the magnetic path
         // (helm steering by magnetic compass), others on true. The
         // extended HDG HUD surfaces whichever the bus actually carries.
-        "steering.autopilot.state",
-        "steering.autopilot.target.headingTrue",
-        "steering.autopilot.target.headingMagnetic",
-        "steering.autopilot.target.windAngleApparent",
+        Utilities.SkPaths.Steering.Autopilot.State,
+        Utilities.SkPaths.Steering.Autopilot.TargetHeadingTrue,
+        Utilities.SkPaths.Steering.Autopilot.TargetHeadingMagnetic,
+        Utilities.SkPaths.Steering.Autopilot.TargetWindAngleApparent,
         // Rudder angle. Spec path is steering.rudderAngle; some AP
         // plugins publish steering.autopilot.rudderAngle instead, so
         // we subscribe both and let NavigationData prefer the canonical
         // one.
-        "steering.rudderAngle",
-        "steering.autopilot.rudderAngle",
+        Utilities.SkPaths.Steering.RudderAngle,
+        Utilities.SkPaths.Steering.Autopilot.RudderAngle,
         // Tidal current: drift + set, used for the map arrow overlay.
         Utilities.SkPaths.Environment.Current.SetTrue,
         Utilities.SkPaths.Environment.Current.Drift,
@@ -504,14 +495,15 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     public bool IsConnected { get; private set; }
 
     /// <summary>
-    /// UTC ticks of the last websocket message received (any type, including heartbeats).
+    /// UTC ticks of the last websocket message received (any type, including heartbeats)
+    /// that proves the link (<see cref="OnResumed"/>).
     /// Uses <see cref="Interlocked"/> for thread-safe cross-thread reads.
     /// </summary>
     private long _lastMessageTicks;
 
     /// <summary>
-    /// Returns true when the websocket is open but no message has arrived
-    /// for more than 5 seconds.
+    /// Returns true when the websocket is open but no message that proves
+    /// the link has arrived for more than 5 seconds.
     /// </summary>
     public bool IsDataStale => IsConnected
         && (_time.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastMessageTicks)) > StaleDataThresholdSec * TimeSpan.TicksPerSecond;
@@ -533,18 +525,28 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private readonly InstrumentFreshnessWatch _freshness;
     private CancellationTokenSource? _cts;
     private Task? _receiveLoop;
-    private ClientWebSocket? _ws;
+    private readonly Func<Uri, CancellationToken, Task<WebSocket>> _connect;
+    private WebSocket? _ws;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     // Fired when the user pokes "Reconnect now" via <see cref="ReconnectNow"/>.
     // The reconnect loop breaks its backoff Task.Delay on this token and
-    // resets backoffMs so the next connect attempt is immediate.
+    // resets the backoff so the next connect attempt is immediate.
     private CancellationTokenSource? _backoffCts;
 
     // Set by HandleBaseUrlChanged, cleared at the start of each connect
     // attempt; a set flag after the handshake means the socket was opened
     // with a URL or token that is already out of date.
     private bool _reconnectRequested;
+
+    // The current attempt's, from its connect to its drop; null in the
+    // backoff between two.
+    private StreamWatchdog? _watchdog;
+    // The id, quoted, of the query that OnResumed sent and that this
+    // connection has not answered: until then what arrives may have waited
+    // in the browser since before the sleep. Null otherwise.
+    private byte[]? _awaitedReply;
+    private int _resumes;
 
     // Extra paths subscribed to by the RawStream page (re-applied on reconnect).
     private readonly HashSet<string> _extraPaths = [];
@@ -556,20 +558,37 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         RadarStateStore radarState,
         TimeProvider time,
         ITokenStore? tokens = null)
+        : this(baseUrl, loggerFactory, data, track, ais, http, settings, serverNotifs, atons, radarState, time, tokens,
+            WebSocketCancellation.ConnectClientAsync)
     {
+    }
+
+    /// <summary>Tests: <paramref name="connect"/> stands in for the
+    /// <see cref="ClientWebSocket"/> handshake and returns the open socket.</summary>
+    internal SignalkClient(ISignalKBaseUrl baseUrl, ILoggerFactory loggerFactory,
+        NavigationData data, TrackBuffer track, AisStore ais, HttpClient http, IAppSettings settings,
+        ServerNotificationStore serverNotifs,
+        AtonStore atons,
+        RadarStateStore radarState,
+        TimeProvider time,
+        ITokenStore? tokens,
+        Func<Uri, CancellationToken, Task<WebSocket>> connect)
+    {
+        _connect = connect;
         var logger = loggerFactory.CreateLogger<SignalkClient>();
         _logger = logger;
         _data = data;
         _data.Logger = loggerFactory.CreateLogger<NavigationData>();
         _baseUrl = baseUrl;
         _time = time;
-        _dispatcher = new SignalkDeltaDispatcher(data, track, ais, atons, serverNotifs, radarState, time, logger);
+        _dispatcher = new SignalkDeltaDispatcher(data, track, ais, atons, serverNotifs, radarState, time, logger,
+            onHelloWrong: MeasureServerClockAgain);
         _seeding = new SignalkConnectSeeding(http, baseUrl, data, ais,
             setSelfContext: _dispatcher.SetSelfContext,
             onDataChanged: RaiseDataChanged,
             loggerFactory);
         _headingPreference = new HeadingPreferenceSync(settings, data, RaiseDataChanged);
-        _freshness = new InstrumentFreshnessWatch(data, time, RaiseFreshnessChanged);
+        _freshness = new InstrumentFreshnessWatch(data, time, Resume, RaiseFreshnessChanged);
 
         // The WS URL is resolved per connect attempt against
         // _baseUrl.StreamUri() so a runtime origin change (helm flips
@@ -591,15 +610,70 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
     private void RaiseDataChanged() => OnDataChanged?.Invoke();
 
-    /// <summary>The page became visible again. iOS may have suspended it
-    /// (and its monotonic clock) for any length of time: every instrument
+    /// <summary>The page became visible again: <see cref="Resume"/>, unless
+    /// the clocks told of that waking already.</summary>
+    public void OnResumed() => _freshness.Resumed();
+
+    /// <summary>The page became visible again, or the device woke with the
+    /// page showing (<see cref="InstrumentFreshnessWatch.LookForSleep"/>).
+    /// iOS may have suspended it (and its monotonic clock) for any length of
+    /// time: every instrument
     /// reads stale until fresh data arrives, aged by the missed time
     /// (<see cref="NavigationData.Resume"/>), and the views and alarms
-    /// hear of it at once.</summary>
-    public void OnResumed()
+    /// hear of it at once. A reconnect waiting out its backoff goes now. A
+    /// connection, or a handshake under way, must prove itself
+    /// (<see cref="StreamWatchdog"/>) or is made again at once.
+    /// <para>The proof of an open one is the server's answer to a request
+    /// query. All the browser had queued comes before that answer, so until
+    /// then no reading counts as live. Nor does each source's next one: a
+    /// server whose socket was full sends the last values it kept only once
+    /// that is drained, which can be after the answer.
+    /// <code>
+    /// -> {"requestId":"ona-resume-1","query":true}
+    /// &lt;- the deltas from before the sleep               provisional
+    /// &lt;- {"requestId":"ona-resume-1","statusCode":404}   the link lives
+    /// &lt;- the next delta of each source                   provisional
+    /// &lt;- the ones after it                               live
+    /// </code></para></summary>
+    private void Resume()
     {
         _data.Resume();
+        if (_watchdog is { } link)
+        {
+            link.Suspected();
+            if (_ws is not null) _ = QueryLinkAsync();
+        }
+        else
+        {
+            ReconnectNow();
+        }
         RaiseFreshnessChanged();
+    }
+
+    private async Task QueryLinkAsync()
+    {
+        // No request has this id, which the server answers with a 404. A
+        // number of its own per resume: an answer to an earlier resume
+        // proves nothing about this one.
+        string id = $"ona-resume-{++_resumes}";
+        _awaitedReply = Encoding.UTF8.GetBytes($"\"{id}\"");
+        _data.BeginBacklog();
+        try
+        {
+            await SendRawAsync(JsonSerializer.Serialize(
+                new SignalkRequestQuery(id, Query: true), OnaJsonContext.Default.SignalkRequestQuery));
+        }
+        catch (Exception ex)
+        {
+            // The receive loop, or the watchdog, ends such a connection.
+            _logger.LogWarning("Query of the SignalK link after a resume failed: {Message}", ex.Message);
+        }
+    }
+
+    private void EndBacklog(bool linkLives)
+    {
+        _awaitedReply = null;
+        _data.EndBacklog(linkLives);
     }
 
     /// <summary>An instrument turned stale: a data change like any delta.
@@ -629,17 +703,17 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
     private async Task ReceiveLoopAsync(CancellationToken ct)
     {
-        int backoffMs = InitialBackoffMs;
+        int backoffLevel = 1;
 
         while (!ct.IsCancellationRequested)
         {
-            using var ws = new ClientWebSocket();
             // Ends this connection's REST seeds and the periodic name
             // re-seed when the socket drops, so reconnects don't stack
             // loops or let an old connection's snapshot land late.
             using var connectionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            // Re-armed per frame; fires after ReceiveWatchdog of silence.
-            using var receiveCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            using var watchdog = new StreamWatchdog(_time, ct);
+            // A link that a resumed page found dead is made again at once.
+            double RetryMs() => watchdog.Suspect ? 0 : Backoff.Delay(InitialBackoffMs, backoffLevel, MaxBackoffMs);
             // Resolve the current URL at attempt-time, not at ctor
             // time, so a Standalone-mode toggle / URL edit picks up on
             // the next loop turn without a restart. Token also
@@ -647,6 +721,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             // reconnects, we pick up the new auth state without
             // touching this code path.
             Volatile.Write(ref _reconnectRequested, false);
+            _watchdog = watchdog;
             var wsUri = AppendTokenIfPresent(_baseUrl.StreamUri());
             try
             {
@@ -655,7 +730,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 // who runs a screen recording for support.
                 _logger.LogInformation("Connecting to SignalK at {Uri}",
                     RedactTokenForLog(wsUri));
-                await ws.ConnectAsync(wsUri, ct);
+                using var ws = await _connect(wsUri, watchdog.Token);
+                using var abort = ws.AbortWhenCancelled(watchdog.Token);
                 if (Volatile.Read(ref _reconnectRequested))
                 {
                     // The URL or token changed while the handshake was in
@@ -665,11 +741,12 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                     _logger.LogInformation("SignalK URL or token changed during connect; reconnecting");
                     continue;
                 }
+                watchdog.Proved();
                 _ws = ws;
                 _logger.LogInformation("Connected to SignalK");
                 MarkConnectionOpened();
                 OnConnectionChanged?.Invoke();
-                backoffMs = InitialBackoffMs;
+                backoffLevel = 1;
 
                 // One Signal K subscribe message per tier with the
                 // matching (context, period, policy). Tier order is
@@ -703,8 +780,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
                 while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
-                    receiveCts.CancelAfter(ReceiveWatchdog);
-                    var result = await ws.ReceiveAsync(buffer, receiveCts.Token);
+                    var result = await ws.ReceiveAsync(buffer, watchdog.Token);
+                    watchdog.Heard();
 
                     if (result.MessageType == WebSocketMessageType.Close)
                         break;
@@ -732,24 +809,22 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                     }
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            // Whatever the exception: a cancelled connect or receive throws
+            // what its socket makes of the abort.
+            catch (Exception) when (ct.IsCancellationRequested)
             {
-                // _ws stays referenced until the finally clears it;
-                // keep the convention that _ws is null only when there's
-                // no usable socket so concurrent SendAsync paths don't
-                // race on a half-aborted instance.
-                _ws = null;
                 IsConnected = false;
                 return;
             }
-            catch (OperationCanceledException) when (receiveCts.IsCancellationRequested)
+            catch (Exception ex) when (watchdog.Expired)
             {
-                _logger.LogWarning("No SignalK data for {Seconds}s - presuming a dead link, reconnecting in {BackoffMs}ms",
-                    ReceiveWatchdog.TotalSeconds, backoffMs);
+                string missing = _ws is null ? "answer to the connect" : watchdog.Suspect ? "answer after a resume" : "data";
+                _logger.LogWarning(ex, "No {Missing} from SignalK for {Seconds}s - presuming a dead link, reconnecting in {BackoffMs}ms",
+                    missing, watchdog.Limit.TotalSeconds, RetryMs());
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "SignalK connection lost, reconnecting in {BackoffMs}ms", backoffMs);
+                _logger.LogWarning(ex, "SignalK connection lost, reconnecting in {BackoffMs}ms", RetryMs());
             }
             finally
             {
@@ -759,8 +834,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 // _ws referencing an aborted socket. The State==Open guard
                 // inside Send* is otherwise a tight race with the throw.
                 _ws = null;
+                _watchdog = null;
+                EndBacklog(linkLives: false);
                 connectionCts.Cancel();
             }
+            double retryMs = RetryMs();
             IsConnected = false;
             _dispatcher.ResetOnDisconnect();
             OnConnectionChanged?.Invoke();
@@ -775,8 +853,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _backoffCts.Token);
             try
             {
-                await Task.Delay(backoffMs, linked.Token);
-                backoffMs = Math.Min(backoffMs * 2, MaxBackoffMs);
+                await Task.Delay(TimeSpan.FromMilliseconds(retryMs), _time, linked.Token);
+                backoffLevel = retryMs == 0 ? 1 : backoffLevel + 1;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -787,7 +865,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 // User tapped Reconnect now - break out of the delay and
                 // retry immediately. Reset the backoff so the next drop
                 // doesn't inherit a fast-retry cadence.
-                backoffMs = InitialBackoffMs;
+                backoffLevel = 1;
             }
         }
     }
@@ -819,13 +897,29 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // Covers a change that lands while ConnectAsync is pending: _ws is
         // still null and there is no backoff to cancel.
         Volatile.Write(ref _reconnectRequested, true);
+        AbortSocket();
+        try { _backoffCts?.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    private void AbortSocket()
+    {
         try { _ws?.Abort(); }
         catch (ObjectDisposedException) { }
         catch (Exception ex)
         {
-            _logger.LogWarning("WS abort during URL change failed: {Message}", ex.Message);
+            _logger.LogWarning("Abort of the SignalK socket failed: {Message}", ex.Message);
         }
-        try { _backoffCts?.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>The server's clock or this device's was set, or its hello
+    /// was late (<see cref="ServerClockWatch"/>). Only the hello of a connection
+    /// tells the server's time.</summary>
+    private void MeasureServerClockAgain()
+    {
+        _logger.LogInformation("The time SignalK told when connecting no longer holds; reconnecting to compare the clocks again");
+        // A suspect link is made again without a backoff.
+        _watchdog?.Suspected();
+        AbortSocket();
     }
 
     /// <summary>Append <c>&amp;token=&lt;jwt&gt;</c> to the WS URL when
@@ -908,13 +1002,21 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
     /// <summary>
     /// Hot path: invoked once per fully-assembled WebSocket frame.
-    /// Stamps liveness, feeds the RawStream subscriber, hands the
+    /// Stamps liveness (not with what may have waited in the browser since
+    /// before a sleep), feeds the RawStream subscriber, hands the
     /// frame to the dispatcher and raises <see cref="OnDataChanged"/>
     /// when own-boat state moved.
     /// </summary>
     internal void ProcessMessageBytes(ReadOnlySpan<byte> utf8Bytes)
     {
-        Interlocked.Exchange(ref _lastMessageTicks, _time.GetUtcNow().UtcTicks);
+        _freshness.LookForSleep();
+        if (_awaitedReply is { } id && utf8Bytes.IndexOf(id) >= 0)
+        {
+            EndBacklog(linkLives: true);
+            _watchdog?.Proved();
+        }
+        if (_awaitedReply is null)
+            Interlocked.Exchange(ref _lastMessageTicks, _time.GetUtcNow().UtcTicks);
 
         // OnRawMessage is the RawStream debug page subscription; only
         // allocate the UTF-16 string when someone is actually listening.
@@ -1026,7 +1128,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         {
             if (_ws is null || _ws.State != WebSocketState.Open) return;
             var bytes = Encoding.UTF8.GetBytes(json);
-            var ct = _cts?.Token ?? CancellationToken.None;
+            // A send that hangs on a dead link ends with it, and frees the
+            // lock for the next one.
+            var ct = _watchdog?.Token ?? CancellationToken.None;
             await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
         }
         finally

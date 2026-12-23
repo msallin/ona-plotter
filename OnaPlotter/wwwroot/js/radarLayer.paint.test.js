@@ -3,46 +3,77 @@
 // changes, centre, angle validation, palette, antenna anchor, the
 // heading policy and the stream states reported to C#.
 // Spokes go through the real protobuf decoder over a fake socket and
-// land in a real ImageData-shaped buffer.
+// land in a real ImageData-shaped buffer; a fake map host stands in for
+// the chart, so no Leaflet is loaded.
 // Run with: node --test OnaPlotter/wwwroot/js/radarLayer.paint.test.js
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-// --- Leaflet / DOM / socket stubs ---------------------------------------
+// --- Map host / DOM / socket stubs --------------------------------------
 
-const leaflet = { anchors: [], groups: [], layers: [] };
-class FakeGeoLayer {
-    constructor(canvas, lat, lon, range) {
-        leaflet.anchors.push({ lat, lon, range });
-        leaflet.layers.push(this);
-    }
-    addTo() { return this; }
-    remove() { this.removed = true; }
-    updateAnchor(lat, lon, range) { leaflet.anchors.push({ lat, lon, range }); }
+// Records what every overlay's map host was asked to show, across the
+// overlays of a test: each attach and updateAnchor (anchors), each
+// attached canvas (canvases) and each ring set (ringSets; moveRings
+// recentres the newest of that host's sets).
+const mapRecords = { anchors: [], canvases: [], ringSets: [] };
+// Metres per screen pixel at zoom 15 (Web Mercator, 256 px tiles):
+// ~4.7 m at latitude 10.
+const metresPerPixelZoom15 = (lat) => 40_075_016.686 / 256 * Math.cos(lat * Math.PI / 180) / 2 ** 15;
+/** A map host (see radarHost.leaflet.js) that records into mapRecords. */
+function fakeMapHost(overrides = {}) {
+    let canvas = null;
+    let rings = null;
+    const host = {
+        zooming: false,
+        disposed: false,
+        attach(el, lat, lon, range) {
+            canvas = { el, removed: false };
+            mapRecords.canvases.push(canvas);
+            mapRecords.anchors.push({ lat, lon, range });
+        },
+        updateAnchor(lat, lon, range) { mapRecords.anchors.push({ lat, lon, range }); },
+        setRings(spec) {
+            if (rings) rings.removed = true;
+            rings = null;
+            if (!spec) return;
+            rings = { latlng: [spec.lat, spec.lon], color: spec.color, rings: spec.rings, removed: false };
+            mapRecords.ringSets.push(rings);
+        },
+        // As the Leaflet host: no rings, nothing to move.
+        moveRings(lat, lon) {
+            if (!rings) return;
+            rings.latlng = [lat, lon];
+        },
+        detach() {
+            if (canvas) canvas.removed = true;
+            canvas = null;
+            host.setRings(null);
+        },
+        dispose() { host.detach(); host.disposed = true; },
+        isAlive: () => true,
+        isZooming: () => host.zooming,
+        // The overlay's zoom-end listener; endZoom(zoom) changes the
+        // pixel size and fires it, as the Leaflet host does on zoomend.
+        zoomEnd: null,
+        onZoomEnd(fn) {
+            host.zoomEnd = fn;
+            return () => { if (host.zoomEnd === fn) host.zoomEnd = null; };
+        },
+        metresPerPixel: metresPerPixelZoom15,
+        ...overrides,
+    };
+    return host;
 }
-const addable = (o) => Object.assign(o, {
-    addTo(group) { group.layers?.push(this); return this; },
-    setLatLng(ll) { this.latlng = ll; },
-});
-globalThis.L = {
-    Layer: { extend: () => FakeGeoLayer },
-    layerGroup() {
-        const g = { layers: [], addTo() { return this; }, remove() { this.removed = true; } };
-        leaflet.groups.push(g);
-        return g;
-    },
-    circle: (latlng, opts) => addable({ kind: 'circle', latlng, opts }),
-    marker: (latlng, opts) => addable({ kind: 'marker', latlng, opts }),
-    divIcon: (o) => o,
-};
 globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
 
 const contexts = [];
 globalThis.document = {
     createElement: () => ({
         style: {},
-        classList: { add() {} },
+        // The classes added to the canvas, in order.
+        classes: [],
+        get classList() { return { add: (c) => this.classes.push(c) }; },
         getContext: () => {
             // `screen` mirrors what the browser would show: only
             // putImageData's dirty rect and clearRect reach it.
@@ -82,11 +113,9 @@ class FakeSocket {
 globalThis.WebSocket = FakeSocket;
 
 const radar = await import('./radarLayer.js');
-const {
-    overlayFor, pixelPriority, STALE_MS, DEAD_SOCKET_MS, ANTENNA_REPOSITION_MIN_MS, THROUGHPUT_REOPEN_MS,
-} = radar._internal;
-// Zoom 15: ~4.7 m per screen pixel at latitude 10.
-const map = { on() {}, off() {}, getPanes: () => ({ overlayPane: {} }), getZoom: () => 15 };
+const { overlayFor, ANTENNA_REPOSITION_MIN_MS } = radar._internal;
+const { pixelPriority } = await import('./radarPaint.js');
+const { STALE_MS, DEAD_SOCKET_MS, THROUGHPUT_REOPEN_MS } = await import('./radarSpokeSocket.js');
 
 // --- Spoke encoding (RadarMessage.spokes = field 2) ---------------------
 
@@ -180,9 +209,10 @@ const legend = {
 };
 
 let nextId = 0;
-function start(extra = {}) {
+function start(extra = {}, hostOverrides = {}) {
     const radarId = `r${nextId++}`;
-    radar.enableRadarOverlay({ map }, {
+    const mapHost = fakeMapHost(hostOverrides);
+    radar.enableRadarOverlay({ mapHost }, {
         radarId, spokeDataUrl: 'ws://radar', spokesPerRevolution: 64,
         maxSpokeLength: 16, range: 1000, legend, ...extra,
     });
@@ -199,7 +229,7 @@ function start(extra = {}) {
         for (let i = 3; i < ctx.img.data.length; i += 4) if (ctx.img.data[i]) n++;
         return n;
     };
-    return { radarId, rec, ctx, word, lit, litCount, screenLit, socket: sockets.at(-1) };
+    return { radarId, rec, ctx, word, lit, litCount, screenLit, mapHost, socket: sockets.at(-1) };
 }
 
 beforeEach(() => {
@@ -209,9 +239,9 @@ beforeEach(() => {
     radar.setBoatState(null, null, 0);
     radar.setRadarBearingCorrection(0);
     radar.setRadarUseWireBearing(false);
-    leaflet.anchors.length = 0;
-    leaflet.groups.length = 0;
-    leaflet.layers.length = 0;
+    mapRecords.anchors.length = 0;
+    mapRecords.canvases.length = 0;
+    mapRecords.ringSets.length = 0;
     socketLogs.length = 0;
 });
 
@@ -330,7 +360,7 @@ test('a coarse radar paints sub-rays: a full sweep leaves no hole', () => {
 test('a wire range change mid-batch clears, rescales and redraws the rings', () => {
     radar.setBoatState(10, 20, 0);
     const o = start();
-    const groupsBefore = leaflet.groups.length;
+    const groupsBefore = mapRecords.ringSets.length;
     send(
         { angle: 16, range: 1000, data: cells(16, { 15: 4 }) },
         { angle: 48, range: 2000, data: cells(16, { 15: 4 }) },
@@ -339,10 +369,10 @@ test('a wire range change mid-batch clears, rescales and redraws the rings', () 
     assert.equal(o.rec.wireRange, 2000);
     assert.equal(o.lit(7, 4), false, 'the old-scale echo is cleared');
     assert.equal(o.lit(0, 4), true, 'the later spoke paints at the new scale');
-    assert.equal(leaflet.groups.length, groupsBefore + 1, 'rings rebuilt once');
-    const outer = leaflet.groups.at(-1).layers.filter(l => l.kind === 'circle').at(-1);
-    assert.equal(outer.opts.radius, 2000, 'outer ring = wire range');
-    assert.equal(leaflet.anchors.at(-1).range, 2000);
+    assert.equal(mapRecords.ringSets.length, groupsBefore + 1, 'rings rebuilt once');
+    const outer = mapRecords.ringSets.at(-1).rings.at(-1);
+    assert.deepEqual(outer, { radiusM: 2000, active: true }, 'outer ring = wire range');
+    assert.equal(mapRecords.anchors.at(-1).range, 2000);
 });
 
 test('the control range sizes the canvas only until a wire range is known', () => {
@@ -350,13 +380,13 @@ test('the control range sizes the canvas only until a wire range is known', () =
     const o = start();
     radar.setRadarRange(o.radarId, 1500);
     assert.equal(o.rec.range, 1500, 'honoured before the first spoke');
-    assert.equal(leaflet.groups.at(-1).layers.filter(l => l.kind === 'circle').at(-1).opts.radius, 1500);
+    assert.equal(mapRecords.ringSets.at(-1).rings.at(-1).radiusM, 1500);
 
     send({ angle: 16, range: 2000, data: cells(16, { 15: 4 }) });
-    const groups = leaflet.groups.length;
+    const groups = mapRecords.ringSets.length;
     radar.setRadarRange(o.radarId, 3000);
     assert.equal(o.rec.range, 2000, 'ignored once the wire range is known');
-    assert.equal(leaflet.groups.length, groups, 'rings untouched');
+    assert.equal(mapRecords.ringSets.length, groups, 'rings untouched');
     assert.equal(o.lit(7, 4), true, 'picture kept');
 });
 
@@ -380,11 +410,11 @@ test('the spoke sequence starts over before the stamp overflows', () => {
     const o = start();
     send({ angle: 50, range: 1000, data: cells(16) });
     // Next wrap would push sweep * spokes past 2^32.
-    o.rec.sweep = 2 ** 32 / 64 - 1;
+    o.rec.painter.sweep = 2 ** 32 / 64 - 1;
     send({ angle: 60, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.litCount(), 1);
     send({ angle: 16, range: 1000, data: cells(16) });
-    assert.equal(o.rec.sweep, 1);
+    assert.equal(o.rec.painter.sweep, 1);
     // The echo stamped with a huge sequence number still clears one
     // revolution on.
     send({ angle: 60, range: 1000, data: cells(16) });
@@ -398,14 +428,14 @@ test('same-range spokes of different lengths share one picture', () => {
     radar.setBoatState(10, 20, 0);
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const groups = leaflet.groups.length;
+    const groups = mapRecords.ringSets.length;
     send({ angle: 48, range: 1000, data: cells(8, { 7: 4 }) });
     send({ angle: 32, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.lit(7, 4), true, 'long spoke kept');
     assert.equal(o.lit(0, 4), true, 'short spoke painted at the edge');
     assert.equal(o.lit(4, 7), true, 'long spoke after it painted');
     assert.equal(o.litCount(), 3);
-    assert.equal(leaflet.groups.length, groups);
+    assert.equal(mapRecords.ringSets.length, groups);
 });
 
 test('a range change mid-frame discards what the frame painted before it', () => {
@@ -425,7 +455,7 @@ test('a spoke without data is skipped', () => {
     const o = start();
     send({ angle: 16, range: 2000, data: [] });
     assert.equal(o.rec.wireRange, 0);
-    assert.equal(o.rec.lastWireAngle, -1);
+    assert.equal(o.rec.painter.lastWireAngle, -1);
 });
 
 test('a spoke without a range paints at the current geometry', () => {
@@ -481,37 +511,37 @@ test('palette: every normal return shows by default', () => {
 
 test('palette: the clutter filter hides bytes below mediumReturn only', () => {
     const o = start({ maxSpokeLength: 32, clutterFilter: true });
-    const rgba = o.rec.byteToRgba32;
+    const rgba = o.rec.painter.byteToRgba32;
     assert.equal(rgba[1], 0);
     assert.equal(rgba[2], 0);
     assert.notEqual(rgba[3], 0, 'mediumReturn itself shows');
     assert.notEqual(rgba[5], 0, 'target border untouched');
     assert.notEqual(rgba[6], 0, 'doppler untouched');
-    assert.equal(o.rec.bytePriority[1], 0, 'a hidden byte never wins a reduction');
+    assert.equal(o.rec.painter.bytePriority[1], 0, 'a hidden byte never wins a reduction');
     // Toggle off at runtime.
     radar.setRadarClutterFilter(false);
-    assert.notEqual(o.rec.byteToRgba32[1], 0);
+    assert.notEqual(o.rec.painter.byteToRgba32[1], 0);
 });
 
 test('palette: setRadarClutterFilter applies to running and new overlays', () => {
     const a = start();
     radar.setRadarClutterFilter(true);
-    assert.equal(a.rec.byteToRgba32[1], 0);
+    assert.equal(a.rec.painter.byteToRgba32[1], 0);
     const b = start();
-    assert.equal(b.rec.byteToRgba32[1], 0);
+    assert.equal(b.rec.painter.byteToRgba32[1], 0);
 });
 
 test('palette: the fallback palette treats bytes 1-4 as weak', () => {
     const o = start({ legend: undefined, clutterFilter: true });
-    assert.equal(o.rec.byteToRgba32[4], 0);
-    assert.notEqual(o.rec.byteToRgba32[5], 0);
-    assert.equal(o.rec.bytePriority[16], pixelPriority('targetBorder', 16), 'fallback target border');
+    assert.equal(o.rec.painter.byteToRgba32[4], 0);
+    assert.notEqual(o.rec.painter.byteToRgba32[5], 0);
+    assert.equal(o.rec.painter.bytePriority[16], pixelPriority('targetBorder', 16), 'fallback target border');
 });
 
 test('palette: a zero-alpha entry is fully transparent', () => {
     const o = start({ legend: { pixels: [{ type: 'normal', color: '#00000000' }, { type: 'normal', color: '#11223300' }] } });
-    assert.equal(o.rec.byteToRgba32[1], 0);
-    assert.equal(o.rec.bytePriority[1], 0);
+    assert.equal(o.rec.painter.byteToRgba32[1], 0);
+    assert.equal(o.rec.painter.bytePriority[1], 0);
 });
 
 test('priority order: border > doppler > strong > weak > history > none', () => {
@@ -525,20 +555,37 @@ test('priority order: border > doppler > strong > weak > history > none', () => 
     assert.equal(pixelPriority('static', 9), pixelPriority('normal', 9), 'unknown type ranks as normal');
 });
 
+test('the canvas goes on the chart once, with the radar-overlay class and the overlay opacity', () => {
+    radar.setBoatState(10, 20, 0);
+    start({ opacity: 0.4 });
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
+    radar.setBoatState(10.001, 20, 0);
+    assert.equal(mapRecords.canvases.length, 1);
+    const canvas = mapRecords.canvases[0].el;
+    assert.deepEqual(canvas.classes, ['radar-overlay']);
+    assert.equal(canvas.style.opacity, '0.4');
+
+    // The default opacity when the start config names none.
+    start();
+    radar.setBoatState(10.002, 20, 0);
+    assert.equal(mapRecords.canvases.at(-1).el.style.opacity, '0.75');
+});
+
 test('antenna position from the spokes anchors canvas and rings', () => {
     radar.setBoatState(10, 20, 0);
     const o = start();
     // ~40 m from the boat's reported position.
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }), lat: 10.0002, lon: 20.0003 });
     assert.deepEqual(o.rec.antenna, { lat: 10.0002, lon: 20.0003 });
-    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10.0002, lon: 20.0003 });
-    const ring = leaflet.groups.at(-1).layers.find(l => l.kind === 'circle');
+    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10.0002, lon: 20.0003 });
+    const ring = mapRecords.ringSets.at(-1);
     assert.deepEqual(ring.latlng, [10.0002, 20.0003]);
 
     // Sub-metre jitter does not move anything.
-    const anchors = leaflet.anchors.length;
+    const anchors = mapRecords.anchors.length;
     send({ angle: 17, range: 1000, data: cells(16), lat: 10.000201, lon: 20.0003 });
-    assert.equal(leaflet.anchors.length, anchors);
+    assert.equal(mapRecords.anchors.length, anchors);
     assert.deepEqual(o.rec.antenna, { lat: 10.000201, lon: 20.0003 }, 'recorded for the next reposition');
 });
 
@@ -550,30 +597,30 @@ test('under way the antenna moves the canvas once per screen pixel, at most four
     radar.setBoatState(10, 20, 0);
     start();
     send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
-    const anchors = leaflet.anchors.length;
-    const ring = leaflet.groups.at(-1).layers.find(l => l.kind === 'circle');
+    const anchors = mapRecords.anchors.length;
+    const ring = mapRecords.ringSets.at(-1);
     const north = (metres) => 10 + metres / 111_320;
 
     // 2 m: under a pixel, nothing moves.
     clock += 300;
     send({ angle: 17, range: 1000, data: cells(16), lat: north(2), lon: 20 });
-    assert.equal(leaflet.anchors.length, anchors);
+    assert.equal(mapRecords.anchors.length, anchors);
 
     // 6 m: a pixel and more, canvas and rings follow.
     clock += 300;
     send({ angle: 18, range: 1000, data: cells(16), lat: north(6), lon: 20 });
-    assert.equal(leaflet.anchors.length, anchors + 1);
-    assert.equal(leaflet.anchors.at(-1).lat, north(6));
+    assert.equal(mapRecords.anchors.length, anchors + 1);
+    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
     assert.deepEqual(ring.latlng, [north(6), 20]);
 
     // Another 6 m inside the window waits for the next frame after it.
     clock += ANTENNA_REPOSITION_MIN_MS - 1;
     send({ angle: 19, range: 1000, data: cells(16), lat: north(12), lon: 20 });
-    assert.equal(leaflet.anchors.length, anchors + 1);
+    assert.equal(mapRecords.anchors.length, anchors + 1);
     clock += 1;
     send({ angle: 20, range: 1000, data: cells(16), lat: north(13), lon: 20 });
-    assert.equal(leaflet.anchors.length, anchors + 2);
-    assert.equal(leaflet.anchors.at(-1).lat, north(13));
+    assert.equal(mapRecords.anchors.length, anchors + 2);
+    assert.equal(mapRecords.anchors.at(-1).lat, north(13));
 });
 
 test('a boat fix places the canvas at the latest antenna position', (t) => {
@@ -582,13 +629,136 @@ test('a boat fix places the canvas at the latest antenna position', (t) => {
     radar.setBoatState(10, 20, 0);
     start();
     send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
-    // Under a pixel: recorded, not placed.
+    const north = (metres) => 10 + metres / 111_320;
     clock += 300;
-    send({ angle: 17, range: 1000, data: cells(16), lat: 10.00001, lon: 20 });
-    assert.equal(leaflet.anchors.at(-1).lat, 10);
+    send({ angle: 17, range: 1000, data: cells(16), lat: north(6), lon: 20 });
+    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
+    // Another six metres inside the antenna's rate window: recorded,
+    // not placed.
+    clock += 100;
+    send({ angle: 18, range: 1000, data: cells(16), lat: north(12), lon: 20 });
+    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
 
-    radar.setBoatState(10.00002, 20, 0);
-    assert.equal(leaflet.anchors.at(-1).lat, 10.00001);
+    radar.setBoatState(north(1), 20, 0);
+    assert.equal(mapRecords.anchors.at(-1).lat, north(12));
+});
+
+test('a fix under a screen pixel moves neither the canvas nor the rings', () => {
+    // Own boat at anchor: fixes jitter by a metre or two at radar rate;
+    // at zoom 15 a pixel is ~4.7 m, so nothing may touch the chart.
+    const o = start();
+    radar.setBoatState(10, 20, 0);
+    const anchors = mapRecords.anchors.length;
+    const ringSets = mapRecords.ringSets.length;
+    const ring = mapRecords.ringSets.at(-1);
+    const north = (metres) => 10 + metres / 111_320;
+    for (const m of [1, 2, -1.5, 3, 0.5]) radar.setBoatState(north(m), 20, 0);
+    assert.equal(mapRecords.anchors.length, anchors, 'canvas not moved');
+    assert.equal(mapRecords.ringSets.length, ringSets, 'rings not rebuilt');
+    assert.deepEqual(ring.latlng, [10, 20], 'rings not moved');
+    // A pixel's worth moves both, to the latest fix.
+    radar.setBoatState(north(6), 20, 0);
+    assert.equal(mapRecords.anchors.length, anchors + 1);
+    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
+    assert.deepEqual(ring.latlng, [north(6), 20]);
+    // A range change moves the canvas even without a pixel of travel.
+    radar.setRadarRange(o.radarId, 2000);
+    assert.equal(mapRecords.anchors.at(-1).range, 2000);
+});
+
+test('a fresh attach places the canvas once, without a second updateAnchor', () => {
+    start();
+    radar.setBoatState(10, 20, 0);
+    assert.equal(mapRecords.canvases.length, 1);
+    assert.equal(mapRecords.anchors.length, 1, 'attach only');
+});
+
+test('a host without onZoomEnd still starts the radar, with the sub-pixel gate off', () => {
+    const o = start({}, { onZoomEnd: undefined });
+    radar.setBoatState(10, 20, 0);
+    const anchors = mapRecords.anchors.length;
+    radar.setBoatState(10 + 1 / 111_320, 20, 0);
+    assert.equal(mapRecords.anchors.length, anchors + 1, 'a metre moves it: no zoom re-check to rely on');
+    assert.equal(radar.getActiveRadarCount() > 0, true);
+    radar.disableRadarOverlay(o.radarId);
+});
+
+test('disabling the overlay unsubscribes it from the host\'s zoom ends', () => {
+    const o = start();
+    assert.equal(typeof o.mapHost.zoomEnd, 'function');
+    radar.disableRadarOverlay(o.radarId);
+    assert.equal(o.mapHost.zoomEnd, null);
+});
+
+test('a zoom-in re-checks a placement the sub-pixel gate let stand', () => {
+    // 3 m at zoom 15 is under a pixel (4.7 m), but 5 px at zoom 18
+    // (0.6 m): once the zoom ends, canvas and rings move to the fix.
+    let zoom = 15;
+    const o = start({}, {
+        metresPerPixel: (lat) => 40_075_016.686 / 256 * Math.cos(lat * Math.PI / 180) / 2 ** zoom,
+    });
+    radar.setBoatState(10, 20, 0);
+    const north = (metres) => 10 + metres / 111_320;
+    radar.setBoatState(north(3), 20, 0);
+    const anchors = mapRecords.anchors.length;
+    assert.equal(mapRecords.anchors.at(-1).lat, 10, 'sub-pixel: not moved');
+    zoom = 18;
+    o.mapHost.zoomEnd();
+    assert.equal(mapRecords.anchors.length, anchors + 1);
+    assert.equal(mapRecords.anchors.at(-1).lat, north(3));
+    assert.deepEqual(mapRecords.ringSets.at(-1).latlng, [north(3), 20]);
+    // A zoom out finds it in place: nothing moves.
+    zoom = 14;
+    o.mapHost.zoomEnd();
+    assert.equal(mapRecords.anchors.length, anchors + 1);
+});
+
+test('rings rebuilt between placements centre on the canvas, not the sub-pixel fix', () => {
+    const o = start();
+    radar.setBoatState(10, 20, 0);
+    radar.setBoatState(10 + 2 / 111_320, 20, 0);
+    radar.setRangeRingsConfig(true, 3);
+    assert.deepEqual(mapRecords.ringSets.at(-1).latlng, [10, 20]);
+    assert.equal(mapRecords.anchors.at(-1).lat, 10);
+    assert.ok(o.rec.canvasAttached);
+});
+
+test('the antenna position object keeps its identity across frames', () => {
+    radar.setBoatState(10, 20, 0);
+    const o = start();
+    const antenna = o.rec.antenna;
+    assert.deepEqual(antenna, { lat: NaN, lon: NaN }, 'none yet');
+    send({ angle: 16, range: 1000, data: cells(16), lat: 10.0002, lon: 20.0003 });
+    send({ angle: 17, range: 1000, data: cells(16), lat: 10.0003, lon: 20.0003 });
+    assert.equal(o.rec.antenna, antenna);
+    assert.deepEqual(antenna, { lat: 10.0003, lon: 20.0003 });
+    send({ angle: 18, range: 1000, data: cells(16) });
+    assert.equal(o.rec.antenna, antenna);
+    assert.deepEqual(antenna, { lat: NaN, lon: NaN }, 'dropped back to none');
+});
+
+test('every animation frame is requested with the one callback bound at construction', () => {
+    // A closure per scheduled frame is garbage at radar rate.
+    const requested = [];
+    const realRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (fn) => { requested.push(fn); fn(); return 0; };
+    try {
+        const o = start();
+        radar.setBoatState(10, 20, 0);
+        radar.setBoatState(10.001, 20, 0);
+        radar.setBoatState(10.002, 20, 0);
+        // Spokes a quarter turn apart, so each one paints new pixels.
+        send({ angle: 0, range: 1000, data: cells(16, { 15: 4 }) });
+        send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+        send({ angle: 32, range: 1000, data: cells(16, { 15: 4 }) });
+        const reposition = requested.filter(fn => fn === o.rec._onRepositionFrame).length;
+        const paint = requested.filter(fn => fn === o.rec.painter._onPaintFrame).length;
+        assert.ok(reposition >= 3, `reposition frames: ${reposition}`);
+        assert.ok(paint >= 3, `paint frames: ${paint}`);
+        assert.equal(reposition + paint, requested.length, 'no other callback');
+    } finally {
+        globalThis.requestAnimationFrame = realRaf;
+    }
 });
 
 test('spokes that stop carrying a position hand the anchor back to own boat', () => {
@@ -596,9 +766,9 @@ test('spokes that stop carrying a position hand the anchor back to own boat', ()
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16), lat: 10.0002, lon: 20.0003 });
     send({ angle: 17, range: 1000, data: cells(16) });
-    assert.equal(o.rec.antenna, null);
-    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10, lon: 20 });
-    const ring = leaflet.groups.at(-1).layers.find(l => l.kind === 'circle');
+    assert.deepEqual(o.rec.antenna, { lat: NaN, lon: NaN });
+    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
+    const ring = mapRecords.ringSets.at(-1);
     assert.deepEqual(ring.latlng, [10, 20]);
 });
 
@@ -607,13 +777,13 @@ test('an antenna position far from own boat is not believed', () => {
     radar.setBoatState(10, 20, 0);
     start();
     send({ angle: 16, range: 1000, data: cells(16), lat: 10.009, lon: 20 });
-    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10, lon: 20 });
+    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
 });
 
 test('without a boat fix the antenna position alone places the canvas', () => {
     start();
     send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
-    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10, lon: 20 });
+    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
 });
 
 test('without a boat fix, an antenna position that drops out takes canvas and rings off the chart', () => {
@@ -623,18 +793,18 @@ test('without a boat fix, an antenna position that drops out takes canvas and ri
     // the next position.
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }), lat: 10, lon: 20 });
-    const layer = leaflet.layers.at(-1);
-    const rings = leaflet.groups.at(-1);
+    const layer = mapRecords.canvases.at(-1);
+    const rings = mapRecords.ringSets.at(-1);
     send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(layer.removed, true, 'canvas off the chart');
     assert.equal(rings.removed, true, 'rings off the chart');
-    assert.equal(o.rec.layer, null);
+    assert.equal(o.rec.canvasAttached, false);
     assert.equal(o.litCount(), 0, 'the unplaced picture is gone');
 
     send({ angle: 18, range: 1000, data: cells(16, { 15: 4 }), lat: 10.0001, lon: 20 });
-    assert.notEqual(leaflet.layers.at(-1), layer, 'a fresh canvas layer');
-    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10.0001, lon: 20 });
-    assert.notEqual(leaflet.groups.at(-1), rings, 'rings rebuilt');
+    assert.notEqual(mapRecords.canvases.at(-1), layer, 'a fresh canvas layer');
+    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10.0001, lon: 20 });
+    assert.notEqual(mapRecords.ringSets.at(-1), rings, 'rings rebuilt');
     assert.equal(o.litCount(), 1);
 });
 
@@ -643,22 +813,22 @@ test('a (0, 0) or out-of-range antenna position is ignored', () => {
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16), lat: 0, lon: 0 });
     send({ angle: 17, range: 1000, data: cells(16), lat: 91, lon: 20 });
-    assert.equal(o.rec.antenna, null);
-    assert.deepEqual({ lat: leaflet.anchors.at(-1).lat, lon: leaflet.anchors.at(-1).lon }, { lat: 10, lon: 20 });
+    assert.deepEqual(o.rec.antenna, { lat: NaN, lon: NaN });
+    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
 });
 
 test('an odd maxSpokeLength still paints the outermost cells', () => {
     // 18 cells -> canvas rounded down to 8 px; the last cell reaches the rim.
     const o = start({ maxSpokeLength: 18 });
     send({ angle: 16, range: 1000, data: cells(18, { 17: 4 }) });
-    assert.equal(o.rec.canvasSize, 8);
+    assert.equal(o.rec.painter.canvasSize, 8);
     assert.equal(o.lit(7, 4), true);
 });
 
 test('bytes past a short server legend never take fallback semantics', () => {
     const o = start();
-    assert.equal(o.rec.bytePriority[16], pixelPriority('normal', 16), 'not a fallback target border');
-    assert.notEqual(o.rec.byteToRgba32[16], 0, 'keeps the fallback colour');
+    assert.equal(o.rec.painter.bytePriority[16], pixelPriority('normal', 16), 'not a fallback target border');
+    assert.notEqual(o.rec.painter.byteToRgba32[16], 0, 'keeps the fallback colour');
 });
 
 test('the wire bearing paints there when the helm opts in', () => {
@@ -732,7 +902,7 @@ test('an undefined heading counts as no heading', () => {
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.litCount(), 0);
-    assert.equal(o.rec.state, 'noHeading');
+    assert.equal(o.rec.socket.state, 'noHeading');
 });
 
 // --- Position policy -----------------------------------------------------
@@ -811,7 +981,7 @@ test('without own heading an out-of-range wire bearing is dropped', (t) => {
     send({ angle: 16, bearing: 64, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.litCount(), 0);
     assert.equal(o.rec.droppedSpokes, 1);
-    assert.notEqual(o.rec.state, 'noHeading', 'a refused spoke says nothing about heading');
+    assert.notEqual(o.rec.socket.state, 'noHeading', 'a refused spoke says nothing about heading');
 });
 
 test('a spoke skipped for lack of heading drops the sparse-fill anchor', () => {
@@ -820,7 +990,7 @@ test('a spoke skipped for lack of heading drops the sparse-fill anchor', () => {
     send({ angle: 0, range: 1000, data: fullEcho(512) });
     radar.setBoatState(10, 20, null);
     send({ angle: 4, range: 1000, data: fullEcho(512) });
-    assert.equal(o.rec.lastDisplayIndex, -1);
+    assert.equal(o.rec.painter.lastDisplayIndex, -1);
     radar.setBoatState(10, 20, 0);
     send({ angle: 8, range: 1000, data: fullEcho(512) });
     assert.equal(litAtRim(o, 8), true);
@@ -831,8 +1001,8 @@ test('a heading-only change moves nothing; a position change does', () => {
     radar.setBoatState(10, 20, 0);
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const anchors = leaflet.anchors.length;
-    const ring = leaflet.groups.at(-1).layers.find(l => l.kind === 'circle');
+    const anchors = mapRecords.anchors.length;
+    const ring = mapRecords.ringSets.at(-1);
     const reposition = { count: 0 };
     const original = o.rec._scheduleReposition.bind(o.rec);
     o.rec._scheduleReposition = () => { reposition.count++; original(); };
@@ -840,11 +1010,11 @@ test('a heading-only change moves nothing; a position change does', () => {
     radar.setBoatState(10, 20, 1.2);
     radar.setBoatState(10, 20, null);
     assert.equal(reposition.count, 0);
-    assert.equal(leaflet.anchors.length, anchors);
+    assert.equal(mapRecords.anchors.length, anchors);
 
     radar.setBoatState(10.001, 20, null);
     assert.equal(reposition.count, 1);
-    assert.equal(leaflet.anchors.at(-1).lat, 10.001);
+    assert.equal(mapRecords.anchors.at(-1).lat, 10.001);
     assert.deepEqual(ring.latlng, [10.001, 20], 'rings follow in the same frame');
 });
 
@@ -853,19 +1023,22 @@ test('rings carry the radar-ring class and the configured colour', () => {
     radar.setRadarRingColor('rgba(255, 120, 120, 0.55)');
     try {
         start();
-        const circles = leaflet.groups.at(-1).layers.filter(l => l.kind === 'circle');
-        assert.ok(circles.length === 4 && circles.every(c => c.opts.className === 'radar-ring'));
-        assert.ok(circles.every(c => c.opts.color === 'rgba(255, 120, 120, 0.55)'));
+        const set = mapRecords.ringSets.at(-1);
+        assert.deepEqual(set.rings, [
+            { radiusM: 250, active: false }, { radiusM: 500, active: false },
+            { radiusM: 750, active: false }, { radiusM: 1000, active: true },
+        ]);
+        assert.equal(set.color, 'rgba(255, 120, 120, 0.55)');
 
         // A new colour (night mode flip) rebuilds the rings.
-        const groups = leaflet.groups.length;
+        const groups = mapRecords.ringSets.length;
         radar.setRadarRingColor('#94a3b8');
-        assert.equal(leaflet.groups.length, groups + 1);
-        assert.equal(leaflet.groups.at(-1).layers.find(l => l.kind === 'circle').opts.color, '#94a3b8');
+        assert.equal(mapRecords.ringSets.length, groups + 1);
+        assert.equal(mapRecords.ringSets.at(-1).color, '#94a3b8');
         radar.setRadarRingColor('#94a3b8');
-        assert.equal(leaflet.groups.length, groups + 1, 'same colour: no rebuild');
+        assert.equal(mapRecords.ringSets.length, groups + 1, 'same colour: no rebuild');
         radar.setRadarRingColor('');
-        assert.equal(leaflet.groups.length, groups + 1, 'empty token ignored');
+        assert.equal(mapRecords.ringSets.length, groups + 1, 'empty token ignored');
     } finally {
         radar.setRadarRingColor('#94a3b8');
     }
@@ -878,18 +1051,18 @@ test('no spoke for 5 s clears the picture and reports stale; the next spoke repo
     const host = fakeHost();
     const o = start({ host });
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const t0 = o.rec.lastSpokeAt;
+    const t0 = o.rec.socket.lastSpokeAt;
     assert.equal(typeof t0, 'number');
 
-    o.rec.checkStale(t0 + STALE_MS);
+    o.rec.socket.checkStale(t0 + STALE_MS);
     assert.equal(o.lit(7, 4), true, 'within 5 s nothing happens');
-    assert.equal(o.rec.state, 'live');
+    assert.equal(o.rec.socket.state, 'live');
 
-    o.rec.checkStale(t0 + 6000);
+    o.rec.socket.checkStale(t0 + 6000);
     assert.equal(o.litCount(), 0);
     assert.equal(o.screenLit(), false);
-    assert.equal(o.rec.state, 'stale');
-    o.rec.checkStale(t0 + 7000);
+    assert.equal(o.rec.socket.state, 'stale');
+    o.rec.socket.checkStale(t0 + 7000);
 
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.lit(7, 4), true);
@@ -900,10 +1073,10 @@ test('an open socket that never delivers a spoke goes stale', () => {
     const host = fakeHost();
     const o = start({ host });
     fire(o.socket, 'open');
-    o.rec.checkStale(o.rec._openedAt + STALE_MS);
-    assert.equal(o.rec.state, 'connecting', 'within 5 s of the open nothing happens');
-    o.rec.checkStale(o.rec._openedAt + STALE_MS + 1);
-    assert.equal(o.rec.state, 'stale');
+    o.rec.socket.checkStale(o.rec.socket._openedAt + STALE_MS);
+    assert.equal(o.rec.socket.state, 'connecting', 'within 5 s of the open nothing happens');
+    o.rec.socket.checkStale(o.rec.socket._openedAt + STALE_MS + 1);
+    assert.equal(o.rec.socket.state, 'stale');
 });
 
 test('a handshake that never completes goes stale after 5 s and is replaced after 30 s', (t) => {
@@ -916,27 +1089,27 @@ test('a handshake that never completes goes stale after 5 s and is replaced afte
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const host = fakeHost();
     const o = start({ host });
-    o.rec.checkStale(clock + STALE_MS);
-    assert.equal(o.rec.state, 'connecting', 'within 5 s of the attempt nothing happens');
-    o.rec.checkStale(clock + STALE_MS + 1);
-    assert.equal(o.rec.state, 'stale');
-    o.rec.checkStale(clock + DEAD_SOCKET_MS);
-    assert.equal(o.rec.ws, o.socket, 'kept up to the limit');
+    o.rec.socket.checkStale(clock + STALE_MS);
+    assert.equal(o.rec.socket.state, 'connecting', 'within 5 s of the attempt nothing happens');
+    o.rec.socket.checkStale(clock + STALE_MS + 1);
+    assert.equal(o.rec.socket.state, 'stale');
+    o.rec.socket.checkStale(clock + DEAD_SOCKET_MS);
+    assert.equal(o.rec.socket.ws, o.socket, 'kept up to the limit');
 
     const opened = sockets.length;
     clock += DEAD_SOCKET_MS + 1;
-    o.rec.checkStale(clock);
+    o.rec.socket.checkStale(clock);
     assert.equal(o.socket.closed, true);
     assert.equal(sockets.length, opened + 1, 'no backoff gap');
-    assert.equal(o.rec.ws, sockets.at(-1));
-    assert.equal(o.rec._retryTimer, null);
+    assert.equal(o.rec.socket.ws, sockets.at(-1));
+    assert.equal(o.rec.socket._retryTimer, null);
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'stale', 'connecting']);
 
     // The replacement's own clock starts at its creation.
-    o.rec.checkStale(clock + STALE_MS);
-    assert.equal(o.rec.state, 'connecting');
-    o.rec.checkStale(clock + STALE_MS + 1);
-    assert.equal(o.rec.state, 'stale');
+    o.rec.socket.checkStale(clock + STALE_MS);
+    assert.equal(o.rec.socket.state, 'connecting');
+    o.rec.socket.checkStale(clock + STALE_MS + 1);
+    assert.equal(o.rec.socket.state, 'stale');
 });
 
 test('a handshake that completes late counts silence from the open', (t) => {
@@ -944,14 +1117,14 @@ test('a handshake that completes late counts silence from the open', (t) => {
     t.mock.method(performance, 'now', () => clock);
     const o = start();
     clock += STALE_MS + 1;
-    o.rec.checkStale(clock);
-    assert.equal(o.rec.state, 'stale');
+    o.rec.socket.checkStale(clock);
+    assert.equal(o.rec.socket.state, 'stale');
     clock += 20_000;
     fire(o.socket, 'open');
-    o.rec.checkStale(clock + DEAD_SOCKET_MS);
-    assert.equal(o.rec.ws, o.socket, 'an accepted socket gets its full 30 s');
-    o.rec.checkStale(clock + DEAD_SOCKET_MS + 1);
-    assert.notEqual(o.rec.ws, o.socket);
+    o.rec.socket.checkStale(clock + DEAD_SOCKET_MS);
+    assert.equal(o.rec.socket.ws, o.socket, 'an accepted socket gets its full 30 s');
+    o.rec.socket.checkStale(clock + DEAD_SOCKET_MS + 1);
+    assert.notEqual(o.rec.socket.ws, o.socket);
 });
 
 for (const [name, stop] of [
@@ -965,24 +1138,24 @@ for (const [name, stop] of [
         const o = start();
         try {
             clock += STALE_MS + 1;
-            o.rec.checkStale(clock);
+            o.rec.socket.checkStale(clock);
             clock += DEAD_SOCKET_MS;
-            o.rec.checkStale(clock);
-            const replacement = o.rec.ws;
+            o.rec.socket.checkStale(clock);
+            const replacement = o.rec.socket.ws;
             assert.notEqual(replacement, o.socket);
 
             stop(o);
             assert.equal(replacement.closed, true);
-            assert.equal(o.rec.ws, null);
-            assert.equal(o.rec._retryTimer, null);
+            assert.equal(o.rec.socket.ws, null);
+            assert.equal(o.rec.socket._retryTimer, null);
             // The closed replacement's late events and the watchdog
             // open nothing.
             const opened = sockets.length;
             fire(replacement, 'close');
-            o.rec.checkStale(clock + 2 * DEAD_SOCKET_MS);
+            o.rec.socket.checkStale(clock + 2 * DEAD_SOCKET_MS);
             t.mock.timers.tick(120_000);
             assert.equal(sockets.length, opened);
-            assert.equal(o.rec.ws, null);
+            assert.equal(o.rec.socket.ws, null);
         } finally {
             radar.setRadarPaused(false);
         }
@@ -993,9 +1166,9 @@ test('a noHeading overlay whose spokes stop goes stale', () => {
     radar.setBoatState(10, 20, null);
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(o.rec.state, 'noHeading');
-    o.rec.checkStale(o.rec.lastSpokeAt + 6000);
-    assert.equal(o.rec.state, 'stale');
+    assert.equal(o.rec.socket.state, 'noHeading');
+    o.rec.socket.checkStale(o.rec.socket.lastSpokeAt + 6000);
+    assert.equal(o.rec.socket.state, 'stale');
 });
 
 test('frames dropped mid-zoom keep a live stream from going stale', (t) => {
@@ -1004,14 +1177,14 @@ test('frames dropped mid-zoom keep a live stream from going stale', (t) => {
     radar.setBoatState(10, 20, 0);
     const o = start();
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(o.rec.lastSpokeAt, 1000);
+    assert.equal(o.rec.socket.lastSpokeAt, 1000);
     clock = 5000;
-    o.rec._zoomActive = true;
+    o.mapHost.zooming = true;
     send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
-    o.rec._zoomActive = false;
-    assert.equal(o.rec.lastSpokeAt, 5000);
-    o.rec.checkStale(1000 + STALE_MS + 1);
-    assert.equal(o.rec.state, 'live', 'would be stale counting from the last painted frame');
+    o.mapHost.zooming = false;
+    assert.equal(o.rec.socket.lastSpokeAt, 5000);
+    o.rec.socket.checkStale(1000 + STALE_MS + 1);
+    assert.equal(o.rec.socket.state, 'live', 'would be stale counting from the last painted frame');
 });
 
 test('a stale socket that stays silent is replaced at once', (t) => {
@@ -1020,23 +1193,23 @@ test('a stale socket that stays silent is replaced at once', (t) => {
     const host = fakeHost();
     const o = start({ host });
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const t0 = o.rec.lastSpokeAt;
-    o.rec.checkStale(t0 + 6000);
-    assert.equal(o.rec.state, 'stale');
-    o.rec.checkStale(t0 + DEAD_SOCKET_MS);
-    assert.equal(o.rec.ws, o.socket, 'kept up to the limit');
+    const t0 = o.rec.socket.lastSpokeAt;
+    o.rec.socket.checkStale(t0 + 6000);
+    assert.equal(o.rec.socket.state, 'stale');
+    o.rec.socket.checkStale(t0 + DEAD_SOCKET_MS);
+    assert.equal(o.rec.socket.ws, o.socket, 'kept up to the limit');
 
     // A half-open socket never fires `close`.
     const opened = sockets.length;
-    o.rec.checkStale(t0 + DEAD_SOCKET_MS + 1);
+    o.rec.socket.checkStale(t0 + DEAD_SOCKET_MS + 1);
     assert.equal(o.socket.closed, true);
     assert.equal(sockets.length, opened + 1, 'no backoff gap');
-    assert.equal(o.rec.ws, sockets.at(-1));
-    assert.equal(o.rec.state, 'connecting');
+    assert.equal(o.rec.socket.ws, sockets.at(-1));
+    assert.equal(o.rec.socket.state, 'connecting');
     // The abandoned socket's late events change nothing.
     fire(o.socket, 'close');
     sendOn(o.socket, { angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(o.rec.state, 'connecting');
+    assert.equal(o.rec.socket.state, 'connecting');
     assert.equal(o.litCount(), 0);
     t.mock.timers.tick(60_000);
     assert.equal(sockets.length, opened + 1, 'no reconnect timer left behind');
@@ -1045,7 +1218,7 @@ test('a stale socket that stays silent is replaced at once', (t) => {
     // The new socket's first spoke paints as usual.
     fire(sockets.at(-1), 'open');
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(o.rec.state, 'live');
+    assert.equal(o.rec.socket.state, 'live');
     assert.equal(o.lit(7, 4), true);
 });
 
@@ -1058,42 +1231,42 @@ test('a warming radar keeps a spoke socket attached: each silent socket is repla
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const o = start();
     for (let round = 0; round < 6; round++) {
-        const socket = o.rec.ws;
+        const socket = o.rec.socket.ws;
         fire(socket, 'open');
         clock += STALE_MS + 1;
-        o.rec.checkStale(clock);
-        assert.equal(o.rec.state, 'stale');
+        o.rec.socket.checkStale(clock);
+        assert.equal(o.rec.socket.state, 'stale');
         clock += DEAD_SOCKET_MS;
-        o.rec.checkStale(clock);
+        o.rec.socket.checkStale(clock);
         assert.equal(socket.closed, true, `round ${round}: silent socket given up`);
-        assert.notEqual(o.rec.ws, socket, `round ${round}: replaced in the same step`);
-        assert.equal(o.rec.ws, sockets.at(-1));
+        assert.notEqual(o.rec.socket.ws, socket, `round ${round}: replaced in the same step`);
+        assert.equal(o.rec.socket.ws, sockets.at(-1));
     }
-    assert.equal(o.rec._retryTimer, null);
+    assert.equal(o.rec.socket._retryTimer, null);
 });
 
 test('a replacement socket the server refuses backs off from the start of the ladder', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const o = start();
     // Two refusals stretch the ladder to 12 s.
-    fire(o.rec.ws, 'close');
+    fire(o.rec.socket.ws, 'close');
     t.mock.timers.tick(3000);
-    fire(o.rec.ws, 'close');
+    fire(o.rec.socket.ws, 'close');
     t.mock.timers.tick(6000);
-    assert.equal(o.rec._reconnectMs, 12_000);
+    assert.equal(o.rec.socket._reconnectMs, 12_000);
 
     // Accepted, then silent: replaced at once.
-    fire(o.rec.ws, 'open');
-    const openedAt = o.rec._openedAt;
-    o.rec.checkStale(openedAt + STALE_MS + 1);
-    o.rec.checkStale(openedAt + DEAD_SOCKET_MS + 1);
-    const replacement = o.rec.ws;
+    fire(o.rec.socket.ws, 'open');
+    const openedAt = o.rec.socket._openedAt;
+    o.rec.socket.checkStale(openedAt + STALE_MS + 1);
+    o.rec.socket.checkStale(openedAt + DEAD_SOCKET_MS + 1);
+    const replacement = o.rec.socket.ws;
     assert.notEqual(replacement, null);
 
     // The replacement fails before opening: 3 s, not 12 s.
     const opened = sockets.length;
     fire(replacement, 'close');
-    assert.equal(o.rec.state, 'closed');
+    assert.equal(o.rec.socket.state, 'closed');
     t.mock.timers.tick(2999);
     assert.equal(sockets.length, opened);
     t.mock.timers.tick(1);
@@ -1107,7 +1280,7 @@ test('a repeated start for a running overlay reports its state again', () => {
     const host = fakeHost();
     const o = start({ host });
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const again = radar.enableRadarOverlay({ map }, {
+    const again = radar.enableRadarOverlay({ mapHost: fakeMapHost() }, {
         radarId: o.radarId, spokeDataUrl: 'ws://radar', spokesPerRevolution: 64,
         maxSpokeLength: 16, range: 1000, legend, host,
     });
@@ -1116,11 +1289,10 @@ test('a repeated start for a running overlay reports its state again', () => {
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'live']);
 });
 
-test('a start that throws leaves no overlay or socket behind', (t) => {
-    t.mock.method(L, 'layerGroup', () => { throw new Error('dead map'); });
+test('a start that throws leaves no overlay or socket behind', () => {
     radar.setBoatState(10, 20, 0);
     const before = radar.getActiveRadarCount();
-    assert.throws(() => start(), /dead map/);
+    assert.throws(() => start({}, { setRings() { throw new Error('dead map'); } }), /dead map/);
     assert.equal(radar.getActiveRadarCount(), before);
     assert.equal(sockets.at(-1).closed, true);
 });
@@ -1129,8 +1301,8 @@ test('a frame with only refused spokes neither paints nor counts as data', (t) =
     t.mock.method(console, 'warn', () => {});
     const o = start();
     send({ angle: 99, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(o.rec.lastSpokeAt, null);
-    assert.equal(o.rec.state, 'connecting');
+    assert.equal(o.rec.socket.lastSpokeAt, null);
+    assert.equal(o.rec.socket.state, 'connecting');
 });
 
 // --- Socket diagnostics -------------------------------------------------
@@ -1182,9 +1354,9 @@ test('closes of a replaced or paused socket log nothing', () => {
 /** Silences the overlay's once-per-socket warnings and replaces the
  *  silent socket of `o`; returns the replace log's arguments. */
 function replaceSilent(o) {
-    o.rec.checkStale(performance.now() + STALE_MS + 1);
-    o.rec.checkStale(performance.now() + DEAD_SOCKET_MS + 1);
-    assert.notEqual(o.rec.ws, o.socket, 'replaced');
+    o.rec.socket.checkStale(performance.now() + STALE_MS + 1);
+    o.rec.socket.checkStale(performance.now() + DEAD_SOCKET_MS + 1);
+    assert.notEqual(o.rec.socket.ws, o.socket, 'replaced');
     const warns = socketLogs.filter(l => l.level === 'warn');
     assert.equal(warns.length, 1);
     return warns[0].args;
@@ -1226,7 +1398,7 @@ test('the replacement socket starts its own counts', (t) => {
     const replacement = sockets.at(-1);
     fire(replacement, 'close', { code: 1006, reason: '' });
     assert.deepEqual(socketLogs[0].args.slice(7, 11), [0, 'frames,', 0, 'accepted,']);
-    assert.equal(o.rec._describeLastReject(), 'none');
+    assert.equal(o.rec.socket.describeLastReject(), 'none');
 });
 
 for (const [name, frame, reason, warnings] of [
@@ -1270,15 +1442,15 @@ test('a too-slow close after spokes keeps the picture and state and reopens afte
 
     assert.equal(o.lit(7, 4), true, 'picture kept');
     assert.equal(o.screenLit(), true);
-    assert.equal(o.rec.state, 'live');
-    assert.equal(o.rec.throughputReconnects, 1);
+    assert.equal(o.rec.socket.state, 'live');
+    assert.equal(o.rec.socket.throughputReconnects, 1);
     const opened = sockets.length;
     t.mock.timers.tick(THROUGHPUT_REOPEN_MS - 1);
     assert.equal(sockets.length, opened, 'not before 500 ms');
     t.mock.timers.tick(1);
     assert.equal(sockets.length, opened + 1);
-    assert.equal(o.rec.ws, sockets.at(-1));
-    assert.equal(o.rec.state, 'live', 'the reopen does not report connecting');
+    assert.equal(o.rec.socket.ws, sockets.at(-1));
+    assert.equal(o.rec.socket.state, 'live', 'the reopen does not report connecting');
     assert.equal(o.lit(7, 4), true);
 
     send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
@@ -1302,8 +1474,8 @@ test('each socket that keeps delivering reopens after 500 ms, without backoff gr
         t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
         assert.equal(sockets.length, opened + 1, `reopen ${i} after 500 ms`);
     }
-    assert.equal(o.rec.throughputReconnects, 5);
-    assert.equal(o.rec.state, 'live');
+    assert.equal(o.rec.socket.throughputReconnects, 5);
+    assert.equal(o.rec.socket.state, 'live');
     assert.equal(socketLogs.filter(l => l.level === 'warn').length, 1, 'explained once per overlay');
 });
 
@@ -1317,8 +1489,8 @@ test('a too-slow close with no spoke delivered clears and backs off like any clo
     const opened = sockets.length;
     fire(o.socket, 'close', tooSlow);
 
-    assert.equal(o.rec.state, 'closed');
-    assert.equal(o.rec.throughputReconnects, 0);
+    assert.equal(o.rec.socket.state, 'closed');
+    assert.equal(o.rec.socket.throughputReconnects, 0);
     t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
     assert.equal(sockets.length, opened, 'no quick reopen');
     t.mock.timers.tick(3000 - THROUGHPUT_REOPEN_MS);
@@ -1334,17 +1506,17 @@ test('a reopened socket whose spoke never comes goes stale 5 s after the last sp
     const host = fakeHost();
     const o = start({ host });
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const t0 = o.rec.lastSpokeAt;
+    const t0 = o.rec.socket.lastSpokeAt;
     clock += 1000;
     fire(o.socket, 'close', tooSlow);
     clock += THROUGHPUT_REOPEN_MS;
     t.mock.timers.tick(THROUGHPUT_REOPEN_MS);
     fire(sockets.at(-1), 'open');
 
-    o.rec.checkStale(t0 + STALE_MS);
-    assert.equal(o.rec.state, 'live');
-    o.rec.checkStale(t0 + STALE_MS + 1);
-    assert.equal(o.rec.state, 'stale');
+    o.rec.socket.checkStale(t0 + STALE_MS);
+    assert.equal(o.rec.socket.state, 'live');
+    o.rec.socket.checkStale(t0 + STALE_MS + 1);
+    assert.equal(o.rec.socket.state, 'stale');
     assert.equal(o.litCount(), 0, 'blanked');
     assert.equal(o.screenLit(), false);
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'stale']);
@@ -1364,7 +1536,7 @@ test('a reopen after a too-slow close that cannot open clears and reports closed
     } finally {
         globalThis.WebSocket = Real;
     }
-    assert.equal(o.rec.state, 'closed');
+    assert.equal(o.rec.socket.state, 'closed');
     assert.equal(o.litCount(), 0);
     assert.equal(o.screenLit(), false);
 });
@@ -1380,7 +1552,7 @@ test('a pause during the 500 ms reopen wait opens nothing', (t) => {
     try {
         t.mock.timers.tick(60_000);
         assert.equal(sockets.length, opened);
-        assert.equal(o.rec.state, 'closed');
+        assert.equal(o.rec.socket.state, 'closed');
         assert.equal(o.litCount(), 0);
     } finally {
         radar.setRadarPaused(false);
@@ -1395,10 +1567,10 @@ test('a socket close clears the picture and reports closed', () => {
     fire(o.socket, 'close');
     assert.equal(o.litCount(), 0);
     assert.equal(o.screenLit(), false);
-    assert.equal(o.rec.state, 'closed');
-    assert.equal(o.rec.ws, null);
-    o.rec.checkStale(performance.now() + 60_000);
-    assert.equal(o.rec.state, 'closed', 'no socket: the watchdog leaves it alone');
+    assert.equal(o.rec.socket.state, 'closed');
+    assert.equal(o.rec.socket.ws, null);
+    o.rec.socket.checkStale(performance.now() + 60_000);
+    assert.equal(o.rec.socket.state, 'closed', 'no socket: the watchdog leaves it alone');
 });
 
 test('pause clears and reports closed; resume reports connecting, then live on the first spoke', () => {
@@ -1410,11 +1582,11 @@ test('pause clears and reports closed; resume reports connecting, then live on t
     try {
         assert.equal(o.litCount(), 0);
         assert.equal(o.screenLit(), false);
-        assert.equal(o.rec.state, 'closed');
+        assert.equal(o.rec.socket.state, 'closed');
     } finally {
         radar.setRadarPaused(false);
     }
-    assert.equal(o.rec.state, 'connecting');
+    assert.equal(o.rec.socket.state, 'connecting');
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(o.lit(7, 4), true);
     assert.deepEqual(host.states.map(s => s.split(':')[1]),
@@ -1443,7 +1615,7 @@ test('stop reports nothing; a stop and start for the same id begins afresh', () 
     radar.disableRadarOverlay(first.radarId);
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live']);
 
-    radar.enableRadarOverlay({ map }, {
+    radar.enableRadarOverlay({ mapHost: fakeMapHost() }, {
         radarId: first.radarId, spokeDataUrl: 'ws://radar?token=new', spokesPerRevolution: 64,
         maxSpokeLength: 16, range: 1000, legend, host,
     });
@@ -1455,10 +1627,10 @@ test('stop reports nothing; a stop and start for the same id begins afresh', () 
     // touches neither overlay.
     sendOn(first.socket, { angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     fire(first.socket, 'close');
-    assert.equal(second.state, 'connecting');
+    assert.equal(second.socket.state, 'connecting');
 
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(second.state, 'live');
+    assert.equal(second.socket.state, 'live');
     assert.equal(contexts.at(-1).img.data[(4 * 8 + 7) * 4 + 3] !== 0, true, 'new canvas painted');
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'live', 'connecting', 'live']);
 });
@@ -1469,7 +1641,7 @@ test('a host that throws or rejects never breaks painting', () => {
     const a = start({ host: throwing });
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
     assert.equal(a.lit(7, 4), true);
-    assert.equal(a.rec.state, 'live');
+    assert.equal(a.rec.socket.state, 'live');
 
     const rejecting = { invokeMethodAsync: () => Promise.reject(new Error('gone')) };
     const b = start({ host: rejecting });

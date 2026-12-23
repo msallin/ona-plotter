@@ -1,53 +1,92 @@
+using System.Net;
+using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
 /// <summary>
-/// CRUD for SignalK routes. Reads (<see cref="GetAllAsync"/>,
-/// <see cref="GetCoordinatesAsync"/>, <see cref="GetGeometryAsync"/>)
-/// return empty / null on any
-/// failure because the UI should simply not populate; writes return
-/// <see cref="ApiResult"/> so callers can surface the server's own
-/// error message instead of a generic failure toast.
+/// CRUD for SignalK routes. <see cref="GetAllAsync"/> throws
+/// <see cref="HttpRequestException"/> when the request fails, as it does
+/// for every resource type; everything else returns an
+/// <see cref="ApiResult"/> so callers can tell what went wrong.
 /// Coordinates are exchanged as Leaflet-ordered [lat, lon] pairs.
 /// </summary>
 public interface IRouteApi
 {
     Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default);
-    Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default);
+
+    /// <summary>One route as the server has it now. A failure with status 404
+    /// means the server does not have it.</summary>
+    Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default);
     /// <summary>
-    /// The route's points together with their names / descriptions
-    /// (coordinatesMeta), lined up with the points (unreadable positions
-    /// are skipped in both). Null on any failure, as
-    /// <see cref="GetCoordinatesAsync"/>.
+    /// The route's points, in stored order, together with their names /
+    /// descriptions (coordinatesMeta), lined up with the points. A failure
+    /// with status 404 means the server does not have the route; one with
+    /// status 200 that it has no points, or one that cannot be read, without
+    /// which every later point would be miscounted.
     /// </summary>
-    Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default);
+    Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default);
     /// <summary>
-    /// POSTs a new route. <c>Value</c> is the server-generated uuid
-    /// on success; callers use it to activate the freshly-saved
-    /// route without reloading and diffing the full route list.
+    /// Creates a route at <paramref name="id"/> (<see cref="ResourceId.New"/>).
+    /// By PUT, so creating it again after an answer was lost leaves one route,
+    /// not two.
     /// <paramref name="pointMeta"/> (parallel to the coordinates, may be
     /// shorter or hold nulls) supplies per-point names / descriptions;
     /// see <c>GeoJsonBuilder.RouteFeatureBody</c> for how they are written.
+    /// With <paramref name="copyOf"/> the new route has everything of that one
+    /// that the other values do not replace, its description and the data of
+    /// the points that did not move included, but not its identity.
     /// </summary>
-    Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default);
-    Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default);
+    Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null,
+        CancellationToken ct = default);
 
-    /// <summary>
-    /// Rewrites an existing route in place. Same body shape as
-    /// <see cref="SaveAsync"/> but PUTs at the existing id's URL so
-    /// the server keeps one route rather than accumulating
-    /// "My Passage", "My Passage (edited)", "My Passage (edited 2)"
-    /// as the user iterates. Every field of <paramref name="route"/> (as
-    /// the server sent it) the edit does not write is written back, since
-    /// Signal K's PUT replaces the whole resource.
-    /// </summary>
-    Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default);
+    /// <summary>Writes <paramref name="changes"/> over
+    /// <paramref name="stored"/>, the route as the server has it now: a PUT
+    /// replaces the whole resource, so everything the edit does not write is
+    /// written back. Nothing is written when it has other points or another
+    /// name than the known ones, or without a change.</summary>
+    Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default);
+
+    Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default);
+}
+
+/// <summary>What the helm changed on a route; null is what was left alone,
+/// where the server's value stands.</summary>
+/// <param name="Coords">The new points in Leaflet order.</param>
+/// <param name="PointMeta">The names and descriptions of
+/// <paramref name="Coords"/>, for those that are not where a stored point is:
+/// that one keeps the server's.</param>
+/// <param name="KnownCoords">The points <paramref name="Coords"/> replace, in
+/// every state the server may hold them: as the edit opened them, and as
+/// earlier saves whose answer was lost sent them.</param>
+/// <param name="Name">The new name.</param>
+/// <param name="KnownNames">The names <paramref name="Name"/> may replace; null
+/// for any.</param>
+public sealed record RouteChanges(double[][]? Coords, IReadOnlyList<RoutePointMeta?>? PointMeta,
+    IReadOnlyList<double[][]> KnownCoords, string? Name = null, IReadOnlyList<string>? KnownNames = null)
+{
+    /// <summary>Whether there is nothing to write.</summary>
+    public bool IsEmpty => Coords is null && Name is null;
 }
 
 /// <summary>A route's points in Leaflet <c>[lat, lon]</c> order and,
 /// parallel to them, each point's coordinatesMeta entry (null when the
 /// route carries none).</summary>
-public sealed record RouteGeometry(double[][] Coords, RoutePointMeta?[]? PointMeta);
+public sealed record RouteGeometry(double[][] Coords, RoutePointMeta?[]? PointMeta)
+{
+    /// <summary>The geometry of a route the server has. A failure with status
+    /// 200 for one without points, or with one that cannot be read: every
+    /// later point would be miscounted.</summary>
+    public static ApiResult<RouteGeometry> Of(SignalkRoute? route) =>
+        route?.Feature?.Geometry?.Coordinates.ToLeafletLineString() is { } coords && IsWhole(route, coords)
+            ? ApiResult<RouteGeometry>.Ok(new(coords, RoutePointMetaMerge.ForParsedRoute(route)))
+            : ApiResult<RouteGeometry>.Fail("route without readable points", (int)HttpStatusCode.OK);
+
+    /// <summary>Whether <paramref name="coords"/>, the readable points of the
+    /// route, are all it has: a line that leaves one out shows a leg nobody
+    /// planned. False without any.</summary>
+    public static bool IsWhole(SignalkRoute route, double[][] coords) =>
+        coords.Length > 0 && coords.Length == route.Feature!.Geometry!.Coordinates.GetArrayLength();
+}

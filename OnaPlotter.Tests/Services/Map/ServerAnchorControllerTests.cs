@@ -351,6 +351,111 @@ public class ServerAnchorControllerTests
         await Assert.That(warnings).IsEmpty();
     }
 
+    private static ServerAnchorController NewRecordingSync(RecordingJsRef js) =>
+        new(new MapAnchorJs(js), isSignalKConnected: () => true, raiseTimeoutWarning: _ => { },
+            time: new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)));
+
+    [Test]
+    public async Task Reset_Re_Draws_The_Anchor_Where_And_As_Large_As_Last_Pushed()
+    {
+        // At anchor overnight; the anchor moved on the server and the
+        // radius was let out since the drop. The restored ring sits on
+        // the current anchor with the current radius.
+        var js = new RecordingJsRef();
+        var sync = NewRecordingSync(js);
+        await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
+        await sync.SyncAsync(WithAnchor(54.5001, 11.2001, 45));
+
+        var first = await js.WireOf(sync.ResetAsync);
+        var second = await js.WireOf(sync.ResetAsync);
+
+        await Assert.That(first).IsEquivalentTo(["setAnchor[54.5001,11.2001,45,false]"]);
+        await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Reset_Keeps_The_Incomplete_And_Raising_States()
+    {
+        // Dropped but not armed (amber), and a raise awaiting the server
+        // (dimmed): both look the same after the reset.
+        var js = new RecordingJsRef();
+        var sync = NewRecordingSync(js);
+        var data = new NavigationData();
+        data.ApplyAnchorPosition(54.5, 11.2);
+        await sync.SyncAsync(data);
+        sync.MarkRaisePending();
+
+        var wire = await js.WireOf(sync.ResetAsync);
+
+        await Assert.That(wire).IsEquivalentTo(
+            ["setAnchor[54.5,11.2,30,true]", "setAnchorRaising[true]"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Reset_Keeps_A_Live_Preview_On_Top()
+    {
+        // The Set-radius panel is open on a dropped anchor: the ring shows
+        // the helm's pick again, not the placeholder radius.
+        var js = new RecordingJsRef();
+        var sync = NewRecordingSync(js);
+        await sync.SyncAsync(Incomplete(54.5, 11.2));
+        await sync.PreviewRadiusAsync(42);
+
+        await Assert.That(await js.WireOf(sync.ResetAsync)).IsEquivalentTo(
+            ["setAnchor[54.5,11.2,30,true]", "updateAnchorRadius[42]"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Reset_Sends_Nothing_Without_A_Drawn_Anchor()
+    {
+        var js = new RecordingJsRef();
+        var sync = NewRecordingSync(js);
+        await Assert.That(await js.WireOf(sync.ResetAsync)).IsEmpty();
+
+        await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
+        await sync.SyncAsync(new NavigationData());
+        await Assert.That(await js.WireOf(sync.ResetAsync)).IsEmpty();
+    }
+
+    [Test]
+    public async Task RingFor_Is_The_Circle_The_Anchor_State_Asks_For_With_Its_States()
+    {
+        // What the relative plot shows while the chart is down.
+        var (sync, _, _, _) = NewSync();
+        await Assert.That(sync.RingFor(new NavigationData())).IsNull();
+
+        var incomplete = new NavigationData();
+        incomplete.ApplyAnchorPosition(54.5, 11.2);
+        await Assert.That(sync.RingFor(incomplete)).IsEqualTo(
+            new AnchorRing(54.5, 11.2, ServerAnchorController.PlaceholderRadiusMeters, Incomplete: true, Raising: false));
+
+        sync.MarkRaisePending();
+        await Assert.That(sync.RaisePending).IsTrue();
+        await Assert.That(sync.RingFor(WithAnchor(54.5001, 11.2, 45))).IsEqualTo(
+            new AnchorRing(54.5001, 11.2, 45, Incomplete: false, Raising: true));
+        sync.CancelRaisePending();
+        await Assert.That(sync.RingFor(WithAnchor(54.5001, 11.2, 45))!.Value.Raising).IsFalse();
+        await Assert.That(() => sync.RingFor(null!)).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task RingFor_Shows_An_Anchor_The_Chart_Never_Took()
+    {
+        // Anchor dropped while the chart's JS throws (its map is gone): the
+        // chart draws nothing, the anchor watch must still reach the plot.
+        var js = new RecordingJsRef();
+        var sync = NewRecordingSync(js);
+        var data = WithAnchor(54.5, 11.2, 40);
+        js.ThrowJsExceptionNext = true;
+
+        await Assert.That(() => sync.SyncAsync(data)).Throws<Microsoft.JSInterop.JSException>();
+
+        await Assert.That(sync.ServerAnchorDrawn).IsFalse();
+        await Assert.That(sync.RingFor(data)).IsEqualTo(new AnchorRing(54.5, 11.2, 40, Incomplete: false, Raising: false));
+    }
+
     // --- Page previews and redraws -----------------------------------
 
     private static NavigationData Incomplete(double lat, double lon)

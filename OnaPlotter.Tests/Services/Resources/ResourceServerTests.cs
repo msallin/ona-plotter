@@ -1,0 +1,330 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+
+namespace OnaPlotter.Tests.Services.Resources;
+
+/// <summary>The store against a server: what deltas, lists that are read while
+/// they arrive, and an outage leave on the chart.</summary>
+public class ResourceServerTests
+{
+    private const string Shape = """ "feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}""";
+    private const string Region = """{"name":"Kelp",""" + Shape;
+    private const string Hazard = """{"name":"Kelp","isHazard":true,""" + Shape;
+    private const string Route = """{"name":"Home","feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.4,52.5],[13.5,52.6]]}}}""";
+    private const string Waypoint = """{"name":"Buoy","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.4]}}}""";
+
+    private readonly ResourceServer _server = new();
+
+    [After(Test)]
+    public async Task Dispose() => await _server.Store.DisposeAsync();
+
+    private async Task ReReadAsync()
+    {
+        if (_server.Store.ReRead is { } reRead) await reRead;
+    }
+
+    [Test]
+    [Arguments("""{"name":"\ud800",""")]
+    [Arguments("""{"\ud800":1,""")]
+    [Arguments("""{"name":"A","name":"B",""")]
+    public async Task AFieldChange_MakesAHazard_WhateverElseTheRegionHolds(string start)
+    {
+        _server.Push("regions", "g1", start + Shape);
+        await Assert.That(_server.Store.GetRegion("g1")!.IsHazard).IsFalse();
+
+        _server.Delta("regions", "g1.isHazard", "true");
+
+        var region = _server.Store.GetRegion("g1")!;
+        await Assert.That((region.IsHazard, region.OuterRings.Count)).IsEqualTo((true, 1));
+    }
+
+    [Test]
+    public async Task AReconnect_ReadsAgain_AfterAReadThatRanSinceBefore()
+    {
+        _server["regions"]["g1"] = Region;
+        var held = _server.Held["regions"] = new TaskCompletionSource();
+        var before = _server.Store.RefreshAllAsync();
+
+        // Marked while the link was down: only another read tells.
+        _server["regions"]["g1"] = Hazard;
+        _server.Held.Clear();
+        _server.Connect();
+        held.SetResult();
+        await before;
+        await _server.Store.LastReconcileTask!;
+
+        await Assert.That(_server.Store.GetRegion("g1")!.IsHazard).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ASlowList_DoesNotHoldBackTheOthers(bool isOfTheReadBeforeAReconnect)
+    {
+        var held = _server.Held["notes"] = new TaskCompletionSource();
+        if (isOfTheReadBeforeAReconnect) _ = _server.Store.RefreshAllAsync();
+        _server["regions"]["g1"] = Hazard;
+        var arrived = new TaskCompletionSource();
+        _server.Store.OnRegionChanged += _ => arrived.TrySetResult();
+
+        if (isOfTheReadBeforeAReconnect) _server.Connect();
+        var refresh = isOfTheReadBeforeAReconnect ? _server.Store.LastReconcileTask! : _server.Store.RefreshAllAsync();
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(refresh.IsCompleted).IsFalse();
+        held.SetResult();
+        await refresh;
+    }
+
+    [Test]
+    [Arguments(Region, Hazard, "true", true)]
+    [Arguments(Hazard, Region, "null", false)]
+    public async Task AFieldChangeDuringTheFirstLoad_IsNotLost(string before, string after, string mark, bool isHazard)
+    {
+        _server["regions"]["g1"] = before;
+        var held = _server.Held["regions"] = new TaskCompletionSource();
+        var first = _server.Store.RefreshAllAsync();
+
+        _server["regions"]["g1"] = after;
+        _server.Held.Clear();
+        _server.Delta("regions", "g1.isHazard", mark);
+        held.SetResult();
+        await first;
+        await ReReadAsync();
+
+        await Assert.That(_server.Store.GetRegion("g1")!.IsHazard).IsEqualTo(isHazard);
+    }
+
+    [Test]
+    public async Task AFieldOfAWaypointThatIsNotHere_ReadsItAndMakesNoOther()
+    {
+        _server["waypoints"]["w1"] = Waypoint;
+
+        _server.Delta("waypoints", "w1.description", "\"Text\"");
+        await ReReadAsync();
+
+        await Assert.That(_server.Store.Waypoints.Single().Id).IsEqualTo("w1");
+    }
+
+    [Test]
+    public async Task ARouteThatAFieldChangeRepairs_IsBack()
+    {
+        _server.Push("routes", "r1", Route);
+        _server.Push("routes", "r1", """{"name":"Home"}""");
+        await Assert.That(_server.Store.Routes.Count).IsEqualTo(0);
+
+        _server["routes"]["r1"] = Route;
+        _server.Delta("routes", "r1.feature.geometry.coordinates", "[[13.4,52.5],[13.5,52.6]]");
+        await ReReadAsync();
+
+        await Assert.That(_server.Store.GetRoute("r1")).IsNotNull();
+        await Assert.That(_server.Store.Unusable.Any()).IsFalse();
+    }
+
+    [Test]
+    public async Task ARouteRepairedWhileItsListIsRead_IsBack()
+    {
+        _server.Push("routes", "r1", Route);
+        _server["routes"]["r1"] = """{"name":"Home"}""";
+        var held = _server.Held["routes"] = new TaskCompletionSource();
+        var refresh = _server.Store.RefreshAllAsync();
+
+        _server["routes"]["r1"] = Route;
+        _server.Held.Clear();
+        _server.Delta("routes", "r1.feature", Route[Route.IndexOf("{\"type")..^1]);
+        held.SetResult();
+        await refresh;
+        await ReReadAsync();
+
+        await Assert.That(_server.Store.GetRoute("r1")).IsNotNull();
+        await Assert.That(_server.Store.Unusable.Any()).IsFalse();
+    }
+
+    [Test]
+    public async Task ARegionThatIsNullInTheList_IsAHazardWithoutAnOutline()
+    {
+        // As one that cannot be read: the helm is told of it.
+        _server.Push("regions", "g1", Hazard);
+        _server["regions"]["g1"] = "null";
+
+        await _server.Store.RefreshAllAsync();
+
+        var region = _server.Store.GetRegion("g1")!;
+        await Assert.That((region.IsHazard, region.OuterRings.Count)).IsEqualTo((true, 0));
+    }
+
+    [Test]
+    public async Task AFieldOfAWaypointTheAppMade_ReadsTheServersVersion()
+    {
+        _server.Store.ApplyLocal(new SignalkWaypoint { Id = "w1", Latitude = 47.4, Longitude = 8.5, Name = "Mine" });
+        _server["waypoints"]["w1"] = Waypoint;
+
+        _server.Delta("waypoints", "w1.name", "\"Buoy\"");
+        await ReReadAsync();
+
+        await Assert.That(_server.Store.GetWaypoint("w1")!.Name).IsEqualTo("Buoy");
+    }
+
+    [Test]
+    public async Task AReadForAFieldChange_ThatFails_IsMadeAgain()
+    {
+        _server["regions"]["g1"] = Hazard;
+        _server.Down.Add("regions");
+        _server.Delta("regions", "g1.isHazard", "true");
+        await Assert.That(_server.Store.FailedLoads).IsEquivalentTo(["regions"]);
+        var waiting = _server.Store.ReRead!;
+
+        _server.Down.Clear();
+        _server.Time.Advance(TimeSpan.FromMinutes(1));
+        await waiting;
+
+        await Assert.That(_server.Store.GetRegion("g1")!.IsHazard).IsTrue();
+        await Assert.That(_server.Store.FailedLoads.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ARefreshThatFails_IsMadeAgain_AndTheHelmKnowsMeanwhile()
+    {
+        var toasts = new ToastService(_server.Time);
+        using var notices = new RegionFlawNotices(_server.Store, toasts, NullLogger<RegionFlawNotices>.Instance);
+        _server["regions"]["g1"] = Hazard;
+        _server.Down.Add("regions");
+        await _server.Store.RefreshAllAsync();
+        await Assert.That(toasts.Active.Single().Message).IsEqualTo(RegionFlawNotices.NeverRead);
+        var waiting = _server.Store.ReRead!;
+
+        // It goes on until one succeeds.
+        _server.Time.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(toasts.Active.Single().Message).IsEqualTo(RegionFlawNotices.NeverRead);
+        _server.Down.Clear();
+        _server.Time.Advance(TimeSpan.FromMinutes(1));
+        await waiting;
+
+        await Assert.That(_server.Store.GetRegion("g1")!.IsHazard).IsTrue();
+        await Assert.That(toasts.Active).IsEmpty();
+        await Assert.That(_server.Reads.Count(r => r == "regions")).IsEqualTo(3);
+        await Assert.That(_server.Log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AReadOfOneListInTheFirstRefresh_DoesNotSayThatAllAreHere()
+    {
+        var isLoaded = new List<bool>();
+        _server.Store.OnReloaded += () => isLoaded.Add(_server.Store.IsLoaded);
+        var held = _server.Held["notes"] = new TaskCompletionSource();
+        var first = _server.Store.RefreshAllAsync();
+
+        // A field of a waypoint that isn't here has its list read again.
+        _server.Delta("waypoints", "w1.description", "\"Text\"");
+        await ReReadAsync();
+        await Assert.That(isLoaded).IsEmpty();
+
+        held.SetResult();
+        await first;
+        await Assert.That(isLoaded).IsEquivalentTo([true]);
+    }
+
+    [Test]
+    public async Task RegionsThatCannotBeReadAgain_AreToldAtOnce_NotAfterASlowList()
+    {
+        var toasts = new ToastService(_server.Time);
+        using var notices = new RegionFlawNotices(_server.Store, toasts, NullLogger<RegionFlawNotices>.Instance);
+        await _server.Store.RefreshAllAsync();
+
+        _server.Down.Add("regions");
+        var held = _server.Held["notes"] = new TaskCompletionSource();
+        var refresh = _server.Store.RefreshAllAsync();
+        // The hazard areas read before are still here.
+        await Assert.That(toasts.Active.Single().Message).IsEqualTo(RegionFlawNotices.NotRead);
+        held.SetResult();
+        await refresh;
+    }
+
+    [Test]
+    public async Task ARegionDeletedInAnOutage_Goes_ThoughAFieldOfItChangesWhileTheListIsRead()
+    {
+        _server.Push("regions", "g1", Hazard);
+        _server["regions"].Clear();
+        var held = _server.Held["regions"] = new TaskCompletionSource();
+        var refresh = _server.Store.RefreshAllAsync();
+
+        _server.Delta("regions", "g1.name", "\"Reef\"");
+        held.SetResult();
+        await refresh;
+
+        await Assert.That(_server.Store.GetRegion("g1")).IsNull();
+    }
+
+    [Test]
+    public async Task AfterDispose_NothingIsReadAnyMore()
+    {
+        _server.Delta("routes", "r1.name", "\"0\"");
+        await ReReadAsync();
+        _server.Delta("routes", "r1.name", "\"1\"");
+        _server.Held["notes"] = new TaskCompletionSource();
+        _ = _server.Store.RefreshAllAsync();
+        _server.Connect();
+        var reads = _server.Reads.ToList();
+        int reloads = 0;
+        _server.Store.OnReloaded += () => reloads++;
+
+        await _server.Store.DisposeAsync();
+        _server.Time.Advance(TimeSpan.FromMinutes(5));
+
+        await Assert.That(_server.Reads).IsEquivalentTo(reads);
+        await Assert.That((reloads, _server.Store.IsLoaded)).IsEqualTo((0, false));
+    }
+
+    [Test]
+    public async Task FieldChangesThatCannotBeApplied_ReadThatListOnceAMinute()
+    {
+        _server.Delta("routes", "r1.description", "\"0\"");
+        await ReReadAsync();
+        _server.Delta("routes", "r1.description", "\"1\"");
+        _server.Delta("routes", "r1.description", "\"2\"");
+        var waiting = _server.Store.ReRead!;
+
+        _server.Time.Advance(TimeSpan.FromSeconds(59));
+        await Assert.That(_server.Reads).IsEquivalentTo(["routes"]);
+
+        _server.Time.Advance(TimeSpan.FromSeconds(1));
+        await waiting;
+        await Assert.That(_server.Reads).IsEquivalentTo(["routes", "routes"]);
+        await Assert.That(_server.Store.ReRead is null).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AWaypointMadeWithoutALink_StaysUntilTheServerHadIt(bool isConfirmed)
+    {
+        _server.Store.ApplyLocal(new SignalkWaypoint { Id = "mob", Latitude = 47.4, Longitude = 8.5, Name = "MOB" });
+        await _server.Store.RefreshAllAsync();
+        await Assert.That(_server.Store.GetWaypoint("mob")).IsNotNull();
+
+        if (isConfirmed) _server.Store.ConfirmLocal("mob");
+        else
+        {
+            _server["waypoints"]["mob"] = Waypoint;
+            await _server.Store.RefreshAllAsync();
+        }
+        _server["waypoints"].Clear();
+        await _server.Store.RefreshAllAsync();
+
+        await Assert.That(_server.Store.GetWaypoint("mob")).IsNull();
+    }
+
+    [Test]
+    public async Task ASubscriberThatThrows_KeepsTheNewsFromNoOther()
+    {
+        var told = new List<string>();
+        _server.Store.OnRegionChanged += _ => throw new InvalidOperationException();
+        _server.Store.OnRegionChanged += told.Add;
+
+        _server.Push("regions", "g1", Hazard);
+
+        await Assert.That(told).IsEquivalentTo(["g1"]);
+    }
+}

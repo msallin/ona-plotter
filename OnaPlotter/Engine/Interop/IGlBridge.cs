@@ -1,0 +1,269 @@
+namespace OnaPlotter.Engine.Interop;
+
+/// <summary>
+/// The calls Engine A makes on its WebGL2 renderer (<c>wwwroot/js/gl/</c>).
+/// <c>GlBridge</c> implements it with <c>[JSImport]</c> in the browser;
+/// tests use a recording fake. Every call is synchronous and every span is
+/// read during the call only (it crosses as a <c>MemoryView</c> over WASM
+/// memory, no copy).
+///
+/// <para><b>Per frame</b> at most <see cref="SetCamera"/>, the uploads of
+/// changed batches, <see cref="Draw"/> and the wake timer cross; an
+/// unchanged frame crosses nothing but what the host decides to draw.</para>
+/// </summary>
+public interface IGlBridge
+{
+    /// <summary>Routes the renderer's events (<c>[JSExport]</c>) to
+    /// <paramref name="events"/> until <see cref="Disconnect"/>.</summary>
+    void Connect(IGlRendererEvents events);
+
+    void Disconnect();
+
+    /// <summary>Puts this bridge's renderer (its canvas and context made
+    /// when the bridge was created) into the element and starts input
+    /// capture.</summary>
+    void Mount(string elementId);
+
+    /// <summary>Takes the canvas out, stops input and frees every GPU
+    /// resource; the renderer is gone for good (a new map creates a new
+    /// bridge). A renderer that is no longer the live one is left alone.
+    /// Idempotent, and safe before or after a failed <see cref="Mount"/>.</summary>
+    void Unmount();
+
+    /// <summary>The renderer's clock (<c>performance.now()</c>): the time
+    /// to hand the engine for a call that is not a reply, and the base of
+    /// the wake timer's delay.</summary>
+    double Now();
+
+    /// <summary>Writes the canvas's current CSS width, height and the
+    /// device pixel ratio into <paramref name="sizeOut"/> (3 doubles).</summary>
+    void MeasureViewport(Span<double> sizeOut);
+
+    /// <summary>The <see cref="CameraExport"/>; the renderer builds every
+    /// batch's matrix from it in float64.</summary>
+    void SetCamera(ReadOnlySpan<double> export);
+
+    /// <summary>Creates or replaces batch <paramref name="handle"/>: its
+    /// records (layout per <paramref name="kind"/>, see
+    /// <see cref="Render.QuadRecord"/>), the slot it draws in (for the
+    /// slot's colour chain, <see cref="SetSlotColorMatrix"/>), the origin
+    /// its records are relative to, and the single-coverage group it draws
+    /// in (-1 for none; consecutive batches of one group share it).</summary>
+    void UploadBatch(int handle, BatchKind kind, SceneSlot slot, int coverageGroup, WorldPoint origin, ReadOnlySpan<byte> records);
+
+    void RemoveBatch(int handle);
+
+    /// <summary>The handles to draw, bottom to top.</summary>
+    void SetDrawOrder(ReadOnlySpan<int> handles);
+
+    void Draw();
+
+    /// <summary>Schedules one animation frame (idempotent until it runs).</summary>
+    void RequestFrame();
+
+    /// <summary>Arms the one wake timer: a frame is requested after
+    /// <paramref name="delayMs"/>. Re-arming replaces the previous timer.</summary>
+    void ArmWake(double delayMs);
+
+    void ClearWake();
+
+    void AddSource(int source, string urlTemplate);
+
+    void RemoveSource(int source);
+
+    /// <summary><see cref="TileRequest"/> records.</summary>
+    void RequestTiles(ReadOnlySpan<int> requests);
+
+    void CancelTiles(ReadOnlySpan<int> ids);
+
+    void FreeTiles(ReadOnlySpan<int> ids);
+
+    /// <summary>Rasterises the sprites (<see cref="Render.SpriteSpec.Stride"/>
+    /// doubles each) into the sprite atlas texture, replacing it, and writes
+    /// <c>[atlasW, atlasH, then x, y, w, h per sprite]</c> in device px into
+    /// <paramref name="rectsOut"/>; a sprite that did not fit is all zero.</summary>
+    void BuildSprites(double devicePixelRatio, ReadOnlySpan<double> sprites, Span<double> rectsOut);
+
+    /// <summary>The largest side the label atlas texture may have: 4096,
+    /// or the GPU's <c>MAX_TEXTURE_SIZE</c> when that is smaller.</summary>
+    int MaxAtlasSize();
+
+    /// <summary>Measures the first <paramref name="count"/> of
+    /// <paramref name="texts"/>, text <c>i</c> drawn in look
+    /// <c>lookOf[i]</c> of the <paramref name="looks"/> table
+    /// (<see cref="Render.LabelLooks.Stride"/> doubles per
+    /// <see cref="Map.Labels.LabelLook"/>) in <paramref name="fontFamily"/>
+    /// at the ratio, and writes the box of each, padding and border
+    /// included, as <c>[w, h]</c> in whole device px into
+    /// <paramref name="sizesOut"/>.</summary>
+    void MeasureLabels(double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
+        ReadOnlySpan<double> lookOf, int count, Span<double> sizesOut);
+
+    /// <summary>
+    /// Rasterises the first <paramref name="count"/> of <paramref name="texts"/>
+    /// into the label atlas texture, text <c>i</c> at
+    /// <c>placements[i * 5 ..]</c> = <c>[look, x, y, w, h]</c> in device px
+    /// (the box <see cref="MeasureLabels"/> gave, inside a slot with
+    /// <see cref="Render.GlyphAtlas.PaddingPx"/> of clear space around it).
+    /// <para>With <paramref name="reset"/> the texture is made anew at
+    /// <paramref name="atlasWidth"/> x <paramref name="atlasHeight"/>, clear
+    /// (0 x 0 frees it), and every entry is drawn into one canvas uploaded
+    /// once; without, each entry is drawn and uploaded into its own slot,
+    /// and nothing else in the texture changes. Either way the canvas memory
+    /// is let go before the call returns.</para>
+    /// </summary>
+    void DrawLabels(double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
+        ReadOnlySpan<double> placements, int count, int atlasWidth, int atlasHeight, bool reset);
+
+    /// <summary>The largest side any texture may have: the GPU's
+    /// <c>MAX_TEXTURE_SIZE</c> (at least 2048 in WebGL2; 4096 on some
+    /// tablets). Read again at a context restore, constant between.</summary>
+    int MaxTextureSize();
+
+    /// <summary>
+    /// Makes texture <paramref name="texture"/> (an id the engine chose,
+    /// <see cref="Render.GpuTexture.Id"/>; one it holds already is replaced),
+    /// <paramref name="width"/> x <paramref name="height"/> texels of
+    /// <paramref name="format"/>, every byte 0, sampled with
+    /// <paramref name="filter"/> and clamped at the edges. False, with
+    /// nothing made, while the context is lost or for a side outside 1 ..
+    /// <see cref="MaxTextureSize"/>. A lost context takes every texture with
+    /// it; its owner makes it again after the restore
+    /// (<see cref="Render.GpuTexture"/>).
+    /// </summary>
+    bool CreateTexture(int texture, int width, int height, Render.TextureFormat format, Render.TextureFilter filter);
+
+    /// <summary>Replaces rows <paramref name="firstRow"/> ..
+    /// <paramref name="firstRow"/> + <paramref name="rowCount"/> - 1 of a
+    /// texture with <paramref name="pixels"/>: tightly packed rows of width
+    /// x bytes per texel, uploaded as given (no premultiplication). A texture
+    /// the renderer does not hold (freed, or gone with the context) is a
+    /// no-op.</summary>
+    void UpdateTextureRows(int texture, int firstRow, int rowCount, ReadOnlySpan<byte> pixels);
+
+    /// <summary>Frees a texture; one the renderer does not hold is a no-op.</summary>
+    void FreeTexture(int texture);
+
+    /// <summary>The colour chain of every batch in <paramref name="slot"/>:
+    /// one to <see cref="Render.ColorMatrixLayout.MaxStages"/> stages of
+    /// <see cref="Render.ColorMatrixLayout.Length"/> floats in
+    /// <see cref="Render.ColorMatrixLayout"/>'s layout, each clamped;
+    /// <see cref="Render.ColorMatrixLayout.Identity"/> (the start) turns it
+    /// off. It is the renderer's state, not the GPU's, so it survives a
+    /// context loss: send it once per change. Owners call
+    /// <see cref="GlEngineHost.SetSlotColorMatrix"/>, which also redraws.</summary>
+    void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> matrix);
+
+    /// <summary>Whether the page renders its light palette (the
+    /// <c>theme-effective-light</c> class themeApply.js sets): the label
+    /// looks follow it, as the Leaflet chart's CSS does.</summary>
+    bool IsLightTheme();
+
+    /// <summary>Whether the helm asked the system for less motion
+    /// (<c>prefers-reduced-motion: reduce</c>): the chart's pulses then hold
+    /// still, as app.css's reduced-motion rules hold the Leaflet ones.</summary>
+    bool PrefersReducedMotion();
+
+    /// <summary>A CSS colour (plain, or <c>var(--token, fallback)</c>
+    /// resolved against the live theme) as a <see cref="Render.Rgba"/> word.</summary>
+    int ResolveColor(string cssColor);
+
+    /// <summary>Shows <paramref name="html"/> as the map's tooltip, or hides
+    /// it (null).</summary>
+    void SetTooltip(string? html);
+
+    /// <summary>Places the tooltip above a point (CSS px in the map), as
+    /// Leaflet's <c>direction: 'top'</c>.</summary>
+    void PlaceTooltip(double x, double y);
+
+    /// <summary>Whether the pointer is over something clickable (cursor).</summary>
+    void SetInteractive(bool interactive);
+
+    /// <summary>The attribution line (trusted HTML from C#).</summary>
+    void SetAttribution(string html);
+
+    /// <summary>Shows the zoom buttons, enabled per direction.</summary>
+    void SetZoomButtons(bool canZoomIn, bool canZoomOut);
+
+    /// <summary>Drops and restores the GPU context
+    /// (<c>WEBGL_lose_context</c>; tests, bench). False when the browser
+    /// has no such extension and nothing happens.</summary>
+    bool LoseContext();
+
+    bool RestoreContext();
+
+    /// <summary>Drops the context and restores it after the loss event
+    /// (browsers refuse a restore during that event): the engine's reset.
+    /// False when it cannot.</summary>
+    bool Reinit();
+}
+
+/// <summary>
+/// What the renderer tells the engine (<c>[JSExport]</c> in the browser).
+/// Every time is JS's <c>performance.now()</c>.
+/// </summary>
+public interface IGlRendererEvents
+{
+    /// <summary>The animation frame the engine asked for.</summary>
+    void OnFrame(double nowMs);
+
+    /// <summary>The wake timer fired.</summary>
+    void OnWake(double nowMs);
+
+    /// <summary>The browser's <c>online</c> event.</summary>
+    void OnNetworkOnline(double nowMs);
+
+    /// <summary>The renderer could not rebuild itself (a restore failed).</summary>
+    void OnRendererFailed(double nowMs);
+
+    /// <summary>The bench camera loop (<c>__onaMap.setCamera</c>): one
+    /// gesture step to this view, without the end-of-move work.</summary>
+    void OnCameraStep(double lat, double lon, double zoom, double bearingDeg);
+
+    /// <summary>The end of a run of <see cref="OnCameraStep"/> calls
+    /// (<c>__onaMap.endCamera</c>): the camera settles once.</summary>
+    void OnCameraEnd();
+
+    /// <summary>The test handle's <c>__onaMap.panBy</c>: the view moves
+    /// (<paramref name="dx"/>, <paramref name="dy"/>) CSS px in screen axes
+    /// from the engine's camera (the point drawn there comes to the
+    /// centre), as a program's pan, and settles.</summary>
+    void OnCameraPanBy(double dx, double dy);
+
+    /// <summary>The test handle's <c>__onaMap.setView</c>: the view centres
+    /// on (<paramref name="lat"/>, <paramref name="lon"/>) at
+    /// <paramref name="zoom"/>, keeping the engine's bearing, and
+    /// settles.</summary>
+    void OnCameraJump(double lat, double lon, double zoom);
+
+    /// <summary>Tiles the current view needs that are not drawn in full
+    /// yet, counted from the change on (bench.js
+    /// <c>setPendingTilesProvider</c>). Allocation free.</summary>
+    int PendingTiles { get; }
+
+    /// <summary>One DOM pointer or wheel event, the nine
+    /// <see cref="PointerBatch"/> fields. The engine batches them and feeds
+    /// the batch to the gestures at the next frame, before the tick.</summary>
+    void OnPointer(double type, double pointerId, double x, double y, double dx, double dy,
+        double timeMs, double buttons, double kind);
+
+    /// <summary>The mouse left the canvas (hover ends).</summary>
+    void OnPointerLeave(double nowMs);
+
+    /// <summary>Window blur or the page hidden: every pointer is gone.</summary>
+    void OnCancelInput(double nowMs);
+
+    /// <summary>The canvas's CSS size or the device pixel ratio changed.</summary>
+    void OnResize(double width, double height, double devicePixelRatio);
+
+    /// <summary>A zoom button: +1 in, -1 out.</summary>
+    void OnZoomButton(double direction);
+
+    void OnTileLoaded(int id, int widthPx, int heightPx, double nowMs);
+
+    void OnTileFailed(int id, int httpStatus, double nowMs);
+
+    void OnContextLost(double nowMs);
+
+    void OnContextRestored(double nowMs);
+}

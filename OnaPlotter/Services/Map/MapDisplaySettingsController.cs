@@ -8,7 +8,7 @@ namespace OnaPlotter.Services.Map;
 /// <summary>
 /// Pushes the display settings the chart renderer holds as state (COG
 /// vector length, radar and distance rings, radar bearing options, AtoN
-/// and AIS-label visibility, chart CSS filter) and skips the ones that
+/// and AIS-label visibility, big type, chart CSS filter) and skips the ones that
 /// have not changed since the last push.
 ///
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
@@ -98,11 +98,15 @@ public sealed class MapDisplaySettingsController(
                 : ais.SetAtonsVisibleAsync(now.AtonsVisible);
             var aisLabels = !all && l.AisLabelsVisible == now.AisLabelsVisible ? Task.CompletedTask
                 : ais.SetAisLabelsVisibleAsync(now.AisLabelsVisible);
+            // Leaflet's labels follow the page's CSS class; a map that draws
+            // its own labels is told.
+            var bigType = !all && l.BigType == now.BigType ? Task.CompletedTask
+                : controls.SetBigTypeAsync(now.BigType);
             var chartFilter = !all && l.ChartFilter == now.ChartFilter ? Task.CompletedTask
                 : SendChartFilterAsync(now.ChartFilter);
 
             return AwaitAsync(Task.WhenAll(cog, radarRings, distanceRings, wireBearing, clutter,
-                bearingCorrection, atons, aisLabels, chartFilter));
+                bearingCorrection, atons, aisLabels, bigType, chartFilter));
         }
         catch (JSException ex)
         {
@@ -170,6 +174,7 @@ public sealed class MapDisplaySettingsController(
         double RadarBearingCorrection,
         bool AtonsVisible,
         bool AisLabelsVisible,
+        bool BigType,
         (int Contrast, int Saturation, int Brightness) ChartFilter)
     {
         public static Pushed Of(IMapDisplaySettings s) => new(
@@ -181,6 +186,7 @@ public sealed class MapDisplaySettingsController(
             s.RadarBearingCorrectionDeg,
             s.AtonsVisible,
             s.AisLabelsVisible,
+            s.BigType,
             (s.ChartContrastPercent, s.ChartSaturationPercent, s.ChartBrightnessPercent));
     }
 }

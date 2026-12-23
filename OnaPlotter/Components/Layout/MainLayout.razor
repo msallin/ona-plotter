@@ -17,6 +17,7 @@
 @inject ILogger<MainLayout> Logger
 @inject DeadmanTracker Deadman
 @inject OnaPlotter.Services.State.MapChromeState MapChrome
+@inject OnaPlotter.Services.Js.IMapSurfacesHolder MapSurfaces
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -196,12 +197,12 @@
             @if (IsMapRoute)
             {
                 <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
-                        @onclick="ZoomInAsync"
+                        @onclick="ZoomInAsync" data-ona-zoom-in
                         title="Zoom in" aria-label="Zoom in">
                     @((MarkupString)OnaPlotter.Utilities.Icons.Small.Plus)
                 </button>
                 <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
-                        @onclick="ZoomOutAsync"
+                        @onclick="ZoomOutAsync" data-ona-zoom-out
                         title="Zoom out" aria-label="Zoom out">
                     @((MarkupString)OnaPlotter.Utilities.Icons.Small.Minus)
                 </button>
@@ -322,13 +323,10 @@
                                 @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                             </div>
                         }
-                        @if (a.RuleId == AlarmRuleId.Approach)
+                        @if (AutoAdvance.CanMoveOn(a))
                         {
                             @* One-tap "arrived, on to the next leg" for
-                               multi-WP routes. Hits the SignalK /nextPoint
-                               PUT which increments the server-side pointIndex;
-                               the active-course delta flips to the new leg
-                               and the banner auto-clears on the next tick. *@
+                               multi-WP routes. *@
                             <button class="alarm-action" @onclick="() => AutoAdvance.NextWaypointAsync(a)" @onclick:stopPropagation
                                     title="Advance the active route to the next waypoint">
                                 Next WP
@@ -448,7 +446,7 @@
                                     <span class="alarm-log-msg">@a.Message</span>
                                     @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                                     <div class="alarm-log-active-actions">
-                                        @if (a.RuleId == AlarmRuleId.Approach)
+                                        @if (AutoAdvance.CanMoveOn(a))
                                         {
                                             <button class="alarm-action" @onclick="() => AutoAdvance.NextWaypointAsync(a)" @onclick:stopPropagation
                                                     title="Advance the active route to the next waypoint">
@@ -597,11 +595,6 @@
     // Lives in the layout so working the Wind or Instruments page counts
     // as being at the helm, not only taps on the chart.
     private IJSObjectReference? deadmanModule;
-    // Leaflet module handle used by the topbar zoom buttons. Imported
-    // lazily on first click so non-map pages don't pay the cost, and
-    // shared via ES-module caching with Map.razor's own import (same
-    // URL = same module instance = same `map` variable).
-    private IJSObjectReference? leafletModule;
     // Applies the night-mode CSS classes to <html> so body + every
     // descendant inherits the redefined design tokens. A .page-
     // scoped class fails to recolour body because body sits above
@@ -612,6 +605,15 @@
     // surfaces was the "night mode looks broken" helm complaint. Settings.Theme is
     // preserved so toggling night off restores the helm's pick.
     private string EffectiveTheme => Settings.NightMode ? "dark" : Settings.Theme;
+    // The (EffectiveTheme, NightMode) pair last pushed to <html> and the
+    // map palette. A settings change that leaves it alone (most of them)
+    // pushes nothing.
+    private string? _appliedTheme;
+    private bool _appliedNight;
+    private bool _appliedSystemDark;
+    // The OS colour scheme (prefers-color-scheme: dark) as themeApply.js
+    // last reported it; only matters while the theme is "system".
+    private bool _systemDark;
     private DotNetObjectReference<MainLayout>? fsSelfRef;
     // Element reference for the fullscreen button. fullscreen.js wires
     // a native click listener to this ref instead of going through
@@ -694,6 +696,7 @@
         // UI. Audio is handled by HandleAlarmChanged, which only fires when
         // the TOP alarm transitions.
         Alarms.OnAlarmsChanged += Rerender;
+        AutoAdvance.OnOffersChanged += Rerender;
         // UpdateChecker fires when the server's bundle hash diverges
         // from ours. The chip in the topbar above gates on
         // Updates.IsUpdateAvailable - this re-render unhides it.
@@ -755,22 +758,7 @@
             // "Keep screen awake" in Settings sees the lock engage /
             // release immediately, without a page reload.
             await wakeLockModule.InvokeVoidQuietAsync("setWakeLock", Settings.KeepScreenAwake);
-            // Re-apply the theme + night-mode classes to <html> on
-            // every settings change so preset swaps + auto-night flips
-            // + theme picks propagate globally. Both helpers are
-            // idempotent - safe to call with identical args.
-            await themeModule.InvokeVoidQuietAsync("setTheme", EffectiveTheme);
-            await themeModule.InvokeVoidQuietAsync("setNightMode", Settings.NightMode);
-            // After the class flip, kick the map's palette cache so
-            // construction-time colours (own boat and its COG vector,
-            // current arrow, laylines, course line, active route,
-            // anchor, measure line) pick up the new --map-* tokens.
-            // AIS targets take theirs from the palette when next
-            // redrawn. Skipped when the leaflet module hasn't loaded
-            // yet (helm is on a non-map page); the next Map page
-            // mount reads the palette fresh in initMap anyway.
-            try { await leafletModule.InvokeVoidQuietAsync("refreshPalette"); }
-            catch (JSException) { /* old bundle without the export */ }
+            await ApplyThemeIfChangedAsync();
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) { }
@@ -811,6 +799,19 @@
     /// <summary>Upcall from deadman.js on any pointer or key input.</summary>
     [JSInvokable]
     public void OnDeadmanTouch() => Deadman.Touch();
+
+    /// <summary>Upcall from themeApply.js when the OS switches between dark
+    /// and light (sunset on iOS / macOS, a manual switch).</summary>
+    [JSInvokable]
+    public async Task OnSystemColorSchemeChanged(bool dark)
+    {
+        try
+        {
+            _systemDark = dark;
+            await InvokeAsync(ApplyThemeIfChangedAsync);
+        }
+        catch (ObjectDisposedException) { }
+    }
 
     [JSInvokable]
     public void OnTabVisible()
@@ -875,14 +876,38 @@
         _isHistoryRoute = path.EndsWith("/history", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Topbar zoom buttons. Share the same leafletInterop.js module
-    // instance as Map.razor via ES module caching, so these drive the
-    // exact same `map` object the Map page set up. No-op when the
-    // module hasn't loaded yet / map not initialised (JS guards that).
-    // Each caller imports lazily inside its own try block so the
-    // import shares the JSDisconnectedException guard of the call
-    // that follows it.
-    private const string LeafletModulePath = "./js/leafletInterop.js";
+    /// <summary>
+    /// Pushes the theme and night-mode classes (and data-bs-theme) to
+    /// <c>&lt;html&gt;</c> when the palette changed, then kicks the map's
+    /// palette cache so construction-time colours (own boat and its COG
+    /// vector, current arrow, laylines, course line, active route, anchor,
+    /// measure line) pick up the new --map-* tokens; AIS targets take
+    /// theirs from the palette when next redrawn. The palette is
+    /// (EffectiveTheme, NightMode, and the OS scheme while the theme is
+    /// "system"), so a settings change and an OS dark / light flip go
+    /// through this one gate and refresh once per real change. With no map
+    /// up the next Map page reads the palette fresh in its init. The
+    /// controls wrapper logs a JS failure, never throws.
+    /// </summary>
+    private async Task ApplyThemeIfChangedAsync()
+    {
+        string theme = EffectiveTheme;
+        bool night = Settings.NightMode;
+        bool systemDark = theme == "system" && _systemDark;
+        if (night == _appliedNight && systemDark == _appliedSystemDark
+            && string.Equals(theme, _appliedTheme, StringComparison.Ordinal)) return;
+        _appliedTheme = theme;
+        _appliedNight = night;
+        _appliedSystemDark = systemDark;
+        await themeModule.InvokeVoidQuietAsync("setTheme", theme);
+        await themeModule.InvokeVoidQuietAsync("setNightMode", night);
+        if (MapSurfaces.Current is { } map) await map.Controls.RefreshPaletteAsync();
+    }
+
+    // Topbar zoom and search act on the Map page's live surfaces
+    // (IMapSurfacesHolder), whatever engine runs it. No-op while no Map
+    // page has a map. The controls wrapper swallows a page going away
+    // and logs a JS failure once, so the buttons never throw.
 
     /// <summary>Optional JS wiring failed in JS (typically an import
     /// that WebKit aborts with "Importing a module script failed" while
@@ -904,19 +929,6 @@
         Toasts.PinnedAction($"{feature} unavailable", "Retry", retry, ToastLevel.Error);
     }
 
-    // Import attempts per safety module. A failed import stays failed in
-    // the browser's module map for the page's lifetime, so importing the
-    // same URL again rejects without fetching; each retry asks for a
-    // distinct URL instead. Safe because nothing else imports these two
-    // modules and neither imports another module.
-    //   attempt 0: "./js/deadman.js"
-    //   attempt 2: "./js/deadman.js?retry=2"
-    private int _audioImportAttempts;
-    private int _deadmanImportAttempts;
-
-    private static string ImportUrl(string path, int attempt) =>
-        attempt == 0 ? path : $"{path}?retry={attempt}";
-
     /// <summary>Imports the alarm-sound module (kept once loaded) and
     /// applies the current alarm state. Runs at first render and from
     /// the Retry card. JSDisconnectedException propagates: at first
@@ -926,8 +938,7 @@
     {
         try
         {
-            audioModule ??= await JS.InvokeAsync<IJSObjectReference>(
-                "import", ImportUrl("./js/platform/audioAlert.js", _audioImportAttempts++));
+            audioModule ??= await JS.ImportModuleAsync("./js/platform/audioAlert.js");
             // An alarm or a dropped link from before the module loaded
             // starts sounding now.
             await ApplyAudioAsync(rearm: false);
@@ -943,80 +954,38 @@
     {
         try
         {
-            deadmanModule ??= await JS.InvokeAsync<IJSObjectReference>(
-                "import", ImportUrl("./js/deadman.js", _deadmanImportAttempts++));
+            deadmanModule ??= await JS.ImportModuleAsync("./js/deadman.js");
             await deadmanModule.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
         }
         catch (JSException ex) { ReportSafetyWiringFailed("Deadman tracking", ex, WireDeadmanAsync); }
     }
 
-    /// <summary>Imports the module on first use; null when the page has
-    /// disconnected or the import failed.</summary>
-    private async Task<IJSObjectReference?> EnsureLeafletAsync()
-    {
-        try { return leafletModule ??= await JS.InvokeAsync<IJSObjectReference>("import", LeafletModulePath); }
-        catch (JSDisconnectedException) { return null; }
-        // Left null so the next topbar action retries the import.
-        catch (JSException ex)
-        {
-            Logger.LogWarning(ex, "[layout] map module import failed");
-            return null;
-        }
-    }
+    private Task ZoomInAsync() =>
+        MapSurfaces.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: true, 1) : Task.CompletedTask;
 
-    private async Task InvokeLeafletAsync(string identifier, params object?[] args)
-        => await (await EnsureLeafletAsync()).InvokeVoidQuietAsync(identifier, args);
-
-    private Task ZoomInAsync() => InvokeLeafletAsync("zoomIn", 1);
+    private Task ZoomOutAsync() =>
+        MapSurfaces.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: false, 1) : Task.CompletedTask;
 
     /// <summary>
     /// Topbar SearchBox -> picked PlaceResult. Flies the map and
-    /// drops the search-pin via the leaflet JS module. The pin
-    /// replaces any previous one (the JS side handles the swap).
-    /// JSDisconnectedException swallowed because the helm could
-    /// have navigated away mid-search; failing silently is the
-    /// right move when the target map no longer exists.
+    /// drops the search-pin. The pin replaces any previous one (the
+    /// JS side handles the swap). A null zoom keeps the current zoom
+    /// but lifts it to a sensible minimum (12) so a world-zoom helm
+    /// searching a city doesn't end up looking at a continent.
     /// </summary>
-    private async Task HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result)
-    {
-        try
-        {
-            // null zoom -> JS keeps current zoom but lifts to a
-            // sensible minimum (12) so a world-zoom helm searching
-            // a city doesn't end up looking at a continent.
-            await InvokeLeafletAsync("flyToSearchResult", result.Lat, result.Lon, null);
-        }
-        catch (JSException ex)
-        {
-            // A non-disconnected JS error (Leaflet flyTo throwing on a
-            // zero-size map; a stale shell deployment where the new
-            // wasm calls flyToSearchResult against an old bundle that
-            // doesn't export it). Log enough context that the support
-            // grep loop can trace which pick failed - without this
-            // the error relay catches "unhandled exception in
-            // component" with no breadcrumb naming the place result.
-            Logger.LogWarning(ex,
-                "[place] flyTo failed for {Source} {Lat},{Lon}",
-                result.Source, result.Lat, result.Lon);
-        }
-    }
+    private Task HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result)
+        => MapSurfaces.Current is { } map
+            ? map.Controls.FlyToSearchResultAsync(result.Lat, result.Lon, null)
+            : Task.CompletedTask;
 
     /// <summary>
     /// Topbar SearchBox -> helm cleared the input. Tear down the
-    /// search-pin on the JS side so a stale ring doesn't linger on
-    /// the chart after the dropdown is gone (helm reads "no active
-    /// search" but the pin says otherwise).
+    /// search-pin so a stale ring doesn't linger on the chart after the
+    /// dropdown is gone (helm reads "no active search" but the pin says
+    /// otherwise).
     /// </summary>
-    private async Task HandlePlaceCleared()
-    {
-        try { await InvokeLeafletAsync("clearSearchPin"); }
-        catch (JSException ex)
-        {
-            Logger.LogWarning(ex, "[place] clearSearchPin failed");
-        }
-    }
-
-    private Task ZoomOutAsync() => InvokeLeafletAsync("zoomOut", 1);
+    private Task HandlePlaceCleared() =>
+        MapSurfaces.Current is { } map ? map.Controls.ClearSearchPinAsync() : Task.CompletedTask;
 
     /// <summary>Phone-width place search is expanded over the topbar's
     /// secondary icon buttons. Only honoured on the Map route, where the
@@ -1061,7 +1030,7 @@
     private bool _navDrawerOpen;
 
     /// <summary>Shape of viewport.js screenProbe().</summary>
-    private sealed record ScreenProbe(double Width, double Height, bool CoarsePrimaryPointer);
+    internal sealed record ScreenProbe(double Width, double Height, bool CoarsePrimaryPointer);
 
     private ElementReference _sidebarRef;
     private ElementReference _menuBtnRef;
@@ -1197,8 +1166,7 @@
                 {
                     // Kept for the app's lifetime: the alarm-log dialog uses
                     // its focus trap every time it opens.
-                    viewportModule = await JS.InvokeAsync<IJSObjectReference>(
-                        "import", "./js/platform/viewport.js");
+                    viewportModule = await JS.ImportModuleAsync("./js/platform/viewport.js");
                     bool collapseRail = await viewportModule.InvokeAsync<bool>("prefersCollapsedRail");
                     await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
                     // A 24" helm touchscreen starts in Big screen mode; the
@@ -1215,17 +1183,33 @@
                 // so body background + anything outside .page honours the
                 // palette. Both writes go through the helper's whitelist so
                 // a corrupt Settings store can't smuggle a class injection.
+                // One DotNetObjectReference serves the colour-scheme,
+                // fullscreen-state, tab-visible and deadman-touch callbacks.
+                fsSelfRef = DotNetObjectReference.Create(this);
                 try
                 {
-                    themeModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/themeApply.js");
-                    await themeModule.InvokeVoidAsync("setTheme", EffectiveTheme);
-                    await themeModule.InvokeVoidAsync("setNightMode",
-                        Settings.NightMode);
+                    themeModule = await JS.ImportModuleAsync("./js/platform/themeApply.js");
+                    // The theme first, so a failing scheme observer below
+                    // cannot leave the page on the boot script's classes.
+                    // No palette refresh: a Map page reads it in its init.
+                    _appliedTheme = EffectiveTheme;
+                    _appliedNight = Settings.NightMode;
+                    await themeModule.InvokeVoidAsync("setTheme", _appliedTheme);
+                    await themeModule.InvokeVoidAsync("setNightMode", _appliedNight);
                 }
                 catch (JSException ex) { WarnWiringFailed("Theme", ex); }
-                // One DotNetObjectReference serves the fullscreen-state,
-                // tab-visible and deadman-touch callbacks.
-                fsSelfRef = DotNetObjectReference.Create(this);
+                if (themeModule is not null)
+                {
+                    try
+                    {
+                        _systemDark = await themeModule.InvokeAsync<bool>(
+                            "observeSystemScheme", fsSelfRef, nameof(OnSystemColorSchemeChanged));
+                        // setTheme above read the OS scheme itself: record
+                        // what it drew, so the next flip is compared with it.
+                        _appliedSystemDark = _appliedTheme == "system" && _systemDark;
+                    }
+                    catch (JSException ex) { WarnWiringFailed("System colour scheme", ex); }
+                }
 
                 // Hook tab-visibilitychange so the not-logged-in chip
                 // re-probes the server the moment the helm returns from
@@ -1235,8 +1219,7 @@
                 // failing the whole layout init.
                 try
                 {
-                    visibilityModule = await JS.InvokeAsync<IJSObjectReference>(
-                        "import", "./js/visibility.js");
+                    visibilityModule = await JS.ImportModuleAsync("./js/visibility.js");
                     await visibilityModule.InvokeVoidAsync(
                         "attachVisibilityListener", fsSelfRef, nameof(OnTabVisible));
                 }
@@ -1255,7 +1238,7 @@
 
                 try
                 {
-                    fsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/fullscreen.js");
+                    fsModule = await JS.ImportModuleAsync("./js/platform/fullscreen.js");
                     await fsModule.InvokeVoidAsync("subscribe", fsSelfRef);
                     // Wire a native click listener to the fullscreen button
                     // (NOT via Blazor @onclick). Safari / iOS reject
@@ -1283,7 +1266,7 @@
                 // whole Leaflet bundle in.
                 try
                 {
-                    wakeLockModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/platform/wakeLock.js");
+                    wakeLockModule = await JS.ImportModuleAsync("./js/platform/wakeLock.js");
                     if (Settings.KeepScreenAwake)
                     {
                         await wakeLockModule.InvokeVoidAsync("setWakeLock", true);
@@ -1298,8 +1281,7 @@
                 // ResizeObserver) just leaves the toasts at the topbar.
                 try
                 {
-                    alarmBannerModule = await JS.InvokeAsync<IJSObjectReference>(
-                        "import", "./js/alarmBannerLayout.js");
+                    alarmBannerModule = await JS.ImportModuleAsync("./js/alarmBannerLayout.js");
                     await alarmBannerModule.InvokeVoidAsync("observeAlarmBanner", _alarmStackRef);
                 }
                 catch (JSDisconnectedException) { }
@@ -1552,6 +1534,7 @@
         Settings.OnSettingsChanged -= HandleSettingsChanged;
         Alarms.OnAlarmChanged -= HandleAlarmChanged;
         Alarms.OnAlarmsChanged -= Rerender;
+        AutoAdvance.OnOffersChanged -= Rerender;
         Updates.OnChanged -= Rerender;
         Updates.OnChecked -= PollAppUpdate;
         AppUpdates.OnChanged -= Rerender;
@@ -1563,7 +1546,6 @@
         await audioModule.DisposeQuietlyAsync();
         await fsModule.InvokeVoidQuietAsync("unsubscribe");
         await fsModule.DisposeQuietlyAsync();
-        await leafletModule.DisposeQuietlyAsync();
         // The document listener inside visibilityModule survives module
         // disposal (it is attached to `document`); disposing releases the
         // .NET-side proxy so the GC can collect this layout. The _attached
@@ -1574,6 +1556,7 @@
         // doesn't hit a released proxy.
         await deadmanModule.InvokeVoidQuietAsync("detachDeadman");
         await deadmanModule.DisposeQuietlyAsync();
+        await themeModule.InvokeVoidQuietAsync("unobserveSystemScheme");
         await themeModule.DisposeQuietlyAsync();
         await viewportModule.DisposeQuietlyAsync();
         await alarmBannerModule.InvokeVoidQuietAsync("detachAlarmBanner");

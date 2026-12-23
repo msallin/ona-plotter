@@ -2,7 +2,7 @@
 // error UI text. Used to locate which navigation triggers a crash.
 // Does not make assertions - just logs.
 
-import { test } from '@playwright/test';
+import { test } from './fixtures.js';
 
 const ROUTES = ['', 'map', 'gauges', 'sailsteer', 'wind', 'history', 'raw', 'settings'];
 

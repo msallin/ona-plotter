@@ -1,5 +1,7 @@
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Places;
 
@@ -215,73 +217,27 @@ public sealed class OwnPlacesIndex : IPlaceSearchService
         }
     }
 
-    internal static PlaceResult? TryMapWaypoint(SignalkWaypoint w)
-    {
-        if (string.IsNullOrWhiteSpace(w.Name)) return null;
-        if (w.Latitude is not double lat || w.Longitude is not double lon) return null;
-        if (!double.IsFinite(lat) || !double.IsFinite(lon)) return null;
-        if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-        return new PlaceResult(
-            Name: w.Name!,
-            DisplayLabel: w.Name!,    // own-data display = name; the source badge carries the type
-            Lat: lat,
-            Lon: lon,
-            Source: "waypoint");
-    }
+    internal static PlaceResult? TryMapWaypoint(SignalkWaypoint w) =>
+        w.Latitude is double lat && w.Longitude is double lon
+            ? Place(w.Name, lat, lon, "waypoint")
+            : null;
 
-    internal static PlaceResult? TryMapNote(SignalkNote n)
-    {
-        if (string.IsNullOrWhiteSpace(n.Title)) return null;
-        if (n.Position is null) return null;
-        var lat = n.Position.Latitude;
-        var lon = n.Position.Longitude;
-        if (!double.IsFinite(lat) || !double.IsFinite(lon)) return null;
-        if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-        return new PlaceResult(
-            Name: n.Title!,
-            DisplayLabel: n.Title!,
-            Lat: lat,
-            Lon: lon,
-            Source: "note");
-    }
+    internal static PlaceResult? TryMapNote(SignalkNote n) =>
+        n.Position is { } at ? Place(n.Title, at.Latitude, at.Longitude, "note") : null;
 
+    /// <summary>A region is found at the centroid of its first ring, where the
+    /// chart marks it too.</summary>
     internal static PlaceResult? TryMapRegion(SignalkRegion r)
     {
-        if (string.IsNullOrWhiteSpace(r.Name)) return null;
         if (r.OuterRings.Count == 0) return null;
-        // Centroid of the first outer ring as the representative
-        // lat/lon. A more accurate "label point" is the polygon
-        // pole-of-inaccessibility, but simple centroid is good
-        // enough for a flyTo target on a region the helm already
-        // knows by name.
-        var ring = r.OuterRings[0];
-        if (ring.Length == 0) return null;
-        double sumLat = 0, sumLon = 0;
-        int n = 0;
-        // Convention pin: SignalK regions store each ring point as
-        // [lat, lon] (Leaflet order), NOT GeoJSON [lon, lat]. Naming
-        // the columns explicitly avoids a 3am misread when this code
-        // is held next to PhotonPlaceSearchService where coordinates
-        // arrive in the GeoJSON order.
-        foreach (var pt in ring)
-        {
-            if (pt.Length < 2) continue;
-            double pointLat = pt[0];
-            double pointLon = pt[1];
-            sumLat += pointLat;
-            sumLon += pointLon;
-            n++;
-        }
-        if (n == 0) return null;
-        double lat = sumLat / n;
-        double lon = sumLon / n;
-        if (!double.IsFinite(lat) || !double.IsFinite(lon)) return null;
-        if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-        return new PlaceResult(
-            Name: r.Name!,
-            DisplayLabel: r.Name!,
-            Lat: lat,
-            Lon: lon,
-            Source: "region");
+        var (lat, lon) = RegionCentroid.Of(r.OuterRings[0]);
+        return Place(r.Name, lat, lon, "region");
     }
+
+    // The source badge carries the type, so the label is the bare name. What
+    // is stored past 180 degrees is found where it lies.
+    private static PlaceResult? Place(string? name, double lat, double lon, string source) =>
+        string.IsNullOrWhiteSpace(name) || !ChartPosition.IsValid(lat, lon)
+            ? null
+            : new PlaceResult(name, name, lat, ChartPosition.WithinHalfTurn(lon), source);
 }

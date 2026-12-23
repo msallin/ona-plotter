@@ -44,6 +44,25 @@ public class PolygonEditPanelTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task While_Saving_Cancel_Works_And_Once_It_Is_Slow_Stop_Waiting(bool isSlow)
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<string> raised = [];
+        var cut = ctx.Render<PolygonEditPanel>(p => p
+            .Add(x => x.Saving, true)
+            .Add(x => x.IsSaveSlow, isSlow)
+            .Add(x => x.Coords, new double[][] { [47.4, 8.5], [47.5, 8.5], [47.5, 8.6] })
+            .Add(x => x.OnCancel, () => raised.Add("Cancel"))
+            .Add(x => x.OnStopWaiting, () => raised.Add("Stop waiting")));
+
+        foreach (var button in cut.FindAll("button.map-btn, button.route-edit-wp-remove").Where(b => !b.HasAttribute("disabled"))) button.Click();
+
+        await Assert.That(raised).IsEquivalentTo(isSlow ? ["Cancel", "Stop waiting"] : (string[])["Cancel"]);
+    }
+
+    [Test]
     public async Task Renders_Numbered_Vertex_List()
     {
         using var ctx = new Bunit.BunitContext();

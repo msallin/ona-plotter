@@ -1,0 +1,15 @@
+{
+  "name": "ona-fake-radar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Development radar for OnaPlotter: a Signal K Radar API provider serving synthetic or replayed spokes.",
+  "main": "index.js",
+  "keywords": [
+    "signalk-node-server-plugin"
+  ],
+  "signalk-plugin-enabled-by-default": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {}
+}

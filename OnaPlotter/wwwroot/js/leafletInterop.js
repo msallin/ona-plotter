@@ -18,7 +18,7 @@ import * as measureLayerMod from './measureLayer.js';
 import * as aisLayerMod from './aisLayer.js';
 import { withOverzoom } from './overzoomLayer.js';
 import { pointToSegmentPixels } from './geomPixels.js';
-import { decideDownshift } from './chartDownshift.js';
+import { calibrateNativeZoom } from './chartNativeZoom.js';
 import { chartStackOpacities } from './chartStack.js';
 import * as activeRouteLayerMod from './activeRouteLayer.js';
 import * as courseLineLayerMod from './courseLineLayer.js';
@@ -28,22 +28,34 @@ import * as waypointLayerMod from './waypointLayer.js';
 import * as noteLayerMod from './noteLayer.js';
 import * as regionLayerMod from './regionLayer.js';
 import { installRotationSupport, attachRotation, detachRotation, setRotation,
-         setOverscanEnabled, unrotatedLayer, viewportSize, fitPadding,
-         toContainerPoint, toLayoutPoint, toContainerVector, orientationDeg } from './mapRotation.js';
+         setOverscanEnabled, unrotatedLayer, viewportSize, fitInView,
+         toContainerPoint, toLayoutPoint, toContainerVector, orientationDeg,
+         rotationBearing } from './mapRotation.js';
+import { installTestHandle, removeTestHandle, leafletTestHandle } from './mapTestHandle.js';
+import {
+    setPendingTilesProvider, releasePendingTilesProvider, setTextureBytesProvider, setFrameCostProvider,
+} from './benchProviders.js';
+import { createLeafletBenchScene, leafletPendingTiles } from './leafletBench.js';
+import { installDomHooks, markMap, unmarkMap } from './domHooks.leaflet.js';
+import { FEATURE, POPUP } from './domHookKinds.js';
 import { isTypingTarget, shortcutKey } from './keyboardShortcuts.js';
 import { buildSelfPopupHtml } from './ownBoatPopup.js';
 import { setShownReference } from './directionLabel.js';
 import { makeBoatSvg, makeOwnNoHeadingSvg } from './boatIcons.js';
 import * as routeLayerMod from './routeLayer.js';
 import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
-import { observeBottomStack, detachBottomStack } from './hudLayout.js';
 
 let map = null;
-// Module-scoped bounds-debounce timer so dispose() can cancel it.
-// If a pending moveend callback fired after dispose() nulled map,
-// it would hit the "addLayer on null" chain through Leaflet's
-// internal layer lookups. See the moveend handler in initMap.
+// window.__onaMap for the live map (mapTestHandle.js).
+let testHandle = null;
+// The bench's tiles-in-flight reader for this map (bench.js), and the
+// bench scene, created on the first bench call (leafletBench.js).
+let pendingTiles = null;
+let benchScene = null;
+// The pending bounds report, which dispose() cancels.
 let boundsTimer = null;
+// The centre C# was last told of; null before the first report.
+let reportedCentre = null;
 // Weak-client detection (Raspberry Pi, older tablets). Gates
 // perf-heavy options - tile streaming during pan, AIS updates
 // during active drag, etc. Computed once in initMap() so the
@@ -112,6 +124,11 @@ let followBoat = true;
 let mapOrientation = 'north'; // 'north', 'course', 'head'
 let dotNetRef = null;
 let suppressMoveEnd = false;  // Suppress moveend during programmatic panTo.
+// Whether the view was moved since the map opened (showFirstFix). Follow
+// (noMoveStart) and a resize fire no movestart, so they don't count.
+let viewMoved = false;
+// Whether this map has had a position.
+let hasFix = false;
 
 // Document-level event listeners attached in initMap(); held at module
 // scope so dispose() can detach them. Without these handles every Map
@@ -136,7 +153,7 @@ export { setMeasureMode, clearMeasure, measureFromVesselTo, measureFromPoint } f
 export { setAnchor, clearAnchor, setAnchorRaising, updateAnchorRadius, setAnchorIncomplete, setAnchorMoveMode, setAnchorPosition, getAnchorMovedLatLng } from './anchorLayer.js';
 export { setActiveRoute, clearActiveRoute, setActiveOverlayHidden, setActiveRouteWaypointLabels } from './activeRouteLayer.js';
 export { setCourseLine, clearCourseLine } from './courseLineLayer.js';
-export { startRouteEdit, stopRouteEdit, getEditRouteCoords, getEditRouteState, reverseEditRoute, removeRouteEditWaypoint, loadRouteForEdit } from './routeEditLayer.js';
+export { startRouteEdit, stopRouteEdit, getEditRouteState, reverseEditRoute, removeRouteEditWaypoint, loadRouteForEdit } from './routeEditLayer.js';
 export { startPolygonEdit, stopPolygonEdit, getPolygonEditCoords, undoLastPolygonVertex, removePolygonEditVertex, loadPolygonForEdit } from './polygonEditLayer.js';
 export { addWaypointMarker, removeWaypointMarker } from './waypointLayer.js';
 export { addNoteMarker, removeNoteMarker, clearNotes, openNotePopup } from './noteLayer.js';
@@ -145,7 +162,7 @@ export { setWeatherOverlay, setWeatherOverlayOpacity, clearWeatherOverlay } from
 export { setLaylines, clearLaylines } from './laylineLayer.js';
 export { setAtons, setAtonsVisible } from './atonLayer.js';
 export { setMarinePois, setMarinePoisVisible } from './marinePoiLayer.js';
-export { addRoute, removeRoute, updateRoute } from './routeLayer.js';
+export { removeRoute, updateRoute } from './routeLayer.js';
 export { disableRadarOverlay as stopRadarOverlay, setRadarRange as updateRadarRange,
          setRangeRingsConfig as setRadarRangeRings, setRadarBearingCorrection,
          setRadarClutterFilter } from './radarLayer.js';
@@ -447,7 +464,7 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // "Cannot read properties of undefined (reading 'appendChild')"
     // and taking the Blazor renderer down on the way out.
     tearDownAllRadarOverlays();
-    if (map) map.remove();
+    if (map) { unmarkMap(map); map.remove(); }
     dotNetRef = dotNetObjRef;
 
     // Pull the --map-* palette out of the stylesheet now that it's
@@ -499,8 +516,11 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // doesn't compete with it (helm field-tested as flicker).
     //
     // Patches Leaflet's pointer / drag / overlay positioning for the
-    // course-up rotation before the map (and its drag handler) exist.
+    // course-up rotation before the map (and its drag handler) exist,
+    // and its element factories for the specs' data-ona-* hooks before
+    // the first layer is drawn.
     installRotationSupport(L);
+    installDomHooks(L);
     map = L.map(elementId, {
         zoomControl: false,
         maxZoom: options.maxZoom,  // ChartUpscale.MapMaxZoom
@@ -524,6 +544,13 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
         // notched mouse path.
         wheelPxPerZoomLevel: 100,
     }).setView([lat, lon], zoom);
+    // After setView: placing the opening view is a movestart too.
+    viewMoved = false;
+    map.once('movestart', () => { viewMoved = true; });
+    // Before the first fix a drag drops follow, or that fix would take the
+    // chart back. While following, zooms keep the centre.
+    hasFix = false;
+    map.on('dragstart', () => { if (!hasFix) dropFollow(); });
     // Drop the "Leaflet |" prefix from the attribution bar. The actual
     // OSM / OpenSeaMap attribution stays (ODbL / CC-BY-SA require it);
     // the Leaflet credit is courtesy and removable.
@@ -531,9 +558,18 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // Pointer input un-rotation and a clean north-up start: the
     // container is new, whatever a previous map left behind is gone.
     attachRotation(map);
-    // Publish the bottom-centre HUD stack height so app.css can lift
-    // the bottom corner cards clear of it on narrow maps.
-    observeBottomStack(map.getContainer());
+    if (testHandle) removeTestHandle(testHandle);
+    // The bench camera turns the chart through the same rotation the
+    // course-up mode uses.
+    testHandle = leafletTestHandle(map, rotationBearing, setRotation);
+    installTestHandle(testHandle);
+    if (pendingTiles) releasePendingTilesProvider(pendingTiles);
+    pendingTiles = leafletPendingTiles(map);
+    setPendingTilesProvider(pendingTiles);
+    // Leaflet holds no GPU textures and reports no frame cost: clear what
+    // an engine before it may have left registered.
+    setTextureBytesProvider(null);
+    setFrameCostProvider(null);
 
     // Hook the newly-created Leaflet map into each MarkerLayer dict so
     // remove() / clear() can pull layers off the map. Done here rather
@@ -641,7 +677,7 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // Fresh run bookkeeping for the new layer instance.
     ownTrack.reset();
     // No direction is known until the first frame with a true angle.
-    boatMarker = L.marker([lat, lon], { icon: ownIcons[OWN_ICON_RING], zIndexOffset: 1000 }).addTo(map);
+    boatMarker = L.marker([lat, lon], { icon: ownIcons[OWN_ICON_RING], zIndexOffset: 1000, onaFeature: FEATURE.ownBoat }).addTo(map);
     boatMarker._ownIconKind = OWN_ICON_RING;
     // Bind an empty popup and rebuild its content on every open so the
     // numbers match the current NavigationData snapshot rather than a
@@ -652,7 +688,7 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // at the top-right was the only decoration on the own-boat popup
     // and looked like a weird glyph on the chart). User closes by
     // tapping outside or tapping the marker again.
-    boatMarker.bindPopup('', { className: 'ais-popup', maxWidth: 260, closeButton: false });
+    boatMarker.bindPopup('', { className: 'ais-popup', maxWidth: 260, closeButton: false, onaPopup: POPUP.ownBoat });
     boatMarker.on('popupopen', () => {
         // In measure mode, tapping the boat means "anchor this leg to the
         // vessel" - the measurement starts (or continues) from the boat
@@ -900,45 +936,21 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
         }
     });
 
-    // Notify Blazor when the viewport changes so layers can be filtered by bounds.
-    // Debounced: skip events caused by programmatic panTo (follow mode) and coalesce
-    // rapid user interactions into a single callback. Same callback also carries
-    // centre+zoom so the C# side can persist the map view (mapView.v1) without
-    // adding a second interop round-trip per move.
-    //
-    // The 300 ms debounce is also the window where the user can navigate
-    // away before the callback fires. Re-check `map` + `dotNetRef` inside
-    // the timeout - both are nulled on dispose() and calling
-    // `map.getBounds()` after that throws the infamous
-    // "can't access property addLayer, t is null" via Leaflet's internal
-    // layer lookups. Defensive re-check is cheap and covers the race.
+    // The view goes to C# once it rests, coalesced. A follow pan reports by
+    // itself (followPan). dispose() during the wait clears the timer.
     map.on('moveend', () => {
-        if (!dotNetRef || suppressMoveEnd) return;
+        if (suppressMoveEnd) return;
         clearTimeout(boundsTimer);
-        boundsTimer = setTimeout(() => {
-            if (!map || !dotNetRef) return;
-            const b = map.getBounds();
-            const c = map.getCenter();
-            dotNetRef.invokeMethodAsync('OnMapBoundsChanged',
-                b.getWest(), b.getSouth(), b.getEast(), b.getNorth(),
-                c.lat, c.lng, map.getZoom()).catch(() => { /* disposed */ });
-        }, 300);
+        boundsTimer = setTimeout(reportBounds, 300);
     });
 
-    // Fire OnMapBoundsChanged ONCE on init with the initial viewport.
-    // Moveend won't fire until the user actually pans, so without this
-    // the Layers panel lists every chart/route regardless of what's
-    // visible until the first interaction - user-reported "bounds
-    // aren't respected on first load". Timeout = 0 lets Leaflet settle
-    // its first render (size, CRS) before getBounds() is called.
-    setTimeout(() => {
-        if (!map || !dotNetRef) return;
-        const b = map.getBounds();
-        const c = map.getCenter();
-        dotNetRef.invokeMethodAsync('OnMapBoundsChanged',
-            b.getWest(), b.getSouth(), b.getEast(), b.getNorth(),
-            c.lat, c.lng, map.getZoom()).catch(() => { });
-    }, 0);
+    // And once at the start, as moveend waits for the first pan. Leaflet
+    // settles its first render (size, CRS) before.
+    boundsTimer = setTimeout(reportBounds, 0);
+
+    // Last: the map and every input handler above are attached, which is
+    // what a spec waiting on [data-ona-map] is about to use.
+    markMap(map);
 }
 
 // Zoom control exports. Blazor draws its own +/- buttons (MapZoomButtons)
@@ -1262,8 +1274,10 @@ export function updatePosition(lat, lon, iconTrueRad, cogTrueRad, sogMs, heading
         if (vectorLabel) { map.removeLayer(vectorLabel); vectorLabel = null; }
     }
 
-    if (followBoat && Number.isFinite(lat) && Number.isFinite(lon)) followPan(lat, lon);
-
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        hasFix = true;
+        if (followBoat) followPan(lat, lon);
+    }
 
     // Vessel-anchored measure segments redraw against the fresh fix
     // (no-op without an active vessel-anchored measurement).
@@ -1273,6 +1287,23 @@ export function updatePosition(lat, lon, iconTrueRad, cogTrueRad, sogMs, heading
     // a MOB is active.
     waypointLayerMod.setBoatPosition(lat, lon);
 }
+
+/** Tells C# what the chart shows: the bounds its lists and the marine POIs
+ *  go by, and the centre and zoom the next start opens with. */
+function reportBounds() {
+    clearTimeout(boundsTimer);
+    boundsTimer = null;
+    if (!map || !dotNetRef) return;
+    const b = map.getBounds();
+    reportedCentre = map.getCenter();
+    dotNetRef.invokeMethodAsync('OnMapBoundsChanged',
+        b.getWest(), b.getSouth(), b.getEast(), b.getNorth(),
+        reportedCentre.lat, reportedCentre.lng, map.getZoom()).catch(() => { /* disposed */ });
+}
+
+// Follow reports the bounds once it has moved the chart this part of the
+// view's shorter side, not at every fix.
+const FOLLOW_REPORT_FRACTION = 0.25;
 
 // Follow-mode pans smaller than this (px) are skipped: below what the
 // helm can see, and each pan fires move / moveend and repaints every
@@ -1297,7 +1328,8 @@ function followPan(lat, lon) {
     // animate:false: a per-fix easing loop keeps the compositor busy
     // half of every tick on a low-end tablet. The synchronous pan fires
     // moveend inline, which suppressMoveEnd keeps from reporting bounds
-    // to C# per fix. User-initiated pans keep their animation.
+    // to C# per fix; the check below reports them now and then.
+    // User-initiated pans keep their animation.
     // noMoveStart: movestart cancels a pending long-press, and a fix
     // landing during the 700 ms hold must not eat the helm's gesture.
     suppressMoveEnd = true;
@@ -1306,6 +1338,9 @@ function followPan(lat, lon) {
     } finally {
         suppressMoveEnd = false;
     }
+    // At once: a debounce would be restarted by every fix.
+    if (reportedCentre && newCenterPx.distanceTo(map.project(reportedCentre, z))
+        >= Math.min(size.x, size.y) * FOLLOW_REPORT_FRACTION) reportBounds();
 }
 
 export function setColoredTrack(runs) {
@@ -1409,28 +1444,8 @@ function setSpeedPalette(palette) {
 // going blank. Native zoom is preserved so the actual fetch budget
 // stays at the chart's real tile pyramid.
 //
-// A tileerror-driven downshift calibrator (see chartZoomErrors and
-// the layer.on('tileerror', ...) handler below) handles the case
-// where a chart's metadata over-declares maxzoom: after N 404s at
-// the current cap, drop maxNativeZoom by 1 and redraw. Idempotent -
-// once we drop to the chart's actual native zoom, errors stop.
-//
-// Per-chart per-zoom error tally for the downshift calibrator. When
-// N errors land at the layer's current `maxNativeZoom`, we drop the
-// cap by 1 and redraw - the helm's chart server claims a maxzoom
-// the tile pyramid doesn't actually reach (common with MBTiles
-// providers that publish the requested-build maxzoom even when the
-// build truncated earlier). Runtime probes are unstable because of
-// mixed signals (404 vs 200-empty vs redirect), so the calibrator
-// only listens to bonafide `tileerror` events (the 404 case) and only
-// downshifts when the error is AT the current cap, which keeps it
-// idempotent: once we drop to the chart's actual native zoom,
-// errors stop and the calibrator goes quiet.
-const chartZoomErrors = new Map();   // id -> Map<zoom, count>
-// Threshold + decision logic live in chartDownshift.js so they can
-// be unit-tested without a Leaflet TileLayer instance. The handler
-// below stays thin: read state, call decideDownshift, apply
-// side-effects on a downshift result.
+// A chart whose metadata over-declares maxzoom gets the cap lowered to
+// what its tiles reach; see chartNativeZoom.js.
 
 // Off-screen tile rings kept per chart layer (see addChartLayer).
 function tileKeepBuffer() {
@@ -1530,6 +1545,7 @@ export function addChartLayer(id, tileUrl, minZoom, maxZoom, opacity, bounds, up
     opts = withOverzoom(opts, upscaleLevels | 0);
     const layer = L.tileLayer(tileUrl, opts);
     if (boxes && boxes.length > 1) acceptTilesInAnyBox(layer, boxes);
+    calibrateNativeZoom(layer, id);
     layer.addTo(map);
     layer.setZIndex(50);
     chartLayers.set(id, layer);
@@ -1537,54 +1553,12 @@ export function addChartLayer(id, tileUrl, minZoom, maxZoom, opacity, bounds, up
     // (helm may have already tuned it before this chart toggled on).
     // No-op when the filter is the identity default.
     applyChartFilter(layer);
-    chartZoomErrors.set(id, new Map());
-    layer.on('tileerror', (ev) => {
-        // A removed chart's in-flight <img> errors are ignored: its zoom
-        // map is gone.
-        if (!chartZoomErrors.has(id)) return;
-        // Downshift calibrator. Pure decision logic in chartDownshift.js;
-        // this handler reads layer state, asks decideDownshift what to
-        // do, then applies side-effects. Behaviour (idempotent, only
-        // acts at the cap, only on bonafide tileerror events) is pinned
-        // by chartDownshift.test.js.
-        const zoomMap = chartZoomErrors.get(id);
-        if (!zoomMap) return;
-        const z = ev?.coords?.z;
-        const native = layer.options?.maxNativeZoom;
-        const minZ = layer.options.minZoom ?? 1;
-        const priorErrorsAtZ = (typeof z === 'number') ? (zoomMap.get(z) ?? 0) : 0;
-        const decision = decideDownshift({
-            errorZ: z, currentNative: native, minZoom: minZ, priorErrorsAtZ
-        });
-        if (decision.reason === 'bad-coords' || decision.reason === 'bad-native' ||
-            decision.reason === 'not-at-cap') {
-            return;
-        }
-        if (decision.shouldDownshift) {
-            layer.options.maxNativeZoom = decision.newNative;
-            // Reset the per-zoom counter for the OLD cap so the next
-            // downshift (if the metadata was off by 2+) starts counting
-            // fresh against the NEW cap.
-            zoomMap.delete(z);
-            layer.redraw();
-            console.warn(
-                `[chart] ${id}: declared maxzoom ${native} returns 404; ` +
-                `downshifted maxNativeZoom to ${decision.newNative}`);
-        } else {
-            zoomMap.set(z, decision.nextErrorsAtZ);
-        }
-    });
     restackChartOpacities();
     return true;
 }
 
 export function removeChartLayer(id) {
-    // Leaflet doesn't unbind layer-level listeners on _onRemove, so stop
-    // the tileerror handler before the layer detaches.
-    const layer = chartLayers.get(id);
-    if (layer && typeof layer.off === 'function') layer.off('tileerror');
     chartLayers.remove(id);
-    chartZoomErrors.delete(id);
     restackChartOpacities();
 }
 
@@ -1771,17 +1745,23 @@ export function setActiveRouteStopping(stopping) {
 // other resources that need a "show me where this is" action).
 // Fit a lat/lon rectangle into the viewport. Used by deep-links from
 // the Resources page for routes / regions so "View" does a sensible
-// zoom-to-extents rather than dropping at an arbitrary zoom. Padding
-// is 40 px per side so the subject isn't flush against a HUD edge.
-export function fitBounds(minLat, minLon, maxLat, maxLon) {
+// zoom-to-extents rather than dropping at an arbitrary zoom. `insets`:
+// what the HUD covers at the left, top, right and bottom (C# HudLayout).
+export function fitBounds(minLat, minLon, maxLat, maxLon, ...insets) {
     if (!map) return;
-    const bounds = L.latLngBounds([[minLat, minLon], [maxLat, maxLon]]);
-    map.fitBounds(bounds, { padding: fitPadding(40), maxZoom: 16 });
+    fitInView(map, L.latLngBounds([[minLat, minLon], [maxLat, maxLon]]), insets, 16);
 }
 
 export function panTo(lat, lon) {
     if (!map) return;
     map.panTo([lat, lon]);
+}
+
+/** Shows the boat's first position at `zoom`, at once, unless the view was
+ *  moved since the map opened. */
+export function showFirstFix(lat, lon, zoom) {
+    if (!map || viewMoved) return;
+    map.setView([lat, lon], zoom, { animate: false });
 }
 
 // Search-pin overlay. The topbar SearchBox calls flyToSearchResult
@@ -1959,16 +1939,8 @@ export function enableKeyboardShortcuts(dotNetObjRef, keys) {
                 case 'ArrowLeft':  dx = -size.x * frac; break;
                 case 'ArrowRight': dx =  size.x * frac; break;
             }
-            // A manual pan should drop follow-mode; otherwise the next
-            // position delta would yank the view back. Mirror the
-            // mouse-drag break-follow contract (suppressMoveEnd isn't
-            // what we want here - that suppresses the callback, not
-            // the follow flag).
-            if (followBoat) {
-                followBoat = false;
-                aisLayerMod.setFollow(false);
-                if (dotNetRef) dotNetRef.invokeMethodAsync('SetFollowFromJs', false).catch(() => {});
-            }
+            // Otherwise the next position would take the view back.
+            dropFollow();
             // Arrows pan in screen directions, also in course-up.
             const v = toContainerVector(dx, dy);
             map.panBy([v.x, v.y], { animate: true, duration: 0.3 });
@@ -2007,6 +1979,13 @@ export function setFollow(follow) {
     // visibly fight follow-mode on every AIS click).
     aisLayerMod.setFollow(follow);
     applyFollowZoomMode();
+}
+
+/** Ends follow because the helm moved the chart, and tells the page. */
+function dropFollow() {
+    if (!followBoat) return;
+    setFollow(false);
+    if (dotNetRef) dotNetRef.invokeMethodAsync('SetFollowFromJs', false).catch(() => {});
 }
 
 // While Follow is engaged the boat sits at the map centre, so wheel /
@@ -2070,12 +2049,12 @@ function applyMapRotation(deg) {
 }
 
 
-export function zoomToTrack() {
+export function zoomToTrack(...insets) {
     if (!trackLayer || !map) return;
     if (typeof trackLayer.getBounds !== 'function') return; // older map instance
     const bounds = trackLayer.getBounds();
     if (bounds && bounds.isValid()) {
-        map.fitBounds(bounds, { padding: fitPadding(40), maxZoom: 16 });
+        fitInView(map, bounds, insets, 16);
         return;
     }
     // No track yet: fall back to the boat's position if we have one.
@@ -2083,10 +2062,10 @@ export function zoomToTrack() {
 }
 
 export function dispose() {
-    // Clear any pending move-end debounce before tearing down so a
-    // straggling setTimeout can't resume into a disposed map.
-    if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null; }
-    detachBottomStack();
+    // No report of a map that is gone, nor of its view for the next one.
+    clearTimeout(boundsTimer);
+    boundsTimer = null;
+    reportedCentre = null;
     // Detach the document-level alarm-banner pointerdown handler
     // attached in initMap. Without this, every Map mount/unmount cycle
     // (helm flipping pages) leaves a fresh listener attached to
@@ -2112,7 +2091,10 @@ export function dispose() {
     // outlives the chart; the next initMap starts north up and the
     // orientation is re-applied from the next fix.
     detachRotation();
-    if (map) { map.remove(); map = null; }
+    if (testHandle) { removeTestHandle(testHandle); testHandle = null; }
+    if (pendingTiles) { releasePendingTilesProvider(pendingTiles); pendingTiles = null; }
+    if (benchScene) { benchScene.clear(); benchScene = null; }
+    if (map) { unmarkMap(map); map.remove(); map = null; }
     boatMarker = null; boatVector = null; boatVectorTip = null; vectorLabel = null; trackLayer = null;
     ownTrack.reset();
     serverTrackLayer = null;
@@ -2142,4 +2124,38 @@ export function dispose() {
     // AIS state cleanup happens in aisLayerMod.dispose() above.
     // dotNetRef is nulled at the TOP of dispose() so map.remove()'s
     // synchronous unload handlers can't race into a half-disposed ref.
+}
+
+// ------------------------------------------------------------ bench scene
+// IBenchApi on the chart page (LeafletBenchJs in C#), the Leaflet
+// rotation baseline of the bake-off (/map?bench=...): the History map is
+// north-up only. Same scene module as the History map.
+
+function bench() {
+    if (!map) return null;
+    benchScene ??= createLeafletBenchScene(map);
+    return benchScene;
+}
+
+export function benchSetLabels(labels) {
+    bench()?.setLabels(labels);
+}
+
+/** @param {number[]} packed [lat, lon, headingDeg, labelIdx, ...] */
+export function benchSetIcons(packed) {
+    bench()?.setIcons(packed);
+}
+
+/** @param {number[]} lonLat [lon, lat, ...]; bucket one speed bucket per
+ *  point; palette the colour per bucket. */
+export function benchSetTrack(lonLat, bucket, palette) {
+    bench()?.setTrack(lonLat, bucket, palette);
+}
+
+/** Turns the chart so `deg` points up, with the course-up oversize on
+ *  so the corners stay covered while it turns. */
+export function benchSetBearing(deg) {
+    if (!map) return;
+    setOverscanEnabled(true);
+    setRotation(deg);
 }

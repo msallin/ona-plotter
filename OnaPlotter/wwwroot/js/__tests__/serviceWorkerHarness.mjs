@@ -139,7 +139,7 @@ export function loadWorker(scope, {
         caches,
         // Timers fire only when a test calls fireTimers(): the worker's
         // timeouts are under test control, never wall-clock.
-        setTimeout: (fn) => { timers.push(fn); return timers.length; },
+        setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
         clearTimeout: (id) => { timers[id - 1] = null; },
         self: {
             registration: Object.assign(shared.registration, { scope }),
@@ -161,7 +161,14 @@ export function loadWorker(scope, {
         context, caches, listeners, routeFor: context.routeFor, scopePath: new URL(scope).pathname,
         // Top-level consts live in the script scope, not on the global.
         constant: (name) => vm.runInContext(name, context),
-        fireTimers() { for (const fn of timers.splice(0)) fn?.(); },
+        /** Fires the timers of at most `ms`. */
+        fireTimers(ms = Infinity) {
+            timers.forEach((timer, i) => {
+                if (!timer || timer.ms > ms) return;
+                timers[i] = null;
+                timer.fn();
+            });
+        },
     });
 }
 
@@ -176,10 +183,10 @@ export async function dispatch(worker, type, fields = {}) {
 /** Dispatches a fetch event for url (relative to the worker's scope or
  *  absolute). Returns the Response handed to respondWith, or null when the
  *  worker left the request to the browser. */
-export async function fetchEvent(worker, url, { mode = 'cors', clientId = '', resultingClientId = '' } = {}) {
+export async function fetchEvent(worker, url, { mode = 'cors', clientId = '', resultingClientId = '', signal } = {}) {
     let responded = null;
     const waits = [];
-    const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method: 'GET', mode };
+    const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method: 'GET', mode, signal };
     worker.listeners.fetch({
         request, clientId, resultingClientId,
         respondWith: (p) => { responded = p; },

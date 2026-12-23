@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Auth;
@@ -52,7 +53,7 @@ namespace OnaPlotter.Services.Radar;
 /// replaced on every mutation (Blazor parameter change detection is
 /// reference equality).</para>
 /// </summary>
-public sealed class RadarOverlayManager
+public sealed class RadarOverlayManager : OnaPlotter.Services.Bench.IRadarStreamStatus
 {
     /// <summary>REST poll period for radars the stream doesn't cover
     /// (or whose status or range is unknown); also the retry pace of
@@ -129,6 +130,7 @@ public sealed class RadarOverlayManager
     private string? _serverVersion;
     private bool _unsupportedServer;
     private bool _unsupportedToastShown;
+    private bool _hostUnavailableToastShown;
     private DateTime? _noHeadingToastAt;
 
     private CancellationTokenSource? _loopCts;
@@ -144,7 +146,10 @@ public sealed class RadarOverlayManager
     /// or opening. Empty for overlays that haven't reported; cleared when
     /// an overlay stops. A reconnect that follows a stale or closed
     /// stream keeps that state until spokes flow again: the attempt has
-    /// brought no data yet.</summary>
+    /// brought no data yet. A radar whose overlay the chart engine cannot
+    /// open (<see cref="IRadarOverlayHost.Unavailable"/>) holds
+    /// <see cref="RadarStreamChip.NoEngineState"/> while it would show
+    /// one.</summary>
     public IReadOnlyDictionary<string, string> SpokeStreamStates => _streamStates;
 
     /// <summary>Radar API version from the last radar list; null when
@@ -627,9 +632,20 @@ public sealed class RadarOverlayManager
     // started; after a sign-in, sign-out or token rotation the JS socket
     // would keep reconnecting with the old one. Reopen every overlay so
     // it picks up the current token.
-    private void HandleTokenChanged() => _ = RestartOverlaysAsync();
+    private void HandleTokenChanged() => _ = RestartOverlaysAsync("a token change");
 
-    private async Task RestartOverlaysAsync()
+    /// <summary>The chart engine lost what it drew (a re-created engine; a
+    /// GPU context restore leaves the overlays to the engine,
+    /// <c>MapEngineReset.RunsOn</c>): every overlay this manager believes is running
+    /// is stopped and started again against the host, with the current
+    /// token, under the pass gate. Overlays that fail to start are left to
+    /// the poll loop's retry, as after any failed start. Idempotent; never
+    /// throws. For the same host module only: a page that hands the host a
+    /// new module goes through <see cref="OnHostModuleReplaced"/> instead,
+    /// which sends no stop to overlays the new module never opened.</summary>
+    internal Task ResetAsync() => RestartOverlaysAsync("an engine reset");
+
+    private async Task RestartOverlaysAsync(string reason)
     {
         var ct = _loopCts?.Token ?? CancellationToken.None;
         try
@@ -650,7 +666,7 @@ public sealed class RadarOverlayManager
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
-            _logger.LogWarning("Radar overlay restart after a token change failed: {Message}", ex.Message);
+            _logger.LogWarning("Radar overlay restart after {Reason} failed: {Message}", reason, ex.Message);
             return;
         }
         RaiseChanged();
@@ -852,10 +868,12 @@ public sealed class RadarOverlayManager
         }
         finally { _startingId = null; }
         // Map not ready / module not wired: not running; the next pass
-        // retries.
+        // retries. A chart engine with no radar says so on the radar's
+        // chip, and once per session in a toast.
         if (!started)
         {
-            ForgetStreamState(id);
+            if (_host.Unavailable is { } reason) ShowHostUnavailable(id, reason);
+            else ForgetStreamState(id);
             return false;
         }
         // The helm unticked while the start was in flight.
@@ -865,6 +883,9 @@ public sealed class RadarOverlayManager
             ForgetStreamState(id);
             return false;
         }
+        // Opened on an engine that draws radar: a NO OVERLAY chip from
+        // the previous one no longer applies.
+        if (_streamStates.TryGetValue(id, out var opened) && opened == RadarStreamChip.NoEngineState) ForgetStreamState(id);
         _enabled = new HashSet<string>(_enabled, StringComparer.Ordinal) { id };
         // The JS layer already has this range from the start config.
         _lastRange[id] = range;
@@ -905,13 +926,38 @@ public sealed class RadarOverlayManager
     private async Task DisableAsync(string radarId, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(radarId)) return;
-        if (!_enabled.Contains(radarId)) return;
+        if (!_enabled.Contains(radarId))
+        {
+            // Nothing open; only a NO OVERLAY chip to drop.
+            ForgetStreamState(radarId);
+            return;
+        }
         await _host.StopOverlayAsync(radarId, ct);
         var next = new HashSet<string>(_enabled, StringComparer.Ordinal);
         next.Remove(radarId);
         _enabled = next;
         _lastRange.Remove(radarId);
         ForgetStreamState(radarId);
+    }
+
+    // The radar would show an overlay but the chart engine draws none:
+    // its chip says so (RadarStreamChip.NoEngineState) until the overlay
+    // opens, the radar stops asking for one or the page hands the host
+    // another engine. Repeated passes change nothing.
+    private void ShowHostUnavailable(string radarId, string reason)
+    {
+        // Counted only once a page listens, so a pass before the page
+        // wired its toasts does not spend the session's one toast.
+        if (!_hostUnavailableToastShown && OnWarning is { } warn)
+        {
+            _hostUnavailableToastShown = true;
+            warn(reason);
+        }
+        if (_streamStates.TryGetValue(radarId, out var state) && state == RadarStreamChip.NoEngineState) return;
+        _streamStates = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal)
+        {
+            [radarId] = RadarStreamChip.NoEngineState,
+        };
     }
 
     private void ForgetStreamState(string radarId)
@@ -1036,7 +1082,13 @@ public sealed class RadarOverlayManager
         {
             // A radar that stopped asking for an overlay ends its failure
             // episode: a failed start after the next transmit toasts again.
-            if (r.Status is not null && !IsTransmitting(r.Status)) _failureToasted.Remove(r.Id);
+            if (r.Status is not null && !IsTransmitting(r.Status))
+            {
+                _failureToasted.Remove(r.Id);
+                // An overlay that is off holds no state but a NO OVERLAY
+                // chip, which no longer applies.
+                if (!_enabled.Contains(r.Id)) ForgetStreamState(r.Id);
+            }
             var action = RadarOverlayAutoToggle.Decide(
                 status: r.Status,
                 overlayOn: _enabled.Contains(r.Id),

@@ -49,8 +49,8 @@ public enum CollisionAlertsQuiet
 /// when the wire value is null or absent.</param>
 /// <param name="ReceivedUtc">Client-clock instant the heartbeat was sent:
 /// the delta's own timestamp mapped onto the client clock, so a cached
-/// value the server replays on resubscribe keeps its real age. Drives the
-/// freshness check.</param>
+/// value the server replays on resubscribe keeps its real age; MinValue when
+/// nothing tells it. Drives the freshness check.</param>
 public sealed record CollisionAlertsStatus(
     bool Evaluating,
     CollisionAlertsPreset? Preset,

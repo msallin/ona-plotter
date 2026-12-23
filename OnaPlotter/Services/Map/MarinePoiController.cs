@@ -1,10 +1,27 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Pois;
 using OnaPlotter.Services.Settings;
 
 namespace OnaPlotter.Services.Map;
+
+/// <summary>
+/// One marine POI as <c>marinePoiLayer.setMarinePois</c> renders it, and the
+/// GL chart's marine POI layer reads it: the category by its enum name on
+/// the wire (the JS switch branches on a stable identifier, not a number
+/// the enum might re-order), the OSM tags the popup lists.
+/// </summary>
+public sealed record MarinePoiPayload(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("category"), JsonConverter(typeof(JsonStringEnumConverter<MarinePoiCategory>))]
+    MarinePoiCategory Category,
+    [property: JsonPropertyName("lat")] double Lat,
+    [property: JsonPropertyName("lon")] double Lon,
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("tags")] IReadOnlyDictionary<string, string> Tags);
 
 /// <summary>
 /// Owns the OSM marine-POI overlay's runtime: the cache-first render
@@ -17,7 +34,8 @@ namespace OnaPlotter.Services.Map;
 /// <c>OnMapBoundsChanged</c> JSInvokable and
 /// <see cref="OnSettingsChangedAsync"/> from the
 /// <see cref="IAppSettings.OnSettingsChanged"/> fan-out. <see cref="DisposeAsync"/>
-/// runs on page tear-down.</para>
+/// runs on page tear-down; <see cref="ResetAsync"/> when the chart engine
+/// lost its state.</para>
 ///
 /// <para><b>Render model</b>. Cache is the source of truth for what's
 /// drawn. On every viewport change:</para>
@@ -26,13 +44,13 @@ namespace OnaPlotter.Services.Map;
 ///     paint of whatever we already know about the bbox).</description></item>
 ///   <item><description>If categories are enabled and the bbox is
 ///     plottable (zoom &gt;= MinZoom), kick a debounced background
-///     fetch.</description></item>
+///     fetch, unless the last one covers the bbox.</description></item>
 ///   <item><description>On fetch success, merge into the cache and
 ///     re-render.</description></item>
 /// </list>
-/// <para>Offline path: step 1 still works, step 2 returns empty per
-/// the IMarinePoiService contract, the helm keeps seeing the cached
-/// markers from prior visits.</para>
+/// <para>Offline path: step 1 still works, so the helm keeps seeing the
+/// cached markers from prior visits; step 2 fails and is tried again on
+/// the next viewport change.</para>
 ///
 /// <para><b>Zoom gate</b>. Below <see cref="MinFetchZoom"/> the bbox
 /// covers too much of the world for a useful Overpass call (a fetch
@@ -44,8 +62,8 @@ public sealed class MarinePoiController : IAsyncDisposable
 {
     /// <summary>Below this zoom level we skip the Overpass fetch.
     /// z9 is roughly "regional view" - a few hundred km on a side -
-    /// which is the smallest bbox that still returns a useful result
-    /// without timing out. Cache renders work at any zoom.</summary>
+    /// the largest bbox that still returns a useful result without
+    /// timing out. Cache renders work at any zoom.</summary>
     public const int MinFetchZoom = 9;
 
     /// <summary>Per-tick debounce on viewport change. Long enough to
@@ -55,11 +73,22 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// (rapid keystrokes collapse into one HTTP).</summary>
     public static readonly TimeSpan FetchDebounce = TimeSpan.FromMilliseconds(800);
 
+    /// <summary>How much more than the viewport a fetch covers on each
+    /// side, as a share of its span. The box is then as large as a view one
+    /// zoom level out, so a view at <see cref="MinFetchZoom"/> gets none.</summary>
+    private const double FetchMargin = 0.5;
+
+    /// <summary>So long boxes that came back incomplete go without a margin.
+    /// An overloaded server cuts answers short too, not only a box with too
+    /// much in it.</summary>
+    internal static readonly TimeSpan TooTallKept = TimeSpan.FromMinutes(10);
+
     private readonly IMarinePoiService _service;
     private readonly MarinePoiCache _cache;
     private readonly IMapMarinePoiJs _js;
     private readonly IMarinePoiSettings _settings;
     private readonly ILogger<MarinePoiController> _logger;
+    private readonly TimeProvider _time;
 
     // Last viewport seen. Updated on every OnBoundsChangedAsync; the
     // settings-change handler reads it to re-fetch with the same bbox
@@ -68,23 +97,45 @@ public sealed class MarinePoiController : IAsyncDisposable
     private double _zoom;
     private bool _hasViewport;
 
-    // Fires on the next tick after a debounced viewport change.
-    // Cancellation (helm panned again, page unmounting, settings
-    // flipped) drops the in-flight delay before the HTTP call.
+    // Ends the fetch under way, waiting out its debounce or on the wire:
+    // the helm panned out of its box, another category, page unmounting.
     private CancellationTokenSource? _fetchCts;
+
+    // What the fetch under way asks for, and what the last one brought in
+    // full. The latter holds while the page lives: OSM changes slowly.
+    private Coverage? _pending;
+    private Coverage? _fetched;
+
+    // A view was left to the fetch under way, which has it in its box.
+    private bool _leftToPending;
+
+    // The height in degrees of the smallest box with a margin that held more
+    // than the provider or the cache could take, and when it did. One as tall
+    // gets no margin for TooTallKept.
+    private double _tooTall = double.PositiveInfinity;
+    private long _tooTallAt;
+
+    // What the renderer was last handed: the marker array (the same
+    // instance, so retaining it allocates nothing) and the master
+    // visibility flag. A reset re-pushes exactly these. Null until the
+    // first push of each.
+    private object[]? _drawnPois;
+    private bool? _drawnVisible;
 
     public MarinePoiController(
         IMarinePoiService service,
         MarinePoiCache cache,
         IMapMarinePoiJs js,
         IMarinePoiSettings settings,
-        ILogger<MarinePoiController> logger)
+        ILogger<MarinePoiController> logger,
+        TimeProvider time)
     {
         _service = service;
         _cache = cache;
         _js = js;
         _settings = settings;
         _logger = logger;
+        _time = time;
     }
 
     /// <summary>
@@ -189,7 +240,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         var current = SnapshotFlags();
         if (current.Equals(_cachedFlags)) return;
         _cachedFlags = current;
-        await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+        await PushVisibleAsync(AnyCategoryEnabled);
         await RenderFromCacheAsync();
         ScheduleFetch();
     }
@@ -204,7 +255,31 @@ public sealed class MarinePoiController : IAsyncDisposable
     public Task InitAsync()
     {
         _cachedFlags = SnapshotFlags();
-        return _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+        return PushVisibleAsync(AnyCategoryEnabled);
+    }
+
+    /// <summary>
+    /// The renderer lost what it drew: re-pushes the visibility flag and
+    /// the marker array last handed to it, so the helm sees the same
+    /// markers at once without a cache query or a fetch. Nothing is
+    /// pushed for what was never pushed. Idempotent; allocates nothing.
+    /// </summary>
+    public async Task ResetAsync()
+    {
+        if (_drawnVisible is bool visible) await _js.SetMarinePoisVisibleAsync(visible);
+        if (_drawnPois is { } pois) await _js.SetMarinePoisAsync(pois);
+    }
+
+    private Task PushVisibleAsync(bool visible)
+    {
+        _drawnVisible = visible;
+        return _js.SetMarinePoisVisibleAsync(visible);
+    }
+
+    private Task PushPoisAsync(object[] pois)
+    {
+        _drawnPois = pois;
+        return _js.SetMarinePoisAsync(pois);
     }
 
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>
@@ -213,6 +288,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         _fetchCts?.Cancel();
         _fetchCts?.Dispose();
         _fetchCts = null;
+        _pending = null;
         return ValueTask.CompletedTask;
     }
 
@@ -223,62 +299,127 @@ public sealed class MarinePoiController : IAsyncDisposable
         {
             // Nothing to show - push an empty list so any leftover
             // markers from a previous category-set drop off.
-            await _js.SetMarinePoisAsync([]);
+            await PushPoisAsync([]);
             return;
         }
         var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
-        await _js.SetMarinePoisAsync(ProjectForJs(pois));
+        await PushPoisAsync(ProjectForJs(pois));
     }
 
+    /// <summary>
+    /// Fetches the viewport and <see cref="FetchMargin"/> around it, unless
+    /// the last fetch that succeeded, or the one under way, has it already.
+    /// A chart that follows the boat reports a new viewport every quarter
+    /// view and would otherwise query the public server, and rewrite the
+    /// stored cache, each time.
+    /// </summary>
     private void ScheduleFetch()
     {
         var enabled = GetEnabledCategories();
-        if (enabled.Count == 0) return;
-        if (_zoom < MinFetchZoom) return;
+        if (enabled.Count > 0 && _zoom < MinFetchZoom) return;
+
+        var view = new GeoBounds(_south, _west, _north, _east);
+        if (enabled.Count > 0 && _pending?.Covers(view, enabled) == true)
+        {
+            _leftToPending = true;
+            return;
+        }
 
         _fetchCts?.Cancel();
+        _fetchCts = null;
+        _pending = null;
+        _leftToPending = false;
+        if (enabled.Count == 0 || _fetched?.Covers(view, enabled) == true) return;
+
         _fetchCts = new CancellationTokenSource();
-        var ct = _fetchCts.Token;
+        var box = WithMargin(view);
+        if (_zoom < MinFetchZoom + 1 || IsTooTall(box)) box = view;
+        _pending = new Coverage(box, enabled, HasMargin: box != view);
+        _ = FetchAsync(_pending, _fetchCts.Token);
+    }
 
-        // Capture bbox + categories at scheduling time. If the helm
-        // pans / toggles again before the debounce fires, the new
-        // ScheduleFetch call cancels this CTS and starts a fresh
-        // one with the latest values.
-        var south = _south;
-        var west = _west;
-        var north = _north;
-        var east = _east;
-        var capturedCategories = enabled;
-
-        _ = Task.Run(async () =>
+    /// <summary>Fetches <paramref name="area"/> and draws what it brought.
+    /// If that isn't all, the view is asked for once more when a smaller box
+    /// may do, or when it was left to this fetch: a helm who no longer moves
+    /// the chart reports no new one.</summary>
+    private async Task FetchAsync(Coverage area, CancellationToken ct)
+    {
+        bool again = false;
+        try
         {
-            try
+            await Task.Delay(FetchDebounce, _time, ct);
+            var box = area.Box;
+            var fresh = await _service.FetchAsync(box.South, box.West, box.North, box.East, area.Categories, ct);
+            if (ct.IsCancellationRequested) return;
+            if (fresh is null)
             {
-                await Task.Delay(FetchDebounce, ct);
-                if (ct.IsCancellationRequested) return;
-                var fresh = await _service.FetchAsync(south, west, north, east, capturedCategories, ct);
-                if (ct.IsCancellationRequested) return;
-                if (fresh.Count > 0)
+                again = _leftToPending;
+                return;
+            }
+            bool allHeld = await _cache.MergeAsync(fresh.Pois, ct) && fresh.Complete;
+            // Also when it isn't all: what an earlier fetch brought may have
+            // made room for this.
+            _fetched = allHeld ? area : null;
+            if (ct.IsCancellationRequested) return;
+            if (!allHeld)
+            {
+                again = _leftToPending || area.HasMargin;
+                if (area.HasMargin)
                 {
-                    await _cache.MergeAsync(fresh, ct);
+                    // Smaller than any still remembered, or it had no margin.
+                    _tooTall = box.North - box.South;
+                    _tooTallAt = _time.GetTimestamp();
                 }
-                if (ct.IsCancellationRequested) return;
-                await RenderFromCacheAsync();
             }
-            catch (OperationCanceledException)
+            await RenderFromCacheAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Helm panned elsewhere / page unmounting / settings flipped:
+            // the next ScheduleFetch replaces this one's work.
+        }
+        catch (Exception ex)
+        {
+            // Per IMarinePoiService contract the service swallows
+            // its own transient errors; a leak here would be a
+            // logic bug in the controller. Log so it's visible
+            // and don't propagate to the page.
+            _logger.LogWarning(ex, "[marine-poi] fetch task failed");
+        }
+        finally
+        {
+            if (ReferenceEquals(_pending, area))
             {
-                // Helm panned / page unmounting / settings flipped -
-                // the next ScheduleFetch will replace this one's work.
+                _pending = null;
+                if (again) ScheduleFetch();
             }
-            catch (Exception ex)
-            {
-                // Per IMarinePoiService contract the service swallows
-                // its own transient errors; a leak here would be a
-                // logic bug in the controller. Log so it's visible
-                // and don't propagate to the page.
-                _logger.LogWarning(ex, "[marine-poi] fetch task failed");
-            }
-        }, ct);
+        }
+    }
+
+    private bool IsTooTall(GeoBounds box) =>
+        box.North - box.South >= _tooTall && _time.GetElapsedTime(_tooTallAt) < TooTallKept;
+
+    /// <summary>The view with <see cref="FetchMargin"/> on each side, no
+    /// further than a pole or the antimeridian. A view across the
+    /// antimeridian gets no margin to its sides.</summary>
+    private static GeoBounds WithMargin(GeoBounds view)
+    {
+        double lat = (view.North - view.South) * FetchMargin;
+        double lon = Math.Max(0, view.East - view.West) * FetchMargin;
+        return new(
+            Math.Max(-90, view.South - lat), Math.Min(view.West, Math.Max(-180, view.West - lon)),
+            Math.Min(90, view.North + lat), Math.Max(view.East, Math.Min(180, view.East + lon)));
+    }
+
+    /// <summary>What one fetch asks for: a view, or more than that.</summary>
+    private sealed record Coverage(GeoBounds Box, ImmutableHashSet<MarinePoiCategory> Categories, bool HasMargin)
+    {
+        public bool Covers(GeoBounds view, ImmutableHashSet<MarinePoiCategory> categories) =>
+            Box.South <= view.South && view.North <= Box.North
+            && Box.West <= view.West && view.East <= Box.East
+            // One of them across the antimeridian: not comparable.
+            && Box.West <= Box.East == view.West <= view.East
+            && categories.IsSubsetOf(Categories);
     }
 
     private ImmutableHashSet<MarinePoiCategory> GetEnabledCategories()
@@ -297,10 +438,8 @@ public sealed class MarinePoiController : IAsyncDisposable
     }
 
     /// <summary>
-    /// Shape the JS layer expects: anonymous-typed array. Category is
-    /// emitted as the enum NAME (string) so the JS switch can branch
-    /// on a stable identifier instead of a numeric value the C# enum
-    /// might re-order.
+    /// The array the renderers take (<see cref="MarinePoiPayload"/> per
+    /// POI), as <c>object[]</c>: the interop surface's own type.
     /// </summary>
     private static object[] ProjectForJs(IReadOnlyList<MarinePoi> pois)
     {
@@ -308,15 +447,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         for (int i = 0; i < pois.Count; i++)
         {
             var p = pois[i];
-            arr[i] = new
-            {
-                id = p.Id,
-                category = p.Category.ToString(),
-                lat = p.Lat,
-                lon = p.Lon,
-                name = p.Name,
-                tags = p.Tags,
-            };
+            arr[i] = new MarinePoiPayload(p.Id, p.Category, p.Lat, p.Lon, p.Name, p.Tags);
         }
         return arr;
     }

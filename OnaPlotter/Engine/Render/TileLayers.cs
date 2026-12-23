@@ -1,0 +1,318 @@
+using System.Globalization;
+using OnaPlotter.Engine.Tiles;
+
+namespace OnaPlotter.Engine.Render;
+
+/// <summary>
+/// The tile layers in the scene (base maps, charts, weather): one
+/// <see cref="MapFrame"/> chart and one <see cref="BatchKind.TexturedQuads"/>
+/// batch each. This is the one place that handles the frame's source
+/// events: it builds a layer's batch on <see cref="OnDrawChanged"/>,
+/// re-keys the layer on <see cref="OnSourceSwapped"/> (same chart, new
+/// handle, same batch) and drops it on <see cref="OnSourceRemoved"/>.
+///
+/// <para><b>Batch.</b> One quad per draw tile, written highest zoom first:
+/// the batch draws with single coverage, so loaded children cover their
+/// pending parent's borrowed ancestor and the ancestor fills only the gaps.
+/// Every pixel then takes one tile, so the layer's opacity (the records'
+/// tint alpha) is exactly a layer opacity, never a per-tile one doubling
+/// up where an ancestor shows under its children. Positions are relative
+/// to the corner of the finest draw tile, which makes every tile edge an
+/// exact dyadic fraction in float32: two neighbours compute bit-identical
+/// edge vertices and the GPU leaves no seam between them.</para>
+///
+/// <para><b>Rings and the active chart.</b> Rings follow
+/// <see cref="TileBudget.RingsFor"/> on <see cref="MarkRingsStale"/>
+/// (settle, resize), a layer list change and a downshift; the active
+/// chart is the top base chart, re-picked on a list change.</para>
+/// </summary>
+public sealed class TileLayers
+{
+    private readonly MapFrame _frame;
+    private readonly SceneBuffers _scene;
+    private readonly MapCamera _camera;
+    private readonly TileBudget _budget;
+    private readonly Action _requestFrame;
+    private readonly List<TileLayer> _layers = [];
+    private float[] _records = new float[64 * QuadRecord.Floats];
+    private int _lastSource;
+    private int _lastLayer;
+    private bool _ringsStale;
+    private bool _activeStale;
+
+    /// <param name="requestFrame">Asks the host for a frame; every mutator
+    /// calls it, so a facade cannot forget to.</param>
+    public TileLayers(MapFrame frame, SceneBuffers scene, MapCamera camera, TileBudget budget, Action requestFrame)
+    {
+        _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
+        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        _scene = scene ?? throw new ArgumentNullException(nameof(scene));
+        _camera = camera ?? throw new ArgumentNullException(nameof(camera));
+        _budget = budget ?? throw new ArgumentNullException(nameof(budget));
+    }
+
+    public int Count => _layers.Count;
+
+    /// <summary>
+    /// Adds a tile layer and returns its batch, the key the layer keeps
+    /// across source swaps.
+    /// </summary>
+    /// <param name="slot">A tile slot (<see cref="SceneBuffers.IsTileSlot"/>).</param>
+    /// <param name="order">Paint order within the slot, lower first.</param>
+    /// <param name="opacity">Layer opacity, 0..1.</param>
+    /// <param name="policy">When its replacements may take over
+    /// (<see cref="SwapPolicy.Coverage"/> for charts,
+    /// <see cref="SwapPolicy.Freshness"/> for weather frames).</param>
+    public BatchHandle Add(string urlTemplate, double minZoom, double maxNativeZoom, int upscaleLevels, GeoBounds? bounds,
+        SceneSlot slot, int order, double opacity, int tileSizePx = ChartTileSource.StandardTileSizePx,
+        SwapPolicy policy = SwapPolicy.Coverage)
+    {
+        ArgumentNullException.ThrowIfNull(urlTemplate);
+        if (!SceneBuffers.IsTileSlot(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a tile slot");
+        string id = string.Create(CultureInfo.InvariantCulture, $"tiles-{++_lastLayer}");
+        var source = new ChartTileSource(id, minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx);
+        int handle = ++_lastSource;
+        var tiles = _frame.AddChart(handle, source, rings: 0, urlTemplate, policy);
+        var batch = _scene.Create(slot, BatchKind.TexturedQuads);
+        _layers.Add(new TileLayer
+        {
+            Batch = batch, Source = handle, Slot = slot, Order = order,
+            Opacity = opacity, Tint = Rgba.White.WithOpacity(opacity), Tiles = tiles,
+        });
+        _ringsStale = true;
+        _activeStale = true;
+        _requestFrame();
+        return batch;
+    }
+
+    /// <summary>Removes a layer; its batch goes with the frame's
+    /// <see cref="IMapFrameSink.SourceRemoved"/> in the same call.</summary>
+    public bool Remove(BatchHandle batch)
+    {
+        var layer = ByBatch(batch);
+        if (layer is null) return false;
+        _frame.RemoveChart(layer.Source);
+        _requestFrame();
+        return true;
+    }
+
+    /// <summary>Points a layer at new tile URLs (a forecast step, a
+    /// republished chart): the frame stages the new source behind the drawn
+    /// one and swaps when it is complete (contract §8.4). With
+    /// <paramref name="chart"/> the new source also takes new metadata (a
+    /// new edition's zooms or bounds); without, it keeps the drawn one's.</summary>
+    public bool ReplaceUrl(BatchHandle batch, string urlTemplate, double nowMs, ChartTileSource? chart = null)
+    {
+        var layer = ByBatch(batch);
+        if (layer is null) return false;
+        _frame.ReplaceSource(layer.Source, ++_lastSource, urlTemplate, nowMs, chart);
+        _requestFrame();
+        return true;
+    }
+
+    /// <summary>The layer with this batch, or null.</summary>
+    public TileLayer? Find(BatchHandle batch) => ByBatch(batch);
+
+    /// <summary>The drawn source handle of a layer, or null.</summary>
+    public int? SourceOf(BatchHandle batch) => ByBatch(batch)?.Source;
+
+    /// <summary>Changes a layer's opacity; its batch is rewritten now.</summary>
+    public bool SetOpacity(BatchHandle batch, double opacity)
+    {
+        var layer = ByBatch(batch);
+        if (layer is null) return false;
+        layer.Opacity = opacity;
+        layer.Tint = Rgba.White.WithOpacity(opacity);
+        OnDrawChanged(layer.Tiles);
+        _requestFrame();
+        return true;
+    }
+
+    /// <summary>Changes a layer's paint order within its slot; its batch is
+    /// rewritten now and the active chart re-picked.</summary>
+    public bool SetOrder(BatchHandle batch, int order)
+    {
+        var layer = ByBatch(batch);
+        if (layer is null) return false;
+        layer.Order = order;
+        _activeStale = true;
+        OnDrawChanged(layer.Tiles);
+        _requestFrame();
+        return true;
+    }
+
+    /// <summary>Drops a layer's staged and queued replacements
+    /// (<see cref="MapFrame.CancelReplacement"/>); false with none.</summary>
+    public bool CancelReplacement(BatchHandle batch)
+    {
+        if (ByBatch(batch) is not { } layer || !_frame.CancelReplacement(layer.Source)) return false;
+        _requestFrame();
+        return true;
+    }
+
+    /// <summary>Whether a replacement of the layer is loading behind it.</summary>
+    public bool IsSwapPending(BatchHandle batch) => ByBatch(batch)?.Tiles.ReplacedBy is not null;
+
+    /// <summary><see cref="MapFrame.IsSwapStalled"/> for the layer.</summary>
+    public bool IsSwapStalled(BatchHandle batch) => ByBatch(batch) is { } layer && _frame.IsSwapStalled(layer.Source);
+
+    /// <summary>The share of the layer's staged replacement that is loaded
+    /// (progress for a weather step), or of the drawn chart when nothing is
+    /// staged; null for an unknown layer.</summary>
+    public double? CoverageOf(BatchHandle batch)
+    {
+        var layer = ByBatch(batch);
+        if (layer is null) return null;
+        return _frame.CoverageOf(layer.Tiles.ReplacedBy?.Source ?? layer.Source);
+    }
+
+    /// <summary>Recompute every layer's rings at the next
+    /// <see cref="Update"/> (the camera settled, the viewport resized).</summary>
+    public void MarkRingsStale() => _ringsStale = true;
+
+    /// <summary>Applies pending ring and active-chart changes. Per frame,
+    /// before <see cref="MapFrame.Tick"/>; with nothing pending it only
+    /// checks each layer for a downshift.</summary>
+    public void Update()
+    {
+        foreach (var layer in _layers)
+            if (!ReferenceEquals(layer.RingsFor, layer.Tiles.Chart)) _ringsStale = true;
+        if (_ringsStale)
+        {
+            _ringsStale = false;
+            int count = Math.Max(1, _layers.Count);
+            foreach (var layer in _layers)
+            {
+                layer.RingsFor = layer.Tiles.Chart;
+                layer.Tiles.Rings = _budget.RingsFor(count, _camera, layer.Tiles.Chart);
+            }
+        }
+        if (_activeStale)
+        {
+            _activeStale = false;
+            TileLayer? top = null;
+            foreach (var layer in _layers)
+                if (layer.Slot == SceneSlot.BaseCharts && (top is null || layer.Order >= top.Order)) top = layer;
+            _frame.SetActiveChart(top?.Source);
+        }
+    }
+
+    /// <summary><see cref="IMapFrameSink.DrawChanged"/>: rebuild the layer's
+    /// batch. A layer with nothing to draw for now (no tile of the view
+    /// loaded yet, out of its zoom range) keeps its batch, empty: a zoom
+    /// past the loaded tiles and back would otherwise remove and re-add it
+    /// (a new scene entry, handle and GPU buffer each time). Only a layer
+    /// that never drew has none.</summary>
+    public void OnDrawChanged(ChartTiles chart)
+    {
+        var layer = BySource(chart.Source);
+        if (layer is null) return;
+        layer.Tiles = chart;
+        var draw = chart.Selection.Draw;
+        if (draw.Length == 0)
+        {
+            SetEmpty(layer);
+            return;
+        }
+        int need = draw.Length * QuadRecord.Floats;
+        if (_records.Length < need) _records = new float[Math.Max(need, _records.Length * 2)];
+        // The finest tile's corner: every other draw tile's edges are whole
+        // multiples of its size from there.
+        var originTile = draw[^1];
+        var origin = originTile.Origin;
+        int n = 0;
+        for (int i = draw.Length - 1; i >= 0; i--)
+        {
+            var t = draw[i];
+            if (!_frame.TryGetTextureId(new TileKey(chart.Source, t.Id), out int texture)) continue;
+            var o = t.Origin;
+            QuadRecord.WriteTile(_records.AsSpan(n * QuadRecord.Floats), texture,
+                (float)(o.X - origin.X), (float)(o.Y - origin.Y), (float)t.Size, layer.Tint);
+            n++;
+        }
+        if (n == 0) SetEmpty(layer);
+        else _scene.Set(layer.Batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), layer.Order);
+    }
+
+    private void SetEmpty(TileLayer layer)
+    {
+        if (_scene.Contains(layer.Batch)) _scene.Set(layer.Batch, default, [], layer.Order);
+    }
+
+    /// <summary><see cref="IMapFrameSink.SourceSwapped"/>: the layer and its
+    /// batch stay; only the handle changes.</summary>
+    public void OnSourceSwapped(int old, int next)
+    {
+        var layer = BySource(old);
+        if (layer is null) return;
+        layer.Source = next;
+        // Indexed: a foreach over the IReadOnlyList would box its enumerator.
+        var charts = _frame.Charts;
+        for (int i = 0; i < charts.Count; i++)
+            if (charts[i].Source == next) layer.Tiles = charts[i];
+    }
+
+    /// <summary><see cref="IMapFrameSink.SourceRemoved"/>: a real removal
+    /// of a drawn layer drops it and its batch; a staged or queued source
+    /// that never drew has no layer of its own.</summary>
+    public void OnSourceRemoved(int source)
+    {
+        var layer = BySource(source);
+        if (layer is null) return;
+        _layers.Remove(layer);
+        _scene.Destroy(layer.Batch);
+        _ringsStale = true;
+        _activeStale = true;
+    }
+
+    private TileLayer? BySource(int source)
+    {
+        foreach (var layer in _layers)
+            if (layer.Source == source) return layer;
+        return null;
+    }
+
+    private TileLayer? ByBatch(BatchHandle batch)
+    {
+        foreach (var layer in _layers)
+            if (layer.Batch == batch) return layer;
+        return null;
+    }
+}
+
+/// <summary>
+/// A tile layer as <see cref="TileLayers"/> keeps it, read-only to
+/// everyone else: its batch (the key that survives source swaps), the
+/// drawn source handle, its slot,
+/// paint order and opacity, and the drawn chart.
+/// </summary>
+public sealed class TileLayer
+{
+    internal TileLayer() { }
+
+    // The chart metadata the rings were last computed for (a downshift
+    // replaces it).
+    internal ChartTileSource? RingsFor;
+
+    public BatchHandle Batch { get; internal set; }
+
+    /// <summary>The drawn source handle; changes on a swap.</summary>
+    public int Source { get; internal set; }
+
+    public SceneSlot Slot { get; internal set; }
+
+    /// <summary>Paint order within the slot, lower first.</summary>
+    public int Order { get; internal set; }
+
+    /// <summary>Layer opacity, 0..1.</summary>
+    public double Opacity { get; internal set; }
+
+    /// <summary>The records' tint: white at <see cref="Opacity"/>.</summary>
+    public Rgba Tint { get; internal set; }
+
+    /// <summary>The drawn chart's tiles (replaced on a swap).</summary>
+    public ChartTiles Tiles { get; internal set; } = null!;
+
+    /// <summary>When its replacements may take over.</summary>
+    public SwapPolicy Policy => Tiles.Policy;
+}

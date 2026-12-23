@@ -16,6 +16,7 @@
 import { MarkerLayer } from './markerLayer.js';
 import { esc, wireClick, wireDeleteConfirm } from './popupHelpers.js';
 import { latLonDms } from './format.js';
+import { POPUP } from './domHookKinds.js';
 
 const NOTE_STROKE = '#7a5418';
 
@@ -138,6 +139,7 @@ export function addNoteMarker(id, lat, lon, title, description, createdAtIso) {
     });
     marker.bindPopup(buildNotePopupHtml(id, title, description, lat, lon, createdAtIso), {
         className: 'note-popup',
+        onaPopup: POPUP.note,
         maxWidth: 320,
         autoClose: true,
     });

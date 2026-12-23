@@ -1,0 +1,1021 @@
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Layers.Radar;
+using OnaPlotter.Engine.Map.Labels;
+using OnaPlotter.Engine.Radar;
+using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Tests.Engine.Map;
+using OnaPlotter.Tests.Engine.Radar;
+using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
+
+namespace OnaPlotter.Tests.Engine.Layers.Radar;
+
+/// <summary>
+/// <see cref="GlRadarLayer"/> through <see cref="FakeGlBridge"/> and a fake
+/// spoke transport on fake time: a radar overlay opens its socket, its
+/// spokes reach the GPU as R8 rows (straight from the picture, each frame
+/// only the rows that changed) under a premultiplied colour table, the
+/// picture sits on Leaflet's square about the antenna or the boat and turns
+/// with the chart, NO FIX takes it off the chart, the stream's closes keep
+/// or clear it as <c>radarSpokeSocket.js</c> does, a GPU under 8192 px
+/// splits an 8192-spoke picture, a context restore brings it back, two
+/// radars draw side by side, and a spoke frame and a steady frame allocate
+/// nothing.
+/// </summary>
+public class GlRadarLayerTests
+{
+    private const double Lat = 54.3233, Lon = 10.1394;
+    private const int Spokes = 512, SpokeLength = 256, Cells = 64, Range = 1852;
+    private static readonly string Url = "ws://boat.local/signalk/v2/api/vessels/self/radars/r1/spokes";
+
+    private sealed class Rig
+    {
+        public FakeGlBridge Bridge { get; } = new();
+        public GlEngineHost Host { get; }
+        public GlRadarLayer Layer { get; }
+        public FakeTransport Transport { get; } = new();
+        public FakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
+        public List<string> States { get; } = [];
+
+        public Rig(int maxTextureSize = 4096, double bearing = 0, IPageVisibility? visibility = null)
+        {
+            var log = new RecordingLogger<GlRadarLayerTests>();
+            Bridge.MaxTextureSizePx = maxTextureSize;
+            var glyphs = new GlyphAtlas(Bridge, log);
+            Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
+                log, 0, 20, gridPhaseMs: 0, labelMetrics: glyphs,
+                labelBudgetClock: new SteppingTimeProvider(TimeSpan.FromMilliseconds(0.001)));
+            glyphs.Attach(Host);
+            Host.Mount("map");
+            Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 14, bearing);
+            Layer = new GlRadarLayer(Host, glyphs, log, Transport, Time, visibility);
+            Layer.SpokeStreamStateChanged += (id, state) => States.Add($"{id} {state}");
+            Bridge.Settle();
+        }
+
+        public RadarPicture Picture => Layer.Pictures[0];
+
+        public FakeConnection Socket => Transport.Last;
+
+        public async Task<RadarPicture> Start(string id = "r1", int spokes = Spokes, int length = SpokeLength,
+            bool fix = true, double opacity = 0.75)
+        {
+            if (fix) Layer.SetBoat(Lat, Lon, 0);
+            bool started = await Layer.StartOverlayAsync(new RadarOverlayStartConfig(id, Url.Replace("r1", id), spokes, length, Range,
+                null, opacity));
+            if (!started) throw new InvalidOperationException("not started");
+            Transport.Last.Open();
+            return Layer.Pictures[^1];
+        }
+
+        public FakeGlBridge.Texture Texture(GpuTexture t) => Bridge.CreatedTextures[t.Id];
+
+        public float[] Record(RadarPicture p) => Bridge.Batches[p.Picture.Value].Records;
+
+        public int Int(RadarPicture p, int slot) => MemoryMarshal.Cast<float, int>(Record(p).AsSpan())[slot];
+
+        public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
+    }
+
+    /// <summary>One spoke frame: spoke <paramref name="angle"/> with an echo
+    /// of byte <paramref name="value"/> at cell <paramref name="cell"/>.</summary>
+    private static byte[] Spoke(uint angle, int cell = 100, byte value = 10, uint range = Range, int length = SpokeLength,
+        double? lat = null, double? lon = null) =>
+        RadarFrames.Encode(new TestSpoke(angle, range, RadarFrames.Cells(length, (cell, value)), Latitude: lat, Longitude: lon));
+
+    // --- Opening, painting, uploading --------------------------------------------------------
+
+    [Test]
+    public async Task A_Started_Overlay_Opens_Its_Socket_And_Its_Spokes_Reach_The_Gpu_As_Rows_Under_A_Colour_Table()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        await Assert.That(rig.Socket.Url.AbsoluteUri).IsEqualTo(Url);
+        await Assert.That(rig.States).Contains("r1 connecting");
+
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        // One R8 part (512 rows of 64 cells) and the 256 x 1 RGBA8 table.
+        await Assert.That(p.Parts.Length).IsEqualTo(1);
+        var cells = rig.Texture(p.Parts[0]);
+        await Assert.That((cells.Width, cells.Height, cells.Format)).IsEqualTo((Cells, Spokes, TextureFormat.R8));
+        var lut = rig.Texture(p.Lut!);
+        await Assert.That((lut.Width, lut.Height, lut.Format)).IsEqualTo((256, 1, TextureFormat.Rgba8));
+        // The fallback palette's byte 10 (red, opaque) and 0 (clear).
+        await Assert.That(lut.Bytes.AsSpan(40, 4).ToArray()).IsEquivalentTo(new byte[] { 0xc8, 0, 0, 0xff });
+        await Assert.That(lut.Bytes.AsSpan(0, 4).ToArray()).IsEquivalentTo(new byte[] { 0, 0, 0, 0 });
+        // Cell 100 of 256 lands on picture cell 25 of row 0 (north).
+        await Assert.That(cells.Bytes[25]).IsEqualTo((byte)10);
+        await Assert.That(cells.Bytes.Count(b => b != 0)).IsEqualTo(1);
+        // The record names them.
+        var b = rig.Bridge.Batches[p.Picture.Value];
+        await Assert.That((b.Kind, b.Slot)).IsEqualTo((BatchKind.RadarPolar, SceneSlot.RadarSweep));
+        await Assert.That(rig.Int(p, RadarRecord.Lut)).IsEqualTo(p.Lut!.Id);
+        await Assert.That(rig.Int(p, RadarRecord.Part0)).IsEqualTo(p.Parts[0].Id);
+        await Assert.That(rig.Int(p, RadarRecord.Part0 + 1)).IsEqualTo(0);
+        var r = rig.Record(p);
+        await Assert.That((r[RadarRecord.Spokes], r[RadarRecord.Cells], r[RadarRecord.RowsPerPart])).IsEqualTo((Spokes, Cells, Spokes));
+        await Assert.That(r[RadarRecord.Opacity]).IsEqualTo(0.75f);
+    }
+
+    [Test]
+    public async Task The_Picture_Is_Leaflets_Square_About_The_Boat_And_Turns_With_The_Chart()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        // radarHost.leaflet.js _geoBounds: lat +- range / 111320, lon +- that
+        // over cos(lat), projected.
+        double dLat = Range / 111_320.0, dLon = Range / (111_320.0 * Math.Cos(Lat * Math.PI / 180));
+        var nw = Projection.ToWorld(Lat + dLat, Lon - dLon);
+        var se = Projection.ToWorld(Lat - dLat, Lon + dLon);
+        var b = rig.Bridge.Batches[p.Picture.Value];
+        var r = b.Records;
+        await Assert.That(b.Origin.X + r[RadarRecord.X0]).IsEqualTo(nw.X).Within(1e-9);
+        await Assert.That(b.Origin.Y + r[RadarRecord.Y0]).IsEqualTo(nw.Y).Within(1e-9);
+        await Assert.That(b.Origin.X + r[RadarRecord.X1]).IsEqualTo(se.X).Within(1e-9);
+        await Assert.That(b.Origin.Y + r[RadarRecord.Y1]).IsEqualTo(se.Y).Within(1e-9);
+        var before = r.ToArray();
+
+        // Head-up / course-up turn the chart: the picture is in the world and
+        // turns with it (the camera matrix), so nothing is written again.
+        rig.Bridge.ClearLog();
+        rig.Host.MoveCamera(static (cam, _) => cam.SetBearing(73), 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Record(p)).IsEquivalentTo(before);
+        await Assert.That(rig.Bridge.Log.Any(l => l.StartsWith("uploadBatch " + p.Picture.Value, StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task Each_Frame_Uploads_Only_The_Rows_That_Changed_Straight_From_The_Picture()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        var cells = rig.Texture(p.Parts[0]);
+        await Assert.That(cells.Uploads).IsEquivalentTo(new[] { (0, Spokes) }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        long drawn = rig.Host.DrawCount;
+
+        // Two spokes painted in one socket burst: one run of two rows, one
+        // frame, drawn once though no record changed.
+        rig.Socket.Frame(RadarFrames.Encode(
+            new TestSpoke(7, Range, RadarFrames.Cells(SpokeLength, (40, 12))),
+            new TestSpoke(8, Range, RadarFrames.Cells(SpokeLength, (44, 12)))));
+        rig.Bridge.Settle();
+        await Assert.That(cells.Uploads[^1]).IsEqualTo((7, 2));
+        await Assert.That(cells.Bytes[7 * Cells + 10]).IsEqualTo((byte)12);
+        await Assert.That(rig.Host.DrawCount).IsEqualTo(drawn + 1);
+
+        // Open water over open water: nothing uploads, nothing draws.
+        int uploads = cells.Uploads.Count;
+        long draws = rig.Host.DrawCount;
+        rig.Socket.Frame(RadarFrames.Encode(new TestSpoke(20, Range, new byte[SpokeLength])));
+        rig.Bridge.Settle();
+        await Assert.That(cells.Uploads.Count).IsEqualTo(uploads);
+        await Assert.That(rig.Host.DrawCount).IsEqualTo(draws);
+    }
+
+    // --- Where it sits ----------------------------------------------------------------------
+
+    [Test]
+    public async Task Without_A_Fix_Or_An_Antenna_It_Reports_No_Fix_And_Leaves_The_Chart_And_Comes_Back_With_The_Fix()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+
+        // The fix goes stale (the frame gives no position): off the chart,
+        // its picture cleared (it was placed where the boat was).
+        rig.Layer.SetBoat(null, null, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
+        await Assert.That(p.Image.Cells.ContainsAnyExcept((byte)0)).IsFalse();
+        // Spokes keep painting off the chart; the stream says NO FIX.
+        rig.Socket.Frame(Spoke(3));
+        rig.Bridge.Settle();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(p.Image.Row(3)[25]).IsEqualTo((byte)10);
+
+        // The fix returns: placed with what it painted meanwhile, live on
+        // the next spoke.
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        await Assert.That(rig.Texture(p.Parts[0]).Bytes[3 * Cells + 25]).IsEqualTo((byte)10);
+        rig.Socket.Frame(Spoke(4));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+    }
+
+    [Test]
+    public async Task An_Antenna_Position_On_The_Spokes_Places_It_Even_Without_A_Fix()
+    {
+        var rig = new Rig();
+        var p = await rig.Start(fix: false);
+        rig.Layer.SetBoat(null, null, 0);
+        double antLat = Lat + 0.0003, antLon = Lon + 0.0004;
+        rig.Socket.Frame(Spoke(0, lat: antLat, lon: antLon));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        var b = rig.Bridge.Batches[p.Picture.Value];
+        var centre = Projection.ToWorld(antLat, antLon);
+        await Assert.That(b.Origin.X).IsEqualTo(centre.X).Within(1e-12);
+        await Assert.That(b.Origin.Y).IsEqualTo(centre.Y).Within(1e-12);
+        // An antenna 100 m+ from a known boat is not believed: on the boat.
+        rig.Layer.SetBoat(Lat - 0.01, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.Batches[p.Picture.Value].Origin.Y).IsEqualTo(Projection.ToWorld(Lat - 0.01, Lon).Y).Within(1e-12);
+    }
+
+    // --- The stream's closes ----------------------------------------------------------------
+
+    [Test]
+    public async Task A_1008_After_Spokes_Keeps_The_Picture_And_Reopens_At_Once_A_1011_Clears_It_And_Retries_In_3_s()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        rig.Socket.CloseFromServer(1008, "Client cannot keep up with data rate");
+        rig.Bridge.Settle();
+        await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)10);
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        rig.Time.Advance(TimeSpan.FromMilliseconds(499));
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(2);
+        rig.Socket.Open();
+        rig.Socket.Frame(Spoke(1));
+
+        rig.Socket.CloseFromServer(1011, "server error");
+        rig.Bridge.Settle();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 closed");
+        await Assert.That(p.Image.Cells.ContainsAnyExcept((byte)0)).IsFalse();
+        await Assert.That(rig.Texture(p.Parts[0]).Bytes.Any(x => x != 0)).IsFalse();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(2999));
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(2);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(3);
+        // The reconnect reports connecting (the manager keeps NO DATA up
+        // until spokes flow again).
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 connecting");
+    }
+
+    [Test]
+    public async Task A_Handshake_The_Server_Refuses_Reports_Closed_And_Retries_In_3_s()
+    {
+        // A 401 on the upgrade (or a dead link) is a 1006 before any open.
+        var rig = new Rig();
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75));
+        rig.Socket.CloseFromServer(1006);
+        await Assert.That(rig.States).IsEquivalentTo(new[] { "r1 connecting", "r1 closed" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(3000));
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Silent_Stream_Goes_Stale_In_5_s_And_Its_Picture_Leaves_The_Gpu()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(5000));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+        await Assert.That(rig.Texture(p.Parts[0]).Bytes.Any(x => x != 0)).IsFalse();
+    }
+
+    // --- The GPU's limits and its context -----------------------------------------------------
+
+    [Test]
+    public async Task On_A_2048_Px_Gpu_An_8192_Spoke_Picture_Is_Four_Parts_Each_Row_In_Its_Part()
+    {
+        var rig = new Rig(maxTextureSize: 2048);
+        var p = await rig.Start(spokes: 8192, length: 64);
+        rig.Socket.Frame(Spoke(5000, cell: 40, length: 64));
+        rig.Bridge.Settle();
+
+        await Assert.That(p.Parts.Length).IsEqualTo(4);
+        foreach (var part in p.Parts.ToArray()) await Assert.That(rig.Texture(part).Height).IsEqualTo(2048);
+        // Row 5000 is row 904 of part 2; cell 40 of 64 is picture cell 10 of 16.
+        var third = rig.Texture(p.Parts[2]);
+        await Assert.That(third.Bytes[904 * 16 + 10]).IsEqualTo((byte)10);
+        for (int k = 0; k < 4; k++) await Assert.That(rig.Int(p, RadarRecord.Part0 + k)).IsEqualTo(p.Parts[k].Id);
+        await Assert.That(rig.Record(p)[RadarRecord.RowsPerPart]).IsEqualTo(2048f);
+
+        // A run across a part's edge goes as two uploads, each in its part.
+        rig.Socket.Frame(RadarFrames.Encode(
+            new TestSpoke(2047, Range, RadarFrames.Cells(64, (8, 10))),
+            new TestSpoke(2048, Range, RadarFrames.Cells(64, (8, 10)))));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Texture(p.Parts[0]).Uploads[^1]).IsEqualTo((2047, 1));
+        await Assert.That(rig.Texture(p.Parts[1]).Uploads[^1]).IsEqualTo((0, 1));
+    }
+
+    [Test]
+    public async Task On_A_4096_Px_Gpu_It_Is_Two_Parts_And_A_Gpu_That_Cannot_Hold_It_Is_A_Start_Failure()
+    {
+        var two = new Rig(maxTextureSize: 4096);
+        var p = await two.Start(spokes: 8192, length: 64);
+        two.Socket.Frame(Spoke(10, cell: 20, length: 64));
+        two.Bridge.Settle();
+        await Assert.That(p.Parts.Length).IsEqualTo(2);
+
+        // Below WebGL2's own minimum: the manager's start failure (one
+        // toast), never TRANSMIT over an empty chart.
+        var none = new Rig(maxTextureSize: 1024);
+        none.Layer.SetBoat(Lat, Lon, 0);
+        await Assert.That(async () => await none.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, 8192, 64, Range, null, 0.75)))
+            .Throws<RadarOverlayException>();
+        await Assert.That(none.Layer.Pictures.Count).IsEqualTo(0);
+        await Assert.That(none.Transport.Opened.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Textures_The_Gpu_Will_Not_Make_Take_The_Picture_Off_The_Chart_And_Report_No_Gpu_Until_It_Does()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+
+        // A restore on a GPU with no room for the cells (out of memory).
+        rig.Bridge.LoseContext();
+        rig.Bridge.MaxTextureSizePx = 4096;
+        rig.Bridge.RestoreContext();
+        rig.Bridge.RefuseR8Textures = true;
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
+        await Assert.That(((ILabelSource)rig.Layer).LabelCandidates.Length).IsEqualTo(0);
+        rig.Socket.Frame(Spoke(1));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+
+        // Room again: the whole current picture, then live.
+        rig.Bridge.RefuseR8Textures = false;
+        rig.Socket.Frame(Spoke(2));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        var cells = rig.Texture(p.Parts[0]);
+        await Assert.That(cells.Bytes[1 * Cells + 25]).IsEqualTo((byte)10);
+        rig.Socket.Frame(Spoke(3));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+    }
+
+    [Test]
+    public async Task A_Context_Restore_Makes_The_Textures_Again_And_Uploads_The_Picture_Kept_In_CSharp()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        int lutId = p.Lut!.Id, partId = p.Parts[0].Id;
+        int states = rig.States.Count;
+
+        // No page re-push (contract §9.1 skips the radar on a restore): the
+        // layer alone brings the picture back.
+        rig.Bridge.LoseContext();
+        // Spokes while lost still paint the C# picture.
+        rig.Socket.Frame(Spoke(9));
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Bridge.CreatedTextures.ContainsKey(lutId)).IsTrue();
+        var cells = rig.Bridge.CreatedTextures[partId];
+        await Assert.That(cells.Uploads[^1]).IsEqualTo((0, Spokes));
+        await Assert.That(cells.Bytes[25]).IsEqualTo((byte)10);
+        await Assert.That(cells.Bytes[9 * Cells + 25]).IsEqualTo((byte)10);
+        await Assert.That(rig.Bridge.CreatedTextures[lutId].Bytes[43]).IsEqualTo((byte)0xff);
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        // The stream ran on through it: the same socket, no state change.
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+        await Assert.That(rig.Socket.Closed).IsFalse();
+        await Assert.That(rig.States.Count).IsEqualTo(states);
+    }
+
+    [Test]
+    public async Task A_Restore_Under_Another_Texture_Limit_Splits_The_Picture_For_It_And_Back()
+    {
+        var rig = new Rig(maxTextureSize: 8192);
+        var p = await rig.Start(spokes: 8192, length: 64);
+        rig.Socket.Frame(Spoke(5000, cell: 20, length: 64));
+        rig.Bridge.Settle();
+        await Assert.That(p.Parts.Length).IsEqualTo(1);
+
+        foreach (var (limit, parts) in new[] { (2048, 4), (4096, 2), (8192, 1) })
+        {
+            rig.Bridge.LoseContext();
+            rig.Bridge.MaxTextureSizePx = limit;
+            rig.Bridge.RestoreContext();
+            rig.Bridge.Settle();
+
+            await Assert.That(p.Parts.Length).IsEqualTo(parts);
+            // Nothing of the split before is left, and the record names this one.
+            await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(parts + 1);
+            for (int k = 0; k < RadarRecord.MaxParts; k++)
+                await Assert.That(rig.Int(p, RadarRecord.Part0 + k)).IsEqualTo(k < parts ? p.Parts[k].Id : 0);
+            int rows = 8192 / parts;
+            await Assert.That(rig.Record(p)[RadarRecord.RowsPerPart]).IsEqualTo((float)rows);
+            var cells = rig.Texture(p.Parts[5000 / rows]);
+            await Assert.That(cells.Bytes[5000 % rows * p.Image.CellsPerSpoke + 20 * p.Image.CellsPerSpoke / 64]).IsEqualTo((byte)10);
+        }
+
+        rig.Socket.Frame(Spoke(5001, cell: 20, length: 64));
+        await Assert.That(rig.States).DoesNotContain("r1 noGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+    }
+
+    [Test]
+    public async Task A_Restore_On_A_Gpu_The_Picture_Does_Not_Fit_Takes_It_Off_And_Says_No_Gpu_Until_One_It_Fits()
+    {
+        var rig = new Rig();
+        var p = await rig.Start(spokes: 8192, length: 64);
+        rig.Socket.Frame(Spoke(10, cell: 20, length: 64));
+        rig.Bridge.Settle();
+
+        rig.Bridge.LoseContext();
+        rig.Bridge.MaxTextureSizePx = 1024;
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
+        rig.Socket.Frame(Spoke(11, cell: 20, length: 64));
+        rig.Bridge.Settle();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+
+        rig.Bridge.LoseContext();
+        rig.Bridge.MaxTextureSizePx = 4096;
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        rig.Socket.Frame(Spoke(12, cell: 20, length: 64));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+    }
+
+    // --- Settings ----------------------------------------------------------------------------
+
+    [Test]
+    public async Task The_Trim_Turns_The_Whole_Picture_By_Whole_Spokes_And_The_Filter_Is_A_New_Table()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0, value: 2));
+        rig.Bridge.Settle();
+        int cellUploads = rig.Texture(p.Parts[0]).Uploads.Count;
+
+        await rig.Layer.SetRadarBearingCorrectionAsync(-1.3);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Record(p)[RadarRecord.TrimSpokes]).IsEqualTo((float)RadarSpokeMath.BearingTrimSpokes(-1.3, Spokes));
+        await Assert.That(rig.Texture(p.Parts[0]).Uploads.Count).IsEqualTo(cellUploads);
+
+        // Byte 2 is a weak return: the filter hides it through the table at
+        // once; the stored cell stays.
+        var lut = rig.Texture(p.Lut!);
+        await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0xff);
+        await rig.Layer.SetRadarClutterFilterAsync(true);
+        rig.Bridge.Settle();
+        await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0);
+        await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)2);
+    }
+
+    [Test]
+    public async Task The_Rings_Are_Leaflets_Their_Labels_On_Each_North_Edge_And_The_Settings_Redraw_Them()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        var rings = rig.Bridge.Batches[p.Rings.Value];
+        await Assert.That((rings.Kind, rings.Slot)).IsEqualTo((BatchKind.Lines, SceneSlot.Routes));
+        await Assert.That(rings.Records.Length).IsEqualTo(4 * RadarRings.Segments * LineRecord.Floats);
+        // Inner: 1 px dashed 4 5 at 0.4; outer: 2 px solid at 0.9.
+        var first = rings.Records.AsSpan(0, LineRecord.Floats).ToArray();
+        var last = rings.Records.AsSpan(rings.Records.Length - LineRecord.Floats).ToArray();
+        await Assert.That((first[LineRecord.Width], first[LineRecord.Dash], first[LineRecord.Gap])).IsEqualTo((1f, 4f, 5f));
+        await Assert.That((last[LineRecord.Width], last[LineRecord.Dash])).IsEqualTo((2f, 0f));
+        // L.circle's shape: the outer ring's top is the projected point the
+        // range due north on Leaflet's sphere (R 6 371 km), its bottom due
+        // south, its middle half way between.
+        double latR = Range / 6_371_000.0 * 180 / Math.PI;
+        var centre = Projection.ToWorld(Lat, Lon);
+        double top = Projection.ToWorld(Lat + latR, Lon).Y, bottom = Projection.ToWorld(Lat - latR, Lon).Y;
+        await Assert.That(rings.Origin.Y + last[LineRecord.Y1]).IsEqualTo(top).Within(1e-9);
+        var half = rings.Records.AsSpan((4 * RadarRings.Segments - RadarRings.Segments / 2) * LineRecord.Floats).ToArray();
+        await Assert.That(rings.Origin.Y + half[LineRecord.Y0]).IsEqualTo(bottom).Within(1e-9);
+        await Assert.That(rings.Origin.X).IsEqualTo(centre.X).Within(1e-12);
+
+        ILabelSource source = rig.Layer;
+        var labels = source.LabelCandidates.ToArray();
+        await Assert.That(labels.Select(l => l.Text)).IsEquivalentTo(new[] { "0.25 nm", "0.5 nm", "0.75 nm", "1 nm" },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(labels[^1].Look).IsEqualTo(LabelLook.RadarRingActive);
+        await Assert.That(labels[0].Look).IsEqualTo(LabelLook.RadarRing);
+        await Assert.That(labels[0].Align).IsEqualTo(LabelAlign.Above);
+        await Assert.That(source.DangerCount).IsEqualTo(0);
+        // Each label sits on its ring's top.
+        await Assert.That(labels[^1].Anchor.Y).IsEqualTo(top).Within(1e-9);
+        await Assert.That(labels[^1].Anchor.X).IsEqualTo(centre.X).Within(1e-12);
+
+        await rig.Layer.SetRadarRangeRingsAsync(true, 2);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.Batches[p.Rings.Value].Records.Length).IsEqualTo(2 * RadarRings.Segments * LineRecord.Floats);
+        await rig.Layer.SetRadarRangeRingsAsync(false, 2);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
+        await Assert.That(source.LabelCandidates.Length).IsEqualTo(0);
+    }
+
+    // --- Two radars, stopping, starting twice -------------------------------------------------
+
+    [Test]
+    public async Task Dual_Range_Is_Two_Pictures_Each_With_Its_Own_Range_Textures_And_Batches()
+    {
+        var rig = new Rig();
+        var a = await rig.Start("r1A");
+        rig.Socket.Frame(Spoke(0, range: 926));
+        var b = await rig.Start("r1B");
+        rig.Socket.Frame(Spoke(0, range: 5556));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Layer.Pictures.Count).IsEqualTo(2);
+        await Assert.That(a.Lut!.Id).IsNotEqualTo(b.Lut!.Id);
+        double Width(RadarPicture p) => rig.Record(p)[RadarRecord.X1] - rig.Record(p)[RadarRecord.X0];
+        await Assert.That(Width(b) / Width(a)).IsEqualTo(6).Within(1e-4);
+        await Assert.That(((ILabelSource)rig.Layer).LabelCandidates.Length).IsEqualTo(8);
+
+        var bKeys = ((ILabelSource)rig.Layer).LabelCandidates.ToArray()[4..].Select(l => l.Key).ToArray();
+        int aLut = a.Lut.Id;
+
+        await rig.Layer.StopOverlayAsync("r1A");
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(a.Picture)).IsFalse();
+        await Assert.That(rig.Bridge.CreatedTextures.ContainsKey(aLut)).IsFalse();
+        await Assert.That(rig.Transport.Opened[0].Closed).IsTrue();
+        await Assert.That(rig.Has(b.Picture)).IsTrue();
+        // The other picture's labels keep their keys.
+        await Assert.That(((ILabelSource)rig.Layer).LabelCandidates.ToArray().Select(l => l.Key)).IsEquivalentTo(bKeys,
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Second_Start_Says_Where_It_Stands_And_A_Bad_Url_Or_Geometry_Is_A_Start_Failure()
+    {
+        var rig = new Rig();
+        await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        int states = rig.States.Count;
+
+        await Assert.That(await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75))).IsTrue();
+        await Assert.That(rig.States.Count).IsEqualTo(states + 1);
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+        await Assert.That(async () => await rig.Layer.StartOverlayAsync(
+            new RadarOverlayStartConfig("r2", "https://boat.local/x", Spokes, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
+        await Assert.That(async () => await rig.Layer.StartOverlayAsync(
+            new RadarOverlayStartConfig("r3", Url, 0, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
+        await Assert.That(rig.Layer.Unavailable).IsNull();
+    }
+
+    [Test]
+    public async Task Disposed_It_Closes_Every_Socket_And_Frees_Everything_And_Starts_Nothing()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        rig.Layer.Dispose();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Socket.Closed).IsTrue();
+        await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(0);
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75))).IsFalse();
+    }
+
+    // --- Costs ------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Spoke_Frame_Its_Upload_And_A_Steady_Frame_Allocate_Nothing()
+    {
+        var rig = new Rig();
+        await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Bridge.RecordLog = false;
+        var frames = new byte[Spokes][];
+        for (uint a = 0; a < Spokes; a++) frames[a] = Spoke(a, cell: 50 + (int)(a % 100), value: (byte)(5 + a % 10));
+        var socket = rig.Socket;
+        uint next = 0;
+
+        long spokeFrames = Allocations.MinOf(() =>
+        {
+            socket.Frame(frames[next]);
+            next = (next + 1) % Spokes;
+            rig.Bridge.Settle();
+        }, iterations: 50, warmUp: 600);
+        long steady = Allocations.MinOf(() => rig.Bridge.StrayFrame());
+
+        await Assert.That(spokeFrames).IsEqualTo(0L);
+        await Assert.That(steady).IsEqualTo(0L);
+    }
+
+    // --- Range, settings, the page --------------------------------------------------------------
+
+    [Test]
+    public async Task A_New_Range_Relabels_The_Rings_At_Once_With_The_Boat_Still()
+    {
+        var rig = new Rig();
+        await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        ILabelSource source = rig.Layer;
+        long version = source.LabelVersion;
+
+        rig.Socket.Frame(Spoke(0, range: 5556));
+        rig.Bridge.Settle();
+
+        await Assert.That(source.LabelVersion).IsNotEqualTo(version);
+        await Assert.That(source.LabelCandidates.ToArray().Select(l => l.Text)).IsEquivalentTo(
+            new[] { "0.75 nm", "1.5 nm", "2.3 nm", "3 nm" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        double latR = 5556 / 6_371_000.0 * 180 / Math.PI;
+        await Assert.That(source.LabelCandidates[^1].Anchor.Y).IsEqualTo(Projection.ToWorld(Lat + latR, Lon).Y).Within(1e-9);
+
+        // The control range alone, before any wire range, too.
+        var other = new Rig();
+        await other.Start();
+        long before = ((ILabelSource)other.Layer).LabelVersion;
+        await other.Layer.UpdateRangeAsync("r1", 926);
+        other.Bridge.Settle();
+        await Assert.That(((ILabelSource)other.Layer).LabelCandidates[^1].Text).IsEqualTo("0.5 nm");
+        await Assert.That(((ILabelSource)other.Layer).LabelVersion).IsNotEqualTo(before);
+    }
+
+    [Test]
+    public async Task An_Overlay_Starts_With_Its_Configs_Wire_Bearing_And_A_Flip_Reaches_Every_Picture()
+    {
+        var rig = new Rig();
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75,
+            UseWireBearing: true));
+        var p = rig.Picture;
+        await Assert.That(p.Processor.UseWireBearing).IsTrue();
+        await rig.Layer.SetRadarUseWireBearingAsync(false);
+        await Assert.That(p.Processor.UseWireBearing).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Page_Hidden_Closes_Every_Socket_And_Shown_Reopens()
+    {
+        var visibility = new FakePageVisibility();
+        var rig = new Rig(visibility: visibility);
+        await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        var first = rig.Socket;
+
+        visibility.OnHidden!(true);
+        await Assert.That(first.Closed).IsTrue();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 closed");
+        // Started while hidden: no socket until shown.
+        int opened = rig.Transport.Opened.Count;
+        await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r2", Url, Spokes, SpokeLength, Range, null, 0.75));
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(opened);
+
+        visibility.OnHidden(false);
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(opened + 2);
+        rig.Layer.Dispose();
+        await Assert.That(visibility.Stopped).IsTrue();
+    }
+
+    [Test]
+    [Arguments(4, true)]
+    [Arguments(5, false)]
+    public async Task Shown_Again_The_Last_Picture_Is_On_The_Chart_While_Fresh_But_Never_Live(int hiddenSeconds, bool kept)
+    {
+        var visibility = new FakePageVisibility();
+        var rig = new Rig(visibility: visibility);
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        visibility.OnHidden!(true);
+        rig.Time.Advance(TimeSpan.FromSeconds(hiddenSeconds));
+        visibility.OnHidden(false);
+        rig.Bridge.Settle();
+
+        // What the first frame after the show draws.
+        await Assert.That(rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsEqualTo(kept);
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 connecting");
+
+        // No spoke by its fifth second: blank.
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+    }
+
+    [Test]
+    public async Task Shown_Again_And_Live_The_Old_Echoes_Go_At_Their_Fifth_Second_And_The_New_Stay()
+    {
+        var visibility = new FakePageVisibility();
+        var rig = new Rig(visibility: visibility);
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Socket.Frame(Spoke(100));
+        rig.Bridge.Settle();
+        visibility.OnHidden!(true);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        visibility.OnHidden(false);
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        rig.Socket.Frame(Spoke(100));
+        rig.Bridge.Settle();
+        byte Echo(int row) => rig.Texture(p.Parts[0]).Bytes[row * Cells + 25];
+        await Assert.That((Echo(0), Echo(100))).IsEqualTo(((byte)10, (byte)10));
+
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        rig.Bridge.Settle();
+
+        await Assert.That((Echo(0), Echo(100))).IsEqualTo(((byte)0, (byte)10));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+    }
+
+    [Test]
+    public async Task Shown_Again_A_Radar_Whose_Socket_Fails_Leaves_No_Other_Ones_Old_Picture()
+    {
+        var visibility = new FakePageVisibility();
+        var rig = new Rig(visibility: visibility);
+        await rig.Start("r1");
+        var second = await rig.Start("r2");
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        visibility.OnHidden!(true);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        rig.Transport.Broken = new Uri(Url);
+
+        visibility.OnHidden(false);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Texture(second.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
+        await Assert.That(rig.States[^1]).IsEqualTo("r2 connecting");
+    }
+
+    [Test]
+    public async Task Panning_Writes_Nothing_Of_The_Radar_And_A_Turn_Neither()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Bridge.ClearLog();
+
+        rig.Host.MoveCamera(static (cam, _) => cam.PanByScreen(40, -25), 0);
+        rig.Bridge.Settle();
+        rig.Host.MoveCamera(static (cam, _) => cam.SetBearing(120), 0);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Bridge.Log.Any(l => l == $"uploadBatch {p.Picture.Value}" || l == $"uploadBatch {p.Rings.Value}"
+            || l.StartsWith($"uploadBatch {p.Picture.Value} ", StringComparison.Ordinal)
+            || l.StartsWith($"uploadBatch {p.Rings.Value} ", StringComparison.Ordinal))).IsFalse();
+    }
+
+    // --- The textures, sampled as the shader samples them ---------------------------------------
+
+    [Test]
+    [Arguments(4096, 512)]     // one part
+    [Arguments(2048, 8192)]    // four parts
+    public async Task Sampled_From_The_Gpus_Textures_With_The_Records_Uniforms_The_Picture_Is_The_Images(int maxTexture, int spokes)
+    {
+        var rig = new Rig(maxTextureSize: maxTexture);
+        var p = await rig.Start(spokes: spokes, length: 256);
+        await rig.Layer.SetRadarBearingCorrectionAsync(-3);
+        var random = new Random(12);
+        for (int f = 0; f < 40; f++)
+        {
+            var batch = new List<TestSpoke>();
+            for (int k = 0; k < Math.Max(8, spokes / 64); k++)
+            {
+                uint angle = (uint)random.Next(spokes);
+                batch.Add(new TestSpoke(angle, Range, RadarFrames.Cells(256, (random.Next(256), (byte)random.Next(1, 16)),
+                    (random.Next(256), (byte)random.Next(1, 16)))));
+            }
+            rig.Socket.Frame(RadarFrames.Encode([.. batch]));
+            if (f % 3 == 0) rig.Bridge.Settle();
+        }
+        rig.Bridge.Settle();
+
+        // The shader's steps over the uploaded bytes: the part and its row,
+        // the table texel (premultiplied), times the opacity.
+        var r = rig.Record(p);
+        int n = (int)r[RadarRecord.Spokes], cells = (int)r[RadarRecord.Cells], rows = (int)r[RadarRecord.RowsPerPart];
+        int trim = (int)r[RadarRecord.TrimSpokes];
+        var lut = rig.Bridge.CreatedTextures[rig.Int(p, RadarRecord.Lut)].Bytes;
+        var parts = Enumerable.Range(0, RadarRecord.MaxParts).Select(k => rig.Int(p, RadarRecord.Part0 + k))
+            .TakeWhile(id => id != 0).Select(id => rig.Bridge.CreatedTextures[id].Bytes).ToArray();
+        await Assert.That(parts.Length).IsEqualTo((spokes + maxTexture - 1) / maxTexture);
+        var expected = new uint[4 * cells * cells];
+        RadarPolarSampler.Sample(p.Image, trim, expected);
+        int side = 2 * cells, compared = 0;
+        for (int y = 0; y < side; y++)
+        {
+            for (int x = 0; x < side; x++)
+            {
+                double px = x + 0.5 - cells, py = y + 0.5 - cells, dist = Math.Sqrt(px * px + py * py);
+                if (dist >= cells) continue;
+                double turns = Math.Atan2(px, -py) / (2 * Math.PI);
+                int spoke = (int)Math.Floor(turns * n + 0.5);
+                int row = (spoke - trim + 2 * n) % n;
+                int part = row / rows;
+                byte b = parts[part][(row - part * rows) * cells + Math.Min((int)dist, cells - 1)];
+                uint word = expected[y * side + x];
+                uint a = word >> 24;
+                // The image's colour, premultiplied as the table holds it.
+                var want = new[] { (byte)(((word & 0xFF) * a + 127) / 255), (byte)((((word >> 8) & 0xFF) * a + 127) / 255),
+                    (byte)((((word >> 16) & 0xFF) * a + 127) / 255), (byte)a };
+                var got = lut.AsSpan(b * 4, 4).ToArray();
+                if (!got.SequenceEqual(want)) throw new InvalidOperationException($"pixel {x},{y}: {string.Join(",", got)} not {string.Join(",", want)}");
+                if (a != 0) compared++;
+            }
+        }
+        await Assert.That(compared).IsGreaterThan(100);
+        await Assert.That(r[RadarRecord.Opacity]).IsEqualTo(0.75f);
+    }
+
+    [Test]
+    public async Task Underway_A_Fix_And_Spoke_Frames_Allocate_Nothing()
+    {
+        var rig = new Rig();
+        await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Bridge.RecordLog = false;
+        var frames = new byte[Spokes][];
+        for (uint a = 0; a < Spokes; a++) frames[a] = Spoke(a, cell: 50 + (int)(a % 100), value: (byte)(5 + a % 10));
+        var socket = rig.Socket;
+        int step = 0;
+
+        long allocated = Allocations.MinOf(() =>
+        {
+            // 5 kn north: a new fix and a spoke frame each frame.
+            step++;
+            rig.Layer.SetBoat(Lat + step * 2.5e-5, Lon, 0.01 * (step % 7));
+            socket.Frame(frames[step % Spokes]);
+            rig.Bridge.Settle();
+        }, iterations: 50, warmUp: 600);
+
+        await Assert.That(allocated).IsEqualTo(0L);
+    }
+
+    // --- The GPU's refusals, failures and world copies -----------------------------------------
+
+    [Test]
+    public async Task Without_A_Fix_It_Says_No_Fix_Even_While_The_Gpu_Has_No_Room()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Bridge.LoseContext();
+        rig.Bridge.RestoreContext();
+        rig.Bridge.RefuseR8Textures = true;
+        rig.Bridge.Settle();
+        rig.Socket.Frame(Spoke(1));
+        rig.Bridge.Settle();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+
+        rig.Layer.SetBoat(null, null, 0);
+        rig.Bridge.Settle();
+        rig.Socket.Frame(Spoke(2));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
+    }
+
+    [Test]
+    public async Task One_Refused_Frame_Is_Not_No_Room_The_Next_Made_Draws_And_Nothing_Spins()
+    {
+        // The renderer refuses textures as soon as its context goes, a frame
+        // before the loss reaches C#: no NO OVERLAY for that.
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Bridge.RefuseR8Textures = true;
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.RefuseR8Textures = false;
+        rig.Bridge.Settle();
+        rig.Socket.Frame(Spoke(1));
+        await Assert.That(rig.States).DoesNotContain("r1 noGpu");
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+
+        // Refused for good: noGpu, and no frame loop of its own.
+        rig.Bridge.RefuseR8Textures = true;
+        rig.Bridge.LoseContext();
+        rig.Bridge.RestoreContext();
+        // Settle throws for an engine that never comes to rest.
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        rig.Socket.Frame(Spoke(2));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+    }
+
+    [Test]
+    public async Task Started_Before_The_Gpus_Limit_Is_Known_A_Picture_Too_Big_Says_No_Gpu()
+    {
+        var rig = new Rig();
+        rig.Bridge.MaxTextureSizePx = 0;
+        var p = await rig.Start(spokes: 8192, length: 64);
+        rig.Bridge.MaxTextureSizePx = 1024;
+        rig.Socket.Frame(Spoke(10, cell: 20, length: 64));
+        rig.Bridge.Settle();
+        rig.Socket.Frame(Spoke(11, cell: 20, length: 64));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Started_While_The_Context_Is_Lost_The_Restored_Gpus_Limit_Decides()
+    {
+        var rig = new Rig(maxTextureSize: 1024);
+        rig.Bridge.LoseContext();
+        var p = await rig.Start(spokes: 8192, length: 64);
+        rig.Bridge.MaxTextureSizePx = 4096;
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Settle();
+        rig.Socket.Frame(Spoke(10, cell: 20, length: 64));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+    }
+
+    [Test]
+    public async Task An_Upload_That_Throws_Sends_The_Whole_Picture_Next_Frame()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        rig.Socket.Frame(Spoke(30));
+        rig.Bridge.ThrowOnNextTextureRows = true;
+        await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+
+        var cells = rig.Texture(p.Parts[0]);
+        await Assert.That(cells.Uploads[^1]).IsEqualTo((0, Spokes));
+        await Assert.That(cells.Bytes[30 * Cells + 25]).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task Across_The_Antimeridian_The_Picture_Rings_And_Labels_Follow_The_World_Copy_On_Screen()
+    {
+        var rig = new Rig();
+        var p = await rig.Start(fix: false);
+        rig.Layer.SetBoat(10, 179.99, 0);
+        rig.Host.Camera.JumpTo(Projection.ToWorld(10, 179.99), 14, 0);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        double before = rig.Bridge.Batches[p.Picture.Value].Origin.X;
+
+        // The camera east of the line: the copy one world east.
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(Projection.ToWorld(10, -179.99).X + 1,
+            Projection.ToWorld(10, -179.99).Y)), 0);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Bridge.Batches[p.Picture.Value].Origin.X - before).IsEqualTo(0).Within(1e-9);
+        var copy = rig.Host.Camera.Center.X;
+        await Assert.That(Math.Abs(rig.Bridge.Batches[p.Picture.Value].Origin.X - copy)).IsLessThan(0.01);
+        await Assert.That(Math.Abs(rig.Bridge.Batches[p.Rings.Value].Origin.X - copy)).IsLessThan(0.01);
+        await Assert.That(Math.Abs(((ILabelSource)rig.Layer).LabelCandidates[0].Anchor.X - copy)).IsLessThan(0.01);
+
+        // Panned a world west: the picture takes the copy there.
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(cam.Center.X - 1, cam.Center.Y)), 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.Batches[p.Picture.Value].Origin.X - before).IsEqualTo(-1).Within(1e-9);
+        await Assert.That(rig.Bridge.Batches[p.Rings.Value].Origin.X - before).IsEqualTo(-1).Within(1e-9);
+    }
+}

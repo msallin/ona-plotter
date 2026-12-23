@@ -7,10 +7,11 @@
 @using Microsoft.JSInterop
 @using System.Globalization
 @implements IAsyncDisposable
+@implements OnaPlotter.Services.Js.IHistoryMapCallbacks
 @using OnaPlotter.Services.Api
 @inject ITrackApi TrackApi
 @inject IChartApi ChartApi
-@inject IRouteApi RouteApi
+@inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject ISignalKBaseUrl SkBaseUrl
 @inject SignalkClient SignalkClient
 @inject IJSRuntime JS
@@ -20,6 +21,7 @@
 @inject OnaPlotter.Services.ShareService ShareService
 @inject OnaPlotter.Services.State.HistoryPageState State
 @inject ILogger<History> Logger
+@inject MapEngineFactory MapEngines
 @using OnaPlotter.Services.Js
 
 <PageTitle>History</PageTitle>
@@ -153,8 +155,17 @@
            internal state (tiles, layers, viewport) survives flips
            between Map and Table views. We just hide it visually when
            the table is on top. *@
+        @* data-map-engine / data-map-ready: the readiness hooks the UI
+           tests wait on (MapReadyHook; UiTests README "DOM hooks"). A
+           hidden map draws no frame, so it carries no data-map-ready. *@
         <div id="historyMapDiv"
-             class="@(viewMode == "table" ? "history-map-hidden" : "")"></div>
+             class="@(viewMode == "table" ? "history-map-hidden" : "")"
+             data-map-engine="@_mapReady.Engine"
+             data-map-ready="@(viewMode == "table" ? null : _mapReady.Ready)"></div>
+        @if (_bench is not null)
+        {
+            <OnaPlotter.Components.Bench.BenchRunnerCard Request="_bench" Target="_benchTarget" />
+        }
 
         @if (viewMode == "table" && segments is { Length: > 0 })
         {
@@ -314,11 +325,24 @@
                 <div class="history-charts-panel">
                     @foreach (var chart in VisibleCharts())
                     {
-                        <label class="d-flex align-items-center gap-2 history-charts-item">
+                        @* Same gate as the Map page's Layers panel: a chart
+                           Ona cannot draw is listed greyed with its format
+                           badge and cannot be ticked. *@
+                        var kind = chart.RenderKind;
+                        bool renderable = kind == OnaPlotter.Models.ChartRenderKind.RasterXyz;
+                        string? badge = OnaPlotter.Models.ChartRenderKindText.Badge(chart, kind);
+                        string? refusal = OnaPlotter.Models.ChartRenderKindText.Refusal(kind);
+                        <label class="@(renderable ? "d-flex align-items-center gap-2 history-charts-item" : "d-flex align-items-center gap-2 history-charts-item chart-item-unsupported")"
+                               title="@refusal">
                             <input type="checkbox"
                                    checked="@enabledChartIds.Contains(chart.Identifier)"
+                                   disabled="@(!renderable)"
                                    @onchange="async e => await ToggleChartAsync(chart, e)" />
                             <span>@(string.IsNullOrEmpty(chart.Name) ? chart.Identifier : chart.Name)</span>
+                            @if (badge is not null)
+                            {
+                                <span class="chart-format-badge" aria-label="@($"{badge}: {refusal}")">@badge</span>
+                            }
                         </label>
                     }
                     @if (!VisibleCharts().Any())
@@ -397,13 +421,9 @@
 </div>
 
 @code {
-    private IJSObjectReference? module;
-    private HistoryMapJs? _map;
-    /// <summary>DotNet ref handed to JS so the Leaflet moveend
-    /// handler can invoke <see cref="OnHistoryViewportChanged"/> when
-    /// the helm pans / zooms. The chart-picker's bbox filter listens
-    /// via the cached viewport bounds. Disposed alongside the page.</summary>
-    private DotNetObjectReference<History>? _historyDotNet;
+    // The map and its module; disposed with the page.
+    private IHistoryMapJs? _map;
+    private readonly MapReadyHook _mapReady = new();
     // Rich points (lat/lon + timestamp + sog/cog/wind) drive both the
     // playback scrub (marker moves through this list, indices stable)
     // and the segmenter (stationary vs moving classification + per-
@@ -522,6 +542,7 @@
         customToLocal = State.CustomToLocal;
         resolution = State.Resolution;
         viewMode = State.ViewMode;
+        InitBench();
     }
 
     /// <summary>Snapshot the current input state into the page-state
@@ -544,8 +565,16 @@
         if (!firstRender) return;
         try
         {
-            module = await JS.InvokeAsync<IJSObjectReference>("import", HistoryMapJs.ModulePath);
-            _map = new HistoryMapJs(module);
+            var map = await MapEngines.CreateHistoryMapAsync(Logger);
+            // The helm left while the module imported: DisposeAsync found
+            // no map to release, so release this one here and stop.
+            if (_disposed)
+            {
+                await map.DisposeAsync();
+                return;
+            }
+            _map = map;
+            _mapReady.Attach(map.Kind, map.Health, () => _ = InvokeAsync(StateHasChanged));
 
             // Initialize map. Default center on the boat's current position if available,
             // otherwise a generic fallback.
@@ -553,12 +582,10 @@
             double lon = SignalkClient.Data.Longitude ?? 8.5;
             int zoom = SignalkClient.Data.Latitude is not null ? 13 : 8;
 
-            // The DotNet ref lets the map's moveend handler refresh the
-            // viewport-bounds cache for the bbox-filtered chart picker and
-            // report segment clicks. Disposed alongside the page.
-            _historyDotNet = DotNetObjectReference.Create(this);
+            // The page is the map's callback target: viewport changes refresh
+            // the bbox-filtered chart picker, segment taps open the trip.
             await _map.InitAsync("historyMapDiv", lat, lon, zoom,
-                HistoryMapJs.DefaultBaseLayers, _historyDotNet);
+                HistoryMapJs.DefaultBaseLayers, this);
 
             // Draw boat position if available.
             if (SignalkClient.Data.Latitude is not null && SignalkClient.Data.Longitude is not null)
@@ -584,6 +611,14 @@
             // trips" without forcing a re-pick of the date range.
             ApplyQueryParams();
 
+            // ?bench=: the map goes to the bench run, and no trip is
+            // drawn on it.
+            if (OfferBenchTarget())
+            {
+                _mapReady.MarkPageReady();
+                return;
+            }
+
             // Auto-load the (possibly query-overridden) timespan.
             // LoadTrack relies on the event dispatcher's render-on-yield
             // and render-on-completion when bound to the button; this
@@ -592,6 +627,9 @@
             var load = LoadTrack();
             StateHasChanged();
             await load;
+            // The trip is drawn and fitted: with the first frame, the UI
+            // tests' data-map-ready.
+            _mapReady.MarkPageReady();
             StateHasChanged();
         }
         catch (JSDisconnectedException) { /* page teardown race */ }
@@ -771,6 +809,15 @@
     private IEnumerable<TrackSegment> VisibleSegments(TrackSegment[] all) =>
         tableShowStationary ? all : all.Where(s => !s.IsStationary);
 
+    // The ids of the routes whose save did not go through, by the start of the
+    // trip: the server may have one all the same, and the next try writes over
+    // it.
+    private readonly Dictionary<DateTime, string> _unsavedRouteIds = [];
+
+    // The trip starts whose save is under way: a second one of the same trip
+    // would write a route under the first one's id, or one more.
+    private readonly HashSet<DateTime> _routeSaves = [];
+
     /// <summary>Promote a moving segment to a saved SignalK route.
     /// Helm wants this when an unplanned passage turned out useful
     /// ("we found a nice anchorage; do that again next time"); the
@@ -778,11 +825,9 @@
     /// from re-running it.
     /// <para>
     /// Coords come from slicing the chronological <c>points</c>
-    /// array by the segment's [StartUtc, EndUtc] window. RouteApi
-    /// does the rest (POST to /resources/routes; SignalK assigns the
-    /// id). Default name = "Trip yyyy-MM-dd HH:mm" so saved trips
-    /// list naturally; the helm can rename later via the Resources
-    /// page or the Layers panel.
+    /// array by the segment's [StartUtc, EndUtc] window. Default name =
+    /// "Trip yyyy-MM-dd HH:mm" so saved trips list naturally; the helm
+    /// can rename later via the Resources page or the Layers panel.
     /// </para>
     /// </summary>
     private async Task SaveSegmentAsRouteAsync(TrackSegment s)
@@ -800,16 +845,7 @@
         if (chosen is null) return;
         string name = string.IsNullOrWhiteSpace(chosen) ? suggested : chosen;
 
-        // Slice chronological points by the segment time window. Same
-        // boundary inclusivity as HistorySegmentRender: start <= ts
-        // <= end. Cursor walks forward; we don't need to re-sort.
-        var coords = new List<double[]>();
-        foreach (var p in points)
-        {
-            if (p.Timestamp < s.StartUtc) continue;
-            if (p.Timestamp > s.EndUtc) break;
-            coords.Add([p.Latitude, p.Longitude]);
-        }
+        var coords = SegmentPoints(s).Select(p => new[] { p.Latitude, p.Longitude }).ToList();
         if (coords.Count < 2)
         {
             Toasts.Error("Trip has fewer than 2 points - can't save as a route.");
@@ -824,14 +860,24 @@
         // saved route still starts / ends where the trip did.
         coords = RouteSimplify.Rdp(coords, RouteSimplify.TrackToRouteToleranceMeters);
 
-        ApiResult<string> r;
-        try { r = await RouteApi.SaveAsync(name, [.. coords]); }
-        catch (Exception ex) { Toasts.LogException(ex, "Save route"); return; }
-        if (!r.Success)
+        if (!_routeSaves.Add(s.StartUtc))
         {
-            Toasts.Error($"Save route failed: {r.Error ?? "server rejected"}");
+            Toasts.Warning("This trip is being saved already");
             return;
         }
+        ResourceWriteResult<SignalkRoute> r;
+        if (!_unsavedRouteIds.TryGetValue(s.StartUtc, out var id))
+            _unsavedRouteIds[s.StartUtc] = id = ResourceId.New();
+        try { r = await ResourceStore.CreateRouteAsync(id, name, [.. coords]); }
+        catch (Exception ex) { Toasts.LogException(ex, "Save route"); return; }
+        finally { _routeSaves.Remove(s.StartUtc); }
+        if (!r.Success)
+        {
+            string next = r.Outcome == WriteOutcome.Unknown ? ". Saving again writes over it" : "";
+            Toasts.Error($"Save route failed: {r.Error ?? "server rejected"}{next}");
+            return;
+        }
+        _unsavedRouteIds.Remove(s.StartUtc);
         Toasts.Success($"Saved as route '{name}'");
     }
 
@@ -951,8 +997,7 @@
         string filename = SanitiseFilename(suggested) + "." + ext;
         try
         {
-            var fileTransfer = await JS.InvokeAsync<IJSObjectReference>(
-                "import", "./js/platform/fileTransfer.js");
+            var fileTransfer = await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
             await fileTransfer.InvokeVoidAsync("triggerFileDownload", filename, content);
             Toasts.Success($"Exported {filename}");
         }
@@ -1004,6 +1049,9 @@
         if (string.IsNullOrEmpty(tileUrl)) return;
         if (turningOn)
         {
+            // The picker disables the checkbox; this keeps a non-raster
+            // chart off the raster tile layer, where it would draw blank.
+            if (!chart.IsRenderable) return;
             enabledChartIds.Add(chart.Identifier);
             await AddHistoryChartLayerAsync(chart, tileUrl);
         }
@@ -1186,7 +1234,6 @@
     /// the helm picked. Index is into the FULL <c>segments</c> array
     /// (matches the order JS got via <c>BuildSegmentPayload</c>) so
     /// stationary toggle changes don't shift the indexing.</summary>
-    [JSInvokable]
     public async Task OpenTripDetailFromMap(int idx)
     {
         if (segments is null || idx < 0 || idx >= segments.Length) return;
@@ -1276,12 +1323,11 @@
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>JS-invoked callback wired to Leaflet's moveend (which
-    /// also follows every zoom), carrying the new viewport bounds.
+    /// <summary>The map's viewport-settled callback (Leaflet's moveend,
+    /// which also follows every zoom), carrying the new viewport bounds.
     /// Re-renders so the chart-picker's bbox filter shows the charts
     /// that actually cover the map area in front of the helm. Cheap;
     /// doesn't refetch chart metadata.</summary>
-    [JSInvokable]
     public void OnHistoryViewportChanged(double south, double west, double north, double east)
     {
         viewportBounds = [south, west, north, east];
@@ -1291,8 +1337,13 @@
         if (chartsPanelOpen) StateHasChanged();
     }
 
+    // Set first in DisposeAsync, so a map still importing when the page
+    // leaves is released by OnAfterRenderAsync instead of leaking.
+    private bool _disposed;
+
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         // Persist the helm's last-seen inputs so the next visit
         // restores the same window + view. Catches a helm who
         // tweaked the range and navigated away without tapping
@@ -1305,16 +1356,9 @@
         try { _loadCts?.Cancel(); _loadCts?.Dispose(); _loadCts = null; }
         catch (ObjectDisposedException) { /* already disposed */ }
         if (playTimer is not null) await playTimer.DisposeAsync();
-        if (_map is not null)
-        {
-            // A Leaflet teardown error must not surface in Blazor's error
-            // UI while the helm is already navigating away.
-            try { await _map.DisposeMapAsync(); }
-            catch (JSException ex) { Logger.LogHandledError("[history] dispose failed", ex); }
-            catch (TaskCanceledException) { }
-            _map.MarkDisposed();
-        }
-        _historyDotNet?.Dispose();
-        await module.DisposeQuietlyAsync();
+        // Removes the map (a teardown error is logged, never thrown),
+        // gates the wrapper and releases the module.
+        _mapReady.Dispose();
+        if (_map is not null) await _map.DisposeAsync();
     }
 }

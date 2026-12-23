@@ -4,7 +4,7 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Shared GeoJSON body builders for the Signal K <c>/resources/*</c>
-/// POST + PUT flows. Routes, waypoints, and regions all send a
+/// writes. Routes, waypoints, and regions all send a
 /// <c>{ name, feature: {...} }</c> envelope per the SK v2 resource
 /// schema; the only differences are geometry type and coordinate
 /// shape. Notes use a bare <c>position</c> object and skip this
@@ -20,7 +20,7 @@ namespace OnaPlotter.Utilities;
 internal static class GeoJsonBuilder
 {
     /// <summary>
-    /// Standard body for waypoints + freshly-saved routes. Top-level
+    /// Body of a new waypoint. Top-level
     /// <c>name</c> plus a <c>feature</c> with geometry and a
     /// <c>properties</c> block that mirrors the name and carries a
     /// description (empty string when not provided, which SK +
@@ -30,11 +30,8 @@ internal static class GeoJsonBuilder
     /// round-trips arbitrary fields). When null the field is omitted
     /// entirely so existing servers / clients see no change in
     /// shape.</para>
-    /// <para>A null <paramref name="geometry"/> is for an edit body only
-    /// (<c>ResourceBodyMerge</c> keeps the stored geometry for it); a
-    /// create always passes one.</para>
     /// </summary>
-    public static object FeatureBody(string name, object? geometry, string? description = null, DateTime? createdAt = null,
+    public static object FeatureBody(string name, object geometry, string? description = null, DateTime? createdAt = null,
         bool? isMob = null, bool? isActive = null, string? mobAlarmId = null)
     {
         // MOB metadata rides INSIDE feature.properties only. The
@@ -78,6 +75,23 @@ internal static class GeoJsonBuilder
         return new { name, feature };
     }
 
+    /// <summary>The fields of a waypoint an edit writes over the stored one;
+    /// null leaves the stored value as it is (<c>ResourceBodyMerge</c>). The
+    /// description goes to both of its places, so that no client shows the old
+    /// one.</summary>
+    public static object WaypointEditBody(string? name, object? geometry, string? description,
+        bool? isMob, bool? isActive, string? mobAlarmId) => new
+    {
+        name,
+        description,
+        feature = new
+        {
+            type = "Feature",
+            geometry,
+            properties = new { name, description, isMob, isActive, mobAlarmId },
+        },
+    };
+
     /// <summary>
     /// Variant used for routes: the <c>properties</c> block gets an
     /// extra <c>coordinatesMeta</c> array (one entry per waypoint, in
@@ -96,15 +110,47 @@ internal static class GeoJsonBuilder
     /// (<c>SignalkRoute.Description</c> and other clients read the top
     /// level).
     /// </para>
+    /// </summary>
+    public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters,
+        string? description = null, IReadOnlyList<RoutePointMeta?>? pointMeta = null)
+    {
+        var coordinatesMeta = RoutePointEntries(waypointCount, pointMeta);
+        var feature = new
+        {
+            type = "Feature",
+            geometry,
+            properties = new
+            {
+                name,
+                description = description ?? "",
+                coordinatesMeta,
+            },
+        };
+        // Two top-level shapes so a route without a description keeps
+        // the exact body it had before descriptions were passed through.
+        return string.IsNullOrWhiteSpace(description)
+            ? new { name, distance = distanceMeters, feature }
+            : new { name, description, distance = distanceMeters, feature };
+    }
+
+    /// <summary>The body of an edit of a route: what the helm changed, null
+    /// for what is left as the server has it.</summary>
+    public static object RouteEditBody(string? name, object? geometry, double? distanceMeters, object[]? coordinatesMeta) => new
+    {
+        name,
+        distance = distanceMeters,
+        feature = new { type = "Feature", geometry, properties = new { name, coordinatesMeta } },
+    };
+
+    /// <summary>A route's <c>coordinatesMeta</c>: one entry per point, with its
+    /// name (<see cref="RoutePointNames.Resolve"/>) and description.
     /// <para><paramref name="storedEntries"/> (an edit; parallel to the
     /// points, null where a point has none) holds each point's entry as the
     /// stored route has it: the new name / description are written over
     /// it, so a point keeps what other clients put on it (an <c>href</c>
     /// to its waypoint, their own keys):
-    /// <c>{"href":"/resources/waypoints/a","x":1}</c> -> <c>{"href":"/resources/waypoints/a","x":1,"name":"WP1"}</c>.</para>
-    /// </summary>
-    public static object RouteFeatureBody(string name, object geometry, int waypointCount, double? distanceMeters,
-        string? description = null, IReadOnlyList<RoutePointMeta?>? pointMeta = null,
+    /// <c>{"href":"/resources/waypoints/a","x":1}</c> -> <c>{"href":"/resources/waypoints/a","x":1,"name":"WP1"}</c>.</para></summary>
+    public static object[] RoutePointEntries(int waypointCount, IReadOnlyList<RoutePointMeta?>? pointMeta,
         IReadOnlyList<System.Text.Json.JsonElement?>? storedEntries = null)
     {
         var names = RoutePointNames.Resolve(pointMeta, waypointCount);
@@ -129,23 +175,7 @@ internal static class GeoJsonBuilder
                     : new { name = names[i], description = pointDescription };
             }
         }
-
-        var feature = new
-        {
-            type = "Feature",
-            geometry,
-            properties = new
-            {
-                name,
-                description = description ?? "",
-                coordinatesMeta,
-            },
-        };
-        // Two top-level shapes so a route without a description keeps
-        // the exact body it had before descriptions were passed through.
-        return string.IsNullOrWhiteSpace(description)
-            ? new { name, distance = distanceMeters, feature }
-            : new { name, description, distance = distanceMeters, feature };
+        return coordinatesMeta;
     }
 
     /// <summary>
@@ -164,7 +194,7 @@ internal static class GeoJsonBuilder
     /// peer-facing surface so non-OnaPlotter consumers see the
     /// minimum compatible shape.</para>
     /// </summary>
-    public static object RegionFeatureBody(string name, object geometry,
+    public static object RegionFeatureBody(string name, object? geometry,
         string? description = null, bool isHazard = false,
         DateTime? createdAt = null,
         double? centerLat = null, double? centerLon = null, double? radiusMeters = null)
@@ -193,6 +223,21 @@ internal static class GeoJsonBuilder
         };
     }
 
+    /// <summary>The fields of a region an edit writes over the stored one;
+    /// null leaves the stored value as it is
+    /// (<c>ResourceBodyMerge</c>).</summary>
+    public static object RegionEditBody(string? name, object? geometry, bool? isHazard) => new
+    {
+        name,
+        isHazard,
+        feature = new
+        {
+            type = "Feature",
+            geometry,
+            properties = new { name, isHazard },
+        },
+    };
+
     // --- geometry builders ----------------------------------------
 
     /// <summary>Point geometry. Caller passes Leaflet-order
@@ -202,16 +247,23 @@ internal static class GeoJsonBuilder
 
     /// <summary>LineString (route polyline). Takes a Leaflet-order
     /// array of [lat, lon] pairs, returns GeoJSON-order wrapped in
-    /// a type envelope. Caller is responsible for &gt;= 2 vertices.</summary>
-    public static object LineString(double[][] leafletLatLon)
+    /// a type envelope. Caller is responsible for &gt;= 2
+    /// vertices.</summary>
+    public static object LineString(double[][] leafletLatLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored = null) =>
+        new { type = "LineString", coordinates = Coordinates(leafletLatLon, stored) };
+
+    /// <summary>Leaflet-order [lat, lon] pairs as GeoJSON positions. A point
+    /// with a coordinate in <paramref name="stored"/> is written as that: it
+    /// is at the same position and may hold an altitude.</summary>
+    public static object[] Coordinates(double[][] leafletLatLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored)
     {
-        var geo = new double[leafletLatLon.Length][];
+        var geo = new object[leafletLatLon.Length];
         for (int i = 0; i < leafletLatLon.Length; i++)
         {
             var v = leafletLatLon[i];
-            geo[i] = [v[1], v[0]];     // swap to [lon, lat]
+            geo[i] = stored?[i] is { } kept ? kept : new[] { v[1], v[0] };     // swap to [lon, lat]
         }
-        return new { type = "LineString", coordinates = geo };
+        return geo;
     }
 
     /// <summary>Outer-ring-only polygon (no holes). Caller provides
@@ -219,6 +271,9 @@ internal static class GeoJsonBuilder
     /// CircleGeometry.BuildRing emits it, so no flip needed here).
     /// The wrapping <c>coordinates</c> is the GeoJSON
     /// <c>array-of-rings</c> shape.</summary>
-    public static object Polygon(double[][] geoJsonRing) =>
-        new { type = "Polygon", coordinates = new[] { geoJsonRing } };
+    public static object Polygon(double[][] geoJsonRing) => Polygon([geoJsonRing]);
+
+    /// <summary>A polygon of <paramref name="rings"/>, the outer one first
+    /// and its holes after it, each in GeoJSON [lon, lat] order.</summary>
+    public static object Polygon(object[] rings) => new { type = "Polygon", coordinates = rings };
 }

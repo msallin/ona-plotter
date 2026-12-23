@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Services;
 
@@ -16,7 +17,7 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
 {
     private const string Prefix = "ona.";
     private readonly IJSRuntime _js;
-    // keyValueStore.js, imported on first use (compare-and-remove only).
+    // keyValueStore.js, imported on first use (compare-and-write only).
     private IJSObjectReference? _module;
 
     public LocalStorageKeyValueStore(IJSRuntime js) => _js = js;
@@ -39,17 +40,18 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
         catch (JSDisconnectedException) { }
     }
 
-    /// <summary>One JS call reads, compares and removes, so another tab's
-    /// write can't land between the read and the remove (localStorage
-    /// calls run to completion on the page's thread).</summary>
-    public async Task<bool> RemoveIfEqualsAsync(string key, string expected, CancellationToken ct = default)
+    /// <summary>One JS call reads, compares and writes, so another tab's
+    /// write can't land between the two (localStorage calls run to completion
+    /// on the page's thread). True, too, when the JS runtime is being torn
+    /// down: the write is dropped, and trying again would not help.</summary>
+    public async Task<bool> ReplaceIfEqualsAsync(string key, string? expected, string? value, CancellationToken ct = default)
     {
         try
         {
-            _module ??= await _js.InvokeAsync<IJSObjectReference>("import", ct, "./js/keyValueStore.js");
-            return await _module.InvokeAsync<bool>("removeIfEquals", ct, Prefix + key, expected);
+            _module ??= await _js.ImportModuleAsync("./js/keyValueStore.js", ct);
+            return await _module.InvokeAsync<bool>("replaceIfEquals", ct, Prefix + key, expected, value);
         }
-        catch (JSDisconnectedException) { return false; }
+        catch (JSDisconnectedException) { return true; }
     }
 
     // Adapt ValueTask<string?> to Task<string?> for IKeyValueStore.

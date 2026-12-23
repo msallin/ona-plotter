@@ -23,6 +23,7 @@ namespace OnaPlotter.Tests;
 public class AlarmManagerStressTests
 {
     [Test]
+    [Category(TestCategories.Perf)]
     public async Task Evaluate_WithTwoHundredVessels_CompletesUnderBudget()
     {
         // 200 AIS targets scattered across a 4 NM box around own boat,
@@ -79,6 +80,7 @@ public class AlarmManagerStressTests
     }
 
     [Test]
+    [Category(TestCategories.Perf)]
     public async Task Evaluate_RepeatedTicks_StaysFastAndDoesNotLeak()
     {
         // 60 ticks at 1 Hz on a busy harbour. Total budget is generous

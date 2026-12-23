@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Places;
+using OnaPlotter.Tests.Services.Resources;
 
 namespace OnaPlotter.Tests.Services.Places;
 
@@ -43,57 +44,6 @@ public class MergedPlaceSearchServiceTests
             Started.TrySetResult();
             return Task.FromResult(NextResults);
         }
-    }
-
-    private sealed class FakeWaypointApi : IWaypointApi
-    {
-        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not supported by this fake"));
-
-        public List<SignalkWaypoint> Waypoints { get; } = [];
-        public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) =>
-            Task.FromResult(Waypoints.ToList());
-        public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description = null, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult<string>> CreateAsync(string name, double lat, double lon, string? description,
-            bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string newName, string? newDescription = null, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkWaypoint waypoint, string newName, string? newDescription,
-            bool? isMob, bool? isActive, string? mobAlarmId, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
-            string? description, bool? isMob, bool? isActive, string? mobAlarmId,
-            DateTime? createdAt, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-    }
-    private sealed class FakeNoteApi : INoteApi
-    {
-        public Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default) =>
-            Task.FromResult(new List<SignalkNote>());
-        public Task<ApiResult<string>> CreateAsync(string title, string description, double lat, double lon, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> UpdateAsync(SignalkNote n, string newTitle, string? newDescription = null, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-    }
-    private sealed class FakeRegionApi : IRegionApi
-    {
-        public Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default) =>
-            Task.FromResult(new List<SignalkRegion>());
-        public Task<ApiResult<string>> CreateCircleAsync(string name, string description, double lat, double lon, double radiusMeters, bool isHazard = false, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult<string>> CreatePolygonAsync(string name, string description, double[][] vertices, bool isHazard = false, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<string>.Ok(""));
-        public Task<ApiResult> UpdatePolygonAsync(SignalkRegion region, string name, string description, double[][] vertices,
-            bool isHazard = false, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult.Ok);
     }
 
     private static OwnPlacesIndex NewOwnIndex(IWaypointApi wpts) =>

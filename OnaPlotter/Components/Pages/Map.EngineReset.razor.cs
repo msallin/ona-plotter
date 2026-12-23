@@ -1,0 +1,275 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
+using OnaPlotter.Engine;
+using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Components.Pages;
+
+/// <summary>
+/// The page half of the engine reset protocol (contract §9.1, the Map
+/// page's reset): the relative-plot fallback while the chart engine has no
+/// GPU context, the re-push of everything this page put on the chart when
+/// the context comes back, and a deferred reinit on a tile stall.
+/// <see cref="MapEngineReset"/> owns the order and the deferral,
+/// <see cref="MapPageResetSteps"/> what each step re-pushes; the page
+/// answers its <see cref="IMapResetPage"/> below, each operation idempotent
+/// and a no-op while its controller does not exist yet.
+/// </summary>
+public partial class Map : IMapResetPage
+{
+    [Inject] private ILogger<RelativePlotModel> RelativePlotLogger { get; set; } = null!;
+
+    private MapEngineReset? _engineReset;
+    private IMapEngineHealth? _engineHealth;
+    private RelativePlotModel? _relativePlot;
+    // The active route's overlay is hidden for its edit (EditRoute); a
+    // fresh renderer starts it shown, so a reset hides it again before
+    // ActiveRouteController.ResetAsync.
+    private bool _activeOverlayHidden;
+    // The last frame's course line, for the fallback's first picture.
+    private FrameCourseLine? _lastCourse;
+    // An engine that cannot rebuild itself is said once per page.
+    private bool _reinitUnavailableSaid;
+    private OnaPlotter.Components.Map.RelativePlotFallback? _fallback;
+
+    /// <summary>The one model the fallback draws; built every tick while
+    /// the context is lost.</summary>
+    private RelativePlotModel RelativePlot => _relativePlot ??= new RelativePlotModel(RelativePlotLogger);
+
+    /// <summary>True while the chart engine has no GPU context: the
+    /// fallback shows and <c>.map-container</c> carries
+    /// <c>chart-engine-lost</c>.</summary>
+    private bool ChartEngineLost => _engineReset is { ContextLost: true };
+
+    /// <summary>An edit the helm has in progress: a route or polygon edit,
+    /// a measurement or an anchor move. A reinit waits for it.</summary>
+    private sealed class PageEditSessions(Map page) : IEditSessionState
+    {
+        public bool IsActive =>
+            page.routeEditMode || page.polygonEditMode || page.measureActive || page._anchorMoveActive;
+    }
+
+    /// <summary>An edit that owns the chart's presses, so the GL context
+    /// menu stays shut (<see cref="MapInitRequest.Edits"/>): a route or
+    /// polygon edit, or a measurement, as on the Leaflet chart. An anchor
+    /// move does not: its handle captures its own drag.</summary>
+    private sealed class PageMenuEdits(Map page) : IEditSessionState
+    {
+        public bool IsActive => page.routeEditMode || page.polygonEditMode || page.measureActive;
+    }
+
+    /// <summary>Hooks the reset to the engine's health, once the map is up
+    /// and the controllers exist.</summary>
+    private void AttachEngineReset(MapSurfaces surfaces)
+    {
+        _engineReset = new MapEngineReset(new MapPageResetSteps(this), new PageEditSessions(this), surfaces.Reinit,
+            () => SignalkClient.IsConnected, Time, Logger);
+        _engineHealth = surfaces.Health;
+        _engineHealth.ContextLost += HandleEngineContextLost;
+        _engineHealth.ContextRestored += HandleEngineContextRestored;
+        _engineHealth.TilesStalled += HandleEngineTilesStalled;
+    }
+
+    private void DetachEngineReset()
+    {
+        if (_engineHealth is { } health)
+        {
+            health.ContextLost -= HandleEngineContextLost;
+            health.ContextRestored -= HandleEngineContextRestored;
+            health.TilesStalled -= HandleEngineTilesStalled;
+        }
+        _engineHealth = null;
+        _engineReset?.Dispose();
+    }
+
+    private void HandleEngineContextLost() => _ = RunOnPageAsync(() =>
+    {
+        if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
+        reset.OnContextLost();
+        // The picture at once, from the last frame.
+        UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
+        StateHasChanged();
+        return Task.CompletedTask;
+    });
+
+    private void HandleEngineContextRestored() => _ = RunOnPageAsync(() =>
+    {
+        if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
+        // The flag drops before the first await; the re-push runs after a
+        // yield, once this render took the fallback away.
+        var done = reset.OnContextRestoredAsync();
+        StateHasChanged();
+        return done;
+    });
+
+    private void HandleEngineTilesStalled() => _ = RunOnPageAsync(() =>
+    {
+        if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
+        ReportReinit(reset.RequestReinit());
+        return Task.CompletedTask;
+    });
+
+    private void ReportReinit(MapEngineReinitOutcome outcome)
+    {
+        switch (outcome)
+        {
+            case MapEngineReinitOutcome.Started:
+                Toasts.Warning("Chart tiles stopped loading: restarting the chart");
+                break;
+            case MapEngineReinitOutcome.Deferred:
+                Toasts.Warning("Chart tiles stopped loading: the chart restarts once you finish editing");
+                break;
+            case MapEngineReinitOutcome.Unavailable when !_reinitUnavailableSaid:
+                _reinitUnavailableSaid = true;
+                Toasts.Warning("Chart tiles stopped loading");
+                break;
+        }
+    }
+
+    /// <summary>Per data tick, after the chart's own pushes: the fallback's
+    /// picture while the context is lost (only the fallback re-renders), and
+    /// a deferred reinit once the edit that held it ended. A failure here is
+    /// logged once per streak and never reaches the tick.</summary>
+    private void TickEngineReset(FrameRotation rotation, FrameCourseLine? course)
+    {
+        _lastCourse = course;
+        if (_engineReset is not { } reset) return;
+        try
+        {
+            if (reset.ContextLost)
+            {
+                UpdateRelativePlot(rotation, course);
+                if (_fallback is not null) _ = _fallback.RefreshAsync();
+            }
+            PollDeferredReinit();
+            _plotFailure.Recover();
+        }
+        catch (Exception ex)
+        {
+            if (_plotFailure.ShouldLog()) Logger.LogHandledError("[map] relative plot update failed", ex);
+        }
+    }
+
+    private LogGate _plotFailure;
+
+    /// <summary>A deferred reinit once the edit that held it ended: from the
+    /// data tick and after every render (an edit ends with one).</summary>
+    private void PollDeferredReinit()
+    {
+        if (_engineReset?.PollDeferred() is { } outcome) ReportReinit(outcome);
+    }
+
+    private void UpdateRelativePlot(FrameRotation rotation, FrameCourseLine? course)
+    {
+        var plot = RelativePlot;
+        plot.Begin(RelativePlotOwnShip.From(Data, rotation),
+            _surfaces?.ControlState.Orientation ?? mapOrientation, Time.GetUtcNow().UtcDateTime);
+        if (_aisController is not null) plot.AddTargets(_aisController.LatestTargets);
+        RelativePlotMobs.AddTo(plot, loadedWaypoints, NotificationStore);
+        plot.SetLeg(course);
+        plot.SetAnchor(_anchorSync?.RingFor(Data));
+        plot.End();
+    }
+
+    /// <summary>The active route overlay's edit hide, recorded so a reset
+    /// can hide it again.</summary>
+    private async Task SetActiveOverlayHiddenAsync(bool hidden)
+    {
+        if (_routeJs is null) return;
+        _activeOverlayHidden = hidden;
+        await _routeJs.SetActiveOverlayHiddenAsync(hidden);
+    }
+
+    // IMapResetPage: one controller call each, a no-op while the
+    // controller does not exist (MapPageResetSteps holds the rules).
+    bool IMapResetPage.IsLive => !_disposing && mapInitialized && _surfaces is not null;
+
+    Task IMapResetPage.ResetActiveMobsAsync() =>
+        _resources?.ResetActiveMobsAsync(loadedWaypoints) ?? Task.CompletedTask;
+
+    Task IMapResetPage.ResetAisAsync() => _aisController?.ResetAsync(Data) ?? Task.CompletedTask;
+
+    Task IMapResetPage.ReplayControlStateAsync() =>
+        _surfaces is not null && _controlsJs is not null && _aisJs is not null
+            ? MapControlStateReplay.ReplayAsync(_surfaces.ControlState, _controlsJs, _aisJs)
+            : Task.CompletedTask;
+
+    Task IMapResetPage.PushDisplaySettingsAsync() => _displaySettings?.PushAllAsync() ?? Task.CompletedTask;
+
+    void IMapResetPage.SendOwnShipFrame()
+    {
+        // A fresh renderer holds no own-ship overlay: the next frame sends
+        // all of it, and goes now rather than at the next delta.
+        _frameBuilder.InvalidateRenderer();
+        _lastSentFrame = null;
+        HandleDataChangedThrottled();
+    }
+
+    async Task<bool> IMapResetPage.ResetAnchorWatchAsync()
+    {
+        if (_anchorSync is null || _anchorJs is null) return false;
+        await _anchorSync.ResetAsync();
+        return true;
+    }
+
+    bool IMapResetPage.AnchorMoveActive => _anchorMoveActive;
+
+    Task IMapResetPage.ShowAnchorMoveAsync() => _anchorJs?.SetAnchorMoveModeAsync(true) ?? Task.CompletedTask;
+
+    bool IMapResetPage.RadarOverlayRunning =>
+        !_radarCts.IsCancellationRequested && RadarOverlay.EnabledRadarIds.Count > 0;
+
+    Task IMapResetPage.ResetRadarAsync() => RadarOverlay.ResetAsync();
+
+    IReadOnlyCollection<string> IMapResetPage.ShownSavedRouteIds => enabledRoutes;
+
+    bool IMapResetPage.ActiveRouteDraws(string routeId) => _activeRouteSync?.SuppressesSavedRoute(routeId) == true;
+
+    Task IMapResetPage.AddSavedRouteAsync(string routeId) =>
+        availableRoutes.Find(r => r.Id == routeId) is { } route ? AddRouteToMap(route) : Task.CompletedTask;
+
+    bool IMapResetPage.ActiveOverlayHidden => _activeOverlayHidden;
+
+    Task IMapResetPage.HideActiveOverlayAsync() =>
+        _routeJs?.SetActiveOverlayHiddenAsync(true) ?? Task.CompletedTask;
+
+    Task IMapResetPage.ResetActiveRouteAsync() => _activeRouteSync?.ResetAsync() ?? Task.CompletedTask;
+
+    Task IMapResetPage.ResetOtherResourcesAsync() =>
+        _resources?.ResetRestAsync(loadedWaypoints, loadedNotes, loadedRegions) ?? Task.CompletedTask;
+
+    bool IMapResetPage.CirclePreviewShown => regionDialogVisible && newRegionMode == "circle";
+
+    Task IMapResetPage.ShowCirclePreviewAsync() => UpdateCirclePreview();
+
+    Task IMapResetPage.ResetAtonsAsync() => _atonController?.ResetAsync() ?? Task.CompletedTask;
+
+    Task IMapResetPage.ResetMarinePoisAsync() => _marinePoi?.ResetAsync() ?? Task.CompletedTask;
+
+    Task IMapResetPage.ResetWeatherAsync() => _weather?.ResetAsync() ?? Task.CompletedTask;
+
+    Task IMapResetPage.ResetServerTrackAsync() => _serverTrack?.ResetAsync() ?? Task.CompletedTask;
+
+    // The local trail rides with the server track's layer
+    // (RunBootstrapServerTrackAsync).
+    bool IMapResetPage.ServerTrackShown => _serverTrack is { Visible: true };
+
+    Task IMapResetPage.ReseedLocalTrailAsync() => ReseedLocalTrailAsync();
+
+    Task IMapResetPage.ResetChartsAsync() => _charts?.ResetAsync() ?? Task.CompletedTask;
+
+    /// <summary>Runs <paramref name="work"/> on the renderer's dispatcher;
+    /// a page going away swallows it.</summary>
+    private async Task RunOnPageAsync(Func<Task> work)
+    {
+        try { await InvokeAsync(work); }
+        catch (ObjectDisposedException) { }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { }
+        catch (Exception ex)
+        {
+            Logger.LogHandledError("[map] engine reset handler failed", ex);
+        }
+    }
+}

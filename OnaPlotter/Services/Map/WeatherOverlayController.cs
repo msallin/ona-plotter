@@ -13,7 +13,8 @@ namespace OnaPlotter.Services.Map;
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the JS module reference is available. Cleared via
 /// <see cref="ToggleAsync"/>(false) on user toggle or via the JS
-/// wrapper's MarkDisposed on page unload.
+/// wrapper's MarkDisposed on page unload. <see cref="ResetAsync"/>
+/// re-adds it after the chart engine lost its state.
 /// </summary>
 public sealed class WeatherOverlayController
 {
@@ -28,6 +29,10 @@ public sealed class WeatherOverlayController
     private readonly IMapOverlaysJs _overlaysJs;
     private readonly IAppSettings _settings;
     private bool _visible;
+    /// <summary>Opacity the drawn layer shows: the persisted value on
+    /// enable, then each slider preview (which is not persisted until
+    /// release), so a reset mid-drag keeps what the helm sees.</summary>
+    private double _shownOpacity;
 
     /// <summary>Whether the weather overlay is currently on the map.
     /// Bound by the Layers panel to render the toggle state.</summary>
@@ -47,7 +52,8 @@ public sealed class WeatherOverlayController
         _visible = enabled;
         if (enabled)
         {
-            await _overlaysJs.SetWeatherOverlayAsync(RainViewerTileUrl, _settings.WeatherOverlayOpacity);
+            _shownOpacity = _settings.WeatherOverlayOpacity;
+            await _overlaysJs.SetWeatherOverlayAsync(RainViewerTileUrl, _shownOpacity);
         }
         else
         {
@@ -66,8 +72,17 @@ public sealed class WeatherOverlayController
     public Task PreviewOpacityAsync(int percent)
     {
         if (!_visible) return Task.CompletedTask;
-        return _overlaysJs.SetWeatherOverlayOpacityAsync(WeatherOpacity.PercentToFraction(percent));
+        _shownOpacity = WeatherOpacity.PercentToFraction(percent);
+        return _overlaysJs.SetWeatherOverlayOpacityAsync(_shownOpacity);
     }
+
+    /// <summary>The renderer lost what it drew: re-adds the overlay at the
+    /// opacity it showed, when it is on. Retained state, no allocation.
+    /// Idempotent.</summary>
+    public Task ResetAsync() =>
+        _visible
+            ? _overlaysJs.SetWeatherOverlayAsync(RainViewerTileUrl, _shownOpacity)
+            : Task.CompletedTask;
 
     /// <summary>Slider released: persist the final value via
     /// <see cref="IAppSettings"/> (round-trips to localStorage).</summary>

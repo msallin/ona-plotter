@@ -1,0 +1,85 @@
+@* The GL chart's popups and tooltips (IMapPopupHost, contract §10.6): the
+   boxes the engine opened (MapPopupLayer), rendered as Leaflet renders its
+   popups (the same content classes, so app.css styles both) and placed by
+   the engine on every frame their anchor moves, with a CSS transform
+   (js/gl/glPopup.js), so following the camera re-renders nothing here.
+   A box shows from its first place on (hidden while unmeasured).
+   Rendered by the Map page in the chart's upright viewport, over the
+   canvas and under the HUD, the controls and the alarm banners. Leaflet
+   never calls it. *@
+@using OnaPlotter.Components.Map.Popups
+@implements IMapPopupHost
+@implements IDisposable
+
+<div class="ona-popup-host" data-ona-popup-host>
+    @if (_popup is { } popup)
+    {
+        var chrome = ChromeOf(popup.Content);
+        <div @key="popup.Id" class="ona-popup @chrome.ClassName" data-ona-popup="@chrome.Kind"
+             data-ona-anchor="@popup.Id" role="dialog" aria-label="@chrome.Label" @onkeydown="OnKeyDown">
+            <div class="ona-popup-content-wrapper">
+                <div class="ona-popup-content" style="max-width: @(chrome.MaxWidthPx)px">
+                    @switch (popup.Content)
+                    {
+                        case AisPopup ais:
+                            <AisPopupView Popup="ais" Host="this" />
+                            break;
+                        case OwnBoatPopup own:
+                            <OwnBoatPopupView Popup="own" Host="this" />
+                            break;
+                        case WaypointPopup waypoint:
+                            <WaypointPopupView Popup="waypoint" Host="this" />
+                            break;
+                        case MobPopup mob:
+                            <MobPopupView Popup="mob" Host="this" />
+                            break;
+                        case RoutePopup route:
+                            <RoutePopupView Popup="route" Host="this" />
+                            break;
+                        case NotePopup note:
+                            <NotePopupView Popup="note" Host="this" />
+                            break;
+                        case RegionPopup region:
+                            <RegionPopupView Popup="region" Host="this" />
+                            break;
+                        case AtonPopup or MarinePoiPopup:
+                            <MarkPopupView Popup="popup.Content" />
+                            break;
+                    }
+                </div>
+            </div>
+            <div class="ona-popup-tip-container"><div class="ona-popup-tip"></div></div>
+            @if (chrome.CloseButton)
+            {
+                <a class="ona-popup-close-button" role="button" aria-label="Close popup" href="#close"
+                   @onclick="ClosePopup" @onclick:preventDefault><span aria-hidden="true">&#215;</span></a>
+            }
+        </div>
+    }
+    @if (_tooltip is { } tooltip)
+    {
+        <div @key="tooltip.Id" class="ona-tooltip @TooltipClassOf(tooltip.Content)" data-ona-anchor="@tooltip.Id"
+             role="tooltip">
+            @switch (tooltip.Content)
+            {
+                case WaypointTooltip wp:
+                    <div class="wp-tooltip-name">@(string.IsNullOrEmpty(wp.Name) ? PopupText.Prefix(wp.Id, 8) : wp.Name)</div>
+                    <div class="wp-tooltip-coords">@OnaPlotter.Utilities.Format.LatLonDms(wp.Lat, wp.Lon, ", ")</div>
+                    break;
+                case RouteVertexTooltip vertex:
+                    @vertex.Text
+                    break;
+                case RouteWaypointTooltip routeWp:
+                    @routeWp.Text
+                    @if (routeWp.Forecast is { Length: > 0 } forecast)
+                    {
+                        <span class="route-wx-label"> · @forecast</span>
+                    }
+                    break;
+                case NoteTooltip note:
+                    @(string.IsNullOrEmpty(note.Title) ? "(untitled)" : note.Title)
+                    break;
+            }
+        </div>
+    }
+</div>

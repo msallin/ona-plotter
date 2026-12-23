@@ -290,7 +290,8 @@ public sealed class TrackApi : ITrackApi
     /// the array form (<c>[lon, lat]</c>, signalk-parquet default) and
     /// the object form (<c>{"latitude": 59.9, "longitude": 10.7}</c>,
     /// some influx setups) are tolerated - the History page shouldn't have to know
-    /// which provider is configured.</summary>
+    /// which provider is configured. False for one that is not on the
+    /// chart.</summary>
     private static bool TryParsePosition(JsonElement value, out double lat, out double lon)
     {
         lat = 0; lon = 0;
@@ -301,9 +302,9 @@ public sealed class TrackApi : ITrackApi
         {
             lon = value[0].GetDouble();
             lat = value[1].GetDouble();
-            return true;
         }
-        return value.TryGetLatLon(out lat, out lon);
+        else if (!value.TryGetLatLon(out lat, out lon)) return false;
+        return ChartPosition.IsValid(lat, lon);
     }
 
     private static double? TryGetNumber(JsonElement row, int colIdx)

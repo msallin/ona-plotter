@@ -14,8 +14,8 @@
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test layout-matrix.spec.js
 
-import { test, expect } from '@playwright/test';
-import { collectErrors, mockWeather, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { test, expect } from './fixtures.js';
+import { collectErrors, expectWeather, mockWeather, stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const VIEWPORTS = [
     { name: 'phone-375',           width: 375,  height: 667,  touch: true },
@@ -75,11 +75,12 @@ for (const vp of VIEWPORTS) {
             const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
             // A weather provider and a position, so the bottom-right
             // weather card is on the chart with a real forecast summary.
+            await page.clock.install();
             await mockWeather(page);
             await stubSelfDelta(page, [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }]);
             await page.goto('map');
             await waitForMapReady(page);
-            await expect(page.locator('.hud-wx-summary')).toContainText('kn', { timeout: 25_000 });
+            await expectWeather(page, 'kn');
             await assertBlazorErrorNotVisible();
 
             const map = (await boxes(page, ['.map-container']))[0];
@@ -147,6 +148,14 @@ for (const vp of VIEWPORTS) {
                 map: `${document.getElementById('mapDiv')?.offsetWidth}x${document.getElementById('mapDiv')?.offsetHeight}`,
             }));
             const layers = page.locator('.map-controls .ctrl-btn-layers');
+            // The page measures its HUD whichever engine draws (hudLayout.js):
+            // the button's offset is published as the button stands.
+            await expect.poll(() => page.evaluate(() => {
+                const map = document.querySelector('.map-container');
+                const button = map.querySelector('.ctrl-btn-layers').getBoundingClientRect();
+                const offset = Math.max(0, map.getBoundingClientRect().right - button.right);
+                return Math.abs(parseFloat(map.style.getPropertyValue('--layers-btn-right')) - offset);
+            }), 'the published Layers button offset').toBeLessThanOrEqual(1);
             // A click scrolls its target into view, which would scroll
             // the clipping map container itself if the bar ever ran past
             // it ("chart overlays fit" reports that); do that first so

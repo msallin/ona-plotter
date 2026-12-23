@@ -451,7 +451,7 @@
         </summary>
         <div class="mb-4 mt-2 dash-weather">
             <OnaPlotter.Components.Weather.RouteForecastTable
-                Legs="@(RouteForecasts.Href == Data.ActiveRouteHref ? RouteForecasts.Legs : [])"
+                Legs="@(RouteForecasts.Href == Data.ActiveRouteHref && RouteForecasts.Reverse == (Data.ActiveRouteReverse ?? false) ? RouteForecasts.Legs : [])"
                 NowUtc="@Time.GetUtcNow().UtcDateTime"
                 Zone="@Time.LocalTimeZone" />
         </div>
@@ -519,8 +519,7 @@
         // the whole dashboard on every window-drag pixel.
         try
         {
-            var viewport = await JS.InvokeAsync<IJSObjectReference>(
-                "import", "./js/platform/viewport.js");
+            var viewport = await JS.ImportModuleAsync("./js/platform/viewport.js");
             var isMobile = await viewport.InvokeAsync<bool>("isMobile");
             if (isMobile && !_isMobileViewport)
             {

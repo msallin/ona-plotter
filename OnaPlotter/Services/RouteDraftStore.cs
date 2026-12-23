@@ -1,82 +1,188 @@
 using System.Text.Json;
+using Microsoft.JSInterop;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Services;
 
-/// <summary>localStorage-backed implementation. Storage key carries
-/// a schema version (<c>route.draft.v1</c>); a future
-/// non-backward-compatible model change bumps to v2 and leaves v1
-/// drafts as orphans. Tests inject the in-memory key-value fake.
-/// </summary>
-public sealed class RouteDraftStore : IRouteDraftStore
+/// <summary><see cref="IRouteDraftStore"/> in the browser's
+/// localStorage, all drafts under one key, which the app's tabs share.</summary>
+/// <param name="kv">The storage.</param>
+/// <param name="tabs">Tells the holds of this tab to the others, and theirs to
+/// this one.</param>
+public sealed class RouteDraftStore(IKeyValueStore kv, ITabHolds tabs) : IRouteDraftStore
 {
-    /// <summary>Storage key. Versioned so a model-shape change can
-    /// land without resurrecting old drafts in a new schema.</summary>
-    public const string StorageKey = "route.draft.v1";
+    /// <summary>The list of drafts. The version changes with a format older
+    /// builds cannot read.</summary>
+    public const string StorageKey = "route.drafts.v2";
 
-    private readonly IKeyValueStore _kv;
+    /// <summary>Where builds that kept a single draft have it: read while
+    /// there is no list, and gone with the first write of one.</summary>
+    public const string SingleDraftKey = "route.draft.v1";
 
-    public RouteDraftStore(IKeyValueStore kv) => _kv = kv;
+    // A chart that was drawn over the dateline has longitudes beyond 180, in
+    // the copy of the world the helm had on the screen.
+    private const double MaxLongitude = 540;
 
-    public async Task<RouteDraft?> LoadAsync(CancellationToken ct = default)
+    // This tab's changes run in the order they were asked for, or a draft being
+    // saved would come back after it was cleared.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // One entry for every hold, so that an edit that is open while its save is
+    // under way is held until both have ended.
+    private readonly List<string> _held = [];
+
+    public IDisposable Hold(string? id)
     {
-        var json = await _kv.GetAsync(StorageKey, ct);
-        if (string.IsNullOrEmpty(json)) return null;
+        // "" is the draft without an id, which older builds kept.
+        var hold = new Release(this, id ?? "");
+        _held.Add(id ?? "");
+        TellTabs();
+        return hold;
+    }
+
+    private sealed class Release(RouteDraftStore store, string id) : IDisposable
+    {
+        private bool _done;
+
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            store._held.Remove(id);
+            store.TellTabs();
+        }
+    }
+
+    private void TellTabs() => _ = tabs.SetHeldAsync([.. _held]);
+
+    public async Task<IReadOnlyList<RouteDraft>> LoadAsync(CancellationToken ct = default)
+    {
+        IReadOnlyList<RouteDraft> loaded = [];
+        // Writes back when some could not be used, which are gone then.
+        await ChangeAsync(drafts =>
+        {
+            loaded = drafts;
+            return false;
+        }, ct);
+        if (loaded.Count == 0) return loaded;
+        var elsewhere = await tabs.HeldElsewhereAsync();
+        return [.. loaded.Where(d => !_held.Contains(d.Id ?? "") && !elsewhere.Contains(d.Id ?? ""))];
+    }
+
+    public Task SaveAsync(RouteDraft draft, CancellationToken ct = default) => ChangeAsync(drafts =>
+    {
+        drafts.RemoveAll(d => d.Id == draft.Id);
+        drafts.Add(draft);
+        return true;
+    }, ct);
+
+    public Task ClearAsync(string? id, CancellationToken ct = default) =>
+        ChangeAsync(drafts => drafts.RemoveAll(d => d.Id == id) > 0, ct);
+
+    public async Task<IDisposable?> TakeAsync(RouteDraft offered)
+    {
+        // Before the stamp: a tab that starts after it is told of the hold.
+        var hold = Hold(offered.Id);
+        bool isTaken = false;
         try
         {
-            var draft = JsonSerializer.Deserialize(json, OnaJsonContext.Default.RouteDraft);
-            // Defensive: a draft with no coords is useless and
-            // restoring it would land the helm in an empty edit
-            // panel. Treat as "nothing to restore" rather than
-            // surfacing a confusing prompt.
-            if (draft is null || draft.Coords is null || draft.Coords.Length == 0)
-                return null;
-            // Per-coord shape + range validation. localStorage holds
-            // user-controllable data: a browser extension, a typo in
-            // a manual JSON edit, or a schema-version skew between
-            // builds can land malformed entries here. Without this
-            // check the JS renderer hits NaN-arithmetic on an
-            // unbounded lat/lon and the route polyline silently
-            // disappears, or the in-edit-panel waypoint list shows
-            // "NaN, NaN" rows that look like a regression.
-            //
-            // Each coord is [lat, lon], lat in [-90, 90], lon in
-            // [-180, 180], both finite. A single bad coord taints the
-            // whole draft - partial restore is worse than "no draft"
-            // because the helm gets a recovery prompt that loads
-            // garbage.
-            foreach (var c in draft.Coords)
+            await ChangeAsync(drafts =>
             {
-                if (c is null || c.Length != 2) return null;
-                double lat = c[0], lon = c[1];
-                if (!double.IsFinite(lat) || !double.IsFinite(lon)) return null;
-                if (lat < -90.0 || lat > 90.0) return null;
-                if (lon < -180.0 || lon > 180.0) return null;
-            }
-            // Point meta that no longer lines up with the coords would
-            // pin descriptions to the wrong waypoints; drop it and keep
-            // the geometry.
-            if (draft.PointMeta is not null && draft.PointMeta.Length != draft.Coords.Length)
-                draft = draft with { PointMeta = null };
-            return draft;
+                int i = drafts.FindIndex(d =>
+                    d.Id == offered.Id && d.SavedAtIso == offered.SavedAtIso && d.Taken == offered.Taken);
+                isTaken = i >= 0;
+                if (isTaken) drafts[i] = drafts[i] with { Taken = Guid.NewGuid().ToString() };
+                return isTaken;
+            }, CancellationToken.None);
         }
-        catch (JsonException)
-        {
-            // localStorage tampering, browser-extension corruption,
-            // or a future schema change that bumps the model shape.
-            // Treat as "no draft" - the next save will overwrite
-            // the malformed entry.
-            return null;
-        }
+        // A storage that cannot be written must not keep the helm from the
+        // draft on the screen.
+        catch (JSException) { isTaken = true; }
+        if (isTaken) return hold;
+        hold.Dispose();
+        return null;
     }
 
-    public Task SaveAsync(RouteDraft draft, CancellationToken ct = default)
+    /// <summary>Runs <paramref name="change"/> on the kept drafts and stores
+    /// them when it returns true; again when another tab changed them
+    /// meanwhile, or that one's draft would be lost.</summary>
+    private async Task ChangeAsync(Func<List<RouteDraft>, bool> change, CancellationToken ct)
     {
-        var json = JsonSerializer.Serialize(draft, OnaJsonContext.Default.RouteDraft);
-        return _kv.SetAsync(StorageKey, json, ct);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            string? list, changed;
+            do
+            {
+                list = await kv.GetAsync(StorageKey, ct);
+                var (drafts, isChanged) = Read(list ?? await kv.GetAsync(SingleDraftKey, ct));
+                if (!change(drafts) && !isChanged) return;
+                changed = drafts.Count == 0 ? null : JsonSerializer.Serialize(drafts, OnaJsonContext.Default.ListRouteDraft);
+            }
+            while (!await kv.ReplaceIfEqualsAsync(StorageKey, list, changed, ct));
+            await kv.RemoveAsync(SingleDraftKey, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
-    public Task ClearAsync(CancellationToken ct = default) =>
-        _kv.RemoveAsync(StorageKey, ct);
+    /// <summary>The usable drafts in <paramref name="json"/>, and whether
+    /// there is anything else in it. localStorage can hold anything: a browser
+    /// extension or a build with another format may have written
+    /// it.</summary>
+    private static (List<RouteDraft> Drafts, bool HasOther) Read(string? json)
+    {
+        List<RouteDraft> drafts = [];
+        if (string.IsNullOrEmpty(json)) return (drafts, false);
+        int count = 1;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) Add(doc.RootElement);
+            else
+            {
+                count = doc.RootElement.GetArrayLength();
+                foreach (var entry in doc.RootElement.EnumerateArray()) Add(entry);
+            }
+        }
+        catch (JsonException) { }
+        return (drafts, drafts.Count != count);
+
+        void Add(JsonElement entry)
+        {
+            try
+            {
+                if (Usable(entry.Deserialize(OnaJsonContext.Default.RouteDraft)) is { } draft) drafts.Add(draft);
+            }
+            catch (JsonException) { }
+        }
+    }
+
+    /// <summary><paramref name="draft"/> as it can be restored; null when its
+    /// points are not a route the chart can draw.</summary>
+    private static RouteDraft? Usable(RouteDraft? draft)
+    {
+        if (draft?.Coords is not { Length: >= 2 } coords || !AreUsable(coords)) return null;
+        return draft with
+        {
+            // Out of step with the points it would name the wrong ones.
+            PointMeta = draft.PointMeta?.Length == coords.Length ? draft.PointMeta : null,
+            OpenedCoords = draft.OpenedCoords is { } opened && AreUsable(opened) ? opened : null,
+            SentCoords = draft.SentCoords is { } sent ? Array.FindAll(sent, s => s is not null && AreUsable(s)) : null,
+            NewRoute = draft.NewRoute is { Id.Length: > 0, Sent: { } saves } made
+                ? made with { Sent = Array.FindAll(saves, s => s is { Name: not null, Coords: not null } && AreUsable(s.Coords)) }
+                : null,
+        };
+    }
+
+    // One bad point takes the draft along: NaN or infinity makes the whole
+    // line vanish from the chart.
+    private static bool AreUsable(double[][] coords) => Array.TrueForAll(coords, c =>
+        c is [var lat, var lon]
+        && double.IsFinite(lat) && Math.Abs(lat) <= 90
+        && double.IsFinite(lon) && Math.Abs(lon) <= MaxLongitude);
 }

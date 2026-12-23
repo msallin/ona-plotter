@@ -7,8 +7,9 @@ namespace OnaPlotter.Services.Signalk;
 /// <see cref="OnChanged"/> when the stale state flips, so the connection
 /// chip re-renders without any component owning a timer. The check runs
 /// every <see cref="CheckIntervalSeconds"/> seconds from
-/// <see cref="StartAsync"/>; a data frame arriving while stale clears the
-/// state immediately instead of waiting for the next tick.
+/// <see cref="StartAsync"/>; every data change checks at once instead
+/// of waiting for the next tick. A change is not always fresh data: what
+/// the browser had queued during a sleep leaves the client stale.
 /// </summary>
 public sealed class StaleDataMonitor : IHostedService, IDisposable
 {
@@ -33,7 +34,7 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
     public Task StartAsync(CancellationToken cancellationToken)
     {
         if (_disposed || _timer is not null) return Task.CompletedTask;
-        _client.OnDataChanged += HandleDataChanged;
+        _client.OnDataChanged += Check;
         var interval = TimeSpan.FromSeconds(CheckIntervalSeconds);
         _timer = _time.CreateTimer(_ => Check(), state: null, dueTime: interval, period: interval);
         return Task.CompletedTask;
@@ -48,7 +49,7 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
     public void Dispose()
     {
         _disposed = true;
-        _client.OnDataChanged -= HandleDataChanged;
+        _client.OnDataChanged -= Check;
         _timer?.Dispose();
         _timer = null;
     }
@@ -58,13 +59,6 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
         var isStale = _client.IsDataStale;
         if (isStale == _wasStale) return;
         _wasStale = isStale;
-        OnChanged?.Invoke();
-    }
-
-    private void HandleDataChanged()
-    {
-        if (!_wasStale) return;
-        _wasStale = false;
         OnChanged?.Invoke();
     }
 }

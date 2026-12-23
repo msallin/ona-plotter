@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -7,10 +9,10 @@ namespace OnaPlotter.Services.Api;
 /// <summary>HTTP client for SignalK v2 route resources
 /// (<c>/signalk/v2/api/resources/routes</c>). CRUD + list / fetch
 /// for the route catalogue the helm sees on the Resources page and
-/// the Layers panel. Create is a POST that returns the server-minted
-/// id; edits PUT in place at <c>/routes/{id}</c>. Reads go through
-/// <see cref="ResourceHttp"/>'s shared failure policy and return
-/// empty / null on any failure.</summary>
+/// the Layers panel. Creates and edits are a PUT at
+/// <c>/routes/{id}</c>. The read of the list
+/// throws <see cref="HttpRequestException"/> when it fails; the reads
+/// of one route return the failure as an <see cref="ApiResult{T}"/>.</summary>
 public sealed class RouteApi : IRouteApi
 {
     private readonly HttpClient _http;
@@ -28,101 +30,145 @@ public sealed class RouteApi : IRouteApi
         ResourceHttp.GetResourcesAsync<SignalkRoute>(
             _http, _baseUrl.Combine(SignalKUrls.RoutesPath), _logger, ResourceNormalizer.Route, ct);
 
-    public async Task<double[][]?> GetCoordinatesAsync(string href, CancellationToken ct = default)
-        => (await GetGeometryAsync(href, ct))?.Coords;
+    public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
+        ResourceHttp.GetResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), _logger, json => Read(id, json), ct);
 
-    public async Task<RouteGeometry?> GetGeometryAsync(string href, CancellationToken ct = default)
+    private static SignalkRoute? Read(string id, JsonElement value) =>
+        ResourceNormalizer.Read<SignalkRoute>(value) is { } route ? ResourceNormalizer.Route(id, route) : null;
+
+    public async Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
     {
         var routeId = SignalKUrls.ExtractRouteId(href);
         var url = _baseUrl.Combine(SignalKUrls.Route(routeId));
         var result = await ResourceHttp.GetJsonAsync<SignalkRoute>(
             _http, url, _logger, ct, JsonSerializerOptions.Web);
-        if (!result.Success || result.Value is not { } route) return null;
-
-        var coords = route.Feature?.Geometry?.Coordinates;
-        if (coords is null || coords.Value.ValueKind != JsonValueKind.Array) return null;
-
-        return new RouteGeometry(coords.Value.ToLeafletLineString(), RoutePointMetaMerge.ForParsedRoute(route));
+        return result.Success
+            ? RouteGeometry.Of(result.Value)
+            : ApiResult<RouteGeometry>.Fail(result.Error, result.StatusCode);
     }
 
-    public Task<ApiResult<string>> SaveAsync(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
+    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null,
+        CancellationToken ct = default)
     {
-        // POST /resources/routes -> new id. Returns the server-
-        // generated uuid in Value so the caller can activate /
-        // render the route without reloading the full list. Before
-        // this was switched to PostCreateAsync the caller had to
-        // refetch /resources/routes and DIFF against the prior id
-        // set to find the fresh route, which was (a) racy against
-        // the same server's next broadcast and (b) quietly wrong in
-        // multi-plotter setups where another client might have
-        // added its own route in the same interval.
-        var body = BuildRouteBody(name, coordsLatLon, pointMeta, description);
-        var url = _baseUrl.Combine(SignalKUrls.RoutesPath);
-        return ResourceHttp.PostCreateAsync(_http, url, body, ct);
+        if (FlawOf(coordsLatLon) is { } flaw) return Refused(flaw);
+        return PutAsync(id, copyOf is null
+            ? GeoJsonBuilder.RouteFeatureBody(name, GeoJsonBuilder.LineString(coordsLatLon), coordsLatLon.Length,
+                Distance(coordsLatLon), description, pointMeta)
+            : CopyBody(copyOf, name, coordsLatLon, pointMeta), ct);
     }
 
-    public Task<ApiResult> UpdateAsync(SignalkRoute route, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, CancellationToken ct = default)
+    public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(
+        SignalkRoute stored, RouteChanges changes, CancellationToken ct = default)
     {
-        // PUT /resources/routes/{id} -> rewrite in place. Used when
-        // the edit session was started from an existing route so the
-        // helm's tweaks replace the original rather than spawning a
-        // second copy on every save. The edit goes over the stored
-        // route so the PUT keeps the fields it does not write.
-        if (string.IsNullOrEmpty(route.Id)) return Task.FromResult(ApiResult.Fail("route id required"));
-        // Points and point entries of the same stored version the edit
-        // goes over, so the envelope and the points never disagree.
-        var storedCoords = route.Feature?.Geometry?.Coordinates ?? default;
-        var storedPoints = storedCoords.ToLeafletLineString();
-        var body = ResourceBodyMerge.Merge(route, BuildRouteBody(name, coordsLatLon, pointMeta, description,
-            StoredPointEntries(storedCoords, storedPoints, route.Feature?.Properties?.CoordinatesMeta, coordsLatLon)));
-        // The body leaves the top-level copy out when there is no
-        // description; over a stored one that would keep the old text.
-        if (string.IsNullOrWhiteSpace(description)) body.Remove("description");
-        if (coordsLatLon.Length < 2) body.Remove("distance");
-        // start / end name the waypoints the route runs between (spec
-        // hrefs); once an end point moved they name the wrong place.
-        if (coordsLatLon.Length == 0 || storedPoints.Length == 0 || !SamePoint(storedPoints[0], coordsLatLon[0]))
-            body.Remove("start");
-        if (coordsLatLon.Length == 0 || storedPoints.Length == 0 || !SamePoint(storedPoints[^1], coordsLatLon[^1]))
-            body.Remove("end");
-        var url = _baseUrl.Combine(SignalKUrls.Route(route.Id));
-        return ResourceHttp.PutAsync(_http, url, body, ct);
+        if (string.IsNullOrEmpty(stored.Id)) return Refused("route id required");
+        if (changes.IsEmpty) return Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
+        if (changes.Coords is { } coords)
+        {
+            if (FlawOf(coords) is { } flaw) return Refused(flaw);
+            var storedPoints = (stored.Feature?.Geometry?.Coordinates ?? default).ToLeafletLineString();
+            if (!StoredPoints.Same(storedPoints, coords)
+                && !changes.KnownCoords.Any(known => StoredPoints.Same(storedPoints, known)))
+                return Changed("another client changed its waypoints");
+        }
+        if (changes.KnownNames is { } names && stored.Name != changes.Name && !names.Contains(stored.Name ?? ""))
+            return Changed("another client renamed it");
+        return PutAsync(stored.Id, EditedBody(stored, changes.Name, changes.Coords, changes.PointMeta), ct);
     }
 
-    /// <summary>Each edited point's coordinatesMeta entry as the stored
-    /// route holds it, found by position: a point still where a stored
-    /// point is keeps that point's entry (its href, other clients' keys);
-    /// a moved or added point has none, since a waypoint reference for the
-    /// old spot would now be wrong. By position rather than by the
-    /// editor's point mapping, so a restored draft and a route another
-    /// client changed meanwhile both line up with the stored version.
-    /// A route that passes one spot twice gives both visits the first
-    /// visit's entry (the same spot, so the same waypoint).
+    private Task<ResourceWriteResult<SignalkRoute>> PutAsync(string id, object body, CancellationToken ct) =>
+        ResourceHttp.PutResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), body, json => Read(id, json), ct);
+
+    private static Task<ResourceWriteResult<SignalkRoute>> Refused(string error) =>
+        Task.FromResult(ResourceWriteResult<SignalkRoute>.Refused(error));
+
+    private static Task<ResourceWriteResult<SignalkRoute>> Changed(string error) =>
+        Task.FromResult(ResourceWriteResult<SignalkRoute>.Changed(error));
+
+    /// <summary>Why these points (Leaflet order) cannot be a route, for the
+    /// helm; null when they can.</summary>
+    private static string? FlawOf(double[][] coords)
+    {
+        if (coords.Length < 2) return "a route needs at least 2 waypoints";
+        return coords.All(c => c.Length >= 2 && ChartPosition.IsValid(c[0], c[1])) ? null : "a waypoint of it is not on the chart";
+    }
+
+    // What says which route it is, and since when, is not the copy's.
+    private static JsonObject CopyBody(SignalkRoute original, string name, double[][] coords,
+        IReadOnlyList<RoutePointMeta?>? pointMeta)
+    {
+        var body = EditedBody(original, name, coords, pointMeta);
+        body.Remove("id");
+        body.Remove("createdAt");
+        (body["feature"] as JsonObject)?.Remove("id");
+        return body;
+    }
+
+    /// <summary>The stored route with the given values in place of its own;
+    /// null leaves its own.</summary>
+    private static JsonObject EditedBody(SignalkRoute stored, string? name, double[][]? coords,
+        IReadOnlyList<RoutePointMeta?>? pointMeta)
+    {
+        object? geometry = null;
+        object[]? entries = null;
+        bool startMoved = false, endMoved = false;
+        if (coords is not null)
+        {
+            // Points and point entries of the same stored version the edit
+            // goes over, so the envelope and the points never disagree.
+            var storedCoords = stored.Feature?.Geometry?.Coordinates ?? default;
+            var storedPoints = storedCoords.ToLeafletLineString();
+            // The stored points are the readable ones of the coordinates.
+            var readable = storedCoords.ReadableLineStringIndices();
+            var storedAt = StoredIndices(readable, storedPoints, coords);
+            startMoved = readable is not [0, ..] || !SamePoint(storedPoints[0], coords[0]);
+            endMoved = readable.Length == 0 || readable[^1] != storedCoords.GetArrayLength() - 1
+                || !SamePoint(storedPoints[^1], coords[^1]);
+            geometry = GeoJsonBuilder.LineString(coords, StoredPoints.At(storedCoords, storedAt));
+            entries = GeoJsonBuilder.RoutePointEntries(coords.Length,
+                PointMeta(stored.Feature?.Properties?.PointMeta, storedAt, pointMeta),
+                StoredPoints.At(stored.Feature?.Properties?.CoordinatesMeta, storedAt));
+        }
+        var body = ResourceBodyMerge.Merge(stored, GeoJsonBuilder.RouteEditBody(
+            name, geometry, coords is null ? null : Distance(coords), entries));
+        // start / end name the waypoints the route runs between (spec hrefs);
+        // once an end point moved, or was left out as unreadable, they name
+        // the wrong place.
+        if (startMoved) body.Remove("start");
+        if (endMoved) body.Remove("end");
+        return body;
+    }
+
+    /// <summary>The meta of each edited point: that of the stored point it is
+    /// at (<paramref name="storedAt"/>), which another client may have changed
+    /// meanwhile and the chart's editor does not offer to change, else its
+    /// <paramref name="edited"/> one.</summary>
+    private static RoutePointMeta?[] PointMeta(
+        RoutePointMeta?[]? stored, int[] storedAt, IReadOnlyList<RoutePointMeta?>? edited)
+    {
+        var meta = new RoutePointMeta?[storedAt.Length];
+        for (int i = 0; i < meta.Length; i++)
+        {
+            int at = storedAt[i];
+            meta[i] = at >= 0
+                ? at < (stored?.Length ?? 0) ? stored![at] : null
+                : i < (edited?.Count ?? 0) ? edited![i] : null;
+        }
+        return meta;
+    }
+
+    /// <summary>For each edited point, the index in the stored coordinates of
+    /// the point at the same position, -1 without one: a point still there
+    /// keeps its coordinate (its altitude) and coordinatesMeta entry (its
+    /// href, other clients' keys); a moved or added point has none, since a
+    /// waypoint reference for the old spot would now be wrong.
     /// <code>
-    /// stored [A(8,47), B(9,48)], edited [(8,47), (8.5,47.5), (9,48)] -> [A, null, B]
+    /// stored [A(8,47), B(9,48)], edited [(8,47), (8.5,47.5), (9,48)] -> [0, -1, 1]
     /// </code></summary>
-    private static JsonElement?[]? StoredPointEntries(JsonElement storedCoords, double[][] storedPoints,
-        JsonElement? storedMeta, double[][] edited)
-    {
-        if (storedMeta is not { ValueKind: JsonValueKind.Array } meta || storedPoints.Length == 0) return null;
-        var kept = storedCoords.ReadableLineStringIndices();
-        var byPosition = new Dictionary<(double, double), JsonElement>(storedPoints.Length);
-        int metaLength = meta.GetArrayLength();
-        for (int i = 0; i < storedPoints.Length && i < kept.Length; i++)
-        {
-            if (kept[i] < metaLength)
-                byPosition.TryAdd((storedPoints[i][0], storedPoints[i][1]), meta[kept[i]]);
-        }
-        var entries = new JsonElement?[edited.Length];
-        for (int i = 0; i < edited.Length; i++)
-        {
-            if (edited[i].Length >= 2 && byPosition.TryGetValue((edited[i][0], edited[i][1]), out var entry))
-                entries[i] = entry;
-        }
-        return entries;
-    }
+    /// <param name="readable">The index of each stored point in the stored
+    /// coordinates.</param>
+    private static int[] StoredIndices(int[] readable, double[][] storedPoints, double[][] edited) =>
+        Array.ConvertAll(StoredPoints.Match(storedPoints, edited), i => i < 0 ? -1 : readable[i]);
 
     // Leaflet [lat, lon] pairs; exact, since an unmoved point comes back
     // from the editor as the same doubles it was loaded with.
@@ -132,26 +178,7 @@ public sealed class RouteApi : IRouteApi
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), ct);
 
-    // --- shared body shape + transport helpers ----------------------
-
-    private static object BuildRouteBody(string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta, string? description,
-        IReadOnlyList<JsonElement?>? storedEntries = null) =>
-        GeoJsonBuilder.RouteFeatureBody(
-            name,
-            GeoJsonBuilder.LineString(coordsLatLon),
-            waypointCount: coordsLatLon.Length,
-            // Total leg-by-leg distance in metres along the route's
-            // LineString. Without this field SignalkRoute.Distance
-            // round-trips as null and the Layers panel + Resources
-            // page show "-" for OnaPlotter-created routes (a route
-            // created by another SignalK client on the same server
-            // shows the value because peer clients always emit this
-            // property).
-            distanceMeters: coordsLatLon.Length >= 2
-                ? OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsLatLon)
-                : (double?)null,
-            description: description,
-            pointMeta: pointMeta,
-            storedEntries: storedEntries);
+    // Metres along the route, for the lists of this app and of other clients.
+    private static double? Distance(double[][] coordsLatLon) =>
+        coordsLatLon.Length >= 2 ? RouteProgress.TotalDistanceMeters(coordsLatLon) : null;
 }

@@ -67,8 +67,17 @@ last push. Settings are only written from
 desired state, never from a JS outcome, so no interleaving can save an
 outcome over a choice; `ChartLayerControllerFuzzTests` pins that.
 Switching on gives a chip and an order slot; only an explicit off
-(chip, Layers untick) removes an id, whatever JS then does. The
-built-ins own `osm` / `openseamap` (`ChartApi` drops server charts that
+(chip, Layers untick, or the Remove on a "saved, not drawn" Layers row,
+`SavedNotDrawn`) removes an id, whatever JS then does. A chart Ona can't
+draw (`SignalkChart.IsRenderable`: vector, style, S-57, WMS, ...) is
+refused on a tap or tick with a toast and changes no desired state; a
+saved one is skipped quietly and stays saved, so a later descriptor that
+can be drawn brings it back. `ResetAsync` is the engine-reset hook: every
+applied descriptor counts as not applied and the loops draw the desired
+state again (a call out at the reset removes before it adds, and retry
+waits end at once on a fresh schedule). The controller calls only the
+`IMapOverlaysJs` chart methods, one call in flight per id. The built-ins
+own `osm` / `openseamap` (`ChartApi` drops server charts that
 claim them). Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
@@ -104,6 +113,14 @@ trimmed and removed contexts. `aisLayer.js` refuses a delta whose
 `baseSeq` isn't the `seq` it holds (`acceptsUpdate`), and C# answers
 with a full snapshot on the next tick.
 
+**AIS and radar targets take values in the order they were observed.**
+`AisVessel` keeps the instant of position, heading, course, speed, state
+and closest approach and refuses an older one (REST snapshot, reconnect
+replay, a second receiver's late report), an older null too. A radar
+target reported lost stays gone for data no newer than that report
+(`AisStore.RemoveContext`). A held instant ahead of the clock blocks
+nothing: the client's clock was set back.
+
 **Services/Api/*Api.cs** is one HTTP client per SignalK resource sharing
 `ResourceHttp`. Wire-shape contracts are pinned by tests
 (`AnchorAlarmApiTests`, `WaypointCourseApiTests`).
@@ -117,13 +134,37 @@ compiler-guided checklist in `AlarmRuleId.cs`). `AlarmEvaluationDriver`
 runs the manager on every delta / server-notification change plus a
 timer, so time-based rules (DEADMAN) fire while the socket is down.
 `AutoAdvanceService` moves the route on the false -> true edge of the
-course provider's `perpendicularPassed` / `arrivalCircleEntered`.
+course provider's `perpendicularPassed` / `arrivalCircleEntered`. The flags
+do not name their leg, so it always asks the server first whether it is still
+on the leg of the arrival; after a connect, a resume, a gap in the data or a
+change of the leg it waits `LiveSettle` before that, for flags of another leg
+to be reset. A circle flag counts only if the boat's own position is not far
+outside the next waypoint's circle. The APPROACH banner goes by
+`NavigationData.LastArrival`, which outlives the move to the next leg, and
+stays for 10 s after it. The helm's own moves (`Next WP`,
+`Make WP N next`, its undo) go through `RouteLegMoves.MoveLegAsync`, which
+always asks. `activeRoute.pointIndex` counts in the direction of travel:
+turn a route's stored coordinates with `RouteProgress.InTravelOrder` before
+indexing them.
 Dependencies are required, not optional; tests pass fakes
 (`NoopNotificationsApi`, `NoopPublishedAlarmTracker`).
 
 **Time.** Read the clock through the injected `TimeProvider`, or take
 the instant as a parameter (`Format.Eta`); tests use
 `FakeTimeProvider`. No `DateTime.UtcNow` / `DateTime.Now` in services.
+Three clocks, one per kind of work, never mixed:
+1. **Frame time** for everything the GL engine's frame drives (gestures,
+   the tile frame, the label placer's pass interval, frame stages): the
+   `t` from JS `performance.now()` that `GlEngineHost` hands every phase,
+   and the `nowMs` every JS reply carries. Taken as a parameter, never
+   read from a clock, so tests pass plain numbers. A real tick source
+   appears only to measure a budget inside the frame (`LabelPlacer`'s
+   `budgetClock`).
+2. **`TimeProvider`** for async I/O: timers, retries and backoffs, socket
+   watchdogs (`RadarStreamStateMachine`, `WeatherPoller`), tested with
+   `FakeTimeProvider`.
+3. **UTC** (`TimeProvider.GetUtcNow()`, or a Signal K timestamp) for the
+   age of data: staleness, "as of", alarm windows.
 
 **Settings keys.** Every persisted key is declared in `SettingKeys` as
 `<name>.vN`. Bump N on a breaking value-format change so a stale value
@@ -142,8 +183,78 @@ the viewport so they stay upright. One transitioned `@property
 (labels, tooltips, popups), so they turn together. Pointer input is
 un-rotated in `mouseEventToContainerPoint` / `L.Draggable`. For
 anything on screen use `viewportSize()`, `toLayoutPoint()` and
-`fitPadding()`, not `map.getSize()` or raw container points.
-`historyMapLayer.js` renders the History page's separate map.
+`fitInView()`, not `map.getSize()` or raw container points.
+`historyMapLayer.js` renders the History page's separate map, unless
+Engine A draws it (below).
+
+**Engine A.** The C# map engine (`OnaPlotter/Engine/`) over a thin
+WebGL2 renderer (`wwwroot/js/gl/`), replacing Leaflet page by page. Its
+current contract is `docs/engine/contract.md`: reviews check code against
+it, and a contract change changes that page in the same commit.
+- *Where it runs* (`MapEngine.RunsOn`). History: from the setting
+  (`mapEngine.v1 = gl`) or `?mapEngine=gl`. The chart (`/map`): only for
+  a `?mapEngine=gl` override, one boot, never saved, while its feature
+  layers are built; a saved GL choice boots Leaflet on `/map` and GL on
+  `/history`, and the Settings picker says "History only".
+- *Layering.* The engine is a layer below the app: nothing in
+  `OnaPlotter.Engine.*` references Services, Components, Models, ASP.NET
+  Core or JS interop, except `.Layers`, `.Facades` (the engine behind the
+  app's interfaces) and `.Interop` (the browser); `EngineLayeringTests`
+  enforces it, with a reasoned allowlist that only shrinks.
+  `GlBridge.cs` is browser-only and never referenced from tests, which
+  drive `IGlBridge` fakes (`FakeGlBridge`).
+- *Composition.* Lanes compose on `GlEngineHost` by registering frame
+  stages (`AddStage(FramePhase, IFrameStage)`) and hit and label sources,
+  never by editing it. Batches are int `BatchHandle`s; frame code takes
+  the frame time `t` (three clocks, above). A slot colour chain (night
+  mode, the chart filter) goes through the host's `SetSlotColorMatrix`,
+  which redraws, never straight to the bridge.
+- *Pages.* `GlHistoryMap` (History) and `GlMapEngineSession` (the
+  chart's `IMapEngineSession`) share `GlMapLifetime`: start once with
+  `TileBudget.For(IsSlowClient)`, the test hooks and bench scene, a start
+  that throws raises `Failed`, and a page that leaves before the engine
+  had its chance (never started, never shown) takes its boot attempt
+  back. `MapEngineFactory` makes the renderer and GPU context in its
+  create step, within `GlLoadTimeout`, so a failure or hang there falls
+  back to Leaflet for the session. On `Failed` after that (a start that
+  throws, frames that keep failing, a renderer or a lost context that
+  does not come back within `ContextRestoreTimeoutMs` and one restore
+  request) it applies the boot guard's rule (`RecordFailureAsync`); the
+  chart then toasts and reloads straight into Leaflet
+  (`MapEngine.LeafletFallbackUri`, never twice), History only says so.
+- *Chart features.* Each `IMap*Js` surface is a facade
+  (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
+  that forwards every call to the one feature contract owning it
+  (`GlMapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
+  anchor, editing and marine POI are their `IMap*Js` surfaces). The
+  `MapControlState` is recorded around every engine by
+  `StateRecordingControls` / `StateRecordingAis` (`MapSurfaces`), so the
+  facades are pure forwarders. Before the engine starts and after the
+  page leaves they reach `GlMapLayers.Silent` (`NoOpLayers`, which do
+  nothing). A feature implements its contract and is one line in
+  `GlMapEngineSession.Wire` (over `GlMapLayerContext`,
+  whose `Own` hands the layer's teardown to the session); it never edits
+  the facades, except to add its contract to a call several features take
+  (night mode: the charts and the track palette). Radar is on the
+  chart (`Engine/Layers/Radar`, contract §10.5) behind `GlRadarHost`; a
+  wiring without it answers through `NoRadarHost` (starts report false,
+  and `RadarOverlayManager` shows its `Unavailable` reason as a
+  once-per-session warning toast and a NO OVERLAY chip).
+- *DOM hooks.* `glRenderer.js` sets `data-ona-map="gl"` on the map once
+  canvas, input and chrome are attached; `glChrome.js` marks the
+  attribution, and builds the zoom buttons (`data-ona-zoom-in/out`) only
+  when C# first sets their state, which the History map does and the
+  chart page (topbar zoom, whose buttons carry the same hooks) never
+  does. The chart's popups are Blazor's (`MapPopupHost`, contract §10.6),
+  each box `data-ona-popup="<kind>"`, placed by the engine with a CSS
+  transform. Names come from `domHookKinds.js` (`ATTR`). The History map sets
+  its zoom-button state at mount. Both pages mark their map element
+  `data-map-ready` (`"1"` once the engine drew its first frame and the
+  page restored its state) and `data-map-engine` through
+  `MapReadyHook`, on every engine.
+- *Tests.* Hot paths assert zero allocations per steady frame through
+  `Allocations.MinOf` with the fake's log off; the Playwright GL leg is
+  `MAP_ENGINE=gl` (adds `?mapEngine=gl&glSoftware=1`).
 
 **The chart is true north.** So is AIS. `MapFrameBuilder` resolves every
 own-boat angle that draws or turns something to true
@@ -187,8 +298,9 @@ alarm band may use the uncorrected magnetic COG
 track records true (`OwnTrackRecorder`), so GPX `<course>` is true.
 
 **Release bundle.** `dotnet publish -c Release` (needs `npm ci` for
-esbuild) minifies JS / CSS, bundles `leafletInterop.js` and its imports
-into one hashed module (`scripts/bundle-interop.mjs`), writes every
+esbuild) minifies JS / CSS, bundles each interop entry (`leafletInterop.js`,
+`gl/glInterop.js`) and its imports into one flat hashed module
+(`scripts/bundle-interop.mjs`; `bench.js` stays shared), writes every
 published `_framework/` file and `js/` module into the service worker's
 `PUBLISHED_ASSETS` precache list and stamps `CACHE_NAME` from those
 contents (`scripts/stamp-cache-name.mjs`; a new bundle or module under
@@ -308,7 +420,12 @@ on that signal can leave the loop parked forever. Await the background
 task itself where there is one; poll an observable condition only for
 fire-and-forget work, and make every wait throw on a generous real-time
 bound (10 s) instead of falling through. Wall-clock perf budgets take the
-best of a few runs so JIT and a loaded runner don't fail them. A test
+best of a few runs so JIT and a loaded runner don't fail them, and carry
+`[Category(TestCategories.Perf)]` (leave them out with
+`--treenode-filter "/*/*/*/*[Category!=Perf]"`). Allocation asserts go
+through the one `Allocations` helper at the test root: `MinOf` (warm-up,
+then the fewest bytes of several rounds) wherever the action can repeat,
+`In` for one measured stretch the test sets up itself. A test
 that still hangs fails by name after 60 s (assembly-wide TUnit
 `[Timeout]` in `TestAssemblySetup.cs`).
 
@@ -357,7 +474,9 @@ Add when the function under test has algebraic invariants
 (commutativity, monotonicity, bounded output range) that a hand-picked
 case set wouldn't catch. Seed the PRNG so failures reproduce.
 `ChartLayerControllerFuzzTests` runs 200 seeds locally and 600 in CI
-(`ONA_FUZZ_SEEDS`). Tests that drive single-threaded app code through
+(`ONA_FUZZ_SEEDS`), each count run twice: plain, and hostile (a chart
+flipping between vector and raster, engine resets, answers that land or
+are refused late). Tests that drive single-threaded app code through
 interleavings (the chart controller) run on `SingleThreadedExecutor`
 (`[TestExecutor<SingleThreadedExecutor>]`), one logical thread as in the
 browser: TUnit's thread pool otherwise runs the extra continuations of a
@@ -375,12 +494,15 @@ drop anchor at sundown.
 `OnaPlotter/wwwroot/js/*.test.js` (plus `js/__tests__/*.test.mjs`,
 `deploy/*.test.js`, `scripts/__tests__/`). Pure-JS modules (geoMath,
 geomPixels, markerLayer, popupHelpers, overzoomLayer, chartDownshift,
-chartStack, aisLayer, mapRotation, ...). node:test runner. `npm run
-lint` covers `OnaPlotter/wwwroot/js`, `deploy` and `scripts`.
+chartNativeZoom, tileRetry, chartStack, aisLayer, mapRotation, ...).
+node:test runner. `npm run lint` covers `OnaPlotter/wwwroot/js`, `deploy`,
+`scripts`, `docker/fake-radar`, `docker/fake-data` and the Playwright specs
+in `OnaPlotter.UiTests`.
 
 ```bash
 node --test OnaPlotter/wwwroot/js/*.test.js OnaPlotter/wwwroot/js/__tests__/*.test.mjs \
-  deploy/*.test.js scripts/__tests__/*.test.mjs
+  deploy/*.test.js scripts/__tests__/*.test.mjs docker/fake-data/*.test.mjs \
+  docker/fake-radar/*.test.mjs
 npm run lint
 ```
 
@@ -404,6 +526,14 @@ FUZZ_SEED=12345 npm run test:fuzz                   # 40 random clicks
 - `fuzz.spec.js` is a seeded-PRNG walk over safe interactive selectors
   (`.ctrl-btn`, `.chart-quick-chip`, `.vessel-row`, ...). Avoids
   destructive actions (route edit, MOB).
+- Feature specs cover the rest; CI's list is in the `e2e` job of
+  `.github/workflows/ci.yml`.
+- Specs select the chart through the `data-ona-*` DOM hooks
+  (`OnaPlotter.UiTests/README.md`, "DOM hooks"), never `leaflet-*`
+  classes, and import `test` from `./fixtures.js`: `MAP_ENGINE=gl`
+  runs them on another engine through `?mapEngine=`. A spec that
+  drives `leafletInterop.js` or finds a feature by its own element
+  calls `leafletOnly(why)`.
 - When fuzz finds a crash, reproduce with the logged `FUZZ_SEED`, fix
   the C#/JS root cause, then add the specific sequence as a named
   smoke test (so it becomes a regression case rather than a
@@ -437,6 +567,25 @@ Point OnaPlotter at it: edit `OnaPlotter/wwwroot/appsettings.json` ->
 `"SignalK": { "ServerUrl": "http://localhost:3000" }`, then
 `dotnet run --project OnaPlotter`. App on
 `http://localhost:5282/`.
+
+### Fake radar
+
+`FAKE_RADAR=1 scripts/dev-sk.sh up` (on by default in `bench`, where it
+starts in standby so loop runs carry no radar overlay;
+`FAKE_RADAR_POWER=transmit|standby|off` picks the power at start) serves a
+radar on the Radar API 3.4 routes through the `docker/fake-radar`
+provider plugin: a synthetic sweep (two targets, a coastline north of
+the scene centre, clutter), or a replay of
+`docker/fake-radar/capture.spokes` when that file exists, its spokes
+moved to the own position (the recorded one is logged once). Record one
+from the boat with `SIGNALK_PASSWORD=... node
+scripts/record-radar-spokes.mjs --server http://openplotter.local:3000
+--user ...` (or `--token`); it writes `docker/fake-radar/capture.spokes`
+unless `--out` says otherwise, through a `.partial` file renamed only
+when the recording succeeds. `*.spokes` is git-ignored repo-wide: a
+capture holds the boat's position. `node docker/fake-radar/smoke.mjs
+--server http://localhost:3000` decodes and paints the live feed with
+Ona's `radarProtobuf.js` / `radarPaint.js`.
 
 ### Plugins (anchor, tides, collision alerts, weather)
 
@@ -691,8 +840,11 @@ Overzoom is per chart:
 chart's `AllowUpscale`) and `overzoomLayer.js` (`withOverzoom`) applies
 them; the built-in OSM / OpenSeaMap opt out.
 
-**Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides,
-`radarLayer.js` paints. Status and range come from the v1 stream
+**Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides;
+in JS `radarLayer.js` composes the overlay, `radarPaint.js` paints,
+`radarSpokeSocket.js` owns the spoke socket (state policy and
+`OnSpokeStreamState`) and `radarHost.leaflet.js` puts canvas and rings
+on the Leaflet map. Status and range come from the v1 stream
 (`radars.*.controls.power|range` -> `RadarControlDeltaHandler` ->
 `RadarStateStore`); mayara publishes a control only on change, so a radar
 counts as followed once any value for it arrived on the current
@@ -710,7 +862,8 @@ heading (`NavigationData.HeadingTrueResolved`: true, else magnetic +
 variation, never COG or 0); per spoke the opt-in wire bearing, else angle
 + heading, else the wire bearing, else the spoke is not painted. JS
 reports `OnSpokeStreamState` (`connecting`, `live`, `stale`, `closed`,
-`noHeading`, `noFix`, `dropped`); 5 s without spokes, a socket close or a page
+`noHeading`, `noFix`, `dropped`; the GL chart adds `noGpu`, a picture its
+GPU made no room for, shown as NO OVERLAY); 5 s without spokes, a socket close or a page
 pause clears the canvas. A socket that stays silent for 30 s (accepted,
 or stuck in its handshake) is replaced at once, never backed off; a
 socket the server closes backs off, except a 1008 after spokes arrived
@@ -730,11 +883,12 @@ spokes carry their own antenna position.
 
 **Instrument readings go stale per path.** Position, SOG, COG (true /
 magnetic), heading (true / magnetic), the five wind paths, current set /
-drift, depth (keel / transducer / surface) and the anchor distance
-(`currentRadius`; `maxRadius` is a setting and never ages) are
+drift, depth (keel / transducer / surface), the anchor distance
+(`currentRadius`; `maxRadius` is a setting and never ages), the
+autopilot's state and targets and the rudder angle are
 `InstrumentChannel`s with a threshold each (`InstrumentFreshness`:
-position / COG / SOG, wind, depth and anchor distance 10 s, heading 5 s,
-current 30 s; every channel is lost at 30 s). State lives in
+position / COG / SOG, wind, depth, anchor distance, autopilot and rudder
+10 s, heading 5 s, current 30 s; every channel is lost at 30 s). State lives in
 `InstrumentReadings`. Not live (stale, withdrawn by a null delta, not
 heard since the tab resumed, or not yet confirmed) means the
 `NavigationData` getter reads null, so every display and the smoothed
@@ -753,9 +907,15 @@ shows north up (`ChartRotation`: "heading stale" / "position stale" chip from `F
 sets are state, changed only by a reading, a withdrawal,
 `RefreshFreshness` (run every 250 ms by `InstrumentFreshnessWatch` in
 `SignalkClient`, which answers a change with `OnDataChanged`) or
-`Resume` (`MainLayout.OnTabVisible`: iOS may have suspended the tab and
-its monotonic clock, so everything is aged by the missed wall-clock time
-and stale until fresh); a render never sees a value turn null mid-way.
+`Resume` (`MainLayout.OnTabVisible`, or `InstrumentFreshnessWatch` on a
+device that slept with the page showing, which the browser reports
+nowhere: iOS may have suspended the tab and its monotonic clock, so
+everything is aged by the missed wall-clock time and reads stale until
+fresh data arrives; what was queued during the sleep does not count as
+fresh, see `InstrumentReadings.Backlog`). Whatever must age through a sleep
+compares `ClockMoment`s, never one clock (the monotonic one may stand
+still, the wall clock may be set); a render never sees a value turn null
+mid-way.
 The clock is arrival time on the monotonic `TimeProvider` timestamp. The
 Signal K update `timestamp` is never a clock (hello offset, RTC-less Pi
 drift and tablet clock steps are the size of the thresholds); per
@@ -764,18 +924,21 @@ the same source is a replay and ignored, and after each subscribe
 (`BeginSubscription`, before the tiers are sent) a source's first
 reading is provisional, held (and shown stale) but live only once the
 same source sends a newer one, so neither a reconnect nor a cold start
-revives a dead sensor from the server's cache. A reading without a
-timestamp is live at once. A replay is the same timestamp AND value (a
-publisher with a frozen stamp stays live); a stamp older than the
-source's last by more than the channel's stale threshold is a server
-clock step, and the source starts
-afresh (provisional). A null withdraws a live value only from that
+revives a dead sensor from the server's cache. During the backlog of a
+resume nothing is live, and after it each source starts provisional as
+after a subscribe. Apart from the backlog, a reading without a timestamp
+is live at once. A replay is the same timestamp AND value (a publisher
+with a frozen stamp stays live); a stamp older than the source's last by
+more than the channel's stale threshold is a server clock step, and the
+source starts afresh (provisional). A null withdraws a live value only from that
 value's own `$source`. A provisional reading holds off "lost" for
 `InstrumentReadings.ProvisionalGrace` (5 s), so a wake or reconnect
 raises no POSITION / DEPTH LOST before the live update. `Resume` starts
-that grace for every channel that wasn't lost before the sleep; a channel
+that grace for every channel that wasn't lost before the sleep, unless it
+stayed silent since the `Resume` before (a second sleep right after the
+first may briefly show it lost); a channel
 lost when a subscription began gets none from its replay (its alarm stays
-up across reconnects) unless `Resume` aged it. A cold start's
+up across reconnects) unless `Resume` aged it and the link died in the sleep. A cold start's
 cached reading is lost 30 s after it arrived, unconfirmed ("age
 unknown"). SHALLOW judges live keel, live transducer, last-known keel,
 last-known transducer, live surface, last-known surface, in that order
@@ -783,7 +946,50 @@ last-known transducer, live surface, last-known surface, in that order
 anchor exempts own motion from "lost" only while the boat lies to it
 (`IsLyingToAnchor`: live `currentRadius` within the alarm radius, else
 the live fix within it of the anchor). The trail breaks
-at gaps longer than `OwnTrackRecorder.MaxTrailGap`.
+at gaps longer than `OwnTrackRecorder.MaxTrailGap`. A channel remembers
+every `$source` it heard in the last 10 minutes, however many.
+
+**A silent autopilot is dead or has nothing to say.** Many pilots repeat
+state and targets every second (N2K, SeaTalk, `signalk-autopilot`);
+others send them only when they change (Furuno, pypilot), and the server
+neither repeats nor drops them. So `InstrumentReadings.Report` learns per
+`$source` whether it repeats itself (3 unchanged readings over an
+unbroken run as long as the stale threshold). A repeater that fell silent
+is gone: "--" and "No live AP". Of one that never repeated itself the last
+word stays (`AutopilotStateReported`, `Reported(channel)`): dimmed, with
+a "Last reported" chip, never green, never an active mode button, since
+nobody can tell whether it still runs. A last reported heading target
+shows only in auto; in another mode it belongs to an earlier leg. Only
+the live getters (`AutopilotState`, `AutopilotTargetHeading`, ...) mean
+"now". The card and its Stby stay on screen once a pilot was heard, also
+while editing (`ap-unconfirmed`) unless its last word is standby or
+disabled: a silent pilot may still steer, one that repeated its standby and
+fell silent too. State names go through `AutopilotStates`.
+
+**C# radar pipeline (`Engine/Radar`, for the GL engine).** The same rules
+in C#: `RadarSpokeStream` (`ClientWebSocket`, behind the one-socket
+`IRadarSpokeTransport`), `RadarStreamStateMachine` (the
+`radarSpokeSocket.js` policy, reporting the `SpokeStreamState` strings),
+`RadarFrameProcessor` (`_onFrame`; the one owner of the spoke checks),
+`RadarSpokeDecoder`, `RadarPolarImage` (spokes x cells, dirty rows and
+zero-copy `RowRun`s, the `radarPaint.js` reduction and stamp rule;
+`TryCreate` refuses an unsupported geometry) and `RadarAntennaAnchor`
+(the antenna plausibility and 100 m rule). Unlike the JS, a hidden page
+keeps the picture: shown again it stays until its last spoke is 5 s old,
+never reported live before a new one. In the browser `ClientWebSocket` returns a
+1000 / 1005 close as a Close message but throws `WebSocketException`
+for any other code (1008 included) with `CloseStatus` still set;
+`RadarSpokeStream` reports both (pinned by `RadarSpokeStreamTests.Closes`
+over a scripted `WebSocket`), then answers a server's close with a close
+frame, bounded to 1 s. It carries the same cookie or
+`?token=` auth as the JS socket. `RadarCaptureOracleTests` replays
+`OnaPlotter.Tests/fixtures/radar/synthetic-sweep*.spokes.gz` against what
+the JS painted from them, cell by cell, and `RadarCanvasOracleTests`
+samples the result as the GL shader does against the JS canvas, frame by
+frame; `docker/fake-radar/cellOracle.test.mjs` fails
+once a JS paint change makes those fixtures stale. Regenerate them with
+`node docker/fake-radar/cellOracle.mjs` (command in that test), then make
+the C# follow.
 
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).
@@ -809,11 +1015,35 @@ position. `AnchorPanelReopenPolicy` reopens the Set-radius panel on the
 page-local first sighting of that state and remembers a Close per pin for
 this Map page visit only (not persisted: coming back to the chart reopens
 it, a deliberate bias towards not forgetting step 2).
+`AnchorDropFlow` (app-wide) owns our own drop until its position is on the
+stream: one drop at a time, on any page. In between, "no anchor" doesn't
+read as "raised elsewhere": the panel stays, Set works, and the Anchor
+button reads "Dropping..." and leads back to the panel. After 10 s on one
+link, or 30 s over several, without the position the panel closes and a
+pinned "NO anchor watch" stays until an anchor shows up or the helm drops
+again or taps it away. A drop without an answer (timeout, link lost) is
+waited for the same way; only a refusal ends it at once. While the link is
+down in the wait, a pinned notice says to treat it as no anchor watch. The
+wait does not survive a reload.
+The plugin's drop delta omits `maxRadius`, so the server keeps the previous
+radius while the plugin does no drag check. `AnchorDropFlow` therefore always
+raises first (the plugin accepts that without an anchor too): such a radius
+need not have reached us. If the raise fails, no drop is sent. That includes a
+server that can't write its settings: it answers with an error although the
+anchor is set until its next start, and the answer looks like any other
+failure. The raise may have ended a watch we had not heard of, so a drop that
+is refused or not sent also leaves a pinned "treat as NO anchor watch" while
+no anchor is seen. The raise resets the plugin's
+rode counter too: after an automatic drop that we had not seen, the automatic
+radius then comes only once more rode goes out.
 Not covered: a re-drop without a raise from another client (plugin web UI,
-freeboard). The plugin's drop delta omits `maxRadius`, so the server keeps
-the previous radius while the plugin does no drag check, and every client,
-Ona included, reads "armed". Not detectable from SK paths (a Move keeps the
-radius legitimately); needs the plugin to send `maxRadius: null` on drop.
+freeboard), which every client, Ona included, reads as "armed". Not
+detectable from SK paths (a Move keeps the radius legitimately); needs the
+plugin to send `maxRadius: null` on drop. Nor a radius that another client
+sets between our raise and our drop, with the same result. Nor a pin of an
+earlier drop that a stalled stream brings after ours was sent: it ends the
+wait, so if ours then never lands the pin goes as if raised elsewhere, without
+the notice.
 A first-arm Set-radius panel (opened for an anchor without a radius)
 re-checks `AnchorFirstArmGuard` right before the move PUT and again before
 the radius PUT, and closes ("Alarm radius was set elsewhere") instead of

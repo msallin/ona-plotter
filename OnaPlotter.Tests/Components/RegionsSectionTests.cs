@@ -163,6 +163,23 @@ public class RegionsSectionTests
     }
 
     [Test]
+    public async Task RegionWhoseDataIsNotValid_IsMarked()
+    {
+        var (ctx, _) = Context();
+        using (ctx)
+        {
+            var partial = Region("r2", "Reef");
+            partial.UnreadOutlines = ["[]"];
+            var cut = ctx.Render<RegionsSection>(p => p
+                .Add(x => x.Regions, new[] { Region("r1", "Bay"), partial, new SignalkRegion { Id = "r3", Name = "Rocks" } }));
+            Expand(cut);
+
+            await Assert.That(string.Join(",", cut.FindAll(".radar-status-nodata").Select(c => c.TextContent.Trim())))
+                .IsEqualTo("PARTIAL,NO OUTLINE");
+        }
+    }
+
+    [Test]
     public async Task VisibleToggle_InvokesCallback()
     {
         bool? received = null;

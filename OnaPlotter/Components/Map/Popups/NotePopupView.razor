@@ -1,0 +1,35 @@
+@* A note's popup on the GL chart (noteLayer.js buildNotePopupHtml): title,
+   the description with its line breaks, position, creation, and Go / Edit /
+   Share / Delete, the waypoint popup's grid. *@
+@using OnaPlotter.Utilities
+@inject TimeProvider Time
+
+<div class="note-popup-inner">
+    <div class="note-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled)" : Popup.Title)</div>
+    @if (!string.IsNullOrEmpty(Popup.Description))
+    {
+        <div class="note-popup-body">@PopupLines.Render(Popup.Description)</div>
+    }
+    <div class="note-popup-meta">
+        <div><span class="note-popup-meta-label">Coords:</span> <code>@Format.LatLonDms(Popup.Lat, Popup.Lon, ", ")</code></div>
+        <div><span class="note-popup-meta-label">Created:</span> @PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone)</div>
+    </div>
+    <div class="note-popup-actions">
+        <button class="note-go-btn map-btn" type="button" title="Set this note's position as the navigation destination"
+                @onclick="() => Host.Call(p => p.NoteGoTo(Popup.Id), WhatGo)">Go</button>
+        <button class="note-edit-btn map-btn" type="button" title="Rename this note"
+                @onclick="() => Host.Call(p => p.NoteEdit(Popup.Id), WhatEdit)">Edit</button>
+        <button class="note-share-btn map-btn" type="button" title="Share this note via system share or copy to clipboard"
+                @onclick="() => Host.Call(p => p.NoteShare(Popup.Id), WhatShare)">Share</button>
+        <PopupConfirmButton CssClass="note-delete-btn map-btn"
+                            OnConfirm="() => Host.Call(p => p.DeleteNote(Popup.Id), WhatDelete)" />
+    </div>
+</div>
+
+@code {
+    private const string WhatGo = "note go", WhatEdit = "note edit", WhatShare = "note share", WhatDelete = "note delete";
+
+    [Parameter, EditorRequired] public NotePopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+}

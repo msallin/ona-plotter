@@ -1,0 +1,307 @@
+@using System.Globalization
+@using Microsoft.Extensions.Logging
+@using Microsoft.JSInterop
+@using OnaPlotter.Services
+@using OnaPlotter.Services.Js
+@using OnaPlotter.Services.Map
+@using OnaPlotter.Utilities
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject TimeProvider Time
+@inject ILogger<RelativePlotFallback> Logger
+
+@*
+    Stands in for the chart while its engine has no GPU context: a plain
+    2D canvas (relativePlot.js) draws the RelativePlotModel the page builds
+    each tick, and a text legend names the scale, the fix and AIS state,
+    every distress beacon and every active MOB.
+
+    Over the chart and under every tier the helm acts on (app.css
+    .relative-plot-fallback): the HUD, the controls, the topbar and the
+    alarm banner stay on top and usable. Input that lands on the fallback
+    itself stops there (relativePlot.js), so no gesture reaches the chart
+    hidden underneath; nothing in it is focusable.
+
+    The module is imported and the canvas attached on the first render,
+    hidden or not, so nothing has to load at the moment a context is lost
+    (maybe offline); a failed attach is retried with backoff. While hidden
+    nothing is pushed.
+*@
+<div @ref="_root" class="relative-plot-fallback" hidden="@(!Visible)" data-ona-relative-plot="@(Visible ? "shown" : "hidden")"
+     role="region" aria-label="Relative plot while the chart restarts">
+    <canvas @ref="_canvas" class="relative-plot-canvas" aria-hidden="true"></canvas>
+    @{
+        var secondary = SecondaryLines();
+        var plan = LegendPlan.For(Model.Mobs.Length + Model.Beacons.Length, secondary.Count);
+    }
+    <div @ref="_legend" class="relative-plot-legend@(DensityClass(plan.Density))">
+        @* Announced once when the fallback shows; the lines below change
+           every tick and stay silent (the alarm banner speaks for MOBs). *@
+        <div class="relative-plot-title" role="status" aria-live="polite">Chart restarting: relative plot</div>
+        @* Every MOB and beacon first, never folded away; the rest of the
+           lines only as far as the budget allows. *@
+        @foreach (var mob in Model.Mobs)
+        {
+            <div class="relative-plot-mob">@MobText(mob, Model.Shown)</div>
+        }
+        @foreach (var beacon in Model.Beacons)
+        {
+            <div class="relative-plot-mob">@BeaconText(beacon, Model.Shown)</div>
+        }
+        @for (int i = 0; i < plan.ShownSecondary; i++)
+        {
+            <div class="@secondary[i].Css">@secondary[i].Text</div>
+        }
+        @if (plan.Hidden > 0)
+        {
+            <div class="relative-plot-more">+@plan.Hidden more</div>
+        }
+    </div>
+</div>
+
+@code {
+    internal const string ModulePath = "./js/relativePlot.js";
+
+    /// <summary>First wait before re-trying a failed attach; doubled per
+    /// failure up to <see cref="MaxAttachRetry"/>.</summary>
+    internal static readonly TimeSpan FirstAttachRetry = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan MaxAttachRetry = TimeSpan.FromSeconds(30);
+
+    /// <summary>The picture to show. The page rebuilds it every tick while
+    /// the fallback is visible; a new <see cref="RelativePlotModel.Version"/>
+    /// is pushed to the canvas after the next render.</summary>
+    [Parameter, EditorRequired] public RelativePlotModel Model { get; set; } = null!;
+
+    /// <summary>Shown while the chart engine has no GPU context.</summary>
+    [Parameter] public bool Visible { get; set; }
+
+    private enum AttachOutcome { Attached, Retry, Stop }
+
+    private ElementReference _root;
+    private ElementReference _canvas;
+    private ElementReference _legend;
+    private IJSObjectReference? _module;
+    private bool _attached;
+    private bool _disposed;
+    private readonly CancellationTokenSource _lifetime = new();
+    // One log line per failing call until it succeeds again.
+    private readonly Dictionary<string, LogGate> _failures = [];
+    private int _pushedVersion = -1;
+    private bool _pushedVisible;
+    // Reused for the interop call; replaced only when the record's length
+    // changes.
+    private double[] _wire = [];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) _ = AttachLoopAsync(_lifetime.Token);
+        if (!_attached || !Visible)
+        {
+            _pushedVisible = false;
+            return;
+        }
+        // Re-pushed on showing even when unchanged: the canvas kept no
+        // picture while hidden (zero size).
+        if (_pushedVisible && Model.Version == _pushedVersion) return;
+        var packed = Model.Packed;
+        if (_wire.Length != packed.Length) _wire = new double[packed.Length];
+        packed.CopyTo(_wire);
+        _pushedVersion = Model.Version;
+        _pushedVisible = true;
+        await InvokeLoggedAsync("update", _wire);
+    }
+
+    /// <summary>Re-renders the fallback alone after the page rebuilt
+    /// <see cref="Model"/>, so a tick while the context is lost doesn't
+    /// re-render the whole page.</summary>
+    public Task RefreshAsync() => InvokeAsync(StateHasChanged);
+
+    /// <summary>Re-reads the palette after a night-mode or theme flip. The
+    /// renderer also follows the theme classes on its own.</summary>
+    public async Task RefreshPaletteAsync()
+    {
+        if (_attached) await InvokeLoggedAsync("refreshPalette");
+    }
+
+    private async Task AttachLoopAsync(CancellationToken ct)
+    {
+        var wait = FirstAttachRetry;
+        while (true)
+        {
+            var outcome = await TryAttachAsync();
+            if (outcome == AttachOutcome.Stop) return;
+            if (outcome == AttachOutcome.Attached)
+            {
+                // Push the picture the fallback may already be showing.
+                try { await InvokeAsync(StateHasChanged); }
+                catch (ObjectDisposedException) { }
+                return;
+            }
+            try { await Task.Delay(wait, Time, ct); }
+            catch (OperationCanceledException)
+            {
+                // Disposed while waiting to retry: the module may already
+                // be loaded; nothing is attached.
+                await ReleaseModuleAsync(attached: false);
+                return;
+            }
+            wait = wait * 2 < MaxAttachRetry ? wait * 2 : MaxAttachRetry;
+        }
+    }
+
+    private async Task<AttachOutcome> TryAttachAsync()
+    {
+        try
+        {
+            _module ??= await JS.ImportModuleAsync(ModulePath);
+            if (_disposed)
+            {
+                // Disposed while the module loaded: nothing to attach to.
+                await ReleaseModuleAsync(attached: false);
+                return AttachOutcome.Stop;
+            }
+            bool ok = await _module.InvokeAsync<bool>("attach", _canvas, _root, _legend);
+            if (_disposed)
+            {
+                await ReleaseModuleAsync(attached: ok);
+                return AttachOutcome.Stop;
+            }
+            if (!ok)
+            {
+                if (_failures.ShouldLog("attach"))
+                    Logger.LogWarning("Relative plot: the canvas has no 2D context yet; retrying");
+                return AttachOutcome.Retry;
+            }
+            _attached = true;
+            _failures.Recover("attach");
+            return AttachOutcome.Attached;
+        }
+        catch (JSDisconnectedException) { return AttachOutcome.Stop; }
+        catch (ObjectDisposedException) { return AttachOutcome.Stop; }
+        catch (JSException ex)
+        {
+            // The fallback failing must never reach the error UI: the alarm
+            // banner and HUD still carry the safety picture.
+            if (_failures.ShouldLog("attach"))
+                Logger.LogWarning(ex, "Relative plot: {Module} failed to load or attach; retrying", ModulePath);
+            return AttachOutcome.Retry;
+        }
+    }
+
+    /// <summary>A call on the attached renderer. A JS error is logged once
+    /// per episode and never reaches the page.</summary>
+    private async Task InvokeLoggedAsync(string identifier, params object?[] args)
+    {
+        try
+        {
+            await _module.InvokeVoidQuietAsync(identifier, args);
+            _failures.Recover(identifier);
+        }
+        catch (JSException ex)
+        {
+            if (_failures.ShouldLog(identifier))
+                Logger.LogWarning(ex, "Relative plot: {Call} failed; repeats are not logged until it works", identifier);
+        }
+    }
+
+    private async Task ReleaseModuleAsync(bool attached)
+    {
+        var renderer = _module;
+        _module = null;
+        _attached = false;
+        if (attached)
+        {
+            try { await renderer.InvokeVoidQuietAsync("detach", _canvas); }
+            catch (JSException ex)
+            {
+                if (_failures.ShouldLog("detach"))
+                    Logger.LogWarning(ex, "Relative plot: detach failed");
+            }
+        }
+        await renderer.DisposeQuietlyAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        // An attach still loading finds _disposed set and releases what it
+        // got; only an attached renderer is released here.
+        if (_attached) await ReleaseModuleAsync(attached: true);
+    }
+
+    /// <summary>The legend lines after the MOBs and beacons, in order: the
+    /// scale, then what is wrong with the picture.</summary>
+    private List<(string Css, string Text)> SecondaryLines()
+    {
+        var lines = new List<(string, string)>(4)
+        {
+            ("relative-plot-scale",
+                $"{OrientationText(Model.Orientation)} · range {Nm(Model.Range.RangeNm)} nm · rings {Nm(Model.Range.RingNm)} nm"),
+        };
+        if (!Model.HasOwnPosition) lines.Add(("relative-plot-warn", "No own position: nothing can be placed"));
+        else if (Model.PositionStale) lines.Add(("relative-plot-warn", "Position stale: relative to the last fix"));
+        if (Model.RotationFallback != ChartRotationFallback.None)
+            lines.Add(("relative-plot-warn", "North up \u00b7 " + RotationFallbackChip.Detail(Model.RotationFallback)));
+        if (Model.AisStale && Model.AisAge is TimeSpan aisAge) lines.Add(("relative-plot-warn", "AIS " + Age(aisAge) + " old"));
+        return lines;
+    }
+
+    internal static string DensityClass(LegendDensity density) => density switch
+    {
+        LegendDensity.Normal => "",
+        LegendDensity.Dense => " relative-plot-dense",
+        LegendDensity.Denser => " relative-plot-denser",
+        _ => throw new ArgumentOutOfRangeException(nameof(density), density, null),
+    };
+
+    internal static string OrientationText(RelativePlotOrientation o) => o switch
+    {
+        RelativePlotOrientation.North => "North up",
+        RelativePlotOrientation.Course => "Course up",
+        RelativePlotOrientation.Head => "Head up",
+        _ => throw new ArgumentOutOfRangeException(nameof(o), o, null),
+    };
+
+    /// <summary>A scale in nautical miles without trailing zeros.
+    /// <code>0.125 -> "0.125", 1.5 -> "1.5", 12 -> "12"</code></summary>
+    internal static string Nm(double nm) => nm.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>A true bearing as the helm reads it, the chart's way
+    /// (<see cref="ShownReference.Text"/>): magnetic with an "M" when the
+    /// helm prefers magnetic and the variation is known, else true with a
+    /// "T". <code>135, true -> "135°T"; 135, magnetic +10° -> "125°M"; 359.7, true -> "0°T"</code></summary>
+    internal static string Bearing(double trueDeg, ShownReference shown) =>
+        shown.Text(trueDeg * Math.PI / 180.0);
+
+    /// <summary>One MOB as the helm reads it off the plot.
+    /// <code>"MOB 135°T 0.23 nm · 4:30 ago"; unplaced: "MOB · position unknown · 4:30 ago"</code></summary>
+    internal static string MobText(in RelativePlotMob mob, ShownReference shown)
+    {
+        string since = mob.Elapsed is TimeSpan e ? " · " + Elapsed(e) + " ago" : "";
+        if (!mob.Placed) return "MOB · position unknown" + since;
+        return "MOB " + Bearing(mob.BearingDeg, shown) + " " + Format.Nm(mob.DistanceM) + " nm" + since;
+    }
+
+    /// <summary>A distress beacon on the plot.
+    /// <code>"AIS-MOB 045°T 0.32 nm"; unplaced: "AIS-MOB · position unknown relative to own boat"</code></summary>
+    internal static string BeaconText(in RelativePlotBeacon beacon, ShownReference shown) =>
+        beacon.Placed
+            ? "AIS-" + beacon.Category + " " + Bearing(beacon.BearingDeg, shown) + " " + Format.Nm(beacon.DistanceM) + " nm"
+            : "AIS-" + beacon.Category + " · position unknown relative to own boat";
+
+    /// <summary><code>4 min 30 s -> "4:30"; 1 h 2 min 5 s -> "1:02:05"</code></summary>
+    internal static string Elapsed(TimeSpan e) =>
+        e.TotalHours >= 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)e.TotalHours}:{e.Minutes:00}:{e.Seconds:00}")
+            : string.Create(CultureInfo.InvariantCulture, $"{e.Minutes}:{e.Seconds:00}");
+
+    /// <summary>How old the AIS picture is.
+    /// <code>20 s -> "20 s"; 2 min 5 s -> "2 min"; 3 h -> "180 min"</code></summary>
+    internal static string Age(TimeSpan age) =>
+        age < TimeSpan.FromMinutes(2)
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)age.TotalSeconds} s")
+            : string.Create(CultureInfo.InvariantCulture, $"{(int)age.TotalMinutes} min");
+}

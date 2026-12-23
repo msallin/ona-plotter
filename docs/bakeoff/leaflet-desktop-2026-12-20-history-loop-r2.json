@@ -1,0 +1,90 @@
+{
+  "schema": "ona-bench/1",
+  "engine": "leaflet",
+  "page": "history",
+  "mode": "loop",
+  "run": 2,
+  "device": "desktop",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7727.15 Safari/537.36",
+  "build": {
+    "hash": "ab4d9a9",
+    "configuration": "Release",
+    "runtime": "aot"
+  },
+  "swState": "cold",
+  "startedUtc": "2026-12-20T18:49:36.255+00:00",
+  "durationMs": 60024.3,
+  "viewport": {
+    "widthPx": 1760,
+    "heightPx": 983,
+    "dpr": 1
+  },
+  "frames": {
+    "count": 444,
+    "warmupMs": 5000,
+    "measuredMs": 55014.5,
+    "fpsP50": 9.990009990009954,
+    "fpsP5": 3.750937734433629,
+    "longOver50": 424,
+    "longOver100": 232,
+    "longOver100PerMinute": 253.0242027101946,
+    "workP50Ms": null,
+    "workP95Ms": null,
+    "longAnimationFrames": 420,
+    "longAnimationFrameBlockingMs": 467.36800000000005,
+    "truncated": false
+  },
+  "inputToPhoton": {
+    "pan": {
+      "count": 20,
+      "timeouts": 0,
+      "p50Ms": 164.70000004768372,
+      "p95Ms": 233.89999985694885,
+      "maxMs": 239.60000014305115,
+      "p95Failed": false
+    },
+    "pinch": {
+      "count": 20,
+      "timeouts": 0,
+      "p50Ms": 199,
+      "p95Ms": 283.5,
+      "maxMs": 504.40000009536743,
+      "p95Failed": false
+    }
+  },
+  "eventTiming": {
+    "count": 0,
+    "timeouts": 0,
+    "p50Ms": null,
+    "p95Ms": null,
+    "maxMs": null,
+    "p95Failed": false
+  },
+  "alarmEvalMaxMs": 17.3,
+  "coldStartMs": 2294.2000000476837,
+  "zoomJumpFirstFullFrameMs": 914.3000001907349,
+  "radarOverlaysLive": false,
+  "chartMaxZoom": 16,
+  "cameraTurned": false,
+  "charts": [
+    "osm",
+    "openseamap",
+    "ona-grid",
+    "ona-grid-overlay"
+  ],
+  "inputDispatch": "standard",
+  "memorySamples": [
+    {
+      "minute": 1,
+      "uaSpecificBytes": null,
+      "textureBytes": null,
+      "processRssBytes": null,
+      "jsHeapBytes": 31273155
+    }
+  ],
+  "contextLoss": null,
+  "contextLossApplicable": null,
+  "previousRunInterruptedUtc": null,
+  "consoleErrors": 0,
+  "notes": ""
+}

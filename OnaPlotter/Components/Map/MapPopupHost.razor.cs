@@ -1,0 +1,189 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Logging;
+using OnaPlotter.Components.Map.Popups;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Js;
+
+namespace OnaPlotter.Components.Map;
+
+/// <summary>
+/// The chart page's <see cref="IMapPopupHost"/>: one popup and one tooltip
+/// at a time, each a box the engine places (<c>data-ona-anchor</c>, its id).
+/// The popups' actions go to the page's own callbacks
+/// (<see cref="IMapPageCallbacks"/>, the Leaflet popups' <c>[JSInvokable]</c>s);
+/// a popup closes from its close button (where Leaflet's has one), from
+/// Escape inside it, from <see cref="ClosePopup()"/> (the page's Esc, an
+/// action that closes it), or when the engine closes it (a tap elsewhere, its
+/// feature gone). Focus is left where it is on open and close, as on
+/// Leaflet.
+/// <para>Calls from the engine come outside the renderer's dispatcher and
+/// are taken onto it; after the page leaves (<see cref="Dispose"/>) they are
+/// ignored.</para>
+/// </summary>
+public partial class MapPopupHost
+{
+    /// <summary>The page's callbacks: the popups' actions.</summary>
+    [Parameter, EditorRequired] public IMapPageCallbacks Callbacks { get; set; } = null!;
+
+    [Inject] private ILogger<MapPopupHost> Logger { get; set; } = null!;
+
+    private IMapPopupControl? _control;
+    private Shown<MapPopup>? _popup;
+    private Shown<MapTooltip>? _tooltip;
+    private bool _disposed;
+    private bool _dirty = true;
+
+    /// <summary>The id of the popup shown, or null: an action that closes its
+    /// popup once done takes it first (<see cref="ClosePopup(int?)"/>).</summary>
+    public int? PopupId => _popup?.Id;
+
+    /// <summary>What became of the popups' flag images.</summary>
+    internal FlagCache Flags { get; } = new();
+
+    // --- IMapPopupHost -----------------------------------------------------------------------
+
+    public void Attach(IMapPopupControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        _ = Dispatch(() => _control = control);
+    }
+
+    public void Detach(IMapPopupControl control) => _ = Dispatch(() =>
+    {
+        if (!ReferenceEquals(_control, control)) return;
+        _control = null;
+        if (_popup is null && _tooltip is null) return;
+        _popup = null;
+        _tooltip = null;
+        Render();
+    });
+
+    public void Show(int id, MapAnchored content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        _ = Dispatch(() =>
+        {
+            if (content is MapPopup popup) _popup = new Shown<MapPopup>(id, popup);
+            else if (content is MapTooltip tooltip) _tooltip = new Shown<MapTooltip>(id, tooltip);
+            else return;
+            Render();
+        });
+    }
+
+    public void Hide(int id) => _ = Dispatch(() =>
+    {
+        if (_popup?.Id == id) _popup = null;
+        else if (_tooltip?.Id == id) _tooltip = null;
+        else return;
+        Render();
+    });
+
+    // --- The popups' side ----------------------------------------------------------------------
+
+    /// <summary>Closes the popup shown, and tells the engine (an action that
+    /// closes it, the close button, Escape, the page's Esc).</summary>
+    public void ClosePopup()
+    {
+        if (_popup is not { } shown) return;
+        _popup = null;
+        Render();
+        _control?.Closed(shown.Id);
+    }
+
+    /// <summary>Closes popup <paramref name="id"/>, not one that replaced it
+    /// while an action ran.</summary>
+    public void ClosePopup(int? id)
+    {
+        if (id is not null && id == PopupId) ClosePopup();
+    }
+
+    /// <summary>Runs a popup action on the page's callbacks; one that throws
+    /// is logged (as the Leaflet popups' <c>.catch(() => {})</c>, which drops
+    /// it) and never reaches the error UI.</summary>
+    public async Task Call(Func<IMapPageCallbacks, Task> action, string what)
+    {
+        try { await action(Callbacks); }
+        catch (ObjectDisposedException) { }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Logger.LogHandledError($"[map] the popup's {what} failed", ex); }
+    }
+
+    /// <summary>A MOB's GO: the engine puts the position at the chart's
+    /// centre at <paramref name="minZoom"/> or closer.</summary>
+    public void ShowPosition(double lat, double lon, double minZoom) => _control?.ShowPosition(lat, lon, minZoom);
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        // Bare Escape, as the page's shortcuts take it.
+        if (e is { Key: "Escape", CtrlKey: false, AltKey: false, MetaKey: false }) ClosePopup();
+    }
+
+    public void Dispose() => _disposed = true;
+
+    // Only its own changes render the host: the page renders on every data
+    // tick and passes the same callbacks, which would re-render an open
+    // popup each time for nothing.
+    protected override bool ShouldRender()
+    {
+        if (!_dirty) return false;
+        _dirty = false;
+        return true;
+    }
+
+    // Asked for on every change: a popup's own action closes it from the
+    // child's event, which renders the child only.
+    private void Render()
+    {
+        _dirty = true;
+        StateHasChanged();
+    }
+
+    // Runs on the renderer's dispatcher; nothing after the page left. No
+    // caller waits for it, so what fails is logged here.
+    private async Task Dispatch(Action action)
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!_disposed) action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[map] the popup host failed to show a change", ex); }
+    }
+
+    // --- Chrome --------------------------------------------------------------------------------
+
+    /// <summary>A popup's outer box as its Leaflet popup's options give it:
+    /// its <c>data-ona-popup</c> kind, class, <c>maxWidth</c> and close
+    /// button (Leaflet's default unless the layer turns it off), and the name
+    /// a screen reader gives the dialog.</summary>
+    internal readonly record struct Chrome(string Kind, string ClassName, int MaxWidthPx, bool CloseButton, string Label);
+
+    internal static Chrome ChromeOf(MapPopup popup) => popup switch
+    {
+        AisPopup p => new("ais", "ais-popup", 420, false, p.Static.Title),
+        OwnBoatPopup => new("own-boat", "ais-popup", 260, false, "Own boat"),
+        WaypointPopup p => new("waypoint", "note-popup", 320, false, string.IsNullOrEmpty(p.Name) ? "Waypoint" : p.Name),
+        MobPopup => new("mob", "mob-popup", 280, true, "MOB"),
+        RoutePopup p => new("route", "route-popup", 320, true, string.IsNullOrEmpty(p.Name) ? "Route" : p.Name),
+        NotePopup p => new("note", "note-popup", 320, true, string.IsNullOrEmpty(p.Title) ? "Note" : p.Title),
+        RegionPopup p => new("region", "region-popup", 280, true, string.IsNullOrEmpty(p.Title) ? "Region" : p.Title),
+        AtonPopup p => new("aton", "", 300, true, p.Aton.Title),
+        MarinePoiPopup p => new("marine-poi", "", 300, true, string.IsNullOrEmpty(p.Poi.Name) ? p.Poi.Category.ToString() : p.Poi.Name),
+        _ => new("", "", 300, true, ""),
+    };
+
+    /// <summary>A tooltip's class (its Leaflet tooltip's <c>className</c>).</summary>
+    internal static string TooltipClassOf(MapTooltip tooltip) => tooltip switch
+    {
+        WaypointTooltip => "bearing-tooltip",
+        RouteVertexTooltip => "bearing-tooltip route-vertex-tooltip",
+        RouteWaypointTooltip => "route-wp-tooltip",
+        _ => "",
+    };
+
+    private sealed record Shown<T>(int Id, T Content);
+}

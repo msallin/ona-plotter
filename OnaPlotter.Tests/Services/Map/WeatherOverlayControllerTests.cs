@@ -116,4 +116,38 @@ public class WeatherOverlayControllerTests
 
         await Assert.That(settings.WeatherOverlayOpacity).IsEqualTo(0.8);
     }
+
+    [Test]
+    public async Task Reset_Re_Adds_The_Overlay_At_The_Opacity_It_Shows()
+    {
+        // The helm is mid-drag on the opacity slider (previewed, not yet
+        // persisted) when the context is lost: the restored overlay keeps
+        // the previewed 30 %, not the stored 60 %.
+        var js = new RecordingJsRef();
+        var settings = new FakeSettings { WeatherOverlayOpacity = 0.6 };
+        var ctrl = new WeatherOverlayController(new MapOverlaysJs(js), settings);
+        await ctrl.ToggleAsync(true);
+        await ctrl.PreviewOpacityAsync(30);
+
+        var first = await js.WireOf(ctrl.ResetAsync);
+        var second = await js.WireOf(ctrl.ResetAsync);
+
+        await Assert.That(first.Length).IsEqualTo(1);
+        await Assert.That(first[0]).StartsWith("setWeatherOverlay[\"https://tilecache.rainviewer.com/");
+        await Assert.That(first[0]).EndsWith(",0.3]");
+        await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Reset_Sends_Nothing_While_The_Overlay_Is_Off()
+    {
+        var js = new RecordingJsRef();
+        var ctrl = new WeatherOverlayController(new MapOverlaysJs(js), new FakeSettings());
+        await ctrl.ToggleAsync(true);
+        await ctrl.ToggleAsync(false);
+
+        await Assert.That(await js.WireOf(ctrl.ResetAsync)).IsEmpty();
+        await Assert.That(await js.WireOf(new WeatherOverlayController(new MapOverlaysJs(js), new FakeSettings()).ResetAsync))
+            .IsEmpty();
+    }
 }

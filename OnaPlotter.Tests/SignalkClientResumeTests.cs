@@ -1,0 +1,716 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Signalk;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>
+/// <see cref="SignalkClient.OnResumed"/> on a live receive loop against a
+/// local websocket server: a page back from the background finds out within
+/// seconds whether its link still lives, only a dead one is replaced, and
+/// nothing from before the sleep reads live. The client runs on a fake
+/// clock, so only the socket itself takes real time.
+/// </summary>
+public class SignalkClientResumeTests
+{
+    private static readonly TimeSpan FirstBackoff = TimeSpan.FromSeconds(1);
+
+    [Test]
+    public async Task A_Link_That_Does_Not_Answer_Is_Made_Again_At_Once()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+
+        await rig.HearsAsync(server, connection: 2);
+        await Assert.That(rig.Logged("No answer after a resume from SignalK for 2s - presuming a dead link, reconnecting in 0ms")).IsTrue();
+    }
+
+    [Test]
+    public async Task What_Waited_In_The_Browser_Does_Not_Prove_The_Link()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit / 2);
+        await rig.HearsAsync(server, connection: 1);
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit / 2);
+
+        await server.Connections(2);
+    }
+
+    [Test]
+    public async Task A_Link_That_Answers_Outlasts_The_Resume_However_Quiet_It_Is()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        await rig.HearsAnswerAsync(server, connection: 1, query: 1);
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+        rig.StaysAwake(StreamWatchdog.ReceiveLimit / 2);
+
+        await rig.HearsAsync(server, connection: 1);
+    }
+
+    [Test]
+    public async Task Only_The_Answer_To_The_Last_Resume_Counts()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        rig.Clock.Advance(InstrumentFreshnessWatch.SameResume);
+        rig.Client.OnResumed();
+        // It waited in the browser during the second sleep.
+        await rig.HearsAnswerAsync(server, connection: 1, query: 1);
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+
+        await server.Connections(2);
+    }
+
+    [Test]
+    public async Task A_Link_Closed_During_The_Check_Is_Made_Again_At_Once()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        await server.CloseAsync(connection: 1);
+
+        // The clock stands still, so no backoff ran out.
+        await rig.HearsAsync(server, connection: 2);
+    }
+
+    [Test]
+    public async Task A_Handshake_Without_An_Answer_Is_Replaced_And_The_Next_One_Has_Its_Limit()
+    {
+        await using var server = StreamServer.Started(hangs: 2);
+        await using var rig = await Rig.StartAsync(server);
+        await server.Connections(1);
+
+        rig.Client.OnResumed();
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+        await server.Connections(2);
+        rig.StaysAwake(StreamWatchdog.HandshakeLimit);
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        rig.Clock.Advance(FirstBackoff);
+
+        await rig.HearsAsync(server, connection: 3);
+        await Assert.That(rig.Logged("No answer to the connect from SignalK for 30s")).IsTrue();
+    }
+
+    /// <summary>A handshake as the browser ends a cancelled one: not with an
+    /// <see cref="OperationCanceledException"/>.</summary>
+    private static async Task<WebSocket> AbortedWhenCancelled(Uri url, CancellationToken cancel)
+    {
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = cancel.Register(cancelled.SetResult);
+        await cancelled.Task;
+        throw new WebSocketException("aborted");
+    }
+
+    [Test]
+    public async Task A_Handshake_Aborted_At_Its_Limit_Is_Logged_As_Unanswered()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.StartAsync(server, AbortedWhenCancelled);
+
+        rig.StaysAwake(StreamWatchdog.HandshakeLimit);
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+
+        await Assert.That(rig.Logged("No answer to the connect from SignalK for 30s")).IsTrue();
+        await Assert.That(rig.Logged("connection lost")).IsFalse();
+    }
+
+    [Test]
+    public async Task Disposing_During_The_Handshake_Ends_It()
+    {
+        await using var server = StreamServer.Started();
+        int handshakes = 0;
+        await using var rig = await Rig.StartAsync(server, (url, cancel) =>
+        {
+            handshakes++;
+            return AbortedWhenCancelled(url, cancel);
+        });
+
+        await rig.DisposeAsync();
+        rig.StaysAwake(StreamWatchdog.HandshakeLimit);
+
+        await Assert.That(handshakes).IsEqualTo(1);
+        await Assert.That(rig.Logged("reconnecting")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Refused_Replacement_Waits_Out_The_Usual_Backoff()
+    {
+        await using var server = StreamServer.Started(refuses: 2);
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await Assert.That(server.Count).IsEqualTo(2);
+        rig.Clock.Advance(FirstBackoff);
+
+        await rig.HearsAsync(server, connection: 3);
+    }
+
+    [Test]
+    public async Task A_Reconnect_Waiting_Out_Its_Backoff_Goes_Now()
+    {
+        await using var server = StreamServer.Started(refuses: 1);
+        await using var rig = await Rig.StartAsync(server);
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+
+        rig.Client.OnResumed();
+
+        // The clock stands still: only the resume can have ended the wait.
+        await rig.HearsAsync(server, connection: 2);
+    }
+
+    [Test]
+    public async Task A_Server_That_Stays_Away_Is_Asked_Ever_Less_Often_Up_To_Every_30s()
+    {
+        var server = StreamServer.Started();
+        await server.DisposeAsync();
+        await using var rig = await Rig.StartAsync(server);
+
+        foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
+        {
+            await rig.Clock.WaitForTimerAsync(TimeSpan.FromSeconds(seconds), 1);
+            rig.StaysAwake(TimeSpan.FromSeconds(seconds));
+        }
+        // Six handshakes had a limit as long as the capped wait.
+        await rig.Clock.WaitForTimerAsync(TimeSpan.FromSeconds(30), 7);
+        await Assert.That(rig.Logged("reconnecting in 30000ms")).IsTrue();
+        rig.StaysAwake(TimeSpan.FromSeconds(30));
+        await rig.Clock.WaitForTimerAsync(TimeSpan.FromSeconds(30), 9);
+    }
+
+    [Test]
+    public async Task The_Check_Of_A_Link_Dropped_For_A_New_Address_Does_Not_Touch_The_Next()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        server.ChangeBaseUrl();
+        await rig.HearsAsync(server, 2, Wind(1, 5));
+        await rig.HearsAsync(server, 2, Wind(2, 6));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsEqualTo(6.0);
+        rig.StaysAwake(StreamWatchdog.ReceiveLimit / 2);
+
+        await rig.HearsAsync(server, connection: 2);
+    }
+
+    [Test]
+    public async Task Disposing_During_The_Check_Ends_It()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.OnResumed();
+        await rig.DisposeAsync();
+        rig.StaysAwake(StreamWatchdog.ReceiveLimit);
+
+        await Assert.That(server.Count).IsEqualTo(1);
+        await Assert.That(rig.Logged("presuming a dead link")).IsFalse();
+    }
+
+    [Test]
+    public async Task What_Waited_In_The_Browser_Does_Not_Read_Live()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        await rig.HearsAsync(server, 1, Wind(1, 5));
+        await rig.HearsAsync(server, 1, Wind(2, 6));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsEqualTo(6.0);
+        rig.Clock.Advance(TimeSpan.FromSeconds(6));
+        await Assert.That(rig.Client.IsDataStale).IsTrue();
+
+        rig.Client.OnResumed();
+        await rig.HearsAsync(server, 1, Wind(3, 7));
+        await rig.HearsAsync(server, 1, Wind(4, 8));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsNull();
+        await Assert.That(rig.Client.IsDataStale).IsTrue();
+
+        await rig.HearsAnswerAsync(server, connection: 1, query: 1);
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsNull();
+        await Assert.That(rig.Client.IsDataStale).IsFalse();
+        // The last value the server kept while its socket was full.
+        await rig.HearsAsync(server, 1, Wind(5, 9));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsNull();
+        await rig.HearsAsync(server, 1, Wind(6, 10));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsEqualTo(10.0);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Sleep_With_The_Page_Showing_Is_Taken_For_A_Resume(bool aMessageComesFirst)
+    {
+        // The browser says nothing. Whichever comes first after waking sees
+        // it: a message that waited meanwhile, or the freshness check.
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        await rig.HearsAsync(server, 1, Wind(1, 5));
+        await rig.HearsAsync(server, 1, Wind(2, 6));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsEqualTo(6.0);
+        int told = 0;
+        rig.Client.OnDataChanged += () => told++;
+
+        rig.Clock.Sleeps(TimeSpan.FromMinutes(5));
+        if (aMessageComesFirst)
+        {
+            await rig.HearsAsync(server, 1, Wind(3, 7));
+            await rig.HearsAsync(server, 1, Wind(4, 8));
+        }
+        else
+        {
+            rig.Clock.Advance(InstrumentFreshnessWatch.CheckInterval);
+        }
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsNull();
+        await Assert.That(rig.Client.IsDataStale).IsTrue();
+        await Assert.That(told).IsGreaterThan(0);
+
+        await rig.HearsAnswerAsync(server, connection: 1, query: 1);
+        await rig.HearsAsync(server, 1, Wind(5, 9));
+        await rig.HearsAsync(server, 1, Wind(6, 10));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsEqualTo(10.0);
+    }
+
+    [Test]
+    [Arguments(-10)]
+    [Arguments(10)]
+    public async Task A_Server_Clock_That_Was_Set_Is_Read_Again_On_A_New_Link(int minutes)
+    {
+        const string ship = "vessels.urn:mrn:imo:mmsi:222222222", silentShip = "vessels.urn:mrn:imo:mmsi:333333333";
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        var ahead = TimeSpan.Zero;
+        string Stamp(double minutesAgo = 0) => (rig.Clock.GetUtcNow() + ahead - TimeSpan.FromMinutes(minutesAgo))
+            .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        string Hello() => $$$"""{"name":"signalk-server","version":"2.13.0","self":"vessels.self","timestamp":"{{{Stamp()}}}"}""";
+        string At(string context, string stamp, string value) =>
+            $$"""{"context":"{{context}}","updates":[{"$source":"n2k","timestamp":"{{stamp}}","values":[{{value}}]}]}""";
+        string Ship(string context, string stamp, double latitude) =>
+            At(context, stamp, $$$"""{"path":"navigation.position","value":{"latitude":{{{latitude}}},"longitude":11}}""");
+        string Gust(double speed) =>
+            At("vessels.self", Stamp(), $$"""{"path":"{{SkPaths.Environment.Wind.SpeedTrue}}","value":{{speed}}}""");
+        await rig.HearsAsync(server, 1, Hello());
+        await rig.HearsAsync(server, 1, Gust(5));
+        await rig.HearsAsync(server, 1, Ship(ship, Stamp(), 54.0));
+
+        ahead = TimeSpan.FromMinutes(minutes);
+        for (int i = 0; i < ServerClockWatch.ConfirmedAfter.TotalSeconds; i++)
+        {
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            await rig.HearsAsync(server, 1, Gust(6 + i));
+        }
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        await server.SendAsync(1, Gust(20));
+
+        // The clock stands still: no backoff.
+        await rig.HearsAsync(server, 2, Hello());
+        await rig.HearsAsync(server, 2, Ship(ship, Stamp(), 54.1));
+        await rig.HearsAsync(server, 2, Ship(silentShip, Stamp(minutesAgo: 8), 54.2));
+        var now = rig.Clock.GetUtcNow().UtcDateTime;
+        var held = rig.Ais.GetVessels().OrderBy(v => v.Latitude).ToList();
+        await Assert.That(held.Select(v => v.Latitude)).IsEquivalentTo(new double?[] { 54.1, 54.2 });
+        await Assert.That(now - held[0].PositionUpdatedUtc).IsEqualTo(TimeSpan.Zero);
+        await Assert.That(now - held[1].PositionUpdatedUtc).IsEqualTo(TimeSpan.FromMinutes(8));
+    }
+
+    [Test]
+    public async Task A_Hello_That_Waited_Through_A_Sleep_Is_Asked_For_Again()
+    {
+        const string ship = "vessels.urn:mrn:imo:mmsi:222222222";
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        string Stamp() => rig.Clock.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        string Hello() => $$"""{"name":"signalk-server","version":"2.13.0","self":"vessels.self","timestamp":"{{Stamp()}}"}""";
+        string fix = $$$"""{"context":"{{{ship}}}","updates":[{"$source":"n2k","timestamp":"{{{Stamp()}}}","values":[{"path":"navigation.position","value":{"latitude":54,"longitude":11}}]}]}""";
+        string before = Hello();
+        rig.Clock.Sleeps(TimeSpan.FromMinutes(8));
+        await server.SendAsync(1, before);
+
+        await rig.HearsAsync(server, 2, Hello());
+        await rig.HearsAsync(server, 2, fix);
+
+        await Assert.That(rig.Clock.GetUtcNow().UtcDateTime - rig.Ais.GetVessels().Single().PositionUpdatedUtc)
+            .IsEqualTo(TimeSpan.FromMinutes(8));
+    }
+
+    [Test]
+    public async Task A_Server_Alarm_Is_Back_With_The_Replaced_Link()
+    {
+        const string path = "notifications.tanks.fuel.0.level";
+        string alarm = Delta($$$"""{"path":"{{{path}}}","value":{"state":"alarm","message":"low","method":["visual"]}}""", 1);
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        await rig.HearsAsync(server, 1, alarm);
+        await Assert.That(rig.Alarms.Contains(path)).IsTrue();
+
+        rig.Client.OnResumed();
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+        await rig.HearsAsync(server, 2);
+        await Assert.That(rig.Alarms.Contains(path)).IsFalse();
+        await rig.HearsAsync(server, 2, alarm);
+
+        await Assert.That(rig.Alarms.Contains(path)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task An_Arrival_That_Waited_In_The_Browser_Moves_The_Route_Only_From_The_Servers_Leg(bool linkLives)
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        rig.Client.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+        rig.Client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        var course = new CourseOnLeg3();
+        rig.Client.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
+        rig.Client.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        using var advance = new AutoAdvanceService(rig.Client, new FakeSettings { AutoAdvanceWaypoints = true },
+            course, AlarmManagerFactory.Create([], rig.Clock), rig.Alarms, new ToastService(rig.Clock), rig.Clock);
+
+        rig.Client.OnResumed();
+        await rig.HearsAsync(server, 1, Delta("""{"path":"navigation.course.calcValues.arrivalCircleEntered","value":true}""", 1));
+        await Assert.That(course.Calls).IsEmpty();
+        if (linkLives) await rig.HearsAnswerAsync(server, connection: 1, query: 1);
+        else rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+        int connection = linkLives ? 1 : 2;
+        await server.Connections(connection);
+        await rig.HearsAsync(server, connection, Wind(2, 5));
+        rig.Clock.Advance(AutoAdvanceService.LiveSettle);
+
+        await Assert.That(course.Calls).IsEquivalentTo(["asked", "pointIndex=4"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    private sealed class CourseOnLeg3 : ICourseApi
+    {
+        public List<string> Calls { get; } = [];
+        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default)
+        {
+            Calls.Add("asked");
+            return Task.FromResult(ApiResult<ActiveRoutePoint?>.Ok(new("/resources/routes/a", 3, false)));
+        }
+        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
+        {
+            Calls.Add($"pointIndex={pointIndex}");
+            return Task.FromResult(ApiResult.Ok);
+        }
+        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => throw new InvalidOperationException();
+        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => throw new InvalidOperationException();
+        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => throw new InvalidOperationException();
+        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => throw new InvalidOperationException();
+    }
+
+    private static string Wind(int second, double speed) =>
+        Delta($$"""{"path":"{{SkPaths.Environment.Wind.SpeedTrue}}","value":{{speed}}}""", second);
+
+    private static string Delta(string value, int second) =>
+        $$"""{"context":"vessels.self","updates":[{"$source":"n2k","timestamp":"2026-01-01T00:00:0{{second}}.000Z","values":[{{value}}]}]}""";
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        private readonly HttpClient _http = new(new NotFound());
+        private readonly LogFactory _log = new();
+        private bool _disposed;
+
+        private Rig(StreamServer server, Func<Uri, CancellationToken, Task<WebSocket>> connect)
+        {
+            Client = new SignalkClient(
+                baseUrl: server,
+                loggerFactory: _log,
+                data: new NavigationData(Clock),
+                track: new TrackBuffer(Clock),
+                ais: Ais = new AisStore(Clock),
+                http: _http,
+                settings: new FakeSettings(),
+                serverNotifs: Alarms,
+                atons: new AtonStore(),
+                radarState: new RadarStateStore(Clock),
+                time: Clock,
+                tokens: null,
+                connect: connect);
+        }
+
+        public SleepingTimeProvider Clock { get; } = new();
+        public ServerNotificationStore Alarms { get; } = new();
+        public AisStore Ais { get; }
+        public SignalkClient Client { get; }
+
+        /// <param name="server">Where the client connects to.</param>
+        /// <param name="connect">Stands in for its handshake.</param>
+        public static async Task<Rig> StartAsync(StreamServer server,
+            Func<Uri, CancellationToken, Task<WebSocket>>? connect = null)
+        {
+            var rig = new Rig(server, connect ?? WebSocketCancellation.ConnectClientAsync);
+            await rig.Client.StartAsync();
+            return rig;
+        }
+
+        /// <summary>A client whose first link has brought a message.</summary>
+        public static async Task<Rig> OnLinkAsync(StreamServer server)
+        {
+            var rig = await StartAsync(server);
+            await rig.HearsAsync(server, connection: 1);
+            return rig;
+        }
+
+        /// <summary>Time passes with the page's timers running; one jump
+        /// of the clock would read as a sleep.</summary>
+        public void StaysAwake(TimeSpan time)
+        {
+            var step = InstrumentFreshnessWatch.UnwatchedBySleep / 2;
+            for (; time > step; time -= step) Clock.Advance(step);
+            Clock.Advance(time);
+        }
+
+        /// <summary>The server sends <paramref name="message"/> on its
+        /// <paramref name="connection"/>-th connection, which is the newest,
+        /// and the client has worked on it.</summary>
+        public async Task HearsAsync(StreamServer server, int connection, string? message = null)
+        {
+            const string empty = """{"context":"vessels.self","updates":[]}""";
+            var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnRaw(string raw) { if (raw == empty) heard.TrySetResult(); }
+            Client.OnRawMessage += OnRaw;
+            // The raw event comes before the work on a message, so the empty
+            // one behind it tells that the work is done.
+            if (message is not null) await server.SendAsync(connection, message);
+            await server.SendAsync(connection, empty);
+            await heard.Task.WaitAsync(StreamServer.Patience);
+            Client.OnRawMessage -= OnRaw;
+            await Assert.That(server.Count).IsEqualTo(connection);
+        }
+
+        /// <summary>The server answers the <paramref name="query"/>-th
+        /// request query of that connection, and the client has worked on
+        /// the answer.</summary>
+        public async Task HearsAnswerAsync(StreamServer server, int connection, int query) =>
+            await HearsAsync(server, connection,
+                $$"""{"requestId":"{{await server.QueryIdAsync(connection, query)}}","statusCode":404}""");
+
+        public bool Logged(string part)
+        {
+            lock (_log.Lines) return _log.Lines.Any(l => l.Contains(part, StringComparison.Ordinal));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            await Client.DisposeAsync();
+            _http.Dispose();
+        }
+
+        private sealed class NotFound : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+
+        // Written from the receive loop's threads while the test reads.
+        private sealed class LogFactory : ILoggerFactory, ILogger
+        {
+            public List<string> Lines { get; } = [];
+            public ILogger CreateLogger(string categoryName) => this;
+            public void AddProvider(ILoggerProvider provider) { }
+            public void Dispose() { }
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                lock (Lines) Lines.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    /// <summary>A Signal K stream that says nothing of its own: it sends
+    /// only what the test asks for.</summary>
+    private sealed class StreamServer : ISignalKBaseUrl, IAsyncDisposable
+    {
+        /// <summary>Only a broken client waits this long.</summary>
+        public static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
+
+        private HttpListener _listener = new();
+        private readonly CancellationTokenSource _stop = new();
+        private readonly List<WebSocket?> _sockets = [];
+        private readonly List<(int Connection, string Id)> _queries = [];
+        private int _port;
+        private int _hangs;
+        private int _refuses;
+
+        /// <param name="hangs">The first handshakes that get no answer.</param>
+        /// <param name="refuses">The handshake, counted from 1, that is
+        /// turned away.</param>
+        public static StreamServer Started(int hangs = 0, int refuses = 0)
+        {
+            var server = new StreamServer { _hangs = hangs, _refuses = refuses };
+            server.Listen();
+            _ = server.AcceptAsync();
+            return server;
+        }
+
+        // HttpListener picks no free port itself, so another test may take
+        // the one found here before the listener has it.
+        private void Listen()
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                using (var probe = new TcpListener(IPAddress.Loopback, 0))
+                {
+                    probe.Start();
+                    _port = ((IPEndPoint)probe.LocalEndpoint).Port;
+                }
+                _listener.Prefixes.Add($"http://127.0.0.1:{_port}/");
+                try
+                {
+                    _listener.Start();
+                    return;
+                }
+                catch (HttpListenerException) when (attempt < 10)
+                {
+                    // The failed start disposed it.
+                    _listener = new HttpListener();
+                }
+            }
+        }
+
+        public string BaseUrl => $"http://127.0.0.1:{_port}";
+        public Uri StreamUri(string subscribe = "none") => new($"ws://127.0.0.1:{_port}/signalk/v1/stream?subscribe={subscribe}");
+        public event Action? OnBaseUrlChanged;
+        public string Combine(string path) => BaseUrl + path;
+        public void ChangeBaseUrl() => OnBaseUrlChanged?.Invoke();
+
+        /// <summary>Handshakes seen so far.</summary>
+        public int Count
+        {
+            get { lock (_sockets) return _sockets.Count; }
+        }
+
+        public Task Connections(int count) => Until(() => Count >= count);
+
+        public async Task SendAsync(int connection, string text) =>
+            await (await SocketAsync(connection)).SendAsync(
+                Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, _stop.Token);
+
+        public async Task CloseAsync(int connection) =>
+            await (await SocketAsync(connection)).CloseOutputAsync(
+                WebSocketCloseStatus.EndpointUnavailable, null, _stop.Token);
+
+        /// <summary>The id of the <paramref name="n"/>-th request query on
+        /// that connection.</summary>
+        public async Task<string> QueryIdAsync(int connection, int n)
+        {
+            string? id = null;
+            await Until(() =>
+            {
+                lock (_queries) id = _queries.Where(q => q.Connection == connection).ElementAtOrDefault(n - 1).Id;
+                return id is not null;
+            });
+            return id!;
+        }
+
+        private async Task<WebSocket> SocketAsync(int connection)
+        {
+            WebSocket? socket = null;
+            await Until(() =>
+            {
+                lock (_sockets) socket = _sockets.Count >= connection ? _sockets[connection - 1] : null;
+                return socket is not null;
+            });
+            return socket!;
+        }
+
+        private async Task ReadAsync(int connection, WebSocket socket)
+        {
+            // Larger than any message of the client.
+            var buffer = new byte[64 * 1024];
+            try
+            {
+                while (true)
+                {
+                    int length = 0;
+                    ValueWebSocketReceiveResult part;
+                    do
+                    {
+                        part = await socket.ReceiveAsync(buffer.AsMemory(length), _stop.Token);
+                        length += part.Count;
+                    } while (!part.EndOfMessage);
+                    if (part.MessageType == WebSocketMessageType.Close) return;
+                    using var message = JsonDocument.Parse(buffer.AsMemory(0, length));
+                    if (!message.RootElement.TryGetProperty("query", out var query) || !query.GetBoolean()) continue;
+                    lock (_queries) _queries.Add((connection, message.RootElement.GetProperty("requestId").GetString()!));
+                }
+            }
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { }
+        }
+
+        private async Task AcceptAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    var context = await _listener.GetContextAsync();
+                    int n;
+                    lock (_sockets)
+                    {
+                        _sockets.Add(null);
+                        n = _sockets.Count;
+                    }
+                    if (n <= _hangs) continue;
+                    if (n == _refuses)
+                    {
+                        context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+                        context.Response.Close();
+                        continue;
+                    }
+                    var socket = (await context.AcceptWebSocketAsync(null)).WebSocket;
+                    lock (_sockets) _sockets[n - 1] = socket;
+                    _ = ReadAsync(n, socket);
+                }
+            }
+            catch (Exception) when (_stop.IsCancellationRequested) { }
+        }
+
+        private static async Task Until(Func<bool> done)
+        {
+            var waited = Stopwatch.StartNew();
+            while (!done())
+            {
+                if (waited.Elapsed > Patience) throw new TimeoutException($"not within {Patience.TotalSeconds} s");
+                await Task.Delay(5);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            lock (_sockets) foreach (var socket in _sockets) socket?.Abort();
+            _listener.Close();
+        }
+    }
+}

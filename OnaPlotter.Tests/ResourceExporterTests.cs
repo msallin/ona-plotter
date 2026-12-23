@@ -84,19 +84,16 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task RouteGpx_PointMeta_NameThenDesc_ByRawIndex()
+    public async Task RouteGpx_PointMeta_NameThenDesc()
     {
-        // The middle position is unreadable: the third point must keep
-        // the third meta entry (its numbered name WP3 is left out).
-        var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.6], [8.7, 47.6]],
-            """[{"name":"Buoy A","description":"red can"},{"name":"Lost","description":"lost"},{"name":"WP3","description":"Reef & <rocks>"}]""");
+        // The numbered name WP3 is left out.
+        var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.6, 47.5], [8.7, 47.6]],
+            """[{"name":"Buoy A","description":"red can"},null,{"name":"WP3","description":"Reef & <rocks>"}]""");
 
         var gpx = ResourceExporter.RouteGpx(route)!;
 
         await Assert.That(gpx).Contains("<name>Buoy A</name>\n      <desc>red can</desc>");
         await Assert.That(gpx).Contains("<rtept lat=\"47.600000\" lon=\"8.700000\">\n      <desc>Reef &amp; &lt;rocks&gt;</desc>");
-        await Assert.That(gpx).DoesNotContain("lost");
-        await Assert.That(gpx).DoesNotContain("Lost");
         await Assert.That(gpx).DoesNotContain("WP3");
     }
 
@@ -119,36 +116,39 @@ public class ResourceExporterTests
     [Test]
     [Arguments("[8.6,null]")]
     [Arguments("[\"x\",47.5]")]
+    [Arguments("[8.6]")]
+    [Arguments("[8.6,95]")]
     [Arguments("null")]
-    public async Task RouteExport_NonNumericPosition_SkippedNotThrown(string bad)
+    public async Task ARouteWithAPointThatCannotBeRead_IsNotExported(string bad)
     {
-        var route = MakeRoute("Gap", null, [[8.5, 47.4], [8.7, 47.6]]);
-        var coords = JsonDocument.Parse($"[[8.5,47.4],{bad},[8.7,47.6]]").RootElement.Clone();
-        route.Feature!.Geometry!.Coordinates = coords;
-        route.Feature.Properties = new GeoJsonProperties
-        {
-            CoordinatesMeta = JsonDocument.Parse("""[{"description":"a"},{"description":"b"},{"description":"c"}]""").RootElement.Clone(),
-        };
-
-        var gpx = ResourceExporter.RouteGpx(route)!;
-        using var doc = JsonDocument.Parse(ResourceExporter.RouteGeoJson(route)!);
-
-        await Assert.That(gpx).Contains("<desc>a</desc>");
-        await Assert.That(gpx).DoesNotContain("<desc>b</desc>");
-        await Assert.That(gpx).Contains("<desc>c</desc>");
-        await Assert.That(doc.RootElement.GetProperty("geometry").GetProperty("coordinates").GetArrayLength()).IsEqualTo(2);
-        await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("coordinatesMeta")[1]
-            .GetProperty("description").GetString()).IsEqualTo("c");
-    }
-
-    [Test]
-    public async Task RouteGpx_NoReadablePosition_ReturnsNull()
-    {
-        // Same exit as RouteGeoJson: the page shows "Nothing to export".
-        var route = MakeRoute("Broken", null, [[8.5], [8.6]]);
+        // Without the point, the file would hold a leg nobody planned.
+        var route = MakeRoute("Gap", null, []);
+        route.Feature!.Geometry!.Coordinates = JsonDocument.Parse($"[[8.5,47.4],{bad},[8.7,47.6]]").RootElement.Clone();
 
         await Assert.That(ResourceExporter.RouteGpx(route)).IsNull();
         await Assert.That(ResourceExporter.RouteGeoJson(route)).IsNull();
+    }
+
+    [Test]
+    public async Task ARouteAcrossTheDateLine_IsWrittenWithLongitudesGpxHas()
+    {
+        var route = MakeRoute("Fiji", null, [[179.5, -17.5], [180.5, -17.6]]);
+
+        await Assert.That(ResourceExporter.RouteGpx(route)!).Contains("<rtept lat=\"-17.600000\" lon=\"-179.500000\" />");
+    }
+
+    [Test]
+    [Arguments(95.0, 8.0)]
+    [Arguments(double.NaN, 8.0)]
+    [Arguments(47.0, double.PositiveInfinity)]
+    public async Task APinThatIsNotOnTheChart_IsNotExported(double lat, double lon)
+    {
+        var waypoint = new SignalkWaypoint { Name = "A", Latitude = lat, Longitude = lon };
+        var note = new SignalkNote { Title = "A", Position = new() { Latitude = lat, Longitude = lon } };
+
+        await Assert.That(ResourceExporter.WaypointGpx(waypoint)).IsNull();
+        await Assert.That(ResourceExporter.WaypointGeoJson(waypoint)).IsNull();
+        await Assert.That(ResourceExporter.NoteGeoJson(note)).IsNull();
     }
 
     [Test]
@@ -200,8 +200,8 @@ public class ResourceExporterTests
     [Test]
     public async Task RouteGeoJson_PointMeta_OneEntryPerExportedPoint()
     {
-        var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.6], [8.7, 47.6]],
-            """[{"name":"Buoy A","description":"red can"},{"name":"WP2","description":"lost"},{"name":"WP3"}]""");
+        var route = MakeRoute("Meta", null, [[8.5, 47.4], [8.7, 47.6]],
+            """[{"name":"Buoy A","description":"red can"},{"name":"WP2"}]""");
 
         using var doc = JsonDocument.Parse(ResourceExporter.RouteGeoJson(route)!);
         var meta = doc.RootElement.GetProperty("properties").GetProperty("coordinatesMeta");
@@ -209,7 +209,7 @@ public class ResourceExporterTests
         await Assert.That(meta.GetArrayLength()).IsEqualTo(2);
         await Assert.That(meta[0].GetRawText().Replace(" ", "").Replace("\n", "").Replace("\r", ""))
             .IsEqualTo("""{"name":"BuoyA","description":"redcan"}""");
-        await Assert.That(meta[1].GetProperty("name").GetString()).IsEqualTo("WP3");
+        await Assert.That(meta[1].GetProperty("name").GetString()).IsEqualTo("WP2");
         await Assert.That(meta[1].TryGetProperty("description", out _)).IsFalse();
     }
 
@@ -384,6 +384,27 @@ public class ResourceExporterTests
         using var doc = JsonDocument.Parse(json);
         await Assert.That(doc.RootElement.GetProperty("geometry").GetProperty("type").GetString())
             .IsEqualTo("MultiPolygon");
+    }
+
+    [Test]
+    [Arguments(1, true)]
+    [Arguments(2, true)]
+    [Arguments(1, false)]
+    public async Task RegionGeoJson_HazardMark_SurvivesExportAndImport(int rings, bool isHazard)
+    {
+        var region = new SignalkRegion
+        {
+            Name = "Reef",
+            IsHazard = isHazard,
+            OuterRings = [.. Enumerable.Range(0, rings).Select(i => new double[][] { [47 + i, 8], [47 + i, 8.1], [47.1 + i, 8] })],
+        };
+
+        var json = ResourceExporter.RegionGeoJson(region)!;
+        var imported = ResourceImporter.ParseGeoJson(json).Regions;
+
+        await Assert.That(imported.Count).IsEqualTo(rings);
+        await Assert.That(imported.All(r => r.IsHazard == isHazard)).IsTrue();
+        await Assert.That(json.Contains("isHazard")).IsEqualTo(isHazard);
     }
 
     [Test]

@@ -135,7 +135,7 @@ public sealed class SignalkVesselNamesSeeder
         {
             // An undated identity leaf still fills the name; MinValue keeps
             // it from counting as fresh AIS evidence.
-            _ais.Apply(context, leaf.Path, leaf.Value, leaf.Timestamp ?? DateTime.MinValue);
+            _ais.Apply(context, leaf.Path, leaf.Value, leaf.Timestamp ?? DateTime.MinValue, cached: true);
         }
         return true;
     }

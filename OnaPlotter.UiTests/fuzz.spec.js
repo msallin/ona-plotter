@@ -5,7 +5,7 @@
 // Deliberately does NOT drag-pan the map, start route edit, or activate MOB
 // (those mutate server state). Safe to run against a live openplotter.
 
-import { test } from '@playwright/test';
+import { test } from './fixtures.js';
 import { collectErrors, waitForMapReady, seededRandom } from './helpers.js';
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);

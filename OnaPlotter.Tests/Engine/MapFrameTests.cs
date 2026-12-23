@@ -1,0 +1,612 @@
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Tiles;
+using TUnit.Assertions.Enums;
+using static OnaPlotter.Tests.Engine.MapFrameFixture;
+
+namespace OnaPlotter.Tests.Engine;
+
+/// <summary>
+/// <see cref="MapFrame"/> as a whole and <see cref="ChartTiles"/>: the
+/// caching rule (selection, retain, requests and the camera export run
+/// only when an input changed), request ids owned by the frame (requests, frees, cancels,
+/// stale replies), cancelling, the frame clock, the re-entrancy guard and
+/// the context restore. The swaps, the failures and the link state have
+/// their own classes (<see cref="MapFrameSwapTests"/>,
+/// <see cref="MapFrameRetryTests"/>, <see cref="MapFrameLinkTests"/>).
+/// </summary>
+public class MapFrameTests
+{
+    [Test]
+    public async Task A_Loaded_Tile_Names_Its_Texture_By_The_Request_Id_Readable_From_DrawChanged()
+    {
+        var rig = new FrameRig();
+        rig.Tick();
+        var key = rig.Visible(Osm);
+        await Assert.That(rig.Frame.TryGetTextureId(key, out _)).IsFalse();
+
+        // The host builds the draw batch inside DrawChanged.
+        var seen = new List<int>();
+        rig.Sink.During = () =>
+        {
+            if (rig.Frame.TryGetTextureId(key, out int texture)) seen.Add(texture);
+        };
+        rig.Load(key);
+        rig.Tick();
+
+        await Assert.That(rig.Frame.TryGetTextureId(key, out int id)).IsTrue();
+        await Assert.That(id).IsEqualTo(rig.Sink.IdOf(key));
+        await Assert.That(seen).Contains(id);
+        rig.Sink.During = null;
+        rig.Frame.RemoveChart(Osm);
+        await Assert.That(rig.Frame.TryGetTextureId(key, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task FirstTick_DrawsEveryChart_RetainsOnce_RequestsOnce_ExportsOnce()
+    {
+        var r = new FrameRig();
+        await Assert.That(r.Sink.SourcesAdded).IsEquivalentTo([(Osm, "osm/{z}/{x}/{y}.png"), (Seamark, "seamark/{z}/{x}/{y}.png")], CollectionOrdering.Matching);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm, Seamark], CollectionOrdering.Matching);
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(1L);
+        await Assert.That(r.Sink.RequestCalls).IsEqualTo(1);
+        await Assert.That(r.Sink.Exports).IsEqualTo(1);
+        var expected = new double[CameraExport.Length];
+        r.Cam.WriteExport(expected);
+        await Assert.That(r.Sink.LastExport).IsEquivalentTo(expected, CollectionOrdering.Matching);
+        var osm = r.Chart(Osm).Selection;
+        await Assert.That(r.Sink.Requests.Count(q => q.Key.Source == Osm)).IsEqualTo(osm.Visible.Length + osm.Ring.Length);
+        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(r.Sink.Requests.Count);
+    }
+
+    [Test]
+    public async Task Requests_VisibleFirstNearestTheCentre_ThenRings_OneRecordPerTile()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        var sel = r.Chart(Osm).Selection;
+        var osm = r.Sink.Requests.Where(q => q.Key.Source == Osm).Select(q => q.Key.Tile).ToList();
+        var visible = sel.Visible.ToArray().Select(t => t.Id).ToHashSet();
+        int firstRing = osm.FindIndex(t => !visible.Contains(t));
+        await Assert.That(firstRing).IsEqualTo(visible.Count);
+        double dim = 1 << 12;
+        double Distance(TileId t) => Math.Pow(t.X + 0.5 - r.Cam.Center.X * dim, 2) + Math.Pow(t.Y + 0.5 - r.Cam.Center.Y * dim, 2);
+        var visibleDistances = osm.Take(firstRing).Select(Distance).ToList();
+        await Assert.That(visibleDistances).IsEquivalentTo(visibleDistances.Order().ToList(), CollectionOrdering.Matching);
+        // Ids are distinct and every record names its source.
+        await Assert.That(r.Sink.Requests.Select(q => q.Id).Distinct().Count()).IsEqualTo(r.Sink.Requests.Count);
+        await Assert.That(r.Sink.Requests.All(q => q.Key.Source is Osm or Seamark)).IsTrue();
+    }
+
+    [Test]
+    public async Task Requests_AWorldShownTwice_IsOneRequestPerTile()
+    {
+        // Zoom 0 on a wide screen: the single z0 tile appears in several
+        // world copies but is fetched once.
+        var r = new FrameRig();
+        r.Cam.SetViewport(2000, 600, 1);
+        r.Cam.JumpTo(new WorldPoint(0.5, 0.5), 1, 0);
+        r.Tick();
+        var keys = r.Sink.Requests.Where(q => q.Key.Source == Osm).Select(q => q.Key).ToList();
+        await Assert.That(keys.Count).IsEqualTo(keys.Distinct().Count());
+        await Assert.That(r.Chart(Osm).Selection.Visible.Length).IsGreaterThan(keys.Count(k => k.Tile.Z == 1) - 1);
+    }
+
+    [Test]
+    public async Task Tick_UnchangedCameraAndNoTileEvents_DoesNoSelectNoRetainNoRequestNoExport()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.LoadVisible(Osm);
+        r.Tick();
+        r.Sink.Clear();
+        long selects = r.Frame.SelectCount, retains = r.Frame.RetainCount;
+        for (int i = 0; i < 100; i++) r.Tick();
+        await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
+        await Assert.That(r.Sink.Exports).IsEqualTo(0);
+        await Assert.That(r.Sink.RequestCalls).IsEqualTo(0);
+        await Assert.That(r.Sink.Freed.Count + r.Sink.Cancelled.Count).IsEqualTo(0);
+        await Assert.That(r.Frame.SelectCount).IsEqualTo(selects);
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(retains);
+    }
+
+    /// <summary>Counts only, so the sink itself allocates nothing.</summary>
+    private sealed class CountingSink : IMapFrameSink
+    {
+        public int Draws, Requests, Frees, Cancels;
+        public void SourceAdded(int source, string urlTemplate) { }
+        public void SourceRemoved(int source) { }
+        public void SourceSwapped(int old, int next) { }
+        public void RequestTiles(ReadOnlySpan<int> requests) => Requests += requests.Length / TileRequest.Stride;
+        public void CancelTiles(ReadOnlySpan<int> ids) => Cancels += ids.Length;
+        public void FreeTiles(ReadOnlySpan<int> ids) => Frees += ids.Length;
+        public void DrawChanged(ChartTiles chart) => Draws++;
+    }
+
+    [Test]
+    public async Task Tick_IdleAndMoving_AllocatesNothing()
+    {
+        // Panning back and forth over tile edges: selections, retains,
+        // cancels, requests and the host's camera export all run, and none
+        // allocates once warm.
+        var cam = new MapCamera(1024, 768);
+        cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, 0);
+        var sink = new CountingSink();
+        var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
+        var exporter = new CameraExporter(cam);
+        int exports = 0;
+        frame.AddChart(Osm, new ChartTileSource("osm", 1, 18, 0), 1, "osm");
+        frame.AddChart(Seamark, new ChartTileSource("seamark", 1, 18, 0), 1, "seamark");
+        void Frame()
+        {
+            frame.Tick(0);
+            if (exporter.TryExport(out _)) exports++;
+        }
+        for (int i = 0; i < 40; i++)
+        {
+            cam.PanByScreen(i % 2 == 0 ? 300 : -300, 0);
+            Frame();
+        }
+        exports = 0;
+        int requests = sink.Requests, cancels = sink.Cancels;
+        int pans = 0;
+        // An idle frame, a pan, a moving frame.
+        Action step = () =>
+        {
+            Frame();
+            cam.PanByScreen(pans++ % 2 == 0 ? 300 : -300, 0);
+            Frame();
+        };
+        await Assert.That(Allocations.MinOf(step, iterations: 40)).IsEqualTo(0L);
+        // One export per pan; the idle frame between pans sends nothing.
+        await Assert.That(exports).IsEqualTo(pans);
+        await Assert.That(sink.Requests).IsGreaterThan(requests);
+        await Assert.That(sink.Cancels).IsGreaterThan(cancels);
+    }
+
+    [Test]
+    public async Task PanInsideTheCoveredTiles_KeepsTheSelection_NoRetainNoRequest()
+    {
+        // The viewport's edges sit 0.37 / 0.41 tile into their tiles, so a
+        // pixel of pan (1/256 tile) crosses no tile edge: the camera moved
+        // (one export per frame) but no tile set changed.
+        var r = new FrameRig();
+        r.Cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
+        r.Tick();
+        r.LoadVisible(Osm);
+        r.Tick();
+        r.Sink.Clear();
+        long selects = r.Frame.SelectCount, retains = r.Frame.RetainCount;
+        var draw = r.Chart(Osm).Selection.Draw.ToArray();
+        for (int i = 0; i < 20; i++)
+        {
+            r.Cam.PanByScreen(i % 2 == 0 ? 1 : -1, i % 3 == 0 ? 1 : 0);
+            r.Tick();
+        }
+        await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
+        await Assert.That(r.Frame.SelectCount).IsEqualTo(selects);
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(retains);
+        await Assert.That(r.Sink.RequestCalls).IsEqualTo(0);
+        await Assert.That(r.Sink.Exports).IsEqualTo(20);
+        await Assert.That(r.Chart(Osm).Selection.Draw.ToArray()).IsEquivalentTo(draw, CollectionOrdering.Matching);
+        // Crossing a tile edge changes the sets: both charts re-select.
+        r.Cam.PanByScreen(0.4 * 256, 0);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm, Seamark], CollectionOrdering.Matching);
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(retains + 1);
+        await Assert.That(r.Sink.RequestCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PanInsideTheCoveredTiles_WithATileEvent_StillRebuildsThatChart()
+    {
+        var r = new FrameRig();
+        r.Cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
+        r.Tick();
+        r.Sink.Clear();
+        var tile = r.Visible(Osm);
+        r.Load(tile);
+        r.Cam.PanByScreen(1, 0);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm], CollectionOrdering.Matching);
+        await Assert.That(r.Chart(Osm).Selection.Draw.ToArray().Any(t => t.Id == tile.Tile)).IsTrue();
+    }
+
+    [Test]
+    public async Task CameraBurst_BetweenFrames_CostsOneSelectionAndOneExport()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.Sink.Clear();
+        for (int i = 0; i < 10; i++) r.Cam.PanByScreen(3, 1);
+        r.Cam.SetZoom(12.5);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm, Seamark], CollectionOrdering.Matching);
+        await Assert.That(r.Sink.Exports).IsEqualTo(1);
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task TileEvents_ReselectOnlyTheirChart_AndNeverExport()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.Sink.Clear();
+        var tile = r.Visible(Osm);
+        r.Load(tile);
+        r.Load(r.Visible(Osm, 1));
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm], CollectionOrdering.Matching);
+        await Assert.That(r.Sink.Exports).IsEqualTo(0);
+        await Assert.That(r.Chart(Osm).Selection.Draw.ToArray().Select(t => t.Id)).Contains(tile.Tile);
+
+        r.Sink.Clear();
+        int failing = r.Sink.IdOf(r.Visible(Seamark));
+        r.Frame.OnTileFailed(failing, 404, r.Now);
+        r.Frame.OnTileFailed(failing, 404, r.Now); // retired: ignored
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Seamark], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task RingPrefetchLoading_ReselectsNothing_ButLosingAFallbackDoes()
+    {
+        // During a pan the ring prefetches land: they cannot change the
+        // draw list, so they must not cost a re-selection. Losing a tile of
+        // the zoom below that stands in for pending tiles does.
+        var r = new FrameRig();
+        var c = r.Cam.Center;
+        var parent = new TileKey(Osm, new TileId(11, (int)(c.X * 2048), (int)(c.Y * 2048)));
+        r.Cam.SetZoom(11);
+        r.Tick();
+        int parentId = r.Sink.IdOf(parent);
+        r.Load(parent);
+        r.Cam.SetZoom(12);
+        r.Tick();
+        var osm = r.Chart(Osm);
+        await Assert.That(osm.Selection.Draw.ToArray().Any(t => t.Id == parent.Tile)).IsTrue();
+        r.Sink.Clear();
+        foreach (var t in osm.Selection.Ring.ToArray()) r.Load(new TileKey(Osm, t.Id));
+        r.Tick();
+        await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
+        r.Frame.OnTileLost(parentId, r.Now);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm], CollectionOrdering.Matching);
+        await Assert.That(osm.Selection.Draw.ToArray().Any(t => t.Id == parent.Tile)).IsFalse();
+    }
+
+    [Test]
+    public async Task RingsOrChartChange_ReselectsThatChart()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.Sink.Clear();
+        r.Chart(Seamark).Rings = 2;
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Seamark], CollectionOrdering.Matching);
+        r.Sink.Clear();
+        var osm = r.Chart(Osm);
+        osm.Chart = osm.Chart.WithMaxNativeZoom(11);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm], CollectionOrdering.Matching);
+        await Assert.That(osm.Selection.TileZoom).IsEqualTo(11);
+    }
+
+    [Test]
+    public async Task SetActiveChart_RetainsOnceWithoutReselecting()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        long retains = r.Frame.RetainCount;
+        r.Frame.SetActiveChart(Osm);
+        r.Frame.SetActiveChart(Osm);
+        r.Tick();
+        r.Tick();
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(retains + 1);
+        await Assert.That(r.Frame.SelectCount).IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task AddChart_SelectsWithoutAForcedRetain()
+    {
+        // A new chart retains through its own first selection, once.
+        var r = new FrameRig();
+        r.Tick();
+        long retains = r.Frame.RetainCount;
+        r.Frame.AddChart(3, new ChartTileSource("grid", 1, 18, 0), 1, "grid");
+        r.Tick();
+        r.Tick();
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(retains + 1);
+        await Assert.That(() => r.Frame.AddChart(Osm, new ChartTileSource("x", 1, 18, 0), 0, "x")).Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task Eviction_FreesTheIdTheTextureWasLoadedUnder_AndRetiresIt()
+    {
+        // A budget of 120 tiles: one view of two charts fits (retained),
+        // the next view's loads evict the first view's textures, each under
+        // the id it was loaded with.
+        var r = new FrameRig(cacheTiles: 120);
+        r.Tick();
+        var first = r.Sink.Requests.ToList();
+        foreach (var q in first) r.Frame.OnTileLoaded(q.Id, 256, 256, r.Now);
+        await Assert.That(r.Sink.Freed.Count).IsEqualTo(0);
+        r.Cam.PanByScreen(20_000, 0);
+        r.Tick();
+        r.Sink.Freed.Clear();
+        foreach (var q in r.Sink.Requests.Skip(first.Count).ToList()) r.Frame.OnTileLoaded(q.Id, 256, 256, r.Now);
+        var firstIds = first.Select(q => q.Id).ToHashSet();
+        await Assert.That(r.Sink.Freed.Count).IsGreaterThan(0);
+        await Assert.That(r.Sink.Freed.All(firstIds.Contains)).IsTrue();
+        await Assert.That(r.Frame.TextureBytes).IsLessThanOrEqualTo(120 * TileBudget.StandardTileBytes);
+        // A freed id is retired: a late "lost" for it changes nothing.
+        r.Tick();
+        long selects = r.Frame.SelectCount;
+        r.Frame.OnTileLost(r.Sink.Freed[0], r.Now);
+        r.Tick();
+        await Assert.That(r.Frame.SelectCount).IsEqualTo(selects);
+    }
+
+    [Test]
+    public async Task StaleLoadedReply_IsFreedAtOnce_DuplicateIsIgnored()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.Sink.Clear();
+        r.Frame.OnTileLoaded(987_654, 256, 256, r.Now);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([987_654], CollectionOrdering.Matching);
+        var key = r.Visible(Osm);
+        r.Load(key);
+        r.Sink.Clear();
+        r.Load(key); // a second reply for a resident texture
+        await Assert.That(r.Sink.Freed.Count).IsEqualTo(0);
+        await Assert.That(r.Frame.ResidentTiles).IsEqualTo(1);
+        r.Frame.OnTileFailed(987_654, 404, r.Now); // unknown failure: nothing to do
+        r.Frame.OnTileLost(987_654, r.Now);
+    }
+
+    [Test]
+    public async Task OnTileLost_RetiresTheId_AndTheTileIsRequestedAgain()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        var key = r.Visible(Osm);
+        int first = r.Sink.IdOf(key);
+        r.Load(key);
+        r.Tick();
+        r.Sink.Clear();
+        r.Frame.OnTileLost(first, r.Now);
+        r.Tick();
+        await Assert.That(r.Frame.StateOf(key)).IsEqualTo(TileState.Pending);
+        await Assert.That(r.Sink.WasRequested(key)).IsTrue();
+        await Assert.That(r.Sink.IdOf(key)).IsNotEqualTo(first);
+        // The old id is stale now.
+        r.Sink.Clear();
+        r.Frame.OnTileLoaded(first, 256, 256, r.Now);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([first], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PanningAway_CancelsTheRequestsNoLongerRetained_AndTheirRepliesAreStale()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        var before = r.Sink.Requests.ToList();
+        r.Sink.Clear();
+        r.Cam.PanByScreen(20_000, 0);
+        r.Tick();
+        await Assert.That(r.Sink.Cancelled.Order().ToList()).IsEquivalentTo(before.Select(q => q.Id).Order().ToList(), CollectionOrdering.Matching);
+        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(r.Sink.Requests.Count);
+        r.Sink.Freed.Clear();
+        r.Frame.OnTileLoaded(before[0].Id, 256, 256, r.Now);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([before[0].Id], CollectionOrdering.Matching);
+        await Assert.That(r.Frame.StateOf(before[0].Key)).IsEqualTo(TileState.Pending);
+    }
+
+    [Test]
+    public async Task TileZoomChange_CancelsTheOldZoomsRequests_KeepsWhatIsStillRetained()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        var z12 = r.Sink.Requests.ToList();
+        r.Sink.Clear();
+        r.Cam.SetZoom(13);
+        r.Tick();
+        // Nothing at z12 was loaded, so nothing of it stands in: all cancelled.
+        await Assert.That(r.Sink.Cancelled.Count).IsEqualTo(z12.Count);
+        await Assert.That(r.Sink.Requests.All(q => q.Key.Tile.Z == 13)).IsTrue();
+        // A small pan keeps most z13 requests: only those that left go.
+        var z13 = r.Sink.Requests.Select(q => q.Id).ToHashSet();
+        r.Sink.Clear();
+        r.Cam.PanByScreen(256, 0);
+        r.Tick();
+        await Assert.That(r.Sink.Cancelled.Count).IsGreaterThan(0);
+        await Assert.That(r.Sink.Cancelled.Count).IsLessThan(z13.Count / 2);
+        await Assert.That(r.Sink.Cancelled.All(z13.Contains)).IsTrue();
+    }
+
+    [Test]
+    public async Task RemoveChart_FreesItsTextures_CancelsItsRequests_AndRemovesTheSource()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.LoadVisible(Seamark);
+        int resident = r.Chart(Seamark).Selection.Visible.Length;
+        int ringInFlight = r.Chart(Seamark).Selection.Ring.Length;
+        r.Tick();
+        r.Sink.Clear();
+        long retains = r.Frame.RetainCount;
+        await Assert.That(r.Frame.RemoveChart(Seamark)).IsTrue();
+        await Assert.That(r.Frame.RemoveChart(Seamark)).IsFalse();
+        await Assert.That(r.Sink.Freed.Count).IsEqualTo(resident);
+        await Assert.That(r.Sink.Cancelled.Count).IsEqualTo(ringInFlight);
+        await Assert.That(r.Sink.SourcesRemoved).IsEquivalentTo([Seamark], CollectionOrdering.Matching);
+        r.Tick();
+        await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
+        await Assert.That(r.Frame.RetainCount).IsEqualTo(retains + 1);
+        // A late upload of the removed chart is freed straight away.
+        r.Sink.Freed.Clear();
+        int late = r.Sink.Cancelled[0];
+        r.Frame.OnTileLoaded(late, 256, 256, r.Now);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([late], CollectionOrdering.Matching);
+        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(r.Chart(Osm).Selection.Visible.Length + r.Chart(Osm).Selection.Ring.Length);
+    }
+
+    [Test]
+    public async Task FrameClock_NeverRunsBackwards()
+    {
+        // A reply stamped earlier than the last frame (JS queued it) does
+        // not move the clock back, so its backoff starts no earlier than now.
+        var r = new FrameRig();
+        r.Now = 10_000;
+        r.Tick();
+        var key = r.Visible(Osm);
+        r.Frame.OnTileFailed(r.Sink.IdOf(key), 0, 3000);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(10_016 + MapFrame.RetryBaseMs);
+        r.Sink.Clear();
+        r.Frame.Tick(4000); // a stale frame time changes nothing either
+        r.Now = 10_500;
+        r.Tick();
+        await Assert.That(r.Sink.WasRequested(key)).IsFalse();
+        r.Now = 11_016 - 16;
+        r.Tick();
+        await Assert.That(r.Sink.WasRequested(key)).IsTrue();
+    }
+
+    [Test]
+    public async Task WorldRebase_SameTilesInAnotherWorldCopy_IsAChange()
+    {
+        // Settle moves the centre back by whole worlds: the same tile ids
+        // now sit at other unwrapped X, so every draw list moves.
+        var r = new FrameRig();
+        r.Cam.JumpTo(new WorldPoint(3 + (2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
+        r.Tick();
+        var before = r.Chart(Osm).Selection.Visible.ToArray();
+        r.Cam.Settle();
+        r.Sink.Clear();
+        r.Tick();
+        var after = r.Chart(Osm).Selection.Visible.ToArray();
+        await Assert.That(after.Select(t => t.Id)).IsEquivalentTo(before.Select(t => t.Id), CollectionOrdering.Matching);
+        await Assert.That(after[0].UnwrappedX).IsNotEqualTo(before[0].UnwrappedX);
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm, Seamark], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task TileSelection_Compare_SeesAChangeInVisibleOnlyRingOnlyOrZoomOnly()
+    {
+        var cam = new MapCamera(800, 600);
+        cam.JumpTo(new WorldPoint(0.5, 0.5), 10, 0);
+        var sel = TilePyramid.Select(cam, new ChartTileSource("osm", 1, 18, 0), 1, _ => TileState.Pending, new TileSelection());
+        void Next(Action<List<PlacedTile>, List<PlacedTile>>? change = null)
+        {
+            sel.NextVisible.Clear();
+            sel.NextVisible.AddRange(sel.Visible.ToArray());
+            sel.NextRing.Clear();
+            sel.NextRing.AddRange(sel.Ring.ToArray());
+            change?.Invoke(sel.NextVisible, sel.NextRing);
+        }
+        Next();
+        await Assert.That(sel.NextEqualsCurrent(10)).IsTrue();
+        await Assert.That(sel.NextEqualsCurrent(11)).IsFalse();
+        Next((v, _) => v[0] = v[0] with { UnwrappedX = v[0].UnwrappedX + 1024 });
+        await Assert.That(sel.NextEqualsCurrent(10)).IsFalse();
+        Next((_, g) => g[^1] = g[^1] with { UnwrappedX = g[^1].UnwrappedX + 1024 });
+        await Assert.That(sel.NextEqualsCurrent(10)).IsFalse();
+        Next((v, _) => v.RemoveAt(v.Count - 1));
+        await Assert.That(sel.NextEqualsCurrent(10)).IsFalse();
+        Next((_, g) => g.RemoveAt(0));
+        await Assert.That(sel.NextEqualsCurrent(10)).IsFalse();
+    }
+
+    [Test]
+    public async Task ACallbackCallingBackIntoTheFrame_Throws()
+    {
+        var r = new FrameRig();
+        MapFrame frame = r.Frame;
+        r.Sink.During = () => frame.Tick(0);
+        await Assert.That(() => frame.Tick(0)).Throws<InvalidOperationException>();
+        r.Sink.During = () => frame.OnTileLoaded(1, 256, 256, 16);
+        await Assert.That(() => frame.Invalidate()).ThrowsNothing();
+        await Assert.That(() => frame.Tick(0)).Throws<InvalidOperationException>();
+        // Reading during a callback is fine, and the guard resets.
+        r.Sink.During = () => frame.StateOf(new TileKey(Osm, new TileId(12, 0, 0)));
+        frame.Invalidate();
+        await Assert.That(() => frame.Tick(0)).ThrowsNothing();
+    }
+
+    [Test]
+    public async Task Invalidate_RedoesEverything_AndPreLossRepliesAreStale()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        var osmKey = r.Visible(Osm);
+        int preLoss = r.Sink.IdOf(osmKey);
+        r.LoadVisible(Osm);
+        var failed = r.Visible(Seamark);
+        r.Frame.OnTileFailed(r.Sink.IdOf(failed), 404, r.Now);
+        r.Tick();
+        r.Sink.Clear();
+        r.Restore();
+        await Assert.That(r.Frame.ResidentTiles).IsEqualTo(0);
+        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(0);
+        await Assert.That(r.Frame.StateOf(failed)).IsEqualTo(TileState.Pending);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEquivalentTo([Osm, Seamark], CollectionOrdering.Matching);
+        await Assert.That(r.Sink.Exports).IsEqualTo(1);
+        await Assert.That(r.Sink.WasRequested(osmKey)).IsTrue();
+        await Assert.That(r.Sink.IdOf(osmKey)).IsNotEqualTo(preLoss);
+        r.Sink.Freed.Clear();
+        r.Frame.OnTileLoaded(preLoss, 256, 256, r.Now);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([preLoss], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ChartTiles_Update_SkipsUntilAnInputChanges()
+    {
+        var cam = new MapCamera(800, 600);
+        cam.JumpTo(new WorldPoint(0.5, 0.5), 10, 0);
+        var chart = new ChartTiles(Osm, new ChartTileSource("osm", 1, 18, 0), 0);
+        int reads = 0;
+        Func<TileId, TileState> stateOf = _ => { reads++; return TileState.Pending; };
+        await Assert.That(chart.ComputedForVersion).IsEqualTo(-1L);
+        await Assert.That(chart.Update(cam, stateOf)).IsTrue();
+        int afterFirst = reads;
+        await Assert.That(chart.Update(cam, stateOf)).IsFalse();
+        await Assert.That(reads).IsEqualTo(afterFirst);
+        chart.MarkTileChanged(chart.Selection.Visible[0].Id);
+        await Assert.That(chart.Update(cam, stateOf)).IsTrue();
+        await Assert.That(chart.ComputedForTileGeneration).IsEqualTo(chart.TileGeneration);
+        chart.Invalidate();
+        await Assert.That(chart.Update(cam, stateOf)).IsTrue();
+        await Assert.That(() => chart.Rings = -1).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task TileSelection_DependsOn_ExactlyWhatTheDrawListReads()
+    {
+        var cam = new MapCamera(800, 600);
+        cam.JumpTo(new WorldPoint(0.5, 0.5), 10, 0);
+        var sel = TilePyramid.Select(cam, new ChartTileSource("osm", 1, 18, 0), 1, _ => TileState.Pending, new TileSelection());
+        var visible = sel.Visible[0].Id;
+        var ring = sel.Ring[0].Id;
+        await Assert.That(sel.IsVisible(visible)).IsTrue();
+        await Assert.That(sel.IsVisible(ring)).IsFalse();
+        await Assert.That(sel.DependsOn(visible)).IsTrue();
+        await Assert.That(sel.DependsOn(ring)).IsFalse();
+        // Children of a visible tile stand in; children of a ring tile do not.
+        await Assert.That(sel.DependsOn(new TileId(11, visible.X * 2 + 1, visible.Y * 2))).IsTrue();
+        await Assert.That(sel.DependsOn(new TileId(11, ring.X * 2, ring.Y * 2))).IsFalse();
+        // Ancestors within the fallback depth stand in; deeper ones and
+        // grandchildren never do.
+        await Assert.That(sel.DependsOn(new TileId(10 - TilePyramid.MaxFallbackLevels,
+            visible.X >> TilePyramid.MaxFallbackLevels, visible.Y >> TilePyramid.MaxFallbackLevels))).IsTrue();
+        await Assert.That(sel.DependsOn(new TileId(10 - TilePyramid.MaxFallbackLevels - 1,
+            visible.X >> (TilePyramid.MaxFallbackLevels + 1), visible.Y >> (TilePyramid.MaxFallbackLevels + 1)))).IsFalse();
+        await Assert.That(sel.DependsOn(new TileId(12, visible.X * 4, visible.Y * 4))).IsFalse();
+        await Assert.That(sel.DependsOn(new TileId(9, 0, 0))).IsFalse();
+        // A hidden chart depends on nothing.
+        cam.SetViewport(0, 0, 1);
+        TilePyramid.Select(cam, new ChartTileSource("osm", 1, 18, 0), 1, _ => TileState.Pending, sel);
+        await Assert.That(sel.DependsOn(visible)).IsFalse();
+    }
+}

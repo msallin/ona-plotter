@@ -15,7 +15,9 @@ namespace OnaPlotter.Services.Api;
 /// status, transport failure or HttpClient timeout becomes a failed
 /// <see cref="ApiResult"/> / <see cref="ApiResult{T}"/> (or the null
 /// sentinel of <see cref="GetDictAsync{T}"/>), never an exception into
-/// Blazor's renderer. Only a caller-initiated cancellation propagates.
+/// Blazor's renderer. Only a caller-initiated cancellation propagates,
+/// and <see cref="GetResourcesAsync{T}"/> throws for a list it could not
+/// get.
 /// </summary>
 internal static class ResourceHttp
 {
@@ -40,30 +42,40 @@ internal static class ResourceHttp
     /// <summary>
     /// GETs a SignalK resource collection (<c>{ id: resource }</c>) and
     /// reads each entry with <see cref="ResourceNormalizer.Read{T}"/>
-    /// (which keeps its JSON) and <paramref name="normalize"/>. An entry
-    /// that cannot be read is dropped with a warning and the rest load:
-    /// one client's malformed resource must not hide the others. Empty on
-    /// any failure of the request itself, as <see cref="GetDictAsync{T}"/>.
+    /// (which keeps its JSON), or <paramref name="read"/> in its place, and
+    /// <paramref name="normalize"/>. An entry
+    /// that cannot be read or used is left out, named in
+    /// <see cref="ResourceList{T}.Unusable"/>, and the rest load:
+    /// one client's malformed resource must not hide the others. Throws
+    /// <see cref="HttpRequestException"/> when the request itself fails: an
+    /// empty list would say the server has none, and take every hazard area
+    /// and MOB mark off the chart.
     /// </summary>
     public static async Task<List<T>> GetResourcesAsync<T>(
         HttpClient http, string url, ILogger logger, Func<string, T, T?> normalize,
-        CancellationToken ct = default) where T : class, Models.IStoredResource
+        CancellationToken ct = default, Func<JsonElement, T?>? read = null) where T : class, Models.IStoredResource
     {
-        var dict = await GetDictAsync<JsonElement>(http, url, logger, ct);
-        if (dict is null) return [];
-        var resources = new List<T>(dict.Count);
+        read ??= ResourceNormalizer.Read<T>;
+        var dict = await GetDictAsync<JsonElement>(http, url, logger, ct)
+            ?? throw new HttpRequestException($"{url} could not be read");
+        var resources = new ResourceList<T>(dict.Count);
         foreach (var (id, value) in dict)
         {
             try
             {
-                if (ResourceNormalizer.Read<T>(value) is { } read && normalize(id, read) is { } normalized)
+                if (read(value) is { } resource && normalize(id, resource) is { } normalized)
                     resources.Add(normalized);
+                else
+                    resources.Unusable.Add(id);
             }
-            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
             {
+                resources.Unusable.Add(id);
                 logger.LogWarning(ex, "[resources] dropping '{Id}' from {Url}: {Reason}", id, url, ex.Message);
             }
         }
+        if (resources.Unusable.Count > 0)
+            logger.LogInformation("[resources] of no use from {Url}: {Ids}", url, string.Join(", ", resources.Unusable));
         return resources;
     }
 
@@ -212,6 +224,22 @@ internal static class ResourceHttp
         catch (HttpRequestException ex) { return fail(ex.Message, null); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { return fail("request timed out", null); }
+        catch (Exception ex) when (IsUnwritable(ex)) { return fail(Unwritable(ex), null); }
+    }
+
+    // A stored resource may have text that is no valid Unicode, which a body
+    // made from it cannot be written with.
+    private static bool IsUnwritable(Exception ex) =>
+        ex is InvalidOperationException or JsonException or ArgumentException;
+
+    private static string Unwritable(Exception ex) => $"the request could not be made: {ex.Message}";
+
+    /// <summary><paramref name="body"/> as it goes to the server; a failure
+    /// when it cannot be written.</summary>
+    public static ApiResult<JsonElement> Body(object body)
+    {
+        try { return ApiResult<JsonElement>.Ok(JsonSerializer.SerializeToElement(body, JsonSerializerOptions.Web)); }
+        catch (Exception ex) when (IsUnwritable(ex)) { return ApiResult<JsonElement>.Fail(Unwritable(ex)); }
     }
 
     private static Task<ApiResult> SendAsync(
@@ -229,19 +257,15 @@ internal static class ResourceHttp
         => SendAsync(token => http.DeleteAsync(url, token), ct);
 
     /// <summary>
-    /// POSTs a JSON body. Used for every resource-create flow that
-    /// doesn't need the generated id; <see cref="PostCreateAsync"/>
-    /// is the id-returning variant used by
-    /// Waypoint/Note/Region creates.
+    /// POSTs a JSON body. <see cref="PostCreateAsync"/> is the variant
+    /// that returns the id the server gave what it created.
     /// </summary>
     public static Task<ApiResult> PostAsync(
         HttpClient http, string url, object body, CancellationToken ct = default)
         => SendAsync(token => http.PostAsJsonAsync(url, body, token), ct);
 
     /// <summary>
-    /// PUTs a JSON body. Used for in-place update flows
-    /// (RouteApi.UpdateAsync, WaypointApi.UpdateAsync, radar control
-    /// writes). <paramref name="options"/> overrides the
+    /// PUTs a JSON body. <paramref name="options"/> overrides the
     /// <c>System.Net.Http.Json</c> web defaults for bodies that need
     /// e.g. null-omission.
     /// </summary>
@@ -251,6 +275,52 @@ internal static class ResourceHttp
         => SendAsync(token => options is null
             ? http.PutAsJsonAsync(url, body, token)
             : http.PutAsync(url, JsonContent.Create(body, body.GetType(), options: options), token), ct);
+
+    /// <summary>GETs one resource. <paramref name="read"/> makes it of the
+    /// answer; null, or a <see cref="JsonException"/>, when it cannot be one.
+    /// Failure policy is
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?)"/>'s.</summary>
+    public static async Task<ApiResult<T>> GetResourceAsync<T>(
+        HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, CancellationToken ct) where T : class
+    {
+        var r = await GetJsonAsync<JsonElement>(http, url, logger, ct);
+        if (!r.Success) return ApiResult<T>.Fail(r.Error, r.StatusCode);
+        T? resource = null;
+        try { resource = read(r.Value); }
+        catch (JsonException ex) { logger.LogWarning(ex, "[resources] malformed {Url}", url); }
+        return resource is null ? ApiResult<T>.Fail("malformed response", (int)System.Net.HttpStatusCode.OK) : ApiResult<T>.Ok(resource);
+    }
+
+    /// <summary>PUTs a whole resource, which creates it at the id of
+    /// <paramref name="url"/> or replaces the one there. The resource that comes
+    /// back is as the server holds it once it has taken the body, read the way a
+    /// delta of it is.</summary>
+    /// <param name="http">The client.</param>
+    /// <param name="url">The resource's address.</param>
+    /// <param name="body">The resource.</param>
+    /// <param name="read">Reads it back; null when nothing could be shown of
+    /// it, and then it is not sent.</param>
+    /// <param name="ct">Gives the request up. It may have got through, so the
+    /// outcome is an unknown one then.</param>
+    public static async Task<ResourceWriteResult<T>> PutResourceAsync<T>(
+        HttpClient http, string url, object body, Func<JsonElement, T?> read, CancellationToken ct) where T : class
+    {
+        var made = Body(body);
+        if (!made.Success) return ResourceWriteResult<T>.Refused(made.Error!);
+        if (read(made.Value) is not { } written)
+            return ResourceWriteResult<T>.Refused("it would have no usable position");
+        try
+        {
+            var r = await PutAsync(http, url, made.Value, ct);
+            return r.Success
+                ? ResourceWriteResult<T>.Stored(written)
+                : ResourceWriteResult<T>.Failed(written, r.Error, r.StatusCode);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ResourceWriteResult<T>.Failed(written, "given up", null);
+        }
+    }
 
     /// <summary>
     /// POSTs a resource-create body and returns the new resource id

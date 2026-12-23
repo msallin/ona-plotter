@@ -45,13 +45,28 @@ async function freshLayer() {
     const marker = () => created.filter(([k]) => k === 'marker').at(-1)[1];
     const lines = () => created.filter(([k]) => k === 'line').map(([, l]) => l);
     const handle = () => created.filter(([k]) => k === 'handle').at(-1)?.[1];
-    return { mod, circle, marker, lines, handle };
+    return { mod, circle, marker, lines, handle, created };
 }
 
 // ~0.0009 deg of latitude is ~100 m north of the anchor.
 const ANCHOR = [54.0, 11.0];
 const INSIDE = [54.0002, 11.0];
 const OUTSIDE = [54.0009, 11.0];
+
+describe('spec hook kind', () => {
+    it('names the anchor ring and only the ring', async () => {
+        // domHooks.leaflet.js writes onaFeature as data-ona-feature, which
+        // active-route-nav.spec.js waits on to know the ring is drawn.
+        const { mod, circle, created } = await freshLayer();
+        mod.setBoatPosition(...INSIDE);
+        mod.setAnchor(...ANCHOR, 50);
+        assert.equal(circle().style.onaFeature, 'anchor-ring');
+        // The pin dot is a circle marker beside it, never the ring.
+        const pins = created.filter(([k]) => k === 'marker');
+        assert.ok(pins.length > 0);
+        for (const [, pin] of pins) assert.equal(pin.style.onaFeature, undefined);
+    });
+});
 
 describe('anchor circle colour', () => {
     it('turns red when the boat leaves the circle', async () => {

@@ -78,6 +78,38 @@ public class StaleDataMonitorTests
     }
 
     [Test]
+    public async Task A_Data_Change_While_The_Client_Turned_Stale_Raises_And_So_Does_The_Flip_Back()
+    {
+        // A resume tells the views before the next tick.
+        var (sut, client, _, raised) = Create();
+        await sut.StartAsync(CancellationToken.None);
+
+        client.IsDataStale = true;
+        client.RaiseDataChanged();
+        await Assert.That(raised.Count).IsEqualTo(1);
+
+        client.IsDataStale = false;
+        client.RaiseDataChanged();
+        await Assert.That(raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Data_That_Leaves_The_Client_Stale_Does_Not_Hide_The_Flip_That_Follows()
+    {
+        var (sut, client, time, raised) = Create();
+        await sut.StartAsync(CancellationToken.None);
+        client.IsDataStale = true;
+        time.Advance(Tick);
+
+        client.RaiseDataChanged();
+        await Assert.That(raised.Count).IsEqualTo(1);
+
+        client.IsDataStale = false;
+        client.RaiseDataChanged();
+        await Assert.That(raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Data_Arrival_While_Not_Stale_Raises_Nothing()
     {
         var (sut, client, _, raised) = Create();

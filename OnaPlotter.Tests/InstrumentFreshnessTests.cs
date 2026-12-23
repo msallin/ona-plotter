@@ -23,14 +23,19 @@ public class InstrumentFreshnessTests
     private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
 
     /// <summary>One reading of <paramref name="channel"/>.</summary>
-    private static void Feed(NavigationData nav, InstrumentChannel channel, double value,
+    internal static void Feed(NavigationData nav, InstrumentChannel channel, double value,
         long sourceTicks = 0, string? source = null)
     {
         if (channel == InstrumentChannel.Position)
             nav.ApplyPosition(54.0 + value / 1000, 11.0, sourceTicks, source);
+        else if (channel == InstrumentChannel.AutopilotState)
+            nav.ApplyString(PathOf(channel), StateNumber + value.ToString(System.Globalization.CultureInfo.InvariantCulture), sourceTicks, source);
         else
             nav.Apply(PathOf(channel), value, sourceTicks, source);
     }
+
+    /// <summary>Makes a number a state, and back.</summary>
+    private const string StateNumber = "state ";
 
     /// <summary>The live reading the getters expose; position reads its
     /// latitude only while live.</summary>
@@ -54,10 +59,16 @@ public class InstrumentFreshnessTests
         InstrumentChannel.DepthBelowSurface => nav.DepthBelowSurface,
         InstrumentChannel.AnchorCurrentRadius => nav.AnchorCurrentRadius,
         InstrumentChannel.SpeedThroughWater => nav.SpeedThroughWater,
+        InstrumentChannel.AutopilotState => nav.AutopilotState is { } state
+            ? double.Parse(state.AsSpan(StateNumber.Length), System.Globalization.CultureInfo.InvariantCulture) : null,
+        InstrumentChannel.AutopilotTargetHeadingTrue => nav.AutopilotTargetHeading,
+        InstrumentChannel.AutopilotTargetHeadingMagnetic => nav.AutopilotTargetHeadingMagnetic,
+        InstrumentChannel.AutopilotTargetWindAngle => nav.AutopilotTargetWindAngle,
+        InstrumentChannel.RudderAngle or InstrumentChannel.AutopilotRudderAngle => nav.RudderAngle,
         _ => throw new ArgumentOutOfRangeException(nameof(channel)),
     };
 
-    private static string PathOf(InstrumentChannel channel) => channel switch
+    internal static string PathOf(InstrumentChannel channel) => channel switch
     {
         InstrumentChannel.Position => SkPaths.Navigation.Position,
         InstrumentChannel.SpeedOverGround => SkPaths.Navigation.SpeedOverGround,
@@ -77,6 +88,12 @@ public class InstrumentFreshnessTests
         InstrumentChannel.DepthBelowSurface => SkPaths.Environment.Depth.BelowSurface,
         InstrumentChannel.AnchorCurrentRadius => SkPaths.Navigation.Anchor.CurrentRadius,
         InstrumentChannel.SpeedThroughWater => SkPaths.Navigation.SpeedThroughWater,
+        InstrumentChannel.AutopilotState => SkPaths.Steering.Autopilot.State,
+        InstrumentChannel.AutopilotTargetHeadingTrue => SkPaths.Steering.Autopilot.TargetHeadingTrue,
+        InstrumentChannel.AutopilotTargetHeadingMagnetic => SkPaths.Steering.Autopilot.TargetHeadingMagnetic,
+        InstrumentChannel.AutopilotTargetWindAngle => SkPaths.Steering.Autopilot.TargetWindAngleApparent,
+        InstrumentChannel.RudderAngle => SkPaths.Steering.RudderAngle,
+        InstrumentChannel.AutopilotRudderAngle => SkPaths.Steering.Autopilot.RudderAngle,
         _ => throw new ArgumentOutOfRangeException(nameof(channel)),
     };
 
@@ -129,6 +146,12 @@ public class InstrumentFreshnessTests
     [Arguments(InstrumentChannel.DepthBelowSurface, 10)]
     [Arguments(InstrumentChannel.AnchorCurrentRadius, 10)]
     [Arguments(InstrumentChannel.SpeedThroughWater, 10)]
+    [Arguments(InstrumentChannel.AutopilotState, 10)]
+    [Arguments(InstrumentChannel.AutopilotTargetHeadingTrue, 10)]
+    [Arguments(InstrumentChannel.AutopilotTargetHeadingMagnetic, 10)]
+    [Arguments(InstrumentChannel.AutopilotTargetWindAngle, 10)]
+    [Arguments(InstrumentChannel.RudderAngle, 10)]
+    [Arguments(InstrumentChannel.AutopilotRudderAngle, 10)]
     public async Task Channel_GoesStale_ExactlyAtItsThreshold(InstrumentChannel channel, int seconds)
     {
         // The table the helm relies on: position / COG / SOG, wind, depth
@@ -527,6 +550,26 @@ public class InstrumentFreshnessTests
         await Assert.That(nav.IsPositionFixLost).IsFalse();
     }
 
+    [Test]
+    public async Task Resume_AgainAndAgain_DoesNotPutOffTheVerdictOnADeadSensor()
+    {
+        // A hidden tab whose timers run once a minute: every check is a
+        // resume. The wind is dead, the GPS lives.
+        var clock = new SplitClock();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.1, 11.2);
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0);
+        for (int minute = 0; minute < 3; minute++)
+        {
+            clock.Wall += TimeSpan.FromMinutes(1);
+            clock.Monotonic += TimeSpan.FromMinutes(1);
+            nav.Resume();
+            await Assert.That(nav.IsPositionFixLost).IsFalse();
+            await Assert.That(nav.IsDepthLost).IsEqualTo(minute > 0);
+            nav.ApplyPosition(54.1, 11.2);
+        }
+    }
+
     // --- heading ------------------------------------------------------------
 
     [Test]
@@ -739,7 +782,8 @@ public class InstrumentFreshnessTests
         var nav = new NavigationData(clock);
         var handler = new SelfDeltaHandler(nav, new AisDeltaHandler(new AisStore(clock)),
             new RadarControlDeltaHandler(new RadarStateStore(clock)),
-            new ServerNotificationDeltaHandler(new ServerNotificationStore()), NullLogger.Instance);
+            new ServerNotificationDeltaHandler(new ServerNotificationStore()),
+            new ServerClockWatch(clock, () => { }), NullLogger.Instance);
         var delta = System.Text.Json.JsonSerializer.Deserialize<SignalkDelta>("""
             {"context":"vessels.self","updates":[{"$source":"n2k.115","timestamp":"2025-01-01T12:00:00.123Z","values":[
               {"path":"navigation.position","value":{"latitude":54.1,"longitude":11.2}},

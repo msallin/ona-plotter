@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    # feat/map-engine: the chart engine work, whose pushes also run the
+    # GL e2e leg (see the e2e job).
+    branches: [master, feat/map-engine]
   pull_request:
     branches: [master]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -67,8 +70,9 @@ jobs:
           ONA_FUZZ_SEEDS: '600'
 
       # All JS unit tests: wwwroot/js interop modules (plus their
-      # __tests__/*.test.mjs ES-module suites), the deploy/ plugin shim
-      # and the scripts/ build helpers. Pure Node, no server dependency.
+      # __tests__/*.test.mjs ES-module suites), the deploy/ plugin shim,
+      # the scripts/ build helpers, the docker/fake-data scene and the
+      # docker/fake-radar provider. Pure Node, no server dependency.
       # Unquoted globs: bash expands them into a concrete file list, so
       # new test files pick up automatically.
       - name: Test (JS unit)
@@ -79,6 +83,8 @@ jobs:
           OnaPlotter/wwwroot/js/__tests__/*.test.mjs
           deploy/*.test.js
           scripts/__tests__/*.test.mjs
+          docker/fake-data/*.test.mjs
+          docker/fake-radar/*.test.mjs
 
   # End-to-end job: runs OnaPlotter + the dev SignalK stack from
   # docker/docker-compose.dev.yml and drives the Map page via Playwright.
@@ -87,9 +93,23 @@ jobs:
   # builds its own Release output and does not wait for the build job:
   # running both side by side makes the PR wall time the longer of the
   # two instead of their sum. A red build job still fails the run.
+  #
+  # One leg per chart engine. The Leaflet leg boots without an override,
+  # as every helm does; the others pass MAP_ENGINE, which the specs turn
+  # into ?mapEngine= (OnaPlotter.UiTests/mapEngine.js). GL is not yet an
+  # engine a helm can choose, so its leg runs only on a manual dispatch
+  # and on pushes to feat/map-engine, and is continue-on-error. Once it
+  # has passed here, drop continue-on-error; once the Settings switch
+  # offers GL, widen the leg to every run.
   e2e:
+    name: e2e (${{ matrix.engine }})
     # Playwright ships no Chromium build for Ubuntu 26.04 (ubuntu-latest).
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/map-engine')) && '["leaflet","gl"]' || '["leaflet"]') }}
+    continue-on-error: ${{ matrix.engine == 'gl' }}
     steps:
       - uses: actions/checkout@v6
 
@@ -121,17 +141,23 @@ jobs:
       # compose block until the sk healthcheck passes (curl /signalk).
       # fake-data is a TCP server; signalk-server connects to it via
       # a pipedProvider configured in docker/signalk-config/settings.json.
+      # The GL leg's stack has a radar too, for the radar specs.
       - name: Start dev SignalK stack
+        env:
+          FAKE_RADAR: ${{ matrix.engine == 'gl' && '1' || '' }}
         run: docker compose -f docker/docker-compose.dev.yml up -d --build --wait
 
       # Give the pipedProvider a few ticks to fan deltas onto the bus
-      # before Playwright starts querying for vessels. 6 = own + 5 AIS.
+      # before Playwright starts querying for vessels. Expect own vessel
+      # + FAKE_AIS_COUNT targets (the compose default is 5); set
+      # FAKE_AIS_COUNT on the job to run a larger scene.
       - name: Wait for SignalK deltas
         run: |
+          EXPECTED=$(( ${FAKE_AIS_COUNT:-5} + 1 ))
           for i in $(seq 1 30); do
             COUNT=$(curl -sS http://localhost:3000/signalk/v1/api/vessels 2>/dev/null \
                     | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print(len(d))' 2>/dev/null || echo 0)
-            if [ "$COUNT" -ge "6" ]; then
+            if [ "$COUNT" -ge "$EXPECTED" ]; then
               echo "SignalK has $COUNT vessels; ready."
               exit 0
             fi
@@ -144,13 +170,8 @@ jobs:
       - name: Build OnaPlotter (Release)
         run: dotnet build OnaPlotter/OnaPlotter.csproj --configuration Release
 
-      # Override the SignalK target to the compose'd server on localhost.
-      - name: Point OnaPlotter at dev SK
-        run: |
-          cat > OnaPlotter/bin/Release/net11.0/wwwroot/appsettings.json <<EOF
-          { "SignalK": { "ServerUrl": "http://localhost:3000" } }
-          EOF
-
+      # The app finds the compose'd server by its own appsettings.json, which
+      # names http://localhost:3000.
       - name: Start OnaPlotter
         run: |
           nohup dotnet run --project OnaPlotter --configuration Release --no-build \
@@ -180,7 +201,8 @@ jobs:
       # path crashes after N random clicks" regressions the local
       # 10-min fuzz exercises. Seed is fixed so a failure reproduces on
       # a dev machine with the same input.
-      - name: Playwright smoke + actions + phone HUD + anchor + short fuzz
+      - name: Playwright specs + short fuzz
+        id: specs
         working-directory: OnaPlotter.UiTests
         env:
           BASE_URL: http://localhost:5282/
@@ -191,14 +213,49 @@ jobs:
           SK_PASSWORD: admin
           FUZZ_CLICKS: "200"
           FUZZ_SEED: "20260419"
+          # Empty for Leaflet: that leg boots as a helm does, no override.
+          MAP_ENGINE: ${{ matrix.engine != 'leaflet' && matrix.engine || '' }}
+          # The stack's fake radar is on.
+          RADAR: ${{ matrix.engine == 'gl' && '1' || '' }}
         # Explicit spec list keeps the diagnose-*.spec.js files (manual
-        # debug helpers that only log) out of the CI run. Ordering:
-        # smoke first for the quickest failure signal, fuzz last since
-        # it's the slowest. phone-hud.spec.js mocks Signal K entirely
-        # (Chromium only) and guards the compact-map HUD layout.
-        # anchor-incomplete.spec.js stubs the Signal K stream and pins the
-        # anchor panel flows (not armed, Move, previews, Set).
-        run: npx playwright test smoke.spec.js actions.spec.js phone-hud.spec.js anchor-incomplete.spec.js fuzz.spec.js --reporter=list
+        # debug helpers that only log) out of the CI run. Playwright
+        # runs them by file name, whatever the order here. The *-gl specs
+        # look at the GL chart, in Chromium and on the GL leg alone; but
+        # history-gl picks its engine itself and has a test for the Leaflet
+        # leg. The specs for both engines run on GL in WebKit too.
+        run: >-
+          npx playwright test --reporter=list
+          smoke.spec.js dom-hooks.spec.js actions.spec.js phone-hud.spec.js
+          module-import-failure.spec.js anchor-incomplete.spec.js
+          active-route-nav.spec.js route-popup.spec.js route-wp-next.spec.js
+          course-arrival.spec.js first-fix.spec.js
+          osm-attribution.spec.js measure-tool.spec.js background-resume.spec.js
+          hazard-notice.spec.js route-edit.spec.js region-edit.spec.js
+          route-save.spec.js route-fit.spec.js pin-edit.spec.js
+          ais-gl.spec.js aton-gl.spec.js popups-gl.spec.js anchor-gl.spec.js
+          notes-regions-gl.spec.js history-gl.spec.js context-loss-gl.spec.js
+          radar-gl.spec.js radar-resume-gl.spec.js
+          fuzz.spec.js
+
+      # Chromium only: hung-tiles counts on its connection limit, and WebKit
+      # takes many minutes for the layout specs. hung-tiles (it boots no app),
+      # layout-matrix and weather look at what is the same on every engine, so
+      # one leg is enough.
+      - name: Playwright layout, weather and service worker specs
+        # Also after a failed spec above, but not when the setup failed. Its
+        # own output folder: a run empties the one it writes to.
+        if: ${{ !cancelled() && steps.specs.outcome != 'skipped' }}
+        working-directory: OnaPlotter.UiTests
+        env:
+          BASE_URL: http://localhost:5282/
+          SK_URL: http://localhost:3000
+          SK_USER: admin
+          SK_PASSWORD: admin
+          MAP_ENGINE: ${{ matrix.engine != 'leaflet' && matrix.engine || '' }}
+        run: >-
+          npx playwright test --project=chromium --reporter=list
+          --output=test-results/chromium hud-layout.spec.js
+          ${{ matrix.engine == 'leaflet' && 'layout-matrix.spec.js weather.spec.js hung-tiles.spec.js' || '' }}
 
       # The list reporter writes no HTML report; the per-test trace,
       # screenshot, video and error-context.md land in test-results/.
@@ -206,7 +263,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.engine }}
           path: OnaPlotter.UiTests/test-results/
           retention-days: 7
 

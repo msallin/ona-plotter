@@ -22,16 +22,16 @@ public class NoteApiTests
             capturedBody = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("\"note-new-42\"")
+                Content = new StringContent("""{ "state": "COMPLETED", "statusCode": 200, "id": "n-42" }""")
             };
         });
         var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
 
-        var r = await api.CreateAsync("Kelp patch", "Watch the prop here", 47.4, 8.5);
+        var r = await api.CreateAsync(new("n-42", "Kelp patch", "Watch the prop here", 47.4, 8.5));
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo("note-new-42");
-        await Assert.That(capturedUrl).EndsWith("/resources/notes");
+        await Assert.That((r.Value!.Id, r.Value.Title, r.Value.Position!.Longitude)).IsEqualTo(("n-42", "Kelp patch", 8.5));
+        await Assert.That(capturedUrl).EndsWith("/resources/notes/n-42");
         await Assert.That(capturedBody).IsNotNull();
         await Assert.That(capturedBody).Contains("\"title\":\"Kelp patch\"");
         await Assert.That(capturedBody).Contains("\"description\":\"Watch the prop here\"");
@@ -50,7 +50,9 @@ public class NoteApiTests
         {
             "abc-1": { "title": "Kelp", "description": "seaweed here",
                        "position": { "latitude": 47.4, "longitude": 8.5 } },
-            "abc-2": { "title": "No position" }
+            "abc-2": { "title": "No position" },
+            "abc-3": { "title": "Off the globe", "position": { "latitude": 147.4, "longitude": 8.5 } },
+            "abc-4": { "title": "Half a position", "position": { "latitude": 47.4 } }
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);

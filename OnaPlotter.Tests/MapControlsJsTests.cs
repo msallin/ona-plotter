@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests;
 
@@ -105,30 +108,39 @@ public class MapControlsJsTests
     }
 
     [Test]
-    public async Task ZoomToTrackAsync_NoArgs()
+    public async Task ShowFirstFixAsync_PassesThePositionAndTheZoom()
     {
         var fake = new RecordingJsRef();
         var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
-        await sut.ZoomToTrackAsync();
+        await sut.ShowFirstFixAsync(54.5, 11.2, 14);
 
-        await Assert.That(fake.Calls[0].id).IsEqualTo("zoomToTrack");
+        await Assert.That(fake.Calls[0].id).IsEqualTo("showFirstFix");
+        await Assert.That(fake.Calls[0].args).IsEquivalentTo(new object?[] { 54.5, 11.2, 14.0 }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task FitBoundsAsync_PassesAllFourArgs()
+    public async Task ZoomToTrackAsync_PassesTheInsets()
     {
         var fake = new RecordingJsRef();
         var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
-        await sut.FitBoundsAsync(54.0, 11.0, 55.0, 12.0);
+        await sut.ZoomToTrackAsync(new FitInsets(1, 2, 3, 4));
+
+        await Assert.That(fake.Calls[0].id).IsEqualTo("zoomToTrack");
+        await Assert.That(fake.Calls[0].args).IsEquivalentTo(new object?[] { 1.0, 2.0, 3.0, 4.0 });
+    }
+
+    [Test]
+    public async Task FitBoundsAsync_PassesTheBoxThenTheInsets()
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+
+        await sut.FitBoundsAsync(54.0, 11.0, 55.0, 12.0, new FitInsets(1, 2, 3, 4));
 
         await Assert.That(fake.Calls[0].id).IsEqualTo("fitBounds");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(4);
-        await Assert.That(fake.Calls[0].args[0]).IsEqualTo(54.0);
-        await Assert.That(fake.Calls[0].args[1]).IsEqualTo(11.0);
-        await Assert.That(fake.Calls[0].args[2]).IsEqualTo(55.0);
-        await Assert.That(fake.Calls[0].args[3]).IsEqualTo(12.0);
+        await Assert.That(fake.Calls[0].args).IsEquivalentTo(new object?[] { 54.0, 11.0, 55.0, 12.0, 1.0, 2.0, 3.0, 4.0 });
     }
 
     [Test]
@@ -172,7 +184,7 @@ public class MapControlsJsTests
         await sut.SetFollowAsync(true);
         await sut.SetNightModeAsync(true);
         await sut.PanToAsync(0, 0);
-        await sut.ZoomToTrackAsync();
+        await sut.ZoomToTrackAsync(default);
 
         await Assert.That(fake.Calls.Count).IsEqualTo(0);
     }
@@ -368,5 +380,66 @@ public class MapControlsJsTests
         await sut.ApplyFrameAsync(new { });
 
         await Assert.That(logger.Entries.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(true, "zoomIn")]
+    [Arguments(false, "zoomOut")]
+    public async Task ZoomByStepAsync_LeavesTheStepToTheMap(bool zoomIn, string expected)
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+
+        await sut.ZoomByStepAsync(zoomIn);
+
+        await Assert.That(fake.Calls[0].id).IsEqualTo(expected);
+        await Assert.That(fake.Calls[0].args).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(true, "zoomIn")]
+    [Arguments(false, "zoomOut")]
+    public async Task ZoomByLevelsAsync_PassesTheLevels(bool zoomIn, string expected)
+    {
+        // Topbar +/-: a whole level per tap.
+        var fake = new RecordingJsRef();
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+
+        await sut.ZoomByLevelsAsync(zoomIn, 1);
+
+        await Assert.That(fake.Calls[0].id).IsEqualTo(expected);
+        await Assert.That(fake.Calls[0].args[0]).IsEqualTo(1.0);
+    }
+
+    [Test]
+    public async Task SearchPinAndPalette_UseTheirExports()
+    {
+        var fake = new RecordingJsRef();
+        var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
+
+        await sut.FlyToSearchResultAsync(59.3, 18.1, null);
+        await sut.ClearSearchPinAsync();
+        await sut.RefreshPaletteAsync();
+
+        await Assert.That(string.Join(",", fake.Calls.Select(c => c.id)))
+            .IsEqualTo("flyToSearchResult,clearSearchPin,refreshPalette");
+        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(3);
+        await Assert.That(fake.Calls[0].args[0]).IsEqualTo(59.3);
+        await Assert.That(fake.Calls[0].args[1]).IsEqualTo(18.1);
+        await Assert.That(fake.Calls[0].args[2]).IsNull();
+    }
+
+    [Test]
+    public async Task TopbarCall_JsFailure_IsLoggedNotThrown()
+    {
+        // The topbar buttons call these straight from @onclick; a JS
+        // failure must not reach Blazor's error UI.
+        var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
+        var logger = new RecordingLogger<MapControlsJs>();
+        var sut = new MapControlsJs(fake, logger);
+
+        await sut.FlyToSearchResultAsync(59.3, 18.1, null);
+
+        await Assert.That(logger.Entries.Single().Level).IsEqualTo(LogLevel.Error);
     }
 }

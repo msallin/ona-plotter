@@ -16,10 +16,6 @@
 @inject AtonStore Atons
 @inject IChartApi ChartApi
 @inject IRouteApi RouteApi
-@inject IWaypointApi WaypointApi
-@inject INoteApi NoteApi
-@inject IRegionApi RegionApi
-@inject IRegionStore RegionStore
 @inject OnaPlotter.Services.Places.OwnPlacesIndex OwnPlacesIndex
 @inject ICourseApi CourseApi
 @inject IAutopilotApi AutopilotApi
@@ -46,11 +42,12 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
-@inject OnaPlotter.Services.Radar.JsRadarOverlayHost RadarOverlayHost
+@inject OnaPlotter.Services.Js.MapEngineFactory MapEngines
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject OnaPlotter.Services.Pois.IMarinePoiService MarinePois
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
 @inject OnaPlotter.Services.StopNavigationFlow StopFlow
+@inject OnaPlotter.Services.Map.AnchorDropFlow AnchorDrop
 @inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartLayerController> ChartLayerLogger
@@ -63,14 +60,30 @@
 @* data-anchor-state: the anchor state of the page's last data-tick
    render (_lastPageSnapshot: none / incomplete / holding / dragging). Nothing styles
    it; UI tests wait on it to know the page has taken in a delta. *@
-<div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") mode-@Settings.SailingMode"
+<div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") @(ChartEngineLost ? "chart-engine-lost" : "") mode-@Settings.SailingMode"
      data-anchor-state="@PageAnchorState">
     @* The viewport clips the map container, which is oversized and
        rotated in course-up / head-up (mapRotation.js); Leaflet's
        control corners live here so they stay upright. *@
     <div class="map-viewport">
-        <div id="mapDiv"></div>
+        @* data-map-engine / data-map-ready: the readiness hooks the UI
+           tests wait on (MapReadyHook; UiTests README "DOM hooks"). *@
+        <div id="@MapElementId" data-map-engine="@_mapReady.Engine" data-map-ready="@_mapReady.Ready"></div>
+        @* Stands in for the chart while its GPU context is lost (engines
+           with one only); a sibling of #mapDiv, never inside it
+           (Map.EngineReset.razor.cs). *@
+        @if (_surfaces is { Kind: OnaPlotter.Services.Js.MapEngineKind.Gl })
+        {
+            <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost" />
+        }
+        @* The GL chart's popups and tooltips (MapPopupHost, contract §10.6);
+           Leaflet draws its own and never calls it. *@
+        <OnaPlotter.Components.Map.MapPopupHost @ref="_popups" Callbacks="this" />
     </div>
+    @if (_bench is not null)
+    {
+        <OnaPlotter.Components.Bench.BenchRunnerCard Request="_bench" Target="_benchTarget" Unavailable="@_benchUnavailable" />
+    }
 
     @* Zoom buttons live in the app-level topbar (MainLayout.razor)
        alongside Night + Fullscreen so the whole "viewport controls"
@@ -109,6 +122,7 @@
                  NightMode="nightMode"
                  AnchorActive="AnchorButtonActive"
                  AnchorIncomplete="Data.AnchorIncomplete"
+                 AnchorDropping="AnchorDrop.InProgress"
                  RouteNavigating="SignalkClient.Data.HasActiveCourse"
                  OnStopNavigation="StopNavigation"
                  MobActive="mobActive"
@@ -256,6 +270,12 @@
                          OnCancel="OnAnchorPanelCancel" />
     }
 
+    @if (ShapeEditing)
+    {
+        <NavigationLock ConfirmExternalNavigation="@IsEditAtRisk"
+                        OnBeforeInternalNavigation="ConfirmLeavingEditAsync" />
+    }
+
     @if (routeEditMode)
     {
         @* IsEditingActiveRoute: true when the route currently being
@@ -269,9 +289,11 @@
                         Stats="@routeEditStats"
                         Coords="routeEditCoords"
                         PointLabels="routeEditPointLabels"
-                        Saving="@_saveInFlight"
-                        IsEditingExisting="@(routeEditId is not null)"
-                        IsEditingActiveRoute="@(routeEditId is not null && routeEditId == _activeRouteSync?.ActiveRouteRegularSuppressed)"
+                        Saving="@RouteSaves.InFlight"
+                        IsSaveSlow="@RouteSaves.IsSlow"
+                        OnStopWaiting="RouteSaves.GiveUp"
+                        IsEditingExisting="@(_routeEdit?.RouteId is not null)"
+                        IsEditingActiveRoute="@(_routeEdit?.RouteId is { } editedId && editedId == _activeRouteSync?.ActiveRouteRegularSuppressed)"
                         OnReverse="ReverseEditRoute"
                         OnSave="SaveRoute"
                         OnSaveAsCopy="SaveRouteAsCopy"
@@ -288,6 +310,9 @@
                           Coords="polygonEditCoords"
                           IsHazard="@polygonEditIsHazard"
                           IsHazardChanged="v => polygonEditIsHazard = v"
+                          Saving="@RegionSaves.InFlight"
+                          IsSaveSlow="@RegionSaves.IsSlow"
+                          OnStopWaiting="RegionSaves.GiveUp"
                           OnUndo="UndoLastPolygonVertex"
                           OnSave="SavePolygonRegion"
                           OnCancel="CancelPolygonEdit"
@@ -339,60 +364,16 @@
         </div>
     }
 
-    @* === Waypoint Name + Description Dialog ===
-       Mirror of the Add Note layout so the two feel like one flow
-       (name required, description optional). Description persists to
-       SignalK's properties.description per the resource schema.
-       Doubles as the Edit dialog (popup-side Edit button calls
-       OpenWaypointEditDialog which sets waypointEditId + pre-fills the
-       inputs); the only visible difference is the header label. *@
-    @if (waypointDialogVisible)
+    @if (_pinDraft is { } pin)
     {
-        <div class="waypoint-dialog note-dialog">
-            <div class="hud-label" style="margin-bottom:8px;">
-                @(waypointEditId is null ? "Create Waypoint" : "Edit Waypoint")
-            </div>
-            <input type="text" class="route-name-input" aria-label="Waypoint name"
-                   placeholder="Name" @bind="newWaypointName" @bind:event="oninput" />
-            <textarea class="route-name-input note-dialog-body" aria-label="Waypoint description"
-                      placeholder="Description (optional)" rows="3"
-                      @bind="newWaypointDescription" @bind:event="oninput"></textarea>
-            <div style="display:flex; gap:6px; margin-top:8px;">
-                <button class="map-btn active" @onclick="SaveWaypoint">Save</button>
-                <button class="map-btn" @onclick="CancelWaypointDialog">Cancel</button>
-            </div>
-        </div>
-    }
-
-    @* === Note Dialog ===
-       Same dialog backs both Add Note and the popup-side Edit (Edit
-       calls OpenNoteEditDialog which sets noteEditId + pre-fills the
-       inputs). Header label flips between "Add Note" and "Edit
-       Note"; everything else is identical. *@
-    @if (noteDialogVisible)
-    {
-        <div class="waypoint-dialog note-dialog">
-            <div class="hud-label" style="margin-bottom:8px;">
-                @(noteEditId is null ? "Add Note" : "Edit Note")
-            </div>
-            <input type="text" class="route-name-input" aria-label="Note title"
-                   placeholder="Title" @bind="newNoteTitle" @bind:event="oninput" />
-            <textarea class="route-name-input note-dialog-body" aria-label="Note description"
-                      placeholder="Description (optional)" rows="4"
-                      @bind="newNoteDescription" @bind:event="oninput"></textarea>
-            <div style="display:flex; gap:6px; margin-top:8px;">
-                <button class="map-btn active" @onclick="SaveNote">Save</button>
-                <button class="map-btn" @onclick="CancelNoteDialog">Cancel</button>
-            </div>
-        </div>
+        <PinDialog Draft="pin" Saving="PinSaves.InFlight" OnSave="SavePinAsync" OnCancel="CancelPinDialog" />
     }
 
     @* === Region Dialog ===
        Mode toggle at the top picks Circle or Polygon. Circle keeps the
        fast path (radius preset + Save = done). Polygon hands off to the
-       on-map drawing flow - the dialog closes, polygon-edit mode starts,
-       and the user collects name / description there so we don't ask
-       for them twice. *@
+       on-map drawing flow - the dialog closes and polygon-edit mode
+       starts with what was entered here. *@
     @if (regionDialogVisible)
     {
         <div class="waypoint-dialog note-dialog">
@@ -429,7 +410,8 @@
                     <span>Hazard</span>
                 </label>
                 <div style="display:flex; gap:6px; margin-top:10px;">
-                    <button class="map-btn active" @onclick="SaveRegion">Save</button>
+                    <button class="map-btn active" @onclick="SaveRegion"
+                            disabled="@RegionSaves.InFlight">@(RegionSaves.InFlight ? "Saving..." : "Save")</button>
                     <button class="map-btn" @onclick="CancelRegionDialog">Cancel</button>
                 </div>
             }
@@ -438,7 +420,7 @@
                 @* Polygon path gets the same Title + Description +
                    Hazard inputs as Circle. Title pre-fills the edit
                    panel's name field so the user doesn't retype it,
-                   Description is piped into SaveRegion on save, and
+                   Description is kept by the edit for its save, and
                    Hazard pre-seeds polygonEditIsHazard so the toggle
                    in the post-save edit panel reflects the dialog's
                    choice. Both branches ask the same questions up
@@ -455,7 +437,8 @@
                     <span>Hazard</span>
                 </label>
                 <div style="display:flex; gap:6px; margin-top:10px;">
-                    <button class="map-btn active" @onclick="StartPolygonFromDialog">Start drawing</button>
+                    <button class="map-btn active" @onclick="StartPolygonFromDialog"
+                            disabled="@RegionSaves.InFlight">Start drawing</button>
                     <button class="map-btn" @onclick="CancelRegionDialog">Cancel</button>
                 </div>
             }
@@ -589,6 +572,8 @@
                      LayerFilterChanged="OnLayerFilterChanged"
                      OnToggleChartQuickBar="OnToggleChartQuickBarCallback"
                      OnReorderChart="OnReorderChartCallback"
+                     SavedCharts="@(_charts?.SavedNotDrawn ?? [])"
+                     OnRemoveSavedChart="OnRemoveSavedChartCallback"
                      OnToggleRadar="OnToggleRadarCallback"
                      OnSetRadarPower="(t) => SetRadarPowerAsync(t.radar.Id, t.power)"
                      OnSetRadarRange="(t) => SetRadarRangeAsync(t.radar.Id, t.rangeMeters)"
@@ -651,25 +636,29 @@
 
 @code {
     // Timing constants. Implementation details; not user-configurable.
-    private const int AisPushInitialDelayMs = 1_000;
-    private const int AisPushIntervalMs = 3_000;
     private const int RouteStatsPollIntervalMs = 500;
     private const int RaceTimerTickMs = 1_000;
     private const int LaylinePushEveryNFixes = 5;
     /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
     private const double MinCurrentDriftMs = 0.05;
 
-    private IJSObjectReference? module;
+    // The chart engine's surfaces for this mount (MapEngineFactory). Owns
+    // the engine module and its teardown; null until created.
+    private OnaPlotter.Services.Js.MapSurfaces? _surfaces;
+    private readonly OnaPlotter.Services.Js.MapReadyHook _mapReady = new();
     // Module handle for the visibilitychange-edges listener (see
     // wwwroot/js/visibility.js). Drives aisTimer pause/resume so a
     // long-hidden tab doesn't queue a fire-storm of pushes that blocks
     // the renderer past Chrome's 5 s "page unresponsive" threshold on
     // wake.
     private IJSObjectReference? visibilityEdgesModule;
+    // The page's element the map engine draws in.
+    private const string MapElementId = "mapDiv";
+    // Measures the page's HUD for app.css (js/hudLayout.js).
+    private OnaPlotter.Services.Js.HudLayout? _hudLayout;
     // Tracks whether the tab is currently visible to the helm. Updated
-    // by OnPageHidden / OnPageVisible JSInvokables; gates aisTimer's
-    // Change calls so a no-op transition (already hidden, still hidden)
-    // doesn't churn the timer.
+    // by OnPageHidden / OnPageVisible JSInvokables, which may come before
+    // aisTimer exists.
     private bool _pageIsVisible = true;
     private DotNetObjectReference<Map>? dotNetRef;
     private bool follow;
@@ -704,8 +693,10 @@
             && _quickBarSortedVersion == _charts.QuickBarVersion)
             return _quickBarSorted;
         var list = new List<SignalkChart>();
+        // A chart Ona cannot draw gets no chip, even when the persisted
+        // quick-bar set names it.
         foreach (var c in availableCharts)
-            if (_charts.QuickBarCharts.Contains(c.Identifier)) list.Add(c);
+            if (c.IsRenderable && _charts.QuickBarCharts.Contains(c.Identifier)) list.Add(c);
         list.Sort(static (a, b) =>
         {
             int byName = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
@@ -721,27 +712,30 @@
     private List<SignalkChart>? _quickBarSortedFrom;
     private int _quickBarSortedVersion;
     private bool mapInitialized;
+    // The chart opened on the world, for want of a position; the first fix
+    // goes to the boat.
+    private bool _awaitsFirstFix;
     private bool chartPanelOpen;
-    private System.Threading.Timer? aisTimer;
+    private AisPushTimer? aisTimer;
     // Active-route session state (href / wpIdx diff, geometry cache,
     // regular-polyline suppression id) lives in
     // ActiveRouteController so the page stays a wiring layer. Page accesses
     // a few read-only views (ActiveRouteDistanceTotal
     // / ActiveRouteRegularSuppressed) for HUD bindings.
-    private OnaPlotter.Services.Js.MapRouteJs? _routeJs;
+    private OnaPlotter.Services.Js.IMapRouteJs? _routeJs;
     private OnaPlotter.Services.Map.ActiveRouteController? _activeRouteSync;
 
     // AIS / AtoN payload builders + pushers. Page kicks PushAsync
     // off the 3 s timer / AtonStore event; controllers own the
     // snapshot build + diff pre-computation.
-    private OnaPlotter.Services.Js.MapAisJs? _aisJs;
+    private OnaPlotter.Services.Js.IMapAisJs? _aisJs;
     private OnaPlotter.Services.Map.AisLayerController? _aisController;
     private OnaPlotter.Services.Map.AtonLayerController? _atonController;
 
     // Misc-section overlay controllers (weather radar tiles, server
     // track polyline). Each owns its slice of state + interop and the
     // page binds the Layers panel against their public properties.
-    private OnaPlotter.Services.Js.MapOverlaysJs? _overlaysJs;
+    private OnaPlotter.Services.Js.IMapOverlaysJs? _overlaysJs;
     private OnaPlotter.Services.Map.WeatherOverlayController? _weather;
     private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
     private OnaPlotter.Services.Map.ChartLayerController? _charts;
@@ -763,7 +757,7 @@
     // OSM marine-POI overlay (Layers > Marine services). JS bridge +
     // controller; the controller owns the cache-first render loop and
     // the debounced Overpass fetch on viewport change.
-    private OnaPlotter.Services.Js.MapMarinePoiJs? _marinePoiJs;
+    private OnaPlotter.Services.Js.IMapMarinePoiJs? _marinePoiJs;
     private OnaPlotter.Services.Map.MarinePoiController? _marinePoi;
 
     // Marker-rendering facade for the user-placed resources
@@ -771,14 +765,14 @@
     // Map.razor.cs because they share the dialog state with the page;
     // the controller takes care of init batch-pushes + visibility
     // toggles.
-    private OnaPlotter.Services.Js.MapResourceJs? _resourceJs;
+    private OnaPlotter.Services.Js.IMapResourceJs? _resourceJs;
     private OnaPlotter.Services.Map.MapResourceController? _resources;
 
     // Imperative-map-state + edit-mode wrappers. The page-lifecycle
     // / UI-handler / [JSInvokable] callbacks on Map.razor consume
     // them directly; no controller in between.
-    private OnaPlotter.Services.Js.MapControlsJs? _controlsJs;
-    private OnaPlotter.Services.Js.MapEditJs? _editJs;
+    private OnaPlotter.Services.Js.IMapControlsJs? _controlsJs;
+    private OnaPlotter.Services.Js.IMapEditJs? _editJs;
     // Master gate for own-ship informational chart lines (COG vector,
     // tidal current arrow). Driven by Settings.ShipLinesVisible and
     // pushed to JS on init + on toggle from the Layers panel "Own ship"
@@ -820,15 +814,8 @@
     [JSInvokable]
     public void OnPageHidden()
     {
-        if (!_pageIsVisible) return;
         _pageIsVisible = false;
-        // ObjectDisposedException can race with DisposeAsync: the
-        // detach call in DisposeAsync runs before aisTimer.DisposeAsync,
-        // but a visibilitychange that JS already dispatched can still
-        // be in flight on the WASM scheduler. Swallow the race; the
-        // page is going away anyway.
-        try { aisTimer?.Change(Timeout.Infinite, Timeout.Infinite); }
-        catch (ObjectDisposedException) { }
+        aisTimer?.SetHidden(true);
     }
 
     /// <summary>Fired from wwwroot/js/visibility.js when the tab
@@ -840,10 +827,8 @@
     [JSInvokable]
     public void OnPageVisible()
     {
-        if (_pageIsVisible) return;
         _pageIsVisible = true;
-        try { aisTimer?.Change(AisPushInitialDelayMs, AisPushIntervalMs); }
-        catch (ObjectDisposedException) { }
+        aisTimer?.SetHidden(false);
     }
     // Per-tick frame-building state (previous position, laylines
     // throttle counter, course-line-drawn flag) lives in this builder
@@ -874,8 +859,8 @@
     private OnaPlotter.Services.Map.PressedWaypoint? contextMenuWp;
     private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
-    // code-behind; they all share the context-menu -> dialog -> POST ->
-    // JS-marker shape and moving them out keeps this file focused on
+    // code-behind; they all share the context-menu -> dialog ->
+    // save shape and moving them out keeps this file focused on
     // map lifecycle and layout.
     // Race timer.
     private bool raceTimerActive;
@@ -1000,8 +985,13 @@
     /// 50-route, 200-waypoint chart. The cache collapses both readers
     /// to one parse + a dictionary lookup. Cleared in PrecomputeRouteBounds
     /// when availableRoutes mutates so a route edit picks up new
-    /// geometry.</summary>
+    /// geometry. Empty for a route with a point that cannot be
+    /// read.</summary>
     private readonly Dictionary<string, double[][]> routeCoordsCache = [];
+
+    /// <summary>Ids of the shown routes whose points cannot be read and that
+    /// the helm was told of.</summary>
+    private readonly HashSet<string> _undrawnRoutes = [];
 
     private void OnLayerFilterChanged(string v)
     {
@@ -1060,7 +1050,7 @@
 
     // Delete-route + delete/rename-waypoint entry points from the
     // Layers panel. DeleteRouteById already handles the full flow
-    // (REST + enabled-set scrub + JS remove + toast); wrap it so the
+    // (delete + enabled-set scrub + toast); wrap it so the
     // callback signature matches what RoutesSection fires.
     private Task DeleteRouteFromLayers(SignalkRoute r) => DeleteRouteById(r.Id);
 
@@ -1107,8 +1097,8 @@
     /// <summary>Layers-panel "Delete" button for notes. The
     /// confirmation prompt lives in <see cref="NotesSection"/>; this
     /// is the wrapper that re-uses the existing
-    /// <see cref="DeleteNote"/> JSInvokable's body so the REST + JS
-    /// + toast flow stays in one place.</summary>
+    /// <see cref="DeleteNote"/> JSInvokable's body so the delete +
+    /// toast flow stays in one place.</summary>
     private Task DeleteNoteFromLayers(SignalkNote n) => DeleteNote(n.Id);
 
     // The radar overlay's session state, the auto-toggle policy, and
@@ -1216,6 +1206,15 @@
         return _charts.ReorderAsync(t.chart, t.direction);
     }
 
+    // The Layers panel's remove on a "saved, not drawn" row: forgets a
+    // saved chart the server no longer offers, or one Ona can't draw.
+    private async Task OnRemoveSavedChartCallback(string id)
+    {
+        if (_charts is null) return;
+        await _charts.RemoveSavedAsync(id);
+        await InvokeAsync(StateHasChanged);
+    }
+
     private Task OnToggleRouteCallback((SignalkRoute route, bool enabled) t) =>
         ToggleRoute(t.route, t.enabled);
 
@@ -1229,34 +1228,6 @@
 
     private IReadOnlyList<VesselListEntry> BuildVesselList() =>
         _vesselList.Get(AisStore, Data, Settings, Time.GetUtcNow().UtcDateTime);
-
-    /// <summary>
-    /// Calls a SignalK resources-API loader and swallows HTTP/network
-    /// failures so a missing plugin or unreachable server does not take the
-    /// whole page down. Returns null on failure; callers coalesce to an
-    /// empty list. A Toast surfaces the error so the captain knows.
-    /// While SignalK is offline we suppress these per-resource toasts:
-    /// the connection chip (top-left) and the first-run "server unreachable"
-    /// toast already convey the situation, and stacking five "Couldn't load
-    /// X: TypeError: Failed to fetch" toasts on a fresh-device first paint
-    /// reads as "broken app" rather than "server isn't reachable".
-    /// </summary>
-    private async Task<T?> SafeLoad<T>(Func<Task<T>> loader, string what) where T : class
-    {
-        try { return await loader(); }
-        catch (HttpRequestException ex)
-        {
-            if (SignalkClient.IsConnected)
-                Toasts.LogException(ex, $"Load {what}");
-            return null;
-        }
-        catch (TaskCanceledException)
-        {
-            if (SignalkClient.IsConnected)
-                Toasts.Error($"Timed out loading {what}");
-            return null;
-        }
-    }
 
     private async Task FocusVessel(string context)
     {
@@ -1369,12 +1340,20 @@
     private async void HandleConnectionChanged()
     {
         // Connection-state UI only - the chip + the chart-bound
-        // banner colour depend on this re-render, as do the More
-        // menu's "server alarms paused" label and the quiet chip
-        // (CollisionAlertsPauseService.Changed). MOB cross-reload
+        // banner colour depend on this re-render. MOB cross-reload
         // recovery has its own OnConnectionChanged subscription
         // inside MobService, so the reconcile runs regardless of which page the helm is
         // on (Map.razor is not safety-critical infrastructure).
+        // A new link replays every vessel at once: they are pushed after
+        // the initial delay, not up to a whole interval later.
+        if (SignalkClient.IsConnected) aisTimer?.Restart();
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
+
+    // The More menu's "server alarms paused" label and the quiet chip.
+    private async void HandleCollisionPauseChanged()
+    {
         try { await InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
     }
@@ -1395,9 +1374,10 @@
         bool labels = Settings.RouteForecastLabels;
         await _activeRouteSync.SetWaypointForecastAsync(
             labels ? RouteForecasts.Href : null,
+            RouteForecasts.Reverse,
             labels ? RouteForecasts.Legs : []);
         var next = RouteForecasts.Legs.FirstOrDefault();
-        _hud?.SetNextWpForecast(RouteForecasts.Href, next?.Index ?? -1, RouteForecast.NextWaypointLine(next));
+        _hud?.SetNextWpForecast(RouteForecasts.Href, RouteForecasts.Reverse, next?.Index ?? -1, RouteForecast.NextWaypointLine(next));
     }
 
     private async Task ToggleRouteForecastLabels(bool enabled)
@@ -1426,7 +1406,7 @@
     // ServerAnchorController; the page hands the controller per-tick deltas
     // and the manual-clear callback. Created in OnAfterRenderAsync once
     // the JS module is loaded.
-    private OnaPlotter.Services.Js.MapAnchorJs? _anchorJs;
+    private OnaPlotter.Services.Js.IMapAnchorJs? _anchorJs;
     private OnaPlotter.Services.Map.ServerAnchorController? _anchorSync;
 
     // Every Stop Navigation (the request guard, the course it clears, the
@@ -1471,12 +1451,14 @@
         // MainLayout chrome (the alarm banner) makes room for the bottom
         // edit panels (route, region, anchor) and the anchor alarm card.
         MapChrome.Set(ShapeEditing || anchorEditMode, AnchorDragging);
+        // An edit ends with a render: a reinit it held runs now.
+        PollDeferredReinit();
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of JS interop calls
         // (initMap, REST seeds, marker pushes, settings restores). If the
         // helm navigates AWAY mid-load, DisposeAsync runs concurrently
-        // and disposes `module`; any in-flight InvokeVoidAsync that
+        // and disposes the map surfaces; any in-flight interop call that
         // resumes after that throws ObjectDisposedException, which
         // bubbled out of OnAfterRenderAsync as an unhandled render
         // exception and tripped the Blazor error boundary. JSDisconnected
@@ -1485,7 +1467,24 @@
         // crashing the renderer.
         try
         {
-        module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/leafletInterop.js");
+        // Not awaited: the chart does not wait for the HUD's measuring,
+        // which reports its own failures.
+        _hudLayout = new OnaPlotter.Services.Js.HudLayout(JS, Logger);
+        _ = _hudLayout.AttachAsync(MapElementId);
+        var surfaces = await MapEngines.CreateAsync(Logger);
+        // Navigated away while the engine was loading: DisposeAsync has
+        // already run, so these surfaces must not reach the topbar, the
+        // radar host or the controllers. No teardown calls either (the
+        // engine module's map state is shared with the next Map page);
+        // only this page's handle is released.
+        if (_disposing)
+        {
+            await MapEngines.AbandonAsync(surfaces);
+            return;
+        }
+        _surfaces = surfaces;
+        _mapReady.Attach(surfaces.Kind, surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
+        MapEngines.Publish(surfaces);
         dotNetRef = DotNetObjectReference.Create(this);
 
         // Pause the AIS push timer when the tab goes hidden. The
@@ -1499,8 +1498,7 @@
         // unresponsive" dialog.
         try
         {
-            visibilityEdgesModule = await JS.InvokeAsync<IJSObjectReference>(
-                "import", "./js/visibility.js");
+            visibilityEdgesModule = await JS.ImportModuleAsync("./js/visibility.js");
             await visibilityEdgesModule.InvokeVoidAsync(
                 "attachVisibilityEdges", dotNetRef,
                 nameof(OnPageVisible), nameof(OnPageHidden));
@@ -1520,12 +1518,12 @@
         // or take over their live-state run.
         if (!_radarCts.IsCancellationRequested)
         {
-            // Hand the loaded module to the radar overlay host so the
-            // manager can drive it. Wired here (not in DI) because the
-            // module reference only exists after the import resolves.
-            // Toast surface plugged in once - the manager calls back
-            // through here on overlay-start failures.
-            RadarOverlayHost.SetModule(module);
+            // Point the app's radar host at this engine so the manager
+            // can drive it. Wired here (not in DI) because the engine
+            // only exists after its module import resolves. Toast
+            // surface plugged in once - the manager calls back through
+            // here on overlay-start failures.
+            surfaces.AttachRadarHost();
             // On nav-away the prior module is disposed but _enabled /
             // _lastRange still claim overlays are running. Tell the
             // manager to forget the JS-side memory so the bootstrap
@@ -1546,13 +1544,13 @@
         // Constructed once the JS module is available; disposed
         // implicitly on page unload via the JS wrappers' MarkDisposed
         // hooks that the page calls in DisposeAsync.
-        _anchorJs = new OnaPlotter.Services.Js.MapAnchorJs(module);
+        _anchorJs = surfaces.Anchor;
         _anchorSync = new OnaPlotter.Services.Map.ServerAnchorController(
             _anchorJs,
             isSignalKConnected: () => SignalkClient.IsConnected,
             raiseTimeoutWarning: msg => Toasts.Warning(msg),
             time: Time);
-        _routeJs = new OnaPlotter.Services.Js.MapRouteJs(module);
+        _routeJs = surfaces.Route;
         // A stop started before the chart opened (another page) dims at once.
         _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, _routeJs);
         StopFlow.Changed += HandleStopChanged;
@@ -1561,7 +1559,7 @@
         // route sync uses it (SetRangeScaleHiddenAsync) to hide the
         // bottom-centre range scale while the route HUD card sits
         // in that slot. Other wrappers stay in their current order.
-        _controlsJs = new OnaPlotter.Services.Js.MapControlsJs(module, Logger);
+        _controlsJs = surfaces.Controls;
         _activeRouteSync = new OnaPlotter.Services.Map.ActiveRouteController(
             _routeJs,
             _controlsJs,
@@ -1583,15 +1581,17 @@
             // course line from scratch instead of treating it as
             // already drawn.
             OnActiveOverlayCleared = () => _frameBuilder.CourseLineDrawn = false,
+            OnRouteMissing = () => Toasts.Warning(
+                "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
-        _aisJs = new OnaPlotter.Services.Js.MapAisJs(module);
+        _aisJs = surfaces.Ais;
         _aisController = new OnaPlotter.Services.Map.AisLayerController(
             _aisJs, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time);
         _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons);
-        _marinePoiJs = new OnaPlotter.Services.Js.MapMarinePoiJs(module);
+        _marinePoiJs = surfaces.MarinePoi;
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
-            MarinePois, MarinePoiCache, _marinePoiJs, Settings, MarinePoiLogger);
-        _overlaysJs = new OnaPlotter.Services.Js.MapOverlaysJs(module);
+            MarinePois, MarinePoiCache, _marinePoiJs, Settings, MarinePoiLogger, Time);
+        _overlaysJs = surfaces.Overlays;
         _weather = new OnaPlotter.Services.Map.WeatherOverlayController(_overlaysJs, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
             Settings, _controlsJs, _aisJs, _overlaysJs, Logger);
@@ -1616,52 +1616,39 @@
             // a retry, a slow JS answer): re-render the chips then.
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
-        _resourceJs = new OnaPlotter.Services.Js.MapResourceJs(module);
+        _resourceJs = surfaces.Resources;
         _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs, MobRaiseTime);
-        _editJs = new OnaPlotter.Services.Js.MapEditJs(module);
+        _editJs = surfaces.Edit;
 
-        // Prefer the persisted view so re-opening the app lands where
-        // the user left off. FollowBoat, when on, will pan to the boat
-        // position on the first delta anyway, so preferring the saved
-        // view doesn't fight the follow mode. Fallback order:
-        //  1. Persisted view from IAppSettings (mapView.v1)
-        //  2. Current boat position at zoom 14
-        //  3. World view centred at (0,0) at zoom 3
-        double lat;
-        double lon;
-        int zoom;
-        if (Settings.MapViewLat is double vlat && Settings.MapViewLon is double vlon
-            && Settings.MapViewZoom is int vzoom)
-        {
-            lat = vlat; lon = vlon; zoom = vzoom;
-        }
-        else if (Data.Latitude is double dlat && Data.Longitude is double dlon)
-        {
-            lat = dlat; lon = dlon; zoom = 14;
-        }
-        else
-        {
-            lat = 0; lon = 0; zoom = 3;
-        }
+        // Without a saved view or a position the chart opens on the world
+        // and goes to the boat at its first fix (HandleDataChanged).
+        var opening = OnaPlotter.Services.Map.OpeningView.For(Settings, Data.Latitude, Data.Longitude);
+        _awaitsFirstFix = opening == OnaPlotter.Services.Map.OpeningView.World;
 
-        // Bare interop: page-load bootstrap that mounts Leaflet and
-        // hooks the JS side into the .NET dotNetRef. None of the
-        // feature wrappers cover this primitive; it's the call that
-        // makes them all subsequently work.
+        // Page-load bootstrap that mounts the map and hooks the JS side
+        // into the .NET dotNetRef; it's the call that makes every
+        // surface subsequently work.
         // Resolve the slow-client flag in C# first so the JS side
-        // doesn't have to detect it: pass the boolean into initMap so
+        // doesn't have to detect it: pass the boolean into the init so
         // tile/renderer choices flow from the same source the rest of
         // the C# perf gates use.
         await ClientCaps.InitializeAsync();
         // A quick tap to another page during the awaits above removes
-        // #mapDiv; initMap would then throw "Map container not found".
+        // #mapDiv; the init would then throw "Map container not found".
         if (_disposing) return;
-        await module.InvokeVoidAsync("initMap", "mapDiv", lat, lon, zoom, dotNetRef,
+        await surfaces.InitAsync(new OnaPlotter.Services.Js.MapInitRequest(
+            MapElementId, opening.Lat, opening.Lon, opening.Zoom, dotNetRef,
             ClientCaps.IsSlowClient,
             new OnaPlotter.Services.Js.MapInitOptions(
                 MaxZoom: ChartUpscale.MapMaxZoom,
-                SpeedPalette: SpeedColor.PaletteFor(Settings.NightMode)));
+                SpeedPalette: SpeedColor.PaletteFor(Settings.NightMode)),
+            Callbacks: this, Edits: new PageMenuEdits(this), Popups: _popups));
+        // Left during the init: DisposeAsync ran and must not find the
+        // engine's health handlers attached after it.
+        if (_disposing) return;
         mapInitialized = true;
+        // Context loss and restore, tile stalls: Map.EngineReset.razor.cs.
+        AttachEngineReset(surfaces);
         // A fresh renderer holds nothing: every overlay is sent anew.
         _frameBuilder.InvalidateRenderer();
         _lastSentFrame = null;
@@ -1751,9 +1738,6 @@
             loadedWaypoints = [.. ResourceStore.Waypoints];
             loadedNotes     = [.. ResourceStore.Notes];
             loadedRegions   = [.. ResourceStore.Regions];
-            // Mirror regions into the singleton store; the
-            // HazardousRegionAlarmRule reads from there.
-            RegionStore.SetRegions(loadedRegions);
 
             PrecomputeRouteBounds();
             RebuildFilteredLayers();
@@ -1868,7 +1852,7 @@
         }
         // Every settings-driven renderer value (COG vectors, radar and
         // distance rings, radar bearing options, AtoN and AIS-label
-        // visibility, chart filter), so the chart shows the helm's
+        // visibility, big type, chart filter), so the chart shows the helm's
         // persisted choices on the first paint and a radar overlay that
         // starts later finds them. Before the AtoN push below so hidden
         // AtoNs never flash; chart layers added earlier take the filter
@@ -1883,7 +1867,8 @@
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
-        CollisionPause.Changed += HandleConnectionChanged;
+        AnchorDrop.Changed += HandleAnchorDropChanged;
+        CollisionPause.Changed += HandleCollisionPauseChanged;
         RouteForecasts.Changed += HandleRouteForecastChanged;
         await PushRouteForecastAsync();
 
@@ -1907,7 +1892,7 @@
         // The timer and the subscription below outlive a page left
         // during the yield (DisposeAsync has already run).
         if (_disposing) return;
-        aisTimer = new System.Threading.Timer(_ => _ = PushAisTargets(), null, AisPushInitialDelayMs, AisPushIntervalMs);
+        aisTimer = new AisPushTimer(Time, hidden: !_pageIsVisible, () => _ = PushAisTargets());
         // AtoNs push once after init, then on the AIS tick whenever the
         // store changed. Their visibility went out with the display
         // settings above.
@@ -1951,6 +1936,13 @@
         // first-ever helms see the welcome card before the more
         // niche restore prompt.
         await MaybeShowRouteDraftRestoreAsync();
+        if (_disposing) return;
+        // The restored state is on the map: with the first frame, the
+        // UI tests' data-map-ready.
+        _mapReady.MarkPageReady();
+
+        // ?bench=: the Leaflet rotation baseline runs on this map.
+        OfferBenchTarget();
         }
         catch (JSDisconnectedException) { /* circuit gone - no-op */ }
         catch (ObjectDisposedException) { /* navigated away during load */ }
@@ -2159,6 +2151,7 @@
         chartPanelOpen = false;
         contextMenuVisible = false;
         forecastHere = null;
+        _popups?.ClosePopup();
     }
 
     Task IMapShortcutHandler.ZoomInAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: true) ?? Task.CompletedTask;
@@ -2177,13 +2170,17 @@
         if (chartPanelOpen)
             _ = InvokeAsync(StateHasChanged);
 
-        // Persist the new view. Fire-and-forget: a failed localStorage
-        // write is the same as "storage disabled", which the settings
-        // layer already tolerates silently. Guard on the zoom integer
-        // round since Leaflet uses a non-integer zoom while pinching
-        // and we only care about the settled zoom.
-        int zoomInt = (int)Math.Round(zoom);
-        _ = Settings.SetMapViewAsync(centerLat, centerLon, zoomInt);
+        // The world view only means that no position was known yet: saved,
+        // it would keep the next start from opening at the boat.
+        if (!OnaPlotter.Services.Map.OpeningView.IsWorld(centerLat, centerLon, zoom))
+        {
+            // Fire-and-forget: a failed localStorage write is the same as
+            // "storage disabled", which the settings layer already
+            // tolerates silently. Rounded, as Leaflet's zoom is fractional
+            // while pinching and only the settled one matters.
+            int zoomInt = (int)Math.Round(zoom);
+            _ = Settings.SetMapViewAsync(centerLat, centerLon, zoomInt);
+        }
 
         // OSM marine POIs: cache-render the new viewport immediately +
         // schedule a debounced Overpass fetch (skipped above zoom gate
@@ -2225,33 +2222,40 @@
     {
         routeBounds.Clear();
         routeCoordsCache.Clear();
-        foreach (var route in availableRoutes)
-        {
-            if (route.Feature?.Geometry is null) { routeBounds[route.Id] = null; continue; }
-            var coords = ParseRouteCoords(route);
-            routeCoordsCache[route.Id] = coords;
-            if (coords.Length == 0) { routeBounds[route.Id] = null; continue; }
+        foreach (var route in availableRoutes) CacheRoutePoints(route);
+    }
 
-            double minLat = double.MaxValue, maxLat = double.MinValue;
-            double minLon = double.MaxValue, maxLon = double.MinValue;
-            foreach (var ll in coords)
-            {
-                double lat = ll[0], lon = ll[1];
-                if (lat < minLat) minLat = lat;
-                if (lat > maxLat) maxLat = lat;
-                if (lon < minLon) minLon = lon;
-                if (lon > maxLon) maxLon = lon;
-            }
-            routeBounds[route.Id] = (minLat, maxLat, minLon, maxLon);
+    /// <summary>Reads the points of a route into
+    /// <see cref="routeCoordsCache"/> and <see cref="routeBounds"/>. One with
+    /// a point that cannot be read has bounds, but no points to draw.</summary>
+    private double[][] CacheRoutePoints(SignalkRoute route)
+    {
+        var coords = ParseRouteCoords(route);
+        var drawn = OnaPlotter.Services.Api.RouteGeometry.IsWhole(route, coords) ? coords : [];
+        routeCoordsCache[route.Id] = drawn;
+        if (coords.Length == 0)
+        {
+            routeBounds[route.Id] = null;
+            return drawn;
         }
+        double minLat = double.MaxValue, maxLat = double.MinValue;
+        double minLon = double.MaxValue, maxLon = double.MinValue;
+        foreach (var ll in coords)
+        {
+            double lat = ll[0], lon = ll[1];
+            if (lat < minLat) minLat = lat;
+            if (lat > maxLat) maxLat = lat;
+            if (lon < minLon) minLon = lon;
+            if (lon > maxLon) maxLon = lon;
+        }
+        routeBounds[route.Id] = (minLat, maxLat, minLon, maxLon);
+        return drawn;
     }
 
     /// <summary>Parse a route's GeoJSON Coordinates into Leaflet-ordered
-    /// [lat, lon] pairs. Used by PrecomputeRouteBounds (which seeds the
-    /// cache), AddRouteToMap (which reads from it for routes already
-    /// cached, parses fresh for ad-hoc routes that arrive after the
-    /// seed) and EditRoute. A position the helm can't use (null or
-    /// string member, fewer than two numbers) is skipped rather than
+    /// [lat, lon] pairs. Used by CacheRoutePoints and EditRoute. A
+    /// position the helm can't use (null or string member, fewer than
+    /// two numbers, past a pole) is skipped rather than
     /// thrown on: the server's schema rejects those on write, but
     /// resources written straight to disk or by an older server still
     /// carry them, and one bad vertex must not take the chart page
@@ -2268,6 +2272,9 @@
     /// the page only re-renders when something its own markup reads
     /// changed.</summary>
     private OnaPlotter.Components.Map.MapHud? _hud;
+
+    /// <summary>The GL chart's popup host (<see cref="OnaPlotter.Services.Js.MapInitRequest.Popups"/>).</summary>
+    private OnaPlotter.Components.Map.MapPopupHost? _popups;
 
     /// <summary>The page-level values that need a full page render: the
     /// Stop Navigation affordances, the anchor button, whether the anchor
@@ -2390,7 +2397,9 @@
 
     private async void HandleDataChanged()
     {
-        if (!mapInitialized || module is null) return;
+        if (!mapInitialized || _surfaces is null) return;
+
+        bool noAnchor = !Data.AnchorActive && !AnchorDrop.Pending;
 
         // Anchor panel orphan-close: if the helm has the SetRadius
         // panel open and the server-side anchor was cleared (raise
@@ -2401,26 +2410,10 @@
         // helm sees what changed without losing input mid-thought.
         // (Drop mode does NOT need the same close: the state is
         // identical to "no anchor active", which is exactly what
-        // Drop mode expects.)
-        if (anchorEditMode
-            && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
-            && !Data.AnchorActive)
-        {
-            CloseAnchorPanel();
-            // Anchor is gone - ServerAnchorController will tear the on-
-            // map ring down (clearAnchor also drops the JS move handle +
-            // dragged-position stash), so just clear the move flag so a
-            // subsequent re-open starts clean. The preview is ended here
-            // too: one held for a pin not drawn yet would otherwise show
-            // with that pin's first draw, with no panel open.
-            _anchorMoveActive = false;
-            await EndAnchorPreviewAsync();
+        // Drop mode expects; it closes below when one is armed. Nor does
+        // our own drop whose position hasn't arrived yet.)
+        if (noAnchor && await CloseSetRadiusPanelWithoutAnchorAsync())
             Toasts.Warning("Anchor was raised by another plotter or the server - panel closed");
-        }
-
-        // Raised (here or elsewhere): a radius committed for the old pin
-        // no longer says anything about the next drop.
-        if (!Data.AnchorActive) _ownCommittedRadius = null;
 
         // Keep the sticky last-heading field current for the HUD compass needle.
         if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
@@ -2497,6 +2490,22 @@
                 CogMagneticMean: Avg.CogMagneticMean30Sec,
                 SogMean: Avg.SogMean30Sec));
             _lastRotation = frame.Rotation;
+            // Before the frame, which puts the boat on the follow anchor of
+            // the view this leaves.
+            if (_awaitsFirstFix && frame.Pos is { } fix && _controlsJs is not null)
+            {
+                // Cleared first: another tick can come during the call.
+                _awaitsFirstFix = false;
+                try
+                {
+                    await _controlsJs.ShowFirstFixAsync(fix.Lat, fix.Lon, OnaPlotter.Services.Map.OpeningView.BoatZoom);
+                }
+                catch
+                {
+                    _awaitsFirstFix = true;
+                    throw;
+                }
+            }
             if (_controlsJs is not null && ShouldSendFrame(frame)) await _controlsJs.ApplyFrameAsync(frame);
 
             // Sync server-side anchor alarm to map visualization. Kept
@@ -2510,16 +2519,24 @@
             // overwrite their radius as an "adjustment", so close and say
             // why. Our own Set is in flight while busy and closes the
             // panel itself.
-            if (anchorEditMode && _anchorPanelFirstArm && !anchorEditBusy
-                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
+            if (SetRadiusPanelOpen && _anchorPanelFirstArm && !anchorEditBusy
                 && Data.AnchorActive && !Data.AnchorIncomplete)
             {
                 // Our own Set that finished after its panel was replaced
                 // (suspended for an edit, then reopened) armed it: close
                 // quietly; anything else was armed elsewhere.
-                bool armedByUs = _ownCommittedRadius is double mine
-                    && Data.AnchorMaxRadius is double now && Math.Abs(mine - now) < 0.5;
-                await CloseFirstArmPanelAsync(armedByUs ? null : SetElsewhereMessage);
+                await CloseFirstArmPanelAsync(AnchorDrop.IsOwnRadiusActive ? null : SetElsewhereMessage);
+                await InvokeAsync(StateHasChanged);
+            }
+
+            // Dropped and armed elsewhere while a Drop panel was open: a drop
+            // now would take that anchor's place. (One without a radius turns
+            // the panel into Set radius below.)
+            if (DropPanelOpen && !anchorEditBusy && !AnchorDrop.InProgress
+                && Data.AnchorActive && !Data.AnchorIncomplete)
+            {
+                CloseAnchorPanel();
+                Toasts.Warning(DroppedElsewhereMessage);
                 await InvokeAsync(StateHasChanged);
             }
 
@@ -2554,14 +2571,10 @@
             // panel once per sighting (page opened mid-gap, another
             // plotter dropped), so step 2 can't be lost with the panel.
             // Only a Set-radius panel satisfies the reminder; an idle Drop
-            // panel switches to Set radius, one whose drop is in flight
-            // waits (its own success switches it).
-            bool setRadiusOpen = anchorEditMode
-                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
-            bool localDropInFlight = anchorEditMode && anchorEditBusy
-                && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
+            // panel switches to Set radius; while our own drop is in flight
+            // it waits (its success switches the panel).
             if (_anchorReopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
-                    panelOpen: setRadiusOpen, otherEditOpen: ShapeEditing || localDropInFlight,
+                    panelOpen: SetRadiusPanelOpen, otherEditOpen: ShapeEditing || AnchorDrop.RequestInFlight,
                     raiseInFlight: _anchorRaiseInFlight))
             {
                 await OpenAnchorSetRadiusPanel();
@@ -2580,6 +2593,9 @@
             // The drawn route's stop dim, kept in line every tick (pushes
             // only a change) so no missed Changed can leave it wrong.
             if (_stopDim is not null) await _stopDim.SyncAsync();
+            // The relative plot while the chart has no context; after the
+            // chart's own pushes so nothing here can hold them back.
+            TickEngineReset(frame.Rotation, frame.Course);
 
             // Route-active server-track stewardship. When a route is
             // active AND the helm has the server-track layer on, the
@@ -3116,36 +3132,21 @@
     }
 
     // Called from the Add Region dialog when the user picks Polygon and
-    // clicks "Start drawing". Closes the dialog, hands off to polygon
-    // Dialog pre-fills the title + description; pipe them into the
-    // polygon edit so the edit-bar Name input starts populated and
-    // SavePolygonRegion picks up the description on save. The
-    // description lives on newRegionDescription (shared with the
-    // circle path) and is consumed + cleared in SavePolygonRegion.
+    // clicks "Start drawing". Closes the dialog and hands what was entered
+    // there to the polygon edit: the name and the hazard flag show in its
+    // bar, the description goes along for the save.
     private async Task StartPolygonFromDialog()
     {
+        // While the helm keeps an edit that is open, the dialog stays too.
+        if (!await EnterEditAsync() || !regionDialogVisible) return;
         regionDialogVisible = false;
+        await StartPolygonEdit(
+            new NewRegion(_newRegionId, newRegionTitle.Trim(), newRegionDescription, newRegionIsHazard));
         await ClearCirclePreview();  // user picked polygon, kill the circle ghost
-        await StartPolygonEdit();
-        if (!string.IsNullOrWhiteSpace(newRegionTitle))
-        {
-            polygonEditName = newRegionTitle;
-        }
-        // Pre-fill hazard so the user's dialog choice carries into
-        // the edit panel (where they can still toggle it before
-        // saving). Without this the dialog flag was a no-op for
-        // polygons - the panel always defaulted false.
-        polygonEditIsHazard = newRegionIsHazard;
     }
 
-    // Route + polygon edit methods live in Map.Editing.razor.cs:
-    //   StartRouteEdit / CancelRouteEdit / EditRoute
-    //   UpdateRouteStats / CoordsEqual / RemoveRouteWaypoint
-    //   SaveRoute / SaveRouteAndGo / SaveRouteCore / SaveRouteCoreInner
-    //   StartPolygonEdit / CancelPolygonEdit / UndoLastPolygonVertex
-    //   UpdatePolygonStats / FormatArea / RemovePolygonVertex
-    //   SavePolygonRegion
-    //   InstallEditNavGuard / RemoveEditNavGuard
+    // Route + polygon edit methods live in Map.Editing.razor.cs,
+    // Map.RouteEditing.razor.cs and Map.PolygonEditing.razor.cs.
 
     // --- Context Menu & Waypoints ---
 
@@ -3168,7 +3169,7 @@
     {
         contextMenuVisible = false;
         if (contextMenuWp is not { } wp) return;
-        await SetNextWaypointAsync(wp.RouteId, wp.Index, confirm: false);
+        await SetNextWaypointAsync(wp, confirm: false);
     }
 
     /// <summary>Called from the AIS popup's Buddy link. Adds or removes the
@@ -3194,7 +3195,7 @@
             await RefreshBuddiesAsync();
             // Force an immediate AIS re-push so the open popup (and all
             // vessel markers) rebind with the new buddy flag - otherwise
-            // the captain waits up to AisPushIntervalMs to see the change.
+            // the captain waits up to AisPushTimer.Interval to see the change.
             await PushAisTargets();
         }
         else
@@ -3409,48 +3410,26 @@
     /// </summary>
     private Task NavigateRoute(SignalkRoute route) => NavigateRouteInternal(route);
 
-    /// <summary>Advance the active route by one waypoint via the
-    /// SignalK course API. The server owns the pointIndex; our local
-    /// model picks up the change on the next delta tick. Bound to
-    /// the &gt; button in the route HUD card.</summary>
-    private async Task NextWaypoint()
+    /// <summary>The &gt; button of the route HUD card.</summary>
+    private Task NextWaypoint() => StepWaypointAsync(+1, "Next waypoint");
+
+    /// <summary>The &lt; button of the route HUD card: back to redo a leg,
+    /// or after an advance that came too early (a large arrival circle, a
+    /// favourable current).</summary>
+    private Task PrevWaypoint() => StepWaypointAsync(-1, "Previous waypoint");
+
+    private async Task StepWaypointAsync(int step, string action)
     {
-        if (Data.ActiveRoutePointIndex is int idx
-            && Data.ActiveRoutePointTotal is int total
-            && idx + 1 >= total)
-        {
-            return; // already at last leg; button is disabled but guard anyway
-        }
+        var leg = RouteLeg.Of(Data);
+        if (leg.Index + step is not int to || to < 0
+            || Data.ActiveRoutePointTotal is not int total || to >= total) return;
         try
         {
-            var r = await CourseApi.AdvanceActiveRouteAsync();
-            if (!r.Success)
-            {
-                Toasts.Error($"Next waypoint failed: {r.Error ?? "server rejected"}");
-            }
+            var r = await CourseApi.MoveLegAsync(leg, to);
+            if (!r.Success) Toasts.Error($"{action} failed: {r.Error ?? "server rejected"}");
         }
-        catch (Exception ex) { Toasts.LogException(ex, "Next waypoint"); }
+        catch (Exception ex) { Toasts.LogException(ex, action); }
     }
-
-    /// <summary>Step back one waypoint via SetPointIndexAsync. Used
-    /// when the helm overshoots a tack and wants to redo the
-    /// previous leg, or when an auto-advance fired prematurely
-    /// (large arrival radius + favourable current). Bound to the
-    /// &lt; button in the route HUD card.</summary>
-    private async Task PrevWaypoint()
-    {
-        if (Data.ActiveRoutePointIndex is not int idx || idx <= 0) return;
-        try
-        {
-            var r = await CourseApi.SetPointIndexAsync(idx - 1);
-            if (!r.Success)
-            {
-                Toasts.Error($"Previous waypoint failed: {r.Error ?? "server rejected"}");
-            }
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Previous waypoint"); }
-    }
-
 
     private async Task ToggleAtonsVisible(bool enabled)
     {
@@ -3554,63 +3533,77 @@
         if (_catalog is null || _charts is null || !mapInitialized) return;
         availableCharts = [.. _catalog.Charts];
         ReSortAvailableCharts();
-        // Show the new list now: the restore can take a while when JS
-        // refuses a layer and the reconciler retries.
-        StateHasChanged();
         // The order the layers are added in doesn't matter: the
-        // reconciler pushes the saved ChartOrder once they are in.
-        await _charts.RestoreAsync(_catalog.Charts);
+        // reconciler pushes the saved ChartOrder once they are in. The
+        // restore takes the list at once (so the Layers rows, the "saved,
+        // not drawn" ones included, follow it) and can take a while to
+        // settle when JS refuses a layer and the reconciler retries, so
+        // the new list shows before it does.
+        var restore = _charts.RestoreAsync(_catalog.Charts);
+        StateHasChanged();
+        await restore;
         StateHasChanged();
     }
 
     private async Task ToggleRoute(SignalkRoute route, bool enabled)
     {
-        if (_routeJs is null || route.Feature?.Geometry is null) return;
+        if (_routeJs is null) return;
+        // The Layers list can hold it as it was before a change.
+        route = availableRoutes.Find(r => r.Id == route.Id) ?? route;
 
-        if (enabled)
+        // Before the call: what the active overlay or a change of the route
+        // does to its line meanwhile goes by this set.
+        bool switched = enabled ? enabledRoutes.Add(route.Id) : enabledRoutes.Remove(route.Id);
+        try
         {
             // Suppress the regular polyline if this route is the active
             // course - the active overlay handles the visual and a
             // duplicate polyline underneath reads as a stuck progress
             // bar. Same logic as ActiveRouteController.
-            if (_activeRouteSync?.ActiveRouteRegularSuppressed != route.Id)
+            if (!enabled)
             {
-                await AddRouteToMap(route);
+                _undrawnRoutes.Remove(route.Id);
+                await _routeJs.RemoveRouteAsync(route.Id);
             }
-            enabledRoutes.Add(route.Id);
+            else if (_activeRouteSync?.SuppressesSavedRoute(route.Id) != true) await AddRouteToMap(route);
         }
-        else
+        catch when (switched)
         {
-            await _routeJs.RemoveRouteAsync(route.Id);
-            enabledRoutes.Remove(route.Id);
+            _undrawnRoutes.Remove(route.Id);
+            if (enabled) enabledRoutes.Remove(route.Id);
+            else enabledRoutes.Add(route.Id);
+            throw;
         }
         await Settings.SetEnabledRoutesAsync(enabledRoutes);
     }
 
-    /// <summary>Push a SignalK route to Leaflet as a visible layer. Shared
-    /// between the Layers-panel toggle and the post-save auto-enable path
-    /// (which otherwise only updated state but forgot to draw).</summary>
+    /// <summary>Draws a saved route on the chart as it is now: its line is
+    /// added, replaced in place (an open popup stays), or taken off, and the
+    /// helm told once, when its points cannot be read.</summary>
     private async Task AddRouteToMap(SignalkRoute route)
     {
-        if (_routeJs is null || route.Feature?.Geometry is null) return;
+        if (_routeJs is null) return;
 
         // Re-use the parsed coords from PrecomputeRouteBounds when
         // possible. ad-hoc routes that arrive after the seed (e.g.
         // a fresh save before the next list refresh) parse on the
         // spot; cache them for the next call.
-        if (!routeCoordsCache.TryGetValue(route.Id, out var coordsArr))
+        if (!routeCoordsCache.TryGetValue(route.Id, out var coordsArr)) coordsArr = CacheRoutePoints(route);
+        if (coordsArr.Length == 0)
         {
-            coordsArr = ParseRouteCoords(route);
-            routeCoordsCache[route.Id] = coordsArr;
+            if (_undrawnRoutes.Add(route.Id))
+                Toasts.Warning($"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read.");
+            await _routeJs.RemoveRouteAsync(route.Id);
+            return;
         }
-        if (coordsArr.Length == 0) return;
+        _undrawnRoutes.Remove(route.Id);
 
         // Compute the route's total distance C#-side via the shared
         // haversine sum so the JS render path doesn't re-derive it.
         // RouteProgress.TotalDistanceMeters is the canonical source;
         // dividing by metres-per-NM keeps one conversion site.
         double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsArr) / 1852.0;
-        await _routeJs.AddRouteAsync(route.Id, route.Name, coordsArr, totalNm, SavedRoutePointLabels(route, coordsArr.Length));
+        await _routeJs.UpdateRouteAsync(route.Id, route.Name, coordsArr, totalNm, SavedRoutePointLabels(route, coordsArr.Length));
     }
 
     /// <summary>Per-dot tooltip labels for a saved route (point names
@@ -3652,12 +3645,6 @@
     private readonly TaskCompletionSource _resourceBootstrapDone =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Set by a region batch that changed loadedRegions; the
-    /// drain end pushes the list to RegionStore once, so
-    /// HazardousRegionAlarmRule re-evaluates against the final state
-    /// instead of once per id.</summary>
-    private bool _regionsDirty;
-
     public Map()
     {
         var bootstrapped = _resourceBootstrapDone.Task;
@@ -3667,8 +3654,8 @@
         _waypointRemovals = new(DrainWaypointRemovalsAsync, startAfter: bootstrapped);
         _noteChanges = new(DrainNoteChangesAsync, startAfter: bootstrapped);
         _noteRemovals = new(DrainNoteRemovalsAsync, startAfter: bootstrapped);
-        _regionChanges = new(DrainRegionChangesAsync, PushRegionsIfDirty, bootstrapped);
-        _regionRemovals = new(DrainRegionRemovalsAsync, PushRegionsIfDirty, bootstrapped);
+        _regionChanges = new(DrainRegionChangesAsync, startAfter: bootstrapped);
+        _regionRemovals = new(DrainRegionRemovalsAsync, startAfter: bootstrapped);
     }
 
     /// <summary>Drops ids the store holds again by the time a removal
@@ -3679,13 +3666,6 @@
     /// take a live resource off the chart.</summary>
     private static string[] StillRemoved<T>(string[] batch, Func<string, T?> lookup) where T : class =>
         Array.FindAll(batch, id => lookup(id) is null);
-
-    private void PushRegionsIfDirty()
-    {
-        if (!_regionsDirty) return;
-        _regionsDirty = false;
-        RegionStore.SetRegions(loadedRegions);
-    }
 
     /// <summary>Runs <paramref name="apply"/> for each id; one failing id
     /// is logged and does not stop the rest of the batch.</summary>
@@ -3698,13 +3678,22 @@
         }
     }
 
-    private Task DrainRouteChangesAsync(string[] batch)
+    /// <summary>Takes over what the store has of these routes by
+    /// now.</summary>
+    private async Task DrainRouteChangesAsync(string[] ids)
     {
+        if (!mapInitialized || _routeJs is null) return;
         // One id->index map per batch keeps a reconnect storm O(N+M)
         // rather than O(N*M); rebuilt per batch because availableRoutes
         // can grow between batches.
         var indexById = IdIndex.Build(availableRoutes, r => r.Id);
-        return ForEachIdAsync(batch, "Apply route change", id => ApplyRouteChangedFromStoreAsync(id, indexById));
+        await ForEachIdAsync(ids, "Apply route change", id => ApplyRouteChangedFromStoreAsync(id, indexById));
+        // The filtered list holds the route objects as they were, and the
+        // place search their names.
+        lastFilterKey = default;
+        RebuildFilteredLayers();
+        OwnPlacesIndex.Invalidate();
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task ApplyRouteChangedFromStoreAsync(string id, Dictionary<string, int> indexHint)
@@ -3716,53 +3705,27 @@
         // Mirror the change into the page-local list so any UI binding
         // that iterates availableRoutes (Layers panel, Resources page
         // when re-opened) sees the new geometry / name.
-        bool isNew = IdIndex.Upsert(availableRoutes, id, route, r => r.Id, indexHint);
-        // Adds change availableRoutes.Count, which is one of the keys
-        // RebuildFilteredLayers caches against - flush + rebuild so
-        // the Layers panel section reflects the new entry immediately.
-        // Topbar search index gets invalidated for the same reason.
-        if (isNew)
-        {
-            lastFilterKey = default;
-            RebuildFilteredLayers();
-            OwnPlacesIndex.Invalidate();
-        }
+        IdIndex.Upsert(availableRoutes, id, route, r => r.Id, indexHint);
+        CacheRoutePoints(route);
 
-        // Invalidate the parsed-coords cache so the new geometry is
-        // re-parsed on next push.
-        routeCoordsCache.Remove(id);
-
-        // If the route is currently shown on the chart (in enabledRoutes),
-        // push the geometry update via UpdateRouteAsync (in-place
-        // setLatLngs + popup refresh + dot rebuild - no flicker).
-        // updateRoute upserts: if leaflet doesn't have this id yet
-        // it'll add fresh. Helm-toggleable visibility (enabledRoutes)
-        // still gates: a route that's not enabled stays off the chart.
-        if (enabledRoutes.Contains(id))
+        // If the changed route is the helm's active course, hand it to the
+        // ActiveRouteController. Without this the dashed-leg overlay stays
+        // on the pre-edit cached coords (the diff-skip logic short-circuits
+        // when href hasn't changed).
+        bool isActive = Data.ActiveRouteHref is { } href
+            && OnaPlotter.Services.Api.SignalKUrls.ExtractRouteId(href) == id;
+        if (!isActive) _activeRouteSync?.KeepChanged(id, route);
+        else if (_activeRouteSync is not null)
         {
-            // Same coord-parse + total-nm-compute as AddRouteToMap.
-            var coords = ParseRouteCoords(route);
-            routeCoordsCache[id] = coords;
-            if (coords.Length > 0)
-            {
-                double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coords) / 1852.0;
-                await _routeJs.UpdateRouteAsync(id, route.Name, coords, totalNm, SavedRoutePointLabels(route, coords.Length));
-            }
-        }
-
-        // If the changed route is the helm's active course, force the
-        // ActiveRouteController to refetch + redraw. Without this the dashed-
-        // leg overlay stays on the pre-edit cached coords (the diff-
-        // skip logic short-circuits when href hasn't changed).
-        if (_activeRouteSync is not null
-            && Data.ActiveRouteHref is { } href
-            && OnaPlotter.Services.Api.SignalKUrls.ExtractRouteId(href) == id)
-        {
-            try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true); }
+            try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, changed: route); }
             catch { /* swallow: best-effort, next data tick re-syncs */ }
         }
 
-        await InvokeAsync(StateHasChanged);
+        // The saved line, when it is switched on and the active overlay does
+        // not draw the route instead. After the overlay: a push that fails
+        // must not keep the change from the line the helm steers by.
+        if (enabledRoutes.Contains(id) && _activeRouteSync?.SuppressesSavedRoute(id) != true)
+            await AddRouteToMap(route);
     }
 
     // Removals batch into one RemoveAll over the list (O(M+N) rather than
@@ -3778,7 +3741,9 @@
         foreach (var id in batch)
         {
             routeCoordsCache.Remove(id);
+            _undrawnRoutes.Remove(id);
             enabledRoutes.Remove(id);
+            _activeRouteSync?.KeepChanged(id, null);
             try { await _routeJs.RemoveRouteAsync(id); }
             catch (Exception ex)
             {
@@ -3793,43 +3758,35 @@
             OwnPlacesIndex.Invalidate();
         }
 
-        // If the active route is among the removed ids, kick the
-        // ActiveRouteController once - the overlay would otherwise point
-        // at a no-longer-existent destination until the next
-        // nextPoint-null tick.
+        // The active route is among them: it goes off the chart now, not
+        // with the next data tick.
         if (_activeRouteSync is not null
             && Data.ActiveRouteHref is { } href
             && OnaPlotter.Services.Api.SignalKUrls.ExtractRouteId(href) is string activeId
             && removedSet.Contains(activeId))
         {
-            try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true); }
-            catch { /* deactivate-on-delete is best-effort */ }
+            try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes); }
+            catch { /* the next data tick makes up for it */ }
         }
 
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task DrainWaypointChangesAsync(string[] batch)
-    {
-        var indexById = IdIndex.Build(loadedWaypoints, w => w.Id);
-        return ForEachIdAsync(batch, "Apply waypoint change", id => ApplyWaypointChangedFromStoreAsync(id, indexById));
-    }
-
-    private async Task ApplyWaypointChangedFromStoreAsync(string id, Dictionary<string, int> indexHint)
+    private async Task DrainWaypointChangesAsync(string[] batch)
     {
         if (!mapInitialized || _resources is null) return;
-        var wp = ResourceStore.GetWaypoint(id);
-        if (wp is null) return;
-        bool isNew = IdIndex.Upsert(loadedWaypoints, id, wp, w => w.Id, indexHint);
-        await _resources.RedrawWaypointAsync(wp);
-        if (isNew)
+        var indexById = IdIndex.Build(loadedWaypoints, w => w.Id);
+        await ForEachIdAsync(batch, "Apply waypoint change", async id =>
         {
-            // loadedWaypoints.Count grew - flush the filter cache and
-            // topbar-search index so the panel + dropdown pick it up.
-            lastFilterKey = default;
-            RebuildFilteredLayers();
-            OwnPlacesIndex.Invalidate();
-        }
+            if (ResourceStore.GetWaypoint(id) is not { } wp) return;
+            IdIndex.Upsert(loadedWaypoints, id, wp, w => w.Id, indexById);
+            await _resources.RedrawWaypointAsync(wp);
+        });
+        // The filtered list holds the waypoints as they were, and the place
+        // search their names.
+        lastFilterKey = default;
+        RebuildFilteredLayers();
+        OwnPlacesIndex.Invalidate();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3852,25 +3809,21 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task DrainNoteChangesAsync(string[] batch)
-    {
-        var indexById = IdIndex.Build(loadedNotes, n => n.Id);
-        return ForEachIdAsync(batch, "Apply note change", id => ApplyNoteChangedFromStoreAsync(id, indexById));
-    }
-
-    private async Task ApplyNoteChangedFromStoreAsync(string id, Dictionary<string, int> indexHint)
+    private async Task DrainNoteChangesAsync(string[] batch)
     {
         if (!mapInitialized || _resources is null) return;
-        var note = ResourceStore.GetNote(id);
-        if (note is null) return;
-        bool isNew = IdIndex.Upsert(loadedNotes, id, note, n => n.Id, indexHint);
-        await _resources.RedrawNoteAsync(note);
-        if (isNew)
+        var indexById = IdIndex.Build(loadedNotes, n => n.Id);
+        await ForEachIdAsync(batch, "Apply note change", async id =>
         {
-            lastFilterKey = default;
-            RebuildFilteredLayers();
-            OwnPlacesIndex.Invalidate();
-        }
+            if (ResourceStore.GetNote(id) is not { } note) return;
+            IdIndex.Upsert(loadedNotes, id, note, n => n.Id, indexById);
+            await _resources.RedrawNoteAsync(note);
+        });
+        // The filtered list holds the notes as they were, and the place
+        // search their names.
+        lastFilterKey = default;
+        RebuildFilteredLayers();
+        OwnPlacesIndex.Invalidate();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3896,22 +3849,17 @@
     private Task DrainRegionChangesAsync(string[] batch)
     {
         var indexById = IdIndex.Build(loadedRegions, r => r.Id);
-        return ForEachIdAsync(batch, "Apply region change", async id =>
-        {
-            if (await ApplyRegionChangedFromStoreAsync(id, indexById))
-                _regionsDirty = true;
-        });
+        return ForEachIdAsync(batch, "Apply region change", id => ApplyRegionChangedFromStoreAsync(id, indexById));
     }
 
-    private async Task<bool> ApplyRegionChangedFromStoreAsync(string id, Dictionary<string, int> indexHint)
+    private async Task ApplyRegionChangedFromStoreAsync(string id, Dictionary<string, int> indexHint)
     {
-        if (!mapInitialized || _resources is null) return false;
+        if (!mapInitialized || _resources is null) return;
         var region = ResourceStore.GetRegion(id);
-        if (region is null) return false;
+        if (region is null) return;
         IdIndex.Upsert(loadedRegions, id, region, r => r.Id, indexHint);
         await _resources.RedrawRegionAsync(region);
         await InvokeAsync(StateHasChanged);
-        return true;
     }
 
     private async Task DrainRegionRemovalsAsync(string[] batch)
@@ -3921,9 +3869,8 @@
         if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
-        int removed = loadedRegions.RemoveAll(r => removedSet.Contains(r.Id));
+        loadedRegions.RemoveAll(r => removedSet.Contains(r.Id));
         await ForEachIdAsync(batch, "Drop region", id => _resources.DropRegionAsync(id));
-        if (removed > 0) _regionsDirty = true;
         await InvokeAsync(StateHasChanged);
     }
 
@@ -4113,6 +4060,21 @@
             return;
         }
 
+        // Dropped, its position on its way: a second drop is not what this
+        // tap means, the radius is what is left to do.
+        // Opened anew when it is open already: from here it can be closed.
+        if (AnchorDrop.Pending)
+        {
+            Toasts.Info("Anchor drop sent - waiting for its position from the server");
+            await OpenAnchorSetRadiusPanel();
+            return;
+        }
+        if (AnchorDrop.RequestInFlight)
+        {
+            Toasts.Info("Anchor drop already in progress");
+            return;
+        }
+
         // No anchor active - open the Drop panel.
         if (Data.Latitude is null || Data.Longitude is null)
         {
@@ -4175,9 +4137,6 @@
     /// captures it before its PUT and touches the panel afterwards only if
     /// it is still the same panel.</summary>
     private int _anchorPanelGen;
-    /// <summary>Radius this plotter's own Set committed for the current
-    /// pin; tells a late own completion apart from an arm elsewhere.</summary>
-    private double? _ownCommittedRadius;
 
     private const string SetElsewhereMessage = OnaPlotter.Services.Map.AnchorFirstArmGuard.SetElsewhere;
     private const string AnchorRadiusClearedMessage = "Alarm radius was cleared elsewhere - panel closed";
@@ -4196,6 +4155,43 @@
 
     private bool IsSamePanel(int gen) => anchorEditMode && gen == _anchorPanelGen;
 
+    private const string DroppedElsewhereMessage = "An anchor is down already, dropped elsewhere - panel closed";
+
+    private bool DropPanelOpen => anchorEditMode
+        && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop;
+
+    private bool SetRadiusPanelOpen => anchorEditMode
+        && _anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
+
+    /// <summary>Closes a Set-radius panel whose anchor is gone; false when
+    /// none is open. ServerAnchorController tears the on-map ring down
+    /// (clearAnchor also drops the JS move handle and the dragged position),
+    /// so only the move flag is left to clear for a clean reopen. The preview
+    /// is ended too: one held for a pin not drawn yet would otherwise show
+    /// with that pin's first draw, with no panel open.</summary>
+    private async Task<bool> CloseSetRadiusPanelWithoutAnchorAsync()
+    {
+        if (!SetRadiusPanelOpen) return false;
+        CloseAnchorPanel();
+        _anchorMoveActive = false;
+        await EndAnchorPreviewAsync();
+        return true;
+    }
+
+    // The drop flow tells the helm itself when the anchor never came.
+    private async void HandleAnchorDropChanged()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (!Data.AnchorActive && !AnchorDrop.InProgress) await CloseSetRadiusPanelWithoutAnchorAsync();
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException) { }
+    }
+
     /// <summary>Close a first-arm panel that no longer arms anything:
     /// drop a pending move, revert the preview, and say why (null = say
     /// nothing).</summary>
@@ -4207,8 +4203,11 @@
         if (message is not null) Toasts.Warning(message);
     }
 
-    private string? FirstArmSuperseded(bool checkPin) =>
-        OnaPlotter.Services.Map.AnchorFirstArmGuard.Superseded(Data, _anchorFirstArmPin, checkPin);
+    // While our own drop is on its way the server has the anchor already, so
+    // a radius may follow at once, unless one arrived that is not ours.
+    private string? FirstArmSuperseded(bool checkPin) => AnchorDrop.Pending
+        ? Data.AnchorMaxRadius is null || AnchorDrop.IsOwnRadiusActive ? null : SetElsewhereMessage
+        : OnaPlotter.Services.Map.AnchorFirstArmGuard.Superseded(Data, _anchorFirstArmPin, checkPin);
 
     private void MarkFirstArm()
     {
@@ -4348,7 +4347,7 @@
         // radius). Show the Close button so they can back out
         // without committing a new radius.
         _anchorPanelStandalone = true;
-        if (Data.AnchorIncomplete) MarkFirstArm();
+        if (Data.AnchorIncomplete || AnchorDrop.Pending) MarkFirstArm();
         else _anchorPanelFirstArm = false;
         _anchorPanelServerRadius = Data.AnchorMaxRadius;
         _ownRadiusEchoPending = null;
@@ -4399,6 +4398,18 @@
         // propagates Busy=true back to the child - two concurrent
         // POSTs would land.
         if (anchorEditBusy) return;
+        // Not seen by the data tick yet, which does the same.
+        if (Data.AnchorActive)
+        {
+            if (Data.AnchorIncomplete)
+            {
+                await OpenAnchorSetRadiusPanel();
+                return;
+            }
+            CloseAnchorPanel();
+            Toasts.Warning(DroppedElsewhereMessage);
+            return;
+        }
         if (Data.Latitude is null || Data.Longitude is null)
         {
             Toasts.Error("No GPS fix - can't drop anchor");
@@ -4406,51 +4417,70 @@
         }
         anchorEditBusy = true;
         int gen = _anchorPanelGen;
+        _anchorReopen.ForgetDismissal();
         try
         {
-            ApiResult r;
-            try { r = await AnchorAlarmApi.DropAsync(); }
-            catch (Exception ex) { r = ApiResult.Fail(ex.Message); }
-
-            if (!r.Success)
+            if (await AnchorDrop.DropAsync() is not { } drop)
             {
-                Toasts.Error(AnchorFailureMessage("Drop", r));
+                Toasts.Info("Anchor drop already in progress");
                 return;
             }
-            _ownCommittedRadius = null;
-            // Course clear AFTER a successful drop; clearing first
-            // would leave the helm with a cleared course AND no anchor
-            // whenever the drop fails. Through StopFlow like every course
-            // clear, so it dims, is watched and warns the same way; a stop
-            // already out covers it. StopFlow never throws on the request.
-            if (Data.HasActiveCourse)
+            if (drop.Outcome == OnaPlotter.Services.Map.AnchorDropOutcome.Unconfirmed)
             {
-                var cleared = await StopFlow.RequestStopAsync();
-                if (cleared.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
-                    Toasts.Error($"Stop course failed: {cleared.ErrorMessage ?? "server rejected"} - still navigating");
+                // The flow says so when its position never comes, and the data
+                // tick opens Set radius when it does. The course stays: by
+                // then it may be another one.
+                Toasts.Warning((Data.AnchorActive
+                        ? DroppedElsewhereMessage
+                        : "No answer to the anchor drop - waiting to see whether it is down")
+                    + (Data.HasActiveCourse ? ". The course is still active" : ""));
+                if (IsSamePanel(gen)) CloseAnchorPanel();
+                return;
             }
-            Toasts.Success("Anchor dropped - back down, then tap Auto or pick a radius");
+            if (drop.Outcome == OnaPlotter.Services.Map.AnchorDropOutcome.NotDropped)
+            {
+                Toasts.Error(AnchorFailureMessage("Drop", drop.Result));
+                return;
+            }
+            // Armed already, from a page opened since, there is no step 2.
+            Toasts.Success(AnchorDrop.IsOwnRadiusActive
+                ? "Anchor dropped"
+                : "Anchor dropped - back down, then tap Auto or pick a radius");
             // Panel closed or replaced meanwhile (a route edit took the
             // strip): leave it; the not-armed reminder brings the
             // Set-radius panel back once the edit ends.
-            if (!IsSamePanel(gen)) return;
-            // Flip the panel directly to SetRadius mode so the helm
-            // doesn't have to tap Anchor twice. Auto chip is the
-            // default selection (UnseededInitialRadius sentinel +
-            // an Auto-default seed, since the fresh-drop intent is
-            // "let the panel pick" - if the helm wants numeric they
-            // tap a chip).
-            anchorEditInitialRadius = OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius;
-            _anchorEditInitialPickIsAuto = true;
-            _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
-            // The pin may not have echoed back yet: the pin check then
-            // starts from the first one seen (null skips it).
-            MarkFirstArm();
+            if (IsSamePanel(gen))
+            {
+                // Flip the panel directly to SetRadius mode so the helm
+                // doesn't have to tap Anchor twice. Auto chip is the
+                // default selection (UnseededInitialRadius sentinel +
+                // an Auto-default seed, since the fresh-drop intent is
+                // "let the panel pick" - if the helm wants numeric they
+                // tap a chip).
+                anchorEditInitialRadius = OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius;
+                _anchorEditInitialPickIsAuto = true;
+                _anchorPanelMode = OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius;
+                // The pin may not have echoed back yet: null skips the pin
+                // check, as the first one seen is our own.
+                MarkFirstArm();
+            }
         }
         finally
         {
             anchorEditBusy = false;
         }
+
+        // Course clear AFTER a successful drop; clearing first would leave
+        // the helm with a cleared course AND no anchor whenever the drop
+        // fails. The radius doesn't wait for it: the alarm comes first.
+        // Through StopFlow like every course clear, so it dims, is watched
+        // and warns the same way; a stop already out covers it. StopFlow
+        // never throws on the request.
+        if (!Data.HasActiveCourse) return;
+        StateHasChanged();
+        var cleared = await StopFlow.RequestStopAsync();
+        if (cleared.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
+            Toasts.Error($"Stop course failed: {cleared.ErrorMessage ?? "server rejected"} - still navigating");
     }
 
     /// <summary>Visual-only preview: helm tapped a chip (or Auto's
@@ -4632,6 +4662,9 @@
             try { r = await AnchorAlarmApi.SetMaxRadiusAsync(commit.RadiusMeters); }
             catch (Exception ex) { r = ApiResult.Fail(ex.Message); }
 
+            // Also without an answer: the server may have it, and what comes
+            // over the stream then is ours.
+            if (r.Success || r.IsOutcomeUnknown) AnchorDrop.OwnRadius = commit.RadiusMeters;
             if (!r.Success)
             {
                 Toasts.Error(moved
@@ -4639,7 +4672,6 @@
                     : AnchorFailureMessage("Set radius", r));
                 return;
             }
-            _ownCommittedRadius = commit.RadiusMeters;
             _ownRadiusEchoPending = commit.RadiusMeters;
             // Persist the choice so the heuristic-default on a future
             // depth-less drop still has a sensible value to suggest.
@@ -4679,7 +4711,9 @@
     private async Task OnAnchorPanelCancel()
     {
         // Closed without setting a radius: don't auto-reopen for this pin
-        // again (the amber HUD card still offers the panel).
+        // again (the amber HUD card still offers the panel). Closed before
+        // the dropped pin is here, there is none to remember: the panel comes
+        // back with it, as a reminder of the radius.
         if (_anchorPanelMode == OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius
             && Data.AnchorIncomplete
             && Data.AnchorLatitude is double dLat && Data.AnchorLongitude is double dLon)
@@ -4705,9 +4739,14 @@
 
     private async Task ZoomToTrack()
     {
+        var free = await FreeAreaAsync();
         if (_controlsJs is not null)
-            await _controlsJs.ZoomToTrackAsync();
+            await _controlsJs.ZoomToTrackAsync(free);
     }
+
+    // What the HUD leaves of the chart for a fit.
+    private Task<OnaPlotter.Engine.FitInsets> FreeAreaAsync() =>
+        _hudLayout?.FreeAreaAsync() ?? Task.FromResult(default(OnaPlotter.Engine.FitInsets));
 
     // Zoom the map to the bounding box of the given route. Called from
     // the Resources-page "View" deep-link; the route may not be
@@ -4723,13 +4762,15 @@
         }
         if (!routeBounds.TryGetValue(route.Id, out var bbox) || bbox is null)
         {
-            Toasts.Warning("Route has no mappable geometry");
+            if (!_undrawnRoutes.Contains(route.Id)) Toasts.Warning("Route has no mappable geometry");
             return;
         }
         await DisableFollowAsync();
+        var free = await FreeAreaAsync();
+        if (_controlsJs is null) return;
         await _controlsJs.FitBoundsAsync(
             bbox.Value.MinLat, bbox.Value.MinLon,
-            bbox.Value.MaxLat, bbox.Value.MaxLon);
+            bbox.Value.MaxLat, bbox.Value.MaxLon, free);
     }
 
     /// <summary>
@@ -4751,10 +4792,6 @@
         await _controlsJs.PanToAsync(lat, lon);
     }
 
-    // unsaved-changes guard (editNavGuard / InstallEditNavGuard /
-    // RemoveEditNavGuard) lives in Map.Editing.razor.cs with the
-    // edit flows it protects.
-
     /// <summary>Set at the top of <see cref="DisposeAsync"/>; lets the
     /// first-render bootstrap stop (and swallow the resulting
     /// JSException) once the page has been navigated away from.</summary>
@@ -4772,15 +4809,20 @@
         // console.
         mapInitialized = false;
         _disposing = true;
+        // A save that is under way goes on, but its edit is over: it starts no
+        // navigation from a chart the helm has left.
+        _regionEdit = null;
+        _routeEdit = null;
+        _routeEditHold?.Dispose();
+        DetachEngineReset();
         MapChrome.Set(false, false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         _chartsDrawnThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
+        AnchorDrop.Changed -= HandleAnchorDropChanged;
         StopFlow.Changed -= HandleStopChanged;
-        CollisionPause.Changed -= HandleConnectionChanged;
-        _catalog?.Dispose();
-        _charts?.MarkDisposed();
+        CollisionPause.Changed -= HandleCollisionPauseChanged;
         RouteForecasts.Changed -= HandleRouteForecastChanged;
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
@@ -4797,20 +4839,19 @@
         // Cancelled, not disposed: a scheduled radar refresh may still
         // read the token after teardown.
         _radarCts.Cancel();
-        RemoveEditNavGuard();
-        // Mark JS wrappers as disposed so any in-flight Sync* calls that
-        // are parked between awaits become silent no-ops instead of
-        // hitting the about-to-be-disposed module reference. The wrappers
-        // themselves don't own the IJSObjectReference; the page disposes
-        // it once below.
-        _anchorJs?.MarkDisposed();
-        _routeJs?.MarkDisposed();
-        _aisJs?.MarkDisposed();
-        _marinePoiJs?.MarkDisposed();
-        _overlaysJs?.MarkDisposed();
-        _resourceJs?.MarkDisposed();
-        _controlsJs?.MarkDisposed();
-        _editJs?.MarkDisposed();
+        // Mark the map surfaces as disposed so any in-flight Sync* calls
+        // that are parked between awaits become silent no-ops instead of
+        // hitting the about-to-be-disposed engine. The engine itself is
+        // released once below, after the timers stop. The chart catalog
+        // stops fetching and the chart controller's loops stop with them:
+        // nothing may reach the surfaces' chart methods or persist after.
+        _catalog?.Dispose();
+        _charts?.MarkDisposed();
+        _surfaces?.MarkDisposed();
+        _mapReady.Dispose();
+        // Before the first await here: a module that lands during the
+        // teardown must not measure a page that has left.
+        if (_hudLayout is not null) await _hudLayout.DisposeAsync();
         if (aisTimer is not null) await aisTimer.DisposeAsync();
         // Cancel any in-flight Overpass debounce / fetch so a
         // straggler doesn't try to push markers into a torn-down
@@ -4825,19 +4866,11 @@
         // doesn't try to invoke OnPageHidden/Visible on a torn-down proxy.
         await visibilityEdgesModule.InvokeVoidQuietAsync("detachVisibilityEdges");
         await visibilityEdgesModule.DisposeQuietlyAsync();
-        // Bare interop: MarkDisposed above already gates the typed
-        // wrappers, so calling them here would be silent no-ops. The
-        // teardown sequence has to drive the module reference directly,
-        // then dispose it. The wake lock is owned by MainLayout; releasing
-        // it here would briefly drop it when switching Chart -> Wind.
-        await module.InvokeVoidQuietAsync("clearActiveRoute");
-        await module.InvokeVoidQuietAsync("clearCourseLine");
-        await module.InvokeVoidQuietAsync("clearLaylines");
-        await module.InvokeVoidQuietAsync("clearCurrentArrow");
-        await module.InvokeVoidQuietAsync("clearWeatherOverlay");
-        await module.InvokeVoidQuietAsync("disableKeyboardShortcuts");
-        await module.InvokeVoidQuietAsync("dispose");
-        await module.DisposeQuietlyAsync();
+        // The engine clears the page's overlays (active route, course
+        // line, laylines, current arrow, weather), unhooks the keyboard
+        // shortcuts and releases its map, before the dotNetRef it calls
+        // back into is disposed.
+        if (_surfaces is not null) await _surfaces.DisposeAsync();
         dotNetRef?.Dispose();
     }
 }

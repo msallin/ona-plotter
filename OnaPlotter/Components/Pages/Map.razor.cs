@@ -3,17 +3,17 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Resources;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
 
 /// <summary>
-/// Code-behind for the Map page. Holds the CRUD flow for the three
-/// server-stored resources the user can create from the chart -
-/// waypoints, notes, regions. These share a shape (context-menu
-/// entry -> modal dialog -> POST -> JS marker draw) and moving them
-/// out of the .razor keeps the markup file focused on layout and
-/// core map state.
+/// Code-behind for the Map page: the lists of the waypoints, notes and
+/// regions, the actions of their popups, the region dialog, and the actions
+/// of the route popups. The dialog of the waypoints and notes is in
+/// <c>Map.PinEditing.razor.cs</c>.
 ///
 /// Razor source-generates the Map class from Map.razor; this partial
 /// composes into the same class. Fields declared here are visible
@@ -21,127 +21,10 @@ namespace OnaPlotter.Components.Pages;
 /// </summary>
 public partial class Map
 {
-    // ---- Waypoint (create + save) ------------------------------------
-    private bool waypointDialogVisible;
-    private string newWaypointName = "";
-    private string newWaypointDescription = "";
-    /// <summary>Non-null = the dialog is in EDIT mode for this
-    /// waypoint id; null = CREATE mode at <c>contextMenuLat/Lon</c>.
-    /// Drives both the dialog header text ("Edit Waypoint" vs
-    /// "Create Waypoint") and the SaveWaypoint branch
-    /// (UpdateAsync vs CreateAsync). Reset to null on every dialog
-    /// close (Save success, Save failure, Cancel) so the next Create
-    /// flow doesn't accidentally update the previously-edited
-    /// waypoint.</summary>
-    private string? waypointEditId;
+    // ---- Waypoint (delete, focus, go, edit, share) -------------------
     private List<SignalkWaypoint> loadedWaypoints = [];
 
-    private void CreateWaypointHere()
-    {
-        contextMenuVisible = false;
-        waypointEditId = null;
-        waypointDialogVisible = true;
-        newWaypointName = "";
-        newWaypointDescription = "";
-    }
-
-    /// <summary>Open the waypoint dialog pre-filled for an in-place
-    /// rename + description edit. Same dialog as Create so the helm
-    /// gets one consistent layout for both flows; the only difference
-    /// is the header text and which API verb the Save button hits.
-    /// </summary>
-    private void OpenWaypointEditDialog(SignalkWaypoint wp)
-    {
-        waypointEditId = wp.Id;
-        newWaypointName = wp.Name ?? "";
-        newWaypointDescription = wp.Description ?? "";
-        waypointDialogVisible = true;
-    }
-
-    private async Task SaveWaypoint()
-    {
-        waypointDialogVisible = false;
-        string? editingId = waypointEditId;
-        // Reset the edit-id BEFORE awaiting any API call so a
-        // concurrent Create flow (helm tap-and-tap-elsewhere) doesn't
-        // race with the in-flight save and reuse the wrong id.
-        waypointEditId = null;
-
-        // Default name carries a stamp in the helm's wall clock so two
-        // quick taps don't collide on the same label. Routed through
-        // the injected TimeProvider (Map.razor.cs declares Time at the
-        // bottom of Map.razor) instead of DateTime.Now so tests can
-        // pin the format with a fake clock and the timezone follows
-        // the helm's locale rather than the WASM host's UTC default.
-        string name = string.IsNullOrWhiteSpace(newWaypointName) ? $"WPT {Time.GetLocalNow():HH:mm}" : newWaypointName;
-        string? description = string.IsNullOrWhiteSpace(newWaypointDescription) ? null : newWaypointDescription.Trim();
-
-        if (editingId is not null)
-        {
-            // Edit branch: PUT in place. The server keeps the same id,
-            // we update the local list optimistically, and the marker
-            // re-renders with the new text on the next popup open.
-            var existing = loadedWaypoints.FirstOrDefault(w => w.Id == editingId);
-            if (existing is null) { Toasts.Warning("Waypoint not found"); return; }
-
-            // Over the waypoint as the server holds it now, so the PUT
-            // keeps what the edit does not write (another client may
-            // have changed it while the dialog was open).
-            var stored = ResourceStore.GetWaypoint(editingId) ?? existing;
-            ApiResult ru;
-            try { ru = await WaypointApi.UpdateAsync(stored, name, description); }
-            catch (Exception ex) { Toasts.LogException(ex, $"Save waypoint '{name}'"); return; }
-            if (!ru.Success) { Toasts.Error($"Save waypoint '{name}' failed: {ru.Error ?? "server rejected"}"); return; }
-
-            // Clone keeps every other field (MOB flags, alarm id,
-            // feature) so the redraw renders the same marker variant.
-            var updated = stored.WithText(name, description);
-            loadedWaypoints = loadedWaypoints.Select(w => w.Id == editingId ? updated : w).ToList();
-            if (_resources is not null) await _resources.RedrawWaypointAsync(updated);
-            Toasts.Success($"Saved waypoint '{name}'");
-            return;
-        }
-
-        // Create branch: POST at the context-menu position.
-        ApiResult<string> r;
-        try { r = await WaypointApi.CreateAsync(name, contextMenuLat, contextMenuLon, description); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Save waypoint '{name}'"); return; }
-
-        if (!r.Success || string.IsNullOrEmpty(r.Value))
-        {
-            Toasts.Error($"Save waypoint '{name}' failed: {r.Error ?? "server rejected"}");
-            return;
-        }
-        string id = r.Value;
-
-        if (_resources is not null)
-        {
-            // CreatedAt is stamped now so the popup shows it right away;
-            // resources-fs keeps the body verbatim, so a reload agrees.
-            await _resources.RedrawWaypointAsync(new SignalkWaypoint
-            {
-                Id = id,
-                Name = name,
-                Description = description,
-                Latitude = contextMenuLat,
-                Longitude = contextMenuLon,
-                CreatedAt = Time.GetUtcNow().UtcDateTime,
-            });
-        }
-        loadedWaypoints = await SafeLoad(() => WaypointApi.GetAllAsync(), "waypoints") ?? loadedWaypoints;
-        Toasts.Success($"Saved waypoint '{name}'");
-    }
-
-    private void CancelWaypointDialog()
-    {
-        waypointDialogVisible = false;
-        waypointEditId = null;
-    }
-
-    /// <summary>Invoked from the waypoint popup's Delete button.
-    /// Round-trips DELETE to the server, removes the marker, and drops
-    /// the waypoint from the loaded list. Parallels <see cref="DeleteNote"/>
-    /// / <see cref="DeleteRegion"/> for consistency.</summary>
+    /// <summary>Invoked from the waypoint popup's Delete button.</summary>
     [JSInvokable]
     public Task DeleteWaypoint(string id)
         => DeleteWaypointCore(id, loadedWaypoints.FirstOrDefault(w => w.Id == id));
@@ -173,14 +56,7 @@ public partial class Map
                 return;
         }
 
-        ApiResult r;
-        try { r = await WaypointApi.DeleteAsync(id); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Delete waypoint '{label}'"); return; }
-        if (!r.Success) { Toasts.Error($"Delete waypoint '{label}' failed: {r.Error ?? "server rejected"}"); return; }
-
-        if (_resources is not null) await _resources.DropWaypointAsync(id);
-        loadedWaypoints.RemoveAll(w => w.Id == id);
-        Toasts.Info($"Waypoint '{label}' deleted");
+        await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
     }
 
     /// <summary>Popup-side Focus: pan the map to the waypoint and
@@ -218,17 +94,6 @@ public partial class Map
     {
         var wp = loadedWaypoints.FirstOrDefault(w => w.Id == id);
         if (wp is null) { Toasts.Warning("Waypoint not found"); return Task.CompletedTask; }
-        // MOB waypoints are immutable: the pin stays as raised, the
-        // record every plotter correlates with the MOB alarm (an edit
-        // keeps isMob/isActive/mobAlarmId, but a renamed or re-described
-        // MOB pin no longer reads as the event it marks). The popup hides
-        // the Edit button on MOB waypoints but the JSInvokable is the
-        // trust boundary.
-        if (wp.IsMob)
-        {
-            Toasts.Warning($"MOB waypoint '{wp.Name ?? id}' cannot be edited (correlation preserved)");
-            return Task.CompletedTask;
-        }
         OpenWaypointEditDialog(wp);
         StateHasChanged();
         return Task.CompletedTask;
@@ -258,120 +123,16 @@ public partial class Map
         await ShareService.ShareTextAsync(title, json);
     }
 
-    // ---- Note (create, save, delete, focus, show/hide) ---------------
-    private bool noteDialogVisible;
-    private string newNoteTitle = "";
-    private string newNoteDescription = "";
-    /// <summary>Edit-mode marker for the note dialog. Same role as
-    /// <see cref="waypointEditId"/>: non-null = PUT in place,
-    /// null = POST at <c>contextMenuLat/Lon</c>. Cleared on every
-    /// dialog close so a Cancel followed by a Create doesn't reuse
-    /// the previous edit's id.</summary>
-    private string? noteEditId;
+    // ---- Note (delete, go, edit, share, focus, show/hide) ------------
     private List<SignalkNote> loadedNotes = [];
     private bool notesVisible = true;
 
-    private void CreateNoteHere()
-    {
-        contextMenuVisible = false;
-        noteEditId = null;
-        noteDialogVisible = true;
-        newNoteTitle = "";
-        newNoteDescription = "";
-    }
-
-    /// <summary>Open the note dialog pre-filled for an in-place edit.
-    /// Same dialog as Add Note so the helm sees one consistent layout
-    /// for both flows; the only difference is the header text and
-    /// the API verb the Save button hits.</summary>
-    private void OpenNoteEditDialog(SignalkNote n)
-    {
-        noteEditId = n.Id;
-        newNoteTitle = n.Title ?? "";
-        newNoteDescription = n.Description ?? "";
-        noteDialogVisible = true;
-    }
-
-    private async Task SaveNote()
-    {
-        noteDialogVisible = false;
-        string? editingId = noteEditId;
-        // Reset BEFORE awaiting (see SaveWaypoint for the rationale).
-        noteEditId = null;
-
-        string title = string.IsNullOrWhiteSpace(newNoteTitle) ? $"Note {Time.GetLocalNow():HH:mm}" : newNoteTitle;
-        string description = newNoteDescription ?? "";
-
-        if (editingId is not null)
-        {
-            // Edit branch: PUT in place.
-            var existing = loadedNotes.FirstOrDefault(n => n.Id == editingId);
-            if (existing is null) { Toasts.Warning("Note not found"); return; }
-
-            // Over the note as the server holds it now (see SaveWaypoint).
-            var stored = ResourceStore.GetNote(editingId) ?? existing;
-            ApiResult ru;
-            try { ru = await NoteApi.UpdateAsync(stored, title, description); }
-            catch (Exception ex) { Toasts.LogException(ex, $"Save note '{title}'"); return; }
-            if (!ru.Success) { Toasts.Error($"Save note '{title}' failed: {ru.Error ?? "server rejected"}"); return; }
-
-            var updated = stored.WithText(title, description);
-            loadedNotes = loadedNotes.Select(x => x.Id == editingId ? updated : x).ToList();
-            // Redraw honours the hidden-notes layer.
-            if (_resources is not null) await _resources.RedrawNoteAsync(updated);
-            Toasts.Success($"Saved note '{title}'");
-            return;
-        }
-
-        // Create branch: POST at the context-menu position.
-        ApiResult<string> r;
-        try { r = await NoteApi.CreateAsync(title, description, contextMenuLat, contextMenuLon); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Save note '{title}'"); return; }
-
-        if (!r.Success || string.IsNullOrEmpty(r.Value))
-        {
-            Toasts.Error($"Save note '{title}' failed: {r.Error ?? "server rejected"}");
-            return;
-        }
-        string id = r.Value;
-
-        if (_resources is not null)
-        {
-            // CreatedAt is stamped now so the popup shows it right away.
-            await _resources.RedrawNoteAsync(new SignalkNote
-            {
-                Id = id,
-                Title = title,
-                Description = description,
-                Position = new NotePosition { Latitude = contextMenuLat, Longitude = contextMenuLon },
-                CreatedAt = Time.GetUtcNow().UtcDateTime,
-            });
-        }
-        loadedNotes = await SafeLoad(() => NoteApi.GetAllAsync(), "notes") ?? loadedNotes;
-        Toasts.Success($"Saved note '{title}'");
-    }
-
-    private void CancelNoteDialog()
-    {
-        noteDialogVisible = false;
-        noteEditId = null;
-    }
-
-    /// <summary>Invoked from the JS popup's Delete button. Round-trips
-    /// DELETE to the server, then removes the marker. Called via
-    /// <c>dotNetRef.invokeMethodAsync('DeleteNote', id)</c>.</summary>
+    /// <summary>Invoked from the note popup's Delete button.</summary>
     [JSInvokable]
-    public async Task DeleteNote(string id)
+    public Task DeleteNote(string id)
     {
         string label = loadedNotes.FirstOrDefault(n => n.Id == id)?.Title ?? id;
-        ApiResult r;
-        try { r = await NoteApi.DeleteAsync(id); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Delete note '{label}'"); return; }
-        if (!r.Success) { Toasts.Error($"Delete note '{label}' failed: {r.Error ?? "server rejected"}"); return; }
-
-        if (_resources is not null) await _resources.DropNoteAsync(id);
-        loadedNotes.RemoveAll(n => n.Id == id);
-        Toasts.Info("Note deleted");
+        return Toasts.DeleteAsync("note", label, () => ResourceStore.DeleteNoteAsync(id));
     }
 
     /// <summary>Invoked from the JS popup's Go button: PUT the note's
@@ -479,6 +240,12 @@ public partial class Map
     private string newRegionTitle = "";
     private string newRegionDescription = "";
     private double newRegionRadiusMeters = 250;
+    // Where the dialog was opened: the context menu's position moves on with
+    // its next opening, which the dialog does not block.
+    private (double Lat, double Lon) _newRegionAt;
+    // The id of the region the dialog creates, one for each opening, however
+    // often its save is tried.
+    private string _newRegionId = "";
     /// <summary>Hazard flag picked in the Add Region dialog. Applies
     /// to both Circle and Polygon paths so the helm sets it once
     /// up front for either shape. Defaults false; reset on every
@@ -503,6 +270,8 @@ public partial class Map
     {
         contextMenuVisible = false;
         regionDialogVisible = true;
+        _newRegionAt = (contextMenuLat, contextMenuLon);
+        _newRegionId = ResourceId.New();
         newRegionTitle = "";
         newRegionDescription = "";
         newRegionRadiusMeters = 250;
@@ -533,7 +302,7 @@ public partial class Map
     private async Task UpdateCirclePreview()
     {
         if (_resourceJs is null) return;
-        await _resourceJs.SetCirclePreviewAsync(contextMenuLat, contextMenuLon, newRegionRadiusMeters);
+        await _resourceJs.SetCirclePreviewAsync(_newRegionAt.Lat, _newRegionAt.Lon, newRegionRadiusMeters);
     }
 
     private async Task ClearCirclePreview()
@@ -550,59 +319,59 @@ public partial class Map
         await ClearCirclePreview();
     }
 
-    private async Task SaveRegion()
+    private Task SaveRegion() => RegionSaves.RunAsync(SaveRegionInner);
+
+    // As for a drawn one, only a save that succeeded ends it: after any other
+    // the dialog is still there with what the helm entered.
+    private async Task SaveRegionInner(CancellationToken ct)
     {
-        regionDialogVisible = false;
-        await ClearCirclePreview();
-        string title = string.IsNullOrWhiteSpace(newRegionTitle)
+        string id = _newRegionId;
+        var entered = EnteredCircle();
+        string title = string.IsNullOrWhiteSpace(entered.Title)
             ? $"Region {Time.GetLocalNow():HH:mm}"
-            : newRegionTitle;
-        string description = newRegionDescription ?? "";
-        ApiResult<string> r;
+            : entered.Title;
+        ResourceWriteResult<SignalkRegion> r;
         try
         {
-            r = await RegionApi.CreateCircleAsync(title, description,
-                contextMenuLat, contextMenuLon, newRegionRadiusMeters,
-                newRegionIsHazard);
+            r = await ResourceStore.CreateCircleRegionAsync(
+                new NewRegion(id, title, entered.Description, entered.IsHazard),
+                _newRegionAt.Lat, _newRegionAt.Lon, entered.RadiusMeters, ct);
         }
-        catch (Exception ex) { Toasts.LogException(ex, $"Save region '{title}'"); return; }
-        if (!r.Success || string.IsNullOrEmpty(r.Value))
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Toasts.Error($"Save region '{title}' failed: {r.Error ?? "server rejected"}");
+            Toasts.LogException(ex, $"Save region '{title}'");
             return;
         }
-        string id = r.Value;
-
-        // Re-fetch so the new region has the same shape the server sent
-        // back (id-from-key, Leaflet-ordered rings). Simpler than
-        // locally-replicating the circle-polygon math for the optimistic
-        // insert.
-        loadedRegions = await SafeLoad(() => RegionApi.GetAllAsync(), "regions") ?? loadedRegions;
-        var created = loadedRegions.FirstOrDefault(rg => rg.Id == id);
-        if (created is not null && _resourceJs is not null)
+        if (!r.Success)
         {
-            await _resourceJs.AddRegionAsync(
-                created.Id, created.OuterRings, created.Name, created.Description,
-                created.IsHazard,
-                AreaForRings(created.OuterRings),
-                created.CenterLat, created.CenterLon, created.RadiusMeters,
-                FormatCreatedAt(created.CreatedAt));
+            Toasts.Error($"Save region '{title}' failed: {r.Error}");
+            return;
         }
-        Toasts.Success($"Saved region '{title}'");
+        Toasts.Success($"Saved region '{title}'{RegionsHiddenNote}");
+        // The helm may have closed the dialog meanwhile, and opened it anew.
+        // Once the save was given up the dialog is the helm's again.
+        if (ct.IsCancellationRequested || !regionDialogVisible || _newRegionId != id) return;
+        if (EnteredCircle() == entered) await CancelRegionDialog();
+        else
+        {
+            // The next save writes it over this one, at the same id.
+            if (newRegionTitle == entered.Title) newRegionTitle = title;
+            Toasts.Warning(ChangedWhileSaving("region"));
+        }
     }
 
-    [JSInvokable]
-    public async Task DeleteRegion(string id)
-    {
-        string label = loadedRegions.FirstOrDefault(rg => rg.Id == id)?.Name ?? id;
-        ApiResult r;
-        try { r = await RegionApi.DeleteAsync(id); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Delete region '{label}'"); return; }
-        if (!r.Success) { Toasts.Error($"Delete region '{label}' failed: {r.Error ?? "server rejected"}"); return; }
+    private (string Title, string Description, double RadiusMeters, bool IsHazard) EnteredCircle() =>
+        (newRegionTitle, newRegionDescription, newRegionRadiusMeters, newRegionIsHazard);
 
-        if (_resources is not null) await _resources.DropRegionAsync(id);
-        loadedRegions.RemoveAll(rg => rg.Id == id);
-        Toasts.Info($"Region '{label}' deleted");
+    /// <summary>For a region that was saved while the helm has the regions
+    /// hidden: it is not on the chart, its hazard alarm is on.</summary>
+    private string RegionsHiddenNote => regionsVisible ? "" : "; regions are hidden on the chart";
+
+    [JSInvokable]
+    public Task DeleteRegion(string id)
+    {
+        string label = loadedRegions.FirstOrDefault(rg => rg.Id == id)?.DisplayName ?? id;
+        return Toasts.DeleteAsync("region", label, () => ResourceStore.DeleteRegionAsync(id));
     }
 
     /// <summary>Popup-side Edit gesture. The region popup's Edit button
@@ -652,7 +421,7 @@ public partial class Map
         // sit inside the active href as "already active" and skip the
         // prompt.
         if (Data.HasActiveCourse && !string.IsNullOrEmpty(Data.ActiveRouteHref)
-            && !Data.ActiveRouteHref.EndsWith($"/{id}", StringComparison.Ordinal))
+            && !IsActiveRoute(id))
         {
             var prompt = !string.IsNullOrEmpty(Data.ActiveRouteName)
                 ? $"Replace active course '{Data.ActiveRouteName}' with '{route.Name ?? route.Id}'?"
@@ -673,51 +442,55 @@ public partial class Map
     /// </summary>
     [JSInvokable]
     public Task JumpToRouteWaypoint(string routeId, int pointIndex)
-        => SetNextWaypointAsync(routeId, pointIndex, confirm: true);
+        => _activeRouteSync is { } sync && !string.IsNullOrEmpty(routeId) && pointIndex >= 0
+            ? SetNextWaypointAsync(new(pointIndex, routeId, sync.DrawnReverse), confirm: true)
+            : Task.CompletedTask;
 
     /// <summary>
-    /// Makes waypoint <paramref name="pointIndex"/> of the active route the
+    /// Makes waypoint <paramref name="wp"/> of the active route the
     /// next one. Shared by the waypoint tap (<see cref="JumpToRouteWaypoint"/>)
     /// and the chart menu's "Make WP N next" row.
     /// </summary>
     /// <remarks>
-    /// Defence-in-depth: the caller passes the route id it saw, but the
-    /// helm could act on a stale dot or menu a moment after a course
-    /// change. The id must still match the current active course before
-    /// PUTting, otherwise an old route would silently be re-activated.
+    /// The helm can act on a stale dot or menu a moment after a course
+    /// change: on another route, or in the other direction, the number
+    /// names another waypoint.
     /// <paramref name="confirm"/> guards the single tap, which can land by
     /// accident mid-passage; the menu path is already a deliberate
     /// two-step choice, so it commits at once and offers Undo instead.
     /// </remarks>
-    private async Task SetNextWaypointAsync(string routeId, int pointIndex, bool confirm)
+    private async Task SetNextWaypointAsync(PressedWaypoint wp, bool confirm)
     {
-        if (string.IsNullOrEmpty(routeId)) return;
-        var activeHref = Data.ActiveRouteHref;
-        if (string.IsNullOrEmpty(activeHref)) return;
-        if (!string.Equals(SignalKUrls.ExtractRouteId(activeHref), routeId, StringComparison.Ordinal))
+        int pointIndex = wp.Index;
+        int wpNumber = pointIndex + 1;
+        var leg = RouteLeg.Of(Data);
+        if (leg.RouteId != wp.RouteId || leg.Reverse != wp.Reverse)
+        {
+            Toasts.Error($"Skip to WP {wpNumber} failed: {RouteLegMoves.CourseChanged}");
             return;
-        if (pointIndex < 0) return;
-        int? previousIndex = Data.ActiveRoutePointIndex;
-        if (previousIndex == pointIndex)
+        }
+        if (leg.Index == pointIndex)
         {
             // Only reachable when the leg moved after the menu opened
             // (the tap and the menu never offer the current next WP).
-            if (!confirm) Toasts.Info($"WP {pointIndex + 1} is already next");
+            if (!confirm) Toasts.Info($"WP {wpNumber} is already next");
             return;
         }
 
-        int wpNumber = pointIndex + 1;
         if (confirm)
         {
             string routeLabel = Data.ActiveRouteName is { Length: > 0 } n ? $"'{n}'" : "the active route";
             bool ok = await Confirmations.ConfirmAsync(
                 $"Skip to waypoint {wpNumber} of {routeLabel}?");
             if (!ok) return;
+            // The leg may have moved on under the dialog; the waypoint was
+            // chosen on that route in that direction.
+            leg = leg with { Index = Data.ActiveRoutePointIndex };
         }
 
         try
         {
-            var r = await CourseApi.SetPointIndexAsync(pointIndex);
+            var r = await CourseApi.MoveLegAsync(leg, pointIndex);
             if (!r.Success)
             {
                 Toasts.Error($"Skip to WP {wpNumber} failed: {r.Error ?? "server rejected"}");
@@ -730,15 +503,15 @@ public partial class Map
             return;
         }
 
-        string done = NextWaypointToast(previousIndex, pointIndex);
+        string done = NextWaypointToast(leg.Index, pointIndex);
         // Undo needs the leg to go back to; without a server pointIndex
         // there is nothing exact to restore, so a plain toast it is.
-        if (confirm || previousIndex is not int undoIndex)
+        if (confirm || leg.Index is not int undoIndex)
         {
             Toasts.Success(done);
             return;
         }
-        Toasts.ShowAction(done, "Undo", () => UndoNextWaypointAsync(routeId, pointIndex, undoIndex),
+        Toasts.ShowAction(done, "Undo", () => UndoNextWaypointAsync(leg with { Index = pointIndex }, undoIndex),
             ToastLevel.Success);
     }
 
@@ -751,23 +524,13 @@ public partial class Map
     // Undo of a menu "Make WP N next": puts back undoIndex, but only what
     // that change did. If the course switched or the leg moved since
     // (another plotter, auto-advance), the old index would re-route
-    // whatever is active now. The old index itself still counts: the
-    // change's delta may not have landed yet.
-    private async Task UndoNextWaypointAsync(string routeId, int pointIndex, int undoIndex)
+    // whatever is active now.
+    private async Task UndoNextWaypointAsync(RouteLeg madeNext, int undoIndex)
     {
-        var hrefNow = Data.ActiveRouteHref;
-        if (string.IsNullOrEmpty(hrefNow)
-            || !string.Equals(SignalKUrls.ExtractRouteId(hrefNow), routeId, StringComparison.Ordinal)
-            || Data.ActiveRoutePointIndex is not int indexNow
-            || (indexNow != pointIndex && indexNow != undoIndex))
-        {
-            Toasts.Info("Undo skipped: the course has changed");
-            return;
-        }
         try
         {
-            var r = await CourseApi.SetPointIndexAsync(undoIndex);
-            if (r.Success) Toasts.Success(NextWaypointToast(pointIndex, undoIndex));
+            var r = await CourseApi.MoveLegAsync(madeNext, undoIndex);
+            if (r.Success) Toasts.Success(NextWaypointToast(madeNext.Index, undoIndex));
             else Toasts.Error($"Undo failed: {r.Error ?? "server rejected"}");
         }
         catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
@@ -777,20 +540,13 @@ public partial class Map
     public async Task DeleteRouteById(string id)
     {
         string label = availableRoutes.FirstOrDefault(rt => rt.Id == id)?.Name ?? id;
-        ApiResult r;
-        try { r = await RouteApi.DeleteAsync(id); }
-        catch (Exception ex) { Toasts.LogException(ex, $"Delete route '{label}'"); return; }
-        if (!r.Success) { Toasts.Error($"Delete route '{label}' failed: {r.Error ?? "server rejected"}"); return; }
-
-        // Strip from enabled + draw order so the UI forgets it too.
-        if (enabledRoutes.Remove(id))
-            await Settings.SetEnabledRoutesAsync(enabledRoutes);
-
-        if (_routeJs is not null) await _routeJs.RemoveRouteAsync(id);
-
-        availableRoutes.RemoveAll(rt => rt.Id == id);
-        Toasts.Info("Route deleted");
-        RebuildFilteredLayers();
+        // Off the server it leaves the chart by itself, but it is not known
+        // there whether for good, so only here the switch is forgotten.
+        bool wasEnabled = enabledRoutes.Contains(id);
+        bool isGone = await Toasts.DeleteAsync("route", label, () => ResourceStore.DeleteRouteAsync(id));
+        if (!isGone || !wasEnabled) return;
+        enabledRoutes.Remove(id);
+        await Settings.SetEnabledRoutesAsync(enabledRoutes);
     }
 
     /// <summary>
@@ -841,12 +597,7 @@ public partial class Map
                         ToastLevel.Info, durationSec: 8);
                 }
                 // Force an immediate route draw instead of waiting for
-                // the next delta tick to notice the href change. The
-                // href-diff lives in ActiveRouteController; invalidate its
-                // cached href so the next tick is guaranteed to
-                // refetch, and kick the sync synchronously so the user
-                // sees the polyline appear right away.
-                _activeRouteSync?.InvalidateActiveRouteHref();
+                // the next delta tick to notice the href change.
                 if (_activeRouteSync is not null)
                     await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes);
             }
@@ -857,7 +608,11 @@ public partial class Map
 
     private async Task FocusRegion(SignalkRegion region)
     {
-        if (region.OuterRings.Count == 0) return;
+        if (region.OuterRings.Count == 0)
+        {
+            Toasts.Warning($"Region '{region.DisplayName}' has no outline to show on the chart");
+            return;
+        }
         chartPanelOpen = false;
         // If the user hid regions via the Show toggle, clicking Focus
         // on a region row should still land them at it. Un-hide first
@@ -868,7 +623,8 @@ public partial class Map
             await ToggleRegionsVisible(true);
         }
         await DisableFollowAsync();
-        if (_resourceJs is not null) await _resourceJs.FocusRegionAsync(region.Id, region.OuterRings[0]);
+        var free = await FreeAreaAsync();
+        if (_resourceJs is not null) await _resourceJs.FocusRegionAsync(region.Id, region.OuterRings[0], free);
     }
 
     /// <summary>

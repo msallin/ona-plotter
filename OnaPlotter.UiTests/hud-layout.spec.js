@@ -14,8 +14,8 @@
 // Screenshots land in ./screenshots/. Compare visually before/after a CSS
 // change to evaluate the design.
 
-import { test, expect } from '@playwright/test';
-import { collectErrors } from './helpers.js';
+import { test, expect } from './fixtures.js';
+import { collectErrors, seedMapView, twoFrames } from './helpers.js';
 
 // Viewport + variant matrix. The first six are the device targets at
 // default density (.density-comfortable, no expand-all). The last two
@@ -108,8 +108,10 @@ function selfDelta(values) {
 }
 
 // Seeds local settings and stubs SignalK (REST + WebSocket) so the map
-// boots with the canned delta. Returns `send(delta)`, which pushes a
-// further delta down the same socket.
+// boots with the canned delta, streamed every second as live instruments
+// do: a source counts as live from its second reading, and its values go
+// stale after 5 to 10 s of silence. Returns `send(delta)`, which pushes a
+// further delta down the same socket; its values are streamed from then on.
 async function stubSignalk(page, delta) {
     // Pre-set the first-run dismissal flags so the Welcome card +
     // touch coachmark don't show up in any screenshot. Keys match
@@ -150,20 +152,29 @@ async function stubSignalk(page, delta) {
     });
 
     // Mock the SignalK WebSocket: the app sends a subscribe payload,
-    // we just push the canned delta back. Keep the connection open
+    // we just stream the values back. Keep the connection open
     // so the app doesn't enter the reconnect loop that prevents the
     // page from settling.
     let socket = null;
+    const latest = new Map();
+    const take = next => {
+        for (const { path, value } of next.updates[0].values) latest.set(path, value);
+    };
+    take(delta);
+    const reading = () => JSON.stringify(selfDelta([...latest].map(([path, value]) => ({ path, value }))));
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
         socket = ws;
         ws.onMessage(() => { /* ignore subscribe acks */ });
         // Brief delay so the app sees the connection established
         // before deltas arrive (matches real-server timing).
-        setTimeout(() => ws.send(JSON.stringify(delta)), 100);
+        setTimeout(() => ws.send(reading()), 100);
+        const timer = setInterval(() => ws.send(reading()), 1000);
+        ws.onClose(() => clearInterval(timer));
     });
     return {
         send(next) {
             if (!socket) throw new Error('the app has not opened the SignalK stream');
+            take(next);
             socket.send(JSON.stringify(next));
         },
     };
@@ -211,20 +222,15 @@ test.describe('HUD layout', () => {
                         document.querySelector('.map-container')?.classList.add(cls);
                     }, vp.density);
                 }
-                await page.waitForTimeout(500);
             }
 
-            // Wait for at least one HUD value to populate from the mocked
-            // delta. If the WS mock isn't wired up correctly, the page
-            // still renders with '--' placeholders - screenshot anyway
-            // and let the human reviewer spot the empty card.
+            // Wait for the HUD to show the mocked values, not '--'.
             await page.waitForFunction(() => {
-                const v = document.querySelector('.hud-stack-tl .hud-value');
-                return v && !v.textContent.trim().startsWith('-');
-            }, { timeout: 5000 }).catch(() => { /* fall through with --s */ });
+                const values = [...document.querySelectorAll('.hud-stack .hud-value')];
+                return values.length > 0 && values.every(v => !v.textContent.trim().startsWith('--'));
+            }, null, { timeout: 10000 });
 
-            // Settle leaflet tile loading + Blazor render.
-            await page.waitForTimeout(800);
+            await twoFrames(page);
 
             await page.screenshot({
                 path: `screenshots/${test.info().project.name}/hud-${vp.name}.png`,
@@ -280,7 +286,7 @@ async function openMap(page, vp, delta) {
     await page.waitForFunction(() => {
         const v = document.querySelector('.hud-stack-bl .hud-value');
         return v && !v.textContent.trim().startsWith('-');
-    }, { timeout: 10000 });
+    }, null, { timeout: 10000 });
     return signalk;
 }
 
@@ -309,7 +315,9 @@ async function startEdit(page, kind = 'Route') {
 }
 
 // First point on a coarse grid over the map where a tap lands on bare
-// chart: inside #mapDiv, not on a marker, popup, vector or control.
+// chart: inside #mapDiv, not on a feature that takes taps (marker,
+// vector, interactive tooltip), a popup or the map's chrome (README
+// "DOM hooks").
 async function freeChartPoint(page) {
     return page.evaluate(() => {
         const r = document.getElementById('mapDiv').getBoundingClientRect();
@@ -319,8 +327,8 @@ async function freeChartPoint(page) {
                 const y = r.y + r.height * fy;
                 const el = document.elementFromPoint(x, y);
                 if (el?.closest('#mapDiv')
-                    && !el.closest('.leaflet-marker-pane, .leaflet-popup-pane, .leaflet-tooltip-pane, '
-                        + '.leaflet-control-container, .leaflet-interactive')) {
+                    && !el.closest('[data-ona-feature], [data-ona-popup], [data-ona-attribution], '
+                        + '[data-ona-zoom-in], [data-ona-zoom-out]')) {
                     return { x, y };
                 }
             }
@@ -560,8 +568,14 @@ async function seedQuickBarCharts(page) {
     });
 }
 
-/** Serves STORED_ROUTE from the routes resource (after stubSignalk, so it wins). */
+/**
+ * Serves STORED_ROUTE from the routes resource (after stubSignalk, so it
+ * wins) and opens the chart over it. Layers lists the routes in the view
+ * the chart last reported, and following the boat there from the view it
+ * opened on (the equator, without a fix) reports none.
+ */
 async function stubStoredRoute(page) {
+    await seedMapView(page, { latitude: 43.2, longitude: -7.6 }, 13);
     await page.route(/\/signalk\/v2\/api\/resources\/routes\/?(\?.*)?$/, route => {
         route.fulfill({
             status: 200,
@@ -745,8 +759,7 @@ test.describe('Planning on a portrait phone', () => {
         await expect(list).toHaveClass(/\bcollapsed\b/);
         await expect(page.locator('.route-edit-hint')).toHaveCount(0);
         await expect(page.locator('.chart-quick-bar')).toBeHidden();
-        // Let the tiles and the route settle for the picture.
-        await page.waitForTimeout(800);
+        await twoFrames(page);
         await page.screenshot({
             path: `screenshots/${test.info().project.name}/planning-${PLANNING_PHONE.name}-collapsed.png`,
             animations: 'disabled',
@@ -767,7 +780,7 @@ test.describe('Planning on a portrait phone', () => {
             expect(remove.height, 'remove height').toBeGreaterThanOrEqual(44);
         }
         await expectNoOverlaps(page, PLANNING_OVERLAYS);
-        await page.waitForTimeout(300);
+        await twoFrames(page);
         await page.screenshot({
             path: `screenshots/${test.info().project.name}/planning-${PLANNING_PHONE.name}-expanded.png`,
             animations: 'disabled',
@@ -803,12 +816,15 @@ test.describe('Planning on a portrait phone', () => {
             const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
             await expect(anchor).toBeVisible();
             await expect(ap).toBeVisible();
+            // The drag alarm's banner takes the room that leaves the open
+            // list only its floor, and it comes up after the card.
+            await expect(page.locator('.alarm-banner-stack')).toContainText('ANCHOR DRAG');
             await editStoredRoute(page);
 
             const header = page.locator('.route-edit-list-header');
             await header.click({ position: { x: 12, y: 22 } });
             await expect(page.locator('.route-edit-wp-row')).toHaveCount(STORED_ROUTE_COORDS.length);
-            expect(await listAtFloor(page), 'open list held at its floor').toBe(true);
+            await expect.poll(() => listAtFloor(page), 'open list held at its floor').toBe(true);
             // At the floor the first row, remove button included, is
             // whole inside the scrolling items.
             const firstRow = await page.locator('.route-edit-list-items').evaluate(ol => {
@@ -1055,9 +1071,7 @@ test.describe('Alarm banner while editing a route or region', () => {
 
                     // Back to its place once editing ends.
                     await bar.locator('.map-btn', { hasText: 'Cancel' }).click();
-                    if (kind === 'Route') {
-                        await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
-                    }
+                    await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
                     await expect(bar).toHaveCount(0);
                     expect(await bannerAtBottom(page, vp), 'banner at the bottom after editing').toBe(vp.compact);
                     await assertBlazorErrorNotVisible();

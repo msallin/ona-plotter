@@ -334,6 +334,19 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task ActiveRoute_ParentObject_WithoutALeg_DropsTheOneHeld()
+    {
+        var r = NewRig();
+        r.Self("navigation.course.activeRoute",
+            """{"href":"/resources/routes/abc","pointIndex":2,"pointTotal":7}""");
+        r.Self("navigation.course.activeRoute", """{"href":"/resources/routes/abc"}""");
+
+        await Assert.That(r.Data.ActiveRouteHref).IsEqualTo("/resources/routes/abc");
+        await Assert.That(r.Data.ActiveRoutePointIndex).IsNull();
+        await Assert.That(r.Data.ActiveRoutePointTotal).IsNull();
+    }
+
+    [Test]
     public async Task ActiveRoute_ParentObject_WithoutFields_StillFires()
     {
         var r = NewRig();
@@ -371,7 +384,6 @@ public class SignalkSelfDeltaRoutingTests
 
     [Test]
     [Arguments("navigation.course.activeRoute.href")]
-    [Arguments("navigation.course.activeRoute")]
     [Arguments("navigation.course.nextPoint")]
     public async Task Course_NullParentOrHref_ClearsCourse(string path)
     {
@@ -385,6 +397,21 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.Data.ActiveRouteHref).IsNull();
         await Assert.That(r.Data.CourseNextPointLatitude).IsNull();
         await Assert.That(r.DataChanged).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Course_NullActiveRoute_EndsTheRoute_AndKeepsTheNextPoint()
+    {
+        // What the server sends, again and again, while a go-to is active.
+        var r = NewRig();
+        r.Self("navigation.course.activeRoute", """{"href":"/resources/routes/abc","pointIndex":0}""");
+        r.Self("navigation.course.nextPoint.position", """{"latitude":1,"longitude":2}""");
+
+        r.Self("navigation.course.activeRoute", "null");
+
+        await Assert.That(r.Data.ActiveRouteHref).IsNull();
+        await Assert.That(r.Data.ActiveRoutePointIndex).IsNull();
+        await Assert.That(r.Data.CourseNextPointLatitude).IsEqualTo(1.0);
     }
 
     [Test]
@@ -466,6 +493,37 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    [Arguments("radars.r1.targets.7", """{"position":{"latitude":1,"longitude":2}}""")]
+    [Arguments("radars.r1.targets.7.position", """{"latitude":1,"longitude":2}""")]
+    public async Task Radar_Target_AgesByTheUpdatesTimestamp(string path, string value)
+    {
+        // What the browser queued during a sleep arrives late.
+        var r = NewRig();
+        r.Time.Advance(TimeSpan.FromMinutes(10));
+        r.SelfAt(TestClock.FixedUtcNow, path, value);
+
+        await Assert.That(r.Ais.GetVessels().Single().PositionUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow);
+    }
+
+    [Test]
+    public async Task Radar_Target_AgesOnTheServersClock_OrByItsArrivalWithoutATimestamp()
+    {
+        var r = NewRig();
+        r.Ais.ObserveServerTime(TestClock.FixedUtcNow.AddMinutes(-15));
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        r.SelfAt(TestClock.FixedUtcNow.AddMinutes(-15), "radars.r1.targets.7.position", """{"latitude":1,"longitude":2}""");
+        await Assert.That(r.Ais.GetVessels().Single().PositionUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow);
+
+        r.Client.ProcessMessage(
+            """{"context":"vessels.self","updates":[{"values":[{"path":"radars.r1.targets.7.position","value":{"latitude":1,"longitude":3}}]}]}""");
+        await Assert.That(r.Ais.GetVessels().Single().PositionUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow.AddMinutes(1));
+
+        // Older than what is held: the target stays where it is.
+        r.SelfAt(TestClock.FixedUtcNow.AddMinutes(-15), "radars.r1.targets.7.position", """{"latitude":1,"longitude":2}""");
+        await Assert.That(r.Ais.GetVessels().Single().Longitude).IsEqualTo(3.0);
+    }
+
+    [Test]
     public async Task Radar_LostTarget_LeavesAisStore()
     {
         // ARPA gives a target up: the plugin sends it once more with
@@ -505,6 +563,35 @@ public class SignalkSelfDeltaRoutingTests
         r.Self("radars.r1.targets.7.status", "\"lost\"");
 
         await Assert.That(r.Ais.GetVessels()).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("radars.r1.targets.7", "null")]
+    [Arguments("radars.r1.targets.7", """{"status":"lost"}""")]
+    [Arguments("radars.r1.targets.7.status", "\"lost\"")]
+    public async Task Radar_LostTarget_FollowsTheTimestamps_NotTheArrival(string path, string lost)
+    {
+        // A reconnect replays the server's cached paths in any order.
+        var r = NewRig();
+        const string position = "radars.r1.targets.7.position";
+        const string fix = """{"latitude":1,"longitude":2}""";
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        DateTime At(int seconds) => TestClock.FixedUtcNow.AddSeconds(seconds);
+        r.SelfAt(At(10), position, fix);
+
+        r.SelfAt(At(5), path, lost);
+        await Assert.That(r.Ais.GetVessels().Count).IsEqualTo(1);
+
+        r.SelfAt(At(20), path, lost);
+        await Assert.That(r.Ais.GetVessels()).IsEmpty();
+
+        r.SelfAt(At(10), position, fix);
+        r.SelfAt(At(20), position, fix);
+        await Assert.That(r.Ais.GetVessels()).IsEmpty();
+
+        // Found again.
+        r.SelfAt(At(21), position, fix);
+        await Assert.That(r.Ais.GetVessels().Count).IsEqualTo(1);
     }
 
     [Test]

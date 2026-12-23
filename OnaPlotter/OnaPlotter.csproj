@@ -12,6 +12,9 @@
          a meaningful chunk of cold-start on marine 4G. -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <BlazorWebAssemblyLoadAllGlobalizationData>false</BlazorWebAssemblyLoadAllGlobalizationData>
+    <!-- The [JSImport] / [JSExport] generator (Engine/Interop/GlBridge.cs)
+         emits unsafe marshalling stubs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
@@ -55,6 +58,19 @@
          hot-loop code. -->
     <OptimizationPreference>Speed</OptimizationPreference>
   </PropertyGroup>
+
+  <!-- Lets the bake-off bench record whether this build runs AOT or
+       interpreted (Services/Bench/BenchBuildInfo.cs). Evaluated after the
+       Release group, so a command-line -p:RunAOTCompilation=false is
+       what the define follows. The metadata attribute states the same
+       property where a test can read it (BenchProbesTests checks the
+       define against it); the product reads only the define. -->
+  <PropertyGroup Condition="'$(RunAOTCompilation)' == 'true'">
+    <DefineConstants>$(DefineConstants);ONA_AOT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="OnaRunAOTCompilation" Value="$(RunAOTCompilation)" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.*-*" />

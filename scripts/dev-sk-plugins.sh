@@ -19,6 +19,12 @@
 #   * @signalk/open-meteo-provider - Weather API provider (no API key,
 #     needs internet): the weather HUD card, Dashboard and route
 #     forecast, Forecast here. Reports no weather warnings.
+#   * @signalk/charts-plugin - the charts resource and tile server
+#     (/signalk/chart-tiles/<id>/<z>/<x>/<y>). Under the bench compose
+#     (docker-compose.bench.yml mounts docker/charts at
+#     /home/node/bench-charts) it lists the grid charts that
+#     scripts/make-test-chart.mjs writes; without that mount it scans
+#     its default <config>/charts directory.
 #
 # Plugins land in the sk-data named volume so they persist across
 # docker-compose restarts. Re-running this script is idempotent
@@ -39,15 +45,35 @@
 # Verify after running: log into http://localhost:3000/admin/ as
 # admin / admin (dev creds in security.json). Webapps page should
 # show OnaPlotter; Plugin Config page should show anchoralarm,
-# Tides, Collision Alerts, Automatic Vessel State and Open-Meteo enabled.
+# Tides, Collision Alerts, Automatic Vessel State, Open-Meteo and SK Charts
+# enabled.
 set -euo pipefail
 
 CONTAINER=${CONTAINER:-ona-sk-dev}
+# The server as the host reaches it (for the wait after the restart).
+SK_URL=${SK_URL:-http://localhost:3000}
 PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides"
          "@signalk/collision-alerts" "@meri-imperiumi/signalk-autostate"
-         "@signalk/open-meteo-provider")
+         "@signalk/open-meteo-provider" "@signalk/charts-plugin")
 # Plugin ids (plugin-config-data/<id>.json) of the packages above.
-PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo")
+PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo" "charts")
+# Where docker-compose.bench.yml mounts docker/charts inside the container.
+BENCH_CHARTS=/home/node/bench-charts
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Bench grid charts: the host directory actually mounted (the stack may
+# have been started from another checkout), empty when the container has
+# no bench mount. Missing charts, and charts an older generator wrote
+# (fewer zooms, other tiles: its metadata's onaGenerator), are written
+# here, before anything in the container changes, so a missing `node`
+# aborts cleanly; current charts are left alone, and a rewrite keeps the
+# centre they were made for (a custom --lat/--lon run survives).
+BENCH_CHARTS_SRC=$(docker inspect -f \
+    "{{range .Mounts}}{{if eq .Destination \"$BENCH_CHARTS\"}}{{.Source}}{{end}}{{end}}" "$CONTAINER")
+if [[ -n "$BENCH_CHARTS_SRC" ]]; then
+    echo "==> Checking the bench grid charts in $BENCH_CHARTS_SRC..."
+    node "$REPO_ROOT/scripts/make-test-chart.mjs" --out "$BENCH_CHARTS_SRC" --if-stale
+fi
 
 echo "==> Fixing node_modules ownership in $CONTAINER..."
 docker exec --user 0 "$CONTAINER" \
@@ -66,6 +92,13 @@ for id in "${PLUGIN_IDS[@]}"; do
     docker exec "$CONTAINER" sh -c \
         "echo '{\"enabled\": true, \"configuration\": {}}' > /home/node/.signalk/plugin-config-data/$id.json"
 done
+
+# Charts: point the plugin at the bench mount when the container has it
+# (the plugin then scans only that path).
+if [[ -n "$BENCH_CHARTS_SRC" ]]; then
+    docker exec "$CONTAINER" sh -c \
+        "echo '{\"enabled\": true, \"configuration\": {\"chartPaths\": [\"$BENCH_CHARTS\"]}}' > /home/node/.signalk/plugin-config-data/charts.json"
+fi
 
 # signalk-tides replaces signalk-tides-api here. A volume set up by an
 # earlier version of this script still has tides-api enabled; both
@@ -86,7 +119,7 @@ docker restart "$CONTAINER" >/dev/null
 
 # Wait for SK to come back up so the helm can hit the URL right away.
 echo -n "==> Waiting for SK to come up "
-until curl -fsS http://localhost:3000/signalk >/dev/null 2>&1; do
+until curl -fsS "$SK_URL/signalk" >/dev/null 2>&1; do
     echo -n "."
     sleep 2
 done
@@ -99,6 +132,7 @@ echo "  - signalk-tides (nearest station to the vessel; pick another via http://
 echo "  - @signalk/collision-alerts (Along the coast limits; CPA alarms for the fake AIS targets)"
 echo "  - @meri-imperiumi/signalk-autostate (navigation.state from own movement)"
 echo "  - @signalk/open-meteo-provider (Weather API forecasts; needs internet)"
+echo "  - @signalk/charts-plugin (bench grid charts ona-grid + ona-grid-overlay under the bench compose)"
 echo
 echo "Open OnaPlotter:        http://localhost:3000/signalk-onaplotter/"
 echo "Open SK admin UI:       http://localhost:3000/admin/  (admin / admin)"

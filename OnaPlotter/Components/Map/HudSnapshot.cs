@@ -69,8 +69,11 @@ public readonly record struct HudSnapshot(
         bool Active, long Current, long Max, long Peak, long Lat, long Lon);
 
     public readonly record struct AutopilotPart(
-        string? State, long TargetHeading, long TargetHeadingMagnetic,
-        long TargetWindAngle, long Rudder);
+        // What a card shows, and whether it is live or only last reported.
+        bool Held, string? State, bool Live,
+        long TargetHeading, bool TargetHeadingLive,
+        long TargetHeadingMagnetic, bool TargetHeadingMagneticLive,
+        long TargetWindAngle, bool TargetWindAngleLive, long Rudder);
 
     public readonly record struct LivePart(
         long LastHeading, NorthReference? LastHeadingReference, bool AnchorDragging, long DepthTrend,
@@ -139,9 +142,15 @@ public readonly record struct HudSnapshot(
                 Q(data.AnchorCurrentRadius, 1), Q(data.AnchorMaxRadius, 1), Q(data.AnchorPeakRadius, 1),
                 Q(data.AnchorLatitude, 6), Q(data.AnchorLongitude, 6)),
             new AutopilotPart(
-                data.AutopilotState,
-                Q(data.AutopilotTargetHeading, 2), Q(data.AutopilotTargetHeadingMagnetic, 2),
-                Q(data.AutopilotTargetWindAngle, 2), Q(data.RudderAngle, 2)),
+                data.HasReading(InstrumentChannel.AutopilotState),
+                data.AutopilotStateReported, data.IsLive(InstrumentChannel.AutopilotState),
+                Q(data.Reported(InstrumentChannel.AutopilotTargetHeadingTrue), 2),
+                data.IsLive(InstrumentChannel.AutopilotTargetHeadingTrue),
+                Q(data.Reported(InstrumentChannel.AutopilotTargetHeadingMagnetic), 2),
+                data.IsLive(InstrumentChannel.AutopilotTargetHeadingMagnetic),
+                Q(data.Reported(InstrumentChannel.AutopilotTargetWindAngle), 2),
+                data.IsLive(InstrumentChannel.AutopilotTargetWindAngle),
+                Q(data.RudderAngle, 2)),
             new LivePart(
                 Q(live.LastHeading?.Rad, 2), live.LastHeading?.Reference, live.AnchorDragging, Q(live.DepthTrendMetersPerMinute, 1),
                 Q(live.WaypointArrivalRadiusMeters, 0), live.CourseStopping,

@@ -20,6 +20,9 @@ public sealed class AisStore
     // ConcurrentDictionary so reads in Apply() on the WebSocket thread
     // don't race a write from Evict() or a future UI-thread caller.
     private readonly ConcurrentDictionary<string, byte> _blocklist = new(StringComparer.Ordinal);
+    // When each radar target given up was last reported lost.
+    // The prune sweep forgets them after the remove window.
+    private readonly ConcurrentDictionary<string, Observation> _lost = new(StringComparer.Ordinal);
     /// <summary>Optional settings source for the prune threshold. Null in test
     /// fixtures that exercise the store standalone; falls back to
     /// <see cref="DefaultRemoveMinutes"/> when absent.</summary>
@@ -34,9 +37,7 @@ public sealed class AisStore
     private readonly TimeProvider _time;
     private int _version;
     private int _snapshotVersion = -1;
-    /// <summary>Client clock minus server clock, in ticks; see
-    /// <see cref="ObserveServerTime"/>.</summary>
-    private long _serverClockOffsetTicks;
+    private readonly ServerTime _serverTime;
 
     /// <summary>Monotonic per-Apply / per-mutation counter. AisLayerController
     /// reads this at the start of each tick and skips the JS interop +
@@ -56,6 +57,7 @@ public sealed class AisStore
     {
         _settings = settings;
         _time = time;
+        _serverTime = new ServerTime(time);
     }
 
     /// <summary>
@@ -66,6 +68,7 @@ public sealed class AisStore
     {
         _settings = null;
         _time = time;
+        _serverTime = new ServerTime(time);
     }
 
     /// <summary>Settings-less, system clock.</summary>
@@ -81,23 +84,28 @@ public sealed class AisStore
     public const string RadarContextPrefix = "radar.";
 
     /// <param name="skTimestamp">Server-clock instant from the parent SK
-    /// update's <c>timestamp</c> field, when available. Converted to the
-    /// client clock (<see cref="ToClientClock"/>) and forwarded to
-    /// <see cref="AisVessel.Apply"/> so the per-vessel staleness clock and
+    /// update's <c>timestamp</c> field, when available. Placed on the
+    /// client clock (<see cref="ServerTime.Place"/>) and forwarded to the
+    /// vessel so the per-vessel staleness clock and
     /// fix age track when the transponder transmitted, not when the value
     /// happened to arrive (a reconnect replays cached values).</param>
-    public void Apply(string context, string path, DeltaValue value, DateTime? skTimestamp = null)
+    /// <param name="cached">True for a value read from the server's REST API,
+    /// thus from its cache and not new because it arrives.</param>
+    public void Apply(string context, string path, DeltaValue value, DateTime? skTimestamp = null,
+        bool cached = false)
     {
         // Block-list guard: once SignalkClient identifies the self-URN,
         // any further deltas on that context are dropped so own-boat
         // can't re-emerge in the AIS list after a manual or late evict.
         if (_blocklist.ContainsKey(context)) return;
+        var seen = _serverTime.Place(skTimestamp, cached);
+        if (IsStillLost(context, seen)) return;
         // TryGetValue first: the factory captures `this`, so GetOrAdd with
         // it would allocate a delegate on every value of every frame.
         if (!_vessels.TryGetValue(context, out var vessel))
             vessel = _vessels.GetOrAdd(context, static (ctx, store) => store.CreateVessel(ctx), this);
 
-        if (vessel.Apply(path, value, ToClientClock(skTimestamp)))
+        if (vessel.Apply(path, value, seen))
         {
             Interlocked.Increment(ref _version);
             OnAisUpdated?.Invoke();
@@ -120,41 +128,23 @@ public sealed class AisStore
         }
     }
 
-    /// <summary>
-    /// Records the server's clock reading (the hello frame's
-    /// <c>timestamp</c>) against the client clock, so wire timestamps can
-    /// be compared with client time. A Raspberry Pi without RTC or NTP can
-    /// be minutes off the tablet; without the offset every target would
-    /// read as stale (server behind) or never expire (server ahead).
-    /// The offset absorbs the hello's transit latency, which only
-    /// under-ages fixes by that much.
-    /// </summary>
-    public void ObserveServerTime(DateTime serverUtc)
-    {
-        long offset = _time.GetUtcNow().UtcDateTime.Ticks - serverUtc.Ticks;
-        Interlocked.Exchange(ref _serverClockOffsetTicks, offset);
-    }
+    /// <inheritdoc cref="ServerTime.Told"/>
+    public TimeSpan ObserveServerTime(DateTime serverUtc) => _serverTime.Told(serverUtc);
+
+    /// <inheritdoc cref="ServerTime.AgeOf"/>
+    public TimeSpan AgeOf(DateTime serverUtc) => _serverTime.AgeOf(serverUtc);
 
     /// <summary>
-    /// Maps a server-clock instant onto the client clock using the offset
-    /// from <see cref="ObserveServerTime"/> (zero until a hello arrives).
-    /// Clamped to client now, since an instant in the future would make a
-    /// fix look fresher than any later one.
+    /// Places a server-clock instant on the client clock, clamped to client
+    /// now: an instant in the future would make a value look fresher than
+    /// any later one.
     /// <code>
     /// offset +15 min (server slow): 12:00:00 server -> 12:15:00 client
     /// offset -5 min (server fast):  12:00:00 server -> 11:55:00 client
-    /// null                          -> null (caller falls back to receive time)
+    /// null                          -> now
     /// </code>
     /// </summary>
-    internal DateTime? ToClientClock(DateTime? serverUtc)
-    {
-        if (serverUtc is not { } ts) return null;
-        long ticks = ts.Ticks + Volatile.Read(ref _serverClockOffsetTicks);
-        var now = _time.GetUtcNow().UtcDateTime;
-        if (ticks >= now.Ticks) return now;
-        if (ticks <= DateTime.MinValue.Ticks) return DateTime.MinValue;
-        return new DateTime(ticks, DateTimeKind.Utc);
-    }
+    internal Observation Place(DateTime? serverUtc) => _serverTime.Place(serverUtc);
 
     /// <summary>
     /// True when the REST snapshot should feed <paramref name="context"/>:
@@ -167,8 +157,10 @@ public sealed class AisStore
     public bool ShouldSeed(string context, DateTime? newestLeafServerUtc)
     {
         if (_vessels.ContainsKey(context)) return true;
-        if (ToClientClock(newestLeafServerUtc) is not { } seen) return true;
-        return seen >= _time.GetUtcNow().UtcDateTime - RemoveWindow();
+        if (newestLeafServerUtc is null) return true;
+        var seen = _serverTime.Place(newestLeafServerUtc, cached: true);
+        // Of unknown age: the stream brings it if it still transmits.
+        return !seen.IsUndated && seen.Utc >= _time.GetUtcNow().UtcDateTime - RemoveWindow();
     }
 
     /// <summary>Helm-tunable AIS-remove window; tests and the
@@ -337,9 +329,24 @@ public sealed class AisStore
     /// back later and we MUST re-accept the next delta. Evict's
     /// blocklist would latch the target out permanently.
     /// </summary>
-    public void RemoveContext(string context)
+    /// <param name="skTimestamp">Server-clock instant of the deletion, when
+    /// the wire carried one. One that came later than newer data of the target
+    /// is ignored (<see cref="AisVessel.WasSeenAfter"/>); after one
+    /// that counts, data no newer than it doesn't bring the target back (a
+    /// reconnect replays the cached paths in any order).</param>
+    public void RemoveContext(string context, DateTime? skTimestamp = null)
     {
         if (string.IsNullOrEmpty(context)) return;
+        if (skTimestamp is not null)
+        {
+            var lost = _serverTime.Place(skTimestamp);
+            // One that isn't out of the server's cache is news, however old
+            // it reads.
+            if (_vessels.TryGetValue(context, out var vessel)
+                && vessel.WasSeenAfter(lost, clockSetBack: !_serverTime.IsReplaying
+                    || _serverTime.WasShownTwice(vessel.LastSeenServerTicks))) return;
+            _lost[context] = lost;
+        }
         if (_vessels.TryRemove(context, out _))
         {
             Interlocked.Increment(ref _version);
@@ -347,9 +354,27 @@ public sealed class AisStore
         }
     }
 
+    /// <summary>True when <paramref name="context"/> was reported lost and
+    /// what was <paramref name="seen"/> of it is no newer than that. Newer
+    /// data ends it: the radar found it again.</summary>
+    private bool IsStillLost(string context, in Observation seen)
+    {
+        // Only radars report one; no lookup for every AIS value.
+        if (!context.StartsWith(RadarContextPrefix, StringComparison.Ordinal)) return false;
+        if (!_lost.TryGetValue(context, out var lost)) return false;
+        // What the server had in its cache is no proof of a new sighting.
+        if (seen.Kind == ObservationKind.Ageless || seen.IsReplayOf(lost.ServerTicks)) return true;
+        if (seen.ServerTicks != 0 && !seen.IsUndated
+            && seen.Utc <= lost.Utc && lost.Utc <= _time.GetUtcNow().UtcDateTime) return true;
+        _lost.TryRemove(context, out _);
+        return false;
+    }
+
     private void PruneStale(DateTime now)
     {
         var cutoff = now - RemoveWindow();
+        foreach (var kvp in _lost)
+            if (kvp.Value.Utc < cutoff) _lost.TryRemove(kvp.Key, out _);
         foreach (var kvp in _vessels)
         {
             // Key off LastAisSeen so a plugin that keeps republishing derived
@@ -359,9 +384,10 @@ public sealed class AisStore
             // A vessel with no AIS evidence yet (LastAisSeen still
             // MinValue) is kept until it is older than the window: one
             // added a moment ago is mid-Apply, and pruning it would drop
-            // the fix its caller is about to set.
+            // the fix its caller is about to set. One whose evidence tells
+            // no age goes once that is certainly older.
             var v = kvp.Value;
-            bool awaitingFirstEvidence = v.LastAisSeen == DateTime.MinValue && v.CreatedUtc >= cutoff;
+            bool awaitingFirstEvidence = v.LastAisSeen == DateTime.MinValue && v.UnprovenSinceUtc >= cutoff;
             if (v.LastAisSeen < cutoff && !awaitingFirstEvidence)
             {
                 _vessels.TryRemove(kvp.Key, out _);

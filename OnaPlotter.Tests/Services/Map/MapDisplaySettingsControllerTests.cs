@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Engine;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -52,6 +53,7 @@ public class MapDisplaySettingsControllerTests
         public Task SetRadarBearingCorrectionAsync(double degrees) => Record($"bearingCorrection:{F(degrees)}");
         public Task SetAtonsVisibleAsync(bool visible) => Record($"atons:{visible}");
         public Task SetAisLabelsVisibleAsync(bool visible) => Record($"aisLabels:{visible}");
+        public Task SetBigTypeAsync(bool enabled) => Record($"bigType:{enabled}");
         public Task SetChartFilterAsync(string cssFilter) => Record($"chartFilter:{cssFilter}");
 
         public Task SetSignalKBaseUrlAsync(string url) => throw new NotSupportedException();
@@ -62,8 +64,14 @@ public class MapDisplaySettingsControllerTests
         public Task SetNightModeAsync(bool enabled) => throw new NotSupportedException();
         public Task SetGuardZoneAsync(double radiusNm, double lookaheadMin, double outerRingMultiplier) => throw new NotSupportedException();
         public Task PanToAsync(double lat, double lon) => throw new NotSupportedException();
-        public Task ZoomToTrackAsync() => throw new NotSupportedException();
-        public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon) => throw new NotSupportedException();
+        public Task ZoomToTrackAsync(FitInsets insets) => throw new NotSupportedException();
+        public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) => throw new NotSupportedException();
+        public Task ClearSearchPinAsync() => throw new NotSupportedException();
+        public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => throw new NotSupportedException();
+        public Task RefreshPaletteAsync() => throw new NotSupportedException();
+        public Task ShowFirstFixAsync(double lat, double lon, double zoom) => throw new NotSupportedException();
+        public Task ZoomByLevelsAsync(bool zoomIn, double levels) => throw new NotSupportedException();
+        public Task ZoomByStepAsync(bool zoomIn) => throw new NotSupportedException();
         public Task EnableKeyboardShortcutsAsync<T>(Microsoft.JSInterop.DotNetObjectReference<T> dotNetRef, string[] keys) where T : class => throw new NotSupportedException();
         public Task ApplyFrameAsync(object frame) => throw new NotSupportedException();
         public Task<double[]?> GetMapCenterAsync() => throw new NotSupportedException();
@@ -117,6 +125,7 @@ public class MapDisplaySettingsControllerTests
             "bearingCorrection:0",
             "atons:True",
             "aisLabels:True",
+            "bigType:False",
             Filter(100, 100, 100),
         }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
@@ -129,18 +138,18 @@ public class MapDisplaySettingsControllerTests
 
         await sut.PushChangedAsync();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(9);
+        await Assert.That(js.Calls.Count).IsEqualTo(10);
     }
 
     [Test]
     public async Task UnrelatedSettingsChange_SendsNothing()
     {
-        // OnSettingsChanged fires for every setting (font size, BigType, ...).
+        // OnSettingsChanged fires for every setting (units, tide, ...).
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
         js.Calls.Clear();
 
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
 
         await Assert.That(js.Calls).IsEmpty();
@@ -174,6 +183,20 @@ public class MapDisplaySettingsControllerTests
         await sut.PushChangedAsync();
 
         await Assert.That(js.Calls).IsEquivalentTo(new[] { "aisLabels:False" });
+    }
+
+    [Test]
+    public async Task BigTypeSwitchedOn_ReachesTheChart()
+    {
+        // A chart that draws its own labels has no page CSS to follow.
+        var (sut, settings, js) = New();
+        await sut.PushAllAsync();
+        js.Calls.Clear();
+
+        settings.BigType = true;
+        await sut.PushChangedAsync();
+
+        await Assert.That(js.Calls).IsEquivalentTo(new[] { "bigType:True" });
     }
 
     [Test]
@@ -312,7 +335,7 @@ public class MapDisplaySettingsControllerTests
 
         await sut.PushAllAsync();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(9);
+        await Assert.That(js.Calls.Count).IsEqualTo(10);
     }
 
     [Test]
@@ -341,7 +364,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PreviewChartFilterAsync(150, 100, 100);
         js.Calls.Clear();
 
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
 
         await Assert.That(js.Calls).IsEmpty();
@@ -405,7 +428,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PushChangedAsync();
         js.Calls.Clear();
 
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
         settings.ChartContrastPercent = 100;
         await sut.PushChangedAsync();
@@ -423,7 +446,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PreviewChartFilterAsync(100, 100, 100);
         js.Calls.Clear();
 
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
         settings.ChartContrastPercent = 130;
         await sut.PushChangedAsync();
@@ -439,7 +462,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PreviewChartFilterAsync(150, 100, 100);
         await sut.PushAllAsync();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
+        await Assert.That(js.Calls.Count).IsEqualTo(11);
         await Assert.That(js.Calls[^1]).IsEqualTo(Filter(100, 100, 100));
     }
 
@@ -458,10 +481,10 @@ public class MapDisplaySettingsControllerTests
         await sut.PushChangedAsync();
         js.Calls.Clear();
 
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(9);
+        await Assert.That(js.Calls.Count).IsEqualTo(10);
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
         await Assert.That(logger.Entries[0].Level).IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Error);
     }
@@ -485,7 +508,7 @@ public class MapDisplaySettingsControllerTests
         jsRef.ThrowJsExceptionNext = true;
         await sut.PushChangedAsync();
         jsRef.Calls.Clear();
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
 
         await Assert.That(jsRef.Calls.Select(c => c.id)).Contains("setCogVectorMinutes");
@@ -504,7 +527,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PushAllAsync();
         await sut.PushChangedAsync();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(9);
+        await Assert.That(js.Calls.Count).IsEqualTo(10);
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
     }
 
@@ -518,10 +541,10 @@ public class MapDisplaySettingsControllerTests
         await sut.PreviewChartFilterAsync(150, 100, 100);
         js.Calls.Clear();
 
-        settings.BigType = !settings.BigType;
+        settings.TideVisible = !settings.TideVisible;
         await sut.PushChangedAsync();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(9);
+        await Assert.That(js.Calls.Count).IsEqualTo(10);
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
     }
 

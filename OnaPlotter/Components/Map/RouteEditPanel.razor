@@ -144,7 +144,14 @@
             @(Saving ? "Starting..." : "Save & Go")
         </button>
     }
-    <button class="map-btn" @onclick="OnCancel" disabled="@Saving">Cancel</button>
+    <button class="map-btn" @onclick="OnCancel">Cancel</button>
+    @* A save that hangs must not keep the helm from the chart. There from the
+       start of the save, so that no button moves while the helm waits. *@
+    @if (Saving)
+    {
+        <button class="map-btn" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
+                title="Go on without the server's answer; the route may be saved or not">Stop waiting</button>
+    }
 </div>
 
 @code {
@@ -187,11 +194,18 @@
     /// edited (<c>RoutePointLabels</c>), null for points without one or
     /// added during the edit.</summary>
     [Parameter] public string?[]? PointLabels { get; set; }
-    /// <summary>True while a Save / Save & Go is in flight. Disables all
-    /// action buttons so a double-tap can't post two identical routes.
+    /// <summary>True while a Save / Save & Go is in flight. Disables the
+    /// action buttons so a double-tap can't post two identical routes; Cancel
+    /// says that the save is still under way.
     /// Flips back to false once the REST round-trip + side-effects
     /// complete (success or failure).</summary>
     [Parameter] public bool Saving { get; set; }
+    /// <summary>True while a save takes so long that the helm is offered to
+    /// stop waiting for it.</summary>
+    [Parameter] public bool IsSaveSlow { get; set; }
+    /// <summary>Raised when the helm does not want to wait for the save any
+    /// longer. The edit stays open.</summary>
+    [Parameter] public EventCallback OnStopWaiting { get; set; }
     /// <summary>True when the panel is editing an existing route
     /// (Layers-panel Edit), false on a fresh create. Drives whether
     /// the "Save copy" button is rendered - copying makes no sense

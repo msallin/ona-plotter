@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 
 namespace OnaPlotter.Services.Js;
 
@@ -85,6 +86,12 @@ public interface IMapControlsJs
     /// <summary>Apply night-mode CSS filter to map tiles + UI chrome.</summary>
     Task SetNightModeAsync(bool enabled);
 
+    /// <summary>The helm's big-type setting for the chart's labels. The
+    /// Leaflet chart takes it from the <c>.map-container.big-type</c> CSS
+    /// class and needs no call; a map that draws its own labels (the GL
+    /// chart) redraws them at the big-type size.</summary>
+    Task SetBigTypeAsync(bool enabled);
+
     /// <summary>Configure how far ahead the COG vectors project, in
     /// minutes. Two distinct values so the helm can shorten target
     /// vectors in busy harbours without losing their own predictor's
@@ -96,13 +103,45 @@ public interface IMapControlsJs
     /// continuously re-centres.</summary>
     Task PanToAsync(double lat, double lon);
 
-    /// <summary>Zoom + pan to the bounding box of the local own-track
-    /// polyline. Bound to the keyboard-shortcut "t".</summary>
-    Task ZoomToTrackAsync();
+    /// <summary>Shows the boat's first position at <paramref name="zoom"/>,
+    /// at once, unless the view was moved since the map opened: the helm, or
+    /// a link the page followed, has then chosen what to look at. Follow
+    /// stays as it is, and so does a waiting one.</summary>
+    Task ShowFirstFixAsync(double lat, double lon, double zoom);
 
-    /// <summary>Pan + zoom to fit the given bounding box. Used by the
-    /// FocusRoute deep link.</summary>
-    Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon);
+    /// <summary>Zoom + pan to the bounding box of the local own-track
+    /// polyline, in the part of the chart <paramref name="insets"/> leaves
+    /// (<see cref="HudLayout.FreeAreaAsync"/>). Bound to the keyboard-shortcut
+    /// "t".</summary>
+    Task ZoomToTrackAsync(FitInsets insets);
+
+    /// <summary>One zoom step (the map's zoom delta, half a level) in or
+    /// out. Keyboard +/-.</summary>
+    Task ZoomByStepAsync(bool zoomIn);
+
+    /// <summary>Zoom in or out by <paramref name="levels"/> whole zoom
+    /// levels. Topbar +/- buttons.</summary>
+    Task ZoomByLevelsAsync(bool zoomIn, double levels);
+
+    /// <summary>Pan + zoom to fit the given bounding box, in the part of the
+    /// chart <paramref name="insets"/> leaves
+    /// (<see cref="HudLayout.FreeAreaAsync"/>). Used by the FocusRoute deep
+    /// link.</summary>
+    Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);
+
+    /// <summary>Fly to a place-search result and drop the search pin
+    /// there, replacing any previous pin. A null
+    /// <paramref name="zoom"/> keeps the current zoom but lifts it to at
+    /// least 12.</summary>
+    Task FlyToSearchResultAsync(double lat, double lon, double? zoom);
+
+    /// <summary>Remove the search pin; a no-op when none is drawn.</summary>
+    Task ClearSearchPinAsync();
+
+    /// <summary>Re-read the <c>--map-*</c> palette after a theme or
+    /// night-mode class flip and rebuild the layers whose colour is
+    /// fixed at construction.</summary>
+    Task RefreshPaletteAsync();
 
     /// <summary>Wire keyboard shortcuts to the given .NET reference so
     /// JS-side keydown handlers can call back into <c>OnKeyShortcut</c>.

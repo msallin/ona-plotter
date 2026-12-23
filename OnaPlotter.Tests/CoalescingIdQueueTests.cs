@@ -2,6 +2,9 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
+// The queue relies on Blazor's one thread: on the thread pool a drain could
+// start between two Enqueue calls of one tick.
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class CoalescingIdQueueTests
 {
     [Test]

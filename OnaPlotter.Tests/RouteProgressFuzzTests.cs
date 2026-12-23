@@ -16,61 +16,6 @@ public class RouteProgressFuzzTests
     private const int FixedSeed = 0x12345;
 
     [Test]
-    public async Task FindClosestWaypointIndex_AlwaysReturnsValidIndex()
-    {
-        // Result must be in [0, coords.Length). Empty input returns 0.
-        // Null inner rows are skipped (the helper guards p?.Length < 2).
-        // Pin so a refactor that, e.g., starts the index at -1 sentinel
-        // doesn't silently feed into the renderer.
-        var rng = new Random(FixedSeed);
-        for (int i = 0; i < Iterations; i++)
-        {
-            int n = rng.Next(0, 50);
-            var coords = new double[n][];
-            for (int j = 0; j < n; j++)
-            {
-                if (rng.Next(20) == 0) { coords[j] = null!; continue; }
-                if (rng.Next(20) == 0) { coords[j] = new[] { rng.NextDouble() }; continue; }
-                coords[j] = new[]
-                {
-                    rng.NextDouble() * 160.0 - 80.0,
-                    rng.NextDouble() * 360.0 - 180.0,
-                };
-            }
-            double lat = rng.NextDouble() * 160.0 - 80.0;
-            double lon = rng.NextDouble() * 360.0 - 180.0;
-
-            int idx = RouteProgress.FindClosestWaypointIndex(coords, lat, lon);
-            await Assert.That(idx).IsGreaterThanOrEqualTo(0);
-            // Empty coords returns 0; non-empty must yield index < length.
-            if (n > 0) await Assert.That(idx).IsLessThan(n);
-        }
-    }
-
-    [Test]
-    public async Task FindClosestWaypointIndex_PicksNearestUnderJitter()
-    {
-        // For a known route with one obvious closest point, random jitter
-        // around that point should still yield the same index. Catches a
-        // regression where the equirectangular dx/dy axes get swapped.
-        var rng = new Random(FixedSeed ^ 1);
-        var coords = new double[][]
-        {
-            [40.0, -70.0],
-            [41.0, -71.0],     // target
-            [42.0, -72.0],
-            [43.0, -73.0],
-        };
-        for (int i = 0; i < 500; i++)
-        {
-            double lat = 41.0 + (rng.NextDouble() - 0.5) * 0.05;
-            double lon = -71.0 + (rng.NextDouble() - 0.5) * 0.05;
-            int idx = RouteProgress.FindClosestWaypointIndex(coords, lat, lon);
-            await Assert.That(idx).IsEqualTo(1);
-        }
-    }
-
-    [Test]
     public async Task HaversineMeters_NonNegativeFiniteSymmetric()
     {
         // Distance is non-negative, finite, and symmetric (a->b == b->a).
@@ -184,8 +129,7 @@ public class RouteProgressFuzzTests
         // SK course engine's pointIndex is authoritative; fall-back is
         // only when missing. Pin so a refactor that "improves" by
         // recomputing the index even when the server has it doesn't
-        // silently revert to the closest-waypoint heuristic on every
-        // page load.
+        // silently revert to matching the next point on every page load.
         var rng = new Random(FixedSeed ^ 5);
         for (int i = 0; i < 500; i++)
         {
@@ -194,11 +138,10 @@ public class RouteProgressFuzzTests
             var coords = new double[n][];
             for (int j = 0; j < n; j++)
                 coords[j] = [rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0];
-            // nextLat / nextLon nowhere near serverIdx - if the helper
-            // falls back to FindClosest it'd pick a different index.
-            double nextLat = 0.0, nextLon = 0.0;
+            // The next point lies on another waypoint than serverIdx.
+            var other = coords[serverIdx == 0 ? 1 : 0];
 
-            var idx = RouteProgress.ResolveLegIndex(serverIdx, coords, nextLat, nextLon);
+            var idx = RouteProgress.ResolveLegIndex(serverIdx, coords, other[0], other[1]);
             await Assert.That(idx).IsEqualTo(serverIdx);
         }
     }
@@ -207,8 +150,8 @@ public class RouteProgressFuzzTests
     public async Task ResolveLegIndex_NegativeServerIndex_FallsBack()
     {
         // pointIndex < 0 is a server bug or a not-started course. The
-        // fallback should kick in (FindClosest if coords + nextPos are
-        // present, otherwise null). Pin so a flipped condition (>=0
+        // fallback should kick in (the waypoint the next point lies on,
+        // otherwise null). Pin so a flipped condition (>=0
         // becomes >0) doesn't silently accept negative indices.
         var coords = new double[][] { [1.0, 1.0], [2.0, 2.0], [3.0, 3.0] };
         var idx = RouteProgress.ResolveLegIndex(-1, coords, 2.0, 2.0);

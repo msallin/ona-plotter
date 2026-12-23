@@ -1,5 +1,7 @@
 using Microsoft.JSInterop;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -11,8 +13,8 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class MapAisJsTests
 {
-    private static OnaPlotter.Services.Map.AisUpdatePayload Update() => new(
-        Seq: 1, BaseSeq: OnaPlotter.Services.Map.AisUpdatePayload.FullSnapshot,
+    private static AisUpdatePayload Update() => new(
+        Seq: 1, BaseSeq: AisUpdatePayload.FullSnapshot,
         NowUtc: "2026-01-01T12:00:00Z",
         Vessels: [new() { Context = "abc", Lat = 0, Lon = 0 }],
         Removed: []);
@@ -54,12 +56,12 @@ public class MapAisJsTests
     }
 
     [Test]
-    [Arguments(OnaPlotter.Services.Map.AisLabel.Always, "always")]
-    [Arguments(OnaPlotter.Services.Map.AisLabel.Declutter, "declutter")]
-    public async Task AisLabel_WireValues(OnaPlotter.Services.Map.AisLabel label, string wire)
+    [Arguments(AisLabel.Always, "always")]
+    [Arguments(AisLabel.Declutter, "declutter")]
+    public async Task AisLabel_WireValues(AisLabel label, string wire)
     {
         // aisLayer.js labelShown compares these strings: pin them.
-        var v = new OnaPlotter.Services.Map.AisVesselPayload { Context = "v1", Label = label };
+        var v = new AisVesselPayload { Context = "v1", Label = label };
         var root = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(v)).RootElement;
         await Assert.That(root.GetProperty("label").GetString()).IsEqualTo(wire);
     }
@@ -67,7 +69,7 @@ public class MapAisJsTests
     [Test]
     public async Task AisLabel_Hidden_IsOmitted()
     {
-        var v = new OnaPlotter.Services.Map.AisVesselPayload { Context = "v1", Label = OnaPlotter.Services.Map.AisLabel.Hidden };
+        var v = new AisVesselPayload { Context = "v1", Label = AisLabel.Hidden };
         var root = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(v)).RootElement;
         await Assert.That(root.TryGetProperty("label", out _)).IsFalse();
     }
@@ -78,16 +80,16 @@ public class MapAisJsTests
         // Pins the renderer contract: camelCase keys, enum roles as
         // lower-case strings, null / default fields omitted so an idle
         // vessel costs only a few bytes.
-        var update = new OnaPlotter.Services.Map.AisUpdatePayload(
+        var update = new AisUpdatePayload(
             Seq: 4, BaseSeq: 3, NowUtc: "2026-01-01T12:00:00Z",
             Vessels:
             [
                 new()
                 {
                     Context = "v1", Lat = 1.5, Lon = 2.5,
-                    MarkerTone = OnaPlotter.Services.Map.AisTone.Danger,
-                    VectorTone = OnaPlotter.Services.Map.AisTone.Ship,
-                    CpaOverlay = OnaPlotter.Services.Map.AisCpaOverlay.Warn,
+                    MarkerTone = AisTone.Danger,
+                    VectorTone = AisTone.Ship,
+                    CpaOverlay = AisCpaOverlay.Warn,
                     LastAisSeen = "2026-01-01T11:59:00Z",
                     TrailAppend = [1.5, 2.5],
                     TrailTrim = 2,

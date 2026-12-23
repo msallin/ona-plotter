@@ -12,6 +12,8 @@
 // Helm controls opacity via a Misc-section slider (10%..90%). 0.5
 // is the default for an install without a Settings value.
 
+import { retryFailedTiles } from './tileRetry.js';
+
 const WEATHER_OPACITY_DEFAULT = 0.5;
 
 let mapRef = null;
@@ -35,14 +37,14 @@ export function setWeatherOverlay(tileUrl, opacity) {
     if (typeof opacity === 'number' && isFinite(opacity)) {
         weatherOpacity = Math.min(0.95, Math.max(0.05, opacity));
     }
-    weatherLayer = L.tileLayer(tileUrl, {
+    weatherLayer = retryFailedTiles(L.tileLayer(tileUrl, {
         maxNativeZoom: 12,
         maxZoom: 22,
         opacity: weatherOpacity,
         errorTileUrl: '',
         attribution: '&copy; RainViewer',
         pane: WEATHER_PANE,
-    }).addTo(mapRef);
+    })).addTo(mapRef);
 }
 
 // Live opacity update without re-fetching tiles. Helm dragging the

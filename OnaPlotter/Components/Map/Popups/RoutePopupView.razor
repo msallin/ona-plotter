@@ -1,0 +1,52 @@
+@* A route's popup on the GL chart: routeLayer.js buildRoutePopupHtml for a
+   saved route (Activate, closing once the server has the course), and
+   activeRouteLayer.js buildActiveRoutePopupHtml for the active one
+   (Deactivate, closing first). Edit closes first (the edit toolbar takes the
+   chart); Delete confirms. No ETA: the route card shows it. *@
+
+<div class="route-popup-body">
+    <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
+    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @PopupText.Fixed(Popup.TotalNm, 1) nm@(Popup.Active ? " · active" : "")</div>
+    <div class="route-popup-actions">
+        @if (Popup.Active)
+        {
+            <button class="route-deactivate-btn" type="button" @onclick="Deactivate">Deactivate</button>
+        }
+        else
+        {
+            <button class="route-activate-btn" type="button" @onclick="Activate">Activate</button>
+        }
+        <button class="route-edit-btn" type="button" @onclick="Edit">Edit</button>
+        <PopupConfirmButton CssClass="route-delete-btn"
+                            OnConfirm="() => Host.Call(p => p.DeleteRouteById(Popup.Id), WhatDelete)" />
+    </div>
+</div>
+
+@code {
+    private const string WhatDelete = "route delete";
+
+    [Parameter, EditorRequired] public RoutePopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+
+    private async Task Activate()
+    {
+        // The helm may have opened another popup by the time it answers.
+        var shown = Host.PopupId;
+        await Host.Call(p => p.ActivateRouteById(Popup.Id), "route activate");
+        Host.ClosePopup(shown);
+    }
+
+    private Task Deactivate()
+    {
+        Host.ClosePopup();
+        return Host.Call(p => p.DeactivateActiveRoute(), "route deactivate");
+    }
+
+    private Task Edit()
+    {
+        var id = Popup.Id;
+        Host.ClosePopup();
+        return Host.Call(p => p.EditRouteById(id), "route edit");
+    }
+}

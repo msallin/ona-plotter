@@ -1,0 +1,37 @@
+@* The own boat's popup on the GL chart: ownBoatPopup.js buildSelfPopupHtml's
+   markup, from the fix when it opened. COG and HDG are C#'s readout text in
+   the helm's reference (FrameReadout); the MMSI and callsign are what the
+   helm reads onto the VHF mic. *@
+
+@{
+    var fix = Popup.Fix;
+    var mmsi = Popup.Mmsi;
+}
+<div class="ais-popup-content">
+    <div class="ais-popup-title"><PopupFlag BaseUrl="@Popup.SignalKBaseUrl" Mmsi="@mmsi" Cache="Host.Flags" />&#9733; Own boat</div>
+    <table class="ais-popup-table">
+        <tbody>
+            <tr><td>Pos</td><td>@PopupText.Fixed(fix.Lat, 5), @PopupText.Fixed(fix.Lon, 5)@if (fix.PositionStale)
+                {
+                    @(" ")<span class="popup-stale">(last fix, not live)</span>
+                }</td></tr>
+            <tr><td>SOG</td><td>@(fix.SogMs is double sog ? PopupText.Fixed(sog * OnaPlotter.Utilities.Format.MsToKnots, 1) : PopupText.Missing) kn</td></tr>
+            <tr><td>COG</td><td>@(fix.Readout.Cog ?? "--°")</td></tr>
+            <tr><td>HDG</td><td>@(fix.Readout.Heading ?? "--°")</td></tr>
+            @if (!string.IsNullOrEmpty(mmsi))
+            {
+                <tr><td>MMSI</td><td>@mmsi</td></tr>
+            }
+            @if (!string.IsNullOrEmpty(Popup.Callsign))
+            {
+                <tr><td>Call</td><td>@Popup.Callsign</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public OwnBoatPopup Popup { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+}

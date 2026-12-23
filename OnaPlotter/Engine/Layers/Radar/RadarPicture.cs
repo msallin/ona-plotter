@@ -1,0 +1,524 @@
+using Microsoft.Extensions.Logging;
+using OnaPlotter.Engine.Layers.OwnShip;
+using OnaPlotter.Engine.Map.Geometry;
+using OnaPlotter.Engine.Radar;
+using OnaPlotter.Engine.Render;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Engine.Layers.Radar;
+
+/// <summary>
+/// One radar's overlay on the GL chart: its spoke stream
+/// (<see cref="RadarStreamStateMachine"/> over the layer's transport), its
+/// picture (<see cref="RadarPolarImage"/>, painted by
+/// <see cref="RadarFrameProcessor"/>), where the picture sits
+/// (<see cref="RadarAntennaAnchor"/>), and what it puts on the GPU: the cell
+/// textures (<see cref="RadarTextureSplit"/>), the colour table, the picture
+/// batch (<see cref="RadarRecord"/>) and the range rings
+/// (<see cref="RadarRings"/>). The port of <c>RadarOverlay</c> in
+/// <c>radarLayer.js</c>, with the Leaflet host's placement done in the frame.
+/// <list type="bullet">
+/// <item><b>Frames</b> (<see cref="HandleFrame"/>, on the socket's
+/// callbacks) only paint the C# picture and ask for a frame; the GPU sees
+/// the rows they changed in the next frame's Layers stage
+/// (<see cref="Draw"/>), each run of dirty rows one upload straight from the
+/// picture's memory.</item>
+/// <item><b>No fix.</b> A frame that painted while neither the spokes nor a
+/// live own fix say where the boat is answers
+/// <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
+/// painting off the chart and comes back placed with the next fix. A placed
+/// picture whose anchor goes away is cleared (it belonged where the boat
+/// was), as the JS host's detach.</item>
+/// <item><b>No GPU room.</b> While a texture of the picture is not held
+/// outside a context loss (the GPU made no room for it, or its limit is
+/// below WebGL2's), nothing of the picture is on the chart (no picture, no
+/// rings, no labels) and its frames answer
+/// <see cref="RadarFrameOutcome.Undrawable"/> (noGpu, the NO OVERLAY chip),
+/// never live over an empty chart. A refusal counts from the second frame
+/// in a row, so the frame between a context going and its loss reaching C#
+/// does not read as no room.</item>
+/// <item><b>Bearing trim</b> turns the drawn picture by whole spokes in the
+/// shader, so a new trim turns all of it at once; the picture is painted
+/// untrimmed.</item>
+/// <item><b>Clutter filter</b> is the colour table: a flip re-uploads 1 KB
+/// and applies to the whole picture.</item>
+/// <item><b>Context loss</b> takes the textures; the picture stays in C#
+/// and is uploaded whole when the restore's first frame makes them again,
+/// split anew when the restored GPU's texture limit asks for another split,
+/// and off the chart (noGpu) while it does not fit that limit.</item>
+/// </list>
+/// A frame in which nothing it draws changed writes nothing. Nothing here
+/// allocates per spoke frame or per drawn frame.
+/// </summary>
+internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
+{
+    /// <summary>Draw order of the rings in <see cref="SceneSlot.Routes"/>:
+    /// under the own ship's lines (100 and up).</summary>
+    public const int RingsOrder = 50;
+
+    private readonly GlRadarLayer _layer;
+    private readonly GlEngineHost _host;
+    private readonly ILogger _logger;
+    private readonly RadarFrameProcessor _processor;
+    private readonly RadarAntennaAnchor _antenna = new();
+    private readonly RadarStreamStateMachine _stream;
+    private readonly RadarRings _rings = new();
+    private readonly float[] _record = new float[RadarRecord.Floats];
+    private readonly int[] _partIds = new int[RadarRecord.MaxParts];
+    private readonly byte[] _lut = new byte[RadarPalette.Size * 4];
+    private readonly string[] _ringTexts = new string[RadarRings.MaxCount];
+    private GpuTexture? _lutTexture;
+    private GpuTexture[] _parts = [];
+    private RadarTextureSplit _split;
+    private bool _undrawable;
+    // This context's texture limit cannot hold the picture.
+    private bool _doesNotFit;
+    // Frames in a row whose textures the GPU did not make.
+    private int _refusedFrames;
+    private int _lutVersion = -1;
+    private bool _uploadWhole;
+    private bool _placed;
+    private bool _disposed;
+    private LogGate _textureLog = LogGate.UntilRecovered();
+    private LogGate _fitLog = LogGate.UntilRecovered();
+    // What the batches were last written from; equal values write nothing.
+    private WorldPoint _at;
+    private WorldPoint _centre;
+    private long _cameraVersion = -1;
+    private uint _writtenRange;
+    private int _writtenTrim;
+    // The ring texts: built for this count and range.
+    private int _textsCount;
+    private uint _textsRange;
+
+    public RadarPicture(GlRadarLayer layer, GlEngineHost host, string radarId, long labelKeyBase, Uri url, RadarPolarImage image,
+        int controlRange, float opacity, bool useWireBearing, bool paused, IRadarSpokeTransport transport, TimeProvider time,
+        ILogger logger)
+    {
+        _layer = layer;
+        _host = host;
+        _logger = logger;
+        RadarId = radarId;
+        LabelKeyBase = labelKeyBase;
+        Opacity = float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0.75f;
+        _processor = new RadarFrameProcessor(radarId, image, controlRange, logger)
+        {
+            UseWireBearing = useWireBearing,
+            HeadingRad = layer.HeadingRad,
+        };
+        Picture = host.Scene.Create(SceneSlot.RadarSweep, BatchKind.RadarPolar);
+        Rings = host.Scene.Create(SceneSlot.Routes, BatchKind.Lines);
+        _stream = new RadarStreamStateMachine(radarId, url, image.Spokes, paused, transport, this, time, logger);
+        _stream.StateChanged += layer.RaiseState;
+        _stream.PictureLost += OnPictureLost;
+        _stream.PictureKept += OnPictureKept;
+        _stream.OldEchoesLost += OnOldEchoesLost;
+        host.Health.ContextRestored += OnContextRestored;
+    }
+
+    public string RadarId { get; }
+
+    /// <summary>The first of this picture's ring label keys, one per ring,
+    /// never another picture's.</summary>
+    public long LabelKeyBase { get; }
+
+    public float Opacity { get; }
+
+    public RadarPolarImage Image => _processor.Image;
+
+    public RadarFrameProcessor Processor => _processor;
+
+    public RadarStreamStateMachine Stream => _stream;
+
+    /// <summary>The picture's batch.</summary>
+    public BatchHandle Picture { get; }
+
+    /// <summary>The range rings' batch.</summary>
+    public BatchHandle Rings { get; }
+
+    /// <summary>Whether the picture is on the chart: anchored and drawable.</summary>
+    public bool IsPlaced => _placed;
+
+    /// <summary>Where the picture is centred while placed (world units, the
+    /// copy the camera shows).</summary>
+    public WorldPoint Centre => _centre;
+
+    /// <summary>Moves whenever the rings or where they sit changed: the
+    /// layer offers their labels again.</summary>
+    public int LabelVersion { get; private set; }
+
+    /// <summary>The rings drawn now (0 for none), for the labels.</summary>
+    public int RingCount => _placed ? _rings.RingCount : 0;
+
+    /// <summary>Ring <paramref name="ring"/>'s top, where its label sits.</summary>
+    public WorldPoint RingTop(int ring) => new(_centre.X, _centre.Y + _rings.TopOffset(ring));
+
+    /// <summary>Ring <paramref name="ring"/>'s label ("0.5 nm"), built once
+    /// per count and range.</summary>
+    public string RingText(int ring)
+    {
+        uint range = _processor.Range;
+        int count = _rings.RingCount;
+        if (_textsCount != count || _textsRange != range)
+        {
+            for (int i = 0; i < count; i++)
+                _ringTexts[i] = DistanceRings.LabelText(RadarRings.RadiusMetres(i, count, range) / Format.MetersPerNm);
+            _textsCount = count;
+            _textsRange = range;
+        }
+        return _ringTexts[ring];
+    }
+
+    /// <summary>The cell textures, for tests.</summary>
+    internal ReadOnlySpan<GpuTexture> Parts => _parts;
+
+    internal GpuTexture? Lut => _lutTexture;
+
+    public void Connect() => _stream.Connect();
+
+    /// <summary>Own true heading in radians, null when unknown; read per frame.</summary>
+    public void SetHeading(double? headingRad) => _processor.HeadingRad = headingRad;
+
+    public void SetUseWireBearing(bool value) => _processor.UseWireBearing = value;
+
+    RadarFrameOutcome IRadarFrameHandler.HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
+        => HandleFrame(frame, ref stats);
+
+    /// <summary>One spoke frame: painted into the picture, the antenna taken
+    /// from it, a frame asked for. Painted with no anchor is
+    /// <see cref="RadarFrameOutcome.Unanchored"/> (noFix), painted while the
+    /// picture cannot be drawn <see cref="RadarFrameOutcome.Undrawable"/>
+    /// (noGpu).</summary>
+    public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
+    {
+        var outcome = _processor.HandleFrame(frame, ref stats);
+        if (outcome == RadarFrameOutcome.Painted)
+        {
+            _antenna.Update(_processor.AntennaLatitude, _processor.AntennaLongitude);
+            // No fix first: an unanchored picture is not drawn whatever the
+            // GPU, so NO FIX says what the helm can fix.
+            if (!_antenna.TryGetAnchor(_layer.BoatLatitude, _layer.BoatLongitude, out _, out _))
+                outcome = RadarFrameOutcome.Unanchored;
+            else if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
+        }
+        if (outcome is not (RadarFrameOutcome.BadFrame or RadarFrameOutcome.Refused))
+            _host.RequestFrame();
+        return outcome;
+    }
+
+    /// <summary>The control range C# knows (metres), until a spoke carries one.</summary>
+    public void SetControlRange(int range)
+    {
+        _processor.SetControlRange(range);
+        _host.RequestFrame();
+    }
+
+    public void SetPaused(bool paused)
+    {
+        if (paused) _stream.Pause();
+        else _stream.Resume();
+    }
+
+    private void OnPictureLost()
+    {
+        Image.Reset();
+        _host.RequestFrame();
+    }
+
+    private void OnPictureKept()
+    {
+        Image.KeepAsOld();
+        _host.RequestFrame();
+    }
+
+    private void OnOldEchoesLost()
+    {
+        Image.ClearOld();
+        _host.RequestFrame();
+    }
+
+    // The restored context may have another texture limit.
+    private void OnContextRestored() => _doesNotFit = false;
+
+    /// <summary>
+    /// The Layers stage: places the picture at its anchor (or takes it off
+    /// the chart), uploads what changed since the last frame and writes the
+    /// picture's record and its rings when what they show changed.
+    /// </summary>
+    public void Draw(MapCamera camera)
+    {
+        if (_disposed) return;
+        if (!_antenna.TryGetAnchor(_layer.BoatLatitude, _layer.BoatLongitude, out double lat, out double lon))
+        {
+            // Placed where the boat was: the picture goes with the anchor.
+            if (_placed) Image.Reset();
+            TakeOff();
+            return;
+        }
+        if (!EnsureTextures() || !Upload())
+        {
+            TakeOff();
+            return;
+        }
+
+        var at = Projection.ToWorld(lat, lon);
+        bool moved = !_placed || at != _at;
+        if (moved || camera.Version != _cameraVersion)
+        {
+            _cameraVersion = camera.Version;
+            var centre = WorldWrap.NearView(at, camera);
+            moved |= centre != _centre;
+            _centre = centre;
+        }
+        _at = at;
+        _placed = true;
+        uint range = _processor.Range;
+        int trim = RadarSpokeMath.BearingTrimSpokes(_layer.BearingCorrectionDeg, Image.Spokes);
+        if (moved || range != _writtenRange || trim != _writtenTrim)
+        {
+            WriteRecord(lat, lon, at, range, trim);
+            _writtenRange = range;
+            _writtenTrim = trim;
+        }
+        WriteRings(lat, lon, camera.Scale, moved);
+    }
+
+    // radarHost.leaflet.js _geoBounds: a flat-earth square of side twice the
+    // range, its longitude step taken at the latitude clamped to the
+    // Mercator limit, projected; relative to the centre in the world copy
+    // the camera shows.
+    private void WriteRecord(double lat, double lon, WorldPoint at, uint range, int trim)
+    {
+        double dLat = range / RadarAntennaAnchor.MetresPerDegree;
+        double dLon = range / (RadarAntennaAnchor.MetresPerDegree
+            * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180));
+        var nw = Projection.ToWorld(lat + dLat, lon - dLon);
+        var se = Projection.ToWorld(lat - dLat, lon + dLon);
+        double shift = _centre.X - at.X;
+        RadarRecord.Write(_record,
+            (float)(nw.X + shift - _centre.X), (float)(nw.Y - _centre.Y),
+            (float)(se.X + shift - _centre.X), (float)(se.Y - _centre.Y),
+            _lutTexture!.Id, _partIds.AsSpan(0, _split.Parts), Image.Spokes, Image.CellsPerSpoke, _split.RowsPerPart,
+            trim, Opacity);
+        _host.Scene.Set(Picture, _centre, _record);
+    }
+
+    private void WriteRings(double lat, double lon, double scale, bool moved)
+    {
+        int count = _layer.RingsEnabled ? _layer.RingsCount : 0;
+        if (count == 0)
+        {
+            if (_rings.RingCount == 0) return;
+            _rings.Clear();
+            _host.Scene.Remove(Rings);
+            LabelVersion++;
+            return;
+        }
+        if (_rings.Update(count, _processor.Range, lat, lon, _layer.RingColor, scale, moved) || moved)
+        {
+            _host.Scene.Set(Rings, _centre, _rings.Records, RingsOrder);
+            LabelVersion++;
+        }
+    }
+
+    // Nothing of the picture on the chart.
+    private void TakeOff()
+    {
+        if (!_placed && _rings.RingCount == 0) return;
+        _placed = false;
+        _rings.Clear();
+        _host.Scene.Remove(Picture);
+        _host.Scene.Remove(Rings);
+        LabelVersion++;
+    }
+
+    // The cell textures and the colour table for this GPU's limit, made on
+    // first use (after the mount, so the limit is known); false while the
+    // picture does not fit it (noGpu). While the GPU holds them all the
+    // limit stands: only a context loss changes it, and that takes them.
+    private bool EnsureTextures()
+    {
+        bool have = _lutTexture is not null;
+        if (have && AllResident()) return true;
+        if (_doesNotFit) return false;
+        int max = _host.Bridge.MaxTextureSize();
+        if (max < 1) return false;
+        if (!Fits(Image, max, out var split))
+        {
+            FreeTextures();
+            _undrawable = true;
+            _doesNotFit = true;
+            if (_fitLog.ShouldLog())
+                _logger.LogError("Radar {RadarId}: {Spokes} spokes of {Cells} cells do not fit this GPU's {Max} px textures",
+                    RadarId, Image.Spokes, Image.CellsPerSpoke, max);
+            return false;
+        }
+        _fitLog.Recover();
+        if (have && split == _split) return true;
+        // The record on the chart names the parts of the old split.
+        TakeOff();
+        FreeTextures();
+        _split = split;
+        _parts = new GpuTexture[_split.Parts];
+        for (int k = 0; k < _split.Parts; k++)
+        {
+            _parts[k] = new GpuTexture(_host.Bridge, _host.Health, Image.CellsPerSpoke, _split.RowsIn(k),
+                TextureFormat.R8, TextureFilter.Nearest);
+            _partIds[k] = _parts[k].Id;
+        }
+        _lutTexture = new GpuTexture(_host.Bridge, _host.Health, RadarPalette.Size, 1, TextureFormat.Rgba8,
+            TextureFilter.Nearest);
+        _uploadWhole = true;
+        return true;
+    }
+
+    /// <summary>Whether a picture fits a GPU of <paramref name="maxTextureSize"/>
+    /// px textures, and how its rows split.</summary>
+    public static bool Fits(RadarPolarImage image, int maxTextureSize, out RadarTextureSplit split)
+        => RadarTextureSplit.TryFor(image.Spokes, maxTextureSize, out split) && image.CellsPerSpoke <= maxTextureSize;
+
+    // Makes what the GPU lost and uploads what changed; false while a texture
+    // is not held (the picture is not drawn, and its frames say noGpu outside
+    // a context loss).
+    private bool Upload()
+    {
+        bool made = _lutTexture!.EnsureCreated();
+        foreach (var part in _parts) made |= part.EnsureCreated();
+        if (made) _uploadWhole = true;
+        if (!AllResident())
+        {
+            NotMade();
+            return false;
+        }
+        _refusedFrames = 0;
+        if (_undrawable)
+        {
+            _undrawable = false;
+            _textureLog.Recover();
+        }
+        bool uploaded = UploadLut();
+        try
+        {
+            uploaded |= UploadCells();
+        }
+        catch
+        {
+            // Rows taken but not uploaded go whole next time.
+            _uploadWhole = true;
+            throw;
+        }
+        // New texture content under a record that may not change.
+        if (uploaded) _host.Redraw();
+        return true;
+    }
+
+    // The colour table, premultiplied, when it is new or the palette changed.
+    private bool UploadLut()
+    {
+        var palette = Image.Palette;
+        if (!_uploadWhole && palette.Version == _lutVersion) return false;
+        ReadOnlySpan<uint> rgba = palette.Rgba;
+        for (int i = 0; i < RadarPalette.Size; i++)
+        {
+            uint w = rgba[i];
+            uint a = w >> 24;
+            _lut[i * 4] = Premultiply(w & 0xFF, a);
+            _lut[i * 4 + 1] = Premultiply((w >> 8) & 0xFF, a);
+            _lut[i * 4 + 2] = Premultiply((w >> 16) & 0xFF, a);
+            _lut[i * 4 + 3] = (byte)a;
+        }
+        _lutTexture!.UpdateRows(0, 1, _lut);
+        _lutVersion = palette.Version;
+        return true;
+    }
+
+    private static byte Premultiply(uint c, uint a) => (byte)((c * a + 127) / 255);
+
+    // Every row (textures made now, or rows taken but lost), else the dirty
+    // runs, each into its part or parts straight from the picture's memory.
+    private bool UploadCells()
+    {
+        if (_uploadWhole)
+        {
+            while (Image.TryTakeDirtyRun(out _, out _)) { }
+            for (int k = 0; k < _parts.Length; k++)
+            {
+                int rows = _split.RowsIn(k);
+                _parts[k].UpdateRows(0, rows, Image.RowRun(_split.FirstRow(k), rows));
+            }
+            _uploadWhole = false;
+            return true;
+        }
+        bool uploaded = false;
+        while (Image.TryTakeDirtyRun(out int firstRow, out int rowCount))
+        {
+            int end = firstRow + rowCount;
+            while (firstRow < end)
+            {
+                int k = firstRow / _split.RowsPerPart;
+                int first = _split.FirstRow(k);
+                int count = Math.Min(end, first + _split.RowsIn(k)) - firstRow;
+                _parts[k].UpdateRows(firstRow - first, count, Image.RowRun(firstRow, count));
+                uploaded = true;
+                firstRow += count;
+            }
+        }
+        return uploaded;
+    }
+
+    private bool AllResident()
+    {
+        if (!_lutTexture!.IsResident) return false;
+        foreach (var part in _parts)
+            if (!part.IsResident) return false;
+        return true;
+    }
+
+    // A texture the GPU did not make outside a context loss, in two frames in
+    // a row (the renderer refuses textures as soon as its context goes, a
+    // moment before the loss reaches C#): the picture is not drawable (noGpu)
+    // until it is made. Each frame tries again (the spoke frames ask for
+    // them), so it never spins the frame loop by itself.
+    private void NotMade()
+    {
+        if (_host.IsContextLost)
+        {
+            _refusedFrames = 0;
+            return;
+        }
+        if (++_refusedFrames < 2)
+        {
+            _host.RequestFrame();
+            return;
+        }
+        _undrawable = true;
+        if (_textureLog.ShouldLog())
+            _logger.LogWarning("Radar {RadarId}: the GPU did not make the radar picture's textures; the chart shows no radar picture (NO OVERLAY) until it does",
+                RadarId);
+    }
+
+    private void FreeTextures()
+    {
+        _lutTexture?.Dispose();
+        _lutTexture = null;
+        foreach (var part in _parts) part.Dispose();
+        _parts = [];
+        Array.Clear(_partIds);
+    }
+
+    /// <summary>Closes the stream and frees the textures and batches. Idempotent.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _stream.StateChanged -= _layer.RaiseState;
+        _stream.PictureLost -= OnPictureLost;
+        _stream.PictureKept -= OnPictureKept;
+        _stream.OldEchoesLost -= OnOldEchoesLost;
+        _host.Health.ContextRestored -= OnContextRestored;
+        _stream.Dispose();
+        FreeTextures();
+        _host.Scene.Destroy(Picture);
+        _host.Scene.Destroy(Rings);
+    }
+}

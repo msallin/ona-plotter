@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Models;
 
 /// <summary>What <see cref="InstrumentReadings.Record"/> made of a reading.</summary>
@@ -12,8 +14,9 @@ public enum ReadingKind
     /// <summary>The first reading from a source since the last subscribe,
     /// or after the server's clock stepped back: possibly the server's
     /// cached value of a sensor that died while Ona wasn't listening (a
-    /// cold start, a reconnect). Held, never live until the source sends
-    /// another one.</summary>
+    /// cold start, a reconnect). Or any reading that may have waited in the
+    /// browser since before a sleep. Held, never live until the source
+    /// sends another one.</summary>
     Provisional,
     /// <summary>A live reading: it refreshes the channel.</summary>
     Live,
@@ -24,8 +27,9 @@ public enum ReadingKind
 /// value, the monotonic <see cref="TimeProvider"/> timestamp of its last
 /// live reading, and which channels are stale or lost.
 /// <para>A channel is live once a reading is confirmed (a second update
-/// from a source after a subscribe, or any reading without a Signal K
-/// timestamp) and until its age reaches
+/// from a source after a subscribe or a backlog, or any reading without a
+/// Signal K timestamp; none during a <see cref="Backlog"/>) and
+/// until its age reaches
 /// <see cref="InstrumentFreshness.StaleAfter"/>, the server withdraws it
 /// (null) or the device resumed from sleep (<see cref="Resume"/>). It is
 /// lost once its age reaches <see cref="InstrumentFreshness.LostAfter"/>,
@@ -43,18 +47,64 @@ public enum ReadingKind
 /// withdrawal, <see cref="Refresh"/> (driven every
 /// <c>InstrumentFreshnessWatch.CheckInterval</c>) or
 /// <see cref="Resume"/>, so a render never sees a value turn null between
-/// its null check and its use. Fixed arrays and bit masks: nothing
-/// allocates per reading.</para>
+/// its null check and its use. Arrays and bit masks: nothing allocates per
+/// reading, only a channel's fifth, ninth, ... source does, once.</para>
+/// <para>A channel whose sources may legitimately send only changes (an
+/// autopilot's state and targets) is recorded with <see cref="Report"/>
+/// instead: it goes stale like any other, and
+/// <see cref="IsLastReported"/> then tells a source that kept repeating
+/// itself and stopped (dead) from one that only ever sent changes (its
+/// silence says nothing).</para>
 /// <para>Not synchronised: <see cref="NavigationData"/> calls every
 /// mutator under its lock, and readers rely on Blazor WASM running on a
 /// single thread, as the rest of <see cref="NavigationData"/> does.</para>
 /// </summary>
 public sealed class InstrumentReadings
 {
-    /// <summary>Sources remembered per channel. Two GPS receivers and a
-    /// derived-data plugin is a busy installation; the slot with the
-    /// oldest timestamp makes room for a fifth.</summary>
-    internal const int SourcesPerChannel = 4;
+    /// <summary>Sources a channel has room for at first. Two GPS receivers
+    /// and a derived-data plugin is a busy installation; a channel with
+    /// more grows. One that forgot a source to make room for the next
+    /// would take every reading for a source's first, and never confirm
+    /// any of them.</summary>
+    internal const int InitialSources = 4;
+
+    /// <summary>A source silent this long gives its place to a new one, so
+    /// a server that names its sources anew on every restart doesn't grow
+    /// a channel for as long as the page is open.</summary>
+    internal static readonly TimeSpan SourceForgottenAfter = TimeSpan.FromMinutes(10);
+
+    /// <summary>What is remembered of one <c>$source</c> of a channel.</summary>
+    private struct SourceSlot
+    {
+        public string? Source;
+        /// <summary>Server-clock ticks of its last reading, 0 after a
+        /// subscribe.</summary>
+        public long Ticks;
+        /// <summary>Monotonic ticks of its last reading when that one had no
+        /// timestamp, 0 otherwise.</summary>
+        public long ArrivedAt;
+        public double Value;
+        /// <summary>Its next new reading is live.</summary>
+        public bool Seen;
+        /// <summary>Monotonic timestamp of its last message.</summary>
+        public long HeardAt;
+        /// <summary>When its unbroken run began, on the clock of its
+        /// readings (<see cref="Ticks"/> or <see cref="ArrivedAt"/>): no two
+        /// readings further apart than the stale threshold.</summary>
+        public long RunSince;
+        /// <summary>Readings in the run that said the same as the one
+        /// before.</summary>
+        public int Repeats;
+        /// <summary>It sends its value again and again, changed or not:
+        /// its silence means it is gone.</summary>
+        public bool Repeater;
+    }
+
+    /// <summary>Unchanged readings that, over a run as long as the stale
+    /// threshold, show that a source repeats itself. A source that sends
+    /// changes only may say the same thing twice (a helm pressing Auto
+    /// again), but not at that rate for that long.</summary>
+    private const int RepeatsOfARepeater = 3;
 
     /// <summary>How long a provisional reading holds off the lost verdict.
     /// After an iOS wake or a reconnect the server's cache replay arrives
@@ -68,21 +118,27 @@ public sealed class InstrumentReadings
     private readonly long[] _readAt;
     private readonly long[] _staleAfter;
     private readonly long _lostAfter;
-    private readonly string?[] _slotSource;
-    private readonly long[] _slotTicks;
-    private readonly double[] _slotValue;
-    private readonly bool[] _slotSeen;
+    private readonly SourceSlot[][] _slots;
+    private readonly long _sourceForgottenAfter;
     private readonly long[] _provisionalAt;
     private readonly long _provisionalGrace;
     private readonly string?[] _liveSource;
 
-    /// <summary>Per channel, in server-clock ticks: a timestamp more than
-    /// its stale threshold older than the source's last one is no delayed
+    // Report channels only: the source of the held value and that
+    // reading's server-clock ticks, whether that source still stands by it
+    // (no null since), and whether it repeats itself.
+    private readonly string?[] _reportSource;
+    private readonly long[] _reportTicks;
+    private int _reported;
+    private int _reportRepeats;
+
+    /// <summary>The stale thresholds in server-clock ticks. A timestamp
+    /// more than that older than the source's last one is no delayed
     /// update but the server clock stepping back (NTP on an RTC-less Pi, a
     /// manual set), and the source starts afresh. Any longer and a step
     /// back of, say, 25 s would freeze a 10 s instrument until the clock
     /// caught up.</summary>
-    private readonly long[] _clockStepTicks;
+    private readonly long[] _staleTicks;
 
     /// <summary>Channels lost when the last subscription began: a cache
     /// replay must not un-lose them (the lost alarm would clear and then
@@ -93,15 +149,20 @@ public sealed class InstrumentReadings
     /// reading may start the grace once, although they read lost.</summary>
     private int _resumeAged;
 
+    /// <summary>Channels <see cref="Resume"/> found held that had no reading
+    /// since.</summary>
+    private int _silentSinceResume;
+
     private int _held;
     private int _confirmed;
     private int _withdrawn;
     private int _suspended;
     private int _stale;
     private int _lost;
+    // A source's first reading may come from the server's cache.
     private bool _subscribed;
-    private long _lastRefreshWallTicks;
-    private long _lastRefreshTimestamp;
+    private bool _backlog;
+    private ClockMoment? _lastRefresh;
 
     public InstrumentReadings(TimeProvider time)
     {
@@ -113,19 +174,20 @@ public sealed class InstrumentReadings
         for (int i = 0; i < count; i++)
             _staleAfter[i] = ToTimestampSpan(InstrumentFreshness.StaleAfter((InstrumentChannel)i));
         _lostAfter = ToTimestampSpan(InstrumentFreshness.LostAfter);
-        _slotSource = new string?[count * SourcesPerChannel];
-        _slotTicks = new long[count * SourcesPerChannel];
-        _slotValue = new double[count * SourcesPerChannel];
-        _slotSeen = new bool[count * SourcesPerChannel];
+        _slots = new SourceSlot[count][];
+        for (int i = 0; i < count; i++) _slots[i] = new SourceSlot[InitialSources];
+        _sourceForgottenAfter = ToTimestampSpan(SourceForgottenAfter);
         _provisionalGrace = ToTimestampSpan(ProvisionalGrace);
         // Far enough back that no grace is running, near enough not to
         // overflow a subtraction.
         _provisionalAt = new long[count];
         Array.Fill(_provisionalAt, long.MinValue / 4);
         _liveSource = new string?[count];
-        _clockStepTicks = new long[count];
+        _reportSource = new string?[count];
+        _reportTicks = new long[count];
+        _staleTicks = new long[count];
         for (int i = 0; i < count; i++)
-            _clockStepTicks[i] = InstrumentFreshness.StaleAfter((InstrumentChannel)i).Ticks;
+            _staleTicks[i] = InstrumentFreshness.StaleAfter((InstrumentChannel)i).Ticks;
     }
 
     private long ToTimestampSpan(TimeSpan span) =>
@@ -180,12 +242,14 @@ public sealed class InstrumentReadings
     /// freshness state; the caller stores the value unless it is a
     /// <see cref="ReadingKind.Replay"/>.
     /// <code>
+    /// any new one during a Backlog                        -> Provisional
     /// no timestamp (0)                                    -> Live
     /// n2k.115 12:00:01.250Z 4.2, then 12:00:01.250Z 4.2   -> Replay (same stamp, same value)
     /// n2k.115 12:00:01.250Z 4.2, then 12:00:01.250Z 4.3   -> Live (a publisher with a frozen stamp)
     /// n2k.115 12:00:01.250Z, then 12:00:00.900Z           -> Replay (older)
     /// n2k.115 12:00:01.250Z, then 11:00:01.250Z           -> Provisional (server clock stepped back)
-    /// first from a source since BeginSubscription         -> Provisional
+    /// first from a source since BeginSubscription,
+    /// or since a backlog ended                            -> Provisional
     /// next new one from that source                       -> Live
     /// </code>
     /// </summary>
@@ -198,60 +262,189 @@ public sealed class InstrumentReadings
     public ReadingKind Record(InstrumentChannel c, double value, long sourceTicks, string? source)
     {
         source ??= "";
-        if (sourceTicks == 0)
-        {
-            MarkLive(c, source);
-            return ReadingKind.Live;
-        }
-        source ??= "";
-        int first = (int)c * SourcesPerChannel;
-        int slot = -1, free = -1, oldest = first;
-        for (int s = first; s < first + SourcesPerChannel; s++)
-        {
-            var known = _slotSource[s];
-            if (known is null) { if (free < 0) free = s; continue; }
-            if (string.Equals(known, source, StringComparison.Ordinal)) { slot = s; break; }
-            if (_slotTicks[s] < _slotTicks[oldest]) oldest = s;
-        }
-        if (slot >= 0)
-        {
-            long last = _slotTicks[slot];
-            if (sourceTicks < last - _clockStepTicks[(int)c])
-            {
-                // The server clock stepped back: start the source afresh,
-                // as after a subscribe.
-                Seed(slot, sourceTicks, value);
-                return MarkProvisional(c);
-            }
-            if (sourceTicks < last || (sourceTicks == last && _slotValue[slot].Equals(value)))
-                return ReadingKind.Replay;
-            _slotTicks[slot] = sourceTicks;
-            _slotValue[slot] = value;
-            if (_slotSeen[slot] || !_subscribed)
-            {
-                _slotSeen[slot] = true;
-                MarkLive(c, source);
-                return ReadingKind.Live;
-            }
-            _slotSeen[slot] = true;
-            return MarkProvisional(c);
-        }
-        slot = free >= 0 ? free : oldest;
-        _slotSource[slot] = source;
-        Seed(slot, sourceTicks, value);
-        if (!_subscribed)
-        {
-            MarkLive(c, source);
-            return ReadingKind.Live;
-        }
-        return MarkProvisional(c);
+        return sourceTicks == 0 ? Confirm(c, source) : RecordStamped(c, value, sourceTicks, source, out _);
     }
 
-    private void Seed(int slot, long sourceTicks, double value)
+    /// <param name="repeater"><see cref="SourceSlot.Repeater"/> of the
+    /// source.</param>
+    private ReadingKind RecordStamped(InstrumentChannel c, double value, long sourceTicks, string source, out bool repeater)
     {
-        _slotTicks[slot] = sourceTicks;
-        _slotValue[slot] = value;
-        _slotSeen[slot] = true;
+        ref var slot = ref SlotOf(c, source, out bool known);
+        if (!known)
+        {
+            slot.Source = source;
+            Seed(ref slot, sourceTicks, value);
+            repeater = false;
+            return _subscribed ? MarkProvisional(c) : Confirm(c, source);
+        }
+        long last = slot.Ticks;
+        long stale = _staleTicks[(int)c];
+        if (sourceTicks < last - stale)
+        {
+            // The server clock stepped back: start the source afresh, as
+            // after a subscribe.
+            Seed(ref slot, sourceTicks, value);
+            repeater = slot.Repeater;
+            return MarkProvisional(c);
+        }
+        if (sourceTicks < last || (sourceTicks == last && slot.Value.Equals(value)))
+        {
+            repeater = slot.Repeater;
+            return ReadingKind.Replay;
+        }
+        LearnRepeats(ref slot, slot.ArrivedAt == 0 ? last : 0, sourceTicks, value, stale);
+        repeater = slot.Repeater;
+        slot.Ticks = sourceTicks;
+        slot.ArrivedAt = 0;
+        slot.Value = value;
+        bool confirmed = slot.Seen || !_subscribed;
+        slot.Seen = true;
+        return confirmed ? Confirm(c, source) : MarkProvisional(c);
+    }
+
+    /// <summary>Learns from a reading without a timestamp, by its arrival,
+    /// whether its source repeats itself
+    /// (<see cref="SourceSlot.Repeater"/>).</summary>
+    private bool LearnByArrival(InstrumentChannel c, double value, string source)
+    {
+        ref var slot = ref SlotOf(c, source, out _);
+        slot.Source = source;
+        long arrived = _time.GetElapsedTime(0, slot.HeardAt).Ticks;
+        LearnRepeats(ref slot, slot.ArrivedAt, arrived, value, _staleTicks[(int)c]);
+        slot.ArrivedAt = arrived;
+        slot.Value = value;
+        return slot.Repeater;
+    }
+
+    /// <summary>The slot of <paramref name="source"/>, or
+    /// (<paramref name="known"/> false) an empty one for it: a free one,
+    /// that of a source silent for <see cref="SourceForgottenAfter"/>, or
+    /// a new one.</summary>
+    private ref SourceSlot SlotOf(InstrumentChannel c, string source, out bool known)
+    {
+        ref var slots = ref _slots[(int)c];
+        long now = _time.GetTimestamp();
+        int room = -1;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (slots[i].Source is not { } name)
+            {
+                // Slots fill in order: past a free one there is none.
+                if (room < 0) room = i;
+                break;
+            }
+            if (string.Equals(name, source, StringComparison.Ordinal))
+            {
+                slots[i].HeardAt = now;
+                known = true;
+                return ref slots[i];
+            }
+            if (room < 0 && now - slots[i].HeardAt >= _sourceForgottenAfter) room = i;
+        }
+        if (room < 0)
+        {
+            room = slots.Length;
+            Array.Resize(ref slots, room * 2);
+        }
+        slots[room] = new SourceSlot { HeardAt = now };
+        known = false;
+        return ref slots[room];
+    }
+
+    /// <summary>
+    /// Learns from a source's new reading whether it repeats itself
+    /// (<see cref="SourceSlot.Repeater"/>).
+    /// <code>
+    /// auto, auto, auto, ... every second for 10 s   -> repeats itself
+    /// auto, 20 minutes, standby, 3 minutes, auto    -> doesn't
+    /// </code>
+    /// A repeater that was silent and comes back with another value starts
+    /// over: the change may be what made it speak.
+    /// </summary>
+    /// <param name="last">When its last reading was, on the clock of
+    /// <paramref name="ticks"/>; 0 when that is unknown (the first since a
+    /// subscribe).</param>
+    private static void LearnRepeats(ref SourceSlot slot, long last, long ticks, double value, long stale)
+    {
+        bool same = slot.Value.Equals(value);
+        if (last == 0 || ticks - last > stale)
+        {
+            if (last != 0 && !same) slot.Repeater = false;
+            slot.RunSince = ticks;
+            slot.Repeats = 0;
+            return;
+        }
+        if (slot.Repeater || !same) return;
+        slot.Repeats++;
+        slot.Repeater = slot.Repeats >= RepeatsOfARepeater && ticks - slot.RunSince >= stale;
+    }
+
+    /// <summary>
+    /// <see cref="Record"/> for a channel whose sources may send changes
+    /// only, which also stores the value. True when it was taken as the
+    /// channel's: a live reading, or a provisional one that is the word of
+    /// the source the held value came from (a pilot switched off while Ona
+    /// was not listening says so once, in the server's cache), or that is
+    /// newer than a held value which is not live.
+    /// </summary>
+    public bool Report(InstrumentChannel c, double value, long sourceTicks, string? source)
+    {
+        int i = (int)c, bit = InstrumentFreshness.Bit(c);
+        source ??= "";
+        bool wasLive = IsLive(c);
+        bool repeater;
+        ReadingKind kind;
+        if (sourceTicks == 0)
+        {
+            kind = Confirm(c, source);
+            repeater = LearnByArrival(c, value, source);
+        }
+        else
+        {
+            kind = RecordStamped(c, value, sourceTicks, source, out repeater);
+        }
+        if (kind == ReadingKind.Replay) return false;
+        if (kind == ReadingKind.Provisional && (_reported & bit) != 0
+            && !string.Equals(_reportSource[i], source, StringComparison.Ordinal)
+            && (wasLive || sourceTicks <= _reportTicks[i]))
+            return false;
+        _values[i] = value;
+        _reportSource[i] = source;
+        _reportTicks[i] = sourceTicks;
+        _reported |= bit;
+        if (repeater) _reportRepeats |= bit;
+        else _reportRepeats &= ~bit;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the value of a <see cref="Report"/> channel that is not live
+    /// may still hold: its source never kept repeating itself and has not
+    /// withdrawn it, so nobody can tell a healthy silence from a dead one.
+    /// To be shown as last reported, never as current.
+    /// </summary>
+    public bool IsLastReported(InstrumentChannel c) =>
+        (_reported & ~_reportRepeats & InstrumentFreshness.Bit(c)) != 0 && !IsLive(c);
+
+    /// <summary>The live value, or the one <see cref="IsLastReported"/>.</summary>
+    public double? Reported(InstrumentChannel c) =>
+        IsLive(c) || IsLastReported(c) ? _values[(int)c] : null;
+
+    private ReadingKind Confirm(InstrumentChannel c, string source)
+    {
+        if (_backlog) return MarkProvisional(c);
+        MarkLive(c, source);
+        return ReadingKind.Live;
+    }
+
+    private static void Seed(ref SourceSlot slot, long sourceTicks, double value)
+    {
+        slot.Ticks = sourceTicks;
+        slot.ArrivedAt = 0;
+        slot.Value = value;
+        slot.Seen = true;
+        slot.RunSince = sourceTicks;
+        slot.Repeats = 0;
     }
 
     private void MarkLive(InstrumentChannel c, string source)
@@ -260,6 +453,7 @@ public sealed class InstrumentReadings
         _liveSource[(int)c] = source;
         _lostAtSubscribe &= ~bit;
         _resumeAged &= ~bit;
+        _silentSinceResume &= ~bit;
         _readAt[(int)c] = _time.GetTimestamp();
         _held |= bit;
         _confirmed |= bit;
@@ -274,7 +468,8 @@ public sealed class InstrumentReadings
     /// on the usual schedule; a held one keeps its age.</summary>
     /// <remarks>The grace (<see cref="ProvisionalGrace"/>) starts only for
     /// a channel that wasn't lost when the subscription began, or that
-    /// <see cref="Resume"/> aged (once): a replay of a sensor already
+    /// <see cref="Resume"/> aged (once, not counting a backlog, whose link
+    /// may yet prove dead): a replay of a sensor already
     /// reported lost keeps it lost, so its alarm doesn't clear and fire
     /// again on every reconnect.</remarks>
     private ReadingKind MarkProvisional(InstrumentChannel c)
@@ -284,8 +479,9 @@ public sealed class InstrumentReadings
         if ((_lostAtSubscribe & bit) == 0 || (_resumeAged & bit) != 0)
         {
             _provisionalAt[(int)c] = now;
-            _resumeAged &= ~bit;
+            if (!_backlog) _resumeAged &= ~bit;
         }
+        _silentSinceResume &= ~bit;
         if ((_held & bit) == 0)
         {
             _held |= bit;
@@ -299,16 +495,20 @@ public sealed class InstrumentReadings
     /// from another source than the one the live value came from is
     /// ignored while that value is live: one of two publishers losing an
     /// input doesn't blank the other's reading. Returns true when the
-    /// channel turned stale.
+    /// channel turned stale, or its <see cref="IsLastReported"/> value
+    /// went: only the null of the source that value came from takes it.
     /// </summary>
     public bool Withdraw(InstrumentChannel c, string? source)
     {
         int bit = InstrumentFreshness.Bit(c);
+        source ??= "";
         if ((_held & bit) == 0) return false;
-        if (IsLive(c) && !string.Equals(_liveSource[(int)c], source ?? "", StringComparison.Ordinal))
+        if (IsLive(c) && !string.Equals(_liveSource[(int)c], source, StringComparison.Ordinal))
             return false;
+        bool wasLastReported = IsLastReported(c);
+        if (string.Equals(_reportSource[(int)c], source, StringComparison.Ordinal)) _reported &= ~bit;
         _withdrawn |= bit;
-        if ((_stale & bit) != 0) return false;
+        if ((_stale & bit) != 0) return wasLastReported && !IsLastReported(c);
         _stale |= bit;
         return true;
     }
@@ -320,12 +520,9 @@ public sealed class InstrumentReadings
         int bit = ~InstrumentFreshness.Bit(c);
         _held &= bit; _confirmed &= bit; _withdrawn &= bit;
         _suspended &= bit; _stale &= bit; _lost &= bit;
-        _lostAtSubscribe &= bit; _resumeAged &= bit;
-        int first = (int)c * SourcesPerChannel;
-        Array.Clear(_slotSource, first, SourcesPerChannel);
-        Array.Clear(_slotTicks, first, SourcesPerChannel);
-        Array.Clear(_slotValue, first, SourcesPerChannel);
-        Array.Clear(_slotSeen, first, SourcesPerChannel);
+        _lostAtSubscribe &= bit; _resumeAged &= bit; _silentSinceResume &= bit;
+        _reported &= bit; _reportRepeats &= bit;
+        Array.Clear(_slots[(int)c]);
         _provisionalAt[(int)c] = long.MinValue / 4;
         _liveSource[(int)c] = null;
     }
@@ -343,9 +540,38 @@ public sealed class InstrumentReadings
         for (int i = 0; i < _readAt.Length; i++)
             if (IsLostAt((InstrumentChannel)i, now)) lost |= 1 << i;
         _lostAtSubscribe = lost;
-        Array.Clear(_slotSeen);
-        Array.Clear(_slotTicks);
-        Array.Clear(_slotValue);
+        foreach (var slots in _slots)
+            foreach (ref var slot in slots.AsSpan())
+            {
+                slot.Seen = false;
+                slot.Ticks = 0;
+                slot.ArrivedAt = 0;
+                slot.Value = 0;
+            }
+    }
+
+    /// <summary>Whether readings may have waited in the browser since
+    /// before a sleep: until that is over none counts as live.</summary>
+    /// <remarks>Nor does each source's next one then: a server that could
+    /// not send during the sleep sends the last value it kept of every
+    /// source only after the backlog, and the sensor may be dead by
+    /// now.</remarks>
+    public bool Backlog => _backlog;
+
+    /// <summary><see cref="Backlog"/> starts.</summary>
+    public void BeginBacklog() => _backlog = true;
+
+    /// <summary><see cref="Backlog"/> is over, if there was one.</summary>
+    /// <param name="linkLives">The server answered. Otherwise the link is
+    /// gone, and the replay on the next one still gets its grace.</param>
+    public void EndBacklog(bool linkLives)
+    {
+        if (!_backlog) return;
+        _backlog = false;
+        _subscribed = true;
+        foreach (var slots in _slots)
+            foreach (ref var slot in slots.AsSpan()) slot.Seen = false;
+        if (linkLives) _resumeAged = 0;
     }
 
     /// <summary>
@@ -355,11 +581,14 @@ public sealed class InstrumentReadings
     /// <see cref="InstrumentFreshness.LostAfter"/>. Returns true when the
     /// stale or lost set changed.
     /// </summary>
-    public bool Refresh()
+    public bool Refresh() => Refresh(ClockMoment.Now(_time));
+
+    /// <inheritdoc cref="Refresh()"/>
+    /// <param name="at">The time it is.</param>
+    public bool Refresh(ClockMoment at)
     {
-        long now = _time.GetTimestamp();
-        _lastRefreshTimestamp = now;
-        _lastRefreshWallTicks = _time.GetUtcNow().UtcTicks;
+        _lastRefresh = at;
+        long now = at.Timestamp;
         int stale = (_withdrawn | _suspended) & _held, lost = 0;
         for (int i = 0; i < _readAt.Length; i++)
         {
@@ -385,27 +614,26 @@ public sealed class InstrumentReadings
     /// </summary>
     public void Resume()
     {
-        if (_lastRefreshWallTicks != 0)
+        var resumed = ClockMoment.Now(_time);
+        if (_lastRefresh is { } last)
         {
-            long wallGap = _time.GetUtcNow().UtcTicks - _lastRefreshWallTicks;
-            long monoGap = (_time.GetTimestamp() - _lastRefreshTimestamp)
-                * TimeSpan.TicksPerSecond / _time.TimestampFrequency;
-            long missed = wallGap - monoGap;
-            if (missed > 0)
-            {
-                long shift = missed * _time.TimestampFrequency / TimeSpan.TicksPerSecond;
-                for (int i = 0; i < _readAt.Length; i++) _readAt[i] -= shift;
-            }
+            long shift = (long)(resumed.MissedSince(last, _time).TotalSeconds * _time.TimestampFrequency);
+            for (int i = 0; i < _readAt.Length; i++) _readAt[i] -= shift;
         }
         // Data from before the sleep needs a moment to be replaced: hold
         // off "lost" for the channels that weren't lost before it, as a
         // provisional reading would, so the wake itself raises no alarm.
-        long now = _time.GetTimestamp();
-        int aged = _held & ~_lost;
+        // Not again for one that stayed silent since the last resume: in a
+        // hidden tab each check, a minute after the last, is a resume, and
+        // a dead sensor would never be reported. The price: when the device
+        // sleeps again before a channel was heard, that channel may show as
+        // lost until its first reading.
+        long now = resumed.Timestamp;
+        int aged = _held & ~_lost & ~_silentSinceResume;
         for (int i = 0; i < _readAt.Length; i++)
             if ((aged & (1 << i)) != 0) _provisionalAt[i] = now;
         _resumeAged = aged;
-        _suspended = _held;
-        Refresh();
+        _suspended = _silentSinceResume = _held;
+        Refresh(resumed);
     }
 }

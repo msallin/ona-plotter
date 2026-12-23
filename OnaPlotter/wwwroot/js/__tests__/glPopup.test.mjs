@@ -1,0 +1,295 @@
+// Tests for gl/glPopup.js: the watch finds the popup host by the map's
+// element, measures each box it renders (once per size), reports the HUD
+// bands per element (also of one that comes or goes, or that moves without a
+// resize), places a box with one transform (only on change) and shows it from
+// its first place, forgets a box Blazor removed, and a stale watch id does
+// nothing.
+// Run with: node --test OnaPlotter/wwwroot/js/__tests__/glPopup.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { watch, place, readHud, unwatch, ANCHOR, PLACED, SIDE } from '../gl/glPopup.js';
+
+class El {
+    constructor(rect = { top: 0, bottom: 0, left: 0, right: 0, height: 0 }) {
+        this.rect = rect;
+        this.attrs = new Map();
+        this.children = [];
+        this.parent = null;
+        this.styleProps = new Map();
+        this.transformWrites = 0;
+        const self = this;
+        this.style = {
+            _t: '',
+            get transform() { return this._t; },
+            set transform(v) { this._t = v; self.transformWrites++; },
+            setProperty: (k, v) => self.styleProps.set(k, v),
+        };
+        this.offsetWidth = 0;
+        this.offsetHeight = 0;
+    }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    setAttribute(k, v) { this.attrs.set(k, v); }
+    getBoundingClientRect() { return { ...this.rect, width: this.rect.right - this.rect.left }; }
+    closest(sel) { return sel === '.map-container' ? this.parent : null; }
+    get parentElement() { return this.parent; }
+    // Only a direct child's class, as the module asks for the HUD.
+    querySelector(sel) {
+        const cls = /^:scope > \.([\w-]+)$/.exec(sel)?.[1];
+        assert.ok(cls, `unexpected selector ${sel}`);
+        return this.children.find((c) => c.cls === cls) ?? null;
+    }
+    querySelectorAll() { return this.children.filter((c) => c.attrs.has(ANCHOR)); }
+}
+
+// `mutate(target)` tells the observers of target's child list, as a browser
+// does after a change of its children, and answers how many heard;
+// `mutate(target, 'style')` those of that attribute.
+function env() {
+    const resize = [];
+    const mutation = [];
+    class ResizeObserver {
+        constructor(cb) { this.cb = cb; this.observed = new Set(); resize.push(this); }
+        observe(el) { this.observed.add(el); }
+        unobserve(el) { this.observed.delete(el); }
+        disconnect() { this.observed.clear(); this.disconnected = true; }
+    }
+    class MutationObserver {
+        constructor(cb) { this.cb = cb; this.observed = new Map(); mutation.push(this); }
+        observe(target, options) { this.observed.set(target, options); }
+        disconnect() { this.disconnected = true; }
+    }
+    const mutate = (target, attribute = null) => {
+        const heard = mutation.filter((m) => {
+            const options = m.disconnected ? null : m.observed.get(target);
+            return attribute ? options?.attributeFilter?.includes(attribute) : options?.childList;
+        });
+        for (const m of heard) m.cb();
+        return heard.length;
+    };
+    return { ResizeObserver, MutationObserver, resize, mutation, mutate };
+}
+
+function page() {
+    const container = new El({ top: 0, bottom: 800, left: 0, right: 1000, height: 800 });
+    const host = new El({ top: 0, bottom: 800, left: 0, right: 1000, height: 800 });
+    host.parent = container;
+    const tl = new El({ top: 8, bottom: 120, left: 8, right: 200, height: 112 });
+    const bc = new El({ top: 700, bottom: 760, left: 300, right: 700, height: 60 });
+    const empty = new El();
+    tl.cls = 'hud-stack-tl';
+    bc.cls = 'hud-stack-bc';
+    empty.cls = 'hud-stack-tr';
+    container.children.push(host, tl, bc, empty);
+    // The map's element and the host are siblings in the upright viewport.
+    const viewport = { querySelector: (s) => (s === '[data-ona-popup-host]' ? host : null) };
+    const map = { closest: (s) => (s === '.map-viewport' ? viewport : null) };
+    const doc = { getElementById: (id) => (id === 'mapDiv' ? map : null) };
+    return { container, host, tl, bc, doc };
+}
+
+// The six bands: tl, tr, bl, br, bc, map-controls.
+function hud(id) {
+    const out = [];
+    readHud(id, { set: (from) => out.push(...from) });
+    return [0, 1, 2, 3, 4, 5].map((i) => out.slice(i * 3, i * 3 + 3));
+}
+const NONE = [0, 0, 0];
+
+function box(id) {
+    const el = new El();
+    el.setAttribute(ANCHOR, String(id));
+    return el;
+}
+
+test('no map element, or none of its own host, no watch', () => {
+    const e = env();
+    const { doc } = page();
+    assert.equal(watch('otherDiv', () => {}, () => {}, doc, e), 0);
+    const viewport = { querySelector: () => null };
+    const bare = { getElementById: () => ({ closest: () => viewport }) };
+    assert.equal(watch('mapDiv', () => {}, () => {}, bare, e), 0);
+});
+
+test('the watch reports each box once per size', () => {
+    const e = env();
+    const { host, doc } = page();
+    const sizes = [];
+    const id = watch('mapDiv', (...a) => sizes.push(a), () => {}, doc, e);
+    assert.ok(id > 0);
+    const [sizeObserver] = e.resize;
+
+    const b = box(7);
+    host.children.push(b);
+    assert.equal(e.mutate(host), 1);
+    assert.ok(sizeObserver.observed.has(b));
+    sizeObserver.cb([{ target: b, borderBoxSize: [{ inlineSize: 240, blockSize: 120 }] }]);
+    sizeObserver.cb([{ target: b, borderBoxSize: [{ inlineSize: 240, blockSize: 120 }] }]);
+    assert.deepEqual(sizes, [[7, 240, 120]]);
+    unwatch(id);
+});
+
+test('the HUD bands are per element, and only a change is told', () => {
+    const e = env();
+    const { doc, tl } = page();
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+    // The top-left stack reaches 120 px down, the bottom-centre one 100 px
+    // up; the first read is the caller's.
+    assert.deepEqual(hud(id), [[8, 200, 120], NONE, NONE, NONE, [300, 700, 100], NONE]);
+    assert.equal(told, 0);
+    const [, hudObserver] = e.resize;
+    assert.ok(hudObserver.observed.has(tl));
+
+    hudObserver.cb();
+    assert.equal(told, 0);
+    tl.rect = { ...tl.rect, bottom: 180.2, right: 210.5, height: 172 };
+    hudObserver.cb();
+    assert.equal(told, 1);
+    assert.deepEqual(hud(id)[0], [8, 211, 181]);
+
+    // Another watch's id reads nothing.
+    let read = false;
+    readHud(id + 1, { set: () => { read = true; } });
+    assert.ok(!read);
+    unwatch(id);
+});
+
+test('a HUD element that comes or goes changes its band', () => {
+    const e = env();
+    const { container, doc, tl } = page();
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+    const [, hudObserver] = e.resize;
+
+    container.children.splice(container.children.indexOf(tl), 1);
+    e.mutate(container);
+    assert.equal(told, 1);
+    assert.deepEqual(hud(id)[0], NONE);
+    assert.ok(!hudObserver.observed.has(tl));
+
+    const br = new El({ top: 500, bottom: 790, left: 800, right: 990, height: 290 });
+    br.cls = 'hud-stack-br';
+    container.children.push(br);
+    e.mutate(container);
+    assert.equal(told, 2);
+    assert.deepEqual(hud(id)[3], [800, 990, 300]);
+    assert.ok(hudObserver.observed.has(br));
+
+    unwatch(id);
+    assert.equal(e.mutate(container), 0);
+});
+
+test('a corner stack, itself zero wide, covers what its cards do', () => {
+    const e = env();
+    const { doc, tl } = page();
+    tl.rect = { ...tl.rect, right: tl.rect.left };
+    tl.children.push(
+        new El({ top: 20, bottom: 60, left: 8, right: 150, height: 40 }),
+        // A hidden card.
+        new El(),
+        new El({ top: 68, bottom: 118, left: 8, right: 230, height: 50 }));
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+    assert.deepEqual(hud(id)[0], [8, 230, 118]);
+
+    // A card that only grows wider, and one that is new.
+    const [, hudObserver] = e.resize;
+    assert.ok(hudObserver.observed.has(tl.children[0]));
+    tl.children[0].rect.right = 260;
+    const added = new El({ top: 126, bottom: 160, left: 8, right: 100, height: 34 });
+    tl.children.push(added);
+    hudObserver.cb();
+    assert.equal(told, 1);
+    assert.deepEqual(hud(id)[0], [8, 260, 160]);
+    assert.ok(hudObserver.observed.has(added));
+
+    // One swapped for another as high.
+    const swapped = new El({ top: 126, bottom: 160, left: 8, right: 300, height: 34 });
+    tl.children.splice(tl.children.indexOf(added), 1, swapped);
+    e.mutate(tl);
+    assert.equal(told, 2);
+    assert.deepEqual(hud(id)[0], [8, 300, 160]);
+    unwatch(id);
+});
+
+test('a HUD element moved without a resize changes its band', () => {
+    const e = env();
+    const { container, doc, tl, bc } = page();
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+
+    // Nothing moved: nothing is told.
+    assert.equal(e.mutate(container, 'style'), 1);
+    assert.equal(e.mutate(container), 1);
+    assert.equal(told, 0);
+
+    // The quick-chip bar comes: the top stacks sit below it.
+    tl.rect = { ...tl.rect, top: 60, bottom: 172 };
+    e.mutate(container);
+    assert.equal(told, 1);
+    assert.deepEqual(hud(id)[0], [8, 200, 172]);
+
+    // A published stack size.
+    bc.rect = { ...bc.rect, top: 660, bottom: 720 };
+    e.mutate(container, 'style');
+    assert.equal(told, 2);
+    assert.deepEqual(hud(id)[4], [300, 700, 140]);
+    unwatch(id);
+});
+
+test('a place writes the transform, tip and side once each and shows the box', () => {
+    const e = env();
+    const { host, doc } = page();
+    const b = box(3);
+    host.children.push(b);
+    const id = watch('mapDiv', () => {}, () => {}, doc, e);
+
+    assert.equal(b.getAttribute(PLACED), null);
+    place(id, 3, 100, 50, 30, 1 | 2);
+    assert.equal(b.style.transform, 'translate(100px, 50px)');
+    assert.equal(b.styleProps.get('--ona-popup-tip-x'), '30px');
+    assert.equal(b.getAttribute(SIDE), 'below tip-hidden');
+    assert.equal(b.getAttribute(PLACED), '');
+
+    place(id, 3, 100, 50, 30, 3);
+    assert.equal(b.transformWrites, 1);
+    place(id, 3, 101, 50, 30, 1);
+    assert.equal(b.transformWrites, 2);
+    assert.equal(b.getAttribute(SIDE), 'below');
+    place(id, 3, 101, 50, 30, 2);
+    assert.equal(b.getAttribute(SIDE), 'tip-hidden');
+    // Above, and a tooltip's left (4), draw nothing of their own.
+    for (const side of [0, 4]) {
+        place(id, 3, 101, 50, 30, side);
+        assert.equal(b.getAttribute(SIDE), '');
+    }
+    assert.equal(b.transformWrites, 2);
+
+    // Another id, or a stale watch, is ignored.
+    place(id, 4, 0, 0, 0, 0);
+    place(id + 1, 3, 0, 0, 0, 0);
+    assert.equal(b.style.transform, 'translate(101px, 50px)');
+    unwatch(id);
+});
+
+test('a box Blazor removed is forgotten and a new watch replaces the old', () => {
+    const e = env();
+    const { host, doc } = page();
+    const b = box(5);
+    host.children.push(b);
+    const first = watch('mapDiv', () => {}, () => {}, doc, e);
+    host.children.length = 0;
+    e.mutate(host);
+    assert.ok(!e.resize[0].observed.has(b));
+    place(first, 5, 1, 1, 1, 0);
+    assert.equal(b.transformWrites, 0);
+
+    const second = watch('mapDiv', () => {}, () => {}, doc, e);
+    assert.ok(e.resize[0].disconnected);
+    assert.ok(e.mutation[0].disconnected);
+    unwatch(first);
+    assert.ok(!e.resize[2].disconnected);
+    unwatch(second);
+    assert.ok(e.resize[2].disconnected);
+});

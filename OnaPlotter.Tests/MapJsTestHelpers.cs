@@ -69,3 +69,65 @@ internal sealed class RecordingJsRef : IJSObjectReference
         }
     }
 }
+
+/// <summary>Structural view of a <see cref="RecordingJsRef"/>'s calls for
+/// comparing two runs (a draw and the reset that re-draws it): each call as
+/// its JS identifier followed by its arguments serialised to JSON, e.g.
+/// <c>setAnchor[60.1,24.9,40]</c>.</summary>
+internal static class RecordingJsRefExtensions
+{
+    public static string[] Wire(this RecordingJsRef js) =>
+        js.Calls.Select(c => c.id + System.Text.Json.JsonSerializer.Serialize(c.args)).ToArray();
+
+    /// <summary>The wire of the calls made by <paramref name="action"/>
+    /// alone; the recording is cleared first and after.</summary>
+    public static async Task<string[]> WireOf(this RecordingJsRef js, Func<Task> action)
+    {
+        js.Calls.Clear();
+        await action();
+        var wire = js.Wire();
+        js.Calls.Clear();
+        return wire;
+    }
+}
+
+/// <summary>
+/// <see cref="IJSRuntime"/> that answers <c>import</c> with a fresh
+/// <see cref="RecordingJsRef"/> per module path, or throws a
+/// <see cref="JSException"/> when the path is in <see cref="Failing"/>.
+/// Builds real engine sessions through <c>MapEngineFactory</c> whose
+/// calls a test can read back per module.
+/// </summary>
+internal sealed class ImportRecordingJsRuntime : IJSRuntime
+{
+    private readonly Recorder _recorder = new();
+    public List<string> Imports => _recorder.Imports;
+    public Dictionary<string, RecordingJsRef> Modules => _recorder.Modules;
+    public HashSet<string> Failing => _recorder.Failing;
+
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        => new(_recorder.Import<TValue>(identifier, args));
+
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        => new(_recorder.Import<TValue>(identifier, args));
+
+    // The recording lives on a non-interop type so the BL0016
+    // analyzer does not read its helpers as interop calls.
+    private sealed class Recorder
+    {
+        public List<string> Imports { get; } = [];
+        public Dictionary<string, RecordingJsRef> Modules { get; } = [];
+        public HashSet<string> Failing { get; } = [];
+
+        public TValue Import<TValue>(string identifier, object?[]? args)
+        {
+            if (identifier != "import") throw new InvalidOperationException(identifier);
+            var path = (string)args![0]!;
+            Imports.Add(path);
+            if (Failing.Contains(path)) throw new JSException($"import failed: {path}");
+            var module = new RecordingJsRef();
+            Modules[path] = module;
+            return (TValue)(object)module;
+        }
+    }
+}

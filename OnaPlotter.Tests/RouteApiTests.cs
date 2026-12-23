@@ -61,52 +61,53 @@ public class RouteApiTests
     }
 
     [Test]
-    public async Task GetAll_FailureReturnsEmpty()
+    public async Task GetAll_FailureThrows_SoItIsNotTakenForAnEmptyServer()
     {
         var http = ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.ServiceUnavailable);
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        var routes = await api.GetAllAsync();
-        await Assert.That(routes.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task GetCoordinates_ReturnsLatLonPairs()
-    {
-        var body = """
-        { "name": "Route", "feature": { "type": "Feature",
-          "geometry": { "type": "LineString", "coordinates": [[8.5,47.4],[9.0,48.0]] } } }
-        """;
-        var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
-
-        var coords = await api.GetCoordinatesAsync("/resources/routes/abc");
-
-        await Assert.That(coords).IsNotNull();
-        await Assert.That(coords!.Length).IsEqualTo(2);
-        await Assert.That(coords[0][0]).IsEqualTo(47.4);
-        await Assert.That(coords[0][1]).IsEqualTo(8.5);
+        await Assert.That(async () => await api.GetAllAsync()).Throws<HttpRequestException>();
     }
 
     [Test]
     public async Task GetGeometry_ReturnsPointMetaLinedUpWithTheCoords()
     {
-        // The middle position is unreadable: both arrays skip it.
         var body = """
         { "name": "Route", "feature": { "type": "Feature",
-          "geometry": { "type": "LineString", "coordinates": [[8.5,47.4],[null,1],[9.0,48.0]] },
+          "geometry": { "type": "LineString", "coordinates": [[8.5,47.4],[9.0,48.0]] },
           "properties": { "coordinatesMeta": [
-            {"name":"WP1","description":"a"}, {"name":"WP2"}, {"name":"Buoy C","description":"c"} ] } } }
+            {"name":"WP1","description":"a"}, {"name":"Buoy C","description":"c"} ] } } }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        var geometry = await api.GetGeometryAsync("/resources/routes/abc");
+        var geometry = (await api.GetGeometryAsync("/resources/routes/abc")).Value;
 
         await Assert.That(geometry!.Coords.Length).IsEqualTo(2);
+        await Assert.That(geometry.Coords[0]).IsEquivalentTo(new[] { 47.4, 8.5 });
         await Assert.That(geometry.PointMeta!.Length).IsEqualTo(2);
         await Assert.That(geometry.PointMeta[0]!.Description).IsEqualTo("a");
         await Assert.That(geometry.PointMeta[1]!.Name).IsEqualTo("Buoy C");
+    }
+
+    [Test]
+    [Arguments("[[8.5,47.4],[null,1],[9.0,48.0]]")]
+    [Arguments("[]")]
+    [Arguments("null")]
+    public async Task GetGeometry_APointThatCannotBeRead_FailsTheRoute_AsAnAnswerOfTheServer(string coordinates)
+    {
+        // Left out, it would shift the number of every later waypoint.
+        var body = $$"""
+        { "name": "Route", "feature": { "type": "Feature",
+          "geometry": { "type": "LineString", "coordinates": {{coordinates}} } } }
+        """;
+        var http = ApiTestHelpers.JsonClient(_ => body);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var r = await api.GetGeometryAsync("/resources/routes/abc");
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.StatusCode).IsEqualTo(200);
     }
 
     [Test]
@@ -119,23 +120,28 @@ public class RouteApiTests
         var http = ApiTestHelpers.JsonClient(_ => body);
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        var geometry = await api.GetGeometryAsync("/resources/routes/abc");
+        var geometry = (await api.GetGeometryAsync("/resources/routes/abc")).Value;
 
         await Assert.That(geometry!.Coords.Length).IsEqualTo(2);
         await Assert.That(geometry.PointMeta).IsNull();
     }
 
     [Test]
-    public async Task GetGeometry_FailureReturnsNull()
+    [Arguments(HttpStatusCode.NotFound)]
+    [Arguments(HttpStatusCode.ServiceUnavailable)]
+    public async Task GetGeometry_TellsAMissingRouteFromAnOutage(HttpStatusCode status)
     {
-        var http = ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.ServiceUnavailable);
+        var http = ApiTestHelpers.JsonClient(_ => "", status);
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        await Assert.That(await api.GetGeometryAsync("/resources/routes/abc")).IsNull();
+        var r = await api.GetGeometryAsync("/resources/routes/abc");
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.StatusCode).IsEqualTo((int)status);
     }
 
     [Test]
-    public async Task GetCoordinates_UsesCorrectUrl()
+    public async Task GetGeometry_UsesCorrectUrl()
     {
         string? capturedUrl = null;
         var http = ApiTestHelpers.MockClient(req =>
@@ -149,19 +155,15 @@ public class RouteApiTests
         });
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        await api.GetCoordinatesAsync("abc/xyz");
+        await api.GetGeometryAsync("abc/xyz");
 
         // ID is URL-encoded and nested under the v2 path.
         await Assert.That(capturedUrl).IsEqualTo($"{ApiTestHelpers.TestBase}/signalk/v2/api/resources/routes/abc%2Fxyz");
     }
 
     [Test]
-    public async Task SaveAsync_PostsToRoutesEndpoint_AndReturnsId_StructuredResponse()
+    public async Task Create_PutsAtTheGivenId_AndReturnsTheRoute()
     {
-        // signalk-server 2.x returns the new-id inside a structured
-        // envelope. Pin that we parse it correctly AND expose the
-        // id on ApiResult<string>.Value so the caller can activate
-        // the route without refetching the resource list.
         string? capturedUrl = null;
         HttpMethod? capturedMethod = null;
         var http = ApiTestHelpers.MockClient(req =>
@@ -177,50 +179,16 @@ public class RouteApiTests
         });
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        var r = await api.SaveAsync("My Route", [[47.0, 8.0], [48.0, 9.0]]);
+        var r = await api.CreateAsync("abc-123", "My Route", [[47.0, 8.0], [48.0, 9.0]]);
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo("abc-123");
-        await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Post);
-        await Assert.That(capturedUrl).IsEqualTo($"{ApiTestHelpers.TestBase}/signalk/v2/api/resources/routes");
+        await Assert.That(r.Value!.Id).IsEqualTo("abc-123");
+        await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Put);
+        await Assert.That(capturedUrl).IsEqualTo($"{ApiTestHelpers.TestBase}/signalk/v2/api/resources/routes/abc-123");
     }
 
     [Test]
-    public async Task SaveAsync_AcceptsBareStringResponse_LegacyServers()
-    {
-        // Older signalk-server builds return just the UUID as a
-        // bare JSON string. PostCreateAsync -> ParseCreatedId still
-        // unwraps that shape.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.Created)
-            {
-                Content = new StringContent("\"legacy-uuid\"",
-                    System.Text.Encoding.UTF8, "application/json"),
-            });
-        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
-
-        var r = await api.SaveAsync("My Route", [[47.0, 8.0], [48.0, 9.0]]);
-
-        await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo("legacy-uuid");
-    }
-
-    [Test]
-    public async Task SaveAsync_Fails_WhenServerReturnsNoId()
-    {
-        // 2xx with an empty body means the server accepted the
-        // create but didn't surface an id - the caller has nothing
-        // to activate, so treat this as a failure.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.Created));
-        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
-
-        var r = await api.SaveAsync("My Route", [[47.0, 8.0], [48.0, 9.0]]);
-        await Assert.That(r.Success).IsFalse();
-    }
-
-    [Test]
-    public async Task SaveAsync_EmitsCompleteGeoJsonFeature()
+    public async Task Create_EmitsCompleteGeoJsonFeature()
     {
         // GeoJSON requires `properties` on every Feature, and freeboard-sk
         // expects coordinatesMeta one-per-waypoint. Guard the payload shape.
@@ -232,7 +200,7 @@ public class RouteApiTests
         });
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        await api.SaveAsync("Test Route", [[47.0, 8.0], [48.0, 9.0], [49.0, 10.0]]);
+        await api.CreateAsync("abc-123", "Test Route", [[47.0, 8.0], [48.0, 9.0], [49.0, 10.0]]);
 
         using var doc = System.Text.Json.JsonDocument.Parse(body);
         var root = doc.RootElement;
@@ -262,7 +230,7 @@ public class RouteApiTests
     }
 
     [Test]
-    public async Task SaveAsync_WithPointMetaAndDescription_EmitsThem()
+    public async Task Create_WithPointMetaAndDescription_EmitsThem()
     {
         string body = string.Empty;
         var http = ApiTestHelpers.MockClient(req =>
@@ -272,7 +240,7 @@ public class RouteApiTests
         });
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        await api.SaveAsync("R", [[47.0, 8.0], [48.0, 9.0]],
+        await api.CreateAsync("abc-123", "R", [[47.0, 8.0], [48.0, 9.0]],
             [new RoutePointMeta(null, "16:00 TWS 13.9"), null], "ECMWF");
 
         using var doc = System.Text.Json.JsonDocument.Parse(body);
@@ -285,28 +253,62 @@ public class RouteApiTests
     }
 
     [Test]
-    public async Task UpdateAsync_WithPointMeta_PutsSameShape()
+    public async Task Create_ACopy_KeepsWhatTheEditDoesNotWrite_ButNotTheIdentity()
     {
+        var stored = ResourceNormalizer.Read<SignalkRoute>(System.Text.Json.JsonElement.Parse("""
+            { "id": "r1", "createdAt": "2026-01-01T00:00:00Z", "timestamp": "2026-01-02T00:00:00Z", "name": "Home", "color": "red",
+              "feature": { "id": "r1", "type": "Feature",
+                "geometry": { "type": "LineString", "coordinates": [[8,47,12],[9,48,13]] },
+                "properties": { "skIcon": "flag",
+                  "coordinatesMeta": [ { "href": "/resources/waypoints/a" }, { "href": "/resources/waypoints/b" } ] } } }
+            """))!;
+        stored.Id = "r1";
         string body = string.Empty;
-        HttpMethod? method = null;
         var http = ApiTestHelpers.MockClient(req =>
         {
-            method = req.Method;
             body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
-            return new HttpResponseMessage(HttpStatusCode.OK);
+            return new HttpResponseMessage(HttpStatusCode.Created);
         });
         var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
 
-        await api.UpdateAsync(new SignalkRoute { Id = "id1" }, "R", [[47.0, 8.0], [48.0, 9.0]],
-            [new RoutePointMeta("Buoy", "red"), null], "desc");
+        // The second point moved.
+        await api.CreateAsync("abc-123", "Home (copy)", [[47.0, 8.0], [48.5, 9.0]], copyOf: stored);
 
-        await Assert.That(method).IsEqualTo(HttpMethod.Put);
         using var doc = System.Text.Json.JsonDocument.Parse(body);
-        var meta = doc.RootElement.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
-        await Assert.That(meta[0].GetProperty("name").GetString()).IsEqualTo("Buoy");
-        await Assert.That(meta[0].GetProperty("description").GetString()).IsEqualTo("red");
-        await Assert.That(meta[1].GetProperty("name").GetString()).IsEqualTo("WP2");
-        await Assert.That(doc.RootElement.GetProperty("description").GetString()).IsEqualTo("desc");
+        var root = doc.RootElement;
+        var feature = root.GetProperty("feature");
+        await Assert.That(root.GetProperty("name").GetString()).IsEqualTo("Home (copy)");
+        await Assert.That(root.GetProperty("color").GetString()).IsEqualTo("red");
+        await Assert.That(feature.GetProperty("properties").GetProperty("skIcon").GetString()).IsEqualTo("flag");
+        await Assert.That(feature.GetProperty("geometry").GetProperty("coordinates").GetRawText()).IsEqualTo("[[8,47,12],[9,48.5]]");
+        var meta = feature.GetProperty("properties").GetProperty("coordinatesMeta");
+        await Assert.That(meta[0].GetProperty("href").GetString()).IsEqualTo("/resources/waypoints/a");
+        await Assert.That(meta[1].TryGetProperty("href", out _)).IsFalse();
+        foreach (var key in new[] { "id", "createdAt", "timestamp" })
+            await Assert.That(root.TryGetProperty(key, out _)).IsFalse();
+        await Assert.That(feature.TryGetProperty("id", out _)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ARouteWithTextThatCannotBeWritten_IsRefused_AndNotSent(bool isCopy)
+    {
+        // Half a surrogate pair, which another client may have left there.
+        var stored = ResourceNormalizer.Route("r1", ResourceNormalizer.Read<SignalkRoute>(System.Text.Json.JsonElement.Parse("""
+            { "name": "Home", "plannedBy": "\ud800",
+              "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }
+            """))!)!;
+        int requests = 0;
+        var http = ApiTestHelpers.MockClient(_ => { requests++; return new HttpResponseMessage(HttpStatusCode.OK); });
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var r = isCopy
+            ? await api.CreateAsync("abc-123", "Home (copy)", [[47.0, 8.0], [48.0, 9.0]], copyOf: stored)
+            : await api.UpdateAsync(stored, new RouteChanges(null, null, [], "Away"));
+
+        await Assert.That((r.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
+        await Assert.That(r.Error!).Contains("could not be made");
     }
 
     [Test]

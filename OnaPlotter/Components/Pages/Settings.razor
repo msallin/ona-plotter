@@ -690,13 +690,15 @@
                     </label>
                 </div>
                 <small class="text-muted d-block mb-2">
-                    Default ON. Plotter shows the SK course-provider plugin's
-                    <code>arrivalCircleEntered</code> / <code>perpendicularPassed</code>
-                    notifications, agreeing with the autopilot. Off lets the
-                    client <code>WaypointApproach</code> rule fire instead, on the
-                    server-published <code>navigation.course.arrivalCircle</code>.
-                    No client-side fallback radius - if the server doesn't publish
-                    the path, no APPROACH banner fires.
+                    Default ON. An APPROACH banner with sound comes up when the
+                    server's course provider reports the waypoint as reached
+                    (<code>arrivalCircleEntered</code> /
+                    <code>perpendicularPassed</code>), the same moment
+                    auto-advance uses. After an auto-advance it goes away by
+                    itself after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds. Off: this plotter
+                    compares the distance with the server's
+                    <code>navigation.course.arrivalCircle</code> itself, and
+                    shows no banner if the server doesn't publish it.
                 </small>
 
                 <div class="form-check form-switch mt-2">
@@ -1253,6 +1255,22 @@
 
     @if (advancedOpen)
     {
+        <div class="col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <OnaPlotter.Components.Settings.MapEnginePicker />
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <OnaPlotter.Components.Bench.BenchLinks />
+                </div>
+            </div>
+        </div>
+
         @* Standalone mode: lets OnaPlotter run from a different
            origin than the SignalK server (any static host - GitHub
            Pages, file://, a personal domain - rather than the

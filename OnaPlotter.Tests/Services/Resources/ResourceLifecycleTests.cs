@@ -713,37 +713,6 @@ public class ResourceLifecycleTests
     }
 
     [Test]
-    public async Task RemoteRegionEdit_WithUnrenderableGeometry_IsFiltered()
-    {
-        // RegionApi.GetAllAsync drops regions whose Feature.Geometry
-        // produces an empty OuterRings list (Point geometry, empty
-        // Polygon coords, etc.). HandleRegionDelta must mirror that
-        // filter - otherwise the chart-side region layer hits a null
-        // ring on render. Pin the contract so a regression that adds
-        // empty-rings regions to the cache surfaces.
-        var (client, store, _, _, _, _) = BuildHarness();
-
-        // Point geometry on a region (server-side malformation; SK spec
-        // says regions are Polygon/MultiPolygon).
-        client.ProcessMessage(@"{
-            ""context"":""vessels.self"",
-            ""updates"":[{
-                ""values"":[
-                    {""path"":""resources.regions.g1"",""value"":{
-                        ""name"":""BadShape"",
-                        ""feature"":{
-                            ""type"":""Feature"",
-                            ""geometry"":{""type"":""Point"",""coordinates"":[10.0,50.0]}
-                        }
-                    }}
-                ]
-            }]
-        }");
-
-        await Assert.That(store.GetRegion("g1")).IsNull();
-    }
-
-    [Test]
     public async Task RouteDelta_WithUrnFormId_IsCachedUnderFullUrn()
     {
         // signalk-server emits resource ids as urn-form
@@ -870,19 +839,29 @@ public class ResourceLifecycleTests
     }
 
     [Test]
+    public async Task ConnectingDuringARefresh_ReadsTheListsAgain()
+    {
+        // What is made between the server reading the first list and the
+        // connection opening is in neither that list nor a delta.
+        var (client, store, routes, _, _, _) = BuildHarness();
+        routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
+        var gate = new TaskCompletionSource();
+        routes.LoadHook = () => gate.Task;
+        _ = store.RefreshAllAsync();
+
+        client.MarkConnectionOpened();
+        client.RaiseConnectionChanged();
+        gate.SetResult();
+        await store.LastReconcileTask!;
+
+        await Assert.That(routes.LoadCount).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task DeltaArrivesDuringReconcile_BothReachFinalState()
     {
-        // Race: a delta arrives while RefreshAllCoreAsync is mid-flight.
-        // Because Blazor WASM is single-threaded, the SignalkClient
-        // dispatch loop can't actually re-enter ResourceStore while a
-        // RefreshAllAsync continuation runs; this test pins the simpler
-        // sequential case where a delta lands BEFORE the REST reconcile
-        // returns and verifies both observations are reflected in the
-        // final cache state.
-        //
-        // Setup: REST returns r1 only. Delta adds r2 BEFORE we await
-        // the RefreshAllAsync completion (via gating). After both
-        // settle, the cache has both routes.
+        // The REST list holds r1 only: it was read before r2 was made, and
+        // the delta of r2 arrives before that list does.
         var (client, store, routes, _, _, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
         var gate = new TaskCompletionSource();
@@ -900,17 +879,9 @@ public class ResourceLifecycleTests
         gate.SetResult();
         await refreshTask;
 
-        // The reconcile sees ONLY r1 in the fresh list (since the
-        // routes.Routes list still has only r1 - the delta path
-        // doesn't push back to the fake API). Replace with-only-r1
-        // would normally remove r2, but Replace runs against the
-        // dictionary at the time of the call, so r2 (added during
-        // the gate) is treated as stale and removed by the
-        // reconcile. This is the documented behaviour: deltas
-        // arriving DURING a reconcile race against the reconcile's
-        // server snapshot, and the reconcile wins.
+        // The list says nothing about what arrived while it was on its way.
         await Assert.That(store.GetRoute("r1")).IsNotNull();
-        await Assert.That(store.GetRoute("r2")).IsNull();
+        await Assert.That(store.GetRoute("r2")).IsNotNull();
     }
 
     // --- Helpers -----------------------------------------------------

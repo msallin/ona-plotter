@@ -178,7 +178,9 @@ public sealed class AppSettingsService : IAppSettings
         _rememberSession,
         _rememberPassword,
         _storedUsername,
-        _storedPassword
+        _storedPassword,
+        _mapEngine,
+        _mapEngineBootAttempts
     ];
 
     private Task Persist<T>(Setting<T> setting) => Save(setting.Key, setting.Stored);
@@ -450,14 +452,7 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.OwnVesselType, "sail", normalize: NormalizeOwnVesselType);
     public bool KeepScreenAwake => _keepScreenAwake.Value;
     private readonly Setting<bool> _keepScreenAwake = Setting.Bool(SettingKeys.KeepScreenAwake, true);
-    /// <summary>Default true: prefer server-side
-    /// <c>notifications.navigation.*</c> from signalk-course-data
-    /// over the client-side WaypointApproach alarm. Helms with a
-    /// course-provider plugin get one consistent arrival cue (the
-    /// banner agrees with the autopilot's arrival logic). When false
-    /// the client <c>WaypointApproachAlarmRule</c> takes over, also
-    /// using the server's <c>navigation.course.arrivalCircle</c> as
-    /// the threshold so client and server agree on the boundary.</summary>
+    /// <inheritdoc/>
     public bool ServerSideApproachAlarms => _serverSideApproachAlarms.Value;
     private readonly Setting<bool> _serverSideApproachAlarms = Setting.Bool(
         SettingKeys.ServerSideApproachAlarms, true);
@@ -1523,6 +1518,26 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetStoredUsernameAsync(string value) => SetQuietAsync(_storedUsername, value ?? "");
 
     public Task SetStoredPasswordAsync(string value) => SetQuietAsync(_storedPassword, value ?? "");
+
+    // Stored as text ("leaflet", "gl", "maplibre"); anything else is
+    // pinned to "leaflet" on load so a value from a newer build never
+    // strands the chart.
+    public OnaPlotter.Services.Js.MapEngineKind MapEngine => OnaPlotter.Services.Js.MapEngine.Parse(_mapEngine.Value);
+    private readonly Setting<string> _mapEngine = Setting.Text(
+        SettingKeys.MapEngine, OnaPlotter.Services.Js.MapEngine.ToStored(OnaPlotter.Services.Js.MapEngine.Fallback),
+        normalize: v => OnaPlotter.Services.Js.MapEngine.ToStored(OnaPlotter.Services.Js.MapEngine.Parse(v)));
+
+    public int MapEngineBootAttempts => _mapEngineBootAttempts.Value;
+    private readonly Setting<int> _mapEngineBootAttempts = Setting.Whole(
+        SettingKeys.MapEngineBootAttempts, 0, normalize: v => Math.Max(0, v));
+
+    public Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind value)
+        => SetAsync(_mapEngine, OnaPlotter.Services.Js.MapEngine.ToStored(value));
+
+    public Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind value)
+        => SetQuietAsync(_mapEngine, OnaPlotter.Services.Js.MapEngine.ToStored(value));
+
+    public Task SetMapEngineBootAttemptsAsync(int value) => SetQuietAsync(_mapEngineBootAttempts, value);
 
     /// <summary>Normalise a helm-supplied SignalK server URL into
     /// scheme + host + port (no path, no query, no fragment, host

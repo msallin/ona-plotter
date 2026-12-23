@@ -41,6 +41,8 @@ internal sealed class SignalkDeltaDispatcher
     private readonly AisStore _ais;
     private readonly NavigationData _data;
     private readonly SelfDeltaHandler _self;
+    private readonly ServerClockWatch _serverClock;
+    private readonly Action _onHelloWrong;
     private readonly AisDeltaHandler _aisHandler;
     private readonly AtonDeltaHandler _atons;
     private readonly ServerNotificationDeltaHandler _notifications;
@@ -49,19 +51,23 @@ internal sealed class SignalkDeltaDispatcher
     private readonly ILogger _logger;
     private string _selfContext = "";
 
+    /// <param name="onHelloWrong">The last hello doesn't tell the server's
+    /// time (<see cref="ServerClockWatch"/>): it is needed anew.</param>
     public SignalkDeltaDispatcher(NavigationData data, TrackBuffer track, AisStore ais,
         AtonStore atons, ServerNotificationStore serverNotifications, RadarStateStore radarState,
-        TimeProvider time, ILogger logger)
+        TimeProvider time, ILogger logger, Action onHelloWrong)
     {
         _ais = ais;
         _data = data;
         _radarState = radarState;
         _logger = logger;
         _aisHandler = new AisDeltaHandler(ais);
+        _serverClock = new ServerClockWatch(time, onHelloWrong);
+        _onHelloWrong = onHelloWrong;
         _atons = new AtonDeltaHandler(atons);
         _notifications = new ServerNotificationDeltaHandler(serverNotifications);
         _self = new SelfDeltaHandler(data, _aisHandler, new RadarControlDeltaHandler(radarState),
-            _notifications, logger);
+            _notifications, _serverClock, logger);
         _track = new OwnTrackRecorder(data, track, time);
     }
 
@@ -122,7 +128,10 @@ internal sealed class SignalkDeltaDispatcher
                     && tsProp.ValueKind == JsonValueKind.String
                     && SignalkTimestamp.TryParseUtc(tsProp.GetString(), out var serverNow))
                 {
-                    _ais.ObserveServerTime(serverNow);
+                    // One that waited through a sleep tells the time
+                    // before it.
+                    if (_data.IsBacklog) _onHelloWrong();
+                    else _serverClock.Measured(_ais.ObserveServerTime(serverNow));
                 }
             }
             return false;

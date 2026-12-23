@@ -12,8 +12,9 @@ namespace OnaPlotter.Services.Map;
 /// "wire a list to the map and let the helm hide/show it" facade.
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available. Disposal via the
-/// wrapper's MarkDisposed.
+/// once the JS module reference is available; <see cref="ResetAsync"/>
+/// after the chart engine lost its state. Disposal via the wrapper's
+/// MarkDisposed.
 /// </summary>
 public sealed class MapResourceController
 {
@@ -52,52 +53,113 @@ public sealed class MapResourceController
         var noteSnapshot = notes.ToArray();
         var regionSnapshot = regions.ToArray();
 
-        // Waypoints have nullable lat/lon on the model; guard each
-        // even though GetAllAsync usually filters position-less rows
-        // out before they reach us. MOB flags drive the JS pulsing-
-        // red icon (active) / solid red icon (cleared, persistent
-        // history) variants; non-MOB waypoints render as the plain
-        // dot regardless of how they got here.
-        foreach (var wp in waypointSnapshot)
-        {
-            if (wp.Latitude is double lat && wp.Longitude is double lon)
-            {
-                await _resourceJs.AddWaypointMarkerAsync(
-                    wp.Id, lat, lon, wp.Name, WaypointTimeIso(wp),
-                    wp.IsMob, wp.IsMobActive);
-            }
-        }
-        // Notes use a bare position (not a GeoJSON Feature);
-        // GetAllAsync already filters out entries without a position
-        // so the nullability check is just defensive.
-        foreach (var n in noteSnapshot)
-        {
-            if (n.Position is not null)
-            {
-                await _resourceJs.AddNoteMarkerAsync(
-                    n.Id, n.Position.Latitude, n.Position.Longitude,
-                    n.Title, n.Description,
-                    n.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
-            }
-        }
-        // Region polygons: OuterRings is in Leaflet [lat, lon] order
-        // already, one ring per polygon (MultiPolygon produces
-        // multiple).
-        foreach (var r in regionSnapshot)
-        {
-            await _resourceJs.AddRegionAsync(
-                r.Id, r.OuterRings, r.Name, r.Description,
-                r.IsHazard,
-                AreaForRings(r.OuterRings),
-                r.CenterLat, r.CenterLon, r.RadiusMeters,
-                FormatCreatedAt(r.CreatedAt));
-        }
+        foreach (var wp in waypointSnapshot) await AddWaypointAsync(wp);
+        foreach (var n in noteSnapshot) await AddNoteAsync(n);
+        foreach (var r in regionSnapshot) await AddRegionAsync(r);
     }
 
-    private static double AreaForRings(IReadOnlyList<double[][]> rings) =>
-        rings is null || rings.Count == 0
-            ? 0
-            : OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(rings[0]);
+    /// <summary>
+    /// The renderer lost what it drew: re-draws the page's current
+    /// waypoints, notes and regions, honouring the hidden notes and
+    /// regions layers. Active MOB waypoints go first, so the person in
+    /// the water is back on the chart before anything else is sent, and
+    /// they go remove-then-add: the renderer skips adding an id it still
+    /// holds, and the MOB pin must be drawn even by a layer that kept its
+    /// id map through the reset.
+    /// <para>Page-driven, not retained: the page owns these lists. They are
+    /// copied before the first await (see <see cref="DrawAllAsync"/>); the
+    /// copies and the marker arguments are the only allocations. Idempotent:
+    /// a second call re-sends the same markers, and adding one that exists is
+    /// a no-op in the renderer.</para>
+    /// </summary>
+    public async Task ResetAsync(
+        IEnumerable<SignalkWaypoint> waypoints,
+        IEnumerable<SignalkNote> notes,
+        IEnumerable<SignalkRegion> regions)
+    {
+        var waypointSnapshot = waypoints.ToArray();
+        var noteSnapshot = _notesVisible ? notes.ToArray() : [];
+        var regionSnapshot = _regionsVisible ? regions.ToArray() : [];
+
+        await RedrawActiveMobsAsync(waypointSnapshot);
+        await AddTheRestAsync(waypointSnapshot, noteSnapshot, regionSnapshot);
+    }
+
+    /// <summary>
+    /// The first half of <see cref="ResetAsync"/>, on its own: every
+    /// active MOB pin, remove-then-add. The Map page's engine reset runs it
+    /// before anything else (<c>MapEngineReset</c>: distress first), then
+    /// <see cref="ResetRestAsync"/> once the safety picture is back. The
+    /// list is copied before the first await; the copy is the only
+    /// allocation beyond the marker arguments. Idempotent.
+    /// </summary>
+    public Task ResetActiveMobsAsync(IEnumerable<SignalkWaypoint> waypoints) =>
+        RedrawActiveMobsAsync(waypoints.ToArray());
+
+    /// <summary>
+    /// The second half of <see cref="ResetAsync"/>: every waypoint but an
+    /// active MOB (which <see cref="ResetActiveMobsAsync"/> drew), then the
+    /// notes and regions, honouring the hidden layers. Copied before the
+    /// first await, as <see cref="ResetAsync"/>. Idempotent.
+    /// </summary>
+    public Task ResetRestAsync(
+        IEnumerable<SignalkWaypoint> waypoints,
+        IEnumerable<SignalkNote> notes,
+        IEnumerable<SignalkRegion> regions) =>
+        AddTheRestAsync(
+            waypoints.ToArray(),
+            _notesVisible ? notes.ToArray() : [],
+            _regionsVisible ? regions.ToArray() : []);
+
+    private async Task RedrawActiveMobsAsync(SignalkWaypoint[] waypoints)
+    {
+        foreach (var wp in waypoints)
+            if (wp.IsMob && wp.IsMobActive) await RedrawWaypointAsync(wp);
+    }
+
+    private async Task AddTheRestAsync(SignalkWaypoint[] waypoints, SignalkNote[] notes, SignalkRegion[] regions)
+    {
+        foreach (var wp in waypoints)
+            if (!(wp.IsMob && wp.IsMobActive)) await AddWaypointAsync(wp);
+        foreach (var n in notes) await AddNoteAsync(n);
+        foreach (var r in regions) await AddRegionAsync(r);
+    }
+
+    // Waypoints have nullable lat/lon on the model; guard each even
+    // though GetAllAsync usually filters position-less rows out before
+    // they reach us. MOB flags drive the JS pulsing-red icon (active) /
+    // solid red icon (cleared, persistent history) variants; non-MOB
+    // waypoints render as the plain dot regardless of how they got here.
+    private Task AddWaypointAsync(SignalkWaypoint wp) =>
+        wp.Latitude is double lat && wp.Longitude is double lon
+            ? _resourceJs.AddWaypointMarkerAsync(
+                wp.Id, lat, lon, wp.Name, WaypointTimeIso(wp),
+                wp.IsMob, wp.IsMobActive)
+            : Task.CompletedTask;
+
+    // Notes use a bare position (not a GeoJSON Feature); GetAllAsync
+    // already filters out entries without a position so the nullability
+    // check is just defensive.
+    private Task AddNoteAsync(SignalkNote n) =>
+        n.Position is not null
+            ? _resourceJs.AddNoteMarkerAsync(
+                n.Id, n.Position.Latitude, n.Position.Longitude,
+                n.Title, n.Description,
+                n.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture))
+            : Task.CompletedTask;
+
+    // Region polygons: OuterRings is in Leaflet [lat, lon] order already,
+    // one ring per polygon (MultiPolygon produces multiple). Without a valid
+    // one there is nothing to draw; RegionFlawNotices tells the helm.
+    private Task AddRegionAsync(SignalkRegion r) =>
+        r.OuterRings.Count > 0
+            ? _resourceJs.AddRegionAsync(
+                r.Id, r.OuterRings, r.Name, r.Description,
+                r.IsHazard,
+                OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(r.OuterRings[0]),
+                r.CenterLat, r.CenterLon, r.RadiusMeters,
+                FormatCreatedAt(r.CreatedAt))
+            : Task.CompletedTask;
 
     /// <summary>The time a waypoint marker shows: an active MOB's raise
     /// time, which its elapsed counter runs from (never null, see
@@ -132,15 +194,9 @@ public sealed class MapResourceController
     /// path's defensive null-check).</summary>
     public async Task RedrawWaypointAsync(SignalkWaypoint wp)
     {
-        if (wp.Latitude is not double lat || wp.Longitude is not double lon) return;
+        if (wp.Latitude is null || wp.Longitude is null) return;
         await _resourceJs.RemoveWaypointMarkerAsync(wp.Id);
-        await _resourceJs.AddWaypointMarkerAsync(
-            wp.Id, lat, lon, wp.Name, WaypointTimeIso(wp),
-            // MOB metadata: drives the JS-side pulsing red icon
-            // when isMob && isActive, plain red icon when isMob &&
-            // !isActive (cleared MOB - persistent history), regular
-            // dot when !isMob.
-            wp.IsMob, wp.IsMobActive);
+        await AddWaypointAsync(wp);
     }
 
     /// <summary>Re-render a note marker after a store delta. Skipped
@@ -151,25 +207,17 @@ public sealed class MapResourceController
         if (!_notesVisible) return;
         if (note.Position is null) return;
         await _resourceJs.RemoveNoteMarkerAsync(note.Id);
-        await _resourceJs.AddNoteMarkerAsync(
-            note.Id, note.Position.Latitude, note.Position.Longitude,
-            note.Title, note.Description,
-            note.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        await AddNoteAsync(note);
     }
 
     /// <summary>Re-render a region polygon after a store delta. Same
-    /// hidden-layer guard as notes.</summary>
+    /// hidden-layer guard as notes. One that no longer has a valid outline
+    /// leaves the chart, as it leaves the hazard alarm.</summary>
     public async Task RedrawRegionAsync(SignalkRegion region)
     {
         if (!_regionsVisible) return;
-        if (region.OuterRings.Count == 0) return;
         await _resourceJs.RemoveRegionAsync(region.Id);
-        await _resourceJs.AddRegionAsync(
-            region.Id, region.OuterRings, region.Name, region.Description,
-            region.IsHazard,
-            AreaForRings(region.OuterRings),
-            region.CenterLat, region.CenterLon, region.RadiusMeters,
-            FormatCreatedAt(region.CreatedAt));
+        await AddRegionAsync(region);
     }
 
     /// <summary>Drop a waypoint marker after a store-side delete.</summary>
@@ -197,14 +245,7 @@ public sealed class MapResourceController
         if (visible)
         {
             // Snapshot: see DrawAllAsync.
-            foreach (var n in notes.ToArray())
-            {
-                if (n.Position is null) continue;
-                await _resourceJs.AddNoteMarkerAsync(
-                    n.Id, n.Position.Latitude, n.Position.Longitude,
-                    n.Title, n.Description,
-                    n.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
-            }
+            foreach (var n in notes.ToArray()) await AddNoteAsync(n);
         }
         else
         {
@@ -219,15 +260,7 @@ public sealed class MapResourceController
         if (visible)
         {
             // Snapshot: see DrawAllAsync.
-            foreach (var r in regions.ToArray())
-            {
-                await _resourceJs.AddRegionAsync(
-                    r.Id, r.OuterRings, r.Name, r.Description,
-                    r.IsHazard,
-                    AreaForRings(r.OuterRings),
-                    r.CenterLat, r.CenterLon, r.RadiusMeters,
-                    FormatCreatedAt(r.CreatedAt));
-            }
+            foreach (var r in regions.ToArray()) await AddRegionAsync(r);
         }
         else
         {

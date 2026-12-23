@@ -1,0 +1,56 @@
+@* A popup's destructive button (popupHelpers.js wireDeleteConfirm): the
+   first tap turns it into "Really?" for ConfirmWindow, the second within
+   that window acts. "Really?" is short so the button keeps its width and
+   the popup does not reflow under the finger. Closing the popup (the
+   component going) starts the next one fresh. *@
+@implements IDisposable
+@inject TimeProvider Time
+
+<button class="@(_confirming ? CssClass + " confirming" : CssClass)" type="button" @onclick="OnClick">@(_confirming ? "Really?" : Label)</button>
+
+@code {
+    /// <summary>How long the button waits for the second tap
+    /// (<c>wireDeleteConfirm</c>'s 3 s).</summary>
+    public static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(3);
+
+    /// <summary>The button's classes, as the Leaflet popup's.</summary>
+    [Parameter, EditorRequired] public string CssClass { get; set; } = "";
+
+    [Parameter] public string Label { get; set; } = "Delete";
+
+    /// <summary>The action, on the second tap.</summary>
+    [Parameter, EditorRequired] public EventCallback OnConfirm { get; set; }
+
+    private bool _confirming;
+    private ITimer? _timer;
+
+    private async Task OnClick()
+    {
+        if (!_confirming)
+        {
+            _confirming = true;
+            _timer?.Dispose();
+            _timer = Time.CreateTimer(static self => ((PopupConfirmButton)self!).TimedOut(), this,
+                ConfirmWindow, Timeout.InfiniteTimeSpan);
+            return;
+        }
+        Reset();
+        await OnConfirm.InvokeAsync();
+    }
+
+    private void TimedOut() => _ = InvokeAsync(() =>
+    {
+        if (!_confirming) return;
+        Reset();
+        StateHasChanged();
+    });
+
+    private void Reset()
+    {
+        _confirming = false;
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

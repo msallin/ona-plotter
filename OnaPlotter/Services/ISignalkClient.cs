@@ -17,7 +17,8 @@ public interface ISignalkClient
 
     bool IsConnected { get; }
 
-    /// <summary>Connected, but no message for more than 5 seconds.</summary>
+    /// <summary>Connected, but no message for more than 5 seconds, not
+    /// counting what the browser had queued during a sleep.</summary>
     bool IsDataStale { get; }
 
     /// <summary>MMSI from the server's self URN, when known.</summary>

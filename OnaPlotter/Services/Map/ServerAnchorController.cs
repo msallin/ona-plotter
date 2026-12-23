@@ -80,6 +80,28 @@ public sealed class ServerAnchorController
     /// the Drop panel (no anchor).</summary>
     public bool ServerAnchorDrawn => _serverAnchorDrawn;
 
+    /// <summary>True while a raise awaits the server's confirmation (the
+    /// "raising" dim).</summary>
+    public bool RaisePending => _raisePendingUtc is not null;
+
+    /// <summary>
+    /// The watch circle as it should be drawn for <paramref name="data"/>:
+    /// the server's anchor and MaxRadius (the placeholder while it isn't
+    /// armed) and this controller's raise state; null with no anchor. For
+    /// the relative-plot fallback, which must show the anchor watch even
+    /// when the chart never took the push (its JS threw, its context is
+    /// gone), so it is derived from the wanted state, not from what was
+    /// drawn. The radius is the server's, not a SetRadius preview.
+    /// </summary>
+    public AnchorRing? RingFor(NavigationData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (!data.AnchorActive || data.AnchorLatitude is not double lat || data.AnchorLongitude is not double lon)
+            return null;
+        return new AnchorRing(lat, lon, data.AnchorMaxRadius ?? PlaceholderRadiusMeters,
+            Incomplete: data.AnchorIncomplete, Raising: RaisePending);
+    }
+
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
     public ServerAnchorController(
@@ -112,6 +134,28 @@ public sealed class ServerAnchorController
     /// toast the page already surfaced.
     /// </summary>
     public void CancelRaisePending() => _raisePendingUtc = null;
+
+    /// <summary>
+    /// The renderer lost what it drew: re-draws the server anchor as this
+    /// controller last pushed it (position, radius), with the "incomplete"
+    /// styling when the radius isn't armed yet and the "raising" dim while
+    /// a raise awaits the server, and a live preview on top. Retained
+    /// state; nothing is sent while no anchor is drawn. Idempotent.
+    /// <para>The swing trail starts afresh. The move-mode handle is the
+    /// page's (<c>_anchorMoveActive</c>), which re-applies it after this
+    /// call.</para>
+    /// <para>For an engine that comes back empty only
+    /// (<c>MapEngineResetKind.EngineRecreated</c>): after a context restore
+    /// the GL anchor layer still holds the watch, and this call would start
+    /// a new one.</para>
+    /// </summary>
+    public async Task ResetAsync()
+    {
+        if (!_serverAnchorDrawn) return;
+        await _anchorJs.SetAnchorAsync(_lastPushedLat, _lastPushedLon, _lastPushedRadius, _incompletePushed);
+        if (_raisePendingUtc is not null) await _anchorJs.SetAnchorRaisingAsync(true);
+        if (_previewRadius is { } preview) await _anchorJs.UpdateAnchorRadiusAsync(preview);
+    }
 
     /// <summary>
     /// Shows <paramref name="radiusMeters"/> on the ring as a preview (no
@@ -280,3 +324,9 @@ public sealed class ServerAnchorController
         }
     }
 }
+
+/// <summary>An anchor watch circle: centre, radius in metres, the
+/// "dropped but radius not armed" state and the "raise awaiting the server"
+/// state.</summary>
+public readonly record struct AnchorRing(
+    double Latitude, double Longitude, double RadiusMeters, bool Incomplete, bool Raising);

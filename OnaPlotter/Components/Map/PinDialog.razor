@@ -1,0 +1,34 @@
+@* The dialog for a new waypoint or note, and for an edit of one: the name and
+   an optional description. *@
+
+<div class="waypoint-dialog note-dialog">
+    <div class="hud-label" style="margin-bottom:8px;">@Header</div>
+    <input type="text" class="route-name-input" aria-label="@(Draft.IsWaypoint ? "Waypoint name" : "Note title")"
+           placeholder="@(Draft.IsWaypoint ? "Name" : "Title")" @bind="Draft.Name" @bind:event="oninput" />
+    <textarea class="route-name-input note-dialog-body"
+              aria-label="@(Draft.IsWaypoint ? "Waypoint description" : "Note description")"
+              placeholder="Description (optional)" rows="4"
+              @bind="Draft.Description" @bind:event="oninput"></textarea>
+    <div style="display:flex; gap:6px; margin-top:8px;">
+        <button class="map-btn active" disabled="@Saving" @onclick="OnSave">@(Saving ? "Saving..." : "Save")</button>
+        <button class="map-btn" @onclick="OnCancel">Cancel</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PinDraft Draft { get; set; } = default!;
+
+    /// <summary>A save is under way.</summary>
+    [Parameter] public bool Saving { get; set; }
+
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string Header => (Draft.IsWaypoint, Draft.IsEdit) switch
+    {
+        (true, false) => "Create Waypoint",
+        (true, true) => "Edit Waypoint",
+        (false, false) => "Add Note",
+        (false, true) => "Edit Note",
+    };
+}
