@@ -70,7 +70,9 @@
     <DefineConstants>$(DefineConstants);ONA_AOT</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <AssemblyMetadata Include="OnaRunAOTCompilation" Value="$(RunAOTCompilation)" />
+    <!-- "false" whether the property is unset or given as false, so builds
+         with and without the switch share one compile. -->
+    <AssemblyMetadata Include="OnaRunAOTCompilation" Value="$([MSBuild]::ValueOrDefault('$(RunAOTCompilation)', 'false'))" />
   </ItemGroup>
 
   <ItemGroup>
@@ -117,7 +119,9 @@
        changes BuildInfo.g.cs every minute, which recompiles this
        project and everything referencing it (the test project sees
        internals) on every otherwise no-op build. Release keeps the
-       minute so a deployed bundle stays identifiable. -->
+       minute so a deployed bundle stays identifiable. The fields are not
+       const: a const's value is part of the reference assembly, so each
+       commit would recompile the test project too. -->
   <Target Name="StampBuildInfo" BeforeTargets="CoreCompile">
     <!-- ConsoleOutput also captures stderr, so outside a git checkout
          (or without git) it holds the error text, e.g. "fatal: not a
@@ -141,8 +145,8 @@
       <OnaBuildInfoLines Include="namespace OnaPlotter%3B" />
       <OnaBuildInfoLines Include="internal static class BuildInfo" />
       <OnaBuildInfoLines Include="{" />
-      <OnaBuildInfoLines Include="    public const string CommitHash = &quot;$(OnaGitHash)&quot;%3B" />
-      <OnaBuildInfoLines Include="    public const string BuildUtc   = &quot;$(OnaBuildUtc)&quot;%3B" />
+      <OnaBuildInfoLines Include="    public static readonly string CommitHash = &quot;$(OnaGitHash)&quot;%3B" />
+      <OnaBuildInfoLines Include="    public static readonly string BuildUtc = &quot;$(OnaBuildUtc)&quot;%3B" />
       <OnaBuildInfoLines Include="}" />
     </ItemGroup>
     <WriteLinesToFile File="$(OnaBuildInfoFile)"

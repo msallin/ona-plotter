@@ -9,4 +9,12 @@
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <!-- The SDK writes the commit into every assembly's version attribute and
+       into its source link file, so each commit recompiles all projects. A
+       Debug build does without both; the app shows its commit from BuildInfo
+       (OnaPlotter.csproj). -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Release'">
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
 </Project>
