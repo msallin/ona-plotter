@@ -83,7 +83,10 @@ prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
 is empty until then, and signalk-server doesn't await a plugin's
 start), with the built-ins only, which looks the same as a deleted
-chart. `ChartCatalog` fetches on start and on each connect edge while
+chart. The Map page asks for the list as it opens, beside the engine's
+start, and draws it once the resources are on the chart; the rest of the
+start waits for neither the list nor the buddies.
+`ChartCatalog` fetches on start and on each connect edge while
 only the built-ins are listed or a saved chart is missing, then retries
 after 2, 5, 10, 20 and 30 s while `NeedsRefetch` holds (connected, and a
 saved or quick-bar id names a server chart the list lacks), so a boat
