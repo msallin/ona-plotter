@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 // Per-test ceiling. A test parked on an un-advanced fake timer or a
 // never-completed task otherwise hangs the whole run with no hint of
 // which test it was; with the ceiling it fails by name. The slowest
@@ -21,4 +23,20 @@ public static class TestAssemblySetup
     [Before(Assembly)]
     public static void RaiseBunitWaitTimeout() =>
         Bunit.BunitContext.DefaultWaitTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>TUnit writes a 5 MB HTML report after every run, a tenth of
+    /// the suite's processor time. It stays away unless asked for
+    /// (<c>--report-html</c>) or switched on
+    /// (<c>TUNIT_DISABLE_HTML_REPORTER=false</c>). TUnit reads the variable
+    /// before any hook runs, so a module initialiser sets it.</summary>
+    [ModuleInitializer]
+    internal static void WriteTheHtmlReportOnlyWhenAsked()
+    {
+        const string Switch = "TUNIT_DISABLE_HTML_REPORTER";
+        if (Environment.GetEnvironmentVariable(Switch) is null
+            && !Environment.GetCommandLineArgs().Any(a => a.StartsWith("--report-html", StringComparison.Ordinal)))
+        {
+            Environment.SetEnvironmentVariable(Switch, "true");
+        }
+    }
 }

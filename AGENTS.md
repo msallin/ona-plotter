@@ -421,10 +421,20 @@ dotnet test --project OnaPlotter.Tests --treenode-filter "/*/*/*/*Retry*"
 dotnet watch test --project OnaPlotter.Tests -- --treenode-filter "/*/*/ToastServiceTests/*"
 # Per-test durations (open the .trx, or sort the UnitTestResult durations):
 dotnet test --project OnaPlotter.Tests --report-trx --results-directory /tmp/trx
+# A test edit compiles in about two thirds of the processor time without analyzers:
+dotnet build OnaPlotter.Tests -p:RunAnalyzers=false
 ```
 
-Debug builds stamp `BuildInfo.BuildUtc` with the date only (Release keeps
-the minute) so an unchanged tree doesn't recompile every minute.
+A build without analyzers says nothing about warnings: finish with a plain
+one, which compiles again with them. Switching costs a compile of
+everything, so stay on one side while you iterate.
+
+A Debug build avoids work Release keeps: `BuildInfo.BuildUtc` holds the
+date only, and assemblies carry no commit and no source link, so neither
+the minute nor a commit recompiles the tests. An edit that leaves the
+app's signatures alone recompiles the app and not the tests. TUnit finds
+the tests by reflection (its source generator is off in the test project),
+and writes its HTML report only for `--report-html`.
 
 **Time in tests.** No wall-clock sleeps to "let something happen".
 Inject a `TimeProvider` and drive it with `FakeTimeProvider`. For code
