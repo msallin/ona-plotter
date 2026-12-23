@@ -115,8 +115,8 @@ internal sealed class ResourceTypeCache<T> where T : class
 
     /// <summary>Upsert <paramref name="entry"/> under <paramref name="id"/>.
     /// When a content-equality function is configured and the entry is
-    /// equal to the cached one, there is no <see cref="Changed"/> fire -
-    /// servers that re-broadcast the same delta on reconnect don't trigger a
+    /// equal to the cached one, that one stays and there is no
+    /// <see cref="Changed"/> fire - servers that re-broadcast the same delta on reconnect don't trigger a
     /// UI repaint. Callers that need an "is this actually new vs an
     /// update" distinction should look at <see cref="Replace"/> which
     /// tracks added / updated / removed counts.</summary>
@@ -213,11 +213,12 @@ internal sealed class ResourceTypeCache<T> where T : class
             return;
         }
         _isUnusableChanged |= _unusable.Remove(id);
-        // Also when the content is the same: an edit goes over the JSON that
-        // the server sent last.
+        // The known one stays, so that what was derived from it still holds.
+        // Only the server's stamps can differ, which nothing reads.
+        if (isKnown && _contentEquals?.Invoke(existing!, entry) == true) return;
         _byId[id] = entry;
         _snapshot = null;
-        if (!isKnown || _contentEquals?.Invoke(existing!, entry) != true) Fire(Changed, id, "changed");
+        Fire(Changed, id, "changed");
     }
 
     private void SetAside(string id)
@@ -392,7 +393,7 @@ internal sealed class ResourceTypeCache<T> where T : class
 
     /// <summary>Per-type reconcile breakdown. "added" = id wasn't in
     /// the cache before the reconcile; "updated" = id was already
-    /// there (reference replaced); "removed" = id was in the cache
+    /// there (replaced unless its content is equal); "removed" = id was in the cache
     /// but not in the fresh list. "uncertain" = a field that changed while
     /// the list was read does not go into what the list has, or makes it of
     /// no use, which the server's own version may not be: only another read
