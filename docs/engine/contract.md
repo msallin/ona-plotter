@@ -1148,7 +1148,9 @@ same before the next batch.
   - `SetActiveChart(source?)`
   - `OnTileLoaded(id, w, h, page, pageLayers, nowMs)`,
     `OnTileFailed(id, httpStatus, nowMs)`
-  - `Invalidate()`, `Tick(nowMs)`, `OnNetworkOnline(nowMs)`
+  - `Invalidate()`, `Tick(nowMs, cameraBusy)`, `OnNetworkOnline(nowMs)`.
+    `cameraBusy` is true while a gesture runs (`!Gestures.IsIdle`) or an
+    animated move (`GlEngineHost.IsCameraAnimated`, set by `ViewLayer`).
 - Read-only: `NextWakeMs`, `IsOffline(source)`, `GridPhaseMs`,
   `IsSwapPending`, `IsSwapStalled(source)`, `CoverageOf(source)`,
   `TextureBytes`, `InFlightTiles`, `IsOverBudget`, `SelectCount`,
@@ -1175,8 +1177,9 @@ Nothing allocates per call. Spans are valid only during the call.
   `SourceRemoved(old)` follows. In the same frame come the old source's
   `CancelTiles`/`FreeTiles`, then `DrawChanged(next)`.
 - `RequestTiles(Span<int>)`: records `[id, source, z, x(wrapped), y]`.
-  Visible tiles come first, nearest the centre, then rings. A tile shown
-  in two world copies is requested once.
+  The visible tiles of every chart come first, then ring tiles (§8.3,
+  Order), per chart nearest the centre first. A tile shown in two world
+  copies is requested once.
 - `CancelTiles(Span<int>)`: JS aborts the fetch, drops the tile if it is
   decoded and waits for its upload, and sends no reply.
 - `FreeTiles(Span<int>)`: freeing an id JS doesn't hold is a no-op.
@@ -1190,8 +1193,37 @@ Nothing allocates per call. Spans are valid only during the call.
 
 - **Fetch timeout.** Every tile fetch has `MapFrame.FetchTimeoutMs`
   (15 s), the same number as `glTiles.js`'s (`GlInteropParityTests`). On
-  expiry JS aborts and replies `OnTileFailed(id, 0, now)`. The timer ends
-  once the file is there.
+  expiry JS aborts and replies `OnTileFailed(id, 0, now)`. The timer runs
+  from when the fetch is issued, not while the tile queues, and ends once
+  the file is there.
+- **Fetch queue.** JS fetches in the order of `RequestTiles`, at most
+  `MAX_FETCHES` (24, `MapFrame.FetchesPerOrigin`) at a time per origin; the others wait in that origin's
+  queue. The cap is per origin so that a server that hangs does not keep
+  another's tiles waiting. To the engine a queued tile is in flight. A
+  cancelled one leaves the queue without a fetch, and a context loss or
+  disposal empties it.
+- **Order.** The visible tiles of every chart go out before any ring tile.
+  `MapFrame.RingsMayGo` is the one rule for rings. They go out when both
+  hold:
+  - The camera has been still for `RingSettleMs` (250 ms, longer than the
+    pause between two wheel steps). Only a gesture or an animated pan, zoom,
+    fit or fly counts as moving. Following the boat and turning (course-up,
+    eased or not) do not, so rings load under way.
+  - No visible tile of any chart, staged ones included, is in flight for the
+    first time. A tile that failed before (404, a retry, a refresh) or sits
+    on an offline origin holds nothing. A ring tile in flight that came into
+    view counts as visible. A tile that hangs holds the rings once, for its
+    time in the fetch queue plus one fetch timeout.
+
+  Rings go out in portions: at most `RingPortion` (12) ring tiles are in
+  flight per origin, half of its fetches. So the tiles a pan or another chart
+  brings into view find fetches free and wait behind one portion at most, plus
+  tiles that were in view themselves and are still loading. An origin that
+  hangs keeps only its own rings waiting.
+
+  A chart owes its rings until all of them are sent. The reply that makes
+  room or ends the hold asks for a frame, which sends more; the settle time
+  ends by `NextWakeMs`. No frame polls for it.
 - **Uploads.** Decoded tiles queue in `glTiles.js`. Each frame uploads the
   first of them before the engine runs, until 2 MB or 4 ms are reached (at
   least one tile), and replies `OnTileLoaded`; JS asks for another frame
@@ -1220,6 +1252,10 @@ Nothing allocates per call. Spans are valid only during the call.
 - **Link down, per origin.**
   - After 5 status-0 failures in a row, with no load or HTTP answer from
     that origin in between, the origin is offline.
+  - Its requests are then cancelled but for the 24 oldest, whose fetches may
+    be under way. The others would each wait for a fetch timeout in the
+    fetch queue, with the probe behind them. They are held like the origin's
+    other tiles, make no demand, and go out when the origin is back.
   - It then gets one probe at a time, on the grid: first at 30 s, doubling
     to 240 s while the view is still. A demand probe (a visible tile newly
     held) goes at the next 30 s point. A lost probe is retried at the next
@@ -1239,7 +1275,10 @@ Nothing allocates per call. Spans are valid only during the call.
   - the next probe of an offline origin that holds a tile and has no probe
     in flight;
   - a swap deadline;
+  - the end of the settle time, while a chart owes its rings;
   - otherwise null.
+
+  A held ring tile's retry does not count: it goes out with the rings.
 
   After every `Tick(t)` it is null or later than `t`. A seeded fuzz test
   holds this over three origins with dead-link spells.

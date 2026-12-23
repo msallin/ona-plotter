@@ -16,8 +16,8 @@ public class MapFrameLinkTests
     [Test]
     public async Task Offline_FiveZeroFailuresInARow_OneProbeOnTheGrid_BackingOffToFourMinutes()
     {
-        // The link is down: every tile of both charts (visible and rings)
-        // failed with status 0. Instead of each retrying every 30 s, one
+        // The link is down: every visible tile of both charts failed
+        // with status 0. Instead of each retrying every 30 s, one
         // probe goes out at 30 s, then 60, 120, 240, 240 ... on the grid.
         var (r, _) = Offline(100);
         await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
@@ -49,12 +49,12 @@ public class MapFrameLinkTests
         r.Tick();
         var ids = r.Sink.Requests.Select(q => q.Id).ToList();
         for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[i], 0, 100);
-        r.Frame.OnTileFailed(ids[10], 503, 100);
-        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[20 + i], 0, 100);
-        r.Frame.OnTileLoaded(ids[30], 256, 256, 100);
-        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[40 + i], 0, 100);
+        r.Frame.OnTileFailed(ids[4], 503, 100);
+        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[5 + i], 0, 100);
+        r.Frame.OnTileLoaded(ids[9], 256, 256, 100);
+        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[10 + i], 0, 100);
         await Assert.That(r.Frame.IsOffline(Osm)).IsFalse();
-        r.Frame.OnTileFailed(ids[50], 0, 100);
+        r.Frame.OnTileFailed(ids[14], 0, 100);
         await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
     }
 
@@ -67,8 +67,7 @@ public class MapFrameLinkTests
     {
         // A load, or any HTTP answer, proves the link: every wait that came
         // due goes out on the next tick; a status 0 keeps it down.
-        var (r, _) = Offline(100);
-        int waiting = r.Frame.WaitingTiles;
+        var (r, waiting) = Offline(100);
         r.Frame.Tick(30_000);
         var probe = r.Sink.Requests.Single();
         r.Sink.Clear();
@@ -76,7 +75,13 @@ public class MapFrameLinkTests
         else r.Frame.OnTileFailed(probe.Id, answer, 30_100);
         await Assert.That(r.Frame.IsOffline(Osm)).IsEqualTo(answer == 0);
         r.Frame.Tick(30_116);
-        await Assert.That(r.Sink.Requests.Count).IsEqualTo(answer == 0 ? 0 : waiting - 1);
+        if (answer == 0)
+        {
+            await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
+            return;
+        }
+        waiting.Remove(probe.Key);
+        await Assert.That(r.Sink.Requests.Take(waiting.Count).Select(q => q.Key)).IsEquivalentTo(waiting);
     }
 
     [Test]
@@ -87,7 +92,7 @@ public class MapFrameLinkTests
         // brought (a demand probe), not an old wait nearer the centre; once
         // it loads, everything held goes out.
         var (r, waiting) = Offline(100);
-        r.Cam.PanByScreen(3 * 256, 0);
+        r.Cam.PanByScreen(256, 0);
         r.Frame.Tick(1000);
         await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
         var visible = r.Chart(Osm).Selection.Visible.ToArray();
@@ -149,8 +154,12 @@ public class MapFrameLinkTests
             chartLoads += sink.Requests.Count(q => q.Key.Source == Osm);
             if (sink.Requests.Any(q => q.Key.Source == Seamark))
                 throw new InvalidOperationException($"pan {pan}: weather requested while its origin is offline");
-            Answer(sink, frame, at + 50);
-            frame.Tick(at + 66);
+            // The chart's rings follow its visible tiles.
+            Drain(sink, frame, at + 50);
+            if (sink.Requests.Any(q => q.Key.Source == Seamark))
+                throw new InvalidOperationException($"pan {pan}: weather requested with the chart's rings");
+            sink.Requests.Clear();
+            frame.Tick(at + 116);
             if (sink.Requests.Count != 0) throw new InvalidOperationException($"pan {pan}: {sink.Requests.Count} requests after the chart loads");
         }
         await Assert.That(chartLoads).IsGreaterThan(0);
@@ -196,6 +205,9 @@ public class MapFrameLinkTests
             if (key == a) frame.OnTileFailed(id, 404, 100);
             else frame.OnTileLoaded(id, 256, 256, 100);
         }
+        sink.Requests.Clear();
+        frame.Tick(116);
+        Drain(sink, frame, 200);
         frame.Tick(30_000);
         frame.OnTileFailed(sink.IdOf(a), 404, 30_100);
         frame.Tick(60_000);
@@ -271,6 +283,40 @@ public class MapFrameLinkTests
         r.Frame.Tick(240_500);
         r.Frame.OnTileFailed(probe.Id, 0, 241_000);
         await Assert.That(r.Frame.NextWakeMs).IsEqualTo(270_000.0);
+    }
+
+    [Test]
+    public async Task GoingOffline_CancelsTheQueuedRequests_SoTheProbeGoesAlone_AndNothingIsLost()
+    {
+        var r = new FrameRig();
+        r.Cam.SetViewport(2048, 1536, 1);
+        r.Tick();
+        var sent = r.Sink.Requests.ToList();
+        r.Sink.Clear();
+        for (int i = 0; i < 5; i++) r.Frame.OnTileFailed(sent[i].Id, 0, 100);
+        await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
+        // What JS fetches now stays, the queue behind it goes.
+        var fetching = sent.Skip(5).Take(MapFrame.FetchesPerOrigin).ToList();
+        var queued = sent.Skip(5 + MapFrame.FetchesPerOrigin).ToList();
+        await Assert.That(queued.Count).IsGreaterThan(0);
+        await Assert.That(r.Sink.Cancelled).IsEquivalentTo(queued.Select(q => q.Id));
+        r.Frame.Tick(116);
+        foreach (var (id, _) in fetching) r.Frame.OnTileFailed(id, 0, 15_100);
+        r.Frame.Tick(15_116);
+        await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(30_000.0);
+        // The cancelled tiles are no new demand: the probes back off.
+        FailProbe(r, 30_000, 30_100);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(60_000.0);
+        FailProbe(r, 60_000, 60_100);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(120_000.0);
+
+        r.Sink.Clear();
+        r.Frame.Tick(120_000);
+        var probe = r.Sink.Requests.Single();
+        r.Frame.OnTileLoaded(probe.Id, 256, 256, 120_100);
+        r.Frame.Tick(120_116);
+        await Assert.That(r.Sink.Requests.Select(q => q.Key)).IsEquivalentTo(sent.Select(q => q.Key));
     }
 
     [Test]
@@ -376,14 +422,15 @@ public class MapFrameLinkTests
         // chart's held tiles all go out, the weather waits for its next
         // probe at 60 s.
         var (_, sink, frame) = TwoOrigins();
-        var chartTiles = sink.Requests.Count(q => q.Key.Source == Osm);
+        var chartTiles = sink.Requests.Select(q => q.Key).Where(k => k.Source == Osm).ToHashSet();
         Answer(sink, frame, 100, localDown: true);
         frame.Tick(30_000);
+        chartTiles.Remove(sink.Requests.Single(q => q.Key.Source == Osm).Key);
         Answer(sink, frame, 30_100);
         await Assert.That(frame.IsOffline(Osm)).IsFalse();
         await Assert.That(frame.IsOffline(Seamark)).IsTrue();
         frame.Tick(30_116);
-        await Assert.That(sink.Requests.Count(q => q.Key.Source == Osm)).IsEqualTo(chartTiles - 1);
+        await Assert.That(sink.Requests.Take(chartTiles.Count).Select(q => q.Key)).IsEquivalentTo(chartTiles);
         await Assert.That(sink.Requests.Count(q => q.Key.Source == Seamark)).IsEqualTo(0);
         Answer(sink, frame, 30_200);
         frame.Tick(30_216);

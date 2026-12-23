@@ -102,6 +102,10 @@ public sealed class ChartTiles
     // The selection changed and its pending tiles are yet to be requested.
     internal bool RequestsStale;
 
+    // The visible tiles were requested since, the ring tiles not all yet:
+    // the frame holds them back (MapFrame, "Order of requests").
+    internal bool RingsOwed;
+
     // The frame's id for the origin of UrlTemplate (see UrlOrigin), set
     // once when the frame adds the source.
     internal int Origin;

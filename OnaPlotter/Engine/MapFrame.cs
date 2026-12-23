@@ -61,9 +61,13 @@ public interface IMapFrameSink
     void SourceSwapped(int old, int next);
 
     /// <summary>Tiles to fetch, <see cref="TileRequest.Stride"/> ints each,
-    /// in priority order: each chart's visible tiles nearest the viewport
-    /// centre first, then its rings. Every fetch has a timeout
-    /// (<see cref="MapFrame.FetchTimeoutMs"/>) after which JS aborts it and
+    /// in priority order: the visible tiles of every chart, then ring tiles
+    /// (see the <see cref="MapFrame"/> class remarks on the order of
+    /// requests), per chart nearest the viewport centre first. JS keeps the
+    /// order, with at most <see cref="MapFrame.FetchesPerOrigin"/> fetches per
+    /// origin under way. Every
+    /// fetch has a timeout (<see cref="MapFrame.FetchTimeoutMs"/> from when
+    /// it is issued) after which JS aborts it and
     /// replies <see cref="MapFrame.OnTileFailed"/> with status 0, so no
     /// request stays in flight for ever.</summary>
     void RequestTiles(ReadOnlySpan<int> requests);
@@ -137,6 +141,29 @@ public interface IMapFrameSink
 /// or the request failed or was cancelled. A reply for a retired id is
 /// stale: a loaded one is freed at once, any other ignored.</para>
 ///
+/// <para><b>Order of requests.</b> What the helm sees comes first: a pass
+/// sends the visible tiles of every chart, and ring tiles only when the
+/// one rule for them (<c>RingsMayGo</c>) holds:
+/// <list type="bullet">
+///   <item>the camera has been still for <see cref="RingSettleMs"/>, where
+///   only a gesture or an animated move counts as moving (the host tells
+///   <see cref="Tick"/>). Following the boat and turning course-up do not,
+///   so rings load under way;</item>
+///   <item>no visible tile of any chart, staged ones included, is in flight
+///   for the first time (a ring tile in flight that came into view is one).
+///   A tile that failed before (a retry, a refresh) or sits on an offline
+///   origin holds nothing, so a tile that hangs holds the rings once: for
+///   its time in JS's fetch queue plus one fetch timeout.</item>
+/// </list>
+/// Rings go out in portions, at most <see cref="RingPortion"/> ring tiles
+/// in flight per origin: JS serves an origin's requests in the order sent,
+/// so what a pan or another chart brings into view waits behind one
+/// portion, plus tiles that were in view themselves and are still loading.
+/// A chart owes its rings until all of them are sent: a later <see cref="Tick"/> sends more, after the reply
+/// that makes room or ends the hold, or at <see cref="NextWakeMs"/>.
+/// An offline origin's ring tiles are not sent anyway and only compete for
+/// its probe, so the rule leaves them alone.</para>
+///
 /// <para><b>Cancelling.</b> A request whose tile leaves the retained set
 /// (Visible, Ring and Draw of every chart) before it loaded is
 /// cancelled in that frame's retain: panning on, or changing tile zoom,
@@ -200,7 +227,12 @@ public interface IMapFrameSink
 /// at the next <see cref="RetryMaxMs"/> point. Every probe is due on the
 /// grid at least <see cref="RetryMaxMs"/> after the previous one was
 /// sent, so an offline origin costs at most one request per grid
-/// interval, at least 30 s apart, while the view changes. A load or HTTP
+/// interval, at least 30 s apart, while the view changes. When an origin
+/// goes offline, all but its <see cref="FetchesPerOrigin"/> oldest requests
+/// are cancelled: those still wait in JS's queue, where each batch would
+/// take a fetch timeout and the probe would come after them. They are held
+/// like the origin's other tiles, without a demand; the oldest, whose
+/// fetches run, may still answer. A load or HTTP
 /// answer (404, 5xx ...) from the origin ends its offline state: what it
 /// held goes out on the next <see cref="Tick"/>. The host calls <see cref="OnNetworkOnline"/> on the
 /// browser's <c>online</c> event and when the page is shown again: that
@@ -328,6 +360,20 @@ public sealed class MapFrame
     /// a fetch itself).</summary>
     public const double FetchTimeoutMs = 15_000;
 
+    /// <summary>How long the camera is still before ring tiles go out: more
+    /// than the pause between two wheel steps, so a zoom does not ask for
+    /// the rings of every level it passes.</summary>
+    public const double RingSettleMs = 250;
+
+    /// <summary>Ring tiles in flight at a time per origin. Fewer than
+    /// <see cref="FetchesPerOrigin"/>, so tiles that come into view find
+    /// fetches free.</summary>
+    public const int RingPortion = 12;
+
+    /// <summary>The fetches JS has under way at a time per origin (a
+    /// contract value); an origin's later requests queue there.</summary>
+    public const int FetchesPerOrigin = 24;
+
     private readonly MapCamera _camera;
     private readonly TileCache _cache;
     private readonly TileRequestIds _ids = new();
@@ -345,6 +391,7 @@ public sealed class MapFrame
     private readonly List<int> _cancels = [];
     private readonly List<int> _frees = [];
     private readonly List<Candidate> _candidates = [];
+    private readonly List<int> _originIds = [];
     // Created once: Select and RemoveWhere take delegates, and a lambda
     // per frame would allocate.
     private readonly Func<TileId, TileState> _stateOf;
@@ -361,6 +408,9 @@ public sealed class MapFrame
     // The earliest wake of the waits (+inf with none), null when a wait, a
     // request in flight or a link changed since it was worked out.
     private double? _retryWakeMs;
+    // No ring tile goes out before this: the camera's last move by a
+    // gesture or animation plus RingSettleMs.
+    private double _ringsFromMs;
     private bool _retainStale;
     // An origin came back, or requests were dropped: request what is
     // missing on the next tick.
@@ -451,7 +501,8 @@ public sealed class MapFrame
     /// <summary>
     /// When the frame next has work no event will announce, on the
     /// <c>performance.now()</c> clock: the earliest due retry (while
-    /// offline: the next probe) or swap deadline. Null when there is none;
+    /// offline: the next probe), the end of the settle time when rings are
+    /// owed, or a swap deadline. Null when there is none;
     /// after a <see cref="Tick"/> it is null or later than that tick. The host keeps one timer for it
     /// and requests a frame when it fires (see the class remarks on waking).
     /// </summary>
@@ -466,6 +517,9 @@ public sealed class MapFrame
             // An offline origin holding tiles that never failed.
             next = Math.Min(next, _links.HeldWakeMs());
             next = Math.Min(next, _swaps.NextDeadlineMs());
+            // Rings held by a visible tile, or by a full portion, go out on
+            // a reply instead.
+            if (_ringsFromMs > _nowMs && AnyRingsOwed()) next = Math.Min(next, _ringsFromMs);
             return double.IsPositiveInfinity(next) ? null : next;
         }
     }
@@ -474,7 +528,12 @@ public sealed class MapFrame
     {
         double next = double.PositiveInfinity;
         foreach (var (key, retry) in _retries)
-            if (!_inFlight.Contains(key)) next = Math.Min(next, _links.WakeFor(retry.Origin, retry.DueMs));
+        {
+            if (_inFlight.Contains(key)) continue;
+            // A held ring tile's wait is served when the rings go out.
+            if (ChartOf(key.Source) is { RingsOwed: true } chart && !chart.Selection.IsVisible(key.Tile)) continue;
+            next = Math.Min(next, _links.WakeFor(retry.Origin, retry.DueMs));
+        }
         return next;
     }
 
@@ -700,7 +759,11 @@ public sealed class MapFrame
         }
         if (httpStatus == 0)
         {
-            if (_links.OnZeroFailure(chart.Origin, key, _nowMs)) _swaps.MarkStagedChecks();
+            if (_links.OnZeroFailure(chart.Origin, key, _nowMs))
+            {
+                CancelQueued(chart.Origin);
+                LinkChanged(chart.Origin);
+            }
         }
         else LinkAnswered(chart.Origin, key);
         SwapCoordinator.MarkCheck(chart);
@@ -718,19 +781,42 @@ public sealed class MapFrame
     // A load or an HTTP answer from an origin: its link works.
     private void LinkAnswered(int origin, TileKey key)
     {
-        if (_links.OnAnswer(origin, key)) OriginBack(origin);
+        if (_links.OnAnswer(origin, key)) LinkChanged(origin);
     }
 
-    // An origin's offline spell ended. What it held goes out on the next
-    // tick: its charts' request pass sends their pending tiles and due
-    // waits, and lowers the retry bound to the waits not yet due (which
-    // the bound left out while the origin was offline).
-    private void OriginBack(int origin)
+    // An origin went offline or came back: its charts take a request pass
+    // on the next tick. Offline, that holds their pending tiles for the
+    // probe. Back online, it sends what was held and the due waits, and
+    // lowers the retry bound to the waits not yet due (which the bound left
+    // out while the origin was offline).
+    private void LinkChanged(int origin)
     {
         foreach (var chart in _charts)
             if (chart.Origin == origin) chart.RequestsStale = true;
         _resumeRequests = true;
         _swaps.MarkStagedChecks();
+    }
+
+    // The origin just went offline: cancels its requests that wait in JS's
+    // queue. JS fetches in the order sent, so they are the latest ones (ids
+    // grow with every request).
+    private void CancelQueued(int origin)
+    {
+        _originIds.Clear();
+        foreach (var key in _inFlight)
+            if (ChartOf(key.Source) is { } chart && chart.Origin == origin && _ids.TryGetId(key, out int id)) _originIds.Add(id);
+        if (_originIds.Count <= FetchesPerOrigin) return;
+        _originIds.Sort();
+        _cancels.Clear();
+        for (int i = FetchesPerOrigin; i < _originIds.Count; i++)
+        {
+            if (!_ids.TryGetKey(_originIds[i], out var key)) continue;
+            _inFlight.Remove(key);
+            Cancel(key);
+            // The view did not just bring it, so it makes no demand.
+            if (ChartOf(key.Source)!.Selection.IsVisible(key.Tile)) _links.NoteHeldInView(origin, key);
+        }
+        CallSink(SinkCall.Cancel, null);
     }
 
     /// <summary>The browser reports the network back (its <c>online</c>
@@ -748,7 +834,7 @@ public sealed class MapFrame
         Advance(nowMs);
         _retryWakeMs = null;
         for (int origin = 0; origin < _links.Count; origin++)
-            if (_links.OnNetworkOnline(origin)) OriginBack(origin);
+            if (_links.OnNetworkOnline(origin)) LinkChanged(origin);
         _retries.PullTransientIn(_nowMs);
         if (_inFlight.Count == 0) return;
         _cancels.Clear();
@@ -794,10 +880,14 @@ public sealed class MapFrame
     /// (including retries and probes that came due).</summary>
     /// <param name="nowMs">Frame time on the <c>performance.now()</c>
     /// clock, the one the gestures tick on; it times retries.</param>
-    public void Tick(double nowMs)
+    /// <param name="cameraBusy">A gesture or an animated move runs: ring
+    /// tiles wait until it is over (see the class remarks on the order of
+    /// requests). Following the boat and turning are not one.</param>
+    public void Tick(double nowMs, bool cameraBusy = false)
     {
         ThrowIfInSink();
         Advance(nowMs);
+        if (cameraBusy) _ringsFromMs = _nowMs + RingSettleMs;
         _invalidated = false;
         bool selected = false;
         foreach (var chart in _charts)
@@ -822,7 +912,7 @@ public sealed class MapFrame
             selected = true;
         }
         if (_retries.MayBeDue(_nowMs) && MarkChartsWithDueRetries()) selected = true;
-        if (selected || _resumeRequests) Request();
+        if (selected || _resumeRequests || MoreRingsMayGo()) Request();
         _resumeRequests = false;
         // An origin still armed had nothing pending.
         if (probing) _links.DisarmUnserved(_nowMs);
@@ -891,10 +981,50 @@ public sealed class MapFrame
         CallSink(SinkCall.Free, null);
     }
 
-    // Requests the pending tiles of every chart whose selection changed:
-    // per chart its visible tiles nearest the centre first, then its
-    // rings likewise. An offline origin's tiles hold; each armed one sends
-    // its one probe, chosen across all its charts.
+    private bool AnyRingsOwed()
+    {
+        foreach (var chart in _charts)
+            if (chart.RingsOwed) return true;
+        return false;
+    }
+
+    // A chart owes rings, they may go, and its origin has room for some.
+    private bool MoreRingsMayGo()
+    {
+        if (!AnyRingsOwed() || !RingsMayGo()) return false;
+        foreach (var chart in _charts)
+            if (chart.RingsOwed && RingRoom(chart.Origin) > 0) return true;
+        return false;
+    }
+
+    // How many more ring tiles an origin may have in flight now.
+    private int RingRoom(int origin)
+    {
+        int room = RingPortion;
+        foreach (var key in _inFlight)
+            if (ChartOf(key.Source) is { } chart && chart.Origin == origin && !chart.Selection.IsVisible(key.Tile)) room--;
+        return Math.Max(room, 0);
+    }
+
+    // The one rule for sending ring tiles (see the class remarks on the
+    // order of requests).
+    private bool RingsMayGo()
+    {
+        if (_nowMs < _ringsFromMs) return false;
+        foreach (var key in _inFlight)
+        {
+            if (_retries.TryGet(key, out _)) continue;
+            if (ChartOf(key.Source) is { } chart && !_links.IsOffline(chart.Origin) && chart.Selection.IsVisible(key.Tile)) return false;
+        }
+        return true;
+    }
+
+    // Requests the pending visible tiles of every chart whose selection
+    // changed, then, once they may go, ring tiles of the charts that owe
+    // them, as far as their origin has room; each chart's nearest the
+    // centre first. An offline origin's
+    // tiles hold; each armed one sends its one probe, chosen across all its
+    // charts.
     private void Request()
     {
         RequestPassCount++;
@@ -905,19 +1035,29 @@ public sealed class MapFrame
         {
             if (!chart.RequestsStale) continue;
             chart.RequestsStale = false;
-            if (chart.Selection.TileZoom is not { } z) continue;
-            double dim = 1 << z;
-            double cx = _camera.Center.X * dim, cy = _camera.Center.Y * dim;
-            AppendRequests(chart, chart.Selection.Visible, cx, cy, dim, visible: true);
-            AppendRequests(chart, chart.Selection.Ring, cx, cy, dim, visible: false);
+            chart.RingsOwed = !chart.Selection.Ring.IsEmpty;
+            AppendRequests(chart, chart.Selection.Visible, visible: true);
+        }
+        bool ringsMayGo = AnyRingsOwed() && RingsMayGo();
+        foreach (var chart in _charts)
+        {
+            if (!chart.RingsOwed) continue;
+            int room = int.MaxValue;
+            if (!_links.IsOffline(chart.Origin) && (!ringsMayGo || (room = RingRoom(chart.Origin)) == 0)) continue;
+            chart.RingsOwed = !AppendRequests(chart, chart.Selection.Ring, visible: false, room);
         }
         for (int origin = 0; origin < _links.Count; origin++)
             if (_links.EndPass(origin, _nowMs, out var probe)) AddRequest(probe);
         CallSink(SinkCall.Request, null);
     }
 
-    private void AppendRequests(ChartTiles chart, ReadOnlySpan<PlacedTile> tiles, double cx, double cy, double dim, bool visible)
+    // Requests the pending ones of `tiles`, at most `room`; false when some
+    // are left for a later pass.
+    private bool AppendRequests(ChartTiles chart, ReadOnlySpan<PlacedTile> tiles, bool visible, int room = int.MaxValue)
     {
+        if (chart.Selection.TileZoom is not { } z) return true;
+        double dim = 1 << z;
+        double cx = _camera.Center.X * dim, cy = _camera.Center.Y * dim;
         int source = chart.Source;
         bool offline = _links.IsOffline(chart.Origin);
         _candidates.Clear();
@@ -956,7 +1096,7 @@ public sealed class MapFrame
         {
             // Held for the probe (see the class remarks on link down).
             foreach (var c in _candidates) _links.Hold(chart.Origin, new TileKey(source, c.Tile), c.Distance2, dim, c.Fresh, visible);
-            return;
+            return true;
         }
         _candidates.Sort(NearestFirst);
         foreach (var c in _candidates)
@@ -964,8 +1104,10 @@ public sealed class MapFrame
             var key = new TileKey(source, c.Tile);
             // A tile shown in two world copies is one request.
             if (_inFlight.Contains(key)) continue;
+            if (room-- == 0) return false;
             AddRequest(key);
         }
+        return true;
     }
 
     private void AddRequest(TileKey key)

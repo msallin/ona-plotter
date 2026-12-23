@@ -107,6 +107,8 @@ public class MapFrameRetryTests
         var visible = chart.Selection.Visible.ToArray();
         for (int i = 0; i < visible.Length; i++)
             frame.OnTileFailed(sink.IdOf(new TileKey(Osm, visible[i].Id)), 404, 1000 + 1000 * i);
+        // The rings go out; what is left to wake for is the refresh.
+        frame.Tick(1000 * visible.Length + 16);
         await Assert.That(frame.NextWakeMs).IsEqualTo(MapFrame.RefreshBaseMs);
         sink.Clear();
         frame.Tick(MapFrame.RefreshBaseMs);
@@ -142,10 +144,15 @@ public class MapFrameRetryTests
         // The left column of the view.
         var key = new TileKey(Osm, chart.Selection.Visible.ToArray().OrderBy(t => t.Id.X).First().Id);
         frame.OnTileFailed(sink.IdOf(key), 404, 100);
+        foreach (var (id, other) in sink.Requests.ToList())
+            if (other != key) frame.OnTileLoaded(id, 256, 256, 100);
+        sink.Requests.Clear();
         cam.PanByScreen(-0.8 * 256, 0);
         frame.Tick(200);
         await Assert.That(chart.Selection.IsVisible(key.Tile)).IsFalse();
         await Assert.That(chart.Selection.Ring.ToArray().Any(t => t.Id == key.Tile)).IsTrue();
+        // The tiles the pan brought into view come in; the rings follow.
+        Drain(sink, frame, 216);
         sink.Requests.Clear();
         frame.Tick(frame.NextWakeMs!.Value);
         await Assert.That(sink.WasRequested(key)).IsTrue();
@@ -269,12 +276,12 @@ public class MapFrameRetryTests
         frame.Tick(16);
         var noData = new TileKey(Osm, chart.Selection.Visible[0].Id);
         frame.OnTileFailed(sink.IdOf(noData), 404, 50);
-        int failed = 0;
+        var failed = new HashSet<TileKey>();
         foreach (var (id, key) in sink.Requests.ToList())
         {
             if (key == noData) continue;
             frame.OnTileFailed(id, 0, 100);
-            failed++;
+            failed.Add(key);
         }
         sink.Clear();
         await Assert.That(frame.IsOffline(Osm)).IsTrue();
@@ -283,7 +290,7 @@ public class MapFrameRetryTests
         await Assert.That(frame.IsOffline(Osm)).IsFalse();
         await Assert.That(frame.NextWakeMs).IsEqualTo(500.0);
         frame.Tick(500);
-        await Assert.That(sink.Requests.Count).IsEqualTo(failed);
+        await Assert.That(sink.Requests.Take(failed.Count).Select(q => q.Key)).IsEquivalentTo(failed);
         await Assert.That(sink.WasRequested(noData)).IsFalse();
         await Assert.That(frame.NextWakeMs).IsEqualTo(MapFrame.RefreshBaseMs);
     }
@@ -523,6 +530,10 @@ public class MapFrameRetryTests
         var r = new FrameRig();
         r.Cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         r.Tick();
+        r.LoadVisible(Osm);
+        r.LoadVisible(Seamark);
+        r.Sink.Clear();
+        r.Tick();
         // The ring tile just right of the visible block.
         var ringTile = r.Chart(Osm).Selection.Ring.ToArray().First(t => t.Id.X == 2003 && t.Id.Y == 1500).Id;
         var key = new TileKey(Osm, ringTile);
@@ -530,6 +541,8 @@ public class MapFrameRetryTests
         r.Frame.OnTileFailed(r.Sink.IdOf(key), 404, r.Now);
         await Assert.That(r.Frame.StateOf(key)).IsEqualTo(TileState.Pending);
         await Assert.That(r.Chart(Osm).TileGeneration).IsEqualTo(generation);
+        foreach (var (id, other) in r.Sink.Requests.ToList())
+            if (other != key) r.Frame.OnTileLoaded(id, 256, 256, r.Now);
         // Still a ring tile after a small pan that re-selects: not re-requested.
         r.Sink.Clear();
         r.Cam.PanByScreen(0, 256);
@@ -555,21 +568,26 @@ public class MapFrameRetryTests
         var chart = frame.AddChart(Osm, new ChartTileSource("survey", 1, 12, 2), 1, "survey");
         frame.Tick(16);
         var sel = chart.Selection;
-        var ring = new TileKey(Osm, sel.Ring[0].Id);
-        frame.OnTileFailed(sink.IdOf(ring), 404, 16);           // ring: does not count
-        frame.OnTileFailed(sink.IdOf(new TileKey(Osm, sel.Visible[0].Id)), 0, 16);   // network: does not count
-        frame.OnTileFailed(sink.IdOf(new TileKey(Osm, sel.Visible[1].Id)), 404, 16);
+        foreach (var (id, _) in sink.Requests.ToList()) frame.OnTileFailed(id, 503, 16);   // server: does not count
+        sink.Clear();
+        frame.Tick(32);
+        var ring = sink.Requests.First(q => !sel.IsVisible(q.Key.Tile)).Key;
+        frame.OnTileFailed(sink.IdOf(ring), 404, 32);           // ring: does not count
+        double retry = frame.NextWakeMs!.Value;
+        frame.Tick(retry);
+        frame.OnTileFailed(sink.IdOf(new TileKey(Osm, sel.Visible[0].Id)), 0, retry);   // network: does not count
+        frame.OnTileFailed(sink.IdOf(new TileKey(Osm, sel.Visible[1].Id)), 404, retry);
         await Assert.That(chart.Chart.MaxNativeZoom).IsEqualTo(12);
-        frame.OnTileFailed(sink.IdOf(new TileKey(Osm, sel.Visible[2].Id)), 404, 16);
+        frame.OnTileFailed(sink.IdOf(new TileKey(Osm, sel.Visible[2].Id)), 404, retry);
         await Assert.That(chart.Chart.MaxNativeZoom).IsEqualTo(11);
         await Assert.That(chart.Chart.MaxZoom).IsEqualTo(14);
         sink.Clear();
-        frame.Tick(32);
+        frame.Tick(retry + 16);
         await Assert.That(chart.Selection.TileZoom).IsEqualTo(11);
         await Assert.That(sink.Requests.All(q => q.Key.Tile.Z == 11)).IsTrue();
         // A z11 tile that loads proves the new cap: the count restarts.
-        frame.OnTileLoaded(sink.Requests[0].Id, 256, 256, 16);
-        frame.OnTileFailed(sink.Requests[1].Id, 404, 16);
+        frame.OnTileLoaded(sink.Requests[0].Id, 256, 256, retry + 16);
+        frame.OnTileFailed(sink.Requests[1].Id, 404, retry + 16);
         await Assert.That(chart.Chart.MaxNativeZoom).IsEqualTo(11);
     }
 

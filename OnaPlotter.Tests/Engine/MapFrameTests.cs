@@ -55,27 +55,44 @@ public class MapFrameTests
         r.Cam.WriteExport(expected);
         await Assert.That(r.Sink.LastExport).IsEquivalentTo(expected, CollectionOrdering.Matching);
         var osm = r.Chart(Osm).Selection;
-        await Assert.That(r.Sink.Requests.Count(q => q.Key.Source == Osm)).IsEqualTo(osm.Visible.Length + osm.Ring.Length);
+        await Assert.That(r.Sink.Requests.Count(q => q.Key.Source == Osm)).IsEqualTo(osm.Visible.Length);
         await Assert.That(r.Frame.InFlightTiles).IsEqualTo(r.Sink.Requests.Count);
     }
 
     [Test]
-    public async Task Requests_VisibleFirstNearestTheCentre_ThenRings_OneRecordPerTile()
+    public async Task Requests_VisibleTilesOfEveryChartFirst_RingsOnceTheyAreIn_NearestTheCentreFirst()
     {
         var r = new FrameRig();
+        double Distance(TileId t) => Math.Pow(t.X + 0.5 - r.Cam.Center.X * 4096, 2) + Math.Pow(t.Y + 0.5 - r.Cam.Center.Y * 4096, 2);
+        // What was sent: one record per tile, chart by chart in order.
+        async Task Sent(Func<ChartTiles, PlacedTile[]> expected)
+        {
+            await Assert.That(r.Sink.Requests.Select(q => q.Id).Distinct().Count()).IsEqualTo(r.Sink.Requests.Count);
+            await Assert.That(r.Sink.Requests.Count).IsEqualTo(r.Frame.Charts.Sum(c => expected(c).Length));
+            foreach (var chart in r.Frame.Charts)
+            {
+                var tiles = r.Sink.Requests.Where(q => q.Key.Source == chart.Source).Select(q => q.Key.Tile).ToList();
+                await Assert.That(tiles).IsEquivalentTo(expected(chart).Select(t => t.Id));
+                var distances = tiles.Select(Distance).ToList();
+                await Assert.That(distances).IsEquivalentTo(distances.Order().ToList(), CollectionOrdering.Matching);
+            }
+        }
         r.Tick();
-        var sel = r.Chart(Osm).Selection;
-        var osm = r.Sink.Requests.Where(q => q.Key.Source == Osm).Select(q => q.Key.Tile).ToList();
-        var visible = sel.Visible.ToArray().Select(t => t.Id).ToHashSet();
-        int firstRing = osm.FindIndex(t => !visible.Contains(t));
-        await Assert.That(firstRing).IsEqualTo(visible.Count);
-        double dim = 1 << 12;
-        double Distance(TileId t) => Math.Pow(t.X + 0.5 - r.Cam.Center.X * dim, 2) + Math.Pow(t.Y + 0.5 - r.Cam.Center.Y * dim, 2);
-        var visibleDistances = osm.Take(firstRing).Select(Distance).ToList();
-        await Assert.That(visibleDistances).IsEquivalentTo(visibleDistances.Order().ToList(), CollectionOrdering.Matching);
-        // Ids are distinct and every record names its source.
-        await Assert.That(r.Sink.Requests.Select(q => q.Id).Distinct().Count()).IsEqualTo(r.Sink.Requests.Count);
-        await Assert.That(r.Sink.Requests.All(q => q.Key.Source is Osm or Seamark)).IsTrue();
+        await Sent(c => c.Selection.Visible.ToArray());
+        // All in but one tile of one chart: the rings of both still wait,
+        // with nothing to wake for before its reply.
+        var last = r.Visible(Seamark);
+        r.LoadVisible(Osm);
+        foreach (var t in r.Chart(Seamark).Selection.Visible.ToArray())
+            if (t.Id != last.Tile) r.Load(new TileKey(Seamark, t.Id));
+        r.Sink.Clear();
+        r.Tick();
+        await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
+        await Assert.That(r.Frame.NextWakeMs).IsNull();
+        r.Load(last);
+        r.Tick();
+        Drain(r.Sink, r.Frame, r.Now);
+        await Sent(c => c.Selection.Ring.ToArray());
     }
 
     [Test]
@@ -143,7 +160,7 @@ public class MapFrameTests
         }
         for (int i = 0; i < 10; i++)
         {
-            cam.PanByScreen(i % 2 == 0 ? 300 : -300, 0);
+            cam.PanByScreen(i % 2 == 0 ? 700 : -700, 0);
             Frame();
         }
         exports = 0;
@@ -153,7 +170,7 @@ public class MapFrameTests
         {
             // An idle frame, a pan, a moving frame.
             Frame();
-            cam.PanByScreen(i % 2 == 0 ? 300 : -300, 0);
+            cam.PanByScreen(i % 2 == 0 ? 700 : -700, 0);
             Frame();
         }
         // One export per pan; the idle frame between pans sends nothing.
@@ -261,9 +278,15 @@ public class MapFrameTests
         r.Tick();
         var osm = r.Chart(Osm);
         await Assert.That(osm.Selection.Draw.ToArray().Any(t => t.Id == parent.Tile)).IsTrue();
+        // The server fails the visible tiles: the parent stands in, and the
+        // rings go out.
+        foreach (var (id, key) in r.Sink.Requests.Where(q => q.Key.Tile.Z == 12).ToList()) r.Frame.OnTileFailed(id, 503, r.Now);
         r.Sink.Clear();
-        foreach (var t in osm.Selection.Ring.ToArray()) r.Load(new TileKey(Osm, t.Id));
         r.Tick();
+        await Assert.That(osm.Selection.Draw.ToArray().Any(t => t.Id == parent.Tile)).IsTrue();
+        r.Sink.Draws.Clear();
+        Drain(r.Sink, r.Frame, r.Now);
+        await Assert.That(osm.Selection.Ring.ToArray().All(t => r.Frame.StateOf(new TileKey(Osm, t.Id)) == TileState.Loaded)).IsTrue();
         await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
     }
 
@@ -320,8 +343,8 @@ public class MapFrameTests
         // the id it was loaded with.
         var r = new FrameRig(cacheTiles: 120);
         r.Tick();
+        r.LoadAll();
         var first = r.Sink.Requests.ToList();
-        foreach (var q in first) r.Frame.OnTileLoaded(q.Id, 256, 256, r.Now);
         await Assert.That(r.Sink.Freed.Count).IsEqualTo(0);
         r.Cam.PanByScreen(20_000, 0);
         r.Tick();
@@ -382,7 +405,7 @@ public class MapFrameTests
         // A small pan keeps most z13 requests: only those that left go.
         var z13 = r.Sink.Requests.Select(q => q.Id).ToHashSet();
         r.Sink.Clear();
-        r.Cam.PanByScreen(256, 0);
+        r.Cam.PanByScreen(2 * 256, 0);
         r.Tick();
         await Assert.That(r.Sink.Cancelled.Count).IsGreaterThan(0);
         await Assert.That(r.Sink.Cancelled.Count).IsLessThan(z13.Count / 2);
@@ -394,16 +417,25 @@ public class MapFrameTests
     {
         var r = new FrameRig();
         r.Tick();
+        r.LoadVisible(Osm);
         r.LoadVisible(Seamark);
         int resident = r.Chart(Seamark).Selection.Visible.Length;
-        int ringInFlight = r.Chart(Seamark).Selection.Ring.Length;
+        // Ring tiles of both in flight: the second portion.
+        r.Sink.Clear();
         r.Tick();
+        foreach (var (_, key) in r.Sink.Requests.ToList()) r.Load(key);
+        r.Sink.Clear();
+        r.Tick();
+        var ringInFlight = r.Sink.Requests.Where(q => q.Key.Source == Seamark).Select(q => q.Id).ToList();
+        int otherInFlight = r.Sink.Requests.Count - ringInFlight.Count;
+        await Assert.That(ringInFlight.Count).IsGreaterThan(0);
+        await Assert.That(otherInFlight).IsGreaterThan(0);
         r.Sink.Clear();
         long retains = r.Frame.RetainCount;
         await Assert.That(r.Frame.RemoveChart(Seamark)).IsTrue();
         await Assert.That(r.Frame.RemoveChart(Seamark)).IsFalse();
         await Assert.That(r.Sink.Freed.Count).IsEqualTo(resident);
-        await Assert.That(r.Sink.Cancelled.Count).IsEqualTo(ringInFlight);
+        await Assert.That(r.Sink.Cancelled).IsEquivalentTo(ringInFlight);
         await Assert.That(r.Sink.SourcesRemoved).IsEquivalentTo([Seamark], CollectionOrdering.Matching);
         r.Tick();
         await Assert.That(r.Sink.Draws.Count).IsEqualTo(0);
@@ -413,7 +445,7 @@ public class MapFrameTests
         int late = r.Sink.Cancelled[0];
         r.Frame.OnTileLoaded(late, 256, 256, r.Now);
         await Assert.That(r.Sink.Freed).IsEquivalentTo([late], CollectionOrdering.Matching);
-        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(r.Chart(Osm).Selection.Visible.Length + r.Chart(Osm).Selection.Ring.Length);
+        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(otherInFlight);
     }
 
     [Test]

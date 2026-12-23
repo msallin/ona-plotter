@@ -46,6 +46,17 @@ public class GlEngineHostTests
         }
     }
 
+    // Every tile of `tiles` is requested again, once, and beyond them only
+    // ring tiles are.
+    private static async Task AssertAskedAgain(Rig rig, HashSet<(int Source, int Z, int X, int Y)> tiles)
+    {
+        var pending = rig.Bridge.Pending.Values.ToList();
+        await Assert.That(tiles.IsSubsetOf(pending)).IsTrue();
+        await Assert.That(pending.Distinct().Count()).IsEqualTo(pending.Count);
+        foreach (var extra in pending.Except(tiles))
+            await Assert.That(rig.Host.Frame.Charts.Single(c => c.Source == extra.Source).Selection.Ring.ToArray().Any(t => t.Id == new TileId(extra.Z, extra.X, extra.Y))).IsTrue();
+    }
+
     private static int IndexOf(List<string> log, string prefix) => log.FindIndex(e => e.StartsWith(prefix, StringComparison.Ordinal));
 
     // --- Mount and the first frame ----------------------------------------------------
@@ -237,7 +248,7 @@ public class GlEngineHostTests
     {
         var rig = new Rig();
         rig.Bridge.Frame();
-        int requested = rig.Bridge.Pending.Count;
+        var requested = rig.Bridge.Pending.Values.ToHashSet();
         rig.Bridge.FailAll(503);
         rig.Bridge.ClearLog();
 
@@ -255,12 +266,11 @@ public class GlEngineHostTests
         rig.Bridge.FireWake();
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame(0);
-        await Assert.That(rig.Bridge.Pending.Count).IsEqualTo(requested);
+        await AssertAskedAgain(rig, requested);
         await Assert.That(rig.Bridge.WakeDelayMs!.Value).IsGreaterThan(MapFrame.RetryBaseMs);
 
         // Everything in: no deadline, the timer is cleared.
-        rig.Bridge.LoadAll();
-        rig.Bridge.Frame();
+        rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Log).Contains("clearWake");
         await Assert.That(rig.Bridge.WakeDelayMs).IsNull();
     }
@@ -351,7 +361,7 @@ public class GlEngineHostTests
     {
         var rig = new Rig();
         rig.Bridge.Frame();
-        int requested = rig.Bridge.Pending.Count;
+        var requested = rig.Bridge.Pending.Values.ToHashSet();
         rig.Bridge.FailAll(0);
         rig.Bridge.Frame(0);
         await Assert.That(rig.Bridge.Pending.Count).IsEqualTo(0);
@@ -360,7 +370,7 @@ public class GlEngineHostTests
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame(50);
 
-        await Assert.That(rig.Bridge.Pending.Count).IsEqualTo(requested);
+        await AssertAskedAgain(rig, requested);
     }
 
     [Test]
@@ -430,7 +440,7 @@ public class GlEngineHostTests
     {
         var rig = new Rig();
         rig.Bridge.Frame();
-        int requested = rig.Bridge.Pending.Count;
+        var requested = rig.Bridge.Pending.Values.ToHashSet();
         rig.Host.SetPageHidden(true);
         rig.Bridge.FailAll(0);
         rig.Bridge.Frame(0);
@@ -439,7 +449,7 @@ public class GlEngineHostTests
         rig.Host.SetPageHidden(false);
         rig.Bridge.Frame(0);
 
-        await Assert.That(rig.Bridge.Pending.Count).IsEqualTo(requested);
+        await AssertAskedAgain(rig, requested);
     }
 
     [Test]

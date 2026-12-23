@@ -20,6 +20,7 @@ public class MapFrameSwapTests
         var r = new FrameRig();
         r.Tick();
         r.LoadVisible(Osm);
+        r.LoadVisible(Seamark);
         r.Tick();
         r.Frame.SetActiveChart(Osm);
         r.Sink.Clear();
@@ -41,7 +42,6 @@ public class MapFrameSwapTests
         await Assert.That(r.Sink.SourcesRemoved.Count).IsEqualTo(0);
         // The last one: swap, in one frame.
         int residentOld = r.Chart(Osm).Selection.Visible.Length;
-        int ringInFlightOld = r.Chart(Osm).Selection.Ring.Length;
         r.Load(new TileKey(OsmV2, visible[^1].Id));
         r.Tick();
         await Assert.That(r.Sink.Swaps).IsEquivalentTo([(Osm, OsmV2)], CollectionOrdering.Matching);
@@ -56,19 +56,20 @@ public class MapFrameSwapTests
         await Assert.That(staged.IsStaged).IsFalse();
         await Assert.That(r.Frame.Charts.Select(c => c.Source)).IsEquivalentTo([OsmV2, Seamark], CollectionOrdering.Matching);
         // The old source's ring requests were cancelled; the active share moved.
-        await Assert.That(r.Sink.Cancelled.Count).IsEqualTo(ringInFlightOld);
+        await Assert.That(r.Sink.Cancelled.Count).IsEqualTo(MapFrame.RingPortion);
         await Assert.That(() => r.Frame.ReplaceSource(Osm, 99, "x", r.Now)).Throws<ArgumentException>();
         // The active share followed the swap: the new source is trimmed to it.
-        r.Sink.Clear();
         r.Tick();
         long retains = r.Frame.RetainCount;
         r.Frame.SetActiveChart(OsmV2);
         r.Frame.Tick(r.Now);
         await Assert.That(r.Frame.RetainCount).IsEqualTo(retains);
-        // Its rings are back: that frame prefetches them.
+        // Its rings are back and are prefetched.
         await Assert.That(staged.Rings).IsEqualTo(1);
         await Assert.That(staged.Selection.Ring.Length).IsGreaterThan(0);
-        await Assert.That(r.Sink.Requests.Count).IsEqualTo(staged.Selection.Ring.Length);
+        Drain(r.Sink, r.Frame, r.Now);
+        await Assert.That(r.Sink.Requests.Where(q => q.Key.Source == OsmV2).Select(q => q.Key.Tile))
+            .IsEquivalentTo([.. staged.Selection.Visible.ToArray().Select(t => t.Id), .. staged.Selection.Ring.ToArray().Select(t => t.Id)]);
         await Assert.That(r.Frame.IsSwapPending).IsFalse();
     }
 
@@ -221,8 +222,9 @@ public class MapFrameSwapTests
         // its visible tiles: resident memory stays within one chart's
         // rings plus one viewport, inside the budget.
         var r = new FrameRig(cacheTiles: 160);
+        r.Frame.RemoveChart(Seamark);
         r.Tick();
-        foreach (var q in r.Sink.Requests.Where(q => q.Key.Source == Osm).ToList()) r.Frame.OnTileLoaded(q.Id, 256, 256, r.Now);
+        r.LoadAll();
         r.Tick();
         var osm = r.Chart(Osm).Selection;
         int oldTiles = osm.Visible.Length + osm.Ring.Length;
@@ -515,8 +517,7 @@ public class MapFrameSwapTests
         r.Cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         r.Tick();
         // The drawn chart has its rings too, so a pan keeps it ahead.
-        foreach (var q in r.Sink.Requests.Where(q => q.Key.Source == Osm).ToList()) r.Frame.OnTileLoaded(q.Id, 256, 256, r.Now);
-        r.Tick();
+        r.LoadAll();
         var v2 = r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now);
         r.Tick();
         var tiles = v2.Selection.Visible.ToArray();
@@ -832,8 +833,9 @@ public class MapFrameSwapTests
         r.Tick();
         r.LoadVisible(Osm);
         r.LoadVisible(Seamark);
-        var ring = r.Sink.Requests.Where(q => q.Key.Source == Seamark && r.Frame.StateOf(q.Key) == TileState.Pending).ToList();
         r.Tick();
+        Drain(r.Sink, r.Frame, r.Now, (id, key) => { if (key.Source == Osm) r.Load(key); });
+        var ring = r.Sink.Requests.Where(q => q.Key.Source == Seamark && r.Frame.StateOf(q.Key) == TileState.Pending).ToList();
         r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now);
         r.Sink.Clear();
         r.Tick();

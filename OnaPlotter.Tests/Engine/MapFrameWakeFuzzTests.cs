@@ -64,6 +64,8 @@ public class MapFrameWakeFuzzTests
             var handles = new List<int>();
             int nextHandle = 1;
             var open = new List<(int Id, int Origin)>();
+            // Not found: a ring tile among them is not asked for again.
+            var notFound = new HashSet<int>();
             double now = 0;
             void Add()
             {
@@ -110,7 +112,7 @@ public class MapFrameWakeFuzzTests
                                 case 0: frame.OnTileLoaded(id, 256, 256, at); break;
                                 case 1: frame.OnTileFailed(id, 0, at); break;
                                 case 2: frame.OnTileFailed(id, 503, at); break;
-                                default: frame.OnTileFailed(id, 404, at); break;
+                                default: notFound.Add(id); frame.OnTileFailed(id, 404, at); break;
                             }
                             // An answer ends the spell, and the failures after
                             // it in the same burst may start the next one: a
@@ -123,7 +125,7 @@ public class MapFrameWakeFuzzTests
                 now = rng.Next(3) == 0 && frame.NextWakeMs is { } wake ? Math.Max(now, wake) : now + 16 + rng.Next(0, 2000);
                 var offlineBefore = new bool[3];
                 for (int o = 0; o < 3; o++) offlineBefore[o] = OriginOffline(o);
-                frame.Tick(now);
+                frame.Tick(now, cameraBusy: rng.Next(4) == 0);
                 ticks++;
                 if (cam.BearingDeg != 0) rotated++;
                 if (cam.DevicePixelRatio > 1) dense++;
@@ -209,7 +211,7 @@ public class MapFrameWakeFuzzTests
             }
             // Liveness end to end: with every link up and every request
             // answered with a load, the frame settles with nothing of the
-            // view left pending (held tiles of an origin that came back
+            // view or its rings left pending (held tiles of an origin that came back
             // included).
             frame.OnNetworkOnline(now);
             for (int guard = 0; ; guard++)
@@ -223,10 +225,12 @@ public class MapFrameWakeFuzzTests
                 foreach (var (id, key) in sink.Requests.Skip(seen)) open.Add((id, originOf[key.Source]));
                 if (open.Count == 0 && frame.NextWakeMs is null) break;
             }
+            var missing = sink.Requests.Where(q => notFound.Contains(q.Id)).Select(q => q.Key).ToHashSet();
             if (!frame.IsOverBudget)
                 foreach (var chart in frame.Charts)
-                    foreach (var t in chart.Selection.Visible)
-                        if (frame.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending)
+                    foreach (var t in (PlacedTile[])[.. chart.Selection.Visible, .. chart.Selection.Ring])
+                        if (frame.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending
+                            && (chart.Selection.IsVisible(t.Id) || !missing.Contains(new TileKey(chart.Source, t.Id))))
                             throw new InvalidOperationException($"run {run}: tile {t.Id} of {chart.Source} left pending ({policy})");
         }
         await Assert.That(ticks).IsEqualTo(Runs * 300);

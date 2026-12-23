@@ -163,6 +163,14 @@ public class GlInteropParityTests
     }
 
     [Test]
+    public async Task The_Fetches_Per_Origin_Are_The_Same_In_Both()
+    {
+        var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js");
+
+        await Assert.That(JsConst(js, "MAX_FETCHES")).IsEqualTo(MapFrame.FetchesPerOrigin);
+    }
+
+    [Test]
     public async Task The_Slots_And_The_Colour_Matrix_Layout_Are_The_Same_In_Both()
     {
         var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glColorMatrix.js");
