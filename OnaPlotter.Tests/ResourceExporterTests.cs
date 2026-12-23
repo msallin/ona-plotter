@@ -173,14 +173,21 @@ public class ResourceExporterTests
     [Arguments("tab\tcr\rlf\n", "tab\tcr\rlf\n")]
     [Arguments("a\u0000b\u001Fc", "abc")]
     [Arguments("emoji \uD83D\uDE00 kept", "emoji \uD83D\uDE00 kept")]
-    [Arguments("lone \uD83D high", "lone  high")]
-    [Arguments("lone \uDE00 low", "lone  low")]
-    [Arguments("end \uD83D", "end ")]
     [Arguments("\uFFFE\uFFFF", "")]
     [Arguments("", "")]
     public async Task XmlText_DropsOnlyXmlInvalidCharacters(string input, string expected)
     {
         await Assert.That(ResourceExporter.XmlText(input)).IsEqualTo(expected);
+    }
+
+    // Not [Arguments] rows: attribute strings are stored as UTF-8, which
+    // cannot hold half a surrogate pair.
+    [Test]
+    public async Task XmlText_Drops_Half_A_Surrogate_Pair()
+    {
+        await Assert.That(ResourceExporter.XmlText("lone \uD83D high")).IsEqualTo("lone  high");
+        await Assert.That(ResourceExporter.XmlText("lone \uDE00 low")).IsEqualTo("lone  low");
+        await Assert.That(ResourceExporter.XmlText("end \uD83D")).IsEqualTo("end ");
     }
 
     [Test]

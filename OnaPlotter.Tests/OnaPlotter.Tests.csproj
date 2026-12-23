@@ -12,7 +12,23 @@
          TUnit runs natively on MTP, so this just swaps the CI dispatcher;
          local `dotnet run` on the test project keeps working too. -->
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <!-- TUnit finds the tests by reflection. Its source generator is for
+         trimmed and AOT test runs; here it wrote 280,000 lines of C# into
+         every compile of this project, a quarter of the compile's
+         processor time, and a run from them was no faster. -->
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+    <!-- A run is seconds long and most of it is JIT: profiling methods for
+         a later, better compile and a background GC cost more than they
+         bring. -->
+    <TieredPGO>false</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 64 MB between collections (the default follows the cache size and
+         collects hundreds of times in a run). -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0Size" Value="67108864" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Pin to the 1.37.x minor TUnit line. A floating "Version=*"
