@@ -16,7 +16,6 @@ public class RadarStreamChipTests
     [Arguments(SpokeStreamState.NoHeading, "NO HDG", "nohdg")]
     [Arguments(SpokeStreamState.NoFix, "NO FIX", "nohdg")]
     [Arguments(SpokeStreamState.NoGpu, "NO OVERLAY", "nodata")]
-    [Arguments(RadarStreamChip.NoEngineState, "NO OVERLAY", "nodata")]
     public async Task No_Picture_States_Map_To_A_Chip(string state, string label, string css)
     {
         var chip = RadarStreamChip.For(state);
@@ -68,7 +67,6 @@ public class RadarStreamChipTests
     [Arguments(SpokeStreamState.Stale, "NO DATA", "nodata")]
     [Arguments(SpokeStreamState.Closed, "NO DATA", "nodata")]
     [Arguments(SpokeStreamState.NoHeading, "NO HDG", "nohdg")]
-    [Arguments(RadarStreamChip.NoEngineState, "NO OVERLAY", "nodata")]
     public async Task No_Picture_Replaces_The_Status_Chip_And_Keeps_The_Status_In_The_Title(
         string state, string label, string css)
     {

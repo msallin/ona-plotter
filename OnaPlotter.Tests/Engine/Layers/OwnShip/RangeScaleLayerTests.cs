@@ -52,7 +52,7 @@ public class RangeScaleLayerTests
                 log, 0, ChartUpscale.MapMaxZoom, gridPhaseMs: 0);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(lat, 24.95), zoom, 0);
-            View = new ViewLayer(Host, new FakeMapPageCallbacks(), log);
+            View = new ViewLayer(Host, new FakeMapPageCallbacks(), log, new FakeEditSession());
             Layer = new RangeScaleLayer(Host, View, Chip);
             Bridge.Settle();
             Chip.Calls.Clear();

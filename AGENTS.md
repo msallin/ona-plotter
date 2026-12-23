@@ -188,14 +188,12 @@ anything on screen use `viewportSize()`, `toLayoutPoint()` and
 Engine A draws it (below).
 
 **Engine A.** The C# map engine (`OnaPlotter/Engine/`) over a thin
-WebGL2 renderer (`wwwroot/js/gl/`), replacing Leaflet page by page. Its
+WebGL2 renderer (`wwwroot/js/gl/`), the alternative to Leaflet. Its
 current contract is `docs/engine/contract.md`: reviews check code against
 it, and a contract change changes that page in the same commit.
-- *Where it runs* (`MapEngine.RunsOn`). History: from the setting
-  (`mapEngine.v1 = gl`) or `?mapEngine=gl`. The chart (`/map`): only for
-  a `?mapEngine=gl` override, one boot, never saved, while its feature
-  layers are built; a saved GL choice boots Leaflet on `/map` and GL on
-  `/history`, and the Settings picker says "History only".
+- *Where it runs.* On the chart (`/map`) and History, from the setting
+  (`mapEngine.v1 = gl`, the Settings picker) or `?mapEngine=gl` (one
+  boot, never saved). The default is Leaflet.
 - *Layering.* The engine is a layer below the app: nothing in
   `OnaPlotter.Engine.*` references Services, Components, Models, ASP.NET
   Core or JS interop, except `.Layers`, `.Facades` (the engine behind the
@@ -214,20 +212,23 @@ it, and a contract change changes that page in the same commit.
   `TileBudget.For(IsSlowClient)`, the test hooks and bench scene, a start
   that throws raises `Failed`, and a page that leaves before the engine
   had its chance (never started, never shown) takes its boot attempt
-  back. `MapEngineFactory` makes the renderer and GPU context in its
+  back; the attempt clears once the engine has settled (20 s after its
+  first frame, or the page hidden or left after it). `MapEngineFactory` makes the renderer and GPU context in its
   create step, within `GlLoadTimeout`, so a failure or hang there falls
   back to Leaflet for the session. On `Failed` after that (a start that
   throws, frames that keep failing, a renderer or a lost context that
   does not come back within `ContextRestoreTimeoutMs` and one restore
   request) it applies the boot guard's rule (`RecordFailureAsync`); the
   chart then toasts and reloads straight into Leaflet
-  (`MapEngine.LeafletFallbackUri`, never twice), History only says so.
+  (`MapEngine.LeafletFallbackUri`, never twice), after an open edit is
+  saved or discarded; History only says so.
 - *Chart features.* Each `IMap*Js` surface is a facade
   (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
   that forwards every call to the one feature contract owning it
   (`GlMapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
   anchor, editing and marine POI are their `IMap*Js` surfaces). The
-  `MapControlState` is recorded around every engine by
+  `MapControlState` (what the page set and no setting holds) is recorded
+  around every engine by
   `StateRecordingControls` / `StateRecordingAis` (`MapSurfaces`), so the
   facades are pure forwarders. Before the engine starts and after the
   page leaves they reach `GlMapLayers.Silent` (`NoOpLayers`, which do
@@ -236,10 +237,9 @@ it, and a contract change changes that page in the same commit.
   whose `Own` hands the layer's teardown to the session); it never edits
   the facades, except to add its contract to a call several features take
   (night mode: the charts and the track palette). Radar is on the
-  chart (`Engine/Layers/Radar`, contract §10.5) behind `GlRadarHost`; a
-  wiring without it answers through `NoRadarHost` (starts report false,
-  and `RadarOverlayManager` shows its `Unavailable` reason as a
-  once-per-session warning toast and a NO OVERLAY chip).
+  chart (`Engine/Layers/Radar`, contract §10.5) behind `GlRadarHost`, which
+  answers through `NoRadarHost` while no engine runs: starts report
+  false and `RadarOverlayManager` retries quietly.
 - *DOM hooks.* `glRenderer.js` sets `data-ona-map="gl"` on the map once
   canvas, input and chrome are attached; `glChrome.js` marks the
   attribution, and builds the zoom buttons (`data-ona-zoom-in/out`) only
@@ -252,8 +252,9 @@ it, and a contract change changes that page in the same commit.
   `data-map-ready` (`"1"` once the engine drew its first frame and the
   page restored its state) and `data-map-engine` through
   `MapReadyHook`, on every engine.
-- *Tests.* Hot paths assert zero allocations per steady frame through
-  `Allocations.MinOf` with the fake's log off; the Playwright GL leg is
+- *Tests.* Allocating nothing per steady frame is a design goal, kept
+  in the code and in review; tests are functional and don't assert it
+  (contract §12). The Playwright GL leg is
   `MAP_ENGINE=gl` (adds `?mapEngine=gl&glSoftware=1`).
 
 **The chart is true north.** So is AIS. `MapFrameBuilder` resolves every
@@ -419,15 +420,13 @@ recorded" happens before the loop arms its next backoff, so advancing
 on that signal can leave the loop parked forever. Await the background
 task itself where there is one; poll an observable condition only for
 fire-and-forget work, and make every wait throw on a generous real-time
-bound (10 s) instead of falling through. Wall-clock perf budgets take the
-best of a few runs so JIT and a loaded runner don't fail them, and carry
-`[Category(TestCategories.Perf)]` (leave them out with
-`--treenode-filter "/*/*/*/*[Category!=Perf]"`). Allocation asserts go
-through the one `Allocations` helper at the test root: `MinOf` (warm-up,
-then the fewest bytes of several rounds) wherever the action can repeat,
-`In` for one measured stretch the test sets up itself. A test
-that still hangs fails by name after 60 s (assembly-wide TUnit
-`[Timeout]` in `TestAssemblySetup.cs`).
+bound (10 s) instead of falling through. A test that still hangs fails by
+name after 60 s (assembly-wide TUnit `[Timeout]` in
+`TestAssemblySetup.cs`).
+
+**Tests are functional.** They check what the code does, fast and without
+duplicates. Don't add tests that assert allocated bytes or wall-clock
+budgets: hot paths stay cheap by design and review.
 
 ### 1. Unit tests (C#)
 
@@ -641,10 +640,17 @@ yesterday's WASM with today's HTML.
 - `Services/Alarms/*AlarmRule.cs` - rule-per-file, DI-registered.
 - `Services/Map/*` - diff-and-push `*Controller`s around JS interop.
 - `Services/Signalk/*` - delta dispatcher, per-store handlers, REST seeders.
+- `Services/Bench/*` - the `?bench=` runs: script, runner, statistics
+  (cards in `Components/Bench`).
+- `Engine/*` - the C# map engine (contract: `docs/engine/contract.md`):
+  camera, frame loop and gestures at its root, `Render`, `Tiles`, `Map`,
+  `Charts` and `Radar` below the app, `Layers/*` per feature, `Facades` behind the
+  app's map interfaces, `Interop` to the browser.
 - `Utilities/*.cs` - pure math (Cpa, CpaZones, CpaLimitSelector, Colregs,
   Format, AisPalette, GeoMath, RouteProgress).
 - `Models/*.cs` - value records (TrackPoint, TrackBbox, ...).
-- `wwwroot/js/leafletInterop.js` + sibling modules - renderer;
+- `wwwroot/js/gl/*` - the C# engine's WebGL2 renderer, input and chrome.
+- `wwwroot/js/leafletInterop.js` + sibling modules - the Leaflet renderer;
   `mapRotation.js` course-up; `historyMapLayer.js` History map.
 - `scripts/` - Release build helpers (bundle, CACHE_NAME stamp, precompress).
 

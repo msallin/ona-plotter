@@ -25,10 +25,8 @@ namespace OnaPlotter.Services.Js;
 ///         draws with. Leaflet: <c>map.getZoom()</c> (its EPSG:3857 world is
 ///         <c>256 * 2^zoom</c> px). Engine A: <c>MapCamera.Zoom</c>, which is
 ///         <c>log2(scale / 256)</c> for <c>scale = CameraExport[Scale]</c>
-///         (CSS px per world unit, one unit being the whole world).
-///         MapLibre: <c>map.getZoom() + 1</c> (its world is
-///         <c>512 * 2^zoom</c> px, so its own zoom reads one
-///         lower).</description></item>
+///         (CSS px per world unit, one unit being the whole
+///         world).</description></item>
 ///       <item><description><c>out[3]</c> the true bearing that points up
 ///         the screen, degrees clockwise from north in <c>[0, 360)</c>:
 ///         0 = north-up, 90 = east up.</description></item>

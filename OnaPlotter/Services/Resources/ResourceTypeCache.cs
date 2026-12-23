@@ -97,10 +97,10 @@ internal sealed class ResourceTypeCache<T> where T : class
     /// <summary>Fires when the server's version of an entry comes, before it
     /// is in the cache and also when it is equal to the cached one: for every
     /// entry that <see cref="Apply"/> gets, <see cref="Change"/> makes or
-    /// <see cref="Replace"/> takes, and with null for every id that
+    /// <see cref="Replace"/> takes, and for every id that
     /// <see cref="Remove"/> or <see cref="Refuse"/> gets or
     /// <see cref="Replace"/> drops or finds of no use.</summary>
-    public event Action<string, T?>? Arrived;
+    public event Action<string, ResourceArrival<T>>? Arrived;
 
     /// <summary>The entries that were here until the server changed them to
     /// something of no use, by id, as they were before. They are out of the
@@ -123,7 +123,7 @@ internal sealed class ResourceTypeCache<T> where T : class
     public void Apply(string id, T entry)
     {
         MarkServers(id);
-        Arrived?.Invoke(id, entry);
+        Arrived?.Invoke(id, new(entry));
         Put(id, entry);
         FireUnusableChanged();
     }
@@ -171,7 +171,7 @@ internal sealed class ResourceTypeCache<T> where T : class
         if (_unusable.ContainsKey(id)) return false;
         var now = apply(id, entry, [field]);
         if (ReferenceEquals(now, entry)) return false;
-        Arrived?.Invoke(id, now);
+        Arrived?.Invoke(id, new(now));
         if (now is not null) Put(id, now);
         else SetAside(id);
         FireUnusableChanged();
@@ -197,7 +197,7 @@ internal sealed class ResourceTypeCache<T> where T : class
     public void Refuse(string id)
     {
         MarkServers(id);
-        Arrived?.Invoke(id, null);
+        Arrived?.Invoke(id, new(null));
         if (!_byId.ContainsKey(id))
             _logger.LogInformation("[resources] {Type} '{Id}' arrived with data that is of no use", _typeLabel, id);
         SetAside(id);
@@ -241,7 +241,7 @@ internal sealed class ResourceTypeCache<T> where T : class
     public bool Remove(string id)
     {
         MarkServers(id);
-        Arrived?.Invoke(id, null);
+        Arrived?.Invoke(id, new(null, IsGone: true));
         return Forget(id);
     }
 
@@ -322,7 +322,7 @@ internal sealed class ResourceTypeCache<T> where T : class
             }
             if (_byId.ContainsKey(id)) updated++;
             else added++;
-            Arrived?.Invoke(id, entry);
+            Arrived?.Invoke(id, new(entry));
             if (entry is not null) Put(id, entry);
             else SetAside(id);
         }
@@ -334,7 +334,7 @@ internal sealed class ResourceTypeCache<T> where T : class
             if (isTouched && change is null) continue;
             // The field that changed may be what it lacked.
             isUncertain |= isTouched;
-            Arrived?.Invoke(id, null);
+            Arrived?.Invoke(id, new(null));
             SetAside(id);
         }
         _local.ExceptWith(_listed);
@@ -355,7 +355,7 @@ internal sealed class ResourceTypeCache<T> where T : class
         }
         foreach (var id in gone ?? [])
         {
-            Arrived?.Invoke(id, null);
+            Arrived?.Invoke(id, new(null, IsGone: true));
             Drop(id);
         }
         FireUnusableChanged();
@@ -399,6 +399,12 @@ internal sealed class ResourceTypeCache<T> where T : class
     /// tells.</summary>
     public readonly record struct ReplaceCounts(int Added, int Updated, int Removed, bool IsUncertain);
 }
+
+/// <summary>What came from the server for one resource: its version now, null
+/// when that is of no use or the server has none.</summary>
+/// <param name="Value">The version.</param>
+/// <param name="IsGone">Whether the server has none any more.</param>
+internal readonly record struct ResourceArrival<T>(T? Value, bool IsGone = false) where T : class;
 
 /// <summary>One field of a resource that changed, by its path in the resource;
 /// a null value takes it out. <c>"feature.properties.isHazard" = true</c></summary>

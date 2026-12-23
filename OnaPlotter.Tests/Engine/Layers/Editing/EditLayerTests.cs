@@ -731,27 +731,21 @@ public class EditLayerTests
 
     // --- On the page's chart ----------------------------------------------------------------
 
-    private sealed class PageEdits : IEditSessionState
-    {
-        public bool IsActive { get; set; }
-    }
-
     private sealed class PageRig
     {
         public PageRig()
         {
             Bridge.ReducedMotion = true;
             Session = new GlMapEngineSession(Bridge, new RecordingLogger<EditLayerTests>(), new SwitchableRadarOverlayHost(),
-                gridPhaseMs: 0, notify: Notices.Add);
-            Session.InitAsync(new MapInitRequest("mapDiv", Lat, Lon, 14, new object(), false, new MapInitOptions(23, ["#000"]),
-                Callbacks: Calls, Edits: Edits)).GetAwaiter().GetResult();
+                Notices.Add, gridPhaseMs: 0);
+            Session.InitAsync(TestMapInit.At(Lat, Lon, 14, callbacks: Calls, edits: Edits)).GetAwaiter().GetResult();
             Run();
         }
 
         public FakeGlBridge Bridge { get; } = new();
         public FakeMapPageCallbacks Calls { get; } = new();
         public List<string> Notices { get; } = [];
-        public PageEdits Edits { get; } = new();
+        public FakeEditSession Edits { get; } = new();
         public GlMapEngineSession Session { get; }
         public EditLayer Edit => (EditLayer)Session.Layers.Edit;
 

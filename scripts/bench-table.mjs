@@ -2,14 +2,14 @@
 /**
  * Bake-off results as the table docs/bakeoff/decision.md quotes: reads
  * every ona-bench/1 file in a folder and prints one markdown row per
- * threshold row of plan section 3.2, one column per engine and device.
+ * threshold row of docs/bakeoff/decision.md, one column per engine and device.
  *
  *   node scripts/bench-table.mjs [docs/bakeoff]
  *
  * The statistics themselves are the app's (BenchStats in C#); this only
  * picks and lays out what the files already hold:
  *   - loop rows come from the best of a device's loop runs, the run with
- *     the highest fpsP50 (the plan's "best of 3"), so every loop row of a
+ *     the highest fpsP50 ("best of 3"), so every loop row of a
  *     column is one run; History gives the north-up rows; the rotation
  *     rows are a History run that turned (cameraTurned, an engine that
  *     turns the History map) or else the chart page runs (Leaflet);

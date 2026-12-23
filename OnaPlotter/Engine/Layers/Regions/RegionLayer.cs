@@ -78,7 +78,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
-    private readonly Action<string>? _notify;
+    private readonly Action<string> _notify;
     private readonly ThemeColors _colors;
     private readonly CameraOrigin _origin = new();
     private readonly RegionRings _rings = new();
@@ -111,11 +111,11 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     /// <param name="glyphs">The label atlas attached to it (theme changes).</param>
     /// <param name="logger">Where a region that cannot be drawn is reported.</param>
     /// <param name="notify">Tells the helm that a hazard is not filled.</param>
-    public RegionLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, Action<string>? notify = null)
+    public RegionLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, Action<string> notify)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _notify = notify;
+        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _colors = new ThemeColors(host, glyphs, OnColors, ColorToken);
         _glyphs = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
         // Up front, so the first hazard has its glyph in its first frame.
@@ -458,7 +458,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
             else if (_told.Add(region.Id))
             {
                 string called = string.IsNullOrEmpty(region.Popup.Title) ? region.Id : region.Popup.Title;
-                _notify?.Invoke($"The hazard area {called} is not filled: its outline crosses itself too often");
+                _notify($"The hazard area {called} is not filled: its outline crosses itself too often");
             }
             if (_tangled.ShouldLog(region.Id))
                 _logger.LogWarning("[map] region {Id} has a ring too tangled to fill; only its edge is drawn", region.Id);

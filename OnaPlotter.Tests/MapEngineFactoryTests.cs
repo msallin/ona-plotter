@@ -21,7 +21,7 @@ namespace OnaPlotter.Tests;
 /// lasts one boot and persists nothing, while the error bar's rollback
 /// link (<c>?mapEngine=leaflet&amp;rollback=1</c>) persists Leaflet before
 /// the chart starts and drops its flag from the address; two failed
-/// boots revert to Leaflet and a first frame clears the counter; created
+/// boots revert to Leaflet and a settled engine clears the counter; created
 /// surfaces are published to the holder and withdrawn on dispose.
 /// </summary>
 public class MapEngineFactoryTests
@@ -67,8 +67,7 @@ public class MapEngineFactoryTests
 
     private static readonly ILogger MapLog = new RecordingLogger<MapEngineFactoryTests>();
 
-    private static MapInitRequest Init() => new("mapDiv", 60.1, 24.9, 14, new object(), false,
-        new MapInitOptions(MaxZoom: 20, SpeedPalette: ["#000"]));
+    private static MapInitRequest Init() => TestMapInit.At(60.1, 24.9, maxZoom: 20);
 
     [Test]
     public async Task Default_Boot_Is_Leaflet_Over_leafletInterop_And_Writes_No_Setting()
@@ -77,7 +76,6 @@ public class MapEngineFactoryTests
 
         await using var surfaces = await rig.Factory.CreateAsync(MapLog);
         await surfaces.InitAsync(Init());
-        await surfaces.BootRecorded;
 
         await Assert.That(surfaces.Kind).IsEqualTo(MapEngineKind.Leaflet);
         await Assert.That(rig.Js.Imports).IsEquivalentTo(new[] { LeafletMapEngineSession.ModulePath });
@@ -163,26 +161,6 @@ public class MapEngineFactoryTests
         await Assert.That(rig.Holder.Current).IsNull();
     }
 
-    [Test]
-    [Arguments(MapEngineKind.Gl)]
-    [Arguments(MapEngineKind.MapLibre)]
-    public async Task Engine_That_Does_Not_Run_On_The_Chart_Draws_It_With_Leaflet_Uncounted(MapEngineKind kind)
-    {
-        // GL chosen for the History page: the chart stays on Leaflet,
-        // quietly, and chart visits never count against GL.
-        var rig = Make(persisted: kind);
-
-        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
-        await surfaces.InitAsync(Init());
-        await surfaces.BootRecorded;
-
-        await Assert.That(surfaces.Kind).IsEqualTo(MapEngineKind.Leaflet);
-        await Assert.That(rig.Toasts.Shown).IsEmpty();
-        await Assert.That(rig.Settings.MapEngine).IsEqualTo(kind);
-        await Assert.That(rig.Settings.MapEngineWrites).IsEqualTo(0);
-        await Assert.That(rig.Js.Imports).IsEquivalentTo(new[] { LeafletMapEngineSession.ModulePath });
-    }
-
     private static Func<ILogger, Task<IGlBridge>> FailingGl(List<int>? calls = null) => _ =>
     {
         calls?.Add(1);
@@ -219,11 +197,12 @@ public class MapEngineFactoryTests
     }
 
     [Test]
-    public async Task Gl_On_History_Is_Created_And_Its_First_Frame_Clears_The_Counter()
+    public async Task Gl_On_History_Is_Created_And_Clears_The_Counter_Once_It_Has_Settled()
     {
         var bridge = new FakeGlBridge();
+        var time = new FakeTimeProvider();
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
-            loadGl: _ => Task.FromResult<IGlBridge>(bridge));
+            loadGl: _ => Task.FromResult<IGlBridge>(bridge), time: time);
 
         await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
         await Assert.That(map).IsTypeOf<GlHistoryMap>();
@@ -233,6 +212,8 @@ public class MapEngineFactoryTests
         bridge.Frame();
 
         await Assert.That(bridge.Draws).IsEqualTo(1);
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
+        time.Advance(GlMapLifetime.SettleTime);
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
         await Assert.That(rig.Js.Imports).IsEmpty();
         await Assert.That(rig.Toasts.Shown).IsEmpty();
@@ -286,7 +267,7 @@ public class MapEngineFactoryTests
     }
 
     [Test]
-    public async Task Gl_History_That_Stops_Drawing_After_Its_First_Frame_Makes_The_Next_Boot_Leaflet()
+    public async Task Gl_History_That_Stops_Drawing_Makes_The_Next_Boot_Leaflet()
     {
         var bridge = new FakeGlBridge();
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
@@ -294,7 +275,6 @@ public class MapEngineFactoryTests
         await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
         await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
         bridge.Frame();
-        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
 
         ((GlHistoryMap)map).Host!.OnRendererFailed(bridge.Clock);
 
@@ -417,7 +397,7 @@ public class MapEngineFactoryTests
         await Assert.That(rig.Settings.MapEngineWrites).IsEqualTo(0);
     }
 
-    // --- Engine A on the chart: an override only -----------------------------------
+    // --- Engine A on the chart ------------------------------------------------------
 
     private static Func<ILogger, Task<IGlBridge>> Gl(FakeGlBridge bridge) => _ => Task.FromResult<IGlBridge>(bridge);
 
@@ -446,19 +426,145 @@ public class MapEngineFactoryTests
     }
 
     [Test]
-    public async Task A_Saved_Gl_Choice_Boots_Leaflet_On_The_Chart_And_Gl_On_History()
+    public async Task A_Saved_Gl_Choice_Boots_Gl_On_The_Chart_Counted_Until_It_Has_Settled()
     {
         var bridge = new FakeGlBridge();
-        var rig = Make(persisted: MapEngineKind.Gl, loadGl: Gl(bridge));
+        var time = new FakeTimeProvider();
+        var rig = Make(persisted: MapEngineKind.Gl, loadGl: Gl(bridge), time: time);
 
-        await using var chart = await rig.Factory.CreateAsync(MapLog);
-        await Assert.That(chart.Kind).IsEqualTo(MapEngineKind.Leaflet);
-        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
-
-        rig.Nav.NavigateTo("https://boat.local/history");
-        await using var history = await rig.Factory.CreateHistoryMapAsync(MapLog);
-        await Assert.That(history).IsTypeOf<GlHistoryMap>();
+        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await Assert.That(surfaces.Kind).IsEqualTo(MapEngineKind.Gl);
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
+
+        await surfaces.InitAsync(Init());
+        bridge.Frame();
+        time.Advance(GlMapLifetime.SettleTime - TimeSpan.FromSeconds(1));
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await surfaces.BootRecorded;
+
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
+        await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Gl);
+        await Assert.That(rig.Toasts.Shown).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Gl_Chart_That_Takes_The_App_Down_Soon_After_It_Drew_Is_Reverted_After_Two_Boots()
+    {
+        // Out of memory: the tab dies without a word, so nothing is left or
+        // released. The third start is Leaflet.
+        var rig = Make(persisted: MapEngineKind.Gl, loadGl: _ => Task.FromResult<IGlBridge>(new FakeGlBridge()),
+            time: new FakeTimeProvider());
+        for (int boot = 0; boot < MapEngineBootGuard.MaxFailedBoots; boot++)
+        {
+            var bridge = new FakeGlBridge();
+            var died = await Make(rig, bridge).CreateAsync(MapLog);
+            await Assert.That(died.Kind).IsEqualTo(MapEngineKind.Gl);
+            await died.InitAsync(Init());
+            bridge.Frame();
+            await Assert.That(died.Health.HasDrawnFirstFrame).IsTrue();
+        }
+
+        await using var next = await rig.Factory.CreateAsync(MapLog);
+
+        await Assert.That(next.Kind).IsEqualTo(MapEngineKind.Leaflet);
+        await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
+    }
+
+    // Another start of the app over the same saved settings.
+    private static MapEngineFactory Make(Rig rig, FakeGlBridge bridge) =>
+        new(rig.Js, rig.Settings, rig.Toasts, rig.Log, rig.Nav, rig.JsRadar, new SwitchableRadarOverlayHost(),
+            new MapSurfacesHolder(), loadGl: Gl(bridge), time: new FakeTimeProvider());
+
+    [Test]
+    public async Task Leaflet_Standing_In_For_A_Saved_Gl_Leaves_The_Failed_Boot_Counted()
+    {
+        var rig = Make(persisted: MapEngineKind.Gl, loadGl: FailingGl([]));
+
+        var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await surfaces.InitAsync(Init());
+        await Assert.That(surfaces.Kind).IsEqualTo(MapEngineKind.Leaflet);
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
+
+        // Nor does a page that left meanwhile take it back.
+        await rig.Factory.AbandonAsync(surfaces);
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("https://boat.local/map")]
+    [Arguments("https://boat.local/history")]
+    public async Task A_Page_That_Goes_Away_While_Gl_Loads_Takes_Its_Attempt_Back(string uri)
+    {
+        var rig = Make(uri: uri, persisted: MapEngineKind.Gl,
+            loadGl: _ => throw new JSDisconnectedException("gone"));
+
+        await Assert.That(async () =>
+        {
+            if (uri.EndsWith("map")) await rig.Factory.CreateAsync(MapLog);
+            else await rig.Factory.CreateHistoryMapAsync(MapLog);
+        }).Throws<JSDisconnectedException>();
+
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
+        await Assert.That(rig.Toasts.Shown).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Page_Decides_When_A_Failed_Gl_Chart_Reloads_And_Its_Edit_Is_Still_Readable()
+    {
+        var bridge = new FakeGlBridge();
+        var rig = Make(uri: "https://boat.local/map?mapEngine=gl", loadGl: Gl(bridge));
+        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await surfaces.InitAsync(Init());
+        Action? held = null;
+        surfaces.OnFallback = reload => held = reload;
+        await surfaces.Edit.LoadPolygonForEditAsync([[60, 24], [60, 25], [61, 25]]);
+
+        bridge.Events!.OnRendererFailed(bridge.Clock);
+
+        await Assert.That(rig.Nav.Reloads).IsEmpty();
+        await Assert.That((await surfaces.Edit.GetPolygonEditCoordsAsync())!.Length).IsEqualTo(3);
+        held!();
+        held();
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
+    }
+
+    [Test]
+    public async Task A_Held_Reload_Does_Nothing_Once_The_Page_Left()
+    {
+        var bridge = new FakeGlBridge();
+        var rig = Make(uri: "https://boat.local/map?mapEngine=gl", loadGl: Gl(bridge));
+        var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await surfaces.InitAsync(Init());
+        Action? held = null;
+        surfaces.OnFallback = reload => held = reload;
+        bridge.Events!.OnRendererFailed(bridge.Clock);
+
+        await surfaces.DisposeAsync();
+        held!();
+
+        await Assert.That(rig.Nav.Reloads).IsEmpty();
+        await Assert.That(rig.Toasts.Shown).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Saved_Gl_Chart_That_Fails_Reloads_Into_Leaflet_And_Saves_It()
+    {
+        var bridge = new FakeGlBridge();
+        var rig = Make(uri: "https://boat.local/map?focus=route:1", persisted: MapEngineKind.Gl, loadGl: Gl(bridge));
+        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await surfaces.InitAsync(Init());
+        bridge.Frame();
+        await surfaces.BootRecorded;
+
+        bridge.Events!.OnRendererFailed(bridge.Clock);
+
+        await Assert.That(rig.Nav.Reloads)
+            .IsEquivalentTo(new[] { "https://boat.local/map?focus=route%3a1&mapEngine=leaflet&rollback=1" });
+        await using var next = await rig.Factory.CreateAsync(MapLog);
+        await Assert.That(next.Kind).IsEqualTo(MapEngineKind.Leaflet);
+        await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
     }
 
     [Test]
@@ -505,7 +611,7 @@ public class MapEngineFactoryTests
     }
 
     // A GL chart that fails reloads once, straight into Leaflet: the
-    // address loses the override, and the boot it reloads into is Leaflet.
+    // address asks for it, whatever engine is saved.
     private static async Task AssertReloadedIntoLeaflet(Rig rig, string expectedUri)
     {
         await Assert.That(rig.Nav.Reloads).IsEquivalentTo(new[] { expectedUri });
@@ -526,7 +632,7 @@ public class MapEngineFactoryTests
         await surfaces.InitAsync(Init());
 
         await Assert.That(surfaces.Health.HasFailed).IsTrue();
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?focus=route%3a1");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?focus=route%3a1&mapEngine=leaflet");
     }
 
     [Test]
@@ -541,7 +647,7 @@ public class MapEngineFactoryTests
 
         bridge.Events!.OnRendererFailed(bridge.Clock);
 
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
     }
 
     [Test]
@@ -560,7 +666,7 @@ public class MapEngineFactoryTests
             await Assert.That(() => bridge.StrayFrame()).Throws<InvalidOperationException>();
         }
 
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
     }
 
     [Test]
@@ -577,7 +683,7 @@ public class MapEngineFactoryTests
         await Assert.That(rig.Nav.Reloads).IsEmpty();
         bridge.FireWake();
 
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
     }
 
     [Test]
@@ -655,21 +761,13 @@ public class MapEngineFactoryTests
             await surfaces.Controls.SetMapOrientationAsync("course");
             await surfaces.Controls.SetFollowAsync(true);
             await surfaces.Controls.SetShipLinesVisibleAsync(false);
-            await surfaces.Controls.SetRadarRangeRingsAsync(true, 4);
-            await surfaces.Controls.SetDistanceRingsAsync(true, 0.5, 3);
-            await surfaces.Controls.SetRadarUseWireBearingAsync(true);
-            await surfaces.Controls.SetRadarClutterFilterAsync(true);
-            await surfaces.Controls.SetRadarBearingCorrectionAsync(-2.5);
             await surfaces.Controls.SetNightModeAsync(true);
-            await surfaces.Controls.SetBigTypeAsync(true);
-            await surfaces.Controls.SetCogVectorMinutesAsync(10, 6);
             await surfaces.Ais.SetOwnMmsiAsync("211000000");
             await surfaces.Ais.SetOwnCallsignAsync("DA1234");
-            await surfaces.Ais.SetAisLabelsVisibleAsync(false);
             await surfaces.Ais.SetHarborModeAsync(true);
         }
 
-        foreach (var p in typeof(IMapControlStateView).GetProperties())
+        foreach (var p in typeof(MapControlState).GetProperties())
         {
             await Assert.That(p.GetValue(onGl.ControlState)).IsNotNull().Because(p.Name);
             await Assert.That(p.GetValue(onGl.ControlState)).IsEqualTo(p.GetValue(onLeaflet.ControlState)).Because(p.Name);
@@ -715,7 +813,6 @@ public class MapEngineFactoryTests
 
         // Before the engine starts: nothing opens and no reason is shown.
         await Assert.That(rig.Radar.Inner).IsTypeOf<GlRadarHost>();
-        await Assert.That(rig.Radar.Unavailable).IsNull();
         await Assert.That(await rig.Radar.StartOverlayAsync(new RadarOverlayStartConfig(
             "nav1", "wss://boat.local/spokes", 2048, 1024, 1852, null, 0.5))).IsFalse();
     }
@@ -865,7 +962,7 @@ public class MapEngineFactoryTests
     {
         // The helm taps away from the chart twice while a persisted engine
         // is loading: the setting must survive.
-        var rig = Make(persisted: MapEngineKind.Gl);
+        var rig = Make(persisted: MapEngineKind.Gl, loadGl: _ => Task.FromResult<IGlBridge>(new FakeGlBridge()));
         for (int mount = 0; mount < 3; mount++)
             await rig.Factory.AbandonAsync(await rig.Factory.CreateAsync(MapLog));
 

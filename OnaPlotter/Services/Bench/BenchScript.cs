@@ -12,8 +12,7 @@ public readonly record struct BenchCamera(double Lat, double Lon, double Zoom, d
 
 /// <summary>
 /// The bake-off scene and its scripted camera loop, as pure functions of
-/// time so every engine replays exactly the same input (plan section 3.2
-/// and WP-F6a). Nothing here touches JS, the clock or a random source
+/// time so every engine replays exactly the same input. Nothing here touches JS, the clock or a random source
 /// other than the fixed <see cref="Seed"/>.
 ///
 /// <para>
@@ -97,8 +96,8 @@ public static class BenchScript
     public const string GridOverlayChartId = "ona-grid-overlay";
 
     /// <summary>Where the zoom-jump probe jumps from <see cref="BaseZoom"/>
-    /// to <see cref="PeakZoom"/> (plan 3.2, "tiles after a 3-level zoom
-    /// jump"): 0.03 deg (3.3 km) north of the centre, inside the grid
+    /// to <see cref="PeakZoom"/> (tiles after a 3-level zoom
+    /// jump): 0.03 deg (3.3 km) north of the centre, inside the grid
     /// charts (+-0.06 deg) and outside every view the loop showed at the
     /// peak tile zoom (the loop zooms in on the centre and on the pan's far
     /// end, about 1 km either side at zoom 16), so the jump loads tiles the

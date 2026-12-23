@@ -15,6 +15,21 @@ internal static class ChartPosition
     public static double WithinHalfTurn(double lon) =>
         Math.Abs(lon) > 180 ? Projection.NormalizeLongitude(lon) : lon;
 
+    /// <summary>Whether two ranges of longitudes have one in common, whichever
+    /// way each is written across the antimeridian: <c>179 to 181</c>,
+    /// <c>179 to -179</c> and <c>-181 to -179</c> are the same.</summary>
+    public static bool LongitudesOverlap(double west, double east, double otherWest, double otherEast)
+    {
+        double span = Span(west, east);
+        double otherSpan = Span(otherWest, otherEast);
+        if (span >= 360 || otherSpan >= 360) return true;
+        double offset = (otherWest - west) % 360;
+        if (offset < 0) offset += 360;
+        return offset <= span || offset + otherSpan >= 360;
+
+        static double Span(double west, double east) => east < west ? east - west + 360 : east - west;
+    }
+
     /// <summary>Makes a line go on past 180 degrees where it is written with a
     /// jump to the other side of the antimeridian, so that no leg goes the long
     /// way round the world: longitudes <c>179, -179 -> 179, 181</c>.</summary>

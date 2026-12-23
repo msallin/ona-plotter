@@ -28,7 +28,7 @@ public class GlMapEngineSessionTests
         public Rig(FakeGlBridge? bridge = null, bool init = true, bool slowClient = false)
         {
             Bridge = bridge ?? new FakeGlBridge();
-            Session = new GlMapEngineSession(Bridge, Log, Radar, () => Abandoned++, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, Radar, _ => { }, () => Abandoned++, gridPhaseMs: 0);
             if (!init) return;
             Session.InitAsync(Request(slowClient)).GetAwaiter().GetResult();
         }
@@ -42,7 +42,7 @@ public class GlMapEngineSessionTests
     }
 
     private static MapInitRequest Request(bool slowClient = false, int maxZoom = 23) =>
-        new("mapDiv", Lat, Lon, 14, new object(), slowClient, new MapInitOptions(maxZoom, ["#000"]));
+        TestMapInit.At(Lat, Lon, slowClient: slowClient, maxZoom: maxZoom);
 
     // --- Init and the first frame ------------------------------------------------------------
 
@@ -228,7 +228,7 @@ public class GlMapEngineSessionTests
     [Test]
     public async Task The_Chart_Places_Labels_Measured_By_The_Engines_Label_Atlas()
     {
-        // A lane that labels only adds its source: the atlas measures it
+        // A layer that labels only adds its source: the atlas measures it
         // before the placer runs, in the frame it is offered.
         var rig = new Rig();
         var source = new OnaPlotter.Tests.Engine.Map.FakeLabelSource(new OnaPlotter.Engine.Map.Labels.LabelCandidate(
@@ -309,10 +309,10 @@ public class GlMapEngineSessionTests
         // WP-P: the view reports to the page the request names, not the
         // unwired stand-in, and the page's edit state shuts the menu.
         var page = new FakeMapPageCallbacks();
-        var edits = new ViewLayerTests.Edits();
+        var edits = new FakeEditSession();
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<GlMapEngineSessionTests>();
-        var session = new GlMapEngineSession(bridge, log, new SwitchableRadarOverlayHost(), gridPhaseMs: 0);
+        var session = new GlMapEngineSession(bridge, log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
         await session.InitAsync(Request() with { Callbacks = page, Edits = edits });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -338,7 +338,6 @@ public class GlMapEngineSessionTests
         Pan(bridge, 500, 400, 620, 330);
         await view.CallbacksRun;
         await Assert.That(page.Follows).IsEquivalentTo([false]);
-        await Assert.That(log.Entries.Any(e => e.Message.Contains("has no page callbacks", StringComparison.Ordinal))).IsFalse();
         await session.TeardownAsync();
     }
 
@@ -350,7 +349,7 @@ public class GlMapEngineSessionTests
         var page = new FakeMapPageCallbacks();
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(),
-            new SwitchableRadarOverlayHost(), gridPhaseMs: 0);
+            new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
         await session.InitAsync(Request() with { Callbacks = page });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -382,23 +381,6 @@ public class GlMapEngineSessionTests
         }
         bridge.Pointer(PointerEventType.Up, 1, x1, y1);
         bridge.Settle(200);
-    }
-
-    [Test]
-    public async Task Without_Page_Callbacks_The_Wiring_Gets_The_Unwired_Ones()
-    {
-        GlMapLayerContext? seen = null;
-        var session = new GlMapEngineSession(new FakeGlBridge(), new RecordingLogger<GlMapEngineSessionTests>(),
-            new SwitchableRadarOverlayHost(), context =>
-            {
-                seen = context;
-                return GlMapLayers.Silent;
-            });
-        await session.InitAsync(Request());
-
-        await Assert.That(seen!.Page).IsTypeOf<UnwiredPageCallbacks>();
-        await Assert.That(seen.Edits).IsNull();
-        await session.TeardownAsync();
     }
 
     [Test]
@@ -436,10 +418,6 @@ public class GlMapEngineSessionTests
         await rig.Session.Controls.SetRangeScaleHiddenAsync(true);
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame();
-        // The page callbacks are not wired yet: each says so once, at Debug.
-        await ((ViewLayer)rig.Session.Layers.View).CallbacksRun;
-        await Assert.That(rig.Log.Entries.Any(e => e.Level == LogLevel.Debug
-            && e.Message.Contains("OnMapBoundsChanged: the GL chart has no page callbacks", StringComparison.Ordinal))).IsTrue();
 
         await rig.Session.TeardownAsync();
         await Assert.That(rig.Session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
@@ -523,7 +501,7 @@ public class GlMapEngineSessionTests
                 Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, LabelStyle = notYet,
                 Disposables = context.Owned,
             };
-        });
+        }, _ => { });
         await session.InitAsync(Request());
         await Assert.That(seen!.Host).IsSameReferenceAs(session.Host);
 
@@ -546,55 +524,22 @@ public class GlMapEngineSessionTests
         var cfg = new RadarOverlayStartConfig("nav1", "wss://boat.local/spokes", 2048, 1024, 1852, null, 0.5);
 
         // Attached before the engine starts (as the page does): a start is
-        // "map not ready" with no reason, so no NO OVERLAY chip, no toast.
+        // "map not ready".
         rig.Session.AttachRadarHost();
         await Assert.That(rig.Radar.Inner).IsTypeOf<GlRadarHost>();
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
-        await Assert.That(rig.Radar.Unavailable).IsNull();
 
         // Started: the radar layer's own host (GlRadarLayerTests drives its
         // overlays over a fake transport; this one would open a real socket).
         await rig.Session.InitAsync(Request());
         await Assert.That(rig.Session.Layers.Radar.Overlays).IsTypeOf<OnaPlotter.Engine.Layers.Radar.GlRadarLayer>();
         await Assert.That(((GlRadarHost)rig.Radar.Inner!).Current).IsSameReferenceAs(rig.Session.Layers.Radar.Overlays);
-        await Assert.That(rig.Radar.Unavailable).IsNull();
         await Assert.That(await rig.Radar.UpdateRangeAsync("nav1", 3704)).IsTrue();
 
-        // Gone with the page: quiet again.
+        // Gone with the page: quiet again, and the host holds nothing of the engine.
         await rig.Session.TeardownAsync();
+        await Assert.That(((GlRadarHost)rig.Radar.Inner!).Current).IsSameReferenceAs(NoRadarHost.NotStarted);
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
-        await Assert.That(rig.Radar.Unavailable).IsNull();
-    }
-
-    [Test]
-    public async Task A_Wiring_Without_The_Radar_Layer_Says_Why_Through_No_Radar_Host_And_The_Host_Lets_It_Go()
-    {
-        var radar = new SwitchableRadarOverlayHost();
-        var session = new GlMapEngineSession(new FakeGlBridge(), new RecordingLogger<GlMapEngineSessionTests>(), radar, context =>
-        {
-            var notYet = NoOpLayers.Silent;
-            return new GlMapLayers
-            {
-                View = notYet, OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet, MarinePoi = notYet,
-                Charts = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet, Routes = notYet,
-                Anchor = notYet, Edit = notYet, Radar = notYet, LabelStyle = notYet,
-            };
-        });
-        session.AttachRadarHost();
-        await session.InitAsync(Request());
-        var cfg = new RadarOverlayStartConfig("nav1", "wss://boat.local/spokes", 2048, 1024, 1852, null, 0.5);
-
-        // The manager's no-engine path: no overlay, the reason (one warning
-        // toast and the NO OVERLAY chip, RadarOverlayManagerTests).
-        await Assert.That(await radar.StartOverlayAsync(cfg)).IsFalse();
-        await Assert.That(radar.Unavailable).IsEqualTo(NoRadarHost.Message);
-        var host = (GlRadarHost)radar.Inner!;
-        await Assert.That(host.Current).IsSameReferenceAs(NoRadarHost.NoEngine);
-
-        // The page leaves: the host holds nothing of the engine.
-        await session.TeardownAsync();
-        await Assert.That(host.Current).IsSameReferenceAs(NoRadarHost.NotStarted);
-        await Assert.That(radar.Unavailable).IsNull();
     }
 
     [Test]
@@ -622,7 +567,6 @@ public class GlMapEngineSessionTests
     {
         private Action<string, string>? _changed;
         public int Subscribers => _changed?.GetInvocationList().Length ?? 0;
-        public string? Unavailable => null;
 
         public event Action<string, string>? SpokeStreamStateChanged
         {
@@ -759,7 +703,7 @@ public class GlMapEngineSessionTests
     [Test]
     public async Task Steady_Frames_Of_The_Session_Allocate_Nothing()
     {
-        // The session's own stage is the bench scene's; with a scene up,
+        // With the bench scene up,
         // a frame with nothing new and a frame after a camera move both
         // allocate nothing once warm.
         var rig = new Rig();

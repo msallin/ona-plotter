@@ -39,10 +39,6 @@ public sealed class SwitchableRadarOverlayHost : IRadarOverlayHost
         inner.SpokeStreamStateChanged += Forward;
     }
 
-    /// <summary>The attached host's reason; null before the first
-    /// <see cref="Attach"/> (not attached yet is not "unavailable").</summary>
-    public string? Unavailable => _inner?.Unavailable;
-
     public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
         => _inner is { } host ? host.StartOverlayAsync(cfg, ct) : Task.FromResult(false);
 

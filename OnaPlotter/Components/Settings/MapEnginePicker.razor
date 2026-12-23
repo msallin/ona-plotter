@@ -1,7 +1,6 @@
 @* Chart engine picker for the Settings page. Applies on a fresh page
    load (the change reloads the app), never mid-session, so no map runs
-   on a half-switched engine. Engines this build cannot start are
-   listed but disabled. *@
+   on a half-switched engine. *@
 
 @using OnaPlotter.Services.Js
 @inject OnaPlotter.Services.Settings.IMapEngineSettings EngineSettings
@@ -13,14 +12,11 @@
         @onchange="OnChanged">
     @foreach (var kind in Kinds)
     {
-        bool available = IsAvailable(kind);
-        <option value="@MapEngine.ToStored(kind)" disabled="@(!available)">
-            @MapEngine.DisplayName(kind)@Note(kind, available)
-        </option>
+        <option value="@MapEngine.ToStored(kind)">@MapEngine.DisplayName(kind)</option>
     }
 </select>
 <small class="text-muted d-block mt-1">
-    Draws the chart. Changing it reloads the app.
+    Draws the chart and the History map. Changing it reloads the app.
     If an engine fails to show the chart twice in a
     row, the app goes back to Leaflet by itself.
 </small>
@@ -28,24 +24,12 @@
 @code {
     private static readonly MapEngineKind[] Kinds = Enum.GetValues<MapEngineKind>();
 
-    // An engine that does not draw the chart yet says where it does draw.
-    private static string Note(MapEngineKind kind, bool available) =>
-        !available ? " (not in this build)"
-        : MapEngine.RunsOn(kind, MapEnginePage.Chart) ? ""
-        : " (History only)";
-
-    /// <summary>Which engines this build can boot. Defaults to
-    /// <see cref="MapEngine.IsAvailable"/>; tests pass their own.</summary>
-    [Parameter] public Func<MapEngineKind, bool> IsAvailable { get; set; } = MapEngine.IsAvailable;
-
     /// <summary>Persist the picked engine with a fresh boot counter,
-    /// then reload so the next chart load starts on it. An unknown,
-    /// unavailable (its option is disabled) or unchanged pick is
-    /// ignored.</summary>
+    /// then reload so the next chart load starts on it. An unknown or
+    /// unchanged pick is ignored.</summary>
     private async Task OnChanged(ChangeEventArgs e)
     {
         if (!MapEngine.TryParse(e.Value?.ToString(), out var kind)
-            || !IsAvailable(kind)
             || kind == EngineSettings.MapEngine)
             return;
         // Counter first: a reset counter with the old engine is harmless,

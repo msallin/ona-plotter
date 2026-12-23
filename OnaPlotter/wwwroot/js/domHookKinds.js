@@ -48,5 +48,4 @@ export const POPUP = Object.freeze({
 export const ENGINE = Object.freeze({
     leaflet: 'leaflet',
     gl: 'gl',
-    mapLibre: 'maplibre',
 });

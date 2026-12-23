@@ -29,8 +29,8 @@ namespace OnaPlotter.Engine.Facades;
 /// after the page left; the radar host is a <see cref="GlRadarHost"/> over
 /// the radar layer.
 /// <para>The chart places labels: the engine's label atlas
-/// (<see cref="GlMapLifetime.Glyphs"/>) is its label metrics, so a lane
-/// that labels only adds its source. <see cref="GlLabelStyle"/> keeps every
+/// (<see cref="GlMapLifetime.Glyphs"/>) is its label metrics, so a
+/// layer that labels only adds its source. <see cref="GlLabelStyle"/> keeps every
 /// label in the theme and type size of the page (<c>SetBigTypeAsync</c>,
 /// <c>RefreshPaletteAsync</c> and <c>SetNightModeAsync</c> on the
 /// controls).</para>
@@ -52,7 +52,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
     private readonly GlMapLifetime _life;
     private readonly ILogger _logger;
     private readonly SwitchableRadarOverlayHost _radarHost;
-    private readonly Action<string>? _notify;
+    private readonly Action<string> _notify;
     private readonly GlMapLayerRoute _layers = new();
     // The app's radar host for this engine: the wired radar layer's.
     private readonly GlRadarHost _radar;
@@ -63,28 +63,30 @@ public sealed class GlMapEngineSession : IMapEngineSession
     /// <param name="logger">The Map page's logger.</param>
     /// <param name="radarHost">The app's radar host, pointed at this
     /// engine's by <see cref="AttachRadarHost"/>.</param>
+    /// <param name="notify">Tells the helm of something the chart cannot
+    /// show.</param>
     /// <param name="onAbandoned">Called when the page leaves before the
     /// engine had its chance to draw: the factory takes the boot attempt
     /// back.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
-    /// <param name="notify">Tells the helm of something the chart cannot
-    /// show.</param>
+    /// <param name="time">The clock of <see cref="GlMapLifetime.SettleTime"/>;
+    /// the system's when null.</param>
     public GlMapEngineSession(IGlBridge bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
-        Action? onAbandoned = null, double? gridPhaseMs = null, Action<string>? notify = null)
-        : this(bridge, logger, radarHost, Wire, onAbandoned, gridPhaseMs, notify)
+        Action<string> notify, Action? onAbandoned = null, double? gridPhaseMs = null, TimeProvider? time = null)
+        : this(bridge, logger, radarHost, Wire, notify, onAbandoned, gridPhaseMs, time)
     {
     }
 
     /// <param name="wire">Builds the layers (tests stand in their own).</param>
     internal GlMapEngineSession(IGlBridge bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
-        Func<GlMapLayerContext, GlMapLayers> wire, Action? onAbandoned = null, double? gridPhaseMs = null,
-        Action<string>? notify = null)
+        Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, Action? onAbandoned = null,
+        double? gridPhaseMs = null, TimeProvider? time = null)
     {
-        _notify = notify;
+        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _wire = wire;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
-        _life = new GlMapLifetime(bridge, logger, "[map]", onAbandoned, gridPhaseMs);
+        _life = new GlMapLifetime(bridge, logger, "[map]", onAbandoned, gridPhaseMs, time: time);
         _radar = new GlRadarHost();
         Controls = new GlControls(_layers);
         Ais = new GlAis(_layers);
@@ -130,8 +132,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
     /// the first frame. A start that fails is logged and reported as
     /// <see cref="IMapEngineHealth.Failed"/>; it does not throw, so the page
     /// stays up. The view, keyboard and context menu reach the page through
-    /// <see cref="MapInitRequest.Callbacks"/> (<see cref="UnwiredPageCallbacks"/>
-    /// without), never through its <see cref="MapInitRequest.DotNetRef"/>.</summary>
+    /// <see cref="MapInitRequest.Callbacks"/> , never through its <see cref="MapInitRequest.DotNetRef"/>.</summary>
     /// <exception cref="InvalidOperationException">Initialised twice.</exception>
     public Task InitAsync(MapInitRequest request)
     {
@@ -142,7 +143,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
                 host.Camera.ZoomStep = ZoomStep;
                 host.Camera.JumpTo(Projection.ToWorld(request.Lat, request.Lon), request.Zoom, 0);
                 var context = new GlMapLayerContext(host, request.ElementId, _logger, _life.Glyphs!,
-                    request.Callbacks ?? new UnwiredPageCallbacks(_logger), request.Edits, request.Popups, _notify);
+                    request.Callbacks, request.Edits, request.Popups, _notify);
                 try
                 {
                     _wired = _wire(context);
@@ -150,11 +151,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
                 catch
                 {
                     // What the wiring built before it threw goes with it.
-                    foreach (var layer in context.Owned)
-                    {
-                        try { layer.Dispose(); }
-                        catch (Exception ex) { _life.Logged($"disposing {layer.GetType().Name}", ex); }
-                    }
+                    DisposeAll(context.Owned);
                     throw;
                 }
                 _layers.Open(_wired);
@@ -181,7 +178,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
         var track = context.Own(new OwnTrackLayer(context.Host, context.Logger));
         var attribution = new MapAttribution(context.Host.Bridge);
         var view = context.Own(new ViewLayer(context.Host, context.Page, context.Logger,
-            Interop.BrowserPage.Keyboard(), track, context.Edits, Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
+            context.Edits, Interop.BrowserPage.Keyboard(), track, Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
         var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, context.Logger));
@@ -197,7 +194,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
         edit.IsOwnBoat = hit => ownShip.IsOwnBoat(hit);
         var routes = context.Own(new RouteLayer(context.Host, context.Glyphs, ownShip, context.Page, context.Edits, context.Logger,
             context.Notify));
-        context.Own(new MapPopupLayer(context.Host, context.Popups ?? NoPopupHost.Instance,
+        context.Own(new MapPopupLayer(context.Host, context.Popups,
             Interop.BrowserPage.PopupFrame(context.ElementId, context.Logger), context.Logger, view, context.Edits,
             new OwnBoatPopups(ownShip, ais), new AisPopups(ais), new WaypointPopups(waypoints, ownShip),
             MarkPopups.Atons(atons), MarkPopups.MarinePois(pois),
@@ -263,13 +260,18 @@ public sealed class GlMapEngineSession : IMapEngineSession
         return ValueTask.CompletedTask;
     }
 
-    // The layers the wiring owned, each once, before the engine goes; one
-    // that throws is logged and the rest still go.
+    // The layers the wiring owned, each once, before the engine goes.
     private void DisposeLayers()
     {
         if (_wired is not { } wired) return;
         _wired = null;
-        foreach (var layer in wired.Disposables)
+        DisposeAll(wired.Disposables);
+    }
+
+    // One that throws is logged and the rest still go.
+    private void DisposeAll(IReadOnlyList<IDisposable> layers)
+    {
+        foreach (var layer in layers)
         {
             try { layer.Dispose(); }
             catch (Exception ex) { _life.Logged($"disposing {layer.GetType().Name}", ex); }

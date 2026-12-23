@@ -898,14 +898,14 @@ public class AppSettingsServiceTests
         var kv = new InMemoryKv();
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
-        await svc.SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind.MapLibre);
+        await svc.SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind.Gl);
         await svc.SetMapEngineBootAttemptsAsync(2);
 
         var svc2 = new AppSettingsService(kv);
         await svc2.InitializeAsync();
-        await Assert.That(svc2.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.MapLibre);
+        await Assert.That(svc2.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Gl);
         await Assert.That(svc2.MapEngineBootAttempts).IsEqualTo(2);
-        await Assert.That(await kv.GetAsync(SettingKeys.MapEngine)).IsEqualTo("maplibre");
+        await Assert.That(await kv.GetAsync(SettingKeys.MapEngine)).IsEqualTo("gl");
     }
 
     [Test]
@@ -963,6 +963,18 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.MapViewLat).IsEqualTo(47.5231);
         await Assert.That(svc2.MapViewLon).IsEqualTo(-122.6402);
         await Assert.That(svc2.MapViewZoom).IsEqualTo(14);
+    }
+
+    [Test]
+    public async Task MapView_SomeTurnsRoundTheWorld_OpensThereAgain()
+    {
+        var kv = new InMemoryKv();
+        await new AppSettingsService(kv).SetMapViewAsync(10, 179 + 720, 8);
+
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await Assert.That((svc.MapViewLat, svc.MapViewLon)).IsEqualTo((10, 179));
     }
 
     [Test]

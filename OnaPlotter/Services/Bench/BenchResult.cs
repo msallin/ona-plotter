@@ -45,8 +45,8 @@ public enum BenchSwState
 /// <summary>
 /// One bench run, serialised as the bake-off JSON committed under
 /// <c>docs/bakeoff/&lt;engine&gt;-&lt;device&gt;-&lt;date&gt;.json</c> and
-/// read by <c>docs/bakeoff/decision.md</c> against the thresholds of plan
-/// section 3.2. Serialise with <see cref="BenchJsonContext"/>.
+/// read by <c>docs/bakeoff/decision.md</c> against its thresholds.
+/// Serialise with <see cref="BenchJsonContext"/>.
 ///
 /// <para>
 /// <b>Schema <c>ona-bench/1</c></b> (camelCase; times in ms, memory in
@@ -55,7 +55,7 @@ public enum BenchSwState
 /// <code>
 /// {
 ///   "schema": "ona-bench/1",
-///   "engine": "leaflet" | "gl" | "maplibre",   // ?mapEngine= spelling
+///   "engine": "leaflet" | "gl",   // ?mapEngine= spelling
 ///   "page": "history" | "map",
 ///   "mode": "loop" | "soak" | "ctxloss",
 ///   "run": 1,                                  // 1..3 for best-of-3
@@ -98,7 +98,7 @@ public enum BenchSwState
 /// </code>
 ///
 /// <para>
-/// <b>Threshold mapping</b> (plan 3.2): FPS row = <c>frames.fpsP50</c> /
+/// <b>Threshold mapping</b> (<c>docs/bakeoff/decision.md</c>): FPS row = <c>frames.fpsP50</c> /
 /// <c>frames.fpsP5</c>; long frames row = <c>frames.longOver100PerMinute</c>
 /// (warm-up excluded); input-to-photon row = <c>inputToPhoton.pan.p95Ms</c>
 /// and <c>inputToPhoton.pinch.p95Ms</c>, and a <c>p95Failed: true</c>
@@ -132,7 +132,7 @@ public sealed record BenchResult
     public const string SchemaId = "ona-bench/1";
 
     [JsonPropertyName("schema")] public string Schema { get; init; } = SchemaId;
-    /// <summary><c>leaflet</c>, <c>gl</c> or <c>maplibre</c>: the
+    /// <summary><c>leaflet</c> or <c>gl</c>: the
     /// <c>?mapEngine=</c> spelling of the engine under test.</summary>
     [JsonPropertyName("engine")] public required string Engine { get; init; }
     [JsonPropertyName("page")] public required BenchPage Page { get; init; }
@@ -240,8 +240,8 @@ public sealed record BenchResult
     }
 
     /// <summary>Reads a result written by <see cref="ToJson"/>; null for a
-    /// JSON <c>null</c> document.</summary>
-    public static BenchResult? FromJson(string json) =>
+    /// JSON <c>null</c> document (tests).</summary>
+    internal static BenchResult? FromJson(string json) =>
         JsonSerializer.Deserialize(json, BenchJsonContext.Default.BenchResult);
 }
 

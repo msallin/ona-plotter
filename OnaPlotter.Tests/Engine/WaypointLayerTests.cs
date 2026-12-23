@@ -696,8 +696,8 @@ public class WaypointLayerTests
         // first, the rest added again, through the session's facades.
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<WaypointLayerTests>(), new SwitchableRadarOverlayHost(),
-            gridPhaseMs: 0);
-        await session.InitAsync(new MapInitRequest("mapDiv", Lat, Lon, 14, new object(), false, new MapInitOptions(23, ["#000"])));
+            _ => { }, gridPhaseMs: 0);
+        await session.InitAsync(TestMapInit.At(Lat, Lon, 14));
         var layer = (WaypointLayer)session.Layers.Waypoints;
         var controller = new MapResourceController(session.Resources,
             new OnaPlotter.Services.Mob.MobRaiseTime(TimeProvider.System,
@@ -709,7 +709,8 @@ public class WaypointLayerTests
         var placer = session.Host!.Labels!;
         long before = placer.Placed.ToArray().Single(p => p.Priority == LabelPriority.Distress).Key;
 
-        await controller.ResetAsync([mob, mark], [], []);
+        await controller.ResetActiveMobsAsync([mob, mark]);
+        await controller.ResetRestAsync([mob, mark], [], []);
         bridge.Frame();
 
         await Assert.That(layer.Count).IsEqualTo(2);

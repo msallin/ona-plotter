@@ -119,11 +119,19 @@ public partial class Map
     private async Task EndRouteEditForGoodAsync(RouteEdit edit)
     {
         using var held = RouteDraftStore.Hold(edit.DraftId);
-        await EndRouteEditAsync();
-        if (!edit.HasDraft) return;
-        edit.DraftDropped();
-        await ClearRouteDraftAsync(edit.DraftId);
+        _routeEditsEnding++;
+        try
+        {
+            await EndRouteEditAsync();
+            if (!edit.HasDraft) return;
+            edit.DraftDropped();
+            await ClearRouteDraftAsync(edit.DraftId);
+        }
+        finally { _routeEditsEnding--; }
     }
+
+    // How many edits are on their way out, drafts included.
+    private int _routeEditsEnding;
 
     /// <summary>Drops the draft of an edit. Best effort: one that stays is
     /// offered once more, and the helm discards it then.</summary>

@@ -1,4 +1,4 @@
-// Bake-off measurement probes (plan WP-F6a). Engine-neutral: it reads
+// Bake-off measurement probes. Engine-neutral: it reads
 // the camera only through window.__onaMap.cameraInto (mapTestHandle.js)
 // and never touches an engine's internals, so every engine is measured
 // by the same code.

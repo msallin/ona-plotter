@@ -80,9 +80,9 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     private readonly GlEngineHost _host;
     private readonly ThemeColors _colors;
     private readonly OwnShipLayer _ownShip;
-    private readonly IEditSessionState? _edits;
+    private readonly IEditSessionState _edits;
     private readonly ILogger _logger;
-    private readonly Action<string>? _notify;
+    private readonly Action<string> _notify;
     private readonly PageCalls _calls;
     private readonly SavedRoutes _saved;
     private readonly ActiveRoute _active;
@@ -117,18 +117,18 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// <param name="ownShip">The course line, which gives its pulse up to the
     /// active route and hides with it.</param>
     /// <param name="page">Who is asked to skip to a waypoint.</param>
-    /// <param name="edits">The edit in progress, null for none ever.</param>
+    /// <param name="edits">The edit in progress, which owns the presses.</param>
     /// <param name="logger">Where a route that cannot be drawn is reported.</param>
     /// <param name="notify">Tells the helm that a route cannot be drawn.</param>
     /// <exception cref="InvalidOperationException">The host places no labels.</exception>
     public RouteLayer(GlEngineHost host, GlyphAtlas glyphs, OwnShipLayer ownShip, IMapPageCallbacks page,
-        IEditSessionState? edits, ILogger logger, Action<string>? notify = null)
+        IEditSessionState edits, ILogger logger, Action<string> notify)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _ownShip = ownShip ?? throw new ArgumentNullException(nameof(ownShip));
-        _edits = edits;
+        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _notify = notify;
+        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _calls = new PageCalls(page, logger);
         _saved = new SavedRoutes(host.Scene);
         _active = new ActiveRoute(host);
@@ -278,7 +278,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     {
         _logger.LogWarning("[map] the {What} {Id} is not drawn: a waypoint is missing or has no valid position", what, id);
         string called = string.IsNullOrEmpty(name) ? id : name;
-        _notify?.Invoke($"The {what}{(called.Length > 0 ? " " : "")}{called} is not shown: a waypoint is missing or has no valid position");
+        _notify($"The {what}{(called.Length > 0 ? " " : "")}{called} is not shown: a waypoint is missing or has no valid position");
     }
 
     // --- Popups and tooltips -----------------------------------------------------------------
@@ -348,7 +348,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     private void OnGesture(GestureEvent e)
     {
         if (e.Kind != GestureKind.Tap || e.SecondTap || !_active.IsDrawn || _active.RouteId.Length == 0
-            || _edits?.IsActive == true) return;
+            || _edits.IsActive) return;
         var hit = _host.HitTest(e.Position, e.Pointer);
         if (!_active.TryWaypoint(hit, out int index) || index == _active.Next) return;
         _calls.Post(static (page, at) => page.JumpToRouteWaypoint(at.RouteId, at.Index), (_active.RouteId, Index: index),

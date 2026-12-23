@@ -49,6 +49,15 @@ public class OverpassQueryBuilderTests
     }
 
     [Test]
+    [Arguments(179, 181)]
+    [Arguments(-181, -179)]
+    public async Task Build_ABoxPast180_IsWrittenAsOverpassTakesIt(double west, double east)
+    {
+        var q = OverpassQueryBuilder.Build(1, west, 2, east, Cat(MarinePoiCategory.Marina));
+        await Assert.That(q!).Contains("(1.000000,179.000000,2.000000,-179.000000)");
+    }
+
+    [Test]
     public async Task Build_AllCategories_MentionsEveryDistinctTag()
     {
         // Smoke test: a maximally enabled set must include the

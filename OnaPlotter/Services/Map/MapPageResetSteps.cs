@@ -31,22 +31,6 @@ public interface IMapResetPage
     /// <summary>The frame caches forgotten and an own-ship frame sent now.</summary>
     void SendOwnShipFrame();
 
-    /// <summary><c>ServerAnchorController.ResetAsync</c>; false, with
-    /// nothing done, while the anchor controller or surface does not exist.</summary>
-    Task<bool> ResetAnchorWatchAsync();
-
-    /// <summary>The anchor's move handle is on (<c>_anchorMoveActive</c>).</summary>
-    bool AnchorMoveActive { get; }
-
-    Task ShowAnchorMoveAsync();
-
-    /// <summary>A radar overlay runs (the page is not going and a radar is
-    /// enabled).</summary>
-    bool RadarOverlayRunning { get; }
-
-    /// <summary><c>RadarOverlayManager.ResetAsync</c>.</summary>
-    Task ResetRadarAsync();
-
     /// <summary>The saved routes the helm has on.</summary>
     IReadOnlyCollection<string> ShownSavedRouteIds { get; }
 
@@ -82,12 +66,6 @@ public interface IMapResetPage
 
     Task ResetServerTrackAsync();
 
-    /// <summary>The server track's layer is on (the local trail rides with
-    /// it).</summary>
-    bool ServerTrackShown { get; }
-
-    Task ReseedLocalTrailAsync();
-
     /// <summary><c>ChartLayerController.ResetAsync</c>.</summary>
     Task ResetChartsAsync();
 }
@@ -95,8 +73,8 @@ public interface IMapResetPage
 /// <summary>
 /// The Map page's reset steps (contract §9.1): what each
 /// <see cref="MapEngineResetStep"/> re-pushes, and in which order within
-/// the step. <see cref="MapEngineReset"/> owns the order of the steps and
-/// which ones a reset runs; the page owns the controllers
+/// the step. <see cref="MapEngineReset"/> owns the order of the steps; the
+/// page owns the controllers
 /// (<see cref="IMapResetPage"/>).
 /// </summary>
 public sealed class MapPageResetSteps(IMapResetPage page) : IMapEngineResetSteps
@@ -121,14 +99,6 @@ public sealed class MapPageResetSteps(IMapResetPage page) : IMapEngineResetSteps
             case MapEngineResetStep.OwnShip:
                 page.SendOwnShipFrame();
                 break;
-            case MapEngineResetStep.Anchor:
-                await ResetAnchorAsync();
-                break;
-            case MapEngineResetStep.Radar:
-                // Only overlays that run: a restart closes and reopens their
-                // spoke sockets, which nothing else needs.
-                if (page.RadarOverlayRunning) await page.ResetRadarAsync();
-                break;
             case MapEngineResetStep.Routes:
                 await ResetRoutesAsync();
                 break;
@@ -144,23 +114,12 @@ public sealed class MapPageResetSteps(IMapResetPage page) : IMapEngineResetSteps
                 await page.ResetWeatherAsync();
                 await page.ResetServerTrackAsync();
                 break;
-            case MapEngineResetStep.LocalTrail:
-                if (page.ServerTrackShown) await page.ReseedLocalTrailAsync();
-                break;
             case MapEngineResetStep.Charts:
                 await page.ResetChartsAsync();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(step), step, null);
         }
-    }
-
-    // The server anchor as last drawn (with the anchor panel's preview), then
-    // the panel's move handle.
-    private async Task ResetAnchorAsync()
-    {
-        if (!await page.ResetAnchorWatchAsync()) return;
-        if (page.AnchorMoveActive) await page.ShowAnchorMoveAsync();
     }
 
     // The saved routes the helm has on (but the one the active overlay

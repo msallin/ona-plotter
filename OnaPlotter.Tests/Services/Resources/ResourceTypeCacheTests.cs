@@ -283,14 +283,14 @@ public class ResourceTypeCacheTests
         cache.Apply("a", new Entry("a", "Alpha"));
         cache.Apply("b", new Entry("b", "Bravo"));
         var arrived = new List<string>();
-        cache.Arrived += (id, e) => arrived.Add($"{id}:{e?.Name}");
+        cache.Arrived += (id, a) => arrived.Add($"{id}:{(a.IsGone ? "gone" : a.Value?.Name)}");
 
         cache.Apply("a", new Entry("a", "Alpha"));
         cache.Replace([new Entry("a", "Alpha")], e => e.Id);
         cache.Remove("x");
         cache.ApplyRead("a", null, cache.CurrentRefresh);
 
-        await Assert.That(string.Join(" ", arrived)).IsEqualTo("a:Alpha a:Alpha b: x:");
+        await Assert.That(string.Join(" ", arrived)).IsEqualTo("a:Alpha a:Alpha b:gone x:gone");
     }
 
     [Test]
@@ -300,7 +300,7 @@ public class ResourceTypeCacheTests
         cache.Apply("a", new Entry("a", "Alpha"));
         cache.Apply("b", new Entry("b", "Bravo"));
         var arrived = new List<string>();
-        cache.Arrived += (id, e) => arrived.Add($"{id}:{e?.Name}");
+        cache.Arrived += (id, a) => arrived.Add($"{id}:{(a.IsGone ? "gone" : a.Value?.Name)}");
         var field = new ResourceField("name", default);
 
         cache.Change("a", field, (_, e, _) => e with { Name = "New" });

@@ -230,7 +230,7 @@ public sealed class RadarPolarImage
         _lastWireAngle = angle;
         uint seq = (uint)(_sweep * (long)n + angle);
 
-        int index = RadarSpokeMath.ComputeSpokeIndexForOffset(angle, bearing, headingOffsetSpokes, n, useWireBearing, alignmentSpokes);
+        int index = RadarSpokeMath.ComputeSpokeIndex(angle, bearing, headingOffsetSpokes, n, useWireBearing, alignmentSpokes);
         if (index < 0)
         {
             // No anchor to fill from once painting resumes.

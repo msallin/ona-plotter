@@ -20,8 +20,7 @@ namespace OnaPlotter.Services.Bench;
 public static class BenchStats
 {
     /// <summary>Frames before this many ms after sampling started are
-    /// excluded from every frame statistic (plan 3.2: "after the first
-    /// 5 s"): first tiles, JIT and atlas builds land there.</summary>
+    /// excluded from every frame statistic: first tiles, JIT and atlas builds land there.</summary>
     public const double DefaultWarmupMs = 5000;
 
     /// <summary>Long-frame thresholds; an interval counts when strictly
@@ -36,7 +35,7 @@ public static class BenchStats
 
     /// <summary>Nearest-rank percentile of <paramref name="values"/>
     /// (any order); null when empty. <paramref name="p"/> in (0, 100].</summary>
-    public static double? Percentile(IReadOnlyList<double> values, double p)
+    internal static double? Percentile(IReadOnlyList<double> values, double p)
     {
         if (p is <= 0 or > 100 || double.IsNaN(p))
             throw new ArgumentOutOfRangeException(nameof(p), p, "percentile must be in (0, 100]");

@@ -1080,8 +1080,8 @@ public class AnchorLayerTests
         var bridge = new FakeGlBridge();
         bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
         var session = new GlMapEngineSession(bridge, new RecordingLogger<AnchorLayerTests>(), new SwitchableRadarOverlayHost(),
-            gridPhaseMs: 0);
-        await session.InitAsync(new MapInitRequest("mapDiv", Lat, Lon, 17, new object(), false, new MapInitOptions(23, ["#000"])));
+            _ => { }, gridPhaseMs: 0);
+        await session.InitAsync(TestMapInit.At(Lat, Lon, 17));
         var layer = (AnchorLayer)session.Layers.Anchor;
         var host = session.Host!;
         await session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
@@ -1342,40 +1342,6 @@ public class AnchorLayerTests
         await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(AnchorLook.Amber);
         await Assert.That(rig.Bridge.Log).Contains("upload " + rig.Layer.Labels.Labels.Value);
         await Assert.That(rig.Placed.Single().Text).IsEqualTo(AnchorLook.IncompleteText);
-    }
-
-    [Test]
-    public async Task The_Controllers_Reset_Draws_The_Watch_It_Last_Pushed_With_Its_Raise()
-    {
-        // ServerAnchorController.ResetAsync's contract through the facade (the
-        // GL chart itself needs no re-push after a restore): a new watch at
-        // the position and radius it last pushed, dimmed while a raise waits.
-        var bridge = new FakeGlBridge();
-        bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<AnchorLayerTests>(), new SwitchableRadarOverlayHost(),
-            gridPhaseMs: 0);
-        await session.InitAsync(new MapInitRequest("mapDiv", Lat, Lon, 17, new object(), false, new MapInitOptions(23, ["#000"])));
-        var layer = (AnchorLayer)session.Layers.Anchor;
-        var controller = new ServerAnchorController(session.Anchor, () => true, _ => { }, TimeProvider.System);
-        var data = new NavigationData();
-        data.ApplyAnchorPosition(Lat + 0.0002, Lon);
-        data.Apply("navigation.anchor.maxRadius", 40.0);
-        await controller.SyncAsync(data);
-        controller.MarkRaisePending();
-        await session.Anchor.SetAnchorRaisingAsync(true);
-        bridge.Settle();
-        var figures = layer.Figures;
-        var ring = bridge.Batches[figures.Ring.Edge.Value].Records.ToArray();
-        var pin = bridge.Batches[figures.Pin.Value].Records.ToArray();
-
-        await session.Anchor.ClearAnchorAsync();
-        await controller.ResetAsync();
-        bridge.Settle();
-
-        await Assert.That(bridge.Batches[figures.Ring.Edge.Value].Records).IsEquivalentTo(ring);
-        await Assert.That(bridge.Batches[figures.Pin.Value].Records).IsEquivalentTo(pin);
-        await Assert.That(layer.RingLook.Opacity).IsEqualTo(AnchorLook.RaisingRingOpacity);
-        await session.TeardownAsync();
     }
 
     [Test]

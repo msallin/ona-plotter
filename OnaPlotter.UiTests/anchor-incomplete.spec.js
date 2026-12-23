@@ -821,6 +821,39 @@ test('a server move while Move is open is what Set keeps: no PUT of the old spot
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
+test('an adjusted radius without an answer is not taken for one changed elsewhere', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const send = await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
+    let radius = null;
+    await page.route(/navigation\/anchor\/maxRadius/, route => {
+        radius = route.request().postDataJSON().value;
+        return route.abort('connectionreset');
+    });
+    const elsewhere = page.locator('.toast-message', { hasText: 'changed elsewhere' });
+
+    await page.goto('map');
+    await waitForMapReady(page);
+    await adjustAnchor(page);
+    await page.locator(PANEL + ' .anchor-edit-chips button[role=radio]:not(.anchor-edit-auto)').last().click();
+    await page.locator(PANEL + ' .anchor-edit-set').click();
+    await expect(page.locator('.toast-message', { hasText: 'Set radius failed' })).toBeVisible();
+    expect(radius).not.toBe(40);
+
+    // The panel is opened anew before the server's word comes.
+    await page.locator(PANEL + ' button', { hasText: 'Close' }).click();
+    await adjustAnchor(page);
+    const radiusCell = page.locator('.anchor-info-row > div', { has: page.locator('.hud-label', { hasText: /^Radius$/ }) });
+    send([{ path: 'navigation.anchor.maxRadius', value: radius }]);
+    await expect(radiusCell.locator('.hud-value')).toContainText(String(radius));
+    await expect(elsewhere).toHaveCount(0);
+
+    // Only that one was ours.
+    send([{ path: 'navigation.anchor.maxRadius', value: radius + 10 }]);
+    await expect(elsewhere).toBeVisible();
+    await assertBlazorErrorNotVisible();
+});
+
 test('Adjust during a move drops the handle and the drag: Set sends no position', async ({ page }) => {
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });

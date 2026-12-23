@@ -10,13 +10,13 @@ namespace OnaPlotter.Engine.Facades;
 // The chart page's features on Engine A, one contract per feature. The
 // facades (GlControls, GlAis, ...) forward each IMap*Js call to the one
 // feature that owns it, with the surface's own signature and meaning (see
-// the IMap*Js documentation), so a lane that brings a feature to the GL
-// chart implements its contract and replaces one line of
+// the IMap*Js documentation), so bringing a feature to the GL
+// chart is an implementation of its contract and one line of
 // GlMapEngineSession's wiring. A surface that is one feature's alone
 // (anchor, editing, marine POI) is its own contract.
 
-/// <summary>Camera, follow, orientation, the keyboard and the range scale
-/// (A2).</summary>
+/// <summary>Camera, follow, orientation, the keyboard and the range
+/// scale.</summary>
 public interface IViewLayer
 {
     Task SetMapOrientationAsync(string mode);
@@ -84,8 +84,8 @@ public interface IAtonLayer
     Task SetAtonsVisibleAsync(bool visible);
 }
 
-/// <summary>Chart tile layers, their order and filter, and night mode
-/// (A3).</summary>
+/// <summary>Chart tile layers, their order and filter, and night
+/// mode.</summary>
 public interface IChartLayers
 {
     Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
@@ -96,7 +96,7 @@ public interface IChartLayers
     Task SetNightModeAsync(bool enabled);
 }
 
-/// <summary>The weather radar tiles (A3).</summary>
+/// <summary>The weather radar tiles.</summary>
 public interface IWeatherLayer
 {
     Task SetWeatherOverlayAsync(string tileUrl, double opacity);
@@ -113,7 +113,7 @@ public interface IWaypointLayer
 }
 
 /// <summary>Notes, region polygons and the new-region circle preview: one
-/// owner (A10b).</summary>
+/// owner.</summary>
 public interface INotesRegionsLayer
 {
     Task AddNoteMarkerAsync(string id, double lat, double lon, string? title, string? description, string? createdAtIso);
@@ -159,7 +159,7 @@ public interface IRadarLayer
 }
 
 /// <summary>How every chart label is drawn: the theme's looks and big
-/// type (<see cref="GlLabelStyle"/>), session-wide rather than a lane's.</summary>
+/// type (<see cref="GlLabelStyle"/>), one for the session.</summary>
 public interface ILabelStyleLayer
 {
     /// <summary>The <c>.map-container.big-type</c> size, on or off.</summary>
@@ -174,25 +174,22 @@ public interface ILabelStyleLayer
 /// What <see cref="GlMapEngineSession"/>'s wiring builds the layers from:
 /// the started engine, the id of the page's element it draws in
 /// (<see cref="MapInitRequest.ElementId"/>), the page's logger, the
-/// engine's label atlas (the host's label metrics: a lane that labels adds
+/// engine's label atlas (the host's label metrics: a layer that labels adds
 /// its source to
 /// <see cref="GlEngineHost.AddLabelSource"/> and draws from
 /// <see cref="Glyphs"/>), and <see cref="Own"/>, which hands a layer's
-/// teardown to the session, so a lane's wiring line is the whole of its
+/// teardown to the session, so a layer's wiring line is the whole of its
 /// wiring.
 /// <code>View = context.Own(new ViewLayer(context.Host)),</code>
 /// The atlas itself belongs to the engine's <see cref="GlMapLifetime"/>,
-/// which releases it after the layers. <see cref="Page"/> is the page's
-/// callbacks (<see cref="MapInitRequest.Callbacks"/>, or
-/// <see cref="UnwiredPageCallbacks"/> when it gave none) and
-/// <see cref="Edits"/> its edit in progress (null: none). <see cref="Popups"/>
-/// is the page's popup host (<see cref="MapInitRequest.Popups"/>, or
-/// <see cref="NoPopupHost"/> when it gave none). <see cref="Notify"/> tells
-/// the helm of something the chart cannot show (a toast; null: nobody).
+/// which releases it after the layers. <see cref="Page"/>,
+/// <see cref="Edits"/> and <see cref="Popups"/> are the page's callbacks,
+/// its edit in progress and its popup host, as in
+/// <see cref="MapInitRequest"/>. <see cref="Notify"/> tells the helm of
+/// something the chart cannot show (a toast).
 /// </summary>
 public sealed record GlMapLayerContext(GlEngineHost Host, string ElementId, ILogger Logger, GlyphAtlas Glyphs,
-    IMapPageCallbacks Page, IEditSessionState? Edits = null, IMapPopupHost? Popups = null,
-    Action<string>? Notify = null)
+    IMapPageCallbacks Page, IEditSessionState Edits, IMapPopupHost Popups, Action<string> Notify)
 {
     private readonly List<IDisposable> _owned = [];
 

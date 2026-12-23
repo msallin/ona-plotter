@@ -319,6 +319,17 @@ public class MarinePoiControllerTests
         await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(before);
     }
 
+    [Test]
+    public async Task AViewReportedAfterThePageLeft_IsNotFetched()
+    {
+        var ctx = WithMarinas();
+        await ctx.Controller.DisposeAsync();
+
+        await ctx.ShowAsync(west: -75);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
+    }
+
     private static Task<MarinePoiAnswer?> Found(params MarinePoi[] pois) =>
         Task.FromResult<MarinePoiAnswer?>(new(pois, Complete: true));
 

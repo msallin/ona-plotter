@@ -8,7 +8,7 @@ namespace OnaPlotter.Engine.Facades;
 /// page attaches it before the engine starts, so it forwards to the host its
 /// session hands it: none before the start and after the page leaves
 /// (<see cref="NoRadarHost.NotStarted"/>: a start reports false, as for a
-/// map that is not ready, with no reason, so the manager retries quietly),
+/// map that is not ready, so the manager retries quietly),
 /// the wired radar layer's while the engine runs
 /// (<see cref="Follow"/>, <see cref="Release"/>). It forwards the stream
 /// states of the host it follows only, and holds nothing of an engine after
@@ -37,8 +37,6 @@ public sealed class GlRadarHost : IRadarOverlayHost
     /// <summary>The engine is gone: back to <see cref="NoRadarHost.NotStarted"/>.
     /// Idempotent.</summary>
     public void Release() => Follow(NoRadarHost.NotStarted);
-
-    public string? Unavailable => _current.Unavailable;
 
     public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default) =>
         _current.StartOverlayAsync(cfg, ct);

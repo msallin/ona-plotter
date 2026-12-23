@@ -8,7 +8,7 @@ namespace OnaPlotter.Services.Bench;
 /// <see cref="BenchRunner"/>: which engine and page, the map element (the
 /// input probe's target and the measured viewport) and the engine's
 /// surfaces the run drives. Built only from engine-neutral contracts, so
-/// one runner measures Leaflet, Engine A and MapLibre alike.
+/// one runner measures Leaflet and Engine A alike.
 /// </summary>
 /// <param name="Engine">The engine under test; its stored spelling
 /// (<see cref="MapEngine.ToStored"/>) is the result's <c>engine</c>.</param>

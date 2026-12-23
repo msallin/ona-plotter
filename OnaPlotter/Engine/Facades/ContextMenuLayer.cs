@@ -53,11 +53,11 @@ public sealed class ContextMenuLayer : IDisposable
     private readonly IEditSessionState _edits;
     private readonly IPageOverlay? _overlay;
 
-    public ContextMenuLayer(GlEngineHost host, PageCalls page, IEditSessionState? edits = null, IPageOverlay? overlay = null)
+    public ContextMenuLayer(GlEngineHost host, PageCalls page, IEditSessionState edits, IPageOverlay? overlay)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _page = page ?? throw new ArgumentNullException(nameof(page));
-        _edits = edits ?? NoEdit.Instance;
+        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
         _overlay = overlay;
         _host.Gesture += OnGesture;
     }
@@ -104,10 +104,4 @@ public sealed class ContextMenuLayer : IDisposable
     public void Dispose() => _host.Gesture -= OnGesture;
 
     private readonly record struct Menu(double Lat, double Lon, double X, double Y, double MapHeight, double MetersPerPixel);
-
-    private sealed class NoEdit : IEditSessionState
-    {
-        public static readonly NoEdit Instance = new();
-        public bool IsActive => false;
-    }
 }

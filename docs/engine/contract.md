@@ -303,8 +303,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     free rectangle has 200 px on both sides, the fit takes the whole chart,
     with 40 px on all sides, and the HUD may cover part of it. A card that
     comes later moves nothing.
-  - The zoom steps are ± the camera's step (`ZoomByStep`, 0.5 on the
-    chart) and ± levels (`ZoomByLevels`), snapped to the step. They pivot
+  - The zoom steps are ± the camera's step (`ZoomByStepAsync`, 0.5 on the
+    chart) and ± levels (`ZoomByLevelsAsync`), snapped to the step. They pivot
     on the centre, or the anchor while following. A press during a zoom
     steps on from its target.
   - The place search flies 600 ms to at least zoom 12.
@@ -618,11 +618,12 @@ same before the next batch.
   It holds one entry per distinct (text, `LabelLook`), drawn by the
   browser's text engine at the device pixel ratio. `GlMapLifetime.Start`
   makes one per engine, attaches it (`Attach(host)`: the Glyphs phase, no
-  host edit, and `ContextRestored`), gives it to the bench, and releases
+  host edit, and `ContextRestored`), and releases
   it after the facade's layers and before the host. The chart session
   starts with `placesLabels: true`, so the atlas is the host's label
-  metrics and a lane that labels only adds its source; the layers reach it
-  as `GlMapLayerContext.Glyphs`. The History map places no labels (no
+  metrics and a layer that labels only adds its source; the layers reach it
+  as `GlMapLayerContext.Glyphs`. The bench scene, created by the first
+  bench call, labels its icons from it. The History map places no labels (no
   placer). See `GlMapEngineSessionTests` and `GlHistoryMapTests`.
 - **Per frame.** When the source set or a `LabelVersion` changed, it reads
   the placer's sources (and the sources added to it directly, which it
@@ -722,7 +723,7 @@ same before the next batch.
   empty slots.
 - **iOS.** Every canvas is released (`width = height = 0`) before the call
   returns, and no texture side exceeds `MAX_TEXTURE_SIZE`.
-- **Drawing placed labels.** A lane draws its placed labels through
+- **Drawing placed labels.** A layer draws its placed labels through
   `PlacedLabelBatch` (one per source, written from a Labels stage): a
   `GlyphTexture` quad per label at its placed box in `SceneSlot.Labels`,
   the pending fallback above, and a leader per moved label
@@ -952,7 +953,7 @@ same before the next batch.
   double, narrowed once; it allocates nothing. Pane filters also touch
   the pane's transparent pixels; the chain only touches drawn fragments,
   so a non-zero alpha offset (`m[19]`) does not fill the gaps.
-- **Who sets it.** WP-A3 (`Layers/Charts/SlotColorFilters`), where the
+- **Who sets it.** The charts (`Layers/Charts/SlotColorFilters`), where the
   Leaflet chart sets its CSS filters: the chart filter, then the night
   chain, on `BaseCharts` and `ChartOverlays` (`applyChartFilter` on every
   chart layer, then the pane's night filter); the night chain alone on
@@ -1295,6 +1296,13 @@ Nothing allocates per call. Spans are valid only during the call.
   loss are stale.
 - **Health** (`IMapEngineHealth`):
   - `FirstFrame` on the first draw with a visible viewport;
+  - `Settled` once, `GlMapLifetime.SettleTime` (20 s) after `FirstFrame`,
+    or as soon as the page is hidden or left after it; never after
+    `Failed`. It clears the boot counter
+    (`MapEngineBootGuard.RecordSettledAsync`), so an engine that draws and
+    then takes the tab down (memory) still counts as a failed boot. The
+    chart and History share the one counter: a good boot of either clears
+    the other's failed ones;
   - `ContextLost`/`ContextRestored` once the engine has stopped or
     restored itself;
   - `TilesStalled` once, when requests are in flight and none completed
@@ -1310,18 +1318,25 @@ Nothing allocates per call. Spans are valid only during the call.
   restore deadline) is recorded by `MapEngineBootGuard.RecordFailureAsync`:
   a persisted choice reverts to Leaflet for the next boot; an override
   boot changes nothing.
-  - **Chart:** the page toasts `MapEngineFactory.FellBackMessage` and
-    reloads straight into Leaflet (`MapEngine.LeafletFallbackUri`): an
-    override boot reloads without `mapEngine=gl`, a saved choice through
-    `?mapEngine=leaflet&rollback=1`. Neither asks for GL, a second failure
+  - **Chart:** `MapSurfaces.OnFallback` gets the reload. The Map page
+    makes it at once, unless a route or region is being edited or its save
+    is under way (`EditHoldsReload`): then a pinned toast says that the
+    chart has stopped, the edit can still be saved or discarded, and the
+    reload follows it (`EngineFallbackHold`). It toasts
+    `MapEngineFactory.FellBackMessage` and reloads straight into Leaflet (`MapEngine.LeafletFallbackUri`): an
+    override boot through `?mapEngine=leaflet`, which changes no setting,
+    a saved choice through `?mapEngine=leaflet&rollback=1`. Both name
+    Leaflet, so a saved GL can't start again there; a second failure
     in the same run reloads nothing, and a page that already left reloads
     nothing.
   - **History:** a toast ("failed to start" when it never drew, else
     "stopped drawing"); the next boot of a saved choice is Leaflet.
 
   See `MapEngineFactoryTests` and `GlMapEngineSessionTests`.
-- The error bar's rollback link (`?mapEngine=leaflet&rollback=1`) is the
-  only thing that persists Leaflet.
+- What persists Leaflet: the helm's choice in Settings, the rollback
+  address (`?mapEngine=leaflet&rollback=1`: the error bar's link and the
+  reload above), `RecordFailureAsync`, and a start after `MaxFailedBoots`
+  (2) boots that never settled. A plain `?mapEngine=leaflet` doesn't.
 
 ### 9.1 The Map page's reset (`MapEngineReset`, `Map.EngineReset.razor.cs`)
 
@@ -1350,80 +1365,63 @@ Nothing allocates per call. Spans are valid only during the call.
 - **On restore:**
   - `ContextLost` drops and the page re-renders the chart back in the
     restore callback. The re-push runs after a yield, outside the engine's
-    callback, in `MapEngineReset.Order` (`MapEngineResetTests` pins it), each
-    step only for the reset kinds that run it (below):
+    callback, in `MapEngineReset.Order` (`MapEngineResetTests` pins it):
     1. `Distress`: the active MOB pins
        (`MapResourceController.ResetActiveMobsAsync`, remove-then-add);
     2. `Ais`: a full snapshot (`AisLayerController.ResetAsync`), with the
        distress beacons;
-    3. `ControlState`: `MapControlStateReplay`;
+    3. `ControlState`: `MapControlStateReplay`, the global state no
+       setting holds;
     4. `DisplaySettings`: `MapDisplaySettingsController.PushAllAsync`,
        every display setting as Settings has it now, whatever was sent
        before the loss;
     5. `OwnShip`: the frame caches are forgotten
        (`MapFrameBuilder.InvalidateRenderer`, the last sent frame), and a
        frame is sent now;
-    6. `Anchor` (re-creation only): `ServerAnchorController.ResetAsync`
-       (the watch, a pending raise's look and a live radius preview), then
-       the move handle (`_anchorMoveActive`);
-    7. `Radar` (re-creation only): `RadarOverlayManager.ResetAsync`, only
-       while an overlay runs (a restart reopens its spoke sockets);
-    8. `Routes`: the enabled saved routes, except the one the active
+    6. `Routes`: the enabled saved routes, except the one the active
        overlay draws (`ActiveRouteController.SuppressesSavedRoute`, the
        rule `ToggleRoute` uses too), then the edit's hide of the active
        overlay, then `ActiveRouteController.ResetAsync`;
-    9. `Resources`: `MapResourceController.ResetRestAsync`, then the
+    7. `Resources`: `MapResourceController.ResetRestAsync`, then the
        region dialog's circle preview;
-    10. `Marks`: AtoNs and marine POIs;
-    11. `Overlays`: the weather and the server track;
-    12. `LocalTrail` (re-creation only): the local trail seeded again from
-        the track buffer, while the server track's layer is on;
-    13. `Charts`: `ChartLayerController.ResetAsync`. It comes last because
+    8. `Marks`: AtoNs and marine POIs;
+    9. `Overlays`: the weather and the server track;
+    10. `Charts`: `ChartLayerController.ResetAsync`. It comes last because
         it settles only once every chart loop is back in line.
   - Each step is idempotent, and does nothing while its controller does
     not exist yet. A step that throws is logged once until it next
     succeeds, and the next step still runs.
   - The steps' rules are `MapPageResetSteps` (`MapPageResetStepsTests`):
     which controllers each step reaches, the order inside a step, and
-    the conditions (radar running, server track on, circle preview,
-    anchor move). The page answers its `IMapResetPage`, one
+    the conditions (an active route's edit, the circle preview). The page answers its `IMapResetPage`, one
     controller call per member, and a page that is not live (going, map
     not up) runs nothing.
   - A restore during a reset runs `Distress` at once, beside the running
     step, and the pass starts again from `Distress` at its next step
     boundary. A loss during a reset stops the pass at the next boundary;
     its restore runs a new one.
-- **Reset kinds** (`MapEngineResetKind`, `MapEngineReset.RunsOn`):
-  - `ContextRestored`, a GPU context loss and its restore (a reinit
-    included). Engine A's layers keep their own state through it (§9,
-    §10.0 to §10.5). It skips every step whose re-push would start over
-    what a layer kept:
-    - `Anchor`: `ServerAnchorController.ResetAsync` would start a new
-      watch, with a new swing trail, no preview and move mode dropped
-      (§10.4);
-    - `Radar`: a restart closes and reopens the spoke sockets, where the
-      layer keeps its streams and its picture in C# and uploads it whole
-      in the restore's first frame (§10.5; `GlRadarLayerTests`);
-    - `LocalTrail`: a seed replaces the trail drawn.
+- **What a reset must not start over.** Engine A's layers keep their own
+  state through a context loss (§9, §10.0 to §10.5), a reinit included, so
+  every step lands on the records the layers hold and changes nothing,
+  except the MOB pin, which is removed and added again (its raise time
+  kept):
+  - the AIS and mark snapshots are equal (§10.1, §10.2);
+  - a chart's remove-and-add redraws nothing (§10.0);
+  - the weather is the same URL;
+  - the setters of the replay and the display settings take the same
+    values, a chart filter being previewed included;
+  - the own-ship frame and the server track re-seed the same records
+    (§10.3);
+  - the resource and route adds skip ids already held.
 
-    Every step it runs lands on the records the layers hold and changes
-    nothing, except the MOB pin, which is removed and added again (its
-    raise time kept):
-    - the AIS and mark snapshots are equal (§10.1, §10.2);
-    - a chart's remove-and-add redraws nothing (§10.0);
-    - the weather is the same URL;
-    - the replay's setters take the same values;
-    - the own-ship frame and the server track re-seed the same records
-      (§10.3);
-    - the resource and route adds skip ids already held.
-  - `EngineRecreated`, a new engine session whose layers start empty:
-    every step. Nothing asks for it yet, because changing the engine
-    reloads the page.
-  - A re-creation asked during a restore's pass widens the pass that
-    starts over. A pass still owed is never narrowed.
-  - **Rule for a new step or layer:** if the layer keeps its state across
-    a context loss and the re-push would start that state over, the step
-    runs on `EngineRecreated` only.
+  **Rule for a new step or layer:** a re-push that would start a layer's
+  state over gets no step. So the page does not re-push:
+  - the anchor watch, whose layer keeps the swing trail, a radius preview
+    and the move mode (§10.4);
+  - the radar, whose layer keeps its streams and its picture in C# and
+    uploads it whole in the restore's first frame (§10.5;
+    `GlRadarLayerTests`);
+  - the local trail, where a seed replaces the trail drawn.
 - **What only the engine holds.** The page does not re-push:
   - the search pin (`ViewLayer` holds it, `SearchPinLayer` draws it);
   - an edit's geometry (route, polygon or measure points): `EditLayer`'s
@@ -1601,9 +1599,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ## 10. The chart page (`GlMapEngineSession`)
 
-- **Availability.** `MapEngine.RunsOn(Gl, Chart)` is true only for a
-  `?mapEngine=gl` override. A saved GL choice boots Leaflet on `/map` and
-  GL on `/history` (`MapEngineBootGuardTests`).
+- **When it runs.** For a saved GL choice (the Settings picker) or a
+  `?mapEngine=gl` override, on `/map` as on `/history`; else Leaflet
+  (`MapEngineBootGuardTests`).
 - **Facades.** Each `IMap*Js` method forwards to the one feature contract
   that owns it (`GlMapLayers.cs`), with the surface's own signature (a call
   that several features take, as night mode the charts and the track
@@ -1631,9 +1629,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - The page hands itself in `MapInitRequest.Callbacks`, with the edits
     that own the presses in `MapInitRequest.Edits` (§3.3c). `GlMapLayerContext.Page` and `.Edits`
     carry them into the wiring.
-  - Without callbacks the session uses `UnwiredPageCallbacks`, which
-    logs each callback once at Debug. Leaflet uses the page's
-    `DotNetObjectReference` instead.
+  - Leaflet uses the page's `DotNetObjectReference` instead.
   - The page's `visibility.js` raises the visibility callbacks on every
     engine, and no GL layer calls them. The GL radar follows the tab
     through its own `IPageVisibility`.
@@ -1651,10 +1647,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   every engine's controls and AIS surface in `StateRecordingControls` and
   `StateRecordingAis`, so both engines record the same state.
 - **Radar** is on the chart (§10.5). The app's radar host is the
-  session's `GlRadarHost`; a wiring without the radar layer answers
-  through `NoRadarHost.NoEngine`, which opens nothing and names its reason
-  (`IRadarOverlayHost.Unavailable`); the manager retries and shows it once
-  per session as a warning toast and as the NO OVERLAY chip.
+  session's `GlRadarHost`.
 - **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
   builds no zoom buttons there (the topbar has them, `data-ona-zoom-in` /
   `data-ona-zoom-out`); it marks the
@@ -1674,12 +1667,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   are drawn in the first frame after it. The own boat's fix reaches it
   through `WaypointLayer.SetBoatPosition` (`IOwnPositionListener`), which
   the own-ship layer feeds with every fix. See `WaypointLayerTests`.
-- **Per frame** the session adds the bench scene's stage and the feature
+- **Per frame** the session runs the feature
   layers' stages (the view's: its animator, an Input stage; the own ship's,
   its track's, the range scale's, the anchor's, the routes', the regions',
   the notes', the circle preview's, the search pin's and the edit tools':
   Layers stages; the anchor's, the waypoints' and the routes' label writers,
-  the edit tools' drawing and the theme colours of §10.8: Labels stages); steady frames and 1 Hz fixes allocate
+  the edit tools' drawing and the theme colours of §10.8: Labels stages),
+  and the bench scene's once a bench call created it; steady frames and 1 Hz fixes allocate
   nothing (`GlMapEngineSessionTests`,
   `GlAisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
   `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests`,
@@ -1699,7 +1693,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the chart, `ChartNativeZoomCalibrator`, the `chartDownshift.js` rule).
   Zoom coercion, bounds (`[west, south, east,
   north]`) and the antimeridian are `ChartTileSource`'s. A new chart is at
-  z 50; `SetChartLayerOrder` sets 50 + its rank (unknown ids skipped), ties
+  z 50; `SetChartLayerOrderAsync` sets 50 + its rank (unknown ids skipped), ties
   in add order. Opacities are `ChartStack`'s, redone on every add, removal
   and reorder, as whole-layer tints. The active chart is the top base
   chart.
@@ -1729,7 +1723,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `TimeProvider` and staged like any frame, since RainViewer's URL names
   no time and the engine keeps tiles Leaflet would drop. `Coverage` is
   the staged frame's progress.
-- **Filter and night.** `SetChartFilter` takes `ChartFilter.Format`'s
+- **Filter and night.** `SetChartFilterAsync` takes `ChartFilter.Format`'s
   string, read back by `ChartFilter.TryParse` (`TryParse(Format(x))` is
   `x` clamped); a string that does not parse is no filter, with one
   warning until a good one. Both are slot chains (§5.5).
@@ -1957,8 +1951,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 - **`AnchorLayer`** is the chart's `IMapAnchorJs` (its own line in `Wire`,
   made before the own ship, which feeds it as an `IOwnPositionListener`).
-  `ServerAnchorController` and the anchor alarms are unchanged: the alarms
-  read `NavigationData`, whatever the chart draws.
+  The anchor alarms read `NavigationData`, whatever the chart draws.
 - **State, not commands.** The facade sets state (the anchor, its radius,
   incomplete, previewing, raising, move mode, the fixes); the look is a
   pure function of it (`AnchorLook`), written in the next Layers stage, and
@@ -2033,7 +2026,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   and later moves are ignored. Move mode off puts a drag the page never
   read back where the page last placed it (`SetAnchorAsync`,
   `SetAnchorPositionAsync`), so an uncommitted drag is not left on the
-  chart; one it read (the commit) stays until the server's echo moves it.
+  chart; one it read (the commit) stays until the page next places the
+  anchor.
   `SetAnchorPositionAsync` moves the watch, keeps the trail, and in move
   mode takes the handle along and drops the drag, as Leaflet does: the
   moved position reads null until the helm drags again, so a Set never
@@ -2045,8 +2039,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   re-uploads the watch, a preview circle and a dragged anchor as they were
   (the rebuilt atlas rewrites the pin and the handle), and a call while
   lost is drawn after the restore. The GL chart needs no re-push from the
-  page; `ServerAnchorController.ResetAsync` would start a new watch (a new
-  trail, no move mode).
+  page; one would start a new watch (a new trail, no move mode).
 - **Costs**: idle, panning and copy-change frames, 1 Hz fixes (with a
   trail at its cap sampling and trimming), raise toggles and drag moves
   (armed and incomplete) allocate nothing (`AnchorLayerTests`,
@@ -2060,13 +2053,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   (`IRadarLayer.Overlays`). The page attaches the app's radar host before
   the engine starts, so the session's host is a `GlRadarHost` that forwards
   to the host the session hands it: `NoRadarHost.NotStarted` before the
-  start and after the page leaves (a start reports false with no reason,
-  so the manager retries quietly, with no NO OVERLAY chip or toast), the
+  start and after the page leaves (a start reports false, so
+  the manager retries quietly, with no chip or toast), the
   wired layer's `Overlays` while the engine runs (`Follow` after the
   layers open, `Release` in `MarkDisposed` and after a start that failed,
-  so the app's singleton host holds nothing of a gone engine). A wiring
-  without the radar layer answers through `NoRadarHost.NoEngine` (the
-  reason, one warning toast, the NO OVERLAY chip). The radar reads the
+  so the app's singleton host holds nothing of a gone engine). The radar reads the
   page's frame through `RadarFrameTap` inside the view's tap: the fix (none
   while it is stale) and `FramePos.HeadingTrueRad`, as Leaflet's
   `updatePosition` feeds `setBoatState`. So the radar spans three lines of
@@ -2206,15 +2197,15 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 ### 10.6 Popups and tooltips (`Engine/Facades/Popups`, `MapPopupHost`)
 
 - **Wiring.** `MapPopupLayer` is one line in `Wire`, after the layers it
-  reads: the page's host (`MapInitRequest.Popups`, `GlMapLayerContext.Popups`;
-  `NoPopupHost` without one), the popup frame
+  reads: the page's host (`MapInitRequest.Popups`, `GlMapLayerContext.Popups`),
+  the popup frame
   (`BrowserPage.PopupFrame`: `GlPopupFrame` over `js/gl/glPopup.js` in the
   browser, which takes the host in the `.map-viewport` of
   `GlMapLayerContext.ElementId`; `NoPopupFrame` in tests), the view (its animator and follow
   state), the page's edits, and one `IPopupSource` per layer with popups:
   `OwnBoatPopups`, `AisPopups`, `WaypointPopups`, `MarkPopups.Atons`,
   `MarkPopups.MarinePois`, `NotePopups`, `RegionPopups` (§10.8) and
-  `RoutePopups` (§10.7). A lane whose layer has popups adds its source to
+  `RoutePopups` (§10.7). A layer with popups adds its source to
   that list; a source that opens popups by itself is an `IPopupOpener`:
   `AisPopups` on `FocusVesselAsync` (Leaflet's `focusVessel`), `NotePopups`
   on `OpenNotePopupAsync`, `RegionPopups` on `FocusRegionAsync`.
@@ -2749,9 +2740,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ## 12. Test rules for the engine
 
-- Allocation asserts go through `Allocations` (`MinOf` where the action
-  repeats, `In` for one measured stretch).
-- Wall-clock budgets are `[Category(TestCategories.Perf)]`.
+- Tests are functional: they check what is drawn, sent or reported.
+  Allocating nothing per steady frame is a design goal, kept in the code
+  and in review; no test asserts allocated bytes or wall-clock time.
 - No test sleeps or polls the wall clock. Tests drive frame time as plain
   numbers and async time with `FakeTimeProvider`, and they await what the
   code dispatched (`GlHistoryMap.CallbacksRun`).

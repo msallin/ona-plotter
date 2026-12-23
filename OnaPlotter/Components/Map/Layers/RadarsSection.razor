@@ -91,8 +91,7 @@
         new Dictionary<string, RadarCapabilities?>();
     /// <summary>Spoke-stream state per radar with an open or opening
     /// overlay (<see cref="RadarOverlayManager.SpokeStreamStates"/>, which
-    /// holds nothing for an overlay that is off, except NO OVERLAY on a
-    /// chart engine without radar); drives the NO DATA / NO HDG /
+    /// holds nothing for an overlay that is off); drives the NO DATA / NO HDG /
     /// NO OVERLAY chip.</summary>
     [Parameter] public IReadOnlyDictionary<string, string> StreamStates { get; set; } =
         new Dictionary<string, string>();

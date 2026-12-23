@@ -35,11 +35,6 @@ public class RouteLayerTests
     private static readonly Rgba Bearing = Rgba.FromPacked(unchecked((int)0xffd4b606));
     private static readonly Rgba Slate = Rgba.FromPacked(unchecked((int)0xff8b7464));
 
-    private sealed class Edits : IEditSessionState
-    {
-        public bool IsActive { get; set; }
-    }
-
     private sealed class Rig
     {
         public Rig(double lat = Lat, double lon = Lon, int zoom = 14, bool reducedMotion = true, double width = 1024, double height = 768)
@@ -48,9 +43,9 @@ public class RouteLayerTests
             Bridge.Colors[RouteLayer.RouteToken] = Route.Packed;
             Bridge.Colors[RouteLayer.PassedToken] = Slate.Packed;
             Bridge.Colors[OwnShipColors.BearingToken] = Bearing.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), gridPhaseMs: 0, notify: Notices.Add);
-            Session.InitAsync(new MapInitRequest("mapDiv", lat, lon, zoom, new object(), false, new MapInitOptions(23, ["#000"]),
-                Callbacks: PageCalls, Edits: EditState, Popups: Page)).GetAwaiter().GetResult();
+            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
+            Session.InitAsync(TestMapInit.At(lat, lon, zoom,
+                callbacks: PageCalls, edits: EditState, popups: Page)).GetAwaiter().GetResult();
             Run();
         }
 
@@ -58,8 +53,8 @@ public class RouteLayerTests
         public RecordingLogger<RouteLayerTests> Log { get; } = new();
         public List<string> Notices { get; } = [];
         public FakeMapPageCallbacks PageCalls { get; } = new();
-        public MapPopupLayerTests.FakePopupHost Page { get; } = new();
-        public Edits EditState { get; } = new();
+        public FakePopupHost Page { get; } = new();
+        public FakeEditSession EditState { get; } = new();
         public GlMapEngineSession Session { get; }
         public GlEngineHost Host => Session.Host!;
         public MapCamera Camera => Host.Camera;
@@ -151,9 +146,9 @@ public class RouteLayerTests
 
         /// <summary>A popup layer of the routes alone, its boxes measured and
         /// placed through a fake page (the session's own has none).</summary>
-        public (MapPopupLayer Layer, MapPopupLayerTests.FakePopupHost Page, MapPopupLayerTests.FakePopupFrame Frame) Placing()
+        public (MapPopupLayer Layer, FakePopupHost Page, MapPopupLayerTests.FakePopupFrame Frame) Placing()
         {
-            var (page, frame) = (new MapPopupLayerTests.FakePopupHost(), new MapPopupLayerTests.FakePopupFrame());
+            var (page, frame) = (new FakePopupHost(), new MapPopupLayerTests.FakePopupFrame());
             return (new MapPopupLayer(Host, page, frame, Log, (ViewLayer)Session.Layers.View, EditState, [new RoutePopups(Layer)]), page, frame);
         }
 

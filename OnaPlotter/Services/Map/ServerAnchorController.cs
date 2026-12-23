@@ -136,28 +136,6 @@ public sealed class ServerAnchorController
     public void CancelRaisePending() => _raisePendingUtc = null;
 
     /// <summary>
-    /// The renderer lost what it drew: re-draws the server anchor as this
-    /// controller last pushed it (position, radius), with the "incomplete"
-    /// styling when the radius isn't armed yet and the "raising" dim while
-    /// a raise awaits the server, and a live preview on top. Retained
-    /// state; nothing is sent while no anchor is drawn. Idempotent.
-    /// <para>The swing trail starts afresh. The move-mode handle is the
-    /// page's (<c>_anchorMoveActive</c>), which re-applies it after this
-    /// call.</para>
-    /// <para>For an engine that comes back empty only
-    /// (<c>MapEngineResetKind.EngineRecreated</c>): after a context restore
-    /// the GL anchor layer still holds the watch, and this call would start
-    /// a new one.</para>
-    /// </summary>
-    public async Task ResetAsync()
-    {
-        if (!_serverAnchorDrawn) return;
-        await _anchorJs.SetAnchorAsync(_lastPushedLat, _lastPushedLon, _lastPushedRadius, _incompletePushed);
-        if (_raisePendingUtc is not null) await _anchorJs.SetAnchorRaisingAsync(true);
-        if (_previewRadius is { } preview) await _anchorJs.UpdateAnchorRadiusAsync(preview);
-    }
-
-    /// <summary>
     /// Shows <paramref name="radiusMeters"/> on the ring as a preview (no
     /// PUT) until <see cref="EndPreviewAsync"/> or a raise. Drawn at once
     /// when the anchor is on the chart, else with the anchor's first draw;

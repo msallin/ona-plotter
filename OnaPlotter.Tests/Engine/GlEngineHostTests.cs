@@ -850,7 +850,7 @@ public class GlEngineHostTests
     }
 
     [Test]
-    public async Task Hover_Follows_Mouse_And_Pen_Moves_Without_Buttons_And_Ends_On_Leave()
+    public async Task Hover_Follows_Mouse_Moves_Without_Buttons_Only_And_Ends_On_Leave()
     {
         var rig = new Rig();
         rig.Settle();
@@ -861,11 +861,34 @@ public class GlEngineHostTests
         rig.Bridge.Pointer(PointerEventType.Move, 1, 11, 21, PointerKind.Mouse, buttons: 0);
         rig.Bridge.Frame();
         rig.Bridge.Pointer(PointerEventType.Move, 5, 50, 50, PointerKind.Touch, buttons: 1);
+        rig.Bridge.Pointer(PointerEventType.Move, 6, 60, 60, PointerKind.Pen, buttons: 0);
         rig.Bridge.Frame();
         rig.Host.OnPointerLeave(rig.Bridge.Clock);
         rig.Bridge.Frame();
 
         await Assert.That(hovers).IsEquivalentTo(new ScreenPoint?[] { new ScreenPoint(11, 21), null }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Mouse_That_Left_Before_Its_Moves_Were_Drawn_Hovers_Nowhere_Until_It_Is_Back(bool back)
+    {
+        var rig = new Rig();
+        rig.Settle();
+        ScreenPoint? hover = null;
+        rig.Host.HoverChanged += p => hover = p;
+
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 10, 20, PointerKind.Mouse, buttons: 0);
+        rig.Host.OnPointerLeave(rig.Bridge.Clock);
+        if (back) rig.Bridge.Pointer(PointerEventType.Move, 1, 30, 40, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        await Assert.That(hover).IsEqualTo(back ? new ScreenPoint(30, 40) : null);
+
+        // The next frame's moves count again.
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 11, 21, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        await Assert.That(hover).IsEqualTo(new ScreenPoint(11, 21));
     }
 
     [Test]

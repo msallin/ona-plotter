@@ -12,8 +12,8 @@ namespace OnaPlotter.Services.Map;
 /// "wire a list to the map and let the helm hide/show it" facade.
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available; <see cref="ResetAsync"/>
-/// after the chart engine lost its state. Disposal via the wrapper's
+/// once the JS module reference is available; <see cref="ResetActiveMobsAsync"/>
+/// and <see cref="ResetRestAsync"/> after the chart engine lost its state. Disposal via the wrapper's
 /// MarkDisposed.
 /// </summary>
 public sealed class MapResourceController
@@ -23,9 +23,8 @@ public sealed class MapResourceController
     private bool _notesVisible = true;
     private bool _regionsVisible = true;
 
-    /// <summary>Whether the notes layer is currently shown. Bound by
-    /// the Layers panel checkbox.</summary>
-    public bool NotesVisible => _notesVisible;
+    /// <summary>Whether the notes layer is currently shown (tests).</summary>
+    internal bool NotesVisible => _notesVisible;
 
     /// <summary>Whether the regions layer is currently shown.</summary>
     public bool RegionsVisible => _regionsVisible;
@@ -59,20 +58,29 @@ public sealed class MapResourceController
     }
 
     /// <summary>
-    /// The renderer lost what it drew: re-draws the page's current
-    /// waypoints, notes and regions, honouring the hidden notes and
-    /// regions layers. Active MOB waypoints go first, so the person in
-    /// the water is back on the chart before anything else is sent, and
-    /// they go remove-then-add: the renderer skips adding an id it still
-    /// holds, and the MOB pin must be drawn even by a layer that kept its
-    /// id map through the reset.
-    /// <para>Page-driven, not retained: the page owns these lists. They are
-    /// copied before the first await (see <see cref="DrawAllAsync"/>); the
-    /// copies and the marker arguments are the only allocations. Idempotent:
-    /// a second call re-sends the same markers, and adding one that exists is
-    /// a no-op in the renderer.</para>
+    /// First step after the renderer lost what it drew: every active MOB
+    /// pin, so the person in the water is back on the chart before anything
+    /// else is sent. Remove-then-add: the renderer skips adding an id it
+    /// still holds, and the pin must be drawn even by a layer that kept its
+    /// id map through the reset. <see cref="ResetRestAsync"/> draws the rest
+    /// once the safety picture is back (<see cref="MapEngineReset"/>).
+    /// <para>The page owns the list; it is copied before the first await
+    /// (see <see cref="DrawAllAsync"/>). Idempotent.</para>
     /// </summary>
-    public async Task ResetAsync(
+    public async Task ResetActiveMobsAsync(IEnumerable<SignalkWaypoint> waypoints)
+    {
+        foreach (var wp in waypoints.ToArray())
+            if (wp.IsMob && wp.IsMobActive) await RedrawWaypointAsync(wp);
+    }
+
+    /// <summary>
+    /// Second step after the renderer lost what it drew: every waypoint but
+    /// an active MOB (which <see cref="ResetActiveMobsAsync"/> drew), then
+    /// the notes and regions unless their layer is hidden. Copied before the
+    /// first await, as there. Idempotent: adding a marker that exists is a
+    /// no-op in the renderer.
+    /// </summary>
+    public async Task ResetRestAsync(
         IEnumerable<SignalkWaypoint> waypoints,
         IEnumerable<SignalkNote> notes,
         IEnumerable<SignalkRegion> regions)
@@ -81,48 +89,10 @@ public sealed class MapResourceController
         var noteSnapshot = _notesVisible ? notes.ToArray() : [];
         var regionSnapshot = _regionsVisible ? regions.ToArray() : [];
 
-        await RedrawActiveMobsAsync(waypointSnapshot);
-        await AddTheRestAsync(waypointSnapshot, noteSnapshot, regionSnapshot);
-    }
-
-    /// <summary>
-    /// The first half of <see cref="ResetAsync"/>, on its own: every
-    /// active MOB pin, remove-then-add. The Map page's engine reset runs it
-    /// before anything else (<c>MapEngineReset</c>: distress first), then
-    /// <see cref="ResetRestAsync"/> once the safety picture is back. The
-    /// list is copied before the first await; the copy is the only
-    /// allocation beyond the marker arguments. Idempotent.
-    /// </summary>
-    public Task ResetActiveMobsAsync(IEnumerable<SignalkWaypoint> waypoints) =>
-        RedrawActiveMobsAsync(waypoints.ToArray());
-
-    /// <summary>
-    /// The second half of <see cref="ResetAsync"/>: every waypoint but an
-    /// active MOB (which <see cref="ResetActiveMobsAsync"/> drew), then the
-    /// notes and regions, honouring the hidden layers. Copied before the
-    /// first await, as <see cref="ResetAsync"/>. Idempotent.
-    /// </summary>
-    public Task ResetRestAsync(
-        IEnumerable<SignalkWaypoint> waypoints,
-        IEnumerable<SignalkNote> notes,
-        IEnumerable<SignalkRegion> regions) =>
-        AddTheRestAsync(
-            waypoints.ToArray(),
-            _notesVisible ? notes.ToArray() : [],
-            _regionsVisible ? regions.ToArray() : []);
-
-    private async Task RedrawActiveMobsAsync(SignalkWaypoint[] waypoints)
-    {
-        foreach (var wp in waypoints)
-            if (wp.IsMob && wp.IsMobActive) await RedrawWaypointAsync(wp);
-    }
-
-    private async Task AddTheRestAsync(SignalkWaypoint[] waypoints, SignalkNote[] notes, SignalkRegion[] regions)
-    {
-        foreach (var wp in waypoints)
+        foreach (var wp in waypointSnapshot)
             if (!(wp.IsMob && wp.IsMobActive)) await AddWaypointAsync(wp);
-        foreach (var n in notes) await AddNoteAsync(n);
-        foreach (var r in regions) await AddRegionAsync(r);
+        foreach (var n in noteSnapshot) await AddNoteAsync(n);
+        foreach (var r in regionSnapshot) await AddRegionAsync(r);
     }
 
     // Waypoints have nullable lat/lon on the model; guard each even

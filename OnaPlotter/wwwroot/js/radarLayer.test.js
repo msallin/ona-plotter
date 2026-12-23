@@ -85,7 +85,7 @@ test('teardown closes every spoke socket and disposes every map host', () => {
     assert.equal(open().length, 2);
     radar.tearDownAllRadarOverlays();
     assert.equal(open().length, 0);
-    assert.equal(radar.getActiveRadarCount(), 0);
+    assert.equal(radar._internal.activeRadarCount(), 0);
     for (const host of [a.mapHost, b.mapHost]) {
         assert.deepEqual(host.calls.filter(c => c[0] === 'dispose'), [['dispose']]);
     }
@@ -178,7 +178,7 @@ test('a ring refresh that throws drops the overlay', (t) => {
     radar.setBoatState(10, 20, 0);
     try {
         radar.setRangeRingsConfig(true, 4);
-        assert.equal(radar.getActiveRadarCount(), 0);
+        assert.equal(radar._internal.activeRadarCount(), 0);
         assert.equal(open().length, 0, 'its socket is closed');
         assert.equal(states.at(-1), 'dropped', 'C# learns the overlay is gone');
     } finally {
@@ -197,7 +197,7 @@ test('a ring refresh skips overlays whose map is gone', () => {
         radar.setRangeRingsConfig(true, 3);
         radar.setRadarRingColor('#123456');
         assert.equal(dead.calls.length, before, 'nothing asked of a dead map');
-        assert.equal(radar.getActiveRadarCount(), 1, 'kept for the teardown');
+        assert.equal(radar._internal.activeRadarCount(), 1, 'kept for the teardown');
     } finally {
         radar.setRadarRingColor('#94a3b8');
         radar.setBoatState(null, null, null);
@@ -246,7 +246,7 @@ test('an overlay that cannot get a canvas context throws and leaves a passed-in 
     } finally {
         canvasStub.noContext = false;
     }
-    assert.equal(radar.getActiveRadarCount(), 0);
+    assert.equal(radar._internal.activeRadarCount(), 0);
     assert.equal(FakeSocket.all.length, 0, 'no socket opened');
     assert.deepEqual(d.mapHost.calls, [], 'the host stays its owner\'s');
 });

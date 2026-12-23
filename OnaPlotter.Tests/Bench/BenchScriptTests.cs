@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests.Bench;
 
 /// <summary>
 /// Pins the scripted bake-off loop (<see cref="BenchScript"/>): the camera
-/// keyframes of plan WP-F6a (pan 400 px / 2 s, zoom 13 -> 16 -> 13 / 4 s,
+/// keyframes (pan 400 px / 2 s, zoom 13 -> 16 -> 13 / 4 s,
 /// rotate 0 -> 360 / 6 s), the 200 seeded 1 Hz icons, the 5000-point
 /// track, and determinism, since every engine must replay the same scene.
 /// </summary>

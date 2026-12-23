@@ -7,7 +7,7 @@ import {
     normalizeDeltaDeg, unwrapRotation, rotateVector,
     clientToContainerPoint, containerPointToLayoutPoint, overscanFor,
     attachRotation, detachRotation, setRotation, setOverscanEnabled,
-    getOverscan, fitInView, toLayoutPoint, viewportSize, unrotatedLayer,
+    fitInView, toLayoutPoint, viewportSize, unrotatedLayer,
     orientationDeg, rotationBearing,
 } from './mapRotation.js';
 
@@ -247,9 +247,9 @@ function fakeMap(vw, vh) {
         eachLayer: () => {},
         invalidateSize: (opts) => {
             invalidations.push(opts);
-            const o = getOverscan();
-            container.offsetWidth = vw + 2 * o.x;
-            container.offsetHeight = vh + 2 * o.y;
+            const px = name => parseFloat(props.get(name) ?? '0');
+            container.offsetWidth = vw + 2 * px('--map-overscan-x');
+            container.offsetHeight = vh + 2 * px('--map-overscan-y');
         },
     };
     return { map, props, style, classes, viewport, appended, invalidations, controls };
@@ -285,7 +285,6 @@ describe('rotation state on a map', () => {
         const f = fakeMap(390, 844);
         attachRotation(f.map);
         setOverscanEnabled(true);
-        assert.deepEqual(getOverscan(), { x: 270, y: 43 });
         assert.equal(f.props.get('--map-overscan-x'), '270px');
         assert.equal(f.props.get('--map-overscan-y'), '43px');
         assert.deepEqual(f.invalidations, [{ pan: true, animate: false }]);
@@ -407,8 +406,8 @@ describe('rotation state on a map', () => {
         attachRotation(f.map);
         setOverscanEnabled(true);
         setOverscanEnabled(false);
-        assert.deepEqual(getOverscan(), { x: 0, y: 0 });
         assert.equal(f.props.has('--map-overscan-x'), false);
+        assert.equal(f.props.has('--map-overscan-y'), false);
         assert.equal(f.invalidations.length, 2);
         detachRotation();
     });

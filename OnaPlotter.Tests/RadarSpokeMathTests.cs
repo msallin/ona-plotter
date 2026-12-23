@@ -11,35 +11,6 @@ namespace OnaPlotter.Tests;
 public class RadarSpokeMathTests
 {
     [Test]
-    [Arguments(0, 4096, 0)]
-    [Arguments(100, 4096, 100)]
-    [Arguments(4095, 4096, 4095)]
-    [Arguments(4096, 4096, 0)]
-    [Arguments(4097, 4096, 1)]
-    [Arguments(-1, 4096, 4095)]
-    [Arguments(-4095, 4096, 1)]
-    [Arguments(-4096, 4096, 0)]
-    [Arguments(-4097, 4096, 4095)]
-    public async Task WrapSpoke_PositiveModuloIntoRange(int i, int n, int expected)
-    {
-        // C#'s `%` preserves the dividend's sign (so -1 % 4096 = -1),
-        // which would turn angle + a negative trim into a negative
-        // spoke index. WrapSpoke restores the mathematical [0, n) wrap.
-        await Assert.That(RadarSpokeMath.WrapSpoke(i, n)).IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments(0)]
-    [Arguments(-1)]
-    public async Task WrapSpoke_NonPositiveN_ReturnsZero(int n)
-    {
-        // Defensive: spokes-per-revolution should always be > 0; a
-        // legacy or buggy provider sending 0 would otherwise hit a
-        // division-by-zero. Return 0 instead of throwing.
-        await Assert.That(RadarSpokeMath.WrapSpoke(123, n)).IsEqualTo(0);
-    }
-
-    [Test]
     [Arguments(0.0, 4096, 0)]
     [Arguments(Math.PI / 2, 4096, 1024)]                // east -> 1024 of 4096
     [Arguments(Math.PI, 4096, 2048)]                    // south
@@ -65,27 +36,12 @@ public class RadarSpokeMathTests
     }
 
     [Test]
-    public async Task ComputeSpokeIndexForOffset_AgreesWithThePerSpokeHeading()
+    public async Task HeadingOffset_NullForAnUnknownHeading()
     {
-        // The per-frame offset path places every spoke where the per-spoke
-        // heading path does, across headings, trims and both bearing rules.
-        var rnd = new Random(7);
-        for (int i = 0; i < 2000; i++)
-        {
-            int n = rnd.Next(2) == 0 ? 2048 : 360;
-            uint angle = (uint)rnd.Next(n);
-            uint? bearing = rnd.Next(3) == 0 ? null : (uint)rnd.Next(n);
-            double? heading = rnd.Next(5) == 0 ? null : (rnd.NextDouble() - 0.5) * 20;
-            bool trust = rnd.Next(2) == 0;
-            int trim = rnd.Next(-40, 40);
-            int expected = RadarSpokeMath.ComputeSpokeIndex(angle, bearing, heading, n, trust, trim);
-            int actual = RadarSpokeMath.ComputeSpokeIndexForOffset(angle, bearing, RadarSpokeMath.HeadingOffset(heading, n), n, trust, trim);
-            if (actual != expected) throw new InvalidOperationException($"#{i}: {actual} != {expected}");
-            await Assert.That(RadarSpokeMath.PaintsWireBearing(bearing, trust, heading))
-                .IsEqualTo(RadarSpokeMath.PaintsWireBearing(bearing, trust, heading is not null));
-        }
         await Assert.That(RadarSpokeMath.HeadingOffset(null, 2048)).IsNull();
         await Assert.That(RadarSpokeMath.HeadingOffset(double.NaN, 2048)).IsNull();
+        await Assert.That(RadarSpokeMath.HeadingOffset(double.PositiveInfinity, 2048)).IsNull();
+        await Assert.That(RadarSpokeMath.HeadingOffset(double.NegativeInfinity, 2048)).IsNull();
         await Assert.That(RadarSpokeMath.HeadingOffset(Math.PI, 2048)).IsEqualTo(1024);
     }
 
@@ -93,42 +49,6 @@ public class RadarSpokeMathTests
     public async Task HeadingToSpokeOffset_ZeroSpokes_ReturnsZero()
     {
         await Assert.That(RadarSpokeMath.HeadingToSpokeOffset(1.5, 0)).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task ParseHexRgba_ValidRgb_Parses()
-    {
-        var c = RadarSpokeMath.ParseHexRgba("#FF8040");
-        await Assert.That(c).IsEqualTo(new RadarSpokeMath.Rgba(0xFF, 0x80, 0x40, 0xFF));
-    }
-
-    [Test]
-    public async Task ParseHexRgba_ValidRgba_Parses()
-    {
-        var c = RadarSpokeMath.ParseHexRgba("#11223380");
-        await Assert.That(c).IsEqualTo(new RadarSpokeMath.Rgba(0x11, 0x22, 0x33, 0x80));
-    }
-
-    [Test]
-    public async Task ParseHexRgba_LowerCase_Parses()
-    {
-        // Case-insensitive on the hex digits; same byte values out.
-        var c = RadarSpokeMath.ParseHexRgba("#abcdef");
-        await Assert.That(c).IsEqualTo(new RadarSpokeMath.Rgba(0xAB, 0xCD, 0xEF, 0xFF));
-    }
-
-    [Test]
-    [Arguments(null)]
-    [Arguments("")]
-    [Arguments("FF8040")]      // missing #
-    [Arguments("#FF80")]       // too short
-    [Arguments("#FF80401122")] // too long
-    [Arguments("#GGHHII")]     // non-hex chars
-    [Arguments("#FF8040Z0")]   // partial non-hex in alpha
-    public async Task ParseHexRgba_Invalid_ReturnsTransparent(string? input)
-    {
-        await Assert.That(RadarSpokeMath.ParseHexRgba(input))
-            .IsEqualTo(RadarSpokeMath.Transparent);
     }
 
     [Test]
@@ -225,21 +145,6 @@ public class RadarSpokeMathTests
     }
 
     [Test]
-    public async Task ParseHexRgba_ZeroAlpha_DistinguishedFromError()
-    {
-        // The Transparent constant is Rgba(0,0,0,0), but a valid
-        // 8-digit parse with zero alpha should NOT collapse to
-        // Transparent if RGB differ - that's the difference
-        // between "parsed and intentionally transparent" and
-        // "parser failed and returned the sentinel". Pin the
-        // distinction so a future refactor of the parser's failure
-        // path can't conflate them.
-        var c = RadarSpokeMath.ParseHexRgba("#11223300");
-        await Assert.That(c).IsEqualTo(new RadarSpokeMath.Rgba(0x11, 0x22, 0x33, 0x00));
-        await Assert.That(c).IsNotEqualTo(RadarSpokeMath.Transparent);
-    }
-
-    [Test]
     [Arguments(2.5, 3.0)]
     [Arguments(-2.5, -2.0)]
     [Arguments(0.5, 1.0)]
@@ -280,27 +185,15 @@ public class RadarSpokeMathTests
     {
         const int n = 64;
         // 1. Trusted wire bearing wins over own heading.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 32, Math.PI / 2, n, useWireBearing: true)).IsEqualTo(32);
-        // 2. Own true heading: angle + heading (bow at 090, angle 0 -> east).
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 0, Math.PI / 2, n, useWireBearing: false)).IsEqualTo(16);
+        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 32, 16, n, useWireBearing: true)).IsEqualTo(32);
+        // 2. Own true heading: angle + heading (bow at 090 = 16 spokes, angle 0 -> east).
+        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 0, 16, n, useWireBearing: false)).IsEqualTo(16);
         // 3. No heading: the wire bearing.
         await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 16, null, n, useWireBearing: false)).IsEqualTo(16);
         // 4. Neither: no place.
         await Assert.That(RadarSpokeMath.ComputeSpokeIndex(16, null, null, n, useWireBearing: false)).IsEqualTo(-1);
         // Trusted bearing missing: own heading still places the spoke.
         await Assert.That(RadarSpokeMath.ComputeSpokeIndex(1, null, 0, n, useWireBearing: true)).IsEqualTo(1);
-    }
-
-    [Test]
-    [Arguments(double.NaN)]
-    [Arguments(double.PositiveInfinity)]
-    [Arguments(double.NegativeInfinity)]
-    public async Task ComputeSpokeIndex_NonFiniteHeading_IsNoHeading(double heading)
-    {
-        // radarLayer.js's setBoatState reads a non-finite heading as null.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(5, null, heading, 64, false)).IsEqualTo(-1);
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(5, 9, heading, 64, false)).IsEqualTo(9);
-        await Assert.That(RadarSpokeMath.PaintsWireBearing(9, false, heading)).IsTrue();
     }
 
     [Test]
@@ -311,7 +204,7 @@ public class RadarSpokeMathTests
         await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 0, null, 64, false, alignmentSpokes: -65)).IsEqualTo(63);
         await Assert.That(RadarSpokeMath.ComputeSpokeIndex(0, 63, null, 64, true, alignmentSpokes: 1)).IsEqualTo(0);
         // Realistic: 2048 spokes, bow at 090 (offset 512), trim -7.
-        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(100, null, Math.PI / 2, 2048, false, -7)).IsEqualTo(605);
+        await Assert.That(RadarSpokeMath.ComputeSpokeIndex(100, null, 512, 2048, false, -7)).IsEqualTo(605);
     }
 
     [Test]
@@ -326,14 +219,14 @@ public class RadarSpokeMathTests
     }
 
     [Test]
-    [Arguments(null, false, 1.0, false)]
-    [Arguments(5u, false, 1.0, false)]     // own heading wins by default
-    [Arguments(5u, true, 1.0, true)]       // helm trusts the bearing
-    [Arguments(5u, false, null, true)]     // no heading: the bearing places it
-    [Arguments(null, true, null, false)]
-    public async Task PaintsWireBearing_Cases(uint? bearing, bool trust, double? heading, bool expected)
+    [Arguments(null, false, true, false)]
+    [Arguments(5u, false, true, false)]    // own heading wins by default
+    [Arguments(5u, true, true, true)]      // helm trusts the bearing
+    [Arguments(5u, false, false, true)]    // no heading: the bearing places it
+    [Arguments(null, true, false, false)]
+    public async Task PaintsWireBearing_Cases(uint? bearing, bool trust, bool headingKnown, bool expected)
     {
-        await Assert.That(RadarSpokeMath.PaintsWireBearing(bearing, trust, heading)).IsEqualTo(expected);
+        await Assert.That(RadarSpokeMath.PaintsWireBearing(bearing, trust, headingKnown)).IsEqualTo(expected);
     }
 
     [Test]

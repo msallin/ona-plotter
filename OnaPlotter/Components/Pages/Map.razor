@@ -740,9 +740,9 @@
     private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
     private OnaPlotter.Services.Map.ChartLayerController? _charts;
     private OnaPlotter.Services.Map.ChartCatalog? _catalog;
-    // Settings-driven renderer state (COG vectors, rings, radar
-    // options, AtoN / AIS-label visibility, chart filter): pushed whole
-    // at init, then only what changed.
+    // Renderer state that settings decide (big type, vectors, rings, radar
+    // options, label visibility, chart filter): pushed whole at init, then
+    // only what changed.
     private OnaPlotter.Services.Map.MapDisplaySettingsController? _displaySettings;
 
     protected override void OnInitialized()
@@ -1310,10 +1310,8 @@
     /// went.</summary>
     private bool WaypointIntersectsViewport(SignalkWaypoint wp)
     {
-        if (viewWest is null) return true;
         if (wp.Latitude is not double lat || wp.Longitude is not double lon) return true;
-        return lat >= viewSouth && lat <= viewNorth
-            && lon >= viewWest && lon <= viewEast;
+        return IntersectsViewport(lon, lat, lon, lat);
     }
 
     /// <summary>Point-in-bbox test for a note. Same fallback rules as
@@ -1322,14 +1320,18 @@
     /// </summary>
     private bool NoteIntersectsViewport(SignalkNote note)
     {
-        if (viewWest is null) return true;
         if (note.Position is null) return true;
         double lat = note.Position.Latitude;
         double lon = note.Position.Longitude;
-        return lat >= viewSouth && lat <= viewNorth
-            && lon >= viewWest && lon <= viewEast;
+        return IntersectsViewport(lon, lat, lon, lat);
     }
 
+    /// <summary>Whether a box touches the viewport; true until the viewport is
+    /// known. Either may lie across the antimeridian.</summary>
+    private bool IntersectsViewport(double west, double south, double east, double north) =>
+        viewWest is not double vWest || viewEast is not double vEast
+        || (north >= viewSouth && south <= viewNorth
+            && OnaPlotter.Utilities.ChartPosition.LongitudesOverlap(vWest, vEast, west, east));
 
     private NavigationData Data => SignalkClient.Data;
 
@@ -1451,8 +1453,9 @@
         // MainLayout chrome (the alarm banner) makes room for the bottom
         // edit panels (route, region, anchor) and the anchor alarm card.
         MapChrome.Set(ShapeEditing || anchorEditMode, AnchorDragging);
-        // An edit ends with a render: a reinit it held runs now.
+        // An edit ends with a render: a reinit or a reload it held runs now.
         PollDeferredReinit();
+        PollHeldFallback();
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of JS interop calls
@@ -1483,6 +1486,7 @@
             return;
         }
         _surfaces = surfaces;
+        surfaces.OnFallback = FallBackWhenEditAllows;
         _mapReady.Attach(surfaces.Kind, surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
         MapEngines.Publish(surfaces);
         dotNetRef = DotNetObjectReference.Create(this);
@@ -1642,7 +1646,7 @@
             new OnaPlotter.Services.Js.MapInitOptions(
                 MaxZoom: ChartUpscale.MapMaxZoom,
                 SpeedPalette: SpeedColor.PaletteFor(Settings.NightMode)),
-            Callbacks: this, Edits: new PageMenuEdits(this), Popups: _popups));
+            Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
         // Left during the init: DisposeAsync ran and must not find the
         // engine's health handlers attached after it.
         if (_disposing) return;
@@ -2193,26 +2197,14 @@
     private bool ChartIntersectsViewport(SignalkChart chart)
     {
         if (chart.Bounds is null || chart.Bounds.Length < 4) return true;
-        // Pre-bounds-fix default: before the first OnMapBoundsChanged
-        // delta arrives the view* fields are null. Mirror
-        // RouteIntersectsViewport's explicit guard so a future change
-        // to the comparison can't silently invert the default.
-        if (viewWest is null) return true;
-
-        double cWest = chart.Bounds[0], cSouth = chart.Bounds[1];
-        double cEast = chart.Bounds[2], cNorth = chart.Bounds[3];
-
-        return !(cEast < viewWest || cWest > viewEast || cNorth < viewSouth || cSouth > viewNorth);
+        return IntersectsViewport(chart.Bounds[0], chart.Bounds[1], chart.Bounds[2], chart.Bounds[3]);
     }
 
     // Uses pre-computed bounding box (computed once when routes are loaded).
     private bool RouteIntersectsViewport(SignalkRoute route)
     {
-        if (viewWest is null) return true;
         if (!routeBounds.TryGetValue(route.Id, out var bbox) || bbox is null) return true;
-
-        return !(bbox.Value.MaxLon < viewWest || bbox.Value.MinLon > viewEast
-              || bbox.Value.MaxLat < viewSouth || bbox.Value.MinLat > viewNorth);
+        return IntersectsViewport(bbox.Value.MinLon, bbox.Value.MinLat, bbox.Value.MaxLon, bbox.Value.MaxLat);
     }
 
     // Pre-compute bounding boxes for all routes (called once after loading).
@@ -2349,8 +2341,6 @@
     private bool _ownMmsiPushed;
     private string? _lastPushedOwnCallsign;
 
-    /// <summary>Last (active, maxRadiusMeters) tuple pushed to the
-
     /// <summary>
     /// Closes the seed-vs-subscribe race in <c>OnAfterRenderAsync</c>:
     /// <see cref="SignalkClient.SeedSelfCourseFromRestAsync"/> fires its
@@ -2399,57 +2389,55 @@
     {
         if (!mapInitialized || _surfaces is null) return;
 
-        bool noAnchor = !Data.AnchorActive && !AnchorDrop.Pending;
-
-        // Anchor panel orphan-close: if the helm has the SetRadius
-        // panel open and the server-side anchor was cleared (raise
-        // came from a different plotter, plugin reset, etc.), the
-        // panel is staring at a non-existent anchor. Tapping Set in
-        // that state would PUT maxRadius against a cleared anchor
-        // and silently fail. Snap the panel shut + toast so the
-        // helm sees what changed without losing input mid-thought.
-        // (Drop mode does NOT need the same close: the state is
-        // identical to "no anchor active", which is exactly what
-        // Drop mode expects; it closes below when one is armed. Nor does
-        // our own drop whose position hasn't arrived yet.)
-        if (noAnchor && await CloseSetRadiusPanelWithoutAnchorAsync())
-            Toasts.Warning("Anchor was raised by another plotter or the server - panel closed");
-
-        // Keep the sticky last-heading field current for the HUD compass needle.
-        if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
-
-        // Push own MMSI to JS once the SignalK hello resolves it so
-        // buildSelfPopupHtml can fetch the country flag from the
-        // signalk-flags plugin (same endpoint as AIS markers).
-        if (!_ownMmsiPushed && SignalkClient.OwnMmsi is string mmsi && _aisJs is not null)
-        {
-            // Once-per-page push: the wrapper silently no-ops after
-            // dispose / disconnect, and the page won't get another
-            // tick after that anyway, so the latch never needs reset.
-            _ownMmsiPushed = true;
-            await _aisJs.SetOwnMmsiAsync(mmsi);
-        }
-        // Push own callsign once the SK feed has delivered it so
-        // the ownship popup can show MMSI + callsign together.
-        // Re-pushable: an SK feed might re-publish callsignVhf on
-        // a sensor swap, so we don't latch - the JS setter is
-        // idempotent for unchanged values anyway.
-        if (SignalkClient.OwnCallsign is string callsign
-            && callsign != _lastPushedOwnCallsign
-            && _aisJs is not null)
-        {
-            _lastPushedOwnCallsign = callsign;
-            await _aisJs.SetOwnCallsignAsync(callsign);
-        }
-
-        // Auto-flip Night mode near / past civil twilight if enabled.
-        // Throttled to once per 30 s because sun altitude changes slowly.
-        // Must sit after the mapInitialized guard so we don't try to
-        // push setNightMode at a not-yet-imported module.
-        await CheckAutoNightAsync();
-
         try
         {
+            bool noAnchor = !Data.AnchorActive && !AnchorDrop.Pending;
+
+            // Anchor panel orphan-close: if the helm has the SetRadius
+            // panel open and the server-side anchor was cleared (raise
+            // came from a different plotter, plugin reset, etc.), the
+            // panel is staring at a non-existent anchor. Tapping Set in
+            // that state would PUT maxRadius against a cleared anchor
+            // and silently fail. Snap the panel shut + toast so the
+            // helm sees what changed without losing input mid-thought.
+            // (Drop mode does NOT need the same close: the state is
+            // identical to "no anchor active", which is exactly what
+            // Drop mode expects; it closes below when one is armed. Nor does
+            // our own drop whose position hasn't arrived yet.)
+            if (noAnchor && await CloseSetRadiusPanelWithoutAnchorAsync())
+                Toasts.Warning("Anchor was raised by another plotter or the server - panel closed");
+
+            // Keep the sticky last-heading field current for the HUD compass needle.
+            if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
+
+            // Push own MMSI to JS once the SignalK hello resolves it so
+            // buildSelfPopupHtml can fetch the country flag from the
+            // signalk-flags plugin (same endpoint as AIS markers).
+            if (!_ownMmsiPushed && SignalkClient.OwnMmsi is string mmsi && _aisJs is not null)
+            {
+                await _aisJs.SetOwnMmsiAsync(mmsi);
+                // After the call: one that failed is made again next tick.
+                _ownMmsiPushed = true;
+            }
+            // Push own callsign once the SK feed has delivered it so
+            // the ownship popup can show MMSI + callsign together.
+            // Re-pushable: an SK feed might re-publish callsignVhf on
+            // a sensor swap, so we don't latch - the JS setter is
+            // idempotent for unchanged values anyway.
+            if (SignalkClient.OwnCallsign is string callsign
+                && callsign != _lastPushedOwnCallsign
+                && _aisJs is not null)
+            {
+                await _aisJs.SetOwnCallsignAsync(callsign);
+                _lastPushedOwnCallsign = callsign;
+            }
+
+            // Auto-flip Night mode near / past civil twilight if enabled.
+            // Throttled to once per 30 s because sun altitude changes slowly.
+            // Must sit after the mapInitialized guard so we don't try to
+            // push setNightMode at a not-yet-imported module.
+            await CheckAutoNightAsync();
+
             // Build the per-tick frame via the extracted builder. One
             // Blazor->JS bridge crossing per tick for up to six
             // overlays (position / track segment / course line / clear-
@@ -2565,6 +2553,11 @@
                     _ownRadiusEchoPending = null;
                     if (!ours) Toasts.Warning($"Alarm radius changed elsewhere to {now:0} m");
                 }
+            }
+            else if (!anchorEditMode && _ownRadiusEchoPending is double sent
+                && Data.AnchorMaxRadius is double echoed && Math.Abs(sent - echoed) < 0.5)
+            {
+                _ownRadiusEchoPending = null;
             }
 
             // Anchor down without an alarm radius: reopen the Set-radius
@@ -4133,6 +4126,9 @@
     /// <summary>Anchor pin when the first-arm panel opened; the Set path
     /// re-checks it before sending a move or a radius.</summary>
     private (double Lat, double Lon)? _anchorFirstArmPin;
+    /// <summary>Where a move from the open first-arm panel was sent without
+    /// an answer: the server may have put the anchor there.</summary>
+    private (double Lat, double Lon)? _anchorUnansweredMove;
     /// <summary>Bumped on every panel open and close. A Drop / Set handler
     /// captures it before its PUT and touches the panel afterwards only if
     /// it is still the same panel.</summary>
@@ -4143,8 +4139,9 @@
     /// <summary>Server radius an Adjust panel last showed the helm (at
     /// open, then each change elsewhere it reported).</summary>
     private double? _anchorPanelServerRadius;
-    /// <summary>Radius our last Set sent whose echo an open Adjust panel
-    /// hasn't seen yet; consumed by the first change it sees.</summary>
+    /// <summary>Radius our last Set sent whose echo hasn't come yet, also
+    /// when the server didn't answer. Consumed by the first change an open
+    /// Adjust panel sees, or by the echo while no panel is open.</summary>
     private double? _ownRadiusEchoPending;
 
     private void CloseAnchorPanel()
@@ -4207,11 +4204,12 @@
     // a radius may follow at once, unless one arrived that is not ours.
     private string? FirstArmSuperseded(bool checkPin) => AnchorDrop.Pending
         ? Data.AnchorMaxRadius is null || AnchorDrop.IsOwnRadiusActive ? null : SetElsewhereMessage
-        : OnaPlotter.Services.Map.AnchorFirstArmGuard.Superseded(Data, _anchorFirstArmPin, checkPin);
+        : OnaPlotter.Services.Map.AnchorFirstArmGuard.Superseded(Data, _anchorFirstArmPin, checkPin, _anchorUnansweredMove);
 
     private void MarkFirstArm()
     {
         _anchorPanelFirstArm = true;
+        _anchorUnansweredMove = null;
         _anchorFirstArmPin = Data.AnchorLatitude is double lat && Data.AnchorLongitude is double lon
             ? (lat, lon) : null;
     }
@@ -4350,7 +4348,6 @@
         if (Data.AnchorIncomplete || AnchorDrop.Pending) MarkFirstArm();
         else _anchorPanelFirstArm = false;
         _anchorPanelServerRadius = Data.AnchorMaxRadius;
-        _ownRadiusEchoPending = null;
         anchorEditMode = true;
         _anchorPanelGen++;
     }
@@ -4580,6 +4577,7 @@
         if (!r.Success)
         {
             Toasts.Error(AnchorFailureMessage("Move anchor", r));
+            if (r.IsOutcomeUnknown) _anchorUnansweredMove = (moveTarget.Lat, moveTarget.Lon);
             return AnchorMoveCommit.Failed;
         }
 
@@ -4664,7 +4662,8 @@
 
             // Also without an answer: the server may have it, and what comes
             // over the stream then is ours.
-            if (r.Success || r.IsOutcomeUnknown) AnchorDrop.OwnRadius = commit.RadiusMeters;
+            if (r.Success || r.IsOutcomeUnknown)
+                AnchorDrop.OwnRadius = _ownRadiusEchoPending = commit.RadiusMeters;
             if (!r.Success)
             {
                 Toasts.Error(moved
@@ -4672,7 +4671,6 @@
                     : AnchorFailureMessage("Set radius", r));
                 return;
             }
-            _ownRadiusEchoPending = commit.RadiusMeters;
             // Persist the choice so the heuristic-default on a future
             // depth-less drop still has a sensible value to suggest.
             await Settings.SetManualAnchorRadiusMetersAsync(commit.RadiusMeters);
@@ -4815,6 +4813,7 @@
         _routeEdit = null;
         _routeEditHold?.Dispose();
         DetachEngineReset();
+        _fallbackHold?.Dispose();
         MapChrome.Set(false, false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();

@@ -86,7 +86,7 @@ internal sealed class ResourceWriter<T>(
     public Task<ApiResult> DeleteAsync(string id) => ListenAsync(id, async arrived =>
     {
         var r = await delete(id, CancellationToken.None);
-        bool wasTakenOff = arrived.Contains(null);
+        bool wasTakenOff = arrived.Exists(a => a.IsGone);
         if (r.Success || r.StatusCode == NotFound)
         {
             // Its delta took it off already, ours or that of another client
@@ -108,14 +108,14 @@ internal sealed class ResourceWriter<T>(
     }
 
     /// <summary>Runs <paramref name="write"/> and puts what it stored in the
-    /// cache. It gets the list of what arrives for the resource meanwhile,
-    /// null for a deletion.</summary>
+    /// cache. It gets the list of what arrives for the resource
+    /// meanwhile.</summary>
     /// <param name="id">The resource's id.</param>
     /// <param name="write">The write.</param>
     /// <param name="ct">Gives the write up, which throws unless it was
     /// answered by then.</param>
     private Task<ResourceWriteResult<T>> WriteAsync(
-        string id, Func<List<T?>, Task<ResourceWriteResult<T>>> write, CancellationToken ct) => ListenAsync(id, async arrived =>
+        string id, Func<List<ResourceArrival<T>>, Task<ResourceWriteResult<T>>> write, CancellationToken ct) => ListenAsync(id, async arrived =>
     {
         var r = await write(arrived);
         if (r.Outcome is WriteOutcome.Unknown) ct.ThrowIfCancellationRequested();
@@ -124,7 +124,7 @@ internal sealed class ResourceWriter<T>(
         // Once that has arrived, whatever is in the cache is at least as new:
         // putting the written one there would undo another client's change that
         // came after it.
-        if (arrived.Exists(a => a is not null && ResourceContentEquality.SameStored(a, r.Value))) return r;
+        if (arrived.Exists(a => a.Value is { } v && ResourceContentEquality.SameStored(v, r.Value))) return r;
         bool hasOther = arrived.Count > 0;
         _cache.Apply(id, r.Value);
         // What else arrived is most likely from before the write, for the deltas
@@ -136,11 +136,11 @@ internal sealed class ResourceWriter<T>(
     });
 
     /// <summary>Runs <paramref name="act"/> with the list of what arrives for
-    /// the resource meanwhile, null for one that was taken off.</summary>
-    private async Task<TResult> ListenAsync<TResult>(string id, Func<List<T?>, Task<TResult>> act)
+    /// the resource meanwhile.</summary>
+    private async Task<TResult> ListenAsync<TResult>(string id, Func<List<ResourceArrival<T>>, Task<TResult>> act)
     {
-        List<T?> arrived = [];
-        void Note(string changed, T? value)
+        List<ResourceArrival<T>> arrived = [];
+        void Note(string changed, ResourceArrival<T> value)
         {
             if (changed == id) arrived.Add(value);
         }
@@ -153,7 +153,7 @@ internal sealed class ResourceWriter<T>(
     /// (<see cref="ReadAsync"/>). Null when the server does not tell; the list is
     /// read again then. What was sent is done, so giving it up does not end this;
     /// its own limit does, for the helm waits.</summary>
-    private async Task<ApiResult<T>?> ReadAfterAsync(string id, List<T?> arrived)
+    private async Task<ApiResult<T>?> ReadAfterAsync(string id, List<ResourceArrival<T>> arrived)
     {
         using var limit = new CancellationTokenSource(s_readAfterWriteLimit, time);
         try
@@ -170,7 +170,7 @@ internal sealed class ResourceWriter<T>(
     /// off there (status 404). Asks again when something else has
     /// <paramref name="arrived"/> for it while the answer was on its way:
     /// either may be the newer one.</summary>
-    private async Task<ApiResult<T>> ReadAsync(string id, List<T?> arrived, CancellationToken ct)
+    private async Task<ApiResult<T>> ReadAsync(string id, List<ResourceArrival<T>> arrived, CancellationToken ct)
     {
         for (int reads = 0; reads < MaxReads; reads++)
         {
@@ -186,7 +186,9 @@ internal sealed class ResourceWriter<T>(
         }
         return ApiResult<T>.Fail("it keeps being changed on another plotter");
 
-        static bool IsSame(T? a, T? b) =>
-            a is null || b is null ? a is null && b is null : ResourceContentEquality.SameStored(a, b);
+        // A version of no use is never the same as what was read: that is
+        // usable, or the server has none.
+        static bool IsSame(ResourceArrival<T> a, T? read) =>
+            read is null ? a.IsGone : a.Value is { } v && ResourceContentEquality.SameStored(v, read);
     }
 }

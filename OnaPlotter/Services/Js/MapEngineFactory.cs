@@ -33,7 +33,8 @@ namespace OnaPlotter.Services.Js;
 /// it was created (<see cref="IMapEngineHealth.Failed"/>: a start that
 /// throws, frames that keep failing, a renderer or a context that does not
 /// come back) is recorded by the boot guard's rule. On the chart the page
-/// then reloads straight into Leaflet (<see cref="MapEngine.LeafletFallbackUri"/>);
+/// then reloads straight into Leaflet (<see cref="MapEngine.LeafletFallbackUri"/>),
+/// at once or when the page is ready for it (<see cref="MapSurfaces.OnFallback"/>);
 /// History says so, and the next boot of a saved choice is Leaflet.</para>
 /// </summary>
 public sealed class MapEngineFactory
@@ -93,7 +94,7 @@ public sealed class MapEngineFactory
     /// wrapper logs its handled JS errors under it.</param>
     public async Task<MapSurfaces> CreateAsync(ILogger mapLogger)
     {
-        var decision = await BeginBootAsync(MapEnginePage.Chart);
+        var decision = await BeginBootAsync();
         MapSurfaces surfaces;
         if (decision.Requested == MapEngine.Fallback)
         {
@@ -105,10 +106,15 @@ public sealed class MapEngineFactory
             {
                 surfaces = await CreateSessionAsync(decision.Requested, mapLogger, decision);
             }
-            catch (JSDisconnectedException) { throw; }
-            // Any failure of a non-Leaflet engine (missing from this
-            // build, import rejected, no GPU context) must leave the helm
-            // a chart, so it is caught broadly and Leaflet takes over.
+            catch (JSDisconnectedException)
+            {
+                // The page goes away: the engine never had its chance.
+                await _boot.AbandonQuietlyAsync(decision);
+                throw;
+            }
+            // Any failure of a non-Leaflet engine (import rejected, no GPU
+            // context) must leave the helm a chart, so it is caught broadly
+            // and Leaflet takes over.
             catch (Exception ex)
             {
                 string name = MapEngine.DisplayName(decision.Requested);
@@ -120,8 +126,11 @@ public sealed class MapEngineFactory
 
         var created = surfaces;
         created.BootDecision = decision;
-        created.Health.FirstFrame += () => created.BootRecorded = _boot.RecordFirstFrameAsync(decision, created.Kind);
-        if (created.Kind != MapEngine.Fallback) FallBackOnFailure(created, decision);
+        if (created.Kind != MapEngine.Fallback)
+        {
+            created.Health.Settled += () => created.BootRecorded = _boot.RecordSettledAsync(decision);
+            FallBackOnFailure(created, decision);
+        }
         return created;
     }
 
@@ -138,12 +147,13 @@ public sealed class MapEngineFactory
     /// the surfaces, release this page's module handle without running
     /// the engine teardown (the module's map state is shared with the
     /// next Map page), and take back the boot attempt this mount counted,
-    /// since the engine never got the chance to draw.</summary>
+    /// since the engine never got the chance to draw. Not when Leaflet
+    /// stands in for it: that engine did fail.</summary>
     public async Task AbandonAsync(MapSurfaces surfaces)
     {
         surfaces.MarkDisposed();
         await surfaces.ReleaseAsync();
-        await _boot.AbandonAsync(surfaces.BootDecision);
+        if (surfaces.Kind == surfaces.BootDecision?.Requested) await _boot.AbandonAsync(surfaces.BootDecision);
     }
 
     // When adding a MapEngineKind: create its session here. Engine A's
@@ -158,9 +168,7 @@ public sealed class MapEngineFactory
                 await ImportAsync(LeafletMapEngineSession.ModulePath),
                 mapLogger, _jsRadarHost, _radarHost),
             MapEngineKind.Gl => new GlMapEngineSession(await LoadGlAsync(mapLogger), mapLogger, _radarHost,
-                () => _ = _boot.AbandonQuietlyAsync(decision), notify: _toasts.Warning),
-            MapEngineKind.MapLibre =>
-                throw new NotSupportedException($"{MapEngine.DisplayName(kind)} is not part of this build"),
+                _toasts.Warning, () => _ = _boot.AbandonQuietlyAsync(decision), time: _time),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
         return new MapSurfaces(session, controlState, _holder.Withdraw);
@@ -191,8 +199,8 @@ public sealed class MapEngineFactory
 
     // A chart engine that fails after it was created: the boot guard's rule
     // (a saved choice reverts), a toast, and the page reloads straight into
-    // Leaflet. The reload never asks for GL again: an override's address
-    // loses its override, a saved choice reloads through the rollback link.
+    // Leaflet, when it says so if it wants a say. The reload's address always names Leaflet: once for an
+    // override, through the rollback link for a saved choice.
     // A page that already left reloads nothing; a second failure in the
     // same app run neither.
     private void FallBackOnFailure(MapSurfaces surfaces, MapEngineBootDecision decision)
@@ -201,11 +209,18 @@ public sealed class MapEngineFactory
         {
             _ = _boot.RecordFailureAsync(decision);
             if (surfaces.IsDisposed || _chartFellBack) return;
+            _logger.LogHandledError($"[mapEngine] {MapEngine.DisplayName(decision.Requested)} failed on the chart; falling back to Leaflet");
+            if (surfaces.OnFallback is { } page) page(Reload);
+            else Reload();
+        };
+
+        void Reload()
+        {
+            if (surfaces.IsDisposed || _chartFellBack) return;
             _chartFellBack = true;
-            _logger.LogHandledError($"[mapEngine] {MapEngine.DisplayName(decision.Requested)} failed on the chart; reloading into Leaflet");
             _toasts.Error(FellBackMessage);
             _nav.NavigateTo(MapEngine.LeafletFallbackUri(_nav.Uri, decision.FromOverride), forceLoad: true);
-        };
+        }
     }
 
     // History: the helm hears it, and the boot guard makes the next boot of
@@ -227,10 +242,10 @@ public sealed class MapEngineFactory
     // persisted by the guard: drop its flag from the address (same page,
     // no reload), so Back, a reload or a bookmark of this entry is a plain
     // one-boot override and never undoes a later pick.
-    private async Task<MapEngineBootDecision> BeginBootAsync(MapEnginePage page)
+    private async Task<MapEngineBootDecision> BeginBootAsync()
     {
         var requested = MapEngine.FromQuery(_nav.Uri);
-        var decision = await _boot.BeginAsync(requested, page);
+        var decision = await _boot.BeginAsync(requested);
         if (requested is { Rollback: true })
             _nav.NavigateTo(MapEngine.WithoutRollback(_nav.Uri), new NavigationOptions { ReplaceHistoryEntry = true });
         return decision;
@@ -239,26 +254,30 @@ public sealed class MapEngineFactory
     /// <summary>Create the History page's map on the chosen engine
     /// (<c>?mapEngine=</c>, else the setting). Engine A's renderer and GPU
     /// context are created here, so a failure falls back to Leaflet with a
-    /// toast; its first frame clears the boot counter, and a page that
+    /// toast; once it has settled the boot counter clears, and a page that
     /// leaves before it drew takes its attempt back. Leaflet import
     /// failures propagate to the page, which logs them and shows an empty
     /// map.</summary>
     /// <param name="pageLogger">The History page's logger.</param>
     public async Task<IHistoryMapJs> CreateHistoryMapAsync(ILogger pageLogger)
     {
-        var decision = await BeginBootAsync(MapEnginePage.History);
+        var decision = await BeginBootAsync();
         if (decision.Requested == MapEngineKind.Gl)
         {
             try
             {
                 var bridge = await LoadGlAsync(pageLogger);
                 var map = new GlHistoryMap(bridge, TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger,
-                    () => _ = _boot.AbandonQuietlyAsync(decision));
-                map.Health.FirstFrame += () => _ = _boot.RecordFirstFrameAsync(decision, MapEngineKind.Gl);
+                    () => _ = _boot.AbandonQuietlyAsync(decision), time: _time);
+                map.Health.Settled += () => _ = _boot.RecordSettledAsync(decision);
                 WatchHistoryFailure(map.Health, decision);
                 return map;
             }
-            catch (JSDisconnectedException) { throw; }
+            catch (JSDisconnectedException)
+            {
+                await _boot.AbandonQuietlyAsync(decision);
+                throw;
+            }
             // No WebGL2, a module that did not load, a context the browser
             // refused: the History page still gets a map.
             catch (Exception ex)

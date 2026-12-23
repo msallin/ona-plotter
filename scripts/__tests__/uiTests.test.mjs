@@ -23,7 +23,7 @@ describe('resolveMapEngine', () => {
     });
 
     it('passes every engine the app knows', () => {
-        for (const engine of ['leaflet', 'gl', 'maplibre']) assert.equal(resolveMapEngine(engine), engine);
+        for (const engine of ['leaflet', 'gl']) assert.equal(resolveMapEngine(engine), engine);
     });
 
     it('throws on a misspelt engine the app would ignore', () => {
@@ -46,7 +46,7 @@ describe('withMapEngine', () => {
 
     it('resolves a relative path against the base URL', () => {
         assert.equal(withMapEngine('map', base, 'leaflet'), 'http://localhost:5282/map?mapEngine=leaflet');
-        assert.equal(withMapEngine('', base, 'maplibre'), 'http://localhost:5282/?mapEngine=maplibre');
+        assert.equal(withMapEngine('', base, 'leaflet'), 'http://localhost:5282/?mapEngine=leaflet');
     });
 
     it('lets Engine A run on CI\'s software rasteriser', () => {
@@ -67,7 +67,7 @@ describe('withMapEngine', () => {
     });
 
     it('leaves an absolute URL on its own origin', () => {
-        assert.equal(withMapEngine('http://other:1/x', base, 'maplibre'), 'http://other:1/x?mapEngine=maplibre');
+        assert.equal(withMapEngine('http://other:1/x', base, 'leaflet'), 'http://other:1/x?mapEngine=leaflet');
     });
 });
 

@@ -1471,6 +1471,9 @@ public sealed class AppSettingsService : IAppSettings
 
     public async Task SetMapViewAsync(double lat, double lon, int zoom)
     {
+        // The chart goes on past 180, turn after turn; read back, a longitude
+        // beyond 540 counts as corrupt.
+        lon = OnaPlotter.Utilities.ChartPosition.WithinHalfTurn(lon);
         MapViewLat = lat;
         MapViewLon = lon;
         MapViewZoom = zoom;
@@ -1519,7 +1522,7 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetStoredPasswordAsync(string value) => SetQuietAsync(_storedPassword, value ?? "");
 
-    // Stored as text ("leaflet", "gl", "maplibre"); anything else is
+    // Stored as text ("leaflet", "gl"); anything else is
     // pinned to "leaflet" on load so a value from a newer build never
     // strands the chart.
     public OnaPlotter.Services.Js.MapEngineKind MapEngine => OnaPlotter.Services.Js.MapEngine.Parse(_mapEngine.Value);

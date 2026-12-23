@@ -16,7 +16,7 @@ public interface IMapEngineSettings
     MapEngineKind MapEngine { get; }
 
     /// <summary>Consecutive boots of a non-Leaflet engine that never
-    /// reached their first frame. Never negative.</summary>
+    /// settled (<c>IMapEngineHealth.Settled</c>). Never negative.</summary>
     int MapEngineBootAttempts { get; }
 
     /// <summary>Persist the engine and notify; takes effect on the next

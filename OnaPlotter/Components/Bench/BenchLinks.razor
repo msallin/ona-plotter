@@ -33,9 +33,8 @@
 @code {
     public const string DeviceKey = "bench.device.v1";
 
-    /// <summary>The engines to list runs for: those this build can boot.</summary>
-    [Parameter] public IReadOnlyList<MapEngineKind> Engines { get; set; } =
-        Enum.GetValues<MapEngineKind>().Where(MapEngine.IsAvailable).ToArray();
+    /// <summary>The engines to list runs for: all of them by default.</summary>
+    [Parameter] public IReadOnlyList<MapEngineKind> Engines { get; set; } = Enum.GetValues<MapEngineKind>();
 
     private string _device = BenchRequest.DefaultDevice;
 

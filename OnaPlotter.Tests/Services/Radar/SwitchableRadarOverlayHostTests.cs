@@ -20,7 +20,6 @@ public class SwitchableRadarOverlayHostTests
         public List<string> Calls { get; } = [];
         public bool StartResult { get; init; } = true;
         public bool RangeResult { get; init; } = true;
-        public string? Unavailable { get; init; }
         public event Action<string, string>? SpokeStreamStateChanged;
         public int SubscriberCount => SpokeStreamStateChanged?.GetInvocationList().Length ?? 0;
 
@@ -149,23 +148,8 @@ public class SwitchableRadarOverlayHostTests
         await Assert.That(inner.Calls).IsEquivalentTo(new[] { "start:nav1" });
     }
 
-    [Test]
-    public async Task Unavailable_Is_The_Attached_Hosts_And_Unknown_Before_Attach()
-    {
-        // Not attached yet is "not ready", never "this engine has no radar".
-        var sut = new SwitchableRadarOverlayHost();
-        await Assert.That(sut.Unavailable).IsNull();
-
-        sut.Attach(new FakeHost { Unavailable = "no radar here" });
-        await Assert.That(sut.Unavailable).IsEqualTo("no radar here");
-
-        sut.Attach(new FakeHost());
-        await Assert.That(sut.Unavailable).IsNull();
-    }
-
     private sealed class ThrowingHost : IRadarOverlayHost
     {
-        public string? Unavailable => null;
         public event Action<string, string>? SpokeStreamStateChanged { add { } remove { } }
         public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
             => throw new RadarOverlayException("boom");

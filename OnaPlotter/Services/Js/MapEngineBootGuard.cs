@@ -12,15 +12,17 @@ namespace OnaPlotter.Services.Js;
 /// persisted setting.</param>
 /// <param name="CountsAttempt">This boot incremented
 /// <see cref="IMapEngineSettings.MapEngineBootAttempts"/> and clears it
-/// on its first frame.</param>
+/// once the engine has settled.</param>
 public sealed record MapEngineBootDecision(MapEngineKind Requested, bool FromOverride, bool CountsAttempt);
 
 /// <summary>
 /// The rollback rule for an iPad PWA with no URL bar: a persisted
 /// non-Leaflet engine counts each boot before it starts and clears the
-/// count on its first frame; after <see cref="MaxFailedBoots"/> boots
-/// that never drew, the next boot reverts the setting to Leaflet and
-/// says so in a pinned toast. The error bar's "Chart: use Leaflet" link
+/// count once the engine has settled (<see cref="IMapEngineHealth.Settled"/>:
+/// it drew and went on drawing); after <see cref="MaxFailedBoots"/> boots
+/// that never did, the next boot reverts the setting to Leaflet and
+/// says so in a pinned toast. The chart and the History page share the one
+/// count: a good boot of either clears what the other's failed ones left. The error bar's "Chart: use Leaflet" link
 /// (<c>?mapEngine=leaflet&amp;rollback=1</c>) makes Leaflet the persisted
 /// choice and clears the count before the engine starts, so the rollback
 /// holds even when the page dies again before Leaflet draws. A plain
@@ -31,7 +33,7 @@ public sealed record MapEngineBootDecision(MapEngineKind Requested, bool FromOve
 /// </summary>
 public sealed class MapEngineBootGuard
 {
-    /// <summary>Consecutive boots without a first frame before the
+    /// <summary>Consecutive boots that never settled before the
     /// guard reverts to Leaflet.</summary>
     public const int MaxFailedBoots = 2;
 
@@ -53,30 +55,22 @@ public sealed class MapEngineBootGuard
     /// differs). Any other override is used as is and touches neither
     /// setting, so neither a failing override nor browser Back to an
     /// override URL can change the helm's setting.</summary>
-    /// <param name="page">The page booting a map: an engine that does not
-    /// run there (<see cref="MapEngine.RunsOn"/>, asked for the override
-    /// or the setting) gives Leaflet, counts nothing and reverts
-    /// nothing.</param>
-    public async Task<MapEngineBootDecision> BeginAsync(MapEngineOverride? requested,
-        MapEnginePage page = MapEnginePage.Chart)
+    public async Task<MapEngineBootDecision> BeginAsync(MapEngineOverride? requested)
     {
         if (requested is { } over)
         {
-            var chosen = over.Kind;
-            if (over.Rollback && chosen == MapEngine.Fallback)
+            if (over.Rollback && over.Kind == MapEngine.Fallback)
             {
                 if (_settings.MapEngine != MapEngine.Fallback)
                     await _settings.SetMapEngineQuietAsync(MapEngine.Fallback);
                 if (_settings.MapEngineBootAttempts != 0)
                     await _settings.SetMapEngineBootAttemptsAsync(0);
             }
-            if (!MapEngine.RunsOn(chosen, page, byOverride: true))
-                return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: true, CountsAttempt: false);
-            return new MapEngineBootDecision(chosen, FromOverride: true, CountsAttempt: false);
+            return new MapEngineBootDecision(over.Kind, FromOverride: true, CountsAttempt: false);
         }
 
         var persisted = _settings.MapEngine;
-        if (persisted == MapEngine.Fallback || !MapEngine.RunsOn(persisted, page))
+        if (persisted == MapEngine.Fallback)
             return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false, CountsAttempt: false);
 
         int attempts = _settings.MapEngineBootAttempts;
@@ -85,7 +79,7 @@ public sealed class MapEngineBootGuard
             await _settings.SetMapEngineBootAttemptsAsync(0);
             await _settings.SetMapEngineQuietAsync(MapEngine.Fallback);
             _logger.LogHandledError(
-                $"[mapEngine] {MapEngine.DisplayName(persisted)} did not draw in {attempts} boots in a row; reverted to Leaflet");
+                $"[mapEngine] {MapEngine.DisplayName(persisted)} did not keep drawing in {attempts} boots in a row; reverted to Leaflet");
             _toasts.Pinned(RevertedMessage, ToastLevel.Warning);
             return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false, CountsAttempt: false);
         }
@@ -96,22 +90,20 @@ public sealed class MapEngineBootGuard
         return new MapEngineBootDecision(persisted, FromOverride: false, CountsAttempt: true);
     }
 
-    /// <summary>The engine <paramref name="running"/> drew its first
-    /// frame. A session that fell back to Leaflet after the requested
-    /// engine failed changes nothing: that boot stays counted as
-    /// failed.</summary>
-    public async Task RecordFirstFrameAsync(MapEngineBootDecision decision, MapEngineKind running)
+    /// <summary>The engine this boot started has settled: the count
+    /// clears.</summary>
+    public async Task RecordSettledAsync(MapEngineBootDecision decision)
     {
-        // Entry point of fire-and-forget work (the FirstFrame event): a
+        // Entry point of fire-and-forget work (the Settled event): a
         // failure here must not go unobserved, and must not reach the page.
         try
         {
-            if (decision.CountsAttempt && running == decision.Requested)
+            if (decision.CountsAttempt)
                 await _settings.SetMapEngineBootAttemptsAsync(0);
         }
         catch (Exception ex)
         {
-            _logger.LogHandledError("[mapEngine] recording the first frame failed", ex);
+            _logger.LogHandledError("[mapEngine] recording the good boot failed", ex);
         }
     }
 
@@ -136,11 +128,11 @@ public sealed class MapEngineBootGuard
 
     /// <summary>The engine this boot started stopped drawing for good
     /// (<see cref="IMapEngineHealth.Failed"/>: frames that keep failing, a
-    /// restore that cannot rebuild, a start that threw), perhaps after its
-    /// first frame had cleared the count. That is no flaky boot the count
+    /// restore that cannot rebuild, a start that threw), perhaps after it
+    /// had settled and cleared the count. That is no flaky boot the count
     /// should give a second chance: the persisted engine goes back to
     /// Leaflet at once, so the next boot (the "reload to use Leaflet" the
-    /// toast promises) is Leaflet whatever the first frame did, until the
+    /// toast promises) is Leaflet even after a settled one, until the
     /// helm picks the engine again. An override boot persists nothing and
     /// changes nothing. Fire and forget: a failure is logged.</summary>
     public async Task RecordFailureAsync(MapEngineBootDecision decision)

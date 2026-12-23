@@ -22,28 +22,6 @@ public static class RadarSpokeMath
     /// <summary>Largest helm bearing trim either way, in degrees; the
     /// JS clamps <c>setRadarBearingCorrection</c> to the same.</summary>
     public const double MaxBearingTrimDegrees = 180;
-    /// <summary>RGBA quadruple, byte-valued. Public so tests can
-    /// assert specific values; production callers receive plain
-    /// <c>byte[4]</c> arrays from the parser.</summary>
-    public readonly record struct Rgba(byte R, byte G, byte B, byte A);
-
-    /// <summary>Fully transparent pixel; returned by the parsers
-    /// for null / unrecognised inputs. Mirrors the JS
-    /// <c>TRANSPARENT</c> constant.</summary>
-    public static readonly Rgba Transparent = new(0, 0, 0, 0);
-
-    /// <summary>
-    /// Positive modulo into <c>[0, n)</c>. C#'s <c>%</c> preserves the
-    /// dividend's sign, so <c>angle + heading offset + trim</c> (the
-    /// trim can be negative) would otherwise yield a negative spoke
-    /// index. Mirrors <c>wrapSpoke</c> in radarPaint.js.
-    /// </summary>
-    public static int WrapSpoke(int i, int n)
-    {
-        if (n <= 0) return 0;
-        int r = i % n;
-        return r < 0 ? r + n : r;
-    }
 
     /// <summary>
     /// Convert the boat's heading (radians from true north) into the
@@ -100,12 +78,6 @@ public static class RadarSpokeMath
     /// </summary>
     /// <param name="bearing">The spoke's wire bearing; null when absent.</param>
     /// <param name="useWireBearing">The helm trusts the wire bearing.</param>
-    /// <param name="headingRad">Own true heading; null or non-finite when
-    /// unknown.</param>
-    public static bool PaintsWireBearing(uint? bearing, bool useWireBearing, double? headingRad)
-        => PaintsWireBearing(bearing, useWireBearing, IsKnownHeading(headingRad));
-
-    /// <inheritdoc cref="PaintsWireBearing(uint?, bool, double?)"/>
     /// <param name="headingKnown">Own true heading is known (finite).</param>
     public static bool PaintsWireBearing(uint? bearing, bool useWireBearing, bool headingKnown)
         => bearing is not null && (useWireBearing || !headingKnown);
@@ -144,23 +116,10 @@ public static class RadarSpokeMath
     /// <para>Example: angle 100, heading π/2 at 2048 spokes (offset 512),
     /// trim -7 -> 605.</para>
     /// </summary>
-    /// <param name="headingRad">Own true heading (radians from true
-    /// north); null or non-finite when unknown, as radarLayer.js's
-    /// <c>setBoatState</c> reads a non-finite one.</param>
-    public static int ComputeSpokeIndex(uint angle, uint? bearing, double? headingRad,
-        int spokesPerRevolution, bool useWireBearing, int alignmentSpokes = 0)
-        => ComputeSpokeIndexForOffset(angle, bearing, HeadingOffset(headingRad, spokesPerRevolution),
-            spokesPerRevolution, useWireBearing, alignmentSpokes);
-
-    /// <summary>
-    /// <see cref="ComputeSpokeIndex"/> with own heading already turned into
-    /// its spoke offset (<see cref="HeadingOffset"/>), for a caller that
-    /// places many spokes under one heading: the offset is computed once
-    /// per frame, not once per spoke.
-    /// </summary>
-    /// <param name="headingOffsetSpokes">Own true heading in spokes; null
-    /// when unknown.</param>
-    public static int ComputeSpokeIndexForOffset(uint angle, uint? bearing, int? headingOffsetSpokes,
+    /// <param name="headingOffsetSpokes">Own true heading in spokes
+    /// (<see cref="HeadingOffset"/>), computed once per frame rather than
+    /// once per spoke; null when unknown.</param>
+    public static int ComputeSpokeIndex(uint angle, uint? bearing, int? headingOffsetSpokes,
         int spokesPerRevolution, bool useWireBearing, int alignmentSpokes = 0)
     {
         if (spokesPerRevolution <= 0) return -1;
@@ -177,50 +136,16 @@ public static class RadarSpokeMath
     /// (<see cref="HeadingToSpokeOffset"/>); null when it is unknown (null
     /// or non-finite).</summary>
     public static int? HeadingOffset(double? headingRad, int spokesPerRevolution)
-        => IsKnownHeading(headingRad) ? HeadingToSpokeOffset(headingRad!.Value, spokesPerRevolution) : null;
+        => headingRad is double h && double.IsFinite(h) ? HeadingToSpokeOffset(h, spokesPerRevolution) : null;
 
-    private static bool IsKnownHeading(double? headingRad) => headingRad is double h && double.IsFinite(h);
-
-    // WrapSpoke over the 64-bit sums ComputeSpokeIndex builds: a wire
-    // angle is a uint32, so angle + trim + offset can pass int.MaxValue.
+    /// <summary>Positive modulo into <c>[0, n)</c>: C#'s <c>%</c> keeps the
+    /// dividend's sign, and a negative trim can make the sum negative.
+    /// Mirrors <c>wrapSpoke</c> in radarPaint.js. 64-bit: a wire angle is a
+    /// uint32, so angle + trim + offset can pass <c>int.MaxValue</c>.</summary>
     private static int Wrap(long i, int n)
     {
         long r = i % n;
         return (int)(r < 0 ? r + n : r);
-    }
-
-    /// <summary>
-    /// Parse a hex colour string (<c>#RRGGBB</c> or <c>#RRGGBBAA</c>)
-    /// into an Rgba quadruple. Returns <see cref="Transparent"/> on
-    /// any parse failure: a malformed legend entry should render as
-    /// "no echo" rather than crash the frame. Matches
-    /// <c>parseHexRgba</c> in radarPaint.js.
-    /// </summary>
-    public static Rgba ParseHexRgba(string? hex)
-    {
-        if (string.IsNullOrEmpty(hex) || hex[0] != '#') return Transparent;
-        if (hex.Length == 7)
-        {
-            if (TryParseHexByte(hex.AsSpan(1, 2), out byte r)
-                && TryParseHexByte(hex.AsSpan(3, 2), out byte g)
-                && TryParseHexByte(hex.AsSpan(5, 2), out byte b))
-            {
-                return new Rgba(r, g, b, 255);
-            }
-            return Transparent;
-        }
-        if (hex.Length == 9)
-        {
-            if (TryParseHexByte(hex.AsSpan(1, 2), out byte r)
-                && TryParseHexByte(hex.AsSpan(3, 2), out byte g)
-                && TryParseHexByte(hex.AsSpan(5, 2), out byte b)
-                && TryParseHexByte(hex.AsSpan(7, 2), out byte a))
-            {
-                return new Rgba(r, g, b, a);
-            }
-            return Transparent;
-        }
-        return Transparent;
     }
 
     /// <summary>
@@ -267,11 +192,5 @@ public static class RadarSpokeMath
             "history" or "dopplerRain" => 1,
             _ => 2 + index,
         };
-    }
-
-    private static bool TryParseHexByte(ReadOnlySpan<char> s, out byte b)
-    {
-        return byte.TryParse(s, System.Globalization.NumberStyles.HexNumber,
-            System.Globalization.CultureInfo.InvariantCulture, out b);
     }
 }

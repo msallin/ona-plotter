@@ -2,19 +2,9 @@ namespace OnaPlotter.Services.Bench;
 
 /// <summary>
 /// Bake-off scene contract: the four calls that put the identical bench
-/// scene (<see cref="BenchScript"/>) on every map engine, so Leaflet,
-/// Engine A (<c>GlBench</c>) and MapLibre (<c>ml/mlBench.js</c>) are
-/// measured on the same pixels. Implemented by all three engines and
-/// exposed through <c>MapSurfaces</c>.
-///
-/// <para>
-/// The plan writes the shape as
-/// <c>IBenchApi { SetBearing(double deg); SetIcons(double[] packedLatLonHeadingLabelIdx); SetLabels(string[] labels); SetTrack(double[] lonLat, byte[] bucket); }</c>.
-/// The C# methods carry the repo's <c>Task XAsync</c> interop convention
-/// (every <c>IMap*Js</c> method has it) because the Leaflet and MapLibre
-/// implementations cross JS interop; names and parameters are otherwise
-/// the plan's.
-/// </para>
+/// scene (<see cref="BenchScript"/>) on every map engine, so Leaflet
+/// and Engine A (<c>GlBench</c>) are measured on the same pixels.
+/// Implemented by both engines and exposed through <c>MapSurfaces</c>.
 ///
 /// <para>
 /// <b>Semantics shared by every implementation:</b>

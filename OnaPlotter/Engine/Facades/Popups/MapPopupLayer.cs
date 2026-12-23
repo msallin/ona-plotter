@@ -60,7 +60,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     private readonly IPopupFrame _frame;
     private readonly ILogger _logger;
     private readonly ViewLayer _view;
-    private readonly IEditSessionState? _edits;
+    private readonly IEditSessionState _edits;
     private readonly IPopupSource[] _sources;
     private readonly Action<GestureEvent> _onGesture;
     private readonly Action<ScreenPoint?> _onHover;
@@ -85,17 +85,17 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     /// <param name="logger">Where a failing page call is reported.</param>
     /// <param name="view">The chart's view: its camera animations (a MOB's
     /// GO, an auto-pan) and whether it follows the boat.</param>
-    /// <param name="edits">The edit that owns the presses; null for none.</param>
+    /// <param name="edits">The edit that owns the presses.</param>
     /// <param name="sources">The layers' popups, asked in order.</param>
     public MapPopupLayer(GlEngineHost host, IMapPopupHost page, IPopupFrame frame, ILogger logger,
-        ViewLayer view, IEditSessionState? edits, params IPopupSource[] sources)
+        ViewLayer view, IEditSessionState edits, params IPopupSource[] sources)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _page = page ?? throw new ArgumentNullException(nameof(page));
         _frame = frame ?? throw new ArgumentNullException(nameof(frame));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _edits = edits;
+        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _onGesture = OnGesture;
         _onHover = OnHover;
@@ -111,7 +111,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     }
 
     /// <summary>Completes when every page call posted so far has run (tests).</summary>
-    public Task CallsRun => Quiet();
+    internal Task CallsRun => Quiet();
 
     /// <summary>The id of the popup shown, 0 for none (tests).</summary>
     internal int PopupId => _popup.Feature is null ? 0 : _popup.Id;
@@ -134,7 +134,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     private void OnGesture(GestureEvent e)
     {
         if (e.Kind != GestureKind.Tap) return;
-        var hit = _edits?.IsActive == true ? HitResult.Miss : _host.HitTest(e.Position, e.Pointer);
+        var hit = _edits.IsActive ? HitResult.Miss : _host.HitTest(e.Position, e.Pointer);
         bool closed = false;
         try { closed = Tap(e, hit); }
         catch (Exception ex) { Fail(_popup, ex); }

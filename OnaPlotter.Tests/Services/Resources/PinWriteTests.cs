@@ -124,6 +124,19 @@ public class PinWriteTests
         await Assert.That(boat.Store.Notes.Count).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task ADelete_OfOneThatWasMadeUselessMeanwhile_LeavesNothingOfIt()
+    {
+        await using var boat = await Boat.LoadedAsync("waypoints", StoredWaypoint);
+        // Without a place it is of no use, but still on the server.
+        boat.BeforeDelete = () => boat.Store.HandleResourceDelta("waypoints", Id, JsonDocument.Parse("{}").RootElement);
+
+        await Assert.That((await boat.Store.DeleteWaypointAsync(Id)).Success).IsTrue();
+
+        await Assert.That(boat.Store.GetWaypoint(Id)).IsNull();
+        await Assert.That(boat.Store.Waypoints).IsEmpty();
+    }
+
     // --- New ones -------------------------------------------------------
 
     /// <summary>Creates one of the type at <see cref="Id"/>.</summary>

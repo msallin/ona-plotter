@@ -1,15 +1,14 @@
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart renderers the Map page can run on. Persisted as
+/// The renderers of the chart and the History map. Persisted as
 /// <see cref="SettingKeys.MapEngine"/>; picked per boot by
 /// <see cref="MapEngineFactory"/>.
 /// <para>When adding a value:
 /// 1. Add the stored spelling in <see cref="MapEngine.ToStored"/> and
 ///    <see cref="MapEngine.TryParse"/>.
 /// 2. Add the display name in <see cref="MapEngine.DisplayName"/>.
-/// 3. Create its map per page in <see cref="MapEngineFactory"/> and flip
-///    <see cref="MapEngine.RunsOn"/> for each page it boots on.</para>
+/// 3. Create its map for both pages in <see cref="MapEngineFactory"/>.</para>
 /// </summary>
 public enum MapEngineKind
 {
@@ -18,13 +17,11 @@ public enum MapEngineKind
     Leaflet,
     /// <summary>C#-owned engine with a thin WebGL2 renderer.</summary>
     Gl,
-    /// <summary>MapLibre GL JS.</summary>
-    MapLibre,
 }
 
 /// <summary>
-/// Stored spelling, display names, availability and the
-/// <c>?mapEngine=</c> URL override for <see cref="MapEngineKind"/>.
+/// Stored spelling, display names and the <c>?mapEngine=</c> URL
+/// override for <see cref="MapEngineKind"/>.
 /// </summary>
 public static class MapEngine
 {
@@ -51,7 +48,6 @@ public static class MapEngine
     {
         MapEngineKind.Leaflet => "leaflet",
         MapEngineKind.Gl => "gl",
-        MapEngineKind.MapLibre => "maplibre",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -63,7 +59,6 @@ public static class MapEngine
         {
             case "leaflet": kind = MapEngineKind.Leaflet; return true;
             case "gl": kind = MapEngineKind.Gl; return true;
-            case "maplibre": kind = MapEngineKind.MapLibre; return true;
             default: kind = Fallback; return false;
         }
     }
@@ -77,34 +72,6 @@ public static class MapEngine
     {
         MapEngineKind.Leaflet => "Leaflet",
         MapEngineKind.Gl => "WebGL (Ona engine)",
-        MapEngineKind.MapLibre => "MapLibre GL",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-    };
-
-    /// <summary>True for engines this build can boot on at least one
-    /// page from the setting. The others stay listed (disabled) in
-    /// Settings and reachable through the URL override, where
-    /// <see cref="MapEngineFactory"/> falls back to Leaflet.</summary>
-    public static bool IsAvailable(MapEngineKind kind) =>
-        RunsOn(kind, MapEnginePage.Chart) || RunsOn(kind, MapEnginePage.History);
-
-    /// <summary>Whether this build runs <paramref name="kind"/> on
-    /// <paramref name="page"/>, chosen in Settings or, with
-    /// <paramref name="byOverride"/>, by a one-boot <c>?mapEngine=</c>. A
-    /// page an engine does not run on draws with Leaflet without counting
-    /// a failed boot, so choosing the GL engine for the History page never
-    /// reverts the setting from the chart page.
-    /// <para>Engine A draws the chart only for an override: its chart
-    /// layers are still being built, so a saved GL choice boots Leaflet on
-    /// <c>/map</c> and GL on <c>/history</c>, and the picker says
-    /// "History only".</para>
-    /// <para>When an engine reaches a page: flip it here and create its
-    /// map for that page in <see cref="MapEngineFactory"/>.</para></summary>
-    public static bool RunsOn(MapEngineKind kind, MapEnginePage page, bool byOverride = false) => kind switch
-    {
-        MapEngineKind.Leaflet => true,
-        MapEngineKind.Gl => page == MapEnginePage.History || byOverride,
-        MapEngineKind.MapLibre => false,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -142,28 +109,22 @@ public static class MapEngine
     }
 
     /// <summary>Where the chart page reloads after its GL engine failed: the
-    /// same address without the engine override when the boot was one (the
-    /// next boot reads the setting, and a saved GL choice boots Leaflet on
-    /// the chart), else with the rollback link, which persists Leaflet.
-    /// Neither asks for GL, so the fallback never loops.
+    /// same address asking for Leaflet. After an override boot that is an
+    /// override too and the setting stays; after a boot of the saved choice
+    /// it is the rollback link, which persists Leaflet. The address always
+    /// names Leaflet, whatever is saved, so the fallback never loops.
     /// <code>
-    /// ("https://boat.local/map?mapEngine=gl&amp;focus=1", true)  -> "https://boat.local/map?focus=1"
+    /// ("https://boat.local/map?focus=1&amp;mapEngine=gl", true)  -> "https://boat.local/map?focus=1&amp;mapEngine=leaflet"
     /// ("https://boat.local/map", false)                       -> "https://boat.local/map?mapEngine=leaflet&amp;rollback=1"
     /// </code></summary>
     public static string LeafletFallbackUri(string uri, bool fromOverride)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return uri;
         var query = System.Web.HttpUtility.ParseQueryString(parsed.Query);
-        if (fromOverride)
-        {
-            query.Remove(QueryParameter);
-            query.Remove(SoftwareGlParameter);
-        }
-        else
-        {
-            query[QueryParameter] = ToStored(Fallback);
-            query[RollbackParameter] = "1";
-        }
+        query[QueryParameter] = ToStored(Fallback);
+        query.Remove(SoftwareGlParameter);
+        if (fromOverride) query.Remove(RollbackParameter);
+        else query[RollbackParameter] = "1";
         return new UriBuilder(parsed) { Query = query.ToString() }.Uri.AbsoluteUri;
     }
 
@@ -179,16 +140,6 @@ public static class MapEngine
         query.Remove(RollbackParameter);
         return new UriBuilder(parsed) { Query = query.ToString() }.Uri.AbsoluteUri;
     }
-}
-
-/// <summary>The pages with a map, each started through
-/// <see cref="MapEngineFactory"/>.</summary>
-public enum MapEnginePage
-{
-    /// <summary>The chart (<c>/map</c>).</summary>
-    Chart,
-    /// <summary>The track history (<c>/history</c>).</summary>
-    History,
 }
 
 /// <summary>A <c>?mapEngine=</c> boot override. <paramref name="Rollback"/>

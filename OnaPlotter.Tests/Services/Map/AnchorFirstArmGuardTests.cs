@@ -56,6 +56,16 @@ public class AnchorFirstArmGuardTests
     }
 
     [Test]
+    public async Task Where_An_Unanswered_Move_Was_Sent_Is_Ours_Too()
+    {
+        (double, double)? sent = (Lat5m, Lon);
+        await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat5m), (Lat, Lon), checkPin: true, sent)).IsNull();
+        await Assert.That(AnchorFirstArmGuard.Superseded(Pin(), (Lat, Lon), checkPin: true, sent)).IsNull();
+        await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat5m + (Lat5m - Lat)), (Lat, Lon), checkPin: true, sent))
+            .IsEqualTo(AnchorFirstArmGuard.MovedElsewhere);
+    }
+
+    [Test]
     public async Task Gps_Jitter_Is_The_Same_Pin()
     {
         await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat + 0.000005), (Lat, Lon), checkPin: true)).IsNull();

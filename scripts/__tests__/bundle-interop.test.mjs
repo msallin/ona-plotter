@@ -72,6 +72,19 @@ test('no bundle takes in bench.js: the GL renderer registers through benchProvid
     }
 });
 
+test('the chart bundle leaves the bench scene to a file of its own, next to it', async () => {
+    const out = publishDir();
+    try {
+        const bundles = await bundleInterop(SRC, out);
+        const chart = readFileSync(join(out, bundles['leafletInterop.js']), 'utf8');
+
+        assert.match(chart, /import\("\.\/leafletBench\.js"\)/);
+        assert.doesNotMatch(chart, /onaBenchPane/);
+    } finally {
+        rmSync(out, { recursive: true, force: true });
+    }
+});
+
 test('a rebuild removes the previous bundles of the entries and nothing else', async () => {
     const out = publishDir();
     try {
