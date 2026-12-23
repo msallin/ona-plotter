@@ -12,8 +12,11 @@
 @implements IAsyncDisposable
 @inject SignalkClient SignalkClient
 @inject IJSRuntime JS
+@inject TimeProvider Time
 
 <PageTitle>Raw Stream</PageTitle>
+
+@{ var visibleEntries = VisibleEntries; }
 
 <div class="rawstream-page">
 
@@ -99,10 +102,10 @@
         }
         else
         {
-            @foreach (var entry in VisibleEntries)
+            @foreach (var entry in visibleEntries)
             {
                 bool expanded = allExpanded || expandedIds.Contains(entry.Id);
-                <div class="rawstream-entry @(expanded ? "expanded" : "")">
+                <div class="rawstream-entry @(expanded ? "expanded" : "")" @key="entry.Id">
                     <div class="rawstream-row" @onclick="() => ToggleExpanded(entry.Id)">
                         <span class="rawstream-time">@entry.TimeLabel</span>
                         <span class="rawstream-chev">@(expanded ? "\u25BE" : "\u25B8")</span>
@@ -123,7 +126,7 @@
     <div class="rawstream-footer">
         @entries.Count / @MaxEntries shown
         @if (!string.IsNullOrEmpty(searchText))
-        { <span> &middot; @VisibleEntries.Count match "@searchText"</span> }
+        { <span> &middot; @visibleEntries.Count match "@searchText"</span> }
         @if (paused)
         { <span class="rawstream-paused"> &middot; PAUSED</span> }
     </div>
@@ -149,16 +152,24 @@
     private List<string> availablePaths = [];
     private readonly HashSet<string> selectedPaths = [];
 
-    private record LogEntry(
+    /// <param name="RawJson">The whole delta, which the search looks through.</param>
+    /// <param name="ValueJson">The row's own value as it arrived, or null
+    /// for a row that stands for the whole message.</param>
+    private sealed record LogEntry(
         int Id,
         DateTime Timestamp,
         string Context,
         string Source,
         string Path,
         string ValueSummary,
-        string PrettyJson,
-        string RawJson)
+        string RawJson,
+        string? ValueJson = null)
     {
+        /// <summary>The text of the expanded row, formatted when a row is
+        /// first opened: most rows leave the buffer unopened.</summary>
+        public string PrettyJson => _prettyJson ??= ValueJson is null ? RawJson : PrettyPrint(ValueJson);
+        private string? _prettyJson;
+
         public string TimeLabel => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
         public string ContextShort
         {
@@ -188,6 +199,7 @@
 
     protected override Task OnInitializedAsync()
     {
+        _streamThrottle = new RenderThrottle(StreamRenderInterval, () => _ = InvokeAsync(StateHasChanged), Time);
         SignalkClient.OnRawMessage += HandleRawMessage;
         // Only list paths the plotter actually subscribes to - the
         // server exposes a much larger catalogue via PathApi, but
@@ -201,13 +213,14 @@
     }
 
     // --- Incoming message ----------------------------------------------
-    // Render throttle: under a firehose of deltas (AIS harbour, full-
-    // subscription) we'd re-render on every message otherwise. Still
-    // buffer every delta so the visible log is complete; just batch
-    // the StateHasChanged call.
-    private int _renderSkip;
+    // Every delta is buffered, so the visible log is complete; only the
+    // render is throttled. By time rather than by count: a busy harbour
+    // costs no more than a quiet bus, and the last delta of a burst
+    // reaches the screen even when nothing follows it.
+    private static readonly TimeSpan StreamRenderInterval = TimeSpan.FromMilliseconds(250);
+    private RenderThrottle? _streamThrottle;
 
-    private async void HandleRawMessage(string json)
+    private void HandleRawMessage(string json)
     {
         try
         {
@@ -231,14 +244,8 @@
             }
             needsScroll = followTail;
 
-            // Re-render every 5th delta. 200 ms at a typical 10 Hz bus
-            // is cheap enough to feel live without burning the WASM
-            // main thread on AIS-heavy harbours.
-            if (++_renderSkip < 5) return;
-            _renderSkip = 0;
-            await InvokeAsync(StateHasChanged);
+            _streamThrottle?.Request();
         }
-        catch (ObjectDisposedException) { }
         catch (Exception) { /* malformed payload -> skip */ }
     }
 
@@ -267,7 +274,7 @@
             }
             foreach (var up in ups.EnumerateArray())
             {
-                DateTime ts = DateTime.UtcNow;
+                DateTime ts = Time.GetUtcNow().UtcDateTime;
                 if (up.TryGetProperty("timestamp", out var tsEl) && tsEl.ValueKind == JsonValueKind.String
                     && DateTime.TryParse(tsEl.GetString(), System.Globalization.CultureInfo.InvariantCulture,
                        System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
@@ -301,7 +308,6 @@
                         string path = v.TryGetProperty("path", out var pEl) && pEl.ValueKind == JsonValueKind.String
                             ? pEl.GetString() ?? "" : "";
                         string valueSummary = "";
-                        string pretty = PrettyPrint(v);
                         if (v.TryGetProperty("value", out var valEl))
                             valueSummary = SummariseValue(valEl);
                         result.Add(new LogEntry(
@@ -311,8 +317,8 @@
                             Source: source,
                             Path: string.IsNullOrEmpty(path) ? "(no path)" : path,
                             ValueSummary: valueSummary,
-                            PrettyJson: pretty,
-                            RawJson: json));
+                            RawJson: json,
+                            ValueJson: v.GetRawText()));
                     }
                 }
                 else
@@ -325,18 +331,19 @@
     }
 
     private LogEntry SingleRaw(string json, string ctx = "", DateTime? ts = null) =>
-        new(nextId++, ts ?? DateTime.UtcNow, ctx, "", "(raw)", Truncate(json, 60), json, json);
+        new(nextId++, ts ?? Time.GetUtcNow().UtcDateTime, ctx, "", "(raw)", Truncate(json, 60), json);
 
-    private static string PrettyPrint(JsonElement el)
+    private static string PrettyPrint(string valueJson)
     {
         try
         {
+            using var doc = JsonDocument.Parse(valueJson);
             using var ms = new System.IO.MemoryStream();
             using (var writer = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
-                el.WriteTo(writer);
+                doc.RootElement.WriteTo(writer);
             return System.Text.Encoding.UTF8.GetString(ms.ToArray());
         }
-        catch { return el.GetRawText(); }
+        catch (JsonException) { return valueJson; }
     }
 
     // One-liner value summary. Numbers / strings / bools inline; objects
@@ -486,6 +493,7 @@
     public async ValueTask DisposeAsync()
     {
         SignalkClient.OnRawMessage -= HandleRawMessage;
+        _streamThrottle?.Dispose();
         // Drop any non-core extra paths the helm subscribed to via the
         // chip-picker. Without this each visit to /raw + tap-on-path
         // accumulated entries in SignalkClient._extraPaths that
