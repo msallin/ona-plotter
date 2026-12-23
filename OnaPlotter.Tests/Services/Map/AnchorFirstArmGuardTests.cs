@@ -33,16 +33,16 @@ public class AnchorFirstArmGuardTests
         var d = Pin();
         d.Apply("navigation.anchor.maxRadius", 40.0);
         await Assert.That(AnchorFirstArmGuard.Superseded(d, (Lat, Lon), checkPin: true))
-            .IsEqualTo(AnchorFirstArmGuard.SetElsewhere);
+            .IsEqualTo(AnchorSuperseded.SetElsewhere);
         await Assert.That(AnchorFirstArmGuard.Superseded(d, (Lat, Lon), checkPin: false))
-            .IsEqualTo(AnchorFirstArmGuard.SetElsewhere);
+            .IsEqualTo(AnchorSuperseded.SetElsewhere);
     }
 
     [Test]
     public async Task Raised_Elsewhere_Stops()
     {
         await Assert.That(AnchorFirstArmGuard.Superseded(new NavigationData(), (Lat, Lon), checkPin: true))
-            .IsEqualTo(AnchorFirstArmGuard.RaisedElsewhere);
+            .IsEqualTo(AnchorSuperseded.RaisedElsewhere);
     }
 
     [Test]
@@ -51,7 +51,7 @@ public class AnchorFirstArmGuardTests
         // After our own move the echo may lag, so the pin isn't checked.
         var d = Pin(Lat5m);
         await Assert.That(AnchorFirstArmGuard.Superseded(d, (Lat, Lon), checkPin: true))
-            .IsEqualTo(AnchorFirstArmGuard.MovedElsewhere);
+            .IsEqualTo(AnchorSuperseded.MovedElsewhere);
         await Assert.That(AnchorFirstArmGuard.Superseded(d, (Lat, Lon), checkPin: false)).IsNull();
     }
 
@@ -62,7 +62,7 @@ public class AnchorFirstArmGuardTests
         await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat5m), (Lat, Lon), checkPin: true, sent)).IsNull();
         await Assert.That(AnchorFirstArmGuard.Superseded(Pin(), (Lat, Lon), checkPin: true, sent)).IsNull();
         await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat5m + (Lat5m - Lat)), (Lat, Lon), checkPin: true, sent))
-            .IsEqualTo(AnchorFirstArmGuard.MovedElsewhere);
+            .IsEqualTo(AnchorSuperseded.MovedElsewhere);
     }
 
     [Test]
