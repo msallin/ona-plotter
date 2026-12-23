@@ -274,19 +274,6 @@ public class AisStoreTests
     }
 
     [Test]
-    public async Task Apply_RaisesOnAisUpdated()
-    {
-        var store = new AisStore();
-        int raised = 0;
-        store.OnAisUpdated += () => raised++;
-
-        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
-        store.Apply("vessels.urn:mrn:imo:mmsi:111111111", "navigation.position", pos);
-
-        await Assert.That(raised).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task Evict_Removes_And_Blocks_Re_Add()
     {
         // The "self arrived late" scenario: own-boat was stored as AIS
@@ -310,20 +297,19 @@ public class AisStoreTests
     }
 
     [Test]
-    public async Task Evict_Fires_OnAisUpdated_For_Map_Refresh()
+    public async Task Evict_Advances_Version_For_Map_Refresh()
     {
-        // Removal must push the vessel list to subscribers; otherwise the
-        // Map page keeps rendering the ghost marker for own-boat-as-AIS
-        // until another vessel update lands.
+        // The Map page repaints the vessels when the version moved;
+        // otherwise it keeps rendering the ghost marker for
+        // own-boat-as-AIS until another vessel update lands.
         var store = new AisStore();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:foo", "navigation.position", pos);
 
-        int raised = 0;
-        store.OnAisUpdated += () => raised++;
+        int before = store.Version;
         store.Evict("vessels.urn:foo");
 
-        await Assert.That(raised).IsEqualTo(1);
+        await Assert.That(store.Version).IsNotEqualTo(before);
     }
 
     [Test]
@@ -354,16 +340,15 @@ public class AisStoreTests
     public async Task RemoveContext_OnUnknownContext_NoOp()
     {
         // Defensive: a stray cleanup call on a context that was never
-        // tracked (or was already removed) must not throw, allocate, or
-        // fire OnAisUpdated.
+        // tracked (or was already removed) must not throw or
+        // make the map repaint.
         var store = new AisStore();
-        int raised = 0;
-        store.OnAisUpdated += () => raised++;
+        int before = store.Version;
 
         store.RemoveContext("radar.99.unknown");
 
         await Assert.That(store.Count).IsEqualTo(0);
-        await Assert.That(raised).IsEqualTo(0);
+        await Assert.That(store.Version).IsEqualTo(before);
     }
 
     [Test]
@@ -373,13 +358,12 @@ public class AisStoreTests
         // context if a delta is malformed. Same expectation as the
         // Evict guard.
         var store = new AisStore();
-        int raised = 0;
-        store.OnAisUpdated += () => raised++;
+        int before = store.Version;
 
         store.RemoveContext("");
         store.RemoveContext(null!);
 
-        await Assert.That(raised).IsEqualTo(0);
+        await Assert.That(store.Version).IsEqualTo(before);
     }
 
     [Test]
@@ -493,10 +477,10 @@ public class AisStoreTests
     }
 
     [Test]
-    public async Task UpdateBuddies_NoChange_DoesNotFire()
+    public async Task UpdateBuddies_NoChange_KeepsVersion()
     {
         // Calling UpdateBuddies with the same set as last time must not
-        // refire OnAisUpdated - the observer would otherwise repaint
+        // advance the version - the map would otherwise repaint
         // the entire vessel list on every settings tick. Boundary case
         // for the "if (changed)" guard.
         var store = new AisStore();
@@ -504,13 +488,12 @@ public class AisStoreTests
         store.Apply("vessels.urn:mrn:imo:mmsi:bud-1", "navigation.position", pos);
         store.UpdateBuddies(["vessels.urn:mrn:imo:mmsi:bud-1"]);
 
-        int fires = 0;
-        store.OnAisUpdated += () => fires++;
+        int before = store.Version;
 
         // Same set again - the buddy flag for bud-1 is already true,
-        // so no flip happens and the event must not fire.
+        // so no flip happens.
         store.UpdateBuddies(["vessels.urn:mrn:imo:mmsi:bud-1"]);
-        await Assert.That(fires).IsEqualTo(0);
+        await Assert.That(store.Version).IsEqualTo(before);
     }
 
     [Test]
@@ -518,16 +501,15 @@ public class AisStoreTests
     {
         // Wire-protocol robustness: a malformed delta could feed an
         // empty context here. The guard mirrors RemoveContext:
-        // early-return so no event fires and no spurious
+        // early-return so the map does not repaint and no spurious
         // blocklist entry is added.
         var store = new AisStore();
-        int fires = 0;
-        store.OnAisUpdated += () => fires++;
+        int before = store.Version;
 
         store.Evict("");
         store.Evict(null!);
 
-        await Assert.That(fires).IsEqualTo(0);
+        await Assert.That(store.Version).IsEqualTo(before);
         await Assert.That(store.Count).IsEqualTo(0);
     }
 
