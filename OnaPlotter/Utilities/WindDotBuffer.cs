@@ -95,7 +95,7 @@ public sealed class WindDotBuffer
 /// Which dots of a <see cref="WindDotBuffer"/> are drawn: the numbers from
 /// <paramref name="First"/> up to but not including <paramref name="End"/>,
 /// <paramref name="Stride"/> apart. Equal ranges of one buffer draw the same
-/// dots.
+/// dots, unless the buffer ran empty in between and was filled from older ones.
 /// </summary>
 /// <param name="Reorders">How often a sample went in between others, which
 /// moves the numbers after it.</param>
