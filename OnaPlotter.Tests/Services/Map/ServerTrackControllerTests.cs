@@ -651,6 +651,30 @@ public class ServerTrackControllerTests
     }
 
     [Test]
+    public async Task A_Coarse_Track_Alone_Is_Replaced_By_A_Newer_One()
+    {
+        // Otherwise its end falls ever further behind the live trail.
+        var (ctrl, js, api, _) = await NewCoarseAsync(fineEnd: false);
+        api.Result = [At(TimeSpan.FromHours(3), 2), At(TimeSpan.Zero, 4)];
+
+        await Assert.That(await RefreshAsync(ctrl)).IsTrue();
+
+        await Assert.That(js.ServerSets.Count).IsEqualTo(2);
+        await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Clock_Set_Back_Does_Not_Hold_Up_The_Refresh()
+    {
+        var (ctrl, _, _, _) = New();
+        await ctrl.ToggleAsync(true);
+
+        _time.AdjustTime(_time.GetUtcNow() - TimeSpan.FromHours(2));
+
+        await Assert.That(await ctrl.RefreshIfDueAsync()).IsTrue();
+    }
+
+    [Test]
     public async Task A_Refresh_Draws_The_Coarse_Track_When_Nothing_Is_Drawn()
     {
         var (ctrl, js, api, _) = New();
