@@ -90,8 +90,8 @@ public sealed class MapControlsJs : IMapControlsJs
     public Task ShowFirstFixAsync(double lat, double lon, double zoom)
         => _js.InvokeVoidAsync("showFirstFix", lat, lon, zoom);
 
-    public Task ZoomToTrackAsync(FitInsets insets)
-        => _js.InvokeVoidAsync("zoomToTrack", insets.Left, insets.Top, insets.Right, insets.Bottom);
+    public Task ZoomToBoatAsync()
+        => _js.InvokeVoidAsync("zoomToBoat");
 
     public Task ZoomByStepAsync(bool zoomIn)
         => _js.InvokeVoidAsync(zoomIn ? "zoomIn" : "zoomOut");

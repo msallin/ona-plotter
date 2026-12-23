@@ -39,4 +39,42 @@ public class LiveTrailTests
 
     [Test]
     public Task Breaks_At_An_Outage() => Draws([5, 10, 40, 45], 4, [4, 5, 10], [40, 45]);
+
+    private static TrackPoint At(TimeSpan before, double lat, double lon) =>
+        new(TestClock.FixedUtcNow - before, lat, lon, 1, null, null, null, null, null, null);
+
+    [Test]
+    public async Task The_Extent_Is_The_Way_Since_Shortly_Before_The_Track_Was_Shown()
+    {
+        TrackPoint[] local =
+        [
+            At(LiveTrail.ExtentLead + TimeSpan.FromSeconds(1), 40, 3),
+            At(LiveTrail.ExtentLead, 50, 8),
+            At(TimeSpan.FromMinutes(1), 52, 7),
+            At(TimeSpan.Zero, 51, 9),
+        ];
+
+        var box = LiveTrail.Extent(local, TestClock.FixedUtcNow);
+
+        await Assert.That(box).IsEqualTo(new OnaPlotter.Engine.GeoBounds(50, 7, 52, 9));
+    }
+
+    [Test]
+    public async Task There_Is_No_Extent_Without_A_Way()
+    {
+        await Assert.That(LiveTrail.Extent([], TestClock.FixedUtcNow)).IsNull();
+        await Assert.That(LiveTrail.Extent([At(0)], TestClock.FixedUtcNow)).IsNull();
+        await Assert.That(LiveTrail.Extent([At(-3600), At(0)], TestClock.FixedUtcNow)).IsNull();
+    }
+
+    [Test]
+    [Arguments(179.0, -179.0, -181.0, -179.0)]
+    [Arguments(-179.0, 179.0, 179.0, 181.0)]
+    public async Task The_Extent_Across_The_Antimeridian_Is_The_Short_One_Around_The_Boat(
+        double from, double boat, double west, double east)
+    {
+        var box = LiveTrail.Extent([At(TimeSpan.FromMinutes(1), 1, from), At(TimeSpan.Zero, 2, boat)], TestClock.FixedUtcNow);
+
+        await Assert.That(box).IsEqualTo(new OnaPlotter.Engine.GeoBounds(1, west, 2, east));
+    }
 }

@@ -136,7 +136,7 @@ public class GestureFuzzTests
             _host.Camera.ZoomStep = _rng.Next(3) == 0 ? 1 : 0.5;
             _host.Camera.JumpTo(Projection.ToWorld(Latitude(), _rng.Next(4) == 0 ? 179.99 : 10.1), _rng.Next(4, 18));
             _host.Gesture += OnGesture;
-            _view = new ViewLayer(_host, _page, _log, new FakeEditSession(), new FakeKeyboardInput(), null, new Overlay(), _time);
+            _view = new ViewLayer(_host, _page, _log, new FakeEditSession(), new FakeKeyboardInput(), new Overlay(), _time);
             _bridge.Settle();
         }
 

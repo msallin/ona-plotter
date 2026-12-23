@@ -33,7 +33,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task SetFollowAsync(bool follow) => Task.CompletedTask;
     public Task PanToAsync(double lat, double lon) => Task.CompletedTask;
     public Task ShowFirstFixAsync(double lat, double lon, double zoom) => Task.CompletedTask;
-    public Task ZoomToTrackAsync(FitInsets insets) => Task.CompletedTask;
+    public Task ZoomToBoatAsync() => Task.CompletedTask;
     public Task ZoomByStepAsync(bool zoomIn) => Task.CompletedTask;
     public Task ZoomByLevelsAsync(bool zoomIn, double levels) => Task.CompletedTask;
     public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) => Task.CompletedTask;

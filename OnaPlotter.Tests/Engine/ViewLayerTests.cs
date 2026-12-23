@@ -27,14 +27,14 @@ public class ViewLayerTests
 
     private sealed class Rig
     {
-        public Rig(double bearing = 0, ITrackExtent? track = null, bool keyboard = true, bool settle = true)
+        public Rig(double bearing = 0, bool keyboard = true, bool settle = true)
         {
             Host = new GlEngineHost(Bridge, new MapEngineHealth(), TileBudget.For(false), Log, 0, 20);
             Host.Mount("map");
             Host.Camera.ZoomStep = 0.5;
             Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 12, bearing);
             if (keyboard) Keys = new FakeKeyboardInput();
-            View = new ViewLayer(Host, Page, Log, Edits, Keys, track, Overlay, Time);
+            View = new ViewLayer(Host, Page, Log, Edits, Keys, Overlay, Time);
             if (settle) Bridge.Settle();
         }
 
@@ -95,15 +95,6 @@ public class ViewLayerTests
         public List<int> Buzzes { get; } = [];
         public bool Covers(ScreenPoint point) => CoversAt(point);
         public void Vibrate(int ms) => Buzzes.Add(ms);
-    }
-
-    private sealed class Track(GeoBounds? bounds) : ITrackExtent
-    {
-        public bool TryGetBounds(out GeoBounds b)
-        {
-            b = bounds ?? default;
-            return bounds is not null;
-        }
     }
 
     // A feature covering a screen point, in a slot.
@@ -662,24 +653,17 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task Each_Fit_Of_The_Page_Lies_In_The_Part_Of_The_Chart_The_Hud_Leaves()
+    public async Task A_Fit_Lies_In_The_Part_Of_The_Chart_The_Hud_Leaves()
     {
         var box = new GeoBounds(54.30, 10.10, 54.36, 10.20);
         var insets = new FitInsets(300, 100, 20, 0);
-        var r = new Rig(bearing: 70, track: new Track(box));
-        foreach (var fit in new Func<Task>[]
-                 {
-                     () => r.View.FitBoundsAsync(box.South, box.West, box.North, box.East, insets),
-                     () => r.View.ZoomToTrackAsync(insets),
-                 })
-        {
-            r.Cam.JumpTo(new WorldPoint(0.5, 0.5), 5);
-            await fit();
-            r.Bridge.Settle(200);
-            var p = r.Cam.WorldToScreen(Projection.ToWorld(54.33, 10.15));
-            await Assert.That(p.X).IsEqualTo((300 + W - 20) / 2.0).Within(0.1);
-            await Assert.That(p.Y).IsEqualTo((100 + H) / 2.0).Within(0.1);
-        }
+        var r = new Rig(bearing: 70);
+        r.Cam.JumpTo(new WorldPoint(0.5, 0.5), 5);
+        await r.View.FitBoundsAsync(box.South, box.West, box.North, box.East, insets);
+        r.Bridge.Settle(200);
+        var p = r.Cam.WorldToScreen(Projection.ToWorld(54.33, 10.15));
+        await Assert.That(p.X).IsEqualTo((300 + W - 20) / 2.0).Within(0.1);
+        await Assert.That(p.Y).IsEqualTo((100 + H) / 2.0).Within(0.1);
     }
 
     [Test]
@@ -751,22 +735,16 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task ZoomToTrack_Fits_The_Track_Else_Shows_The_Boat_At_13_Else_Does_Nothing()
+    public async Task ZoomToBoat_Shows_The_Boat_At_13_And_Does_Nothing_Without_A_Fix()
     {
-        var withTrack = new Rig(track: new Track(new GeoBounds(54.30, 10.10, 54.36, 10.20)));
-        await withTrack.View.ZoomToTrackAsync(default);
-        withTrack.Bridge.Settle(200);
-        var c = Projection.ToLatLon(withTrack.Cam.Center);
-        await Assert.That(c.Lon).IsEqualTo(10.15).Within(1e-9);
-
-        var noTrack = new Rig(track: new Track(null));
-        await noTrack.View.ZoomToTrackAsync(default);
-        await Assert.That(noTrack.Bridge.FrameRequested).IsFalse();
-        noTrack.Fix(54.33, 10.14);
-        await noTrack.View.ZoomToTrackAsync(default);
-        noTrack.Bridge.Settle(200);
-        await Assert.That(noTrack.Cam.Zoom).IsEqualTo(ViewLayer.TrackFallbackMinZoom);
-        await Assert.That(Projection.ToLatLon(noTrack.Cam.Center).Lat).IsEqualTo(54.33).Within(1e-9);
+        var r = new Rig();
+        await r.View.ZoomToBoatAsync();
+        await Assert.That(r.Bridge.FrameRequested).IsFalse();
+        r.Fix(54.33, 10.14);
+        await r.View.ZoomToBoatAsync();
+        r.Bridge.Settle(200);
+        await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.BoatMinZoom);
+        await Assert.That(Projection.ToLatLon(r.Cam.Center).Lat).IsEqualTo(54.33).Within(1e-9);
     }
 
     [Test]
@@ -863,13 +841,13 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task ZoomToTrack_And_The_Search_During_A_Zoom_Keep_The_Zoom_It_Lands_On()
+    public async Task ZoomToBoat_And_The_Search_During_A_Zoom_Keep_The_Zoom_It_Lands_On()
     {
-        var r = new Rig(track: new Track(null));
+        var r = new Rig();
         r.Fix();
         foreach (var command in new Func<Task>[]
                  {
-                     () => r.View.ZoomToTrackAsync(default),
+                     () => r.View.ZoomToBoatAsync(),
                      () => r.View.FlyToSearchResultAsync(Lat + 0.001, Lon, null),
                  })
         {
@@ -888,18 +866,18 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task ZoomToTrack_Without_A_Track_While_Following_Zooms_About_The_Boat_And_Keeps_Follow()
+    public async Task ZoomToBoat_While_Following_Zooms_About_The_Boat_And_Keeps_Follow()
     {
-        var r = new Rig(track: new Track(null));
+        var r = new Rig();
         await r.View.SetFollowAsync(true);
         r.Fix();
         r.Bridge.Settle(200);
 
-        await r.View.ZoomToTrackAsync(default);
+        await r.View.ZoomToBoatAsync();
         r.Bridge.Settle(200);
         await r.Calls();
 
-        await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.TrackFallbackMinZoom);
+        await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.BoatMinZoom);
         await Assert.That(r.Cam.IsFollowing).IsTrue();
         await Assert.That(Px(r.Cam.WorldToScreen(Boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(r.Page.Follows).IsEmpty();

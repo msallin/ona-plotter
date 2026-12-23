@@ -1,3 +1,4 @@
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -15,6 +16,10 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class LiveTrail
 {
+    /// <summary>How long before the track was shown <see cref="Extent"/>
+    /// begins, so it has a way to show at once.</summary>
+    internal static readonly TimeSpan ExtentLead = TimeSpan.FromSeconds(390);
+
     /// <param name="local">The recorded points, oldest first.</param>
     /// <param name="serverEnd">The last point of the drawn server track,
     /// timed by this device's clock; null while none is drawn, which leaves
@@ -37,5 +42,29 @@ public static class LiveTrail
         // Timed as its neighbour, the server's end is no gap to split at.
         return TrackPolylineGrouping.BucketRunsSplitAtGaps(
             [serverEnd with { Timestamp = rest[0].Timestamp }, .. rest], maxGap);
+    }
+
+    /// <summary>The box around the recorded way since shortly before
+    /// <paramref name="shown"/>; null with fewer than two points. The same
+    /// at any resolution of the server track and right after its refresh.
+    /// The longitudes run on past 180 from the newest point's, so the box of
+    /// a way across the antimeridian is the short one.</summary>
+    /// <param name="local">The recorded points, oldest first.</param>
+    /// <param name="shown">When the track was switched on.</param>
+    public static GeoBounds? Extent(ReadOnlySpan<TrackPoint> local, DateTime shown)
+    {
+        var from = shown - ExtentLead;
+        if (local.Length < 2 || local[^2].Timestamp < from) return null;
+        double lon = local[^1].Longitude, south = local[^1].Latitude;
+        double west = lon, east = lon, north = south;
+        for (int i = local.Length - 2; i >= 0 && local[i].Timestamp >= from; i--)
+        {
+            lon += Projection.NormalizeLongitude(local[i].Longitude - lon);
+            south = Math.Min(south, local[i].Latitude);
+            north = Math.Max(north, local[i].Latitude);
+            west = Math.Min(west, lon);
+            east = Math.Max(east, lon);
+        }
+        return new(south, west, north, east);
     }
 }

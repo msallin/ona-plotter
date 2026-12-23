@@ -1,6 +1,10 @@
 using System.Globalization;
 using System.Xml;
 using Bunit;
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.OwnShip;
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
@@ -20,13 +24,15 @@ public class MapPageShipTrackTests
 
     /// <summary>A page over a server that records the boat all the time, by
     /// a clock that is <c>behind</c> the page's.</summary>
-    private sealed class Passage(string resolution, TimeSpan behind = default)
+    private sealed class Passage(string resolution, TimeSpan behind = default, MapEngineKind engine = MapEngineKind.Leaflet)
     {
         private static readonly DateTime Start = TestClock.FixedUtcNow.AddDays(-2);
 
-        public MapPageFixture Page { get; } = new(MapEngineKind.Leaflet);
+        public MapPageFixture Page { get; } = new(engine);
         private IReadOnlyList<JSRuntimeInvocation> _calls = [];
         public bool HistoryFails { get; set; }
+        /// <summary>Only the request for the fine end of a coarse track fails.</summary>
+        public bool FineEndFails { get; set; }
         public int Fetches { get; private set; }
 
         private DateTime ServerNow => Page.Time.GetUtcNow().UtcDateTime - behind;
@@ -36,7 +42,7 @@ public class MapPageShipTrackTests
         private TrackPoint[]? History(string? timespan, string step)
         {
             Fetches++;
-            if (HistoryFails) return null;
+            if (HistoryFails || (FineEndFails && step != resolution)) return null;
             var every = Span(step);
             var points = new List<TrackPoint>();
             var from = ServerNow - Span(timespan!);
@@ -63,7 +69,25 @@ public class MapPageShipTrackTests
 
         private string Stamp => ServerNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
-        private Task SendAsync(string message) => Page.Cut.InvokeAsync(() => Page.Signalk.ProcessMessage(message));
+        public Task SendAsync(string message) => Page.Cut.InvokeAsync(() => Page.Signalk.ProcessMessage(message));
+
+        public Task SendPositionAsync() => SendAsync(string.Create(CultureInfo.InvariantCulture, $$$"""
+            {"context":"vessels.self","updates":[{"$source":"gps","timestamp":"{{{Stamp}}}","values":[
+             {"path":"navigation.position","value":{"latitude":{{{LatitudeAt(ServerNow)}}},"longitude":8}}]}]}
+            """));
+
+        /// <summary>The time sailed since the page opened.</summary>
+        public TimeSpan Sailed { get; private set; }
+
+        public async Task<object?[]> LastCallAsync(string function)
+        {
+            object?[] arguments = [];
+            await Page.Cut.InvokeAsync(() => arguments = [.. _calls.Last(c => c.Identifier == function).Arguments]);
+            return arguments;
+        }
+
+        /// <summary>The boat's latitude <paramref name="ago"/>.</summary>
+        public double LatitudeBefore(TimeSpan ago) => LatitudeAt(ServerNow - ago);
 
         /// <summary>Sails on with a position every <see cref="Fix"/>.</summary>
         public async Task SailAsync(TimeSpan time)
@@ -71,10 +95,9 @@ public class MapPageShipTrackTests
             for (var sailed = TimeSpan.Zero; sailed < time; sailed += Fix)
             {
                 Page.Time.Advance(Fix);
-                await SendAsync(string.Create(CultureInfo.InvariantCulture, $$$"""
-                    {"context":"vessels.self","updates":[{"$source":"gps","timestamp":"{{{Stamp}}}","values":[
-                     {"path":"navigation.position","value":{"latitude":{{{LatitudeAt(ServerNow)}}},"longitude":8}}]}]}
-                    """));
+                Sailed += Fix;
+                await SendPositionAsync();
+                if (engine == MapEngineKind.Gl) await Page.Cut.InvokeAsync(() => Page.Bridge.Settle());
             }
         }
 
@@ -86,6 +109,14 @@ public class MapPageShipTrackTests
             List<double[]> trail = [];
             await Page.Cut.InvokeAsync(() =>
             {
+                if (engine == MapEngineKind.Gl)
+                {
+                    var track = (OwnTrackLayer)((GlOverlays)Page.Surfaces.Overlays).L.Track;
+                    server = track.ServerCoords ?? [];
+                    foreach (var s in track.Trail.Head.ToArray().Concat(track.Trail.Tail.ToArray()))
+                        trail.Add([Projection.ToLatLon(s.Start).Lat, Projection.ToLatLon(s.End).Lat]);
+                    return;
+                }
                 foreach (var call in _calls)
                 {
                     if (call.Identifier == "setServerTrack") server = (double[][])call.Arguments[0]!;
@@ -141,9 +172,11 @@ public class MapPageShipTrackTests
     }
 
     [Test]
-    public async Task Stays_One_Line_While_The_History_Fails_And_After()
+    [Arguments(MapEngineKind.Leaflet)]
+    [Arguments(MapEngineKind.Gl)]
+    public async Task Stays_One_Line_While_The_History_Fails_And_After(MapEngineKind engine)
     {
-        var passage = new Passage("15m");
+        var passage = new Passage("15m", engine: engine);
         await using var page = passage.Page;
         await passage.OpenAsync();
         await passage.SailAsync(TimeSpan.FromMinutes(14));
@@ -199,5 +232,134 @@ public class MapPageShipTrackTests
         await page.ToggleLayerAsync("Own ship", "Ship track", true);
         await passage.SailAsync(TimeSpan.FromSeconds(10));
         await IsOneLine(passage, "on again");
+    }
+
+    /// <summary>Nothing the boat did in the last <paramref name="time"/> is
+    /// drawn as a straight line longer than an unbroken trail has.</summary>
+    private static async Task IsDrawnFine(Passage passage, TimeSpan time)
+    {
+        var recent = (await passage.DrawnAsync()).Where(l => l.To < time.TotalSeconds).ToList();
+        await Assert.That(recent).IsNotEmpty();
+        await Assert.That(recent.Max(l => l.From - l.To)).IsLessThanOrEqualTo(75);
+    }
+
+    [Test]
+    public async Task Keeps_Its_Fine_End_While_The_Server_Gives_Only_The_Coarse_Track()
+    {
+        var passage = new Passage("4h");
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+
+        passage.FineEndFails = true;
+        await passage.SailAsync(TimeSpan.FromMinutes(62));
+        await IsOneLine(passage, "failing");
+        await IsDrawnFine(passage, TimeSpan.FromHours(5));
+
+        passage.FineEndFails = false;
+        int failed = passage.Fetches;
+        await passage.SailAsync(TimeSpan.FromMinutes(5));
+        await Assert.That(passage.Fetches).IsGreaterThan(failed);
+        await IsOneLine(passage, "back");
+        await IsDrawnFine(passage, TimeSpan.FromHours(5));
+    }
+
+    [Test]
+    public async Task Gets_Its_Fine_End_Soon_After_An_Opening_Without()
+    {
+        var passage = new Passage("4h") { FineEndFails = true };
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+        await passage.SailAsync(TimeSpan.FromMinutes(1));
+        await IsOneLine(passage, "coarse alone");
+
+        passage.FineEndFails = false;
+        await passage.SailAsync(TimeSpan.FromMinutes(5));
+
+        await IsOneLine(passage, "with the fine end");
+        await IsDrawnFine(passage, TimeSpan.FromHours(5));
+    }
+
+    [Test]
+    [Arguments(180, 0)]
+    [Arguments(1, 183)]
+    public async Task Leaves_A_Hole_The_History_Did_Not_Fill_Open(int frozenMinutes, int failingMinutes)
+    {
+        var passage = new Passage("4h");
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+        passage.HistoryFails = true;
+        await passage.SailAsync(TimeSpan.FromMinutes(failingMinutes));
+
+        page.Time.Advance(TimeSpan.FromMinutes(frozenMinutes));
+        await passage.SailAsync(TimeSpan.FromMinutes(1));
+
+        await IsDrawnFine(passage, TimeSpan.FromHours(5));
+
+        passage.HistoryFails = false;
+        await passage.SailAsync(TimeSpan.FromMinutes(6));
+        await IsOneLine(passage, "filled");
+    }
+
+    [Test]
+    public async Task Closes_A_Hole_When_A_Load_From_Before_It_Ends_First()
+    {
+        var passage = new Passage("4h");
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+        int opened = passage.Fetches;
+        var answer = new TaskCompletionSource();
+        page.Track.Gate = answer.Task;
+        while (passage.Fetches == opened) await passage.SailAsync(Fix);
+
+        page.Time.Advance(TimeSpan.FromMinutes(3));
+        // This one takes the page's data tick; the position waits for the next.
+        await passage.SendAsync("""{"context":"vessels.self","updates":[{"$source":"gps","values":[{"path":"environment.depth.belowTransducer","value":5}]}]}""");
+        await passage.SendPositionAsync();
+        page.Track.Gate = Task.CompletedTask;
+        await page.Cut.InvokeAsync(answer.SetResult);
+        await passage.SailAsync(TimeSpan.FromMinutes(2));
+
+        await IsOneLine(passage, "awake again");
+        await IsDrawnFine(passage, TimeSpan.FromHours(5));
+    }
+
+    [Test]
+    [Arguments(MapEngineKind.Leaflet)]
+    [Arguments(MapEngineKind.Gl)]
+    public async Task Fit_Track_Shows_The_Way_Sailed_With_The_Page_Open_Not_The_Server_Tracks_Day(MapEngineKind engine)
+    {
+        var passage = new Passage("5m", engine: engine);
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+        await passage.SailAsync(TimeSpan.FromMinutes(30));
+        for (int fetched = passage.Fetches; passage.Fetches == fetched;) await passage.SailAsync(Fix);
+
+        await page.ClickAsync("Fit track (T)");
+
+        double south = passage.LatitudeBefore(passage.Sailed - Fix), north = passage.LatitudeBefore(TimeSpan.Zero);
+        if (engine == MapEngineKind.Leaflet)
+        {
+            var box = (await passage.LastCallAsync("fitBounds")).Take(4).Select(v => Math.Round((double)v!, 6));
+            await Assert.That(box).IsEquivalentTo([Math.Round(south, 6), 8, Math.Round(north, 6), 8],
+                TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            return;
+        }
+        await page.Cut.InvokeAsync(() => page.Bridge.Settle(200));
+        var center = await page.Surfaces.Controls.GetMapCenterAsync();
+        await Assert.That(center![0]).IsEqualTo((south + north) / 2).Within(1e-4);
+    }
+
+    [Test]
+    public async Task Fit_Track_Shows_The_Boat_While_The_Ship_Track_Is_Hidden()
+    {
+        var passage = new Passage("5m");
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+        await passage.SailAsync(TimeSpan.FromMinutes(1));
+        await page.ToggleLayerAsync("Own ship", "Ship track", false);
+
+        await page.ClickAsync("Fit track (T)");
+
+        await Assert.That(await passage.LastCallAsync("zoomToBoat")).IsEmpty();
     }
 }

@@ -58,7 +58,7 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
 
     public Task PanToAsync(double lat, double lon) => L.View.PanToAsync(lat, lon);
     public Task ShowFirstFixAsync(double lat, double lon, double zoom) => L.View.ShowFirstFixAsync(lat, lon, zoom);
-    public Task ZoomToTrackAsync(FitInsets insets) => L.View.ZoomToTrackAsync(insets);
+    public Task ZoomToBoatAsync() => L.View.ZoomToBoatAsync();
     public Task ZoomByStepAsync(bool zoomIn) => L.View.ZoomByStepAsync(zoomIn);
     public Task ZoomByLevelsAsync(bool zoomIn, double levels) => L.View.ZoomByLevelsAsync(zoomIn, levels);
 

@@ -19,8 +19,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// oldest (<see cref="TrackRuns"/>). Its line records live in a ring
 /// numbered like the trail's segments and go to a <see cref="ChunkedBatch"/>
 /// as the ring's two halves, so a fix encodes one record and re-uploads the
-/// one or two chunks it touches. Its extent is "zoom to track"
-/// (<see cref="ITrackExtent"/>).</item>
+/// one or two chunks it touches.</item>
 /// <item><b>The server track</b> (<c>setServerTrack</c>): split into
 /// same-bucket strokes (<see cref="TrackSplit"/>), clipped to the view padded
 /// by half its size each way when the helm asks for it, and split again
@@ -33,7 +32,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// both. A steady fix allocates nothing; a seed, a server track and a re-clip
 /// grow their buffers once to the largest seen.
 /// </summary>
-public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDisposable
+public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 {
     public const float WidthPx = 2.5f;
     public const double Opacity = 0.8;
@@ -103,6 +102,9 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
 
     /// <summary>The trail's segments (tests).</summary>
     internal TrackRuns Trail => _runs;
+
+    /// <summary>The server track as the page sent it (tests).</summary>
+    internal double[][]? ServerCoords => _serverCoords;
 
     /// <summary>The trail and server-track streams (tests).</summary>
     internal ChunkedBatch TrailBatch => _trail;
@@ -185,37 +187,6 @@ public sealed class OwnTrackLayer : ITrackLayer, ITrackExtent, IFrameStage, IDis
         _clipToBounds = false;
         ServerChanged();
         return Task.CompletedTask;
-    }
-
-    // --- ITrackExtent ------------------------------------------------------------------------
-
-    /// <summary>The trail's bounding box (Leaflet's <c>trackLayer.getBounds()</c>);
-    /// false without a segment. Longitudes run on past ±180 for a trail
-    /// across the antimeridian, so the box is the short one.</summary>
-    public bool TryGetBounds(out GeoBounds bounds)
-    {
-        bounds = default;
-        if (_runs.Count == 0) return false;
-        double x0 = double.PositiveInfinity, y0 = double.PositiveInfinity;
-        double x1 = double.NegativeInfinity, y1 = double.NegativeInfinity;
-        // The trail is continuous fix to fix: one box in world units.
-        Extend(_runs.Head, ref x0, ref y0, ref x1, ref y1);
-        Extend(_runs.Tail, ref x0, ref y0, ref x1, ref y1);
-        var (north, west) = Projection.ToLatLon(new WorldPoint(x0, y0));
-        var (south, east) = Projection.ToLatLon(new WorldPoint(x1, y1));
-        bounds = new GeoBounds(south, west, north, east);
-        return true;
-    }
-
-    private static void Extend(ReadOnlySpan<TrackSegment> segments, ref double x0, ref double y0, ref double x1, ref double y1)
-    {
-        foreach (ref readonly var s in segments)
-        {
-            x0 = Math.Min(x0, Math.Min(s.Start.X, s.End.X));
-            x1 = Math.Max(x1, Math.Max(s.Start.X, s.End.X));
-            y0 = Math.Min(y0, Math.Min(s.Start.Y, s.End.Y));
-            y1 = Math.Max(y1, Math.Max(s.Start.Y, s.End.Y));
-        }
     }
 
     // --- Frame -------------------------------------------------------------------------------

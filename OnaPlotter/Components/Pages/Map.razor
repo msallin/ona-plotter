@@ -878,9 +878,11 @@
     // (_weather / _serverTrack); markup binds against their Visible /
     // Duration / WithinBounds properties.
     //
-    // The newest TrackBuffer point the drawn live trail accounts for; null
-    // while there was none.
+    // The newest TrackBuffer point the last data tick saw; null while there
+    // was none.
     private DateTime? _trailNewestUtc;
+    // When the ship track was switched on: "Fit track" shows the way since.
+    private DateTime _trailShownUtc;
     private List<SignalkChart> availableCharts = [];
     // Radar overlay state (device list, capabilities cache, enabled
     // overlays, sticky-off prefs, last-range cache, auto-toggle
@@ -1619,6 +1621,7 @@
         // pushes "" and existing relative URLs keep working.
         await _controlsJs.SetSignalKBaseUrlAsync(SkBaseUrl.BaseUrl);
 
+        _trailShownUtc = Time.GetUtcNow().UtcDateTime;
         // The ship track as the helm left it (default on). Not awaited:
         // the rest of the page's start (charts, routes) doesn't wait for
         // a slow history endpoint.
@@ -2563,18 +2566,15 @@
     /// </summary>
     private async Task SyncServerTrackAsync()
     {
+        var newest = TrackBuffer.Newest?.Timestamp;
+        var missed = newest - _trailNewestUtc;
+        bool first = newest is not null && _trailNewestUtc is null;
+        _trailNewestUtc = newest;
         if (_serverTrack?.Visible != true) return;
 
-        if (TrackBuffer.Newest is { } newest)
-        {
-            var missed = newest.Timestamp - _trailNewestUtc;
-            _trailNewestUtc = newest.Timestamp;
-            if (missed is null || missed > OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap)
-            {
-                if (missed is { } hole) _serverTrack.CatchUp(hole);
-                await ReseedLocalTrailAsync();
-            }
-        }
+        bool hole = missed > OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap;
+        if (hole) _serverTrack.CatchUp(missed!.Value);
+        if (first || hole) await ReseedLocalTrailAsync();
         _ = RefreshServerTrackAsync();
     }
 
@@ -2721,6 +2721,7 @@
     /// server's track and the live trail go on and off together.</summary>
     private async Task OnToggleServerTrack(bool enabled)
     {
+        _trailShownUtc = Time.GetUtcNow().UtcDateTime;
         await Settings.SetServerTrackVisibleAsync(enabled);
         if (_serverTrack is not null) await LoadServerTrackAsync(_serverTrack.ToggleAsync(enabled));
     }
@@ -2742,7 +2743,6 @@
         var end = _serverTrack.DrawnEnd is { } e ? e with { Timestamp = now - AisStore.AgeOf(e.Timestamp) } : null;
         if (points.Length > 0)
         {
-            _trailNewestUtc = points[^1].Timestamp;
             var tail = end is not null && end.Timestamp > points[^1].Timestamp ? end : points[^1];
             _frameBuilder.SeedPrevFromTrackTail(tail, now);
         }
@@ -4372,11 +4372,18 @@
         catch (Exception ex) { Toasts.LogException(ex, "End anchor preview"); }
     }
 
+    /// <summary>"Fit track": the way sailed since the ship track was
+    /// switched on, or the boat while there is none or the track is
+    /// hidden.</summary>
     private async Task ZoomToTrack()
     {
         var free = await FreeAreaAsync();
-        if (_controlsJs is not null)
-            await _controlsJs.ZoomToTrackAsync(free);
+        if (_controlsJs is null) return;
+        var sailed = _serverTrack?.Visible == true
+            ? OnaPlotter.Utilities.LiveTrail.Extent(TrackBuffer.GetSnapshot(), _trailShownUtc)
+            : null;
+        if (sailed is { } box) await _controlsJs.FitBoundsAsync(box.South, box.West, box.North, box.East, free);
+        else await _controlsJs.ZoomToBoatAsync();
     }
 
     // What the HUD leaves of the chart for a fit.

@@ -120,15 +120,14 @@ public class MapControlsJsTests
     }
 
     [Test]
-    public async Task ZoomToTrackAsync_PassesTheInsets()
+    public async Task ZoomToBoatAsync_CallsTheModule()
     {
         var fake = new RecordingJsRef();
         var sut = new MapControlsJs(fake, new RecordingLogger<MapControlsJs>());
 
-        await sut.ZoomToTrackAsync(new FitInsets(1, 2, 3, 4));
+        await sut.ZoomToBoatAsync();
 
-        await Assert.That(fake.Calls[0].id).IsEqualTo("zoomToTrack");
-        await Assert.That(fake.Calls[0].args).IsEquivalentTo(new object?[] { 1.0, 2.0, 3.0, 4.0 });
+        await Assert.That(fake.Calls[0].id).IsEqualTo("zoomToBoat");
     }
 
     [Test]

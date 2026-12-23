@@ -64,7 +64,7 @@ public class MapDisplaySettingsControllerTests
         public Task SetNightModeAsync(bool enabled) => throw new NotSupportedException();
         public Task SetGuardZoneAsync(double radiusNm, double lookaheadMin, double outerRingMultiplier) => throw new NotSupportedException();
         public Task PanToAsync(double lat, double lon) => throw new NotSupportedException();
-        public Task ZoomToTrackAsync(FitInsets insets) => throw new NotSupportedException();
+        public Task ZoomToBoatAsync() => throw new NotSupportedException();
         public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) => throw new NotSupportedException();
         public Task ClearSearchPinAsync() => throw new NotSupportedException();
         public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => throw new NotSupportedException();

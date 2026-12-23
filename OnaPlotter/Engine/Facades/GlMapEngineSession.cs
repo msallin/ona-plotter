@@ -172,11 +172,10 @@ public sealed class GlMapEngineSession : IMapEngineSession
     {
         var atons = context.Own(new AtonLayer(context.Host, context.Glyphs));
         var pois = context.Own(new MarinePoiLayer(context.Host, context.Glyphs));
-        // The own track before the view: its extent is "zoom to track".
         var track = context.Own(new OwnTrackLayer(context.Host, context.Logger));
         var attribution = new MapAttribution(context.Host.Bridge);
         var view = context.Own(new ViewLayer(context.Host, context.Page, context.Logger,
-            context.Edits, Interop.BrowserPage.Keyboard(), track, Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
+            context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
         var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, view.Animator, context.Logger));

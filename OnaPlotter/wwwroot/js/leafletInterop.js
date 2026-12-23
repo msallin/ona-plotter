@@ -662,8 +662,7 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // addChartLayer (built-in ones synthesised in BuiltInCharts.cs), so
     // tile options such as keepBuffer and updateWhenIdle live there.
 
-    // featureGroup (not layerGroup) so zoomToTrack can call getBounds() on it.
-    trackLayer = L.featureGroup().addTo(map);
+    trackLayer = L.layerGroup().addTo(map);
     // Fresh run bookkeeping for the new layer instance.
     ownTrack.reset();
     // No direction is known until the first frame with a true angle.
@@ -2039,16 +2038,8 @@ function applyMapRotation(deg) {
 }
 
 
-export function zoomToTrack(...insets) {
-    if (!trackLayer || !map) return;
-    if (typeof trackLayer.getBounds !== 'function') return; // older map instance
-    const bounds = trackLayer.getBounds();
-    if (bounds && bounds.isValid()) {
-        fitInView(map, bounds, insets, 16);
-        return;
-    }
-    // No track yet: fall back to the boat's position if we have one.
-    if (boatMarker) map.setView(boatMarker.getLatLng(), Math.max(map.getZoom(), 13));
+export function zoomToBoat() {
+    if (map && boatMarker) map.setView(boatMarker.getLatLng(), Math.max(map.getZoom(), 13));
 }
 
 export function dispose() {

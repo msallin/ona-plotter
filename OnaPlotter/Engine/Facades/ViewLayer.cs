@@ -5,14 +5,6 @@ using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Engine.Facades;
 
-/// <summary>The own track's extent, for "zoom to track" (the track layer's).</summary>
-public interface ITrackExtent
-{
-    /// <summary>The bounding box of the drawn own track; false when there is
-    /// none.</summary>
-    bool TryGetBounds(out GeoBounds bounds);
-}
-
 /// <summary>
 /// The GL chart's view (<see cref="IViewLayer"/>): the camera commands,
 /// follow, orientation, the bounds report, the keyboard
@@ -75,9 +67,9 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// <summary>The place search's fly.</summary>
     public const double SearchFlyMs = 600;
 
-    /// <summary>The least zoom "zoom to track" shows the boat at when there
-    /// is no track.</summary>
-    public const double TrackFallbackMinZoom = 13;
+    /// <summary>The least zoom <see cref="ZoomToBoatAsync"/> shows the boat
+    /// at.</summary>
+    public const double BoatMinZoom = 13;
 
     /// <summary>A follow update that moves the boat less than this on screen
     /// is skipped (<c>FOLLOW_PAN_MIN_PX</c>): below what the helm can see, and
@@ -99,7 +91,6 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     private readonly PageCalls _page;
     private readonly KeyboardLayer _keyboard;
     private readonly ContextMenuLayer _contextMenu;
-    private readonly ITrackExtent? _track;
     private readonly ChartOrientation _orientation = new();
     private readonly ITimer _reportTimer;
     private readonly WorldPoint _openedAt;
@@ -114,19 +105,17 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// <param name="logger">Where a failing callback or keyboard is logged.</param>
     /// <param name="edits">The edit in progress, which owns the presses.</param>
     /// <param name="keyboard">The page's keydown listener; null for none.</param>
-    /// <param name="track">The own track's extent; null for none.</param>
     /// <param name="overlay">What the page puts over the chart; null for
     /// nothing.</param>
     /// <param name="time">The bounds report's debounce clock; the system's
     /// when null.</param>
     public ViewLayer(GlEngineHost host, IMapPageCallbacks page, ILogger logger, IEditSessionState edits,
-        IKeyboardInput? keyboard = null, ITrackExtent? track = null, IPageOverlay? overlay = null,
+        IKeyboardInput? keyboard = null, IPageOverlay? overlay = null,
         TimeProvider? time = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _camera = host.Camera;
         (_openedAt, _openedZoom) = (_camera.Center, _camera.Zoom);
-        _track = track;
         _page = new PageCalls(page, logger);
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
         _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger);
@@ -226,18 +215,14 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         return Task.CompletedTask;
     }
 
-    public Task ZoomToTrackAsync(FitInsets insets)
+    public Task ZoomToBoatAsync()
     {
-        if (_disposed) return Task.CompletedTask;
-        if (_track is not null && _track.TryGetBounds(out var b)) Fit(b.South, b.West, b.North, b.East, insets);
-        else if (_frame.HasFix)
-        {
-            double zoom = Math.Max(_animator.TargetZoom, TrackFallbackMinZoom);
-            // Following, the boat is on the anchor already: zoom about it and
-            // keep follow.
-            if (_camera.IsFollowing) _animator.ZoomAbout(zoom, _camera.FollowAnchor);
-            else _animator.SetView(Near(Projection.ToWorld(_frame.Lat, _frame.Lon)), zoom);
-        }
+        if (_disposed || !_frame.HasFix) return Task.CompletedTask;
+        double zoom = Math.Max(_animator.TargetZoom, BoatMinZoom);
+        // Following, the boat is on the anchor already: zoom about it and
+        // keep follow.
+        if (_camera.IsFollowing) _animator.ZoomAbout(zoom, _camera.FollowAnchor);
+        else _animator.SetView(Near(Projection.ToWorld(_frame.Lat, _frame.Lon)), zoom);
         return Task.CompletedTask;
     }
 

@@ -298,13 +298,13 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     finger still panning no longer coasts on what it did before.
   - `SetFollowFromJs(false)` reaches the page when a pan breaks follow.
   - A `PanTo` to where the boat already is, while following, does
-    nothing. Zoom-to-track without a track zooms about the anchor and
+    nothing. Zoom-to-boat zooms about the anchor and
     keeps follow.
 - **Commands.**
   - `PanTo` and `FitBounds` use `SetView`. A `PanTo` or an arrow-key pan
     during a zoom, a fit or a fly goes on to the zoom that move lands on,
     and jumps there when it is beyond the animation threshold. A `Go` on a
-    popup, zoom-to-track and the place search count from that zoom too.
+    popup, zoom-to-boat and the place search count from that zoom too.
   - A fit (a route, a region, the own track) goes into the part of the
     chart the HUD leaves free, on both engines alike. The page measures the
     HUD when it asks for the fit (`HudLayout.FreeAreaAsync`: the largest
@@ -1765,8 +1765,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   (follow, orientation), then the own-ship layer draws it. Without the tap,
   follow and orientation stop.
   `GlMapEngineSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
-  guards it. The own track (`OwnTrackLayer`) is made before the view and
-  is its `ITrackExtent` (zoom-to-track); the range scale reads the view's
+  guards it. The range scale reads the view's
   hide flag.
 - **Gating.** Before the start, after a start that failed and after
   `MarkDisposed` the facades reach `GlMapLayers.Silent`.
@@ -2062,7 +2061,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     the blend differs slightly.
   - A hit on the boat is `IsOwnBoat` (`Icons`, 900); the popup host
     (§10.6) reads `LastFix`, `OwnMmsi` and `OwnCallsign`.
-- **`OwnTrackLayer`** is the chart's `ITrackLayer` and `ITrackExtent`, in
+- **`OwnTrackLayer`** is the chart's `ITrackLayer`, in
   `Tracks`, 2.5 px at 0.8 in `SpeedColor.PaletteFor` (night mode from the
   chart's theme, §10.8):
   - the trail (order 0): `TrackRuns` (seed, append, Leaflet's 1000-segment
