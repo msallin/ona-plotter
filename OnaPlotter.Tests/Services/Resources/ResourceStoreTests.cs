@@ -218,6 +218,34 @@ public class ResourceStoreTests
     }
 
     [Test]
+    [Arguments("routes", """{"name":"NAME","feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[1,1],[2,2]]}}}""")]
+    [Arguments("waypoints", """{"name":"NAME","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[1,1]}}}""")]
+    [Arguments("notes", """{"title":"NAME","position":{"latitude":1,"longitude":1}}""")]
+    [Arguments("regions", """{"name":"NAME","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[1,1],[2,1],[2,2],[1,1]]]}}}""")]
+    public async Task Version_Goes_Up_With_Every_Change_Before_It_Is_Told(string type, string json)
+    {
+        var store = new ResourceStore(
+            new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
+            NewStubClient(), NullLogger<ResourceStore>.Instance);
+        var told = new List<int>();
+        foreach (var subscribe in new Action<Action<string>>[]
+                 {
+                     h => store.OnRouteChanged += h, h => store.OnRouteRemoved += h,
+                     h => store.OnWaypointChanged += h, h => store.OnWaypointRemoved += h,
+                     h => store.OnNoteChanged += h, h => store.OnNoteRemoved += h,
+                     h => store.OnRegionChanged += h, h => store.OnRegionRemoved += h,
+                 })
+            subscribe(_ => told.Add(store.Version));
+
+        // Created, renamed, sent again as it is, deleted.
+        foreach (var value in new[] { json, json.Replace("NAME", "Other"), json.Replace("NAME", "Other"), "null" })
+            store.HandleResourceDelta(type, "x1", JsonDocument.Parse(value).RootElement);
+
+        await Assert.That(told).IsEquivalentTo([1, 2, 3]);
+        await Assert.That(store.Version).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task Delta_For_Unknown_Type_Is_Ignored()
     {
         // resources.charts.* or any future type that the store doesn't

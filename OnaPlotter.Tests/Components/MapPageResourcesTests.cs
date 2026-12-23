@@ -1,0 +1,102 @@
+using System.Text.Json;
+using Bunit;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Js;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>What the Map page shows once a resource or a chart changed on the
+/// server: its rows in the Layers panel and what it takes off the
+/// chart.</summary>
+public class MapPageResourcesTests
+{
+    private const string Self = "vessels.self";
+
+    private static JsonElement RouteJson(string name, double lon) => JsonSerializer.SerializeToElement(new
+    {
+        name,
+        feature = new
+        {
+            type = "Feature",
+            properties = new { },
+            geometry = new { type = "LineString", coordinates = new[] { new[] { lon, 47.0 }, new[] { lon, 47.1 } } },
+        },
+    });
+
+    private static SignalkRoute Route(string id, string name, double lon)
+    {
+        var route = RouteJson(name, lon).Deserialize<SignalkRoute>()!;
+        route.Id = id;
+        return route;
+    }
+
+    // Shows 7.9 to 8.2 degrees east of the chart.
+    private static void Pan(MapPageFixture page) => page.Cut.Instance.OnMapBoundsChanged(7.9, 46.9, 8.2, 47.2, 47.05, 8.05, 12);
+
+    private static async Task OpenAsync(MapPageFixture page, string section)
+    {
+        if (page.Cut.FindAll(".chart-panel").Count == 0) await page.ClickAsync("Layers panel");
+        var header = page.Cut.FindAll(".section-toggle").Single(h => h.TextContent.Contains(section));
+        if (header.GetAttribute("aria-expanded") == "false") await header.ClickAsync(new());
+    }
+
+    private static List<string> Rows(MapPageFixture page, params string[] of) =>
+        [.. page.Cut.FindAll(".chart-item .chart-name").Select(n => n.FirstChild!.TextContent.Trim()).Where(of.Contains)];
+
+    [Test]
+    public async Task A_Changed_Route_Is_Listed_As_It_Is_Now()
+    {
+        await using var page = new MapPageFixture(MapEngineKind.Leaflet);
+        page.Routes.Routes.AddRange([Route("near", "Harbour", 8.0), Route("far", "Ocean", 20.0)]);
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => Pan(page));
+        await OpenAsync(page, "Routes");
+        await Assert.That(Rows(page, "Harbour", "Ocean")).IsEquivalentTo(["Harbour"]);
+
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "near", RouteJson("Marina", 8.0)));
+        await page.Until(() => Rows(page, "Harbour", "Marina") is ["Marina"]);
+
+        // The chart moves after the change came and before the page took it over.
+        await page.Cut.InvokeAsync(() =>
+        {
+            page.Resources.HandleResourceDelta("routes", "far", RouteJson("Bay", 8.1));
+            page.Cut.Instance.OnMapBoundsChanged(7.8, 46.9, 8.2, 47.2, 47.05, 8.0, 12);
+        });
+        await page.Until(() => Rows(page, "Marina", "Bay") is ["Marina", "Bay"]);
+    }
+
+    [Test]
+    public async Task A_Moved_Chart_Is_Listed_In_Its_New_Place()
+    {
+        await using var page = new MapPageFixture(MapEngineKind.Leaflet);
+        foreach (var id in new[] { "A", "B" })
+            page.Charts.Add(new() { Identifier = id, Name = $"Chart {id}", Type = "tilelayer", Format = "png", TilemapUrl = "/t/{z}/{x}/{y}" });
+        page.Settings.EnabledChartIds = new HashSet<string> { "A", "B" };
+        await page.RenderAsync();
+        await OpenAsync(page, "Charts");
+        // Both are drawn, so the first can move down.
+        await page.Until(() => page.Cut.FindAll("button[title='Move down in list']").FirstOrDefault()?.HasAttribute("disabled") == false);
+        var before = Rows(page, "Chart A", "Chart B");
+
+        await page.Cut.Find($"button[aria-label='Move {before[0]} down']").ClickAsync(new());
+
+        await page.Until(() => Rows(page, "Chart A", "Chart B").SequenceEqual([before[1], before[0]]));
+    }
+
+    [Test]
+    public async Task A_Deleted_Active_Route_Leaves_The_Chart_Without_Another_Position()
+    {
+        await using var page = new MapPageFixture(MapEngineKind.Leaflet);
+        page.Routes.Routes.Add(Route("r1", "Harbour", 8.0));
+        await page.RenderAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+            ("navigation.course.activeRoute", """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        await page.Until(() => page.LeafletCalls.ContainsKey("setActiveRoute"));
+        int cleared = await page.Cut.InvokeAsync(() => page.LeafletCalls.GetValueOrDefault("clearActiveRoute"));
+
+        await page.Cut.InvokeAsync(() =>
+            page.Resources.HandleResourceDelta("routes", "r1", JsonDocument.Parse("null").RootElement));
+
+        await page.Until(() => page.LeafletCalls.GetValueOrDefault("clearActiveRoute") > cleared);
+    }
+}

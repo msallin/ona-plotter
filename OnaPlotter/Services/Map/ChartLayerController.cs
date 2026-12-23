@@ -193,8 +193,7 @@ public sealed class ChartLayerController
 
     /// <summary>Optional hook invoked when the chart order or
     /// availability set changes. The page uses it to re-sort
-    /// <c>availableCharts</c> via <see cref="ApplyOrder"/> and flush
-    /// its filtered-layers cache.</summary>
+    /// <c>availableCharts</c> via <see cref="ApplyOrder"/>.</summary>
     public Action? OnChartOrderChanged { get; set; }
 
     /// <summary>Raised when <see cref="EnabledCharts"/> changes. Most layer
