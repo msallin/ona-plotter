@@ -94,7 +94,7 @@ public sealed class ServerTrackController
         _visible = enabled;
         if (enabled)
         {
-            return await ReloadAsync();
+            return await ReloadAsync(askedByHelm: true);
         }
         else
         {
@@ -121,7 +121,7 @@ public sealed class ServerTrackController
     {
         if (string.Equals(duration, _duration, StringComparison.Ordinal)) return true;
         _duration = duration;
-        if (_visible) return await ReloadAsync();
+        if (_visible) return await ReloadAsync(askedByHelm: true);
         return true;
     }
 
@@ -133,23 +133,21 @@ public sealed class ServerTrackController
     {
         if (string.Equals(resolution, _resolution, StringComparison.Ordinal)) return true;
         _resolution = resolution;
-        if (_visible) return await ReloadAsync();
+        if (_visible) return await ReloadAsync(askedByHelm: true);
         return true;
     }
 
     /// <summary>
-    /// Force a fresh fetch with the current duration / resolution.
-    /// Used by the Map page's periodic refresher so the helm sees
-    /// server-side history catching up to the live track without
-    /// having to toggle the layer manually. Returns true when the
-    /// fetch lands actual data; the Map page resets / increments
-    /// its consecutive-failure counter from this signal and expands
-    /// the local-trail render window when the server has been
-    /// unhappy for several refreshes in a row. No-op (returns true)
-    /// when the layer is hidden - a refresh on an invisible
-    /// polyline would just burn an HTTP round-trip.
+    /// The Map page's periodic refresh: fetches the visible track again
+    /// with the current duration and resolution. Without points the drawn
+    /// track stays and nothing is said: the helm didn't ask, and an empty
+    /// answer doesn't mean the past is gone. The boat's recorded track
+    /// doesn't vanish while it sails, but a history provider that restarts
+    /// or lost its database answers empty, which <see cref="ITrackApi"/>
+    /// reports the same way as a failure. Returns whether points came;
+    /// true for a hidden layer, which fetches nothing.
     /// </summary>
-    public Task<bool> RefreshAsync() => _visible ? ReloadAsync() : Task.FromResult(true);
+    public Task<bool> RefreshAsync() => _visible ? ReloadAsync(askedByHelm: false) : Task.FromResult(true);
 
     /// <summary>Helm flipped the within-current-view toggle. No
     /// re-fetch: the JS module owns the cached coord array and
@@ -176,7 +174,10 @@ public sealed class ServerTrackController
     /// render respects the toggle if it was on before the duration
     /// change.
     /// </summary>
-    private async Task<bool> ReloadAsync()
+    /// <param name="askedByHelm">True when the helm turned the layer on or
+    /// picked another window: without points for it the old track, which
+    /// answers another question, is cleared and the helm is told.</param>
+    private async Task<bool> ReloadAsync(bool askedByHelm)
     {
         string apiSpan = _duration == "all" ? "P36500D" : _duration;
         // MapTrack path set: position + SOG only. The renderer below
@@ -204,14 +205,10 @@ public sealed class ServerTrackController
         }
         else
         {
-            // Empty result OR transport failure (TrackApi returns null
-            // on HttpRequestException / non-2xx / parse failure).
-            // Leave _visible true so the helm's checkbox stays checked;
-            // flipping it off would read as "the app decided I didn't
-            // want this layer" and force a re-check to retry. Clearing the JS
-            // polyline + surfacing the info hint is enough; the next
-            // duration / resolution change or RefreshAsync tick will
-            // re-fetch automatically because _visible stayed true.
+            // Nothing recorded, or a failed request (null). _visible stays
+            // true, so the helm's checkbox stays checked and the next
+            // refresh tries again.
+            if (!askedByHelm) return false;
             _drawnTriples = null;
             await _overlaysJs.ClearServerTrackAsync();
             _emptyResultInfo("No history points returned for the selected duration.");
