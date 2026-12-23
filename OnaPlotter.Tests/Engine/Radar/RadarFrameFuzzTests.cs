@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
@@ -200,7 +199,7 @@ public class RadarFrameFuzzTests
     /// shortcuts; throws <see cref="FormatException"/> on a damaged frame.</summary>
     private static class Reference
     {
-        public sealed record Spoke(BigInteger Angle, BigInteger? Bearing, BigInteger Range, byte[] Data, double? Lat, double? Lon,
+        public sealed record Spoke(UInt128 Angle, UInt128? Bearing, UInt128 Range, byte[] Data, double? Lat, double? Lon,
             bool TooBig);
 
         public static List<Spoke>? Read(byte[] frame)
@@ -217,39 +216,45 @@ public class RadarFrameFuzzTests
 
         private static Spoke Read(List<Field> fields)
         {
-            BigInteger? Value(int number) => fields.LastOrDefault(f => f.Number == number && f.Wire == 0)?.Value;
-            byte[]? Payload(int number, int wire) => fields.LastOrDefault(f => f.Number == number && f.Wire == wire)?.Bytes;
+            UInt128? Value(uint number) => fields.LastOrDefault(f => f.Number == number && f.Wire == 0)?.Value;
+            byte[]? Payload(uint number, int wire) => fields.LastOrDefault(f => f.Number == number && f.Wire == wire)?.Bytes;
             return new Spoke(Value(1) ?? 0, Value(2), Value(3) ?? 0, Payload(5, 2) ?? [],
                 Payload(6, 1) is { } lat ? BinaryPrimitives.ReadDoubleLittleEndian(lat) : null,
                 Payload(7, 1) is { } lon ? BinaryPrimitives.ReadDoubleLittleEndian(lon) : null,
                 fields.Any(f => f.Number >= 1 && f.Number <= 3 && f.Wire == 0 && f.Value > uint.MaxValue));
         }
 
-        private sealed record Field(BigInteger Number, int Wire, BigInteger Value, byte[] Bytes);
+        private sealed record Field(UInt128 Number, int Wire, UInt128 Value, byte[] Bytes);
 
         private static List<Field> Fields(byte[] message)
         {
             var fields = new List<Field>();
-            var rest = new Queue<byte>(message);
-            byte[] Take(BigInteger count) => count <= rest.Count
-                ? [.. Enumerable.Range(0, (int)count).Select(_ => rest.Dequeue())]
-                : throw new FormatException();
-            BigInteger Varint()
+            int read = 0;
+            byte[] Take(UInt128 count)
             {
-                BigInteger value = 0;
+                if (count > (uint)(message.Length - read)) throw new FormatException();
+                int from = read;
+                read += (int)count;
+                return message[from..read];
+            }
+            // Wide enough for the 70 bits ten bytes can hold.
+            UInt128 Varint()
+            {
+                UInt128 value = 0;
                 for (int at = 0; at < 10; at++)
                 {
-                    byte b = Take(1)[0];
-                    value += (BigInteger)(b & 0x7f) << (7 * at);
+                    if (read == message.Length) throw new FormatException();
+                    byte b = message[read++];
+                    value += (UInt128)(uint)(b & 0x7f) << (7 * at);
                     if (b < 0x80) return value <= ulong.MaxValue ? value : throw new FormatException();
                 }
                 throw new FormatException();
             }
-            while (rest.Count > 0)
+            while (read < message.Length)
             {
                 var tag = Varint();
                 int wire = (int)(tag % 8);
-                BigInteger value = 0;
+                UInt128 value = 0;
                 byte[] bytes = [];
                 switch (wire)
                 {
@@ -296,6 +301,8 @@ public class RadarFrameFuzzTests
         private double _lat = double.NaN, _lon = double.NaN;
         private int _accepted, _rejected;
         private bool _badAngle, _filter;
+        // Of each byte value, under the filter as it is now.
+        private int[] _rank;
 
         public PictureFuzz(int seed, SortedDictionary<string, int> reached)
         {
@@ -315,6 +322,7 @@ public class RadarFrameFuzzTests
             _echoAt = new long[_cell.Length];
             _old = new bool[_cell.Length];
             _copy = new byte[_cell.Length];
+            _rank = Ranks();
             _frames = new FrameSource(_rng, _n, Math.Max(1, length));
             _actions.Add($"{_n} spokes of {length}, sparse {_sparse}, own legend {_ownLegend}, filter {_filter}");
         }
@@ -374,6 +382,7 @@ public class RadarFrameFuzzTests
                 case 19:
                     _filter = !_filter;
                     _image.SetClutterFilter(_filter);
+                    _rank = Ranks();
                     Note($"filter {_filter}");
                     break;
                 case 20:
@@ -445,7 +454,7 @@ public class RadarFrameFuzzTests
                 bool byBearing = s.Bearing is not null && (_processor.UseWireBearing || turned is null);
                 string? refused = s.TooBig ? "value past 32 bits"
                     : s.Data.Length == 0 ? "empty data"
-                    : s.Angle >= _n || (byBearing && s.Bearing >= _n) ? "bad angle"
+                    : s.Angle >= (uint)_n || (byBearing && s.Bearing >= (uint)_n) ? "bad angle"
                     : null;
                 if (refused is not null)
                 {
@@ -456,7 +465,7 @@ public class RadarFrameFuzzTests
                 }
                 _accepted++;
                 any = true;
-                if (s.Range > 0 && s.Range != _wireRange)
+                if (s.Range > 0 && s.Range != (ulong)_wireRange)
                 {
                     _wireRange = _range = (long)s.Range;
                     Clear();
@@ -510,9 +519,10 @@ public class RadarFrameFuzzTests
                 // The strongest of the bytes this cell spans, at least one.
                 int from = (int)((long)c * data.Length / _cells);
                 int to = Math.Max(from + 1, (int)((long)(c + 1) * data.Length / _cells));
-                byte value = data[from..to].MaxBy(Rank);
+                byte value = data[from];
+                for (int k = from + 1; k < to; k++) if (_rank[data[k]] > _rank[value]) value = data[k];
                 int i = row * _cells + c;
-                if (Rank(value) > 0)
+                if (_rank[value] > 0)
                 {
                     _cell[i] = value;
                     _echoAt[i] = at;
@@ -525,6 +535,8 @@ public class RadarFrameFuzzTests
                 }
             }
         }
+
+        private int[] Ranks() => [.. Enumerable.Range(0, 256).Select(value => Rank((byte)value))];
 
         // 0 paints nothing. Test legend: 1-2 weak, 5 border, 6 doppler, 7
         // history; fallback: 1-4 weak, 16 border, 17-18 doppler, 19 on history.

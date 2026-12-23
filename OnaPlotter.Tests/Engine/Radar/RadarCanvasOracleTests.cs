@@ -96,6 +96,7 @@ public class RadarCanvasOracleTests
         await Assert.That(expected.Length).IsEqualTo(capture.Frames.Length);
 
         var gl = new uint[side * side];
+        var sampler = new RadarPolarSampler(image, trim);
         var stats = new RadarSocketStats();
         double worstExact = 1;
         int litFrames = 0;
@@ -104,7 +105,7 @@ public class RadarCanvasOracleTests
         {
             processor.HeadingRad = cfg.HeadingAt(f);
             processor.HandleFrame(capture.Frames[f], ref stats);
-            RadarPolarSampler.Sample(image, trim, gl);
+            sampler.Sample(gl);
             var js = expected[f];
             int lit = 0, exact = 0;
             string? stray = null;
@@ -151,7 +152,7 @@ public class RadarCanvasOracleTests
         bool centre = x0 <= 0 && x1 >= 0 && y0 <= 0 && y1 >= 0;
         // Bearings of the four corners, in spokes, unwrapped about the first.
         double first = Turns(x0, y0) * n, lo = first, hi = first;
-        foreach (var (cx, cy) in new[] { (x1, y0), (x0, y1), (x1, y1) })
+        foreach (var (cx, cy) in (ReadOnlySpan<(double, double)>)[(x1, y0), (x0, y1), (x1, y1)])
         {
             double t = Turns(cx, cy) * n;
             t += n * Math.Round((first - t) / n);
@@ -195,12 +196,18 @@ public class RadarCanvasOracleTests
 /// in double rather than float (<c>glPrograms.test.mjs</c> pins the shader's
 /// lines these mirror).
 /// </summary>
-internal static class RadarPolarSampler
+internal sealed class RadarPolarSampler
 {
-    public static void Sample(RadarPolarImage image, int trimSpokes, uint[] into)
+    private readonly RadarPolarImage _image;
+    // The picture's cell under each pixel, the same in every frame; -1
+    // outside the circle.
+    private readonly int[] _cellAt;
+
+    public RadarPolarSampler(RadarPolarImage image, int trimSpokes)
     {
+        _image = image;
         int cells = image.CellsPerSpoke, n = image.Spokes, side = 2 * cells;
-        var rgba = image.Palette.Rgba;
+        _cellAt = new int[side * side];
         for (int y = 0; y < side; y++)
         {
             for (int x = 0; x < side; x++)
@@ -210,15 +217,22 @@ internal static class RadarPolarSampler
                 double dist = Math.Sqrt(px * px + py * py);
                 if (dist >= cells)
                 {
-                    into[y * side + x] = 0;
+                    _cellAt[y * side + x] = -1;
                     continue;
                 }
                 double turns = px == 0 && py == 0 ? 0 : Math.Atan2(px, -py) / (2 * Math.PI);
                 int spoke = (int)Math.Floor(turns * n + 0.5);
                 int row = (spoke - trimSpokes + 2 * n) % n;
                 int cell = Math.Min((int)dist, cells - 1);
-                into[y * side + x] = rgba[image.Row(row)[cell]];
+                _cellAt[y * side + x] = row * cells + cell;
             }
         }
+    }
+
+    public void Sample(uint[] into)
+    {
+        var rgba = _image.Palette.Rgba;
+        var picture = _image.Cells;
+        for (int i = 0; i < _cellAt.Length; i++) into[i] = _cellAt[i] < 0 ? 0 : rgba[picture[_cellAt[i]]];
     }
 }
