@@ -2392,7 +2392,8 @@
                 // Our own Set that finished after its panel was replaced
                 // (suspended for an edit, then reopened) armed it: close
                 // quietly; anything else was armed elsewhere.
-                await CloseFirstArmPanelAsync(AnchorDrop.IsOwnRadiusActive ? null : SetElsewhereMessage);
+                await CloseFirstArmPanelAsync(AnchorDrop.IsOwnRadiusActive
+                    ? null : AnchorSupersededText(OnaPlotter.Services.Map.AnchorSuperseded.SetElsewhere));
                 await InvokeAsync(StateHasChanged);
             }
 
@@ -3686,7 +3687,12 @@
     /// it is still the same panel.</summary>
     private int _anchorPanelGen;
 
-    private const string SetElsewhereMessage = OnaPlotter.Services.Map.AnchorFirstArmGuard.SetElsewhere;
+    private static string AnchorSupersededText(OnaPlotter.Services.Map.AnchorSuperseded why) => why switch
+    {
+        OnaPlotter.Services.Map.AnchorSuperseded.SetElsewhere => "Alarm radius was set elsewhere - panel closed",
+        OnaPlotter.Services.Map.AnchorSuperseded.RaisedElsewhere => "Anchor was raised elsewhere - panel closed",
+        _ => "Anchor was moved elsewhere - panel closed",
+    };
     private const string AnchorRadiusClearedMessage = "Alarm radius was cleared elsewhere - panel closed";
     /// <summary>Server radius an Adjust panel last showed the helm (at
     /// open, then each change elsewhere it reported).</summary>
@@ -3754,8 +3760,8 @@
 
     // While our own drop is on its way the server has the anchor already, so
     // a radius may follow at once, unless one arrived that is not ours.
-    private string? FirstArmSuperseded(bool checkPin) => AnchorDrop.Pending
-        ? Data.AnchorMaxRadius is null || AnchorDrop.IsOwnRadiusActive ? null : SetElsewhereMessage
+    private OnaPlotter.Services.Map.AnchorSuperseded? FirstArmSuperseded(bool checkPin) => AnchorDrop.Pending
+        ? Data.AnchorMaxRadius is null || AnchorDrop.IsOwnRadiusActive ? null : OnaPlotter.Services.Map.AnchorSuperseded.SetElsewhere
         : OnaPlotter.Services.Map.AnchorFirstArmGuard.Superseded(Data, _anchorFirstArmPin, checkPin, _anchorUnansweredMove);
 
     private void MarkFirstArm()
@@ -4189,7 +4195,7 @@
             // or raised elsewhere since the panel opened.
             if (firstArm && FirstArmSuperseded(checkPin: true) is { } before)
             {
-                if (IsSamePanel(gen)) await CloseFirstArmPanelAsync(before);
+                if (IsSamePanel(gen)) await CloseFirstArmPanelAsync(AnchorSupersededText(before));
                 return;
             }
 
@@ -4204,7 +4210,8 @@
             if (firstArm && FirstArmSuperseded(checkPin: !moved) is { } between)
             {
                 if (IsSamePanel(gen))
-                    await CloseFirstArmPanelAsync(moved ? "Anchor moved; " + LowerFirst(between) : between);
+                    await CloseFirstArmPanelAsync(moved
+                        ? "Anchor moved; " + LowerFirst(AnchorSupersededText(between)) : AnchorSupersededText(between));
                 return;
             }
 
