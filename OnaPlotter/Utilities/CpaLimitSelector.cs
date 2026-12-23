@@ -59,7 +59,7 @@ public static class CpaLimitSelector
     public const double StoppedMinPassingM = 50;
 
     /// <summary>Own ship overtaking: a target within this range (m).</summary>
-    public const double OvertakeRangeM = 1852;
+    public const double OvertakeRangeM = Format.MetersPerNm;
 
     /// <summary>cos(112.5 deg): own ship is more than 22.5 deg abaft the
     /// target's beam (COLREGS rule 13's overtaking sector).</summary>

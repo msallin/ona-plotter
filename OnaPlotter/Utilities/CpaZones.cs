@@ -70,8 +70,6 @@ public static class CpaZones
             WarnPassingM);
     }
 
-    private const double MetresPerNm = 1852.0;
-
     /// <summary>Marina, harbour, mooring field: warn 100 m / 5 min, alarm
     /// 50 m / 2 min, passing 15 m.</summary>
     public static readonly ZoneSet Harbour = new(new Zone(100, 5 * 60), new Zone(50, 2 * 60), 15);
@@ -79,12 +77,12 @@ public static class CpaZones
     /// <summary>Along the coast (default): warn 0.5 nm / 12 min, alarm
     /// 0.25 nm / 6 min, passing 50 m.</summary>
     public static readonly ZoneSet Coastal = new(
-        new Zone(0.5 * MetresPerNm, 12 * 60), new Zone(0.25 * MetresPerNm, 6 * 60), 50);
+        new Zone(0.5 * Format.MetersPerNm, 12 * 60), new Zone(0.25 * Format.MetersPerNm, 6 * 60), 50);
 
     /// <summary>Open water: warn 1 nm / 20 min, alarm 0.5 nm / 10 min,
     /// passing 100 m.</summary>
     public static readonly ZoneSet Offshore = new(
-        new Zone(1.0 * MetresPerNm, 20 * 60), new Zone(0.5 * MetresPerNm, 10 * 60), 100);
+        new Zone(1.0 * Format.MetersPerNm, 20 * 60), new Zone(0.5 * Format.MetersPerNm, 10 * 60), 100);
 
     /// <summary>Passing distance of a helm-entered set.</summary>
     public const double CustomPassingM = 50;
@@ -108,8 +106,8 @@ public static class CpaZones
         double aNm = Floor(alarmNm, MinCpaNm), aMin = Floor(alarmMin, MinTcpaMin);
         double wNm = Math.Max(Floor(warnNm, MinCpaNm), aNm), wMin = Math.Max(Floor(warnMin, MinTcpaMin), aMin);
         return new ZoneSet(
-            new Zone(wNm * MetresPerNm, wMin * 60),
-            new Zone(aNm * MetresPerNm, aMin * 60),
+            new Zone(wNm * Format.MetersPerNm, wMin * 60),
+            new Zone(aNm * Format.MetersPerNm, aMin * 60),
             CustomPassingM);
     }
 
@@ -120,7 +118,7 @@ public static class CpaZones
     {
         if (area == CpaSailingArea.Custom) return null;
         var z = ForArea(area, 0, 0, 0, 0);
-        return (z.Warn.CpaM / MetresPerNm, z.Warn.TcpaS / 60, z.Alarm.CpaM / MetresPerNm, z.Alarm.TcpaS / 60);
+        return (z.Warn.CpaM / Format.MetersPerNm, z.Warn.TcpaS / 60, z.Alarm.CpaM / Format.MetersPerNm, z.Alarm.TcpaS / 60);
     }
 
     /// <summary>The zones for <paramref name="area"/>; the four numbers
@@ -163,7 +161,7 @@ public static class CpaZones
 
     private static Cpa.Threat Level(in ZoneSet z, in Cpa.Passage p, bool raising)
     {
-        double cpaM = p.CpaNm * MetresPerNm;
+        double cpaM = p.CpaNm * Format.MetersPerNm;
         double tcpaS = p.TcpaMin * 60;
         if (!double.IsFinite(cpaM) || !double.IsFinite(tcpaS)) return Cpa.Threat.None;
         // Raising needs the approach still ahead in time; holding lasts a

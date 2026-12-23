@@ -19,7 +19,7 @@
                 <div class="chart-name">@(route.Name ?? ShortId(route.Id))</div>
                 @if (route.Distance is not null)
                 {
-                    <div class="chart-desc">@((route.Distance.Value / 1852).ToString("F1")) nm</div>
+                    <div class="chart-desc">@((route.Distance.Value / Format.MetersPerNm).ToString("F1")) nm</div>
                 }
             </div>
         </label>

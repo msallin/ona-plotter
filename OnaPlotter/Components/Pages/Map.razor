@@ -3593,7 +3593,7 @@
         // haversine sum so the JS render path doesn't re-derive it.
         // RouteProgress.TotalDistanceMeters is the canonical source;
         // dividing by metres-per-NM keeps one conversion site.
-        double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsArr) / 1852.0;
+        double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsArr) / Format.MetersPerNm;
         await _routeJs.UpdateRouteAsync(route.Id, route.Name, coordsArr, totalNm, SavedRoutePointLabels(route, coordsArr.Length));
     }
 
