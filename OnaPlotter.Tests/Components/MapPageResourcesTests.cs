@@ -66,6 +66,28 @@ public class MapPageResourcesTests
     }
 
     [Test]
+    public async Task The_Panel_Opens_With_What_Is_In_View_Now()
+    {
+        await using var page = new MapPageFixture(MapEngineKind.Leaflet);
+        page.Routes.Routes.AddRange([Route("near", "Harbour", 8.0), Route("far", "Ocean", 20.0)]);
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => Pan(page));
+        await OpenAsync(page, "Routes");
+        await Assert.That(Rows(page, "Harbour", "Ocean")).IsEquivalentTo(["Harbour"]);
+
+        // While it is closed, the chart moves on and a route changes.
+        await page.ClickAsync("Layers panel");
+        await page.Cut.InvokeAsync(() =>
+        {
+            page.Cut.Instance.OnMapBoundsChanged(19.9, 46.9, 20.2, 47.2, 47.05, 20.05, 12);
+            page.Resources.HandleResourceDelta("routes", "far", RouteJson("Atoll", 20.1));
+        });
+        await OpenAsync(page, "Routes");
+
+        await Assert.That(Rows(page, "Harbour", "Ocean", "Atoll")).IsEquivalentTo(["Atoll"]);
+    }
+
+    [Test]
     public async Task A_Moved_Chart_Is_Listed_In_Its_New_Place()
     {
         await using var page = new MapPageFixture(MapEngineKind.Leaflet);

@@ -902,7 +902,8 @@
     // filtered.
     private bool chartsShowAll;
 
-    // Cached filtered lists, rebuilt only when inputs change.
+    // The Layers panel's lists, filtered while it is open, when an input
+    // changes and when it opens.
     private SignalkChart[] cachedFilteredCharts = [];
     private SignalkRoute[] cachedFilteredRoutes = [];
     private SignalkWaypoint[] cachedFilteredWaypoints = [];
@@ -989,6 +990,7 @@
         if (chartPanelOpen)
         {
             CloseOtherFlyouts(BottomBarFlyout.Layers);
+            RebuildFilteredLayers();
             // If the map context menu is up (user long-pressed then
             // reached for Layers), dismiss it so two floating panels
             // don't fight for the tap. Same reason the menu auto-
@@ -1162,6 +1164,9 @@
 
     private void RebuildFilteredLayers()
     {
+        // Only the open panel reads the lists; a pan with it closed is not
+        // to test every route and waypoint against the view.
+        if (!chartPanelOpen) return;
         // Bucket the bounds at 4 decimals so a 1 m pan jitter doesn't
         // invalidate the cache. A record-struct key compares via
         // .Equals without the per-call string allocation a
