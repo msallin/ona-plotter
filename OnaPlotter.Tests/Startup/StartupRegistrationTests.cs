@@ -73,7 +73,7 @@ public class StartupRegistrationTests
             new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), source, new FakeSignalkClient(), () => null, time,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
-        services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new OnaPlotter.Tests.Services.Resources.FakeBaseUrl());
+        services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new FakeBaseUrl());
         services.AddSingleton<IAppSettings>(new FakeSettings());
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();

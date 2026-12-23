@@ -29,8 +29,8 @@ public class ResourceStoreTests
 {
     // --- Shared test fakes live in ResourceTestFakes.cs ------------------
     //
-    // FakeRouteApi / FakeWaypointApi / FakeNoteApi / FakeRegionApi /
-    // ThrowingRouteApi / FakeBaseUrl are shared with ResourceLifecycleTests.
+    // FakeRouteApi / FakeWaypointApi / FakeNoteApi / FakeRegionApi and
+    // ThrowingRouteApi are shared with ResourceLifecycleTests.
 
     /// <summary>SignalkClient stub that exposes only the surface
     /// ResourceStore consumes: <see cref="SignalkClient.OnResourceDelta"/>

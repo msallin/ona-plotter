@@ -78,7 +78,7 @@ public class AutoAdvanceServiceTests
         var settings = new FakeSettings { AutoAdvanceWaypoints = true };
         var notifications = new ServerNotificationStore(time);
         var signalk = new SignalkClient(
-            baseUrl: new OnaPlotter.Tests.Services.Resources.FakeBaseUrl(),
+            baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(time),
             track: new TrackBuffer(),

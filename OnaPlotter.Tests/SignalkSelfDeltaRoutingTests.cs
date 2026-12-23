@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 
@@ -17,14 +16,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkSelfDeltaRoutingTests
 {
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
     private sealed class Rig
     {
         public required SignalkClient Client { get; init; }

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
 
@@ -25,14 +24,6 @@ public class SignalkClientSelfContextTests
             atons: new OnaPlotter.Services.AtonStore(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
             time: TimeProvider.System);
-
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
 
     [Test]
     public async Task IsSelfContext_Empty_Or_SelfLiteral_Always_True()

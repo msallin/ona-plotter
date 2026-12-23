@@ -1,7 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests;
@@ -16,38 +15,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkDraftSeederTests
 {
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
-    private sealed class StubHandler : HttpMessageHandler
-    {
-        private readonly HttpStatusCode _status;
-        private readonly string _body;
-        public StubHandler(HttpStatusCode status, string body)
-        {
-            _status = status;
-            _body = body;
-        }
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var res = new HttpResponseMessage(_status)
-            {
-                Content = new StringContent(_body),
-            };
-            return Task.FromResult(res);
-        }
-    }
-
     private static (SignalkDraftSeeder seeder, NavigationData data, int onChangedCalls)
         Build(HttpStatusCode status, string body)
     {
-        var http = new HttpClient(new StubHandler(status, body));
+        var http = ApiTestHelpers.JsonClient(_ => body, status);
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkDraftSeeder(
@@ -138,7 +109,7 @@ public class SignalkDraftSeederTests
         var data = new NavigationData();
         var logger = new RecordingLogger<SignalkDraftSeeder>();
         var seeder = new SignalkDraftSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, "<html>bad gateway</html>")),
+            ApiTestHelpers.JsonClient(_ => "<html>bad gateway</html>"),
             new FakeBaseUrl(), data, logger, onDataChanged: () => { });
 
         await seeder.SeedAsync(CancellationToken.None);

@@ -1,7 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests;
@@ -16,37 +15,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkCourseSeederTests
 {
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
-    private sealed class StubHandler : HttpMessageHandler
-    {
-        private readonly HttpStatusCode _status;
-        private readonly string _body;
-        private readonly Exception? _throw;
-
-        public Uri? LastUri { get; private set; }
-
-        public StubHandler(HttpStatusCode status, string body) { _status = status; _body = body; _throw = null; }
-        public StubHandler(Exception toThrow) { _status = HttpStatusCode.OK; _body = ""; _throw = toThrow; }
-
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            LastUri = request.RequestUri;
-            if (_throw is not null) throw _throw;
-            return Task.FromResult(new HttpResponseMessage(_status)
-            {
-                Content = new StringContent(_body, System.Text.Encoding.UTF8, "application/json"),
-            });
-        }
-    }
-
     [Test]
     public async Task SeedAsync_FullCourseBody_PopulatesEveryLeafAndFiresOnce()
     {
@@ -73,9 +41,9 @@ public class SignalkCourseSeederTests
         """;
         var data = new NavigationData();
         int calls = 0;
-        var handler = new StubHandler(HttpStatusCode.OK, body);
+        Uri? asked = null;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(handler), new FakeBaseUrl(), data,
+            ApiTestHelpers.JsonClient(req => { asked = req.RequestUri; return body; }), new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
 
@@ -91,7 +59,7 @@ public class SignalkCourseSeederTests
         await Assert.That(data.CoursePreviousPointLongitude).IsEqualTo(-5.83);
         await Assert.That(data.HasActiveCourse).IsTrue();
         await Assert.That(calls).IsEqualTo(1);
-        await Assert.That(handler.LastUri!.AbsolutePath)
+        await Assert.That(asked!.AbsolutePath)
             .IsEqualTo("/signalk/v2/api/vessels/self/navigation/course");
     }
 
@@ -108,7 +76,7 @@ public class SignalkCourseSeederTests
         """;
         var data = new NavigationData();
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, body)), new FakeBaseUrl(), data,
+            ApiTestHelpers.JsonClient(_ => body), new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
 
         await seeder.SeedAsync(CancellationToken.None);
@@ -130,7 +98,7 @@ public class SignalkCourseSeederTests
         var data = new NavigationData();
         data.ApplyBool(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse, true);
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, body)), new FakeBaseUrl(), data,
+            ApiTestHelpers.JsonClient(_ => body), new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
 
         await seeder.SeedAsync(CancellationToken.None);
@@ -149,7 +117,7 @@ public class SignalkCourseSeederTests
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, body)),
+            ApiTestHelpers.JsonClient(_ => body),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -170,7 +138,7 @@ public class SignalkCourseSeederTests
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, "{}")),
+            ApiTestHelpers.JsonClient(_ => "{}"),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -189,7 +157,7 @@ public class SignalkCourseSeederTests
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.NotFound, "")),
+            ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.NotFound),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -208,7 +176,7 @@ public class SignalkCourseSeederTests
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, "[]")),
+            ApiTestHelpers.JsonClient(_ => "[]"),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -230,7 +198,7 @@ public class SignalkCourseSeederTests
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, body)),
+            ApiTestHelpers.JsonClient(_ => body),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -250,7 +218,7 @@ public class SignalkCourseSeederTests
         int calls = 0;
         var logger = new RecordingLogger<SignalkCourseSeeder>();
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(new HttpRequestException("boom"))),
+            ApiTestHelpers.MockClient(_ => throw new HttpRequestException("boom")),
             new FakeBaseUrl(), data,
             logger,
             onDataChanged: () => calls++);
@@ -280,7 +248,7 @@ public class SignalkCourseSeederTests
     {
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            new HttpClient(new StubHandler(HttpStatusCode.OK, body)),
+            ApiTestHelpers.JsonClient(_ => body),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);

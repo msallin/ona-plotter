@@ -96,7 +96,7 @@ public class HistoryMapLifecycleTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var settings = new FakeSettings();
         var toasts = new FakeToastService();
-        var baseUrl = new OnaPlotter.Tests.Services.Resources.FakeBaseUrl();
+        var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
             new AisStore(), new HttpClient(), settings, new ServerNotificationStore(), new AtonStore(),
             new RadarStateStore(time), time);

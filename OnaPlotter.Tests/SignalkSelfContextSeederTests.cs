@@ -1,6 +1,5 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests;
@@ -14,40 +13,12 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkSelfContextSeederTests
 {
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
-
-    private sealed class StubHandler : HttpMessageHandler
-    {
-        private readonly HttpStatusCode _status;
-        private readonly string _body;
-        private readonly Exception? _throw;
-
-        public StubHandler(HttpStatusCode status, string body) { _status = status; _body = body; _throw = null; }
-        public StubHandler(Exception toThrow) { _status = HttpStatusCode.OK; _body = ""; _throw = toThrow; }
-
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (_throw is not null) throw _throw;
-            return Task.FromResult(new HttpResponseMessage(_status)
-            {
-                Content = new StringContent(_body),
-            });
-        }
-    }
-
     private static (SignalkSelfContextSeeder seeder, List<string?> calls)
         Build(HttpStatusCode status, string body)
     {
         var calls = new List<string?>();
         var seeder = new SignalkSelfContextSeeder(
-            new HttpClient(new StubHandler(status, body)),
+            ApiTestHelpers.JsonClient(_ => body, status),
             new FakeBaseUrl(),
             NullLogger<SignalkSelfContextSeeder>.Instance,
             setSelfContext: raw => calls.Add(raw));
@@ -146,7 +117,7 @@ public class SignalkSelfContextSeederTests
         var calls = new List<string?>();
         var logger = new RecordingLogger<SignalkSelfContextSeeder>();
         var seeder = new SignalkSelfContextSeeder(
-            new HttpClient(new StubHandler(new HttpRequestException("boom"))),
+            ApiTestHelpers.MockClient(_ => throw new HttpRequestException("boom")),
             new FakeBaseUrl(),
             logger,
             setSelfContext: raw => calls.Add(raw));

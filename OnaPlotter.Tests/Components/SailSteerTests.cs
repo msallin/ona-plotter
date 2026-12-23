@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -18,14 +17,6 @@ namespace OnaPlotter.Tests.Components;
 public class SailSteerTests
 {
     private const double Deg = Math.PI / 180;
-
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
-    }
 
     private sealed class NoPolar : IPolarService
     {

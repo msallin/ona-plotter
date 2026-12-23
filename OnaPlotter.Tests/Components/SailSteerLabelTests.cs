@@ -9,7 +9,6 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
-using OnaPlotter.Tests.Services.Resources;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Utilities.DialLabel;
 

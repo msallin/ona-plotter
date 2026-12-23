@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Signalk;
 using OnaPlotter.Utilities;
 
@@ -160,14 +159,6 @@ public class InstrumentFreshnessWatchTests
         clock.Advance(InstrumentFreshness.HeadingStaleAfter + InstrumentFreshnessWatch.CheckInterval);
         clock.Advance(InstrumentFreshness.WindStaleAfter - InstrumentFreshness.HeadingStaleAfter);
         await Assert.That(calls).IsEqualTo(2);
-    }
-
-    private sealed class FakeBaseUrl : ISignalKBaseUrl
-    {
-        public string BaseUrl => "http://test.local";
-        public Uri StreamUri(string subscribe = "none") => new("ws://test.local");
-        public event Action? OnBaseUrlChanged { add { } remove { } }
-        public string Combine(string path) => BaseUrl + path;
     }
 
     [Test]
