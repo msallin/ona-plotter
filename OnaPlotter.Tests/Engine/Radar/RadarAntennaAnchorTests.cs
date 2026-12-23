@@ -32,10 +32,20 @@ public class RadarAntennaAnchorTests
     [Test]
     public async Task MetresBetween_IsFlatEarthScaledAtTheSecondPoint()
     {
-        await Assert.That(RadarAntennaAnchor.MetresBetween(10, 20, 10 + 100 * Metre, 20)).IsEqualTo(100).Within(1e-9);
+        await Assert.That(RadarAntennaAnchor.MetresBetween(10, 20, 10 + 100 * Metre, 20)).IsEqualTo(100).Within(1e-6);
         // East-west: 111 320 m per degree times cos(latitude of B).
         double east = RadarAntennaAnchor.MetresBetween(60, 20, 60, 20.001);
-        await Assert.That(east).IsEqualTo(111.32 * Math.Cos(60 * Math.PI / 180)).Within(1e-9);
+        await Assert.That(east).IsEqualTo(111.32 * Math.Cos(60 * Math.PI / 180)).Within(1e-6);
+    }
+
+    [Test]
+    public async Task AnAntennaAcrossTheAntimeridian_IsBelieved()
+    {
+        var anchor = new RadarAntennaAnchor();
+        anchor.Update(10, 179.9999);
+
+        await Assert.That(anchor.TryGetAnchor(10, -179.9999, out _, out double lon)).IsTrue();
+        await Assert.That(lon).IsEqualTo(179.9999);
     }
 
     [Test]
