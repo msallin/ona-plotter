@@ -117,6 +117,51 @@ public class AppSettingsContractTests
         await Assert.That(string.Join(", ", unread)).IsEqualTo("");
     }
 
+    [Test]
+    public async Task Initialize_ReadsTheSettingsTogether_AfterMovingRenamedOnes()
+    {
+        // Each single read is a JS call of its own, over a hundred of them
+        // before the app's first page.
+        var kv = new ReadTogetherKv
+        {
+            Data =
+            {
+                ["theme"] = "dark",                          // legacy spelling
+                [SettingKeys.CpaSailingArea] = "offshore",
+                [SettingKeys.AisRemoveMinutes] = "45",
+                [SettingKeys.EnabledChartIds] = "a\nb",
+            },
+        };
+        var svc = new AppSettingsService(kv);
+
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.Theme).IsEqualTo("dark");
+        await Assert.That(svc.CpaSailingArea).IsEqualTo(OnaPlotter.Utilities.CpaSailingArea.Offshore);
+        await Assert.That(svc.AisRemoveMinutes).IsEqualTo(45.0);
+        await Assert.That(svc.EnabledChartIds).IsEquivalentTo(new[] { "a", "b" });
+        // Only the migration looks one up on its own: whether the new
+        // spelling holds a value already.
+        await Assert.That(string.Join(", ", kv.SingleReads)).IsEqualTo(SettingKeys.Theme);
+    }
+
+    private sealed class ReadTogetherKv : IKeyValueStore
+    {
+        public Dictionary<string, string> Data { get; } = [];
+        public List<string> SingleReads { get; } = [];
+        public Task<string?> GetAsync(string key, CancellationToken ct = default)
+        {
+            SingleReads.Add(key);
+            return Task.FromResult(Data.GetValueOrDefault(key));
+        }
+        public Task<string?[]> GetManyAsync(IReadOnlyList<string> keys, CancellationToken ct = default)
+            => Task.FromResult(keys.Select(k => Data.GetValueOrDefault(k)).ToArray());
+        public Task SetAsync(string key, string value, CancellationToken ct = default)
+        { Data[key] = value; return Task.CompletedTask; }
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        { Data.Remove(key); return Task.CompletedTask; }
+    }
+
     // SettingKeys entries owned by other services; the settings store never
     // reads them.
     private static readonly HashSet<string> NotOwnedBySettings = new(StringComparer.Ordinal) { "Polar" };

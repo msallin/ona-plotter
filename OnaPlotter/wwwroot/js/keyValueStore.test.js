@@ -2,7 +2,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { replaceIfEquals } from './keyValueStore.js';
+import { getMany, replaceIfEquals } from './keyValueStore.js';
 
 function stubStorage(initial) {
     const map = new Map(Object.entries(initial));
@@ -13,6 +13,19 @@ function stubStorage(initial) {
     };
     return map;
 }
+
+describe('getMany', () => {
+    it('returns the values in the order of the keys, null for a missing one', () => {
+        stubStorage({ a: '1', b: '', c: '3' });
+        assert.deepEqual(getMany(['c', 'gone', 'b']), ['3', null, '']);
+        assert.deepEqual(getMany([]), []);
+    });
+
+    it('throws when the storage is blocked, so that C# learns of it', () => {
+        globalThis.localStorage = { getItem: () => { throw new Error('SecurityError'); } };
+        assert.throws(() => getMany(['a']), /SecurityError/);
+    });
+});
 
 describe('replaceIfEquals', () => {
     it('writes over a matching value, null removing it', () => {

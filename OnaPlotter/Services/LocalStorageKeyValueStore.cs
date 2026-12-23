@@ -17,7 +17,7 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
 {
     private const string Prefix = "ona.";
     private readonly IJSRuntime _js;
-    // keyValueStore.js, imported on first use (compare-and-write only).
+    // keyValueStore.js, imported on first use.
     private IJSObjectReference? _module;
 
     public LocalStorageKeyValueStore(IJSRuntime js) => _js = js;
@@ -40,6 +40,26 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
         catch (JSDisconnectedException) { }
     }
 
+    /// <summary>One JS call for all keys. Without the module (its file did
+    /// not load) the keys are read one by one, so that a stored server URL
+    /// or alarm limit still counts.</summary>
+    public async Task<string?[]> GetManyAsync(IReadOnlyList<string> keys, CancellationToken ct = default)
+    {
+        string[] prefixed = [.. keys.Select(k => Prefix + k)];
+        try
+        {
+            var module = await ModuleAsync(ct);
+            return await module.InvokeAsync<string?[]>("getMany", ct, (object)prefixed);
+        }
+        catch (JSDisconnectedException) { return new string?[prefixed.Length]; }
+        catch (JSException)
+        {
+            var values = new string?[prefixed.Length];
+            for (int i = 0; i < values.Length; i++) values[i] = await GetAsync(keys[i], ct);
+            return values;
+        }
+    }
+
     /// <summary>One JS call reads, compares and writes, so another tab's
     /// write can't land between the two (localStorage calls run to completion
     /// on the page's thread). True, too, when the JS runtime is being torn
@@ -48,11 +68,14 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
     {
         try
         {
-            _module ??= await _js.ImportModuleAsync("./js/keyValueStore.js", ct);
-            return await _module.InvokeAsync<bool>("replaceIfEquals", ct, Prefix + key, expected, value);
+            var module = await ModuleAsync(ct);
+            return await module.InvokeAsync<bool>("replaceIfEquals", ct, Prefix + key, expected, value);
         }
         catch (JSDisconnectedException) { return true; }
     }
+
+    private async ValueTask<IJSObjectReference> ModuleAsync(CancellationToken ct) =>
+        _module ??= await _js.ImportModuleAsync("./js/keyValueStore.js", ct);
 
     // Adapt ValueTask<string?> to Task<string?> for IKeyValueStore.
     Task<string?> IKeyValueStore.GetAsync(string key, CancellationToken ct) =>

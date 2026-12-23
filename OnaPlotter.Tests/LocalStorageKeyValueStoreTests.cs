@@ -152,6 +152,70 @@ public class LocalStorageKeyValueStoreTests
     }
 
     [Test]
+    public async Task GetManyAsync_Is_One_Module_Call_With_The_Prefixed_Keys()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.JSInterop.SetupModule("./js/keyValueStore.js")
+            .Setup<string?[]>("getMany", call =>
+                call.Arguments is [string[] and ["ona.theme.v1", "ona.gone.v1"]])
+            .SetResult(["dark", null]);
+        var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
+
+        var values = await store.GetManyAsync(["theme.v1", "gone.v1"]);
+
+        await Assert.That(values).IsEquivalentTo(new[] { "dark", null }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task GetManyAsync_Reads_One_By_One_When_The_Module_Does_Not_Load()
+    {
+        var store = new LocalStorageKeyValueStore(new StorageWithoutModules());
+
+        var values = await store.GetManyAsync(["theme.v1", "gone.v1"]);
+
+        await Assert.That(values).IsEquivalentTo(new[] { "dark", null }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    private sealed class StorageWithoutModules : IJSRuntime
+    {
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => Browser.Answer<T>(identifier, args);
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken ct, object?[]? args) => Browser.Answer<T>(identifier, args);
+
+        // Kept off the interop type for the BL0016 analyzer.
+        private static class Browser
+        {
+            public static ValueTask<T> Answer<T>(string identifier, object?[]? args) => identifier == "import"
+                ? throw new JSException("404")
+                : ValueTask.FromResult((T)(object?)((string?)args![0] == "ona.theme.v1" ? "dark" : null)!);
+        }
+    }
+
+    [Test]
+    public async Task GetManyAsync_With_Blocked_Storage_Throws_Like_A_Single_Read()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.JSInterop.SetupModule("./js/keyValueStore.js")
+            .Setup<string?[]>("getMany", _ => true).SetException(new JSException("SecurityError"));
+        ctx.JSInterop.Setup<string?>("localStorage.getItem", _ => true).SetException(new JSException("SecurityError"));
+        var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
+
+        await Assert.That(async () => await store.GetManyAsync(["theme.v1"])).Throws<JSException>();
+    }
+
+    [Test]
+    public async Task GetManyAsync_Returns_Nulls_When_Js_Runtime_Disconnected()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.JSInterop.SetupModule("./js/keyValueStore.js")
+            .Setup<string?[]>("getMany", _ => true).SetException(new JSDisconnectedException("gone"));
+        var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
+
+        var values = await store.GetManyAsync(["theme.v1", "gone.v1"]);
+
+        await Assert.That(values).IsEquivalentTo(new string?[] { null, null });
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task ReplaceIfEqualsAsync_Is_One_Module_Call_With_The_Prefixed_Key(bool isReplaced)
