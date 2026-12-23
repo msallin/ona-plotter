@@ -87,13 +87,13 @@ public sealed class MobRaiseTime : IDisposable
         // check and a span compare keep the common case allocation-free.
         // Example: "notifications.mob.srv-1" -> alarm id "srv-1".
         if (_byWaypointId.Count == 0
-            || !path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal)
+            || !MobPath.Is(path)
             || !_notifications.TryGet(path, out var notification)
             || notification.CreatedAt is not DateTime stamped)
         {
             return;
         }
-        var alarmId = path.AsSpan(MobService.MobPathPrefix.Length);
+        var alarmId = MobPath.KeySpanOf(path);
         var plausible = Plausible(stamped, _time.GetUtcNow().UtcDateTime);
         if (plausible is null) return;
         List<string>? moved = null;
@@ -110,7 +110,7 @@ public sealed class MobRaiseTime : IDisposable
 
     private DateTime? NotificationCreatedAt(string? mobAlarmId) =>
         !string.IsNullOrEmpty(mobAlarmId)
-        && _notifications.TryGet(MobService.MobPathPrefix + mobAlarmId, out var notification)
+        && _notifications.TryGet(MobPath.Of(mobAlarmId), out var notification)
             ? notification.CreatedAt
             : null;
 

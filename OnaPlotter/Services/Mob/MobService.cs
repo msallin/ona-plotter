@@ -53,7 +53,6 @@ public sealed class MobService : IMobService, IDisposable
     private const string ClearStorageKey = "mob.pendingClear.v1";
     private const string PinStorageKey = "mob.pendingPin.v1";
     private const string KnownStorageKey = "mob.active.v1";
-    internal const string MobPathPrefix = "notifications.mob.";
 
     /// <summary>Default banner copy when the helm doesn't pass an
     /// explicit message. Single source of truth - Map.razor passes
@@ -259,7 +258,7 @@ public sealed class MobService : IMobService, IDisposable
     {
         var localId = Guid.NewGuid().ToString();
         var msg = string.IsNullOrWhiteSpace(message) ? DefaultRaiseMessage : message;
-        var path = MobPathPrefix + localId;
+        var path = MobPath.Of(localId);
         var status = new NotificationStatus(
             Silenced: false,
             Acknowledged: false,
@@ -675,7 +674,7 @@ public sealed class MobService : IMobService, IDisposable
         bool needDelete = !unanswered || mayLand;
         // The id the server gave the alarm: the shown entry's, unless that
         // is the synthetic. Null while it is not known.
-        string? alarmId = _store.TryGet(MobPathPrefix + tail, out var shown) ? shown.Id : null;
+        string? alarmId = _store.TryGet(MobPath.Of(tail), out var shown) ? shown.Id : null;
         if (alarmId is null && NamesOneMob(tail)) alarmId = tail;
         if (alarmId == localId) alarmId = null;
         // Its path is not used again, whatever its tail looks like.
@@ -812,7 +811,7 @@ public sealed class MobService : IMobService, IDisposable
             if (pending.LandUntil is not null || NamesOneMob(pending.NotificationId)) state.Cancelled = true;
             else state.Dismiss(new MobAlarm(pending.AlarmId, pending.AlarmMessage, pending.AlarmCreatedAt));
             // The server's echo may have shown it already.
-            _store.Drop(MobPathPrefix + pending.NotificationId);
+            _store.Drop(MobPath.Of(pending.NotificationId));
         }
         PersistPendingClears();
         if (merged) RetryNow();
@@ -825,7 +824,7 @@ public sealed class MobService : IMobService, IDisposable
         MarkChanged(tail, over: true);
         // So the next raise of a different MOB doesn't pick up a stale fix.
         _resolvedPositions.Forget(tail);
-        _store.Drop(MobPathPrefix + tail);
+        _store.Drop(MobPath.Of(tail));
     }
 
     private PathState StateOf(string tail)
@@ -865,7 +864,7 @@ public sealed class MobService : IMobService, IDisposable
     /// after its cancel was thought finished is deleted as well.</summary>
     private bool RefuseMob(string path, MobAlarm alarm)
     {
-        var tail = path[MobPathPrefix.Length..];
+        var tail = MobPath.KeyOf(path);
         if (!_paths.TryGetValue(tail, out var state)) return false;
         if (!state.Cancelled) return state.IsDismissed(alarm);
         var id = alarm.Id ?? tail;
@@ -895,8 +894,8 @@ public sealed class MobService : IMobService, IDisposable
             .Select(p => p.Key).ToArray()
             .Select(id => ClearAsync(id, ct)).ToList();
         clears.AddRange(_store.Active
-            .Where(n => n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal))
-            .Select(n => n.Path[MobPathPrefix.Length..]).ToArray()
+            .Where(n => MobPath.Is(n.Path))
+            .Select(n => MobPath.KeyOf(n.Path)).ToArray()
             .Select(id => ClearAsync(id, ct)));
         return Task.WhenAll(clears);
     }
@@ -974,9 +973,9 @@ public sealed class MobService : IMobService, IDisposable
             _pending[p.LocalId] = live;
             // The store starts empty in every session, but the stream may
             // have brought the server's entry already.
-            if (!_store.Contains(MobPathPrefix + p.LocalId))
+            if (!_store.Contains(MobPath.Of(p.LocalId)))
             {
-                _store.Apply(MobPathPrefix + p.LocalId, "emergency", p.Message,
+                _store.Apply(MobPath.Of(p.LocalId), "emergency", p.Message,
                     p.LocalId,
                     new NotificationStatus(false, false, false, true, true),
                     p.Latitude, p.Longitude);
@@ -996,7 +995,7 @@ public sealed class MobService : IMobService, IDisposable
             // The first attempt of this session goes out at once. A raise
             // the server has taken only waits for its echo or the list.
             if (over) EndMob(tail);
-            else if (_store.TryGet(MobPathPrefix + tail, out var entry) && entry.Id != p.LocalId) ReconcileMobPath(entry.Path);
+            else if (_store.TryGet(MobPath.Of(tail), out var entry) && entry.Id != p.LocalId) ReconcileMobPath(entry.Path);
             else if (p.ServerId is null) live.Loop = RunRaiseLoopAsync(live);
         }
 
@@ -1016,7 +1015,7 @@ public sealed class MobService : IMobService, IDisposable
         // The store refuses the cancelled ones.
         foreach (var mob in known)
         {
-            var path = MobPathPrefix + mob.Id;
+            var path = MobPath.Of(mob.Id);
             if (_store.Contains(path) || IsOver(mob.Id)) continue;
             _store.Apply(path, mob.State ?? "emergency", mob.Message,
                 mob.AlarmId ?? (NamesOneMob(mob.Id) ? mob.Id : null),
@@ -1060,12 +1059,12 @@ public sealed class MobService : IMobService, IDisposable
         foreach (var env in active.Values.OrderBy(e => ServerNotificationStore.MapSeverity(e?.Value?.State) is null))
         {
             if (env?.Path is null
-                || !env.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal))
+                || !MobPath.Is(env.Path))
                 continue;
             var dto = env.Value;
             if (dto?.State is null) continue;
             // Changed while the list was on its way.
-            if (_paths.TryGetValue(env.Path[MobPathPrefix.Length..], out var path) && path.ChangedAt > asked
+            if (_paths.TryGetValue(MobPath.KeyOf(env.Path), out var path) && path.ChangedAt > asked
                 && armed?.Contains(env.Path) != true) continue;
             if (ServerNotificationStore.MapSeverity(dto.State) is null)
             {
@@ -1169,7 +1168,7 @@ public sealed class MobService : IMobService, IDisposable
         if (_pending.ContainsKey(localId))
         {
             CancelAndDropPending(localId);
-            _store.Drop(MobPathPrefix + localId);
+            _store.Drop(MobPath.Of(localId));
         }
     }
 
@@ -1180,8 +1179,8 @@ public sealed class MobService : IMobService, IDisposable
     /// helm sees one banner / one marker.</summary>
     private void ReconcileMobPath(string path)
     {
-        if (!path.StartsWith(MobPathPrefix, StringComparison.Ordinal)) return;
-        var serverId = path[MobPathPrefix.Length..];
+        if (!MobPath.Is(path)) return;
+        var serverId = MobPath.KeyOf(path);
         if (string.IsNullOrEmpty(serverId)) return;
         bool shown = _store.TryGet(path, out var entry);
         MarkChanged(serverId, over: !shown);
@@ -1218,7 +1217,7 @@ public sealed class MobService : IMobService, IDisposable
         {
             RecordServerId(raise.LocalId, serverId);
             CancelAndDropPending(raise.LocalId);
-            if (raise.LocalId != serverId) _store.Drop(MobPathPrefix + raise.LocalId);
+            if (raise.LocalId != serverId) _store.Drop(MobPath.Of(raise.LocalId));
         }
         PersistKnownMobs();
     }
@@ -1311,14 +1310,14 @@ public sealed class MobService : IMobService, IDisposable
         // The answer stands in for the echo, which retires the raise.
         if (serverId == raise.LocalId)
         {
-            _store.Apply(MobPathPrefix + serverId, "emergency", raise.Message, result.Value,
+            _store.Apply(MobPath.Of(serverId), "emergency", raise.Message, result.Value,
                 new NotificationStatus(false, false, false, true, true), raise.Latitude, raise.Longitude);
             return null;
         }
 
         // The echo may land before this answer, when nothing here knew the
         // id yet.
-        var serverPath = MobPathPrefix + serverId;
+        var serverPath = MobPath.Of(serverId);
         if (IsOver(serverId)) EndMob(serverId);
         else if (_store.Contains(serverPath)) ReconcileMobPath(serverPath);
         else PersistPending();
@@ -1331,7 +1330,7 @@ public sealed class MobService : IMobService, IDisposable
     {
         try
         {
-            var result = await _api.ReadStateAsync("mob." + tail, ct).ConfigureAwait(false);
+            var result = await _api.ReadStateAsync(MobPath.ApiPathOf(tail), ct).ConfigureAwait(false);
             return result.Success ? result.Value : null;
         }
         catch (Exception ex)
@@ -1349,7 +1348,7 @@ public sealed class MobService : IMobService, IDisposable
     {
         try
         {
-            var result = await _api.RaiseAsync("mob." + raise.LocalId,
+            var result = await _api.RaiseAsync(MobPath.ApiPathOf(raise.LocalId),
                 new NotificationPayload("emergency", ["visual", "sound"], raise.Message ?? DefaultRaiseMessage,
                     raise is { Latitude: { } lat, Longitude: { } lon } ? new(lat, lon) : null), ct)
                 .ConfigureAwait(false);
@@ -1623,7 +1622,7 @@ public sealed class MobService : IMobService, IDisposable
     {
         try
         {
-            var path = MobPathPrefix + clear.NotificationId;
+            var path = MobPath.Of(clear.NotificationId);
             var state = StateOf(clear.NotificationId);
             var list = await _api.ListActiveAsync(ct).ConfigureAwait(false);
             var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -1698,9 +1697,9 @@ public sealed class MobService : IMobService, IDisposable
     /// without a link still shows them. A synthetic has its own record,
     /// the pending raise.</summary>
     private void PersistKnownMobs() => Save(KnownStorageKey, _store.Active
-        .Where(n => n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal)
-            && !_pending.ContainsKey(n.Path[MobPathPrefix.Length..]))
-        .Select(n => new KnownMob(n.Path[MobPathPrefix.Length..], n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State)),
+        .Where(n => MobPath.Is(n.Path)
+            && !_pending.ContainsKey(MobPath.KeyOf(n.Path)))
+        .Select(n => new KnownMob(MobPath.KeyOf(n.Path), n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State)),
         OnaPlotter.Services.Json.OnaJsonContext.Default.KnownMobArray);
 
     private void Save<T>(string key, IEnumerable<T> records, JsonTypeInfo<T[]> type)

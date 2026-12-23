@@ -243,7 +243,7 @@ public sealed class ServerNotificationStore
         CollisionAlertData? collision = null, string? targetRef = null, string? source = null)
     {
         var severity = MapSeverity(state);
-        bool isMob = IsMobPath(path);
+        bool isMob = MobPath.Is(path);
         if (severity is null) return Clear(path);
         if (isMob && RefuseMob?.Invoke(path, new MobAlarm(id, message, createdAt)) == true) return Drop(path);
         _byPath.TryGetValue(path, out var existing);
@@ -319,9 +319,6 @@ public sealed class ServerNotificationStore
         }
     }
 
-    private static bool IsMobPath(string path) =>
-        path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal);
-
     private static bool IsEmergencyState(string? state) =>
         string.Equals(state, "emergency", StringComparison.OrdinalIgnoreCase);
 
@@ -331,7 +328,7 @@ public sealed class ServerNotificationStore
     public bool Clear(string path)
     {
         bool removed = Drop(path);
-        if (IsMobPath(path)) MobOver?.Invoke(path[MobService.MobPathPrefix.Length..]);
+        if (MobPath.Is(path)) MobOver?.Invoke(MobPath.KeyOf(path));
         return removed;
     }
 
@@ -362,7 +359,7 @@ public sealed class ServerNotificationStore
     {
         foreach (var path in _byPath.Keys)
         {
-            if (!IsMobPath(path)) Forget(path);
+            if (!MobPath.Is(path)) Forget(path);
         }
         Version++;
     }

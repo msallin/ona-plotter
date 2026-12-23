@@ -116,11 +116,11 @@ internal sealed class MobBoat : IDisposable
     // ---- What the helm sees ----------------------------------------
 
     public IEnumerable<string> ShownMobs => Store.Active
-        .Where(n => n.Path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal))
+        .Where(n => MobPath.Is(n.Path))
         .Select(n => n.Message ?? "");
 
     public ServerNotification? ShownAt(string id) =>
-        Store.TryGet(MobService.MobPathPrefix + id, out var entry) ? entry : null;
+        Store.TryGet(MobPath.Of(id), out var entry) ? entry : null;
 
     // ---- What the boat's server holds -------------------------------
 
@@ -223,7 +223,7 @@ internal sealed class MobBoat : IDisposable
     {
         if (!LinkUp) return;
         var store = Store;
-        _stream.Enqueue(() => store.Apply(MobService.MobPathPrefix + alarm.Tail, alarm.State, alarm.Message, alarm.Id,
+        _stream.Enqueue(() => store.Apply(MobPath.Of(alarm.Tail), alarm.State, alarm.Message, alarm.Id,
             new NotificationStatus(false, false, false, true, alarm.Id != _pluginAlarmId),
             (alarm.Data ?? alarm.Position)?.Latitude, (alarm.Data ?? alarm.Position)?.Longitude,
             alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true));
@@ -434,7 +434,7 @@ internal sealed class MobBoat : IDisposable
     {
         ForgetOldAlarms();
         return _alarms.ToDictionary(a => a.Key, a => new ServerNotificationEnvelope(
-            "vessels.self", MobService.MobPathPrefix + a.Value.Tail,
+            "vessels.self", MobPath.Of(a.Value.Tail),
             new ServerNotificationDto(a.Key, a.Value.State, a.Value.Message, ["visual", "sound"],
                 new NotificationStatusDto(false, false, false, true, a.Key != _pluginAlarmId),
                 a.Value.Position, a.Value.RaisedAt?.UtcDateTime,

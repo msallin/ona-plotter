@@ -1,5 +1,6 @@
 using System.Buffers;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
@@ -36,7 +37,6 @@ public static class RelativePlotMobs
     /// taken for a waypoint's MOB.</summary>
     public const double SamePlaceMeters = 25;
 
-    private const string MobPathPrefix = "notifications.mob.";
 
     /// <summary>Waypoints tracked on the stack; a larger list borrows a
     /// pooled array.</summary>
@@ -71,7 +71,7 @@ public static class RelativePlotMobs
             {
                 // Same rule as the MOB button's state: an entry an
                 // acknowledge hides is not showing (emergencies never are).
-                if (!n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal) || n.HiddenByAcknowledge) continue;
+                if (!MobPath.Is(n.Path) || n.HiddenByAcknowledge) continue;
                 if (IsPinned(n, waypoints, taken)) continue;
                 plot.AddMob(n.Latitude, n.Longitude, n.CreatedAt);
             }
@@ -91,7 +91,7 @@ public static class RelativePlotMobs
     private static bool IsPinned(ServerNotification n, IReadOnlyList<SignalkWaypoint> waypoints, Span<bool> taken)
     {
         // "notifications.mob.abc" -> "abc".
-        var pathId = n.Path.AsSpan(MobPathPrefix.Length);
+        var pathId = MobPath.KeySpanOf(n.Path);
         for (int i = 0; i < waypoints.Count; i++)
         {
             var wp = waypoints[i];

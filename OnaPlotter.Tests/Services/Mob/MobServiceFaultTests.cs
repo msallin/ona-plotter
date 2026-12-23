@@ -59,7 +59,7 @@ public class MobServiceFaultTests
     {
         using var boat = new MobBoat();
         var id = await boat.Service.RaiseAsync("A", null, null);
-        boat.Store.Clear(MobService.MobPathPrefix + id);
+        boat.Store.Clear(MobPath.Of(id));
         await boat.Service.ClearAllAsync();
 
         boat.Settle();
@@ -685,7 +685,7 @@ public class MobServiceFaultTests
     public async Task Reload_Keeps_The_State_And_Alarm_Id_Of_A_Mob()
     {
         using var boat = Online();
-        boat.Store.Apply(MobService.MobPathPrefix + "beacon", "alarm", "X", "alarm-id");
+        boat.Store.Apply(MobPath.Of("beacon"), "alarm", "X", "alarm-id");
         boat.Drop();
         boat.Reload();
         await Assert.That(boat.ShownAt("beacon")!.State).IsEqualTo("alarm");

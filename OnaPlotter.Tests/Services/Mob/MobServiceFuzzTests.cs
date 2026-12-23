@@ -105,12 +105,12 @@ public class MobServiceFuzzTests
             }
             case 3 or 4:
             {
-                var shown = boat.Store.Active.Where(n => n.Path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal))
+                var shown = boat.Store.Active.Where(n => MobPath.Is(n.Path))
                     .OrderBy(n => n.Message).ToArray();
                 if (shown.Length == 0) return "-";
                 var entry = shown[random.Next(shown.Length)];
                 CancelHere(boat, mobs, [entry.Message]);
-                calls.Add(boat.Service.ClearAsync(entry.Path[MobService.MobPathPrefix.Length..]));
+                calls.Add(boat.Service.ClearAsync(MobPath.KeyOf(entry.Path)));
                 return $"clear {entry.Message}";
             }
             case 5 when random.Next(2) == 0:

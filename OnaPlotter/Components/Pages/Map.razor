@@ -676,7 +676,7 @@
     internal static bool AnyMobShowing(IEnumerable<OnaPlotter.Services.ServerNotifications.ServerNotification> active)
     {
         foreach (var n in active)
-            if (n.Path.StartsWith("notifications.mob.", StringComparison.Ordinal)
+            if (OnaPlotter.Services.Mob.MobPath.Is(n.Path)
                 && !n.HiddenByAcknowledge) return true;
         return false;
     }
