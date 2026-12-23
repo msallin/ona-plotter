@@ -13,7 +13,7 @@ namespace OnaPlotter.Utilities;
 ///   <item>0-30 s old: full opacity (returns null - caller leaves
 ///   the element's inline opacity unset so CSS defaults apply).</item>
 ///   <item>30 s up to the faded threshold: linear fade from 1.0 down
-///   to 0.35.</item>
+///   to 0.35, in steps of 0.05.</item>
 ///   <item>At or past the faded threshold: floored at 0.25 ("too long
 ///   since last fix; treat the target as essentially gone").</item>
 /// </list>
@@ -41,6 +41,12 @@ public static class StalenessOpacity
     /// the threshold is a visible step.</summary>
     public const double FadeSpan = 0.65;
 
+    // The fade moves in steps of 0.05, small enough to read as a fade. A
+    // vessel is sent to the chart again when its opacity changes, and most
+    // of a harbour is on the ramp: finer steps would send nearly all of it
+    // with every push.
+    private const int StepsPerUnit = 20;
+
     /// <summary>
     /// Returns the inline-style opacity for a marker of the given age,
     /// or <c>null</c> when the marker is fresh (caller clears any
@@ -61,17 +67,16 @@ public static class StalenessOpacity
         double op = ageSeconds >= faded
             ? StaleOpacity
             : 1.0 - FadeSpan * (ageSeconds - FreshSeconds) / (faded - FreshSeconds);
-        // Per vessel per push; the two-decimal wire text has 101 values.
-        return OpacityText[(int)Math.Round(Math.Clamp(op, 0, 1) * 100, MidpointRounding.AwayFromZero)];
+        return OpacityText[(int)Math.Round(Math.Clamp(op, 0, 1) * StepsPerUnit, MidpointRounding.AwayFromZero)];
     }
 
     private static readonly string[] OpacityText = BuildOpacityText();
 
     private static string[] BuildOpacityText()
     {
-        var text = new string[101];
-        for (int i = 0; i <= 100; i++)
-            text[i] = (i / 100.0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        var text = new string[StepsPerUnit + 1];
+        for (int i = 0; i < text.Length; i++)
+            text[i] = (i / (double)StepsPerUnit).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
         return text;
     }
 }

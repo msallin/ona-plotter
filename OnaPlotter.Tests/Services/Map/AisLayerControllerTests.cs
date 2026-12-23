@@ -1094,7 +1094,7 @@ public class AisLayerControllerTests
         var js = new FakeAisJs();
         var svc = NewService(store, js, settings, time: new FakeTime(now));
         await svc.PushAsync(new NavigationData());
-        await Assert.That(js.V(0)[0].Opacity).IsEqualTo("0.78");
+        await Assert.That(js.V(0)[0].Opacity).IsEqualTo("0.80");
 
         settings.AisInactiveMinutes = 1;
         var js2 = new FakeAisJs();
@@ -1159,6 +1159,26 @@ public class AisLayerControllerTests
         await svc.PushAsync(new NavigationData());
 
         await Assert.That(js.Updates.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task FadingVessel_IsSentAgain_OnceItsOpacityMakesAStep()
+    {
+        var time = new FakeTime(DateTime.UtcNow);
+        var store = new AisStore();
+        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+        store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, time.GetUtcNow().UtcDateTime.AddSeconds(-83));
+        var js = new FakeAisJs();
+        var svc = NewService(store, js, time: time);
+
+        await svc.PushAsync(new NavigationData());
+        time.Advance(TimeSpan.FromSeconds(17));
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(js.Updates.Select(u => u.V0().Opacity!)).IsEquivalentTo(["0.85"]);
+
+        time.Advance(TimeSpan.FromSeconds(17));
+        await svc.PushAsync(new NavigationData());
+        await Assert.That(js.Updates.Select(u => u.V0().Opacity!)).IsEquivalentTo(["0.85", "0.80"]);
     }
 
     [Test]
