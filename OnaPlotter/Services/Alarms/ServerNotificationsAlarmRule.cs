@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Services.Alarms;
@@ -333,7 +334,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     internal static (string title, string defaultMessage) DeriveTitleAndDefault(string path)
     {
         var tail = StripNotificationsPrefix(path);
-        var (title, humanisePrefix, hardcodedDefault) = MatchKnownPath(tail);
+        var (title, humanisePrefix, hardcodedDefault) = MatchKnownPath(path, tail);
         return (title, hardcodedDefault ?? HumaniseTail(tail, humanisePrefix));
     }
 
@@ -345,7 +346,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     internal static string DeriveTitle(string path)
     {
         var tail = StripNotificationsPrefix(path);
-        return MatchKnownPath(tail).Title;
+        return MatchKnownPath(path, tail).Title;
     }
 
     /// <summary>Alarm identity for a server notification path. Paths
@@ -397,7 +398,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// <c>HumanisePrefix</c> (empty string sentinel); rows with a null
     /// <c>HardcodedDefault</c> use <c>HumanisePrefix</c> to strip the
     /// matched prefix from the tail before humanising the rest.</para></summary>
-    private static (string Title, string HumanisePrefix, string? HardcodedDefault) MatchKnownPath(string tail)
+    private static (string Title, string HumanisePrefix, string? HardcodedDefault) MatchKnownPath(string path, string tail)
     {
         if (tail.StartsWith("environment.depth.", StringComparison.Ordinal))
             return ("DEPTH", "environment.depth.", null);
@@ -413,7 +414,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             return ("APPROACH", "", "perpendicular passed");
         if (tail == "navigation.routeComplete")
             return ("APPROACH", "", "route complete");
-        if (tail == "mob" || tail.StartsWith("mob.", StringComparison.Ordinal))
+        if (MobPath.Is(path))
             return ("MOB", "", "Man overboard");
         if (tail.StartsWith("security.collision", StringComparison.Ordinal))
             return ("COLLISION", "security.", null);

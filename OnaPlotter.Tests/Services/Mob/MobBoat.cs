@@ -37,12 +37,15 @@ internal sealed class MobBoat : IDisposable
     /// at the path without a name (<see cref="Bare"/>).</param>
     /// <param name="RaisedAt">Null for a plugin's: the server only dates
     /// those raised through its API, and adds its own fix to them.</param>
+    /// <param name="Source">The delta's <c>$source</c>.</param>
+    /// <param name="Context">The vessel it was raised for.</param>
     /// <param name="Data">Where the plotter that raised it says it
     /// is.</param>
-    private sealed record Alarm(string Id, string Tail, string Message, DateTimeOffset? RaisedAt,
+    private sealed record Alarm(string Id, string Tail, string Source, string? Context, string Message, DateTimeOffset? RaisedAt,
         NotificationPositionDto? Data, DateTimeOffset? ClearedAt)
     {
         public string State => ClearedAt is null ? "emergency" : "normal";
+        public bool IsPlugins => RaisedAt is null;
         public NotificationPositionDto? Position => RaisedAt is null ? null : new(BoatLat, BoatLon);
     }
 
@@ -50,9 +53,9 @@ internal sealed class MobBoat : IDisposable
     public const double BoatLat = 54.6, BoatLon = 10.3;
 
     private readonly Dictionary<string, Alarm> _alarms = [];
-    /// <summary>What each path last said, by tail. Unlike the list it keeps
-    /// a cleared alarm.</summary>
-    private readonly Dictionary<string, Alarm> _stated = [];
+    /// <summary>What each source last said at each path of this boat, the
+    /// latest last. Unlike the list it keeps a cleared alarm.</summary>
+    private readonly List<Alarm> _stated = [];
     private readonly Dictionary<string, string> _raisedAt = [];
     private readonly HashSet<string> _raisedAfterClear = [];
     private readonly HashSet<string> _unread = [];
@@ -77,6 +80,19 @@ internal sealed class MobBoat : IDisposable
     public FakeToastService Toasts { get; } = new();
     public ResolvedPositionStore Positions { get; private set; } = null!;
     private FakeSignalkClient _signalk = null!;
+    /// <summary>The page learns which vessel is this boat only with the
+    /// first delta.</summary>
+    public bool LateHello
+    {
+        get;
+        init
+        {
+            field = value;
+            if (value) _signalk.SelfContext = null;
+        }
+    }
+    /// <summary>How the server's list names this boat.</summary>
+    public string? ListedContext { get; init; } = FakeSignalkClient.OwnContext;
     /// <summary>The page's own background work: startup and reconnects.</summary>
     public Task Startup { get; private set; } = Task.CompletedTask;
 
@@ -128,9 +144,11 @@ internal sealed class MobBoat : IDisposable
     /// <summary>The MOBs armed on the server, by the tail of their path. A
     /// raise the server took twice is one MOB with two alarms.</summary>
     public IEnumerable<(string Tail, string Message)> ServerMobs =>
-        _alarms.Values.Where(a => a.ClearedAt is null).Select(a => (a.Tail, a.Message)).Distinct();
+        _alarms.Values.Where(IsUp).Select(a => (a.Tail, a.Message)).Distinct();
 
-    public int ServerAlarmCount => _alarms.Values.Count(a => a.ClearedAt is null);
+    public int ServerAlarmCount => _alarms.Values.Count(IsUp);
+
+    private bool IsUp(Alarm alarm) => alarm.ClearedAt is null && alarm.Context == ListedContext;
 
     public IEnumerable<SignalkWaypoint> ServerPins => _pins.Values;
 
@@ -151,7 +169,7 @@ internal sealed class MobBoat : IDisposable
     public string RaiseElsewhere(string message, string? tail = null)
     {
         var id = NextId();
-        return ServerRaise(message, id, tail ?? (MobEndpointOnly ? id : NextId()), Clock.GetUtcNow());
+        return ServerRaise(message, id, tail ?? (MobEndpointOnly ? id : NextId()), Api, Clock.GetUtcNow());
     }
 
     /// <summary>Stands for the tail of the path
@@ -160,19 +178,32 @@ internal sealed class MobBoat : IDisposable
 
     /// <summary>The tail of the path the plugin raises its MOBs on.</summary>
     public string PluginTail { get; init; } = "beacon";
-    private string? _pluginAlarmId;
+    private const string Api = "notificationsApi";
+    private readonly Dictionary<string, string> _pluginAlarmIds = [];
 
     /// <summary>A plugin raises a MOB: always at the same path, with the
     /// same alarm id until the server restarts, without a date, and nobody
-    /// but the plugin can clear it. Its last one need not have
-    /// ended.</summary>
-    public string RaiseFromPlugin(string message) => ServerRaise(message, _pluginAlarmId ??= NextId(), PluginTail, null);
+    /// but the plugin can clear it. Its last one need not have ended.
+    /// Others, by <paramref name="source"/>, share the path.</summary>
+    public string RaiseFromPlugin(string message, string source = "plugin") =>
+        ServerRaise(message, PluginAlarmId(source), PluginTail, source, null);
+
+    private string PluginAlarmId(string source) =>
+        _pluginAlarmIds.TryGetValue(source, out var id) ? id : _pluginAlarmIds[source] = NextId();
+
+    /// <summary>The MOB of another vessel, raised by its beacon: in the
+    /// server's list only, and nobody here can clear it.</summary>
+    public void RaiseOnOtherVessel(string message)
+    {
+        var id = NextId();
+        _alarms[id] = new(id, PluginTail, "ais", "vessels.urn:mrn:imo:mmsi:972111222", message, null, null, null);
+    }
 
     /// <summary>Another plotter clears a MOB and deactivates its pin, or the
-    /// plugin ends its own.</summary>
-    public void ClearElsewhere(string tail)
+    /// plugins there end theirs, or only <paramref name="source"/>.</summary>
+    public void ClearElsewhere(string tail, string? source = null)
     {
-        foreach (var alarm in _alarms.Values.Where(a => a.Tail == tail && a.ClearedAt is null).ToArray()) End(alarm);
+        foreach (var alarm in _alarms.Values.Where(a => a.Tail == tail && IsUp(a) && (source is null || a.Source == source)).ToArray()) End(alarm);
         foreach (var pin in _pins.Values)
             if (pin.MobAlarmId == tail) pin.IsMobActive = false;
     }
@@ -184,19 +215,21 @@ internal sealed class MobBoat : IDisposable
         Drop();
         _alarms.Clear();
         _stated.Clear();
-        _pluginAlarmId = null;
+        _pluginAlarmIds.Clear();
     }
 
     private string NextId() => $"00000000-0000-4000-8000-{++_nextServerId:D12}";
 
-    private string ServerRaise(string message, string id, string tail, DateTimeOffset? raisedAt,
+    private string ServerRaise(string message, string id, string tail, string source, DateTimeOffset? raisedAt,
         NotificationPositionDto? data = null)
     {
         _raisedAt[tail] = message;
-        if (_stated.TryGetValue(tail, out var last) && last.ClearedAt is not null && last.Message == message) _raisedAfterClear.Add(message);
-        State(new Alarm(id, tail, message, raisedAt, data, null));
+        if (LastAt(tail) is { } last && last.ClearedAt is not null && last.Message == message) _raisedAfterClear.Add(message);
+        State(new Alarm(id, tail, source, ListedContext, message, raisedAt, data, null));
         return tail;
     }
+
+    private Alarm? LastAt(string tail) => _stated.FindLast(a => a.Tail == tail);
 
     private ApiResult ServerClear(string id)
     {
@@ -204,7 +237,7 @@ internal sealed class MobBoat : IDisposable
         ForgetOldAlarms();
         // The server's answer to an id it does not hold.
         if (!_alarms.TryGetValue(id, out var alarm)) return ApiResult.Fail("Alarm not found!", 400);
-        if (id == _pluginAlarmId) return ApiResult.Fail("Alarm cannot be cleared!", 400);
+        if (alarm.IsPlugins) return ApiResult.Fail("Alarm cannot be cleared!", 400);
         End(alarm);
         return ApiResult.Ok;
     }
@@ -213,7 +246,9 @@ internal sealed class MobBoat : IDisposable
 
     private void State(Alarm alarm)
     {
-        _alarms[alarm.Id] = _stated[alarm.Tail] = alarm;
+        _alarms[alarm.Id] = alarm;
+        _stated.RemoveAll(a => a.Tail == alarm.Tail && a.Source == alarm.Source);
+        _stated.Add(alarm);
         Publish(alarm);
     }
 
@@ -229,16 +264,16 @@ internal sealed class MobBoat : IDisposable
         if (!LinkUp) return;
         var store = Store;
         _stream.Enqueue(() => store.Apply(MobPath.Of(alarm.Tail), alarm.State, alarm.Message, alarm.Id,
-            new NotificationStatus(false, false, false, true, alarm.Id != _pluginAlarmId),
+            new NotificationStatus(false, false, false, true, !alarm.IsPlugins),
             (alarm.Data ?? alarm.Position)?.Latitude, (alarm.Data ?? alarm.Position)?.Longitude,
-            alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true));
+            alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true, source: alarm.Source));
     }
 
-    /// <summary>The server sends the last word on every path once more, as
+    /// <summary>The server sends the last word of every source once more, as
     /// it does to a new subscriber.</summary>
     public void RepeatStream()
     {
-        foreach (var alarm in _stated.Values) Publish(alarm);
+        foreach (var alarm in _stated) Publish(alarm);
     }
 
     public int StreamBacklog => _stream.Count;
@@ -247,7 +282,9 @@ internal sealed class MobBoat : IDisposable
 
     public void DeliverNext()
     {
-        if (_stream.TryDequeue(out var delta)) delta();
+        if (!_stream.TryDequeue(out var delta)) return;
+        _signalk.SelfContext = FakeSignalkClient.OwnContext;
+        delta();
     }
 
     public void DeliverStream()
@@ -321,7 +358,7 @@ internal sealed class MobBoat : IDisposable
         Store = new ServerNotificationStore(Clock);
         if (SubscriberThrows) Store.OnPathChanged += _ => throw new InvalidOperationException("subscriber");
         Chart = new WaypointCache();
-        _signalk = new FakeSignalkClient();
+        _signalk = new FakeSignalkClient { SelfContext = LateHello ? null : FakeSignalkClient.OwnContext };
         Positions = new ResolvedPositionStore(Disk);
         Service = new MobService(new Notifications(this), Store, Disk, Positions, Clock,
             NullLogger<MobService>.Instance, new Waypoints(this), Chart, Toasts, _signalk);
@@ -339,6 +376,7 @@ internal sealed class MobBoat : IDisposable
         Disk.ReleaseAll();
         foreach (var request in InFlight.ToArray()) request.Complete(Outcome.Ok);
         Connect();
+        _signalk.SelfContext = FakeSignalkClient.OwnContext;
         for (int i = 0; i < 5; i++)
         {
             DeliverStream();
@@ -404,7 +442,7 @@ internal sealed class MobBoat : IDisposable
             boat.Send("POST", message ?? "", () =>
                 {
                     var id = boat.NextId();
-                    return ApiResult<string>.Ok(boat.ServerRaise(message ?? "", id, id, boat.Clock.GetUtcNow()));
+                    return ApiResult<string>.Ok(boat.ServerRaise(message ?? "", id, id, Api, boat.Clock.GetUtcNow()));
                 },
                 FailedValue, ct);
 
@@ -415,7 +453,7 @@ internal sealed class MobBoat : IDisposable
             boat.Send<IReadOnlyDictionary<string, ServerNotificationEnvelope>?>("LIST", "", boat.List, _ => null, ct);
 
         public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
-            boat.Send("STATE", path["mob.".Length..], () => boat._stated.TryGetValue(path["mob.".Length..], out var last)
+            boat.Send("STATE", path["mob.".Length..], () => boat.LastAt(path["mob.".Length..]) is { } last
                     ? ApiResult<string>.Ok(last.State)
                     : ApiResult<string>.Fail("not found", 404),
                 FailedValue, ct);
@@ -430,7 +468,7 @@ internal sealed class MobBoat : IDisposable
                 : boat.Send("POST", body.Message, () =>
                 {
                     var id = boat.NextId();
-                    boat.ServerRaise(body.Message, id, path["mob.".Length..], boat.Clock.GetUtcNow(), body.Position);
+                    boat.ServerRaise(body.Message, id, path["mob.".Length..], Api, boat.Clock.GetUtcNow(), body.Position);
                     return ApiResult<string>.Ok(id);
                 }, FailedValue, ct);
     }
@@ -439,9 +477,9 @@ internal sealed class MobBoat : IDisposable
     {
         ForgetOldAlarms();
         return _alarms.ToDictionary(a => a.Key, a => new ServerNotificationEnvelope(
-            "vessels.self", MobPath.Of(a.Value.Tail),
+            a.Value.Context, MobPath.Of(a.Value.Tail),
             new ServerNotificationDto(a.Key, a.Value.State, a.Value.Message, ["visual", "sound"],
-                new NotificationStatusDto(false, false, false, true, a.Key != _pluginAlarmId),
+                new NotificationStatusDto(false, false, false, true, !a.Value.IsPlugins),
                 a.Value.Position, a.Value.RaisedAt?.UtcDateTime,
                 a.Value.Data is { } at ? JsonSerializer.SerializeToElement(
                     new { position = new { latitude = at.Latitude, longitude = at.Longitude } }) : null)));

@@ -700,10 +700,11 @@ public class MobServiceFaultTests
         using var boat = Online();
         boat.Store.Apply(path, "alarm", "X", "alarm-id");
         boat.Drop();
-        await Assert.That(boat.Store.Contains(path)).IsTrue();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["X"]);
         boat.Reload();
-        await Assert.That(boat.Store.TryGet(path, out var entry)).IsTrue();
-        await Assert.That(entry!.State).IsEqualTo("alarm");
+        var entry = boat.Store.Active.Single();
+        await Assert.That(MobPath.ServerPathOf(entry.Path)).IsEqualTo(path);
+        await Assert.That(entry.State).IsEqualTo("alarm");
         await Assert.That(entry.Id).IsEqualTo("alarm-id");
 
         await boat.Service.ClearAllAsync();

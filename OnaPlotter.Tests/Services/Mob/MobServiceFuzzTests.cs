@@ -8,9 +8,10 @@ namespace OnaPlotter.Tests.Services.Mob;
 /// requests fail, wait or lose their answer, storage fails, the page reloads
 /// and the server restarts. Some servers only have the MOB endpoint, some
 /// clear nothing, some pages have storage that hangs or a part that fails at
-/// every alarm. The plugin raises at a named path or at
-/// <c>notifications.mob</c>. A MOB nobody cancelled shows at every step, one cancelled
-/// here does not, and once the link works the server, the alarms and the
+/// every alarm. Two plugins raise at one path, a named one or
+/// <c>notifications.mob</c>, and the list has the MOBs of other vessels. A
+/// MOB nobody cancelled shows at every step, one cancelled here or of
+/// another vessel does not, and once the link works the server, the alarms and the
 /// chart pins agree. ONA_FUZZ_SEEDS sets the number of runs.
 /// </summary>
 public class MobServiceFuzzTests
@@ -31,8 +32,10 @@ public class MobServiceFuzzTests
         public bool Cancelled { get; set; }
         /// <summary>The server forgot it in a restart.</summary>
         public bool Forgotten { get; set; }
-        /// <summary>Raised by a plugin, which alone can clear it.</summary>
-        public bool FromPlugin { get; init; }
+        /// <summary>The plugin that raised it, which alone can clear
+        /// it.</summary>
+        public string? Plugin { get; init; }
+        public bool FromPlugin => Plugin is not null;
         public bool EndedByPlugin { get; set; }
         /// <summary>May show or not: raised or cleared elsewhere, which the
         /// server forgot before the helm heard of it, or one the server did
@@ -65,9 +68,10 @@ public class MobServiceFuzzTests
             ClearsNothing = random.Next(10) == 0,
             SubscriberThrows = random.Next(8) == 0,
             PluginTail = random.Next(2) == 0 ? MobBoat.Bare : "beacon",
+            LateHello = random.Next(4) == 0,
         };
         boat.Disk.Hanging = random.Next(10) == 0;
-        steps.Add($"plugin at {boat.PluginTail}, MOB endpoint only {boat.MobEndpointOnly}, clears nothing {boat.ClearsNothing}, subscriber throws {boat.SubscriberThrows}, storage hangs {boat.Disk.Hanging}");
+        steps.Add($"plugins at {boat.PluginTail}, late hello {boat.LateHello}, MOB endpoint only {boat.MobEndpointOnly}, clears nothing {boat.ClearsNothing}, subscriber throws {boat.SubscriberThrows}, storage hangs {boat.Disk.Hanging}");
         var mobs = new List<Mob>();
         var calls = new List<Task>();
         if (random.Next(2) == 0) boat.Connect();
@@ -88,7 +92,7 @@ public class MobServiceFuzzTests
 
     private static string Step(MobBoat boat, List<Mob> mobs, List<Task> calls, Random random)
     {
-        switch (random.Next(29))
+        switch (random.Next(30))
         {
             case 0 or 1:
             {
@@ -128,7 +132,7 @@ public class MobServiceFuzzTests
                 var mob = mobs.Find(m => m.Message == message)!;
                 mob.Cancelled = true;
                 mob.EndedByPlugin = mob.FromPlugin;
-                boat.ClearElsewhere(id);
+                boat.ClearElsewhere(id, mob.Plugin);
                 return $"cleared elsewhere {message}";
             }
             case 7 or 8:
@@ -191,18 +195,21 @@ public class MobServiceFuzzTests
                 return "server restarts";
             case 24:
             {
-                // It takes the place of the plugin's last one on the path,
-                // ended or not.
-                foreach (var last in mobs.Where(m => m.FromPlugin)) last.Open = last.Cancelled = last.EndedByPlugin = true;
-                var mob = new Mob($"plugin{mobs.Count}", false) { FromPlugin = true };
+                // It takes the place of the plugin's last one, ended or not.
+                var plugin = random.Next(2) == 0 ? "beacon" : "tag";
+                foreach (var last in mobs.Where(m => m.Plugin == plugin)) last.Open = last.Cancelled = last.EndedByPlugin = true;
+                var mob = new Mob($"plugin{mobs.Count}", false) { Plugin = plugin };
                 mobs.Add(mob);
-                boat.RaiseFromPlugin(mob.Message);
-                return $"raised by the plugin {mob.Message}";
+                boat.RaiseFromPlugin(mob.Message, plugin);
+                return $"raised by the plugin {plugin} {mob.Message}";
             }
             case 25:
                 if (boat.HttpUp) boat.DropHttp(r => Answer(boat, r, random));
                 else boat.RestoreHttp();
                 return $"requests get through {boat.HttpUp}";
+            case 28:
+                boat.RaiseOnOtherVessel("other vessel");
+                return "raised on another vessel";
             case 27:
                 boat.RequestsThrow = !boat.RequestsThrow && random.Next(3) == 0;
                 return $"requests throw {boat.RequestsThrow}";
@@ -253,6 +260,7 @@ public class MobServiceFuzzTests
     private static string? CheckHelm(MobBoat boat, List<Mob> mobs)
     {
         var shown = boat.ShownMobs.ToHashSet();
+        if (shown.Contains("other vessel")) return "another vessel's MOB shows";
         foreach (var mob in mobs)
         {
             bool shows = shown.Contains(mob.Message);

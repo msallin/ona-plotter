@@ -66,16 +66,17 @@ public sealed class ServerNotificationStore
     private readonly TimeProvider _time;
     private readonly ILogger<ServerNotificationStore> _logger;
 
-    /// <summary>Tells whether the MOB at a path was cancelled here. It does
-    /// not arm, whatever the server still says about it: it may not know
+    /// <summary>Tells whether the MOB at a server path was cancelled here. It
+    /// does not arm, whatever the server still says about it: it may not know
     /// yet, or an older delta may arrive late. Set by
     /// <see cref="OnaPlotter.Services.Mob.MobService"/>.</summary>
     internal Func<string, MobAlarm, bool>? RefuseMob { get; set; }
 
-    /// <summary>Told the tail of a MOB path the server states as normal,
-    /// armed here or not: a MOB can end before its entry gets here. Set by
+    /// <summary>Told the name of a MOB path (<see cref="MobPath"/>) and whose
+    /// MOB there the server states as normal, armed here or not: a MOB can
+    /// end before its entry gets here. Set by
     /// <see cref="OnaPlotter.Services.Mob.MobService"/>.</summary>
-    internal Action<string>? MobOver { get; set; }
+    internal Action<string, MobRaiser>? MobOver { get; set; }
 
     /// <summary>For tests: system clock, no log.</summary>
     internal ServerNotificationStore() : this(TimeProvider.System) { }
@@ -235,6 +236,9 @@ public sealed class ServerNotificationStore
     /// the entry remembers the severity it was handled at, so an
     /// escalation shows again whether or not the server resets the ack.
     /// </para>
+    /// <para>MOBs of several devices at one path are entries of their own
+    /// (<see cref="MobPath.ForRaiser"/>): each arms, is refused and ends
+    /// alone.</para>
     /// </summary>
     public bool Apply(string path, string? state, string? message,
         string? id = null, NotificationStatus? status = null,
@@ -244,9 +248,22 @@ public sealed class ServerNotificationStore
     {
         var severity = MapSeverity(state);
         bool isMob = MobPath.Is(path);
-        if (severity is null) return Clear(path);
-        if (isMob && RefuseMob?.Invoke(path, new MobAlarm(id, message, createdAt)) == true) return Drop(path);
+        if (severity is null) return Clear(path, id, source);
+        string serverPath = path;
+        if (isMob)
+        {
+            var alarm = new MobAlarm(id, message, createdAt, source);
+            // What else shows at the path may be another person.
+            if (RefuseMob?.Invoke(serverPath, alarm) == true) return DropMob(serverPath, alarm);
+            path = KeyFor(serverPath, alarm.Raiser);
+        }
         _byPath.TryGetValue(path, out var existing);
+        if (isMob)
+        {
+            // The list does not name the source.
+            id ??= existing?.Id;
+            source ??= existing?.Source;
+        }
 
         // V2 server-side ack: consumers hide an acknowledged entry, so
         // "plotter A acks, plotter B's banner goes" still holds, but the
@@ -303,6 +320,8 @@ public sealed class ServerNotificationStore
             other.Remove(path);
         }
         Changed(path);
+        // An older entry of the same device, from before a server restart.
+        if (isMob) DropMobs(serverPath, new MobRaiser(id, source), except: path);
         return true;
     }
 
@@ -323,13 +342,69 @@ public sealed class ServerNotificationStore
         string.Equals(state, "emergency", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The server cleared the notification: its state is normal,
-    /// or a delta arrived with a JSON null value. Returns
-    /// true when something was actually removed.</summary>
-    public bool Clear(string path)
+    /// or a delta arrived with a JSON null value. At a MOB path several
+    /// devices share, only the MOB of the one that <paramref name="id"/> and
+    /// <paramref name="source"/> name ends. Returns true when something was
+    /// actually removed.</summary>
+    public bool Clear(string path, string? id = null, string? source = null)
     {
-        bool removed = Drop(path);
-        if (MobPath.Is(path)) MobOver?.Invoke(MobPath.KeyOf(path));
+        if (!MobPath.Is(path)) return Drop(path);
+        var raiser = new MobRaiser(id, source);
+        bool removed = DropMobs(path, raiser);
+        MobOver?.Invoke(MobPath.KeyOf(path), raiser);
         return removed;
+    }
+
+    /// <summary>Where the MOB <paramref name="raiser"/> raised at
+    /// <paramref name="serverPath"/> is kept, or would be. An entry stays
+    /// where it is although its device gets a new alarm id.</summary>
+    internal string KeyFor(string serverPath, MobRaiser raiser)
+    {
+        string? found = null;
+        if (raiser.IsKnown)
+        {
+            foreach (var n in _byPath.Values)
+            {
+                if (!MobPath.IsAt(n.Path, serverPath) || !raiser.Is(new(n.Id, n.Source))) continue;
+                if (n.Id is not null && n.Id == raiser.Id) return n.Path;
+                found ??= n.Path;
+            }
+        }
+        return found ?? MobPath.ForRaiser(serverPath, raiser);
+    }
+
+    /// <summary>Takes a MOB cancelled here off this plotter: at a path of
+    /// its own whatever is there, else the entries that are this very
+    /// alarm.</summary>
+    internal bool DropMob(string serverPath, MobAlarm alarm)
+    {
+        bool dropped = false;
+        foreach (var n in MobsAt(serverPath))
+        {
+            if (NamesOneMob(serverPath) || alarm.Is(new(n.Id, n.Message, n.CreatedAt, n.Source))) dropped |= Drop(n.Path);
+        }
+        return dropped;
+    }
+
+    private bool DropMobs(string serverPath, MobRaiser raiser, string? except = null)
+    {
+        bool dropped = false;
+        foreach (var n in MobsAt(serverPath))
+        {
+            if (n.Path != except && (NamesOneMob(serverPath) || raiser.Is(new(n.Id, n.Source)))) dropped |= Drop(n.Path);
+        }
+        return dropped;
+    }
+
+    private static bool NamesOneMob(string serverPath) => MobPath.NamesOneMob(MobPath.NameSpanOf(serverPath));
+
+    // A copy: a subscriber may change the entries.
+    private List<ServerNotification> MobsAt(string serverPath)
+    {
+        List<ServerNotification> found = [];
+        foreach (var n in _byPath.Values)
+            if (MobPath.IsAt(n.Path, serverPath)) found.Add(n);
+        return found;
     }
 
     /// <summary>Removes a path on this plotter's own account; the server
@@ -389,15 +464,4 @@ public sealed class ServerNotificationStore
             return AlarmSeverity.Warn;
         return AlarmSeverity.Danger;   // alarm, emergency, and unknown (see above)
     }
-}
-
-/// <summary>What the server says of a MOB that tells it from another one at
-/// the same path: a plugin's path and alarm id stay the same from one person
-/// to the next.</summary>
-internal readonly record struct MobAlarm(string? Id, string? Message, DateTime? CreatedAt)
-{
-    /// <summary>An id only one of the two has says nothing.</summary>
-    public bool Is(MobAlarm other) =>
-        Message == other.Message && CreatedAt == other.CreatedAt
-        && (Id is null || other.Id is null || Id == other.Id);
 }

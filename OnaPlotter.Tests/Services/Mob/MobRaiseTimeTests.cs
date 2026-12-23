@@ -56,6 +56,16 @@ public class MobRaiseTimeTests
     }
 
     [Test]
+    public async Task Stamp_Of_A_Mob_At_A_Path_Others_Raise_At_Too()
+    {
+        var (raise, _, store) = NewResolver();
+        store.Apply("notifications.mob.beacon", "emergency", "MOB", id: "a", createdAt: Now.AddMinutes(-3));
+        store.Apply("notifications.mob.beacon", "emergency", "MOB", id: "b", createdAt: Now.AddMinutes(-7));
+
+        await Assert.That(raise.Resolve(Mob("wp", null, "beacon"))).IsEqualTo(Now.AddMinutes(-7));
+    }
+
+    [Test]
     public async Task BothStamps_TheEarlierWins()
     {
         // An offline raise: the pin carries the press, the server stamped

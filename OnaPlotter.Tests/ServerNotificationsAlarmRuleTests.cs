@@ -71,10 +71,12 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task DeriveTitleAndDefault_Mob()
+    [Arguments("notifications.mob")]
+    [Arguments("notifications.mob.beacon")]
+    [Arguments("notifications.mob|70a8be31-0be7-4879-acbf-ad0c3e293b6d")]
+    public async Task DeriveTitleAndDefault_Mob(string path)
     {
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.mob");
+        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(path);
         await Assert.That(title).IsEqualTo("MOB");
         await Assert.That(msg).IsEqualTo("Man overboard");
     }

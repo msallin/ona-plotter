@@ -20,6 +20,47 @@ public class MobPathTests
     }
 
     [Test]
+    [Arguments("notifications.mob.beacon", "beacon|id", "beacon")]
+    [Arguments("notifications.mob", "notifications.mob|id", "notifications.mob")]
+    [Arguments("notifications.mob.", "notifications.mob.|id", "notifications.mob.")]
+    public async Task Path_With_Its_Raiser_Is_A_Mob_And_Leads_Back(string serverPath, string key, string name)
+    {
+        var path = MobPath.ForRaiser(serverPath, new("id", "source"));
+        await Assert.That(MobPath.Is(path)).IsTrue();
+        await Assert.That(MobPath.KeyOf(path)).IsEqualTo(key);
+        await Assert.That(MobPath.Of(key)).IsEqualTo(path);
+        await Assert.That(MobPath.NameOf(key)).IsEqualTo(name);
+        await Assert.That(MobPath.ServerPathOf(path)).IsEqualTo(serverPath);
+        await Assert.That(MobPath.IsAt(path, serverPath)).IsTrue();
+        await Assert.That(MobPath.IsAt(serverPath, serverPath)).IsTrue();
+        await Assert.That(MobPath.IsAt(path, "notifications.mob.beac")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("notifications.mob.beacon", null, "source", "notifications.mob.beacon|source")]
+    [Arguments("notifications.mob.beacon", null, null, "notifications.mob.beacon")]
+    [Arguments("notifications.mob.named", "named", "source", "notifications.mob.named")]
+    [Arguments("notifications.mob.70a8be31-0be7-4879-acbf-ad0c3e293b6d", "id", "source",
+        "notifications.mob.70a8be31-0be7-4879-acbf-ad0c3e293b6d")]
+    public async Task Path_Has_Its_Raiser_Only_Where_Several_May_Raise(string serverPath, string? id, string? source, string path) =>
+        await Assert.That(MobPath.ForRaiser(serverPath, new(id, source))).IsEqualTo(path);
+
+    [Test]
+    [Arguments("a", "s", "a", "t", true)]
+    [Arguments("a", "s", "b", "s", true)]
+    [Arguments("a", "s", "b", null, false)]
+    [Arguments("a", null, null, "s", false)]
+    [Arguments("a", "s", "b", "t", false)]
+    [Arguments("a", "s", null, null, true)]
+    [Arguments("a", "notificationsApi", "b", "notificationsApi", false)]
+    public async Task Raisers_Are_The_Same_By_Id_Or_Source(string? id, string? source, string? otherId, string? otherSource, bool same)
+    {
+        MobRaiser one = new(id, source), other = new(otherId, otherSource);
+        await Assert.That(one.Is(other)).IsEqualTo(same);
+        await Assert.That(other.Is(one)).IsEqualTo(same);
+    }
+
+    [Test]
     [Arguments("notifications.mobile")]
     [Arguments("notifications.mo")]
     [Arguments("mob")]
