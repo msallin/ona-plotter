@@ -117,6 +117,7 @@ public class MapPageResourcesTests
 
         await page.Until(() => page.LeafletCallsFor("w2") is [.., "removeWaypointMarker"]);
         await Assert.That(await page.Cut.InvokeAsync(() => page.LeafletCallsFor("w2")))
-            .IsEquivalentTo(["addWaypointMarker", "removeWaypointMarker"]);
+            .IsEquivalentTo(["addWaypointMarker", "removeWaypointMarker"],
+                TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 }

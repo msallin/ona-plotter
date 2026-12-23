@@ -22,14 +22,16 @@ public sealed class ResourceMirror<T>(
     Func<string, Task> drop,
     Action<Exception, string> report) where T : class
 {
+    private List<T> _items = [];
+
     /// <summary>The resources as the chart was last given them.</summary>
-    public List<T> Items { get; private set; } = [];
+    public IReadOnlyList<T> Items => _items;
 
     /// <summary>Starts over from a snapshot of the store. Drawing it is the
     /// caller's.</summary>
-    public void Load(IEnumerable<T> snapshot) => Items = [.. snapshot];
+    public void Load(IEnumerable<T> snapshot) => _items = [.. snapshot];
 
-    public T? Find(string id) => Items.Find(item => getId(item) == id);
+    public T? Find(string id) => _items.Find(item => getId(item) == id);
 
     /// <summary>Takes over what <paramref name="lookup"/> has of these ids by
     /// now, and draws it. An id it no longer has is left to its
@@ -37,11 +39,11 @@ public sealed class ResourceMirror<T>(
     public async Task ApplyChangedAsync(string[] ids, Func<string, T?> lookup)
     {
         // One index per batch keeps a reconnect storm O(N+M).
-        var indexById = IdIndex.Build(Items, getId);
+        var indexById = IdIndex.Build(_items, getId);
         foreach (var id in ids)
         {
             if (lookup(id) is not { } item) continue;
-            IdIndex.Upsert(Items, id, item, getId, indexById);
+            IdIndex.Upsert(_items, id, item, getId, indexById);
             try { await redraw(item); }
             catch (Exception ex) { report(ex, $"Apply {what} change {id}"); }
             // Deleted meanwhile: its removal may have come before the drawing.
@@ -58,7 +60,7 @@ public sealed class ResourceMirror<T>(
         var gone = new HashSet<string>(ids.Where(id => lookup(id) is null), StringComparer.Ordinal);
         if (gone.Count == 0) return gone;
 
-        Items.RemoveAll(item => gone.Contains(getId(item)));
+        _items.RemoveAll(item => gone.Contains(getId(item)));
         foreach (var id in gone.ToArray())
         {
             // Created again while an earlier one was taken off the chart.

@@ -241,7 +241,7 @@ public class ResourceStoreTests
         foreach (var value in new[] { json, json.Replace("NAME", "Other"), json.Replace("NAME", "Other"), "null" })
             store.HandleResourceDelta(type, "x1", JsonDocument.Parse(value).RootElement);
 
-        await Assert.That(told).IsEquivalentTo([1, 2, 3]);
+        await Assert.That(told).IsEquivalentTo([1, 2, 3], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(store.Version).IsEqualTo(3);
     }
 
