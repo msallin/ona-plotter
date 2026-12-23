@@ -149,17 +149,7 @@ public partial class Map
         {
             Toasts.Warning("Note not found"); return;
         }
-        try
-        {
-            var r = await SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(note.Position.Latitude, note.Position.Longitude));
-            if (!r.Success)
-            {
-                Toasts.Error($"Navigate failed: {r.Error ?? "server rejected"}");
-                return;
-            }
-            Toasts.Success($"Navigating to {(string.IsNullOrWhiteSpace(note.Title) ? "note" : note.Title)}");
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
+        await NavigateToNote(note);
     }
 
     /// <summary>Invoked from the JS popup's Edit button: open the
@@ -575,34 +565,29 @@ public partial class Map
     // ready to leave.
     private async Task NavigateRouteInternal(SignalkRoute route)
     {
-        try
-        {
-            var r = await SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id));
-            if (r.Success)
-            {
-                Toasts.Success($"Navigating route '{route.Name ?? route.Id}'");
+        if (!await Toasts.CommandAsync("Start route",
+                () => SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id)),
+                success: $"Navigating route '{route.Name ?? route.Id}'"))
+            return;
 
-                // Reminder, not an action: if the helm activates a
-                // route while still anchored, the boat will start
-                // moving but the server's anchor watch is still armed.
-                // The drag alarm rule fires the moment the boat leaves
-                // the anchor radius, blasting ANCHOR DRAG repeatedly.
-                // We deliberately don't auto-raise (per user spec -
-                // they may be planning the next leg from the hook),
-                // but we DO surface a non-blocking note so the helm
-                // remembers to raise before getting under way.
-                if (Data.AnchorActive)
-                {
-                    Toasts.Show("Anchor still active - raise it before getting under way to silence the drag alarm",
-                        ToastLevel.Info, durationSec: 8);
-                }
-                // Force an immediate route draw instead of waiting for
-                // the next delta tick to notice the href change.
-                if (_activeRouteSync is not null)
-                    await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes);
-            }
-            else Toasts.Error($"Start route failed: {r.Error ?? "server rejected"}");
+        // Reminder, not an action: if the helm activates a
+        // route while still anchored, the boat will start
+        // moving but the server's anchor watch is still armed.
+        // The drag alarm rule fires the moment the boat leaves
+        // the anchor radius, blasting ANCHOR DRAG repeatedly.
+        // We deliberately don't auto-raise (per user spec -
+        // they may be planning the next leg from the hook),
+        // but we DO surface a non-blocking note so the helm
+        // remembers to raise before getting under way.
+        if (Data.AnchorActive)
+        {
+            Toasts.Show("Anchor still active - raise it before getting under way to silence the drag alarm",
+                ToastLevel.Info, durationSec: 8);
         }
+        // Force an immediate route draw instead of waiting for
+        // the next delta tick to notice the href change.
+        if (_activeRouteSync is null) return;
+        try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes); }
         catch (Exception ex) { Toasts.LogException(ex, "Start route"); }
     }
 
