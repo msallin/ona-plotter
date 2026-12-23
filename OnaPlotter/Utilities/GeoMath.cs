@@ -81,6 +81,22 @@ public static class GeoMath
     }
 
     /// <summary>
+    /// Degrees of longitude from one position to another the short way
+    /// round, in [-180, 180), so two positions either side of the
+    /// antimeridian are close. Either may lie beyond +-180. A non-finite
+    /// input gives NaN.
+    /// Example: from 179.9 to -179.9 gives 0.2.
+    /// </summary>
+    public static double LongitudeDelta(double from, double to)
+    {
+        double d = (to - from + 540.0) % 360.0;
+        // % keeps the sign: a delta below -540 leaves a negative remainder.
+        if (d < 0) d += 360.0;
+        // -1e-15 + 360 rounds to exactly 360.
+        return d >= 360.0 ? -180.0 : d - 180.0;
+    }
+
+    /// <summary>
     /// Destination point reached from a starting position after
     /// travelling <paramref name="distMeters"/> on initial bearing
     /// <paramref name="bearingRad"/> radians. Returns
