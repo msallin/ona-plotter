@@ -126,6 +126,15 @@ internal sealed class FrameRig
     {
         foreach (var t in Chart(source).Selection.Visible.ToArray()) Load(new TileKey(source, t.Id));
     }
+
+    /// <summary>Loads every tile the frame asked for and asks for in the
+    /// ticks that follow: the visible ones, then the rings.</summary>
+    public void LoadAll()
+    {
+        for (int next = 0; next < Sink.Requests.Count; Tick())
+            for (; next < Sink.Requests.Count; next++)
+                if (Frame.StateOf(Sink.Requests[next].Key) == TileState.Pending) Load(Sink.Requests[next].Key);
+    }
 }
 
 /// <summary>Handles, URL templates and the rigs the <see cref="MapFrame"/>
@@ -147,16 +156,29 @@ internal static class MapFrameFixture
         return (cam, sink, frame, chart);
     }
 
-    // A frame with every requested tile failed with status 0 at `at`:
-    // the link is down. Waiting: those tiles.
+    // A frame with every requested tile (the visible ones) failed with
+    // status 0 at `at`: the link is down. Waiting: those tiles.
+    // At most FetchesPerOrigin of them, so none is cancelled as queued.
     internal static (FrameRig R, HashSet<TileKey> Waiting) Offline(double at)
     {
         var r = new FrameRig();
+        r.Cam.SetViewport(768, 512, 1);
         r.Tick();
         var waiting = r.Sink.Requests.Select(q => q.Key).ToHashSet();
         foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 0, at);
         r.Sink.Clear();
         return (r, waiting);
+    }
+
+    // Answers every open request (loaded, unless `answer` does it), then
+    // those of the frames that follow, until a frame sends none: how the
+    // rings come in, portion by portion.
+    internal static void Drain(RecordingSink sink, MapFrame frame, double at, Action<int, TileKey>? answer = null)
+    {
+        answer ??= (id, _) => frame.OnTileLoaded(id, 256, 256, at);
+        for (int done = 0; done < sink.Requests.Count; frame.Tick(at))
+            for (; done < sink.Requests.Count; done++)
+                if (frame.StateOf(sink.Requests[done].Key) == TileState.Pending) answer(sink.Requests[done].Id, sink.Requests[done].Key);
     }
 
     internal const string LocalCharts = "http://signalk.local:3000/charts/{z}/{x}/{y}.png";

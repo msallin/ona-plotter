@@ -3,7 +3,8 @@
 // frame), the bounds of one frame's uploads and of the bitmaps held,
 // unknown sources (a failure on a later task), cancel (abort, no reply, a
 // decode that finishes later dropped), the fetch timeout (abort and
-// status 0), HTTP failures (status, body cancelled, no Error), a failing
+// status 0), the bound of fetches under way per origin and the queue
+// behind it, HTTP failures (status, body cancelled, no Error), a failing
 // upload, free, and reset on context loss. Fetch, decode and timers are
 // fakes the test resolves.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glTiles.test.mjs
@@ -11,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, OFFLINE_HEADER,
+    createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, MAX_FETCHES, OFFLINE_HEADER,
 } from '../gl/glTiles.js';
 
 function deferred() {
@@ -68,8 +69,10 @@ function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false
         /** Loads tiles 1..n of source 1 as far as the upload queue. */
         async loadTiles(n) {
             this.request(...Array.from({ length: n }, (_, i) => [i + 1, 1, 9, i, 0]));
-            for (const f of fetches) f.resolve(this.ok());
-            await flush();
+            for (let done = 0; done < fetches.length;) {
+                while (done < fetches.length) fetches[done++].resolve(this.ok());
+                await flush();
+            }
         },
         request: (...records) => loader.request(Int32Array.from(records.flat()), records.length * 5),
         ok: () => ({ ok: true, status: 200, blob: async () => ({}) }),
@@ -229,6 +232,77 @@ test('the service worker\'s offline 504 (X-Ona-Offline) replies status 0, a serv
     assert.equal(OFFLINE_HEADER, 'X-Ona-Offline');
     assert.deepEqual(r.replies.map((x) => [x[1], x[2]]).sort(), [[1, 0], [2, 504]]);
     assert.equal(synthetic.body.cancelled, 1);
+});
+
+// Requests n tiles of a source: ids from `first`, x from 0.
+const tiles = (n, first = 1, source = 1) => Array.from({ length: n }, (_, i) => [first + i, source, 9, i, 0]);
+const xOf = (f) => Number(f.url.split('/').at(-2));
+
+test('an origin has a bounded number of fetches under way; the next go out in order as any of them ends', async () => {
+    const r = rig();
+    r.request(...tiles(MAX_FETCHES + 5));
+    assert.equal(r.fetches.length, MAX_FETCHES);
+    assert.equal(r.loader.inflight, MAX_FETCHES + 5);
+
+    r.fetches[0].resolve(r.ok());
+    r.fetches[1].resolve(failedResponse(404));
+    r.fetches[2].reject(new TypeError('Failed to fetch'));
+    await flush();
+    r.timers.get(4).fn(r.timers.get(4).arg); // the fourth times out
+    await flush();
+
+    assert.deepEqual(r.fetches.map(xOf), Array.from({ length: MAX_FETCHES + 4 }, (_, i) => i));
+});
+
+test('a queued tile\'s timeout starts when its fetch does', async () => {
+    const r = rig();
+    r.request(...tiles(MAX_FETCHES + 1));
+    assert.equal(r.timers.size, MAX_FETCHES);
+
+    r.setNow(15_100);
+    r.fireTimers();
+    await flush();
+
+    assert.deepEqual(r.replies.map((x) => x[1]), Array.from({ length: MAX_FETCHES }, (_, i) => i + 1));
+    assert.equal(r.fetches.length, MAX_FETCHES + 1);
+    assert.deepEqual([...r.timers.values()].map(({ ms, arg }) => [ms, arg]), [[FETCH_TIMEOUT_MS, MAX_FETCHES + 1]]);
+});
+
+test('a tile cancelled in the queue is never fetched, not even with the ones ahead of it cancelled first', async () => {
+    const r = rig();
+    r.request(...tiles(MAX_FETCHES + 4));
+    r.loader.cancel(Int32Array.of(1, 2, MAX_FETCHES + 1, MAX_FETCHES + 3), 4);
+    await flush();
+
+    assert.deepEqual(r.fetches.slice(MAX_FETCHES).map(xOf), [MAX_FETCHES + 1, MAX_FETCHES + 3]);
+    assert.deepEqual(r.replies, []);
+    assert.equal(r.loader.inflight, MAX_FETCHES);
+});
+
+test('an origin that hangs keeps no other one waiting; sources of one origin share its bound', () => {
+    const r = rig();
+    r.loader.addSource(2, 'https://T.example/other/{z}/{x}/{y}.png');
+    r.loader.addSource(3, '/charts/{z}/{x}/{y}.png');
+    r.request(...tiles(MAX_FETCHES), ...tiles(3, 100, 2), ...tiles(2, 200, 3));
+
+    assert.deepEqual(r.fetches.slice(MAX_FETCHES).map((f) => f.url), ['/charts/9/0/0.png', '/charts/9/1/0.png']);
+});
+
+test('reset and destroy drop the queue without a fetch or a reply; after a reset tiles load again', async () => {
+    for (const end of ['reset', 'destroy']) {
+        const r = rig();
+        r.request(...tiles(MAX_FETCHES + 5));
+        r.loader[end]();
+        await flush();
+
+        assert.equal(r.fetches.length, MAX_FETCHES);
+        assert.equal(r.loader.inflight, 0);
+        assert.equal(r.timers.size, 0);
+        assert.deepEqual(r.replies, []);
+        if (end === 'destroy') continue;
+        r.request(...tiles(MAX_FETCHES + 5, 1000));
+        assert.equal(r.fetches.length, 2 * MAX_FETCHES);
+    }
 });
 
 test('an upload that throws is a failure with status 0', async () => {

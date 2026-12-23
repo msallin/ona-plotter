@@ -60,8 +60,9 @@ const BUTTONS = [
     '.hud-bottom-right .hud-panel',
     '.route-edit-bar .map-btn',
 ];
-/** What ends an edit or closes a dialog. */
-const WAYS_OUT = '.map-btn:text-is("Cancel"), .confirm-dialog button';
+const DIALOG_BUTTONS = '.confirm-dialog button';
+/** What ends an edit. */
+const EDIT_CANCEL = '.map-btn:text-is("Cancel")';
 /** The legend and other cards over the whole chart: a tap beside one closes it. */
 const CARD_BACKDROP = '.shortcuts-overlay';
 const KEYS = ['f', 'n', 'o', 'd', 'l', '+', '-', 'ArrowLeft', 'ArrowUp', 'Escape', 'Escape'];
@@ -117,12 +118,21 @@ function walker(page, rng) {
         }
     }
 
+    const isShown = async selector => await page.locator(selector).filter({ visible: true }).count() > 0;
+
+    /** Closes the card or answers the dialog over the whole chart. */
+    async function uncover() {
+        if (await isShown(CARD_BACKDROP)) return pressOneOf(CARD_BACKDROP, { x: 5, y: 5 });
+        return await isShown(DIALOG_BUTTONS) ? pressOneOf(DIALOG_BUTTONS) : 'nothing open';
+    }
+
     const atSpot = async (act) => {
         const at = await spot();
         return at && `${at.x},${at.y}${await act(at) ?? ''}`;
     };
 
     return {
+        uncover,
         async press() {
             const from = below(BUTTONS.length);
             for (let i = 0; i < BUTTONS.length; i++) {
@@ -158,10 +168,9 @@ function walker(page, rng) {
             return key;
         },
         async wayOut() {
-            const isShown = async selector => await page.locator(selector).filter({ visible: true }).count() > 0;
-            if (await isShown(CARD_BACKDROP)) return pressOneOf(CARD_BACKDROP, { x: 5, y: 5 });
+            const covered = await isShown(CARD_BACKDROP) || await isShown(DIALOG_BUTTONS);
             // Nothing to leave is no failure to leave it.
-            return await isShown(WAYS_OUT) ? pressOneOf(WAYS_OUT) : 'nothing open';
+            return !covered && await isShown(EDIT_CANCEL) ? pressOneOf(EDIT_CANCEL) : uncover();
         },
         async loseContext() {
             await loseAndRestoreContext(page);
@@ -249,7 +258,7 @@ test('a random walk over the chart page', async ({ page, request, browserName })
             log.push(`${i} ${name} ${did ?? '- not done'}`);
             doneOf[name] = (doneOf[name] ?? 0) + (did === null ? 0 : 1);
             // What stopped the step may be a dialog over the chart, which would stop the next ones too.
-            if (did === null) log.push(`${i} way out: ${await steps.wayOut() ?? 'not done'}`);
+            if (did === null) log.push(`${i} uncover: ${await steps.uncover() ?? 'not done'}`);
             await page.waitForTimeout(SETTLE_MIN_MS + Math.floor(rng() * SETTLE_JITTER_MS));
             await assertBlazorErrorNotVisible();
             expect(errors, `console errors after step ${i}`).toEqual([]);

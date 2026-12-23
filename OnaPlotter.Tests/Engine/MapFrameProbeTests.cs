@@ -31,13 +31,32 @@ public class MapFrameProbeTests
         public IEnumerable<TileKey> Visible(int source) => Chart(source).Selection.Visible.ToArray().Select(t => new TileKey(source, t.Id));
     }
 
-    // Both charts' tiles (one origin) requested and failed with status 0
+    // Both charts' visible tiles (one origin) requested and failed with status 0
     // at 100 ms: offline, first probe at 30 s.
     private static Rig Offline(double zoom = 12)
     {
         var r = new Rig(zoom);
         r.Frame.Tick(16);
         foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 0, 100);
+        r.Sink.Clear();
+        return r;
+    }
+
+    // The same with the ring tiles failed too: the visible ones first fail
+    // with 503, which lets the rings out, those fail so as well, and at the
+    // retries the link is down. `notFound`: a ring tile that gets a 404.
+    private static Rig OfflineWithRings(Func<Rig, TileKey>? notFound = null)
+    {
+        var r = new Rig();
+        r.Frame.Tick(16);
+        foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 503, 20);
+        r.Sink.Clear();
+        r.Frame.Tick(32);
+        var missing = notFound?.Invoke(r);
+        MapFrameFixture.Drain(r.Sink, r.Frame, 32, (id, key) => r.Frame.OnTileFailed(id, key == missing ? 404 : 503, 32));
+        r.Sink.Clear();
+        r.Frame.Tick(MapFrame.RetryBaseMs + 100);
+        foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 0, 1200);
         r.Sink.Clear();
         return r;
     }
@@ -54,9 +73,9 @@ public class MapFrameProbeTests
     }
 
     // Probes at 30, 60 and 120 s failed: the next is due at 240 s.
-    private static Rig BackedOff()
+    private static Rig BackedOff(bool withRings = false)
     {
-        var r = Offline();
+        var r = withRings ? OfflineWithRings() : Offline();
         FailProbe(r, 30_000, 30_100);
         FailProbe(r, 60_000, 60_100);
         FailProbe(r, 120_000, 120_100);
@@ -103,8 +122,8 @@ public class MapFrameProbeTests
     public async Task APanThatBringsOnlyTilesThatFailed_IsNoDemand()
     {
         // One tile to the side: the old ring column, all of it failed
-        // with status 0 when offline began, comes into view.
-        var r = BackedOff();
+        // before offline began, comes into view.
+        var r = BackedOff(withRings: true);
         var ring = r.Chart(Osm).Selection.Ring.ToArray().Select(t => new TileKey(Osm, t.Id)).ToHashSet();
         var visible = r.Visible(Osm).ToHashSet();
         r.Cam.PanByScreen(256, 0);
@@ -120,14 +139,13 @@ public class MapFrameProbeTests
     {
         // A ring prefetch 404'd before the link went down; a pan brings it
         // into view: it already failed, so it makes no demand.
-        var r = new Rig();
-        r.Frame.Tick(16);
-        var visible = r.Visible(Osm).ToHashSet();
-        int minX = visible.Min(k => k.Tile.X), minY = visible.Min(k => k.Tile.Y), maxY = visible.Max(k => k.Tile.Y);
-        var left = new TileKey(Osm, r.Chart(Osm).Selection.Ring.ToArray().First(t => t.Id.X == minX - 1 && t.Id.Y > minY && t.Id.Y < maxY).Id);
-        foreach (var (id, key) in r.Sink.Requests.ToList())
-            r.Frame.OnTileFailed(id, key == left ? 404 : 0, 100);
-        r.Sink.Clear();
+        TileKey left = default;
+        var r = OfflineWithRings(notFound: rig =>
+        {
+            var visible = rig.Visible(Osm).ToHashSet();
+            int minX = visible.Min(k => k.Tile.X), minY = visible.Min(k => k.Tile.Y), maxY = visible.Max(k => k.Tile.Y);
+            return left = new TileKey(Osm, rig.Chart(Osm).Selection.Ring.ToArray().First(t => t.Id.X == minX - 1 && t.Id.Y > minY && t.Id.Y < maxY).Id);
+        });
         FailProbe(r, 30_000, 30_100);
         FailProbe(r, 60_000, 60_100);
         // The view moves one tile: the 404'd tile comes into view.
@@ -281,7 +299,7 @@ public class MapFrameProbeTests
         // The restore forgets the failures; the offline origin still knows
         // those tiles, so a pan that brings the failed ring into view makes
         // no demand.
-        var r = BackedOff();
+        var r = BackedOff(withRings: true);
         r.Frame.Invalidate();
         r.Frame.Tick(121_000);
         r.Cam.PanByScreen(256, 0);

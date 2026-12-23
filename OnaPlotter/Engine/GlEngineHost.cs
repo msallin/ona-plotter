@@ -243,6 +243,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// this. The caller settles the camera.</summary>
     public event Action<bool>? CameraTaken;
 
+    /// <summary>Whether an animated move (a pan, zoom, fit or fly, not a
+    /// turn) runs, from what animates the camera. As with a gesture, ring
+    /// tiles wait for its end (<see cref="MapFrame.Tick"/>).</summary>
+    public Func<bool>? IsCameraAnimated { get; set; }
+
     /// <summary>Registers <paramref name="stage"/> to run in every frame's
     /// <paramref name="phase"/>, after the host's own work and the stages
     /// registered before it.</summary>
@@ -525,7 +530,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Tiles.Update();
         _stages.Run(FramePhase.Tiles, t);
         if (Frame.InFlightTiles == 0) _progressMs = t;
-        Frame.Tick(t);
+        Frame.Tick(t, cameraBusy: !Gestures.IsIdle || IsCameraAnimated?.Invoke() == true);
         // A swap that took over or stalled in this tick: the Layers stages
         // that staged it see it in the next frame, which nothing else may
         // ask for.

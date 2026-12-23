@@ -136,6 +136,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         _camera.FollowDisengaged += OnFollowDisengaged;
         _camera.BoundsChanged += OnBoundsChanged;
         host.CameraTaken += _animator.Release;
+        host.IsCameraAnimated = () => _animator.IsMoving;
         host.AddStage(FramePhase.Input, _animator);
         ReportBounds();
     }
@@ -323,6 +324,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         _camera.FollowDisengaged -= OnFollowDisengaged;
         _camera.BoundsChanged -= OnBoundsChanged;
         _host.CameraTaken -= _animator.Release;
+        _host.IsCameraAnimated = null;
         _host.RemoveStage(FramePhase.Input, _animator);
         _animator.Dispose();
         _contextMenu.Dispose();

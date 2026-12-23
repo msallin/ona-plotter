@@ -4,14 +4,17 @@
 // replies. JS decides nothing about which tiles: it builds the URL from
 // the source's template and z/x/y and reports what happened.
 //
-//   request  [id, source, z, x, y] records; every fetch has an
-//            AbortController and a FETCH_TIMEOUT_MS timer, whose expiry
-//            aborts it and replies failed with status 0; a source it does
-//            not know (C# added none, or removed it) fails with status 0
-//            on a later task, never inside the call;
+//   request  [id, source, z, x, y] records, fetched in the order they
+//            come, at most MAX_FETCHES per origin at a time; the others
+//            queue. Every fetch has an AbortController and a
+//            FETCH_TIMEOUT_MS timer, both from when it is issued, so a
+//            tile does not time out in the queue. The timer's expiry
+//            aborts the fetch and replies failed with status 0; a source
+//            it does not know (C# added none, or removed it) fails with
+//            status 0 on a later task, never inside the call;
 //   upload   a burst of tiles (a warm cache) must not stall a gesture, so
 //            decoded tiles queue and each frame uploads a few of them;
-//   cancel   aborts, drops the tile from the queue, replies nothing;
+//   cancel   aborts, drops the tile from either queue, replies nothing;
 //   free     releases a tile's layer (an id it does not hold is a no-op);
 //   reset    the context is gone: abort everything, forget every tile
 //            without releasing it, reply nothing (C# treats every earlier
@@ -34,6 +37,10 @@
 // (OFFLINE_HEADER) replies status 0, as a failed fetch does.
 
 export const FETCH_TIMEOUT_MS = 15_000;
+
+/** Fetches under way at a time per origin, so a server that hangs does not
+ *  keep another's tiles waiting. */
+export const MAX_FETCHES = 24;
 
 /** Bitmaps held at a time, decoding ones included. */
 export const MAX_DECODED = 24;
@@ -74,6 +81,9 @@ export function tileUrl(parts, z, x, y) {
     return url;
 }
 
+// The scheme and host of a template; '' for one relative to the page.
+const ORIGIN = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*/i;
+
 const ignore = () => {};
 
 /**
@@ -86,7 +96,11 @@ const ignore = () => {};
  * }
  */
 export function createTileLoader(deps) {
-    const templates = new Map();
+    // source -> { parts, lane }, and origin -> lane: the fetches under way
+    // there and the entries that wait for one, in the order they came.
+    const sources = new Map();
+    const lanes = new Map();
+    // Every request not yet answered, the queued ones included.
     const inflight = new Map();
     const resident = new Set();
     // Entries whose file waits to be decoded, and whose bitmap waits to be
@@ -95,19 +109,47 @@ export function createTileLoader(deps) {
     const ready = new Set();
     let decoded = 0;
 
+    function laneOf(template) {
+        const origin = ORIGIN.exec(template)?.[0].toLowerCase() ?? '';
+        let lane = lanes.get(origin);
+        if (!lane) lanes.set(origin, lane = { fetching: 0, queue: new Set() });
+        return lane;
+    }
+
+    function fetchNext(lane) {
+        for (const entry of lane.queue) {
+            if (lane.fetching >= MAX_FETCHES) return;
+            lane.queue.delete(entry);
+            lane.fetching++;
+            entry.fetching = true;
+            entry.ctrl = new AbortController();
+            entry.timer = deps.setTimeout(onTimeout, FETCH_TIMEOUT_MS, entry.id);
+            load(entry, tileUrl(entry.parts, entry.z, entry.x, entry.y));
+        }
+    }
+
+    // The fetch is over, whatever its end; a no-op after the first call.
+    // The caller starts the next one (fetchNext).
+    function endFetch(entry) {
+        if (!entry.fetching) return;
+        entry.fetching = false;
+        entry.lane.fetching--;
+        deps.clearTimeout(entry.timer);
+    }
+
     function onTimeout(id) {
         const entry = inflight.get(id);
         if (!entry) return;
-        inflight.delete(id);
         entry.ctrl.abort();
-        deps.onFailed(id, 0, deps.now());
+        fail(entry, 0);
     }
 
     function fail(entry, status) {
         if (inflight.get(entry.id) !== entry) return;
         inflight.delete(entry.id);
-        deps.clearTimeout(entry.timer);
+        endFetch(entry);
         deps.onFailed(entry.id, status, deps.now());
+        fetchNext(entry.lane);
     }
 
     // An unknown source: the reply goes out on its own task, as a fetch's
@@ -139,13 +181,14 @@ export function createTileLoader(deps) {
             }
             const file = await response.blob();
             if (inflight.get(entry.id) !== entry) return;
-            deps.clearTimeout(entry.timer);
+            endFetch(entry);
             entry.file = file;
             fetched.add(entry);
         } catch {
             fail(entry, 0);
             return;
         }
+        fetchNext(entry.lane);
         decodeNext();
     }
 
@@ -203,11 +246,14 @@ export function createTileLoader(deps) {
         deps.onLoaded(id, width, height, page, now);
     }
 
+    // Starts no other fetch: the next one may be cancelled in the same call.
     function cancelOne(id) {
         const entry = inflight.get(id);
         if (!entry) return;
         inflight.delete(id);
-        deps.clearTimeout(entry.timer);
+        if (entry.lane === null) deps.clearTimeout(entry.timer);
+        else entry.lane.queue.delete(entry);
+        endFetch(entry);
         entry.ctrl?.abort();
         fetched.delete(entry);
         if (entry.bitmap !== null) closeReady(entry);
@@ -223,23 +269,27 @@ export function createTileLoader(deps) {
         get resident() { return resident.size; },
         holds(id) { return resident.has(id); },
 
-        addSource(source, template) { templates.set(source, compileTemplate(template)); },
-        removeSource(source) { templates.delete(source); },
+        addSource(source, template) { sources.set(source, { parts: compileTemplate(template), lane: laneOf(template) }); },
+        removeSource(source) { sources.delete(source); },
 
         /** `records` is an Int32Array of [id, source, z, x, y] records. */
         request(records, length) {
             for (let i = 0; i + 5 <= length; i += 5) {
                 const id = records[i];
                 if (inflight.has(id)) continue;
-                const parts = templates.get(records[i + 1]);
-                const entry = { id, ctrl: parts ? new AbortController() : null, timer: 0, file: null, bitmap: null };
+                const source = sources.get(records[i + 1]);
+                const entry = {
+                    id, z: records[i + 2], x: records[i + 3], y: records[i + 4],
+                    parts: source?.parts ?? null, lane: source?.lane ?? null,
+                    fetching: false, ctrl: null, timer: 0, file: null, bitmap: null,
+                };
                 inflight.set(id, entry);
-                if (!parts) {
+                if (entry.lane === null) {
                     entry.timer = deps.setTimeout(onUnknown, 0, id);
                     continue;
                 }
-                entry.timer = deps.setTimeout(onTimeout, FETCH_TIMEOUT_MS, id);
-                load(entry, tileUrl(parts, records[i + 2], records[i + 3], records[i + 4]));
+                entry.lane.queue.add(entry);
+                fetchNext(entry.lane);
             }
         },
 
@@ -259,6 +309,7 @@ export function createTileLoader(deps) {
 
         cancel(ids, length) {
             for (let i = 0; i < length; i++) cancelOne(ids[i]);
+            for (const lane of lanes.values()) fetchNext(lane);
             decodeNext();
         },
         free(ids, length) { for (let i = 0; i < length; i++) freeOne(ids[i]); },
@@ -272,7 +323,7 @@ export function createTileLoader(deps) {
         destroy() {
             for (const id of [...inflight.keys()]) cancelOne(id);
             for (const id of [...resident]) freeOne(id);
-            templates.clear();
+            sources.clear();
         },
     };
 }
