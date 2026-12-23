@@ -188,8 +188,8 @@ public sealed class ServerTrackController
     /// Fetches the visible track again when it is due, one step of its
     /// resolution after the last load (within
     /// <see cref="MinRefreshInterval"/> and <see cref="MaxRefreshInterval"/>);
-    /// before that there is no new point to draw. Cheap to call on every
-    /// tick. Without points, or without the fine end the drawn track has,
+    /// before that there is no new point to draw. A clock set back doesn't
+    /// hold it up. Cheap to call on every tick. Without points, or without the fine end the drawn track has,
     /// the drawn track stays and nothing is said: the
     /// helm didn't ask, and an empty answer doesn't mean the past is gone.
     /// The boat's recorded track doesn't vanish while it sails, but a
@@ -198,7 +198,7 @@ public sealed class ServerTrackController
     /// Returns whether a new track was drawn.
     /// </summary>
     public Task<bool> RefreshIfDueAsync() =>
-        _visible && _time.GetUtcNow() - _loadedAt >= Shorter(_refreshAfter, _holeWait)
+        _visible && (_time.GetUtcNow() - _loadedAt).Duration() >= Shorter(_refreshAfter, _holeWait)
             ? ReloadAsync(askedByHelm: false)
             : Task.FromResult(false);
 

@@ -881,7 +881,8 @@
     // The newest TrackBuffer point the last data tick saw; null while there
     // was none.
     private DateTime? _trailNewestUtc;
-    // When the ship track was switched on: "Fit track" shows the way since.
+    // When the page opened or the ship track was last switched: "Fit track"
+    // shows the way since.
     private DateTime _trailShownUtc;
     private List<SignalkChart> availableCharts = [];
     // Radar overlay state (device list, capabilities cache, enabled
@@ -4372,9 +4373,9 @@
         catch (Exception ex) { Toasts.LogException(ex, "End anchor preview"); }
     }
 
-    /// <summary>"Fit track": the way sailed since the ship track was
-    /// switched on, or the boat while there is none or the track is
-    /// hidden.</summary>
+    /// <summary>"Fit track": the way sailed since the page opened or the
+    /// ship track was switched on, or the boat while there is none or the
+    /// track is hidden.</summary>
     private async Task ZoomToTrack()
     {
         var free = await FreeAreaAsync();

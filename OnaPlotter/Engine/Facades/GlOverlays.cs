@@ -10,6 +10,7 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class GlOverlays(GlMapLayerRoute layers) : IMapOverlaysJs
 {
+    /// <summary>The page's layers (tests).</summary>
     internal GlMapLayers L => layers.Current;
 
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
