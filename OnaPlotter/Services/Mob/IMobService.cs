@@ -47,17 +47,17 @@ public interface IMobService
     /// <returns>The local UUID. Used by tests + diagnostics.</returns>
     Task<string> RaiseAsync(string? message, double? latitude, double? longitude, CancellationToken ct = default);
 
-    /// <summary>Clear the MOB whose path ends in <paramref name="id"/>.
-    /// Stops a raise that is still being sent, takes the MOB off this
-    /// plotter at once, and deletes every alarm at its path on the
-    /// server in the background until the server confirms. The helm is
-    /// told once when that fails, or when the server does not let the
-    /// alarm be cleared. Idempotent.</summary>
+    /// <summary>Clear the one MOB with the id <paramref name="id"/>, the
+    /// key it is kept under here. Stops a raise that is still being sent,
+    /// takes the MOB off this plotter at once, and deletes its alarms on
+    /// the server in the background until the server confirms. Another
+    /// device's MOB at the same path stays up. The helm is told once when
+    /// that fails, or when the server does not let the alarm be cleared.
+    /// Idempotent.</summary>
     Task ClearAsync(string id, CancellationToken ct = default);
 
     /// <summary>Clear every active MOB. Used by the bar-button
-    /// two-tap clear; the alarm-banner per-entry Clear path uses
-    /// <see cref="ClearAsync"/> directly. Cancels every in-flight
+    /// two-tap clear. Cancels every in-flight
     /// pending retry first so a still-syncing raise can't resurrect
     /// after the helm cleared it.</summary>
     Task ClearAllAsync(CancellationToken ct = default);

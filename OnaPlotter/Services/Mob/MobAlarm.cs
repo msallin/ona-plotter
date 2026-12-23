@@ -4,7 +4,9 @@ namespace OnaPlotter.Services.Mob;
 
 /// <summary>Who raised a MOB: the server's alarm id, one per device and path,
 /// and the delta's <c>$source</c>. The id is new after a server restart; the
-/// REST list has no source, and older servers have no id.</summary>
+/// REST list has no source, and older servers have no id. A device whose
+/// source changes while its MOB is up counts as another raiser: the old entry
+/// stays until the helm cancels.</summary>
 internal readonly record struct MobRaiser(string? Id, string? Source)
 {
     /// <summary>The source, unless it stands for many: whoever raises

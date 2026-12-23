@@ -333,9 +333,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// variant used on the typical (message-present) path.</summary>
     internal static (string title, string defaultMessage) DeriveTitleAndDefault(string path)
     {
-        var tail = StripNotificationsPrefix(path);
-        var (title, humanisePrefix, hardcodedDefault) = MatchKnownPath(path, tail);
-        return (title, hardcodedDefault ?? HumaniseTail(tail, humanisePrefix));
+        var (title, humanisePrefix, hardcodedDefault) = MatchKnownPath(path);
+        return (title, hardcodedDefault ?? HumaniseTail(StripNotificationsPrefix(path), humanisePrefix));
     }
 
     /// <summary>Title-only variant for the hot path where the upstream
@@ -343,11 +342,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// <see cref="HumaniseTail"/> StringBuilder build that the default-
     /// message branch needs. Same matching semantics as
     /// <see cref="DeriveTitleAndDefault"/>.</summary>
-    internal static string DeriveTitle(string path)
-    {
-        var tail = StripNotificationsPrefix(path);
-        return MatchKnownPath(path, tail).Title;
-    }
+    internal static string DeriveTitle(string path) => MatchKnownPath(path).Title;
 
     /// <summary>Alarm identity for a server notification path. Paths
     /// that correspond to a local rule carry that rule's id so its
@@ -380,7 +375,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             : path;
     }
 
-    /// <summary>Match a stripped notification tail against the known
+    /// <summary>Match a notification path against the known
     /// path-prefix table. Returns the banner title, the prefix to
     /// strip when humanising the default message, and a hardcoded
     /// default message (when one exists; otherwise <see cref="HumaniseTail"/>
@@ -398,8 +393,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// <c>HumanisePrefix</c> (empty string sentinel); rows with a null
     /// <c>HardcodedDefault</c> use <c>HumanisePrefix</c> to strip the
     /// matched prefix from the tail before humanising the rest.</para></summary>
-    private static (string Title, string HumanisePrefix, string? HardcodedDefault) MatchKnownPath(string path, string tail)
+    private static (string Title, string HumanisePrefix, string? HardcodedDefault) MatchKnownPath(string path)
     {
+        var tail = StripNotificationsPrefix(path);
         if (tail.StartsWith("environment.depth.", StringComparison.Ordinal))
             return ("DEPTH", "environment.depth.", null);
         if (tail.StartsWith("navigation.anchor.", StringComparison.Ordinal))
