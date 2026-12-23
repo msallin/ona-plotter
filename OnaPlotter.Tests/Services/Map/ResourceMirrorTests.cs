@@ -52,7 +52,7 @@ public class ResourceMirrorTests
 
         await Assert.That(Names).IsEqualTo("A,B2,C");
         await Assert.That(_mirror.Find("b")).IsEqualTo(new Item("b", "B2"));
-        await Assert.That(_chart).IsEquivalentTo(["draw b B2", "draw c C"]);
+        await Assert.That(_chart).IsEquivalentTo(["draw b B2", "draw c C"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -65,7 +65,7 @@ public class ResourceMirrorTests
         var gone = await _mirror.ApplyRemovedAsync(["a", "c"], _store.GetValueOrDefault);
 
         await Assert.That(Names).IsEqualTo("B");
-        await Assert.That(_chart).IsEquivalentTo(["drop a", "drop c"]);
+        await Assert.That(_chart).IsEquivalentTo(["drop a", "drop c"], CollectionOrdering.Matching);
         await Assert.That(gone).IsEquivalentTo(["a", "c"]);
     }
 
@@ -79,7 +79,7 @@ public class ResourceMirrorTests
         var gone = await _mirror.ApplyRemovedAsync(["a"], _store.GetValueOrDefault);
 
         await Assert.That(Names).IsEqualTo("A2");
-        await Assert.That(_chart).IsEquivalentTo(["draw a A2"]);
+        await Assert.That(_chart).IsEquivalentTo(["draw a A2"], CollectionOrdering.Matching);
         await Assert.That(gone).IsEmpty();
     }
 
@@ -97,7 +97,7 @@ public class ResourceMirrorTests
         var gone = await _mirror.ApplyRemovedAsync(["a", "b"], _store.GetValueOrDefault);
 
         await Assert.That(Names).IsEqualTo("B2");
-        await Assert.That(_chart).IsEquivalentTo(["drop a", "draw b B2"]);
+        await Assert.That(_chart).IsEquivalentTo(["drop a", "draw b B2"], CollectionOrdering.Matching);
         await Assert.That(gone).IsEquivalentTo(["a"]);
     }
 
@@ -130,8 +130,8 @@ public class ResourceMirrorTests
         _store.Clear();
         await _mirror.ApplyRemovedAsync(["a", "b"], _store.GetValueOrDefault);
 
-        await Assert.That(_chart).IsEquivalentTo(["draw b B", "drop b"]);
-        await Assert.That(_reports).IsEquivalentTo(["Apply buoy change a", "Drop buoy a"]);
+        await Assert.That(_chart).IsEquivalentTo(["draw b B", "drop b"], CollectionOrdering.Matching);
+        await Assert.That(_reports).IsEquivalentTo(["Apply buoy change a", "Drop buoy a"], CollectionOrdering.Matching);
         await Assert.That(_mirror.Items).IsEmpty();
     }
 }

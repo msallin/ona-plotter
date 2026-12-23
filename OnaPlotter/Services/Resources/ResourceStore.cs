@@ -158,7 +158,9 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
 
     /// <summary>Goes up with every Changed and Removed event, before its
     /// subscribers hear of it. What was derived from the snapshots at one
-    /// version holds for as long as the version stays.</summary>
+    /// version holds for as long as the version stays. One number for all four
+    /// types: a reader of some of them derives once too often when another
+    /// one changes, which is rare.</summary>
     public int Version { get; private set; }
 
     /// <summary>Snapshot of all routes currently in the cache. Cached
