@@ -953,11 +953,11 @@
     /// <summary>Filter cache key. record-struct comparison via .Equals
     /// so a pan/zoom that doesn't move the visible filter set (string
     /// formatting buckets the bounds at 4 decimals) skips the rebuild
-    /// without allocating a key string per frame.</summary>
+    /// without allocating a key string per frame. The charts count by the
+    /// list itself: a new or re-ordered catalog is a new list.</summary>
     private readonly record struct FilterCacheKey(
         string LayerFilter, double West, double South, double East, double North,
-        int CharCount, int RouteCount, int WaypointCount, int NoteCount,
-        bool ChartsShowAll);
+        List<SignalkChart>? Charts, int ResourceVersion, bool ChartsShowAll);
     private FilterCacheKey lastFilterKey;
 
     private SignalkChart[] FilteredCharts => cachedFilteredCharts;
@@ -974,19 +974,19 @@
     /// looking, and panning the chart updates the list automatically.</summary>
     private SignalkNote[] FilteredNotes => cachedFilteredNotes;
 
-    // Pre-computed route bounding boxes (avoids re-parsing GeoJSON on every filter).
-    private readonly Dictionary<string, (double MinLat, double MaxLat, double MinLon, double MaxLon)?> routeBounds = [];
+    /// <summary>Per route the bounding box of its points, null without any,
+    /// and the version of the route it is of.</summary>
+    private readonly Dictionary<string, (SignalkRoute Of, (double MinLat, double MaxLat, double MinLon, double MaxLon)? Box)> routeBounds = [];
     /// <summary>Per-route parsed coordinate cache: keyed by route id,
     /// holds the [lat, lon] pairs already converted from the
     /// route.Feature.Geometry JsonElement coordinates. Two callers
     /// (PrecomputeRouteBounds and AddRouteToMap) need the points;
     /// walking the JsonElement enumerator independently for every
     /// route on every invocation allocates a fresh double[2] per point
-    /// per call, 10k allocations per availableRoutes refresh on a
+    /// per call, 10k allocations per refresh of the routes on a
     /// 50-route, 200-waypoint chart. The cache collapses both readers
-    /// to one parse + a dictionary lookup. Cleared in PrecomputeRouteBounds
-    /// when availableRoutes mutates so a route edit picks up new
-    /// geometry. Empty for a route with a point that cannot be
+    /// to one parse + a dictionary lookup. CacheRoutePoints replaces the
+    /// entry when the route changed. Empty for a route with a point that cannot be
     /// read.</summary>
     private readonly Dictionary<string, double[][]> routeCoordsCache = [];
 
@@ -1262,9 +1262,7 @@
         var key = new FilterCacheKey(
             layerFilter ?? "",
             R(viewWest), R(viewSouth), R(viewEast), R(viewNorth),
-            availableCharts.Count, availableRoutes.Count,
-            loadedWaypoints.Count, loadedNotes.Count,
-            chartsShowAll);
+            availableCharts, ResourceStore.Version, chartsShowAll);
         if (key.Equals(lastFilterKey)) return;
         lastFilterKey = key;
 
@@ -1273,19 +1271,21 @@
                      && (chartsShowAll || ChartIntersectsViewport(c)))
             .ToArray();
 
-        cachedFilteredRoutes = availableRoutes
+        // From the store, whose version the key has: the page's own lists
+        // follow it a drain later.
+        cachedFilteredRoutes = ResourceStore.Routes
             .Where(r => (string.IsNullOrEmpty(layerFilter) || (r.Name ?? r.Id).Contains(layerFilter, StringComparison.OrdinalIgnoreCase))
                      && RouteIntersectsViewport(r))
             .ToArray();
 
-        cachedFilteredWaypoints = loadedWaypoints
+        cachedFilteredWaypoints = ResourceStore.Waypoints
             .Where(wp => (string.IsNullOrEmpty(layerFilter)
                           || (wp.Name?.Contains(layerFilter, StringComparison.OrdinalIgnoreCase) ?? false)
                           || wp.Id.Contains(layerFilter, StringComparison.OrdinalIgnoreCase))
                      && WaypointIntersectsViewport(wp))
             .ToArray();
 
-        cachedFilteredNotes = loadedNotes
+        cachedFilteredNotes = ResourceStore.Notes
             .Where(n => (string.IsNullOrEmpty(layerFilter)
                          || (n.Title?.Contains(layerFilter, StringComparison.OrdinalIgnoreCase) ?? false)
                          || (n.Description?.Contains(layerFilter, StringComparison.OrdinalIgnoreCase) ?? false))
@@ -2174,11 +2174,12 @@
         return IntersectsViewport(chart.Bounds[0], chart.Bounds[1], chart.Bounds[2], chart.Bounds[3]);
     }
 
-    // Uses pre-computed bounding box (computed once when routes are loaded).
     private bool RouteIntersectsViewport(SignalkRoute route)
     {
-        if (!routeBounds.TryGetValue(route.Id, out var bbox) || bbox is null) return true;
-        return IntersectsViewport(bbox.Value.MinLon, bbox.Value.MinLat, bbox.Value.MaxLon, bbox.Value.MaxLat);
+        // The store can have a version of the route the page did not take over yet.
+        if (!routeBounds.TryGetValue(route.Id, out var bounds) || !ReferenceEquals(bounds.Of, route)) CacheRoutePoints(route);
+        if (routeBounds[route.Id].Box is not { } bbox) return true;
+        return IntersectsViewport(bbox.MinLon, bbox.MinLat, bbox.MaxLon, bbox.MaxLat);
     }
 
     // Pre-compute bounding boxes for all routes (called once after loading).
@@ -2201,7 +2202,7 @@
         routeCoordsCache[route.Id] = drawn;
         if (coords.Length == 0)
         {
-            routeBounds[route.Id] = null;
+            routeBounds[route.Id] = (route, null);
             return drawn;
         }
         double minLat = double.MaxValue, maxLat = double.MinValue;
@@ -2214,7 +2215,7 @@
             if (lon < minLon) minLon = lon;
             if (lon > maxLon) maxLon = lon;
         }
-        routeBounds[route.Id] = (minLat, maxLat, minLon, maxLon);
+        routeBounds[route.Id] = (route, (minLat, maxLat, minLon, maxLon));
         return drawn;
     }
 
@@ -3447,18 +3448,13 @@
     /// <summary>
     /// Page-side hook for ChartLayerController.OnChartOrderChanged.
     /// Re-sorts <see cref="availableCharts"/> via the controller's
-    /// pure helper and flushes the filtered-layers cache so the
-    /// Layers panel reflects the new order. Without this, the
-    /// reorder button looked like it did nothing - the underlying
-    /// order was right, but the UI rendered against a stale cache.
+    /// pure helper and filters the new list, so that the Layers panel
+    /// reflects the new order.
     /// </summary>
     private void ReSortAvailableCharts()
     {
         if (_charts is null) return;
         availableCharts = _charts.ApplyOrder(availableCharts);
-        // RebuildFilteredLayers's cache key is count-based; flush
-        // explicitly so an order-only change forces a rebuild.
-        lastFilterKey = default;
         RebuildFilteredLayers();
     }
 
@@ -3670,8 +3666,6 @@
         // can grow between batches.
         var indexById = IdIndex.Build(availableRoutes, r => r.Id);
         await ForEachIdAsync(ids, "Apply route change", id => ApplyRouteChangedFromStoreAsync(id, indexById));
-        // The filtered list holds the route objects as they were.
-        lastFilterKey = default;
         RebuildFilteredLayers();
         await InvokeAsync(StateHasChanged);
     }
@@ -3717,10 +3711,11 @@
         if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
-        int removed = availableRoutes.RemoveAll(r => removedSet.Contains(r.Id));
+        availableRoutes.RemoveAll(r => removedSet.Contains(r.Id));
         foreach (var id in batch)
         {
             routeCoordsCache.Remove(id);
+            routeBounds.Remove(id);
             _undrawnRoutes.Remove(id);
             enabledRoutes.Remove(id);
             _activeRouteSync?.KeepChanged(id, null);
@@ -3731,11 +3726,7 @@
             }
         }
 
-        if (removed > 0)
-        {
-            lastFilterKey = default;
-            RebuildFilteredLayers();
-        }
+        RebuildFilteredLayers();
 
         // The active route is among them: it goes off the chart now, not
         // with the next data tick.
@@ -3761,8 +3752,6 @@
             IdIndex.Upsert(loadedWaypoints, id, wp, w => w.Id, indexById);
             await _resources.RedrawWaypointAsync(wp);
         });
-        // The filtered list holds the waypoints as they were.
-        lastFilterKey = default;
         RebuildFilteredLayers();
         await InvokeAsync(StateHasChanged);
     }
@@ -3774,14 +3763,10 @@
         if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
-        int removed = loadedWaypoints.RemoveAll(w => removedSet.Contains(w.Id));
+        loadedWaypoints.RemoveAll(w => removedSet.Contains(w.Id));
         await ForEachIdAsync(batch, "Drop waypoint", id => _resources.DropWaypointAsync(id));
 
-        if (removed > 0)
-        {
-            lastFilterKey = default;
-            RebuildFilteredLayers();
-        }
+        RebuildFilteredLayers();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3795,8 +3780,6 @@
             IdIndex.Upsert(loadedNotes, id, note, n => n.Id, indexById);
             await _resources.RedrawNoteAsync(note);
         });
-        // The filtered list holds the notes as they were.
-        lastFilterKey = default;
         RebuildFilteredLayers();
         await InvokeAsync(StateHasChanged);
     }
@@ -3808,14 +3791,10 @@
         if (batch.Length == 0) return;
         var removedSet = new HashSet<string>(batch, StringComparer.Ordinal);
 
-        int removed = loadedNotes.RemoveAll(n => removedSet.Contains(n.Id));
+        loadedNotes.RemoveAll(n => removedSet.Contains(n.Id));
         await ForEachIdAsync(batch, "Drop note", id => _resources.DropNoteAsync(id));
 
-        if (removed > 0)
-        {
-            lastFilterKey = default;
-            RebuildFilteredLayers();
-        }
+        RebuildFilteredLayers();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -4737,7 +4716,7 @@
         {
             await ToggleRoute(route, true);
         }
-        if (!routeBounds.TryGetValue(route.Id, out var bbox) || bbox is null)
+        if (!routeBounds.TryGetValue(route.Id, out var bounds) || bounds.Box is not { } bbox)
         {
             if (!_undrawnRoutes.Contains(route.Id)) Toasts.Warning("Route has no mappable geometry");
             return;
@@ -4746,8 +4725,7 @@
         var free = await FreeAreaAsync();
         if (_controlsJs is null) return;
         await _controlsJs.FitBoundsAsync(
-            bbox.Value.MinLat, bbox.Value.MinLon,
-            bbox.Value.MaxLat, bbox.Value.MaxLon, free);
+            bbox.MinLat, bbox.MinLon, bbox.MaxLat, bbox.MaxLon, free);
     }
 
     /// <summary>

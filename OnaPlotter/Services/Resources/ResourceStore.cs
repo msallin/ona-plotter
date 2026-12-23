@@ -128,6 +128,12 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
         _regionCache = new ResourceTypeCache<SignalkRegion>(
             "region", logger, ResourceContentEquality.RegionEquals);
 
+        // First in line, so that every other subscriber sees the new version.
+        CountChangesOf(_routeCache);
+        CountChangesOf(_waypointCache);
+        CountChangesOf(_noteCache);
+        CountChangesOf(_regionCache);
+
         _routeLists = new("routes", _routeCache, routes.GetAllAsync, r => r.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
         _waypointLists = new("waypoints", _waypointCache, waypoints.GetAllAsync, w => w.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
         _noteLists = new("notes", _noteCache, notes.GetAllAsync, n => n.Id, _failedLoads, FireFailedLoadsUpdated, TellReloaded, logger, _time);
@@ -142,7 +148,18 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
         _signalk.OnConnectionChanged += HandleConnectionChange;
     }
 
+    private void CountChangesOf<T>(ResourceTypeCache<T> cache) where T : class
+    {
+        cache.Changed += _ => Version++;
+        cache.Removed += _ => Version++;
+    }
+
     // --- Public read snapshots ---------------------------------------
+
+    /// <summary>Goes up with every Changed and Removed event, before its
+    /// subscribers hear of it. What was derived from the snapshots at one
+    /// version holds for as long as the version stays.</summary>
+    public int Version { get; private set; }
 
     /// <summary>Snapshot of all routes currently in the cache. Cached
     /// across reads; invalidated on every dictionary mutation so a

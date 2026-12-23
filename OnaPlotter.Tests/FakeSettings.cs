@@ -111,7 +111,7 @@ internal sealed class FakeSettings : IAppSettings
     public IReadOnlySet<string> EnabledChartIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> EnabledRouteIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> QuickBarChartIds => new HashSet<string>();
-    public IReadOnlyList<string> ChartOrder => [];
+    public IReadOnlyList<string> ChartOrder { get; private set; } = [];
     // Mutable backing so tests can pre-seed disabled rules; kept as
     // a HashSet because IReadOnlySet contains is what the production
     // AlarmManager.Evaluate path calls.
@@ -268,7 +268,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetEnabledChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
     public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
     public Task SetQuickBarChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
-    public Task SetChartOrderAsync(IEnumerable<string> ids) => Task.CompletedTask;
+    public Task SetChartOrderAsync(IEnumerable<string> ids) { ChartOrder = [.. ids]; return Task.CompletedTask; }
     public bool StandaloneMode { get; set; }
     public string StandaloneServerUrl { get; set; } = "";
     public Task SetStandaloneModeAsync(bool v) { StandaloneMode = v; return Task.CompletedTask; }
