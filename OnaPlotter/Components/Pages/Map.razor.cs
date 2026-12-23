@@ -22,12 +22,10 @@ namespace OnaPlotter.Components.Pages;
 public partial class Map
 {
     // ---- Waypoint (delete, focus, go, edit, share) -------------------
-    private List<SignalkWaypoint> loadedWaypoints = [];
-
     /// <summary>Invoked from the waypoint popup's Delete button.</summary>
     [JSInvokable]
     public Task DeleteWaypoint(string id)
-        => DeleteWaypointCore(id, loadedWaypoints.FirstOrDefault(w => w.Id == id));
+        => DeleteWaypointCore(id, _waypoints.Find(id));
 
     /// <param name="wp">The waypoint when the caller has it; null when the
     /// id is not in the loaded list.</param>
@@ -67,7 +65,7 @@ public partial class Map
     [JSInvokable]
     public async Task WaypointFocus(string id)
     {
-        var wp = loadedWaypoints.FirstOrDefault(w => w.Id == id);
+        var wp = _waypoints.Find(id);
         if (wp is null) { Toasts.Warning("Waypoint not found"); return; }
         await FocusWaypoint(wp);
     }
@@ -79,7 +77,7 @@ public partial class Map
     [JSInvokable]
     public async Task WaypointGoTo(string id)
     {
-        var wp = loadedWaypoints.FirstOrDefault(w => w.Id == id);
+        var wp = _waypoints.Find(id);
         if (wp is null) { Toasts.Warning("Waypoint not found"); return; }
         await NavigateToWaypoint(wp);
     }
@@ -92,7 +90,7 @@ public partial class Map
     [JSInvokable]
     public Task WaypointEdit(string id)
     {
-        var wp = loadedWaypoints.FirstOrDefault(w => w.Id == id);
+        var wp = _waypoints.Find(id);
         if (wp is null) { Toasts.Warning("Waypoint not found"); return Task.CompletedTask; }
         OpenWaypointEditDialog(wp);
         StateHasChanged();
@@ -106,7 +104,7 @@ public partial class Map
     [JSInvokable]
     public async Task WaypointShare(string id)
     {
-        var wp = loadedWaypoints.FirstOrDefault(w => w.Id == id);
+        var wp = _waypoints.Find(id);
         if (wp?.Latitude is null || wp.Longitude is null)
         {
             Toasts.Warning("Waypoint not found"); return;
@@ -124,14 +122,13 @@ public partial class Map
     }
 
     // ---- Note (delete, go, edit, share, focus, show/hide) ------------
-    private List<SignalkNote> loadedNotes = [];
     private bool notesVisible = true;
 
     /// <summary>Invoked from the note popup's Delete button.</summary>
     [JSInvokable]
     public Task DeleteNote(string id)
     {
-        string label = loadedNotes.FirstOrDefault(n => n.Id == id)?.Title ?? id;
+        string label = _notes.Find(id)?.Title ?? id;
         return Toasts.DeleteAsync("note", label, () => ResourceStore.DeleteNoteAsync(id));
     }
 
@@ -144,7 +141,7 @@ public partial class Map
     [JSInvokable]
     public async Task NoteGoTo(string id)
     {
-        var note = loadedNotes.FirstOrDefault(n => n.Id == id);
+        var note = _notes.Find(id);
         if (note?.Position is null)
         {
             Toasts.Warning("Note not found"); return;
@@ -162,7 +159,7 @@ public partial class Map
     [JSInvokable]
     public Task NoteEdit(string id)
     {
-        var note = loadedNotes.FirstOrDefault(n => n.Id == id);
+        var note = _notes.Find(id);
         if (note is null) { Toasts.Warning("Note not found"); return Task.CompletedTask; }
         OpenNoteEditDialog(note);
         StateHasChanged();
@@ -178,7 +175,7 @@ public partial class Map
     [JSInvokable]
     public async Task NoteShare(string id)
     {
-        var note = loadedNotes.FirstOrDefault(n => n.Id == id);
+        var note = _notes.Find(id);
         if (note?.Position is null) { Toasts.Warning("Note not found"); return; }
 
         // Inline GeoJSON build: notes are a small one-off shape, no
@@ -217,7 +214,7 @@ public partial class Map
     {
         notesVisible = visible;
         if (_resources is null) return;
-        await _resources.SetNotesVisibleAsync(visible, loadedNotes);
+        await _resources.SetNotesVisibleAsync(visible, _notes.Items);
     }
 
     // ---- Region (create, save, delete, focus, show/hide) -------------
@@ -241,7 +238,6 @@ public partial class Map
     /// up front for either shape. Defaults false; reset on every
     /// dialog open.</summary>
     private bool newRegionIsHazard;
-    private List<SignalkRegion> loadedRegions = [];
     private bool regionsVisible = true;
 
     // Radius presets for circle-region creation. Covers typical
@@ -360,7 +356,7 @@ public partial class Map
     [JSInvokable]
     public Task DeleteRegion(string id)
     {
-        string label = loadedRegions.FirstOrDefault(rg => rg.Id == id)?.DisplayName ?? id;
+        string label = _regions.Find(id)?.DisplayName ?? id;
         return Toasts.DeleteAsync("region", label, () => ResourceStore.DeleteRegionAsync(id));
     }
 
@@ -374,7 +370,7 @@ public partial class Map
     [JSInvokable]
     public async Task EditRegion(string id)
     {
-        var region = loadedRegions.FirstOrDefault(rg => rg.Id == id);
+        var region = _regions.Find(id);
         if (region is null)
         {
             Toasts.Warning($"Region '{id}' not found - it may have been deleted from another plotter");
@@ -397,7 +393,7 @@ public partial class Map
     [JSInvokable]
     public async Task ActivateRouteById(string id)
     {
-        var route = availableRoutes.FirstOrDefault(r => r.Id == id);
+        var route = _routes.Find(id);
         if (route is null) { Toasts.Error("Route not found"); return; }
 
         // If a DIFFERENT route is already the active course, don't
@@ -529,7 +525,7 @@ public partial class Map
     [JSInvokable]
     public async Task DeleteRouteById(string id)
     {
-        string label = availableRoutes.FirstOrDefault(rt => rt.Id == id)?.Name ?? id;
+        string label = _routes.Find(id)?.Name ?? id;
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
         bool wasEnabled = enabledRoutes.Contains(id);
@@ -587,7 +583,7 @@ public partial class Map
         // Force an immediate route draw instead of waiting for
         // the next delta tick to notice the href change.
         if (_activeRouteSync is null) return;
-        try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes); }
+        try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items); }
         catch (Exception ex) { Toasts.LogException(ex, "Start route"); }
     }
 
@@ -632,7 +628,7 @@ public partial class Map
     {
         regionsVisible = visible;
         if (_resources is null) return;
-        await _resources.SetRegionsVisibleAsync(visible, loadedRegions);
+        await _resources.SetRegionsVisibleAsync(visible, _regions.Items);
     }
 
 }

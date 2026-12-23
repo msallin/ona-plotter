@@ -60,7 +60,7 @@ public partial class Map
     /// that gets the name.</summary>
     private string DefaultRouteName(string? exceptId = null) => UniqueRouteName.Suggest(
         $"Route {Time.GetLocalNow():yyyyMMdd}",
-        availableRoutes.Where(r => r.Id != exceptId).Select(r => r.Name ?? ""));
+        _routes.Items.Where(r => r.Id != exceptId).Select(r => r.Name ?? ""));
 
     /// <summary>Opens <paramref name="edit"/> with these points; call it once
     /// <see cref="EnterEditAsync"/> has made room. False when the chart could
@@ -180,7 +180,7 @@ public partial class Map
         try
         {
             if (_resourceBootstrapDone.Task.IsCompleted) await _activeRouteSync.ResetAsync();
-            else await _activeRouteSync.SyncAsync(Data, enabledRoutes, availableRoutes, force: true);
+            else await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items, force: true);
         }
         catch (JSDisconnectedException) { }
         // The next data tick draws what this did not get to.
@@ -188,7 +188,8 @@ public partial class Map
     }
 
     private bool IsActiveRoute(string? id) =>
-        !string.IsNullOrEmpty(id) && Data.ActiveRouteHref?.EndsWith($"/{id}", StringComparison.Ordinal) == true;
+        !string.IsNullOrEmpty(id) && Data.ActiveRouteHref is { } href
+        && OnaPlotter.Services.Api.SignalKUrls.ExtractRouteId(href) == id;
 
     /// <summary>At the start of the page, offers every draft that is still
     /// kept, newest first: the save it was made for did not get through, or
@@ -267,7 +268,7 @@ public partial class Map
     [JSInvokable]
     public async Task EditRouteById(string id)
     {
-        var route = availableRoutes.FirstOrDefault(r => r.Id == id);
+        var route = _routes.Find(id);
         if (route is null) { Toasts.Error("Route not found"); return; }
         await EditRoute(route);
     }
