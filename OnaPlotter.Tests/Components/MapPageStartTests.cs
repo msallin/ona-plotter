@@ -212,10 +212,10 @@ public class MapPageStartTests
     }
 
     [Test]
-    public async Task Defaults_That_Cannot_Be_Saved_Do_Not_Stop_The_Start()
+    public async Task A_Fault_While_The_Defaults_Are_Seeded_Does_Not_Stop_The_Start()
     {
         await using var page = NewDevice(MapEngineKind.Leaflet);
-        page.Settings.ChartsSeededFault = new InvalidOperationException("storage full");
+        page.Settings.ChartsSeededFault = new InvalidOperationException("a subscriber threw");
 
         await page.RenderAsync();
 
@@ -229,6 +229,28 @@ public class MapPageStartTests
         page.Charts.AddRange(List("c1", "c2"));
         page.Charts.Single(c => c.Identifier == "c1").Name = "Seamap";
         return page;
+    }
+
+    [Test]
+    [Arguments(MapEngineKind.Gl)]
+    [Arguments(MapEngineKind.Leaflet)]
+    public async Task A_Page_Left_While_The_Engine_Starts_Draws_And_Saves_None_Of_The_Charts_That_Came(MapEngineKind engine)
+    {
+        await using var page = NewDevice(engine);
+        page.Settings.EnabledChartIds = new HashSet<string> { "c2" };
+        var engineUp = new TaskCompletionSource();
+        page.EngineGate = engineUp.Task;
+        int answered = 0;
+        page.ChartsHook = () => { answered++; return Task.FromResult<List<SignalkChart>>([.. page.Charts]); };
+        await page.OpenAsync();
+        await page.Until(() => answered == 1);
+
+        await page.LeaveAsync();
+        await page.Cut.InvokeAsync(engineUp.SetResult);
+        await page.Cut.InvokeAsync(() => { });
+
+        await Assert.That(Drawn(page, engine)).IsEmpty();
+        await Assert.That(page.Settings.ChartsSeeded).IsFalse();
     }
 
     // The list lands and the helm leaves before the page has drawn it.
