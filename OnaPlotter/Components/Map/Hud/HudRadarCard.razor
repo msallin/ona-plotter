@@ -121,16 +121,13 @@
     [Parameter] public IReadOnlyDictionary<string, string> StreamStates { get; set; } =
         new Dictionary<string, string>();
 
-    /// <summary>Fires when the helm taps Standby or Transmit. Map.razor
-    /// handles by calling <c>RadarApi.SetControlAsync(radarId, "power", ...)</c>.
+    /// <summary>Fires when the helm taps Standby or Transmit.
     /// Both buttons are plain clicks - the SK radar plugin owns the
     /// warmup state machine, so a hold-to-engage gate on Transmit
     /// would be redundant safety theatre.</summary>
     [Parameter] public EventCallback<(string radarId, RadarPower power)> OnSetPower { get; set; }
 
-    /// <summary>Fires when the user steps range up or down. Map.razor
-    /// handles by calling <c>RadarApi.SetControlAsync(radarId,
-    /// "range", ControlValue.ForRange(metres))</c>.</summary>
+    /// <summary>Fires when the user steps range up or down.</summary>
     [Parameter] public EventCallback<(string radarId, int rangeMeters)> OnSetRange { get; set; }
 
     private string? _selectedRadarId;

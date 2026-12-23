@@ -80,6 +80,11 @@ public sealed class RadarOverlayManager : OnaPlotter.Services.Bench.IRadarStream
     /// radar the list doesn't have; coalesces a burst of its values.</summary>
     public static readonly TimeSpan DiscoveryDelay = TimeSpan.FromSeconds(2);
 
+    /// <summary>When the list is read a second time after a power write: a
+    /// radar changing between standby and transmit passes through
+    /// "warming" for about a second.</summary>
+    public static readonly TimeSpan PowerSettleDelay = TimeSpan.FromMilliseconds(1500);
+
     /// <summary>A radar missing from a list is dropped only when a list
     /// read at least this long after the first miss still lacks it: a
     /// provider restart answers with an empty list for a few seconds.</summary>
@@ -239,6 +244,46 @@ public sealed class RadarOverlayManager : OnaPlotter.Services.Bench.IRadarStream
         var fetchStart = UtcNow();
         var list = await _radarApi.GetAllAsync(ct);
         await ApplyListAsync(list, seq, fetchStart, ct);
+    }
+
+    /// <summary>Switches a radar's power and reads the list at once and
+    /// again after <see cref="PowerSettleDelay"/>, so the views follow the
+    /// write even where the stream doesn't carry radar state. Only
+    /// <see cref="RadarPower.Standby"/> and <see cref="RadarPower.Transmit"/>
+    /// can be set. A refused write reads nothing.</summary>
+    public async Task<ApiResult> SetPowerAsync(string radarId, RadarPower power)
+    {
+        var ct = _loopCts?.Token ?? CancellationToken.None;
+        var result = await _radarApi.SetControlAsync(radarId, "power", ControlValue.ForPower(power));
+        if (!result.Success) return result;
+        await ReadAfterWriteAsync(TimeSpan.Zero, ct);
+        _ = ReadAfterWriteAsync(PowerSettleDelay, ct);
+        return result;
+    }
+
+    /// <summary>Sets a radar's range and reads the list once: a range
+    /// applies immediately. Nothing is sent for a range of 0 or less. A
+    /// refused write reads nothing.</summary>
+    public async Task<ApiResult> SetRangeAsync(string radarId, int meters)
+    {
+        if (meters <= 0) return ApiResult.Ok;
+        var ct = _loopCts?.Token ?? CancellationToken.None;
+        var result = await _radarApi.SetControlAsync(radarId, "range", ControlValue.ForRange(meters));
+        if (result.Success) await ReadAfterWriteAsync(TimeSpan.Zero, ct);
+        return result;
+    }
+
+    // Never throws: a failed read doesn't make the write a failed one. Ends
+    // with the page that wrote.
+    private async Task ReadAfterWriteAsync(TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, _time, ct);
+            await RefreshAsync(ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _logger.LogHandledError("[radar] list read after a control write failed", ex); }
     }
 
     /// <summary>Applies a radar list read elsewhere (null = the read

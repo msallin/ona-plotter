@@ -7,7 +7,6 @@
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Map
 @using Microsoft.JSInterop
-@using System.Text.Json
 @implements IAsyncDisposable
 @implements IMapShortcutHandler
 @inject SignalkClient SignalkClient
@@ -21,7 +20,6 @@
 @inject IAutopilotApi AutopilotApi
 @inject IAnchorAlarmApi AnchorAlarmApi
 @inject ITrackApi TrackApi
-@inject IRadarApi RadarApi
 @inject ISignalKBaseUrl SkBaseUrl
 @inject IBuddyListApi BuddyListApi
 @inject IPolarService Polar
@@ -1102,61 +1100,18 @@
         RadarOverlay.OnUserToggleAsync(t.radar, t.enabled);
 
 
-    /// <summary>Sets a radar's power state via REST and re-syncs the
-    /// device list afterwards so the UI reflects the new value. Only
-    /// <see cref="RadarPower.Standby"/> and <see cref="RadarPower.Transmit"/>
-    /// are user-settable on a healthy radar; the others are radar-
-    /// internal transitions. No confirm prompt; the operator owns the
-    /// boat.</summary>
-    public async Task SetRadarPowerAsync(string radarId, RadarPower power)
-    {
-        if (string.IsNullOrEmpty(radarId)) return;
-        var body = new ControlValue
-        {
-            Value = JsonSerializer.SerializeToElement((int)power),
-        };
-        try
-        {
-            var r = await RadarApi.SetControlAsync(radarId, "power", body);
-            if (!r.Success) { Toasts.Error($"Radar power change failed: {r.Error ?? "server rejected"}"); return; }
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Radar power change"); return; }
-        // Targeted refresh: only re-fetch the radar list and each
-        // radar's /state, so the HUD reflects the write even where the
-        // stream doesn't carry radar state.
-        await RefreshRadarsAsync();
-        // Schedule a follow-up: typical recreational radars transition
-        // standby <-> transmit through an intermediate "warming" status
-        // for ~1 s. The first refresh catches that transient; the
-        // follow-up catches the settled state without making the helm
-        // click a second time.
-        ScheduleRadarRefreshAfter(TimeSpan.FromMilliseconds(1500));
-    }
+    // No confirm prompt; the operator owns the boat. The manager reads the
+    // radars again after a write, so the HUD shows what became of it.
+    private Task SetRadarPowerAsync(string radarId, RadarPower power) =>
+        Toasts.CommandAsync("Radar power change", () => RadarOverlay.SetPowerAsync(radarId, power));
 
-    public async Task SetRadarRangeAsync(string radarId, int rangeMeters)
-    {
-        if (string.IsNullOrEmpty(radarId) || rangeMeters <= 0) return;
-        // Body shape lives on the DTO so the wire-shape contract is
-        // testable without spinning up a Razor host.
-        var body = ControlValue.ForRange(rangeMeters);
-        try
-        {
-            var r = await RadarApi.SetControlAsync(radarId, "range", body);
-            if (!r.Success) { Toasts.Error($"Radar range change failed: {r.Error ?? "server rejected"}"); return; }
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Radar range change"); return; }
-        // Range writes apply immediately on Mayara - a single
-        // targeted refresh is enough; no transitional state to
-        // wait through.
-        await RefreshRadarsAsync();
-    }
+    private Task SetRadarRangeAsync(string radarId, int rangeMeters) =>
+        Toasts.CommandAsync("Radar range change", () => RadarOverlay.SetRangeAsync(radarId, rangeMeters));
 
     // Re-fetch ONLY the radar list (with each radar's /state) and feed
-    // it through the manager. Used after Transmit / range writes (where
-    // the helm wants the settled state right after a write), on
-    // Layers-panel open and once at bootstrap. Live status otherwise
-    // follows the stream, with the manager's own REST poll as fallback;
-    // the manager's OnChanged re-renders the page.
+    // it through the manager, on Layers-panel open and once at bootstrap.
+    // Live status otherwise follows the stream, with the manager's own
+    // REST poll as fallback; the manager's OnChanged re-renders the page.
     private async Task RefreshRadarsAsync()
     {
         try { await RadarOverlay.RefreshAsync(_radarCts.Token); }
@@ -1168,12 +1123,6 @@
     {
         try { await InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
-    }
-
-    private void ScheduleRadarRefreshAfter(TimeSpan delay)
-    {
-        _ = Task.Delay(delay).ContinueWith(_ =>
-            InvokeAsync(RefreshRadarsAsync));
     }
 
     // Layers -> Charts checkbox toggles membership of the quick-bar

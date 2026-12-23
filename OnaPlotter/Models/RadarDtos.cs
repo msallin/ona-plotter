@@ -348,4 +348,11 @@ public sealed class ControlValue
         // would otherwise emit a trim warning under TrimMode=full.
         Value = JsonSerializer.SerializeToElement(meters, OnaJsonContext.Default.Int32),
     };
+
+    /// <summary>Builds the PUT body for the <c>power</c> control:
+    /// <c>{"value":2}</c> to transmit.</summary>
+    public static ControlValue ForPower(RadarPower power) => new()
+    {
+        Value = JsonSerializer.SerializeToElement((int)power, OnaJsonContext.Default.Int32),
+    };
 }
