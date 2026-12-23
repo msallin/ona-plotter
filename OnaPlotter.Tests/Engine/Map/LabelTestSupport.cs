@@ -58,8 +58,15 @@ internal sealed class FakeLabelMetrics : ILabelMetrics
 
     public long MetricsVersion { get; set; } = 1;
 
-    public static string Text(long key, float width, float height) =>
-        string.Create(CultureInfo.InvariantCulture, $"{key}|{width:R}|{height:R}");
+    /// <summary>Padded with spaces so that no text is wider than
+    /// <see cref="Look"/>'s estimate of it, as real metrics promise.</summary>
+    public static string Text(long key, float width, float height)
+    {
+        string text = string.Create(CultureInfo.InvariantCulture, $"{key}|{width:R}|{height:R}");
+        // A test's broken size (negative, infinite) has no length to match.
+        if (!float.IsFinite(width) || width <= 0) return text;
+        return text.PadRight((int)Math.Ceiling(width / Look.MaxAdvancePx));
+    }
 
     public LabelLookMetrics LookMetrics(LabelLook look) => Look;
 
@@ -127,13 +134,16 @@ internal static class LabelTestSupport
         new(key, camera.ScreenToWorld(new ScreenPoint(x, y)), dx, dy + h / 2, LabelAlign.Right, priority,
             LabelLook.Name, FakeLabelMetrics.Text(key, w, h), symbol);
 
-    /// <summary>A column-major grid of labels that do not collide: 10 per
-    /// column, 20 px apart vertically and 100 px horizontally (columns past
-    /// the 14th are off a 1366 px screen).</summary>
-    public static LabelCandidate[] Grid(MapCamera camera, int count, LabelPriority priority, int keyBase = 0, double top = 20) =>
-        Enumerable.Range(0, count)
-            .Select(i => At(camera, keyBase + i, priority, 20 + (i / 10) * 100, top + (i % 10) * 20))
+    /// <summary>A column-major grid of labels on screen that do not
+    /// collide, 20 px apart vertically and 100 px horizontally: 10 per
+    /// column, or as many as the 14 columns of a 1366 px screen need.</summary>
+    public static LabelCandidate[] Grid(MapCamera camera, int count, LabelPriority priority, int keyBase = 0, double top = 20)
+    {
+        int rows = Math.Max(10, (count + 13) / 14);
+        return Enumerable.Range(0, count)
+            .Select(i => At(camera, keyBase + i, priority, 20 + (i / rows) * 100, top + (i % rows) * 20))
             .ToArray();
+    }
 
     /// <summary>The box a candidate asks for, by the alignment rules of
     /// <see cref="LabelAlign"/>, worked out independently of the placer.</summary>

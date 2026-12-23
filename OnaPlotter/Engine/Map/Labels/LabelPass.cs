@@ -22,11 +22,24 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// (<see cref="LabelPriorities.KeepsSymbolFromLower"/>) become obstacles when
 /// the order reaches their priority: no name of theirs or below covers a
 /// buoy, and no label above them moves or drops for one.</para>
+///
+/// <para><b>Off screen.</b> A label is placed when its box shares area with
+/// the viewport the pass started for. One so far outside that no box of its
+/// text could reach it (<see cref="FarOutsidePx"/>) is counted off screen
+/// before it is measured, so a chart full of names out of view costs the
+/// pass a projection each.</para>
 /// </summary>
 internal sealed class LabelPass
 {
     // Labels placed between two reads of the clock.
     internal const int ClockCheckInterval = 8;
+
+    // How far outside the viewport an anchor must lie for its label to be
+    // skipped unmeasured, on top of the label's offset and the widest its
+    // text can be: room for the padding, the height, a glyph wider than the
+    // look's widest advance, and a pending label's size from before a change
+    // of the type size. Larger only measures more labels.
+    internal const double FarOutsidePx = 256;
 
     private readonly LabelGrid _grid = new();
     private Work[] _work = [];
@@ -65,6 +78,10 @@ internal sealed class LabelPass
     /// since the Danger stage never reads them).</summary>
     public int InvalidCount { get; private set; }
     public int OffscreenCount { get; private set; }
+
+    /// <summary>Candidates the last completed pass left out for want of a
+    /// size; one far outside the viewport is not measured and counts in
+    /// <see cref="OffscreenCount"/>.</summary>
     public int UnmeasuredCount { get; private set; }
 
     /// <summary>Whether the last completed pass showed a label pending (at
@@ -147,6 +164,11 @@ internal sealed class LabelPass
                 var screen = camera.WorldToScreen(anchor);
                 if (keepsSymbol) KeepSymbol(Symbol(screen, c.SymbolSizePx, ordinal));
                 if (IsSymbolOnly(c)) continue;
+                if (IsFarOutside(screen, c, metrics))
+                {
+                    _offscreen++;
+                    continue;
+                }
                 bool kept = _kept.TryGetValue((source, c.Key), out var keptSize);
                 bool pending = !metrics.TryMeasure(c.Text, c.Look, out float width, out float height)
                     || !float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0;
@@ -163,6 +185,20 @@ internal sealed class LabelPass
                 _work[_count++] = new Work(c, source, ordinal, anchor, screen.X, screen.Y, left, top, width, height, kept, pending);
             }
         }
+    }
+
+    // Whether the label cannot reach the viewport, whatever it measures: a
+    // long name far left of the view may still end inside it, so the bound
+    // grows with the text. Never true for a label Place would show.
+    private bool IsFarOutside(ScreenPoint anchor, in LabelCandidate c, ILabelMetrics metrics)
+    {
+        double outside = Math.Max(
+            Math.Max(-anchor.X, anchor.X - _width),
+            Math.Max(-anchor.Y, anchor.Y - _height));
+        if (outside <= FarOutsidePx) return false;
+        double offset = Math.Max(Math.Abs(c.OffsetXPx), Math.Abs(c.OffsetYPx));
+        double widest = c.Text.Length * metrics.LookMetrics(c.Look).MaxAdvancePx;
+        return outside > FarOutsidePx + offset + widest;
     }
 
     private void KeepSymbol(in LabelBox symbol)

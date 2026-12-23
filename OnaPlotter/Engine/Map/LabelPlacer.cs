@@ -272,7 +272,8 @@ public sealed class LabelPlacer : IDisposable
     public int OffscreenCount => _pass.OffscreenCount + _danger.OffscreenCount;
 
     /// <summary>Lower labels the last completed pass left out because the
-    /// metrics had no size for them.</summary>
+    /// metrics had no size for them (one far outside the view is not measured
+    /// and counts in <see cref="OffscreenCount"/>).</summary>
     public int UnmeasuredCount => _pass.UnmeasuredCount;
 
     /// <summary>Danger labels shown at a reused or estimated size, pending

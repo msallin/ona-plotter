@@ -422,7 +422,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 ### 3.4 World copies
 
 - A feature's first point resolves through `WorldWrap.NearView(p, camera)`,
-  the world copy on screen. Later points follow `WorldWrap.Continue`.
+  the world copy on screen. Once the world is wider on screen than the
+  viewport's width plus height, only the copy nearest the centre can be on
+  screen, and it is taken without a look at the others. Later points follow `WorldWrap.Continue`.
 - Labels, popups, the hit tester and every layer share this rule. A source
   that placed its anchor itself says so (`LabelCandidate.AnchorIsPlaced`,
   `IPopupFeature.AnchorIsPlaced`), and it is taken as it is: zoomed out, a
@@ -1033,6 +1035,12 @@ same before the next batch.
   least 200 ms **of frame time** have passed since the last pass started.
   - The 4 ms budget per Tick is measured on the injected tick source, and
     it covers only the lower labels.
+  - A label counts as off screen, unmeasured, when its anchor lies farther
+    outside the viewport than `LabelPass.FarOutsidePx` plus its offset plus
+    the widest its text can be. Every other label is measured, and placed
+    when its box touches the viewport, so a label comes into view at the
+    same pass whichever way it was left out. The symbols of marks and the
+    Danger stage are read without this bound.
   - A started pass always publishes. The one exception is a Distress or
     Danger key the Danger stage has not seen before: it may discard the
     running pass, once per published pass.
