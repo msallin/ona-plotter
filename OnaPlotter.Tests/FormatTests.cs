@@ -48,7 +48,7 @@ public class FormatTests
     public async Task Degrees_RoundsBeforeWrapping_NeverShows360(double degrees, string expected)
     {
         // A COG just under north must read 0, not 360, matching the AIS path.
-        await Assert.That(Format.Degrees(degrees / Format.RadToDeg)).IsEqualTo(expected);
+        await Assert.That(Format.Degrees(degrees / GeoMath.RadToDeg)).IsEqualTo(expected);
     }
 
     [Test]
@@ -68,7 +68,7 @@ public class FormatTests
     [Arguments(450.0, 90)]
     public async Task WholeDegrees_RoundsAndWrapsLikeDegrees(double degrees, int expected)
     {
-        await Assert.That(Format.WholeDegrees(degrees / Format.RadToDeg)).IsEqualTo(expected);
+        await Assert.That(Format.WholeDegrees(degrees / GeoMath.RadToDeg)).IsEqualTo(expected);
     }
 
     [Test]

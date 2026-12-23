@@ -143,12 +143,8 @@ else if (Snapshot.Visible)
     {
         if (bearingRad is not double rad) return null;
         if (double.IsNaN(rad) || double.IsInfinity(rad)) return null;
-        // Convert to degrees as a double first so the modulo math
-        // happens before the int cast; with a valid (or even very
-        // large) finite radian input the modulo always lands in
-        // (-360, 360), which the int cast can represent exactly.
-        double deg = rad * 180.0 / Math.PI;
-        deg = ((deg % 360.0) + 360.0) % 360.0;
+        // Wrapped before the int cast, which can't hold a very large value.
+        double deg = Angle.Wrap360(rad * GeoMath.RadToDeg);
         return (int)Math.Round(deg) % 360;
     }
 

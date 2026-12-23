@@ -278,9 +278,7 @@
             double? bearingRad = p.CourseOverGround ?? p.Heading;
             if (bearingRad is not double rad) continue;
             if (!double.IsFinite(rad)) continue;
-            // Normalise to [0, 360).
-            double deg = rad * 180.0 / Math.PI;
-            deg = ((deg % 360.0) + 360.0) % 360.0;
+            double deg = Angle.Wrap360(rad * GeoMath.RadToDeg);
             // Round-to-nearest 45 deg cardinal. Adding 22.5 shifts
             // the boundary so that 23 deg lands in NE rather than N.
             int bucket = (int)Math.Floor((deg + 22.5) / 45.0) % 8;

@@ -39,7 +39,7 @@
             double headingDeg = HeadingDeg;
             // 0 - x, not -x: no heading stays +0 and prints "0.0".
             double cardRotationDeg = 0 - headingDeg;
-            double? awaDeg = Data.WindAngleApparent * Format.RadToDeg;
+            double? awaDeg = Data.WindAngleApparent * GeoMath.RadToDeg;
             // Card label anchors and boxes, once per render: the card
             // labels are drawn from the anchors, and the tgt labels keep
             // clear of the boxes. The obstacle span also holds the AWD
@@ -221,7 +221,7 @@
                ticks sit on top and remain readable. *@
             @if (Data.WindDirectionTrue is not null)
             {
-                double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
+                double twdDeg = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
                 double noGoHalf = NoGoHalfWidthDeg();
                 @SvgArcBand(Cx, Cy, R, R - 14, twdDeg, twdDeg + noGoHalf, "var(--sev-ok)", 0.55)
                 @SvgArcBand(Cx, Cy, R, R - 14, twdDeg - noGoHalf, twdDeg, "var(--sev-danger)", 0.55)
@@ -233,7 +233,7 @@
                    FROM this direction". *@
             @if (Data.WindDirectionTrue is not null)
             {
-                double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
+                double twdDeg = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
                 <g transform="rotate(@F(twdDeg), 250, 250)">
                     <title>True wind direction (where the wind is coming from)</title>
                     <polygon points="250,@F(Cy - R + 5) 244,@F(Cy - R - 12) 256,@F(Cy - R - 12)"
@@ -246,8 +246,8 @@
                    the boat IS doing right now. *@
             @if (Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null)
             {
-                double twdD = Data.WindDirectionTrue.Value * Format.RadToDeg;
-                double twaD = Math.Abs(Data.WindAngleTrue.Value) * Format.RadToDeg;
+                double twdD = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
+                double twaD = Math.Abs(Data.WindAngleTrue.Value) * GeoMath.RadToDeg;
                 double stbdDeg = twdD + 180 - twaD;
                 double portDeg = twdD + 180 + twaD;
                 double lr = R - 6;
@@ -312,7 +312,7 @@
                     <line x1="250" y1="250" x2="@F(wpX)" y2="@F(wpY)"
                           style="stroke: var(--sk-cyan);" stroke-width="2.5" opacity="0.9" />
                 </g>
-                <g transform="rotate(@F(Data.CourseNextPointBearing.Value * Format.RadToDeg), 250, 250)">
+                <g transform="rotate(@F(Data.CourseNextPointBearing.Value * GeoMath.RadToDeg), 250, 250)">
                     <title>Active waypoint marker</title>
                     <polygon points="250,@F(Cy - R + 24) 245,@F(Cy - R + 36) 255,@F(Cy - R + 36)"
                              style="fill: var(--sk-cyan);" opacity="0.9" />
@@ -384,8 +384,8 @@
         }
         @if (laylines)
         {
-            double twdD = Data.WindDirectionTrue!.Value * Format.RadToDeg;
-            double twaD = Math.Abs(Data.WindAngleTrue!.Value) * Format.RadToDeg;
+            double twdD = Data.WindDirectionTrue!.Value * GeoMath.RadToDeg;
+            double twaD = Math.Abs(Data.WindAngleTrue!.Value) * GeoMath.RadToDeg;
             double stbdDeg = twdD + 180 - twaD;
             double portDeg = twdD + 180 + twaD;
             var twdArrow = DialLabel.RayBox(Cx, Cy, twdD - headingDeg, TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth);
@@ -400,7 +400,7 @@
         }
         @if (Data.WindDirectionTrue is not null)
         {
-            double twdDeg = Data.WindDirectionTrue.Value * Format.RadToDeg;
+            double twdDeg = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
             ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sTick, pTick, sBox, pBox] : [];
             var (lx, ly) = OutsideLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, chrome, twdAvoid);
             @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
@@ -702,7 +702,7 @@
 
     /// <summary>The rose's true heading in degrees, 0 (north up) without
     /// one.</summary>
-    private double HeadingDeg => (RoseHeadingRad ?? 0) * Format.RadToDeg;
+    private double HeadingDeg => (RoseHeadingRad ?? 0) * GeoMath.RadToDeg;
 
     /// <summary>"North up · no true heading", the chart chip's words.</summary>
     internal static readonly string NorthUpNotice =
@@ -798,10 +798,7 @@
     private static string FormatWindAngle(double? rad)
     {
         if (rad is not double r) return "--";
-        double deg = r * Format.RadToDeg;
-        // Normalise to (-180, 180]
-        while (deg > 180) deg -= 360;
-        while (deg <= -180) deg += 360;
+        double deg = Angle.Wrap180(r * GeoMath.RadToDeg);
         string side = deg >= 0 ? "S" : "P";
         return $"{Math.Abs(deg):F0}° {side}";
     }
@@ -867,7 +864,7 @@
             if (Data.WindSpeedTrue is not double twsMs) return null;
             if (Data.WindAngleTrue is not double twaRad) return null;
             double twsKn = twsMs * Format.MsToKnots;
-            double absTwa = Math.Abs(twaRad * Format.RadToDeg);
+            double absTwa = Math.Abs(twaRad * GeoMath.RadToDeg);
             // Pick the branch of the polar curve that matches where the
             // helmsman is actually sailing. Upwind targets are only useful
             // when the boat is roughly upwind; dittos for downwind.
@@ -875,7 +872,7 @@
                 ? Polar.GetOptimalUpwind(twsKn)
                 : Polar.GetOptimalDownwind(twsKn);
             if (target is not OptimalPoint t) return null;
-            double twdDeg = twdRad * Format.RadToDeg;
+            double twdDeg = twdRad * GeoMath.RadToDeg;
             // Same mirror as the actual-layline calculation above.
             double stbd = twdDeg + 180 - t.TwaDeg;
             double port = twdDeg + 180 + t.TwaDeg;
@@ -899,7 +896,7 @@
             if (Data.WindAngleTrue is not double twaRad) return null;
             double sogKn = sogMs * Format.MsToKnots;
             double twsKn = twsMs * Format.MsToKnots;
-            double absTwa = Math.Abs(twaRad * Format.RadToDeg);
+            double absTwa = Math.Abs(twaRad * GeoMath.RadToDeg);
             OptimalPoint? target = absTwa < 90
                 ? Polar.GetOptimalUpwind(twsKn)
                 : Polar.GetOptimalDownwind(twsKn);
