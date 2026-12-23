@@ -1,0 +1,85 @@
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using OnaPlotter.Components.Pages;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Auth;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Settings;
+using OnaPlotter.Tests.Bench;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>What the helm sets on the Settings page reaches the settings.</summary>
+public sealed class SettingsPageTests
+{
+    [Test]
+    public async Task NightMode_FollowsTheSwitch()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var toggle = ctx.Render<Settings>().FindAll(".form-check")
+            .Single(row => row.QuerySelector("label")?.TextContent.Trim() == "Night Mode")
+            .QuerySelector("input")!;
+
+        await toggle.ChangeAsync(new() { Value = true });
+        await Assert.That(settings.NightMode).IsTrue();
+
+        await toggle.ChangeAsync(new() { Value = false });
+        await Assert.That(settings.NightMode).IsFalse();
+    }
+
+    [Test]
+    public async Task CourseAndHeadingDropdowns_SetTheirOwnSource()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var page = ctx.Render<Settings>();
+
+        await page.Find("#cog-readout-source").ChangeAsync(new() { Value = "magneticSmoothed" });
+        await page.Find("#own-cog-vector-source").ChangeAsync(new() { Value = "trueRealtime" });
+        await page.Find("#ship-orientation").ChangeAsync(new() { Value = "cogMagnetic" });
+
+        await Assert.That((settings.CogReadoutSource, settings.OwnCogVectorSource, settings.ShipOrientationSource))
+            .IsEqualTo(("magneticSmoothed", "trueRealtime", "cogMagnetic"));
+    }
+
+    private static AppSettingsService AddServices(BunitContext ctx)
+    {
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var storage = new MemoryKeyValueStore();
+        var settings = new AppSettingsService(storage);
+        var s = ctx.Services;
+        s.AddLogging();
+        s.AddSingleton(TimeProvider.System);
+        s.AddSingleton(new HttpClient());
+        s.AddSingleton<ISignalKBaseUrl>(ApiTestHelpers.FixedBaseUrl());
+        s.AddSingleton<IKeyValueStore>(storage);
+        s.AddSingleton<IAppSettings>(settings);
+        s.AddSingleton<IServerSettings>(settings);
+        s.AddSingleton<IMapEngineSettings>(settings);
+        s.AddSingleton<IToastService>(new FakeToastService());
+        s.AddSingleton<IConfirmationService>(new FakeConfirmationService());
+        s.AddSingleton<INotificationsApi>(NoopNotificationsApi.Instance);
+        s.AddSingleton<IPolarService, PolarService>();
+        s.AddSingleton<ITokenStore, TokenStore>();
+        s.AddSingleton<IAuthApi, AuthApi>();
+        s.AddSingleton<AuthSession>();
+        s.AddSingleton<ClientErrorRelay>();
+        s.AddSingleton<AppUpdateService>();
+        s.AddSingleton<IAlarmManager, AlarmManager>();
+        s.AddSingleton<NavigationData>();
+        s.AddSingleton<TrackBuffer>();
+        s.AddSingleton<AisStore>();
+        s.AddSingleton<AtonStore>();
+        s.AddSingleton<ServerNotificationStore>();
+        s.AddSingleton<RadarStateStore>();
+        s.AddSingleton<SignalkClient>();
+        s.AddSingleton<ISignalkClient>(sp => sp.GetRequiredService<SignalkClient>());
+        s.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
+        return settings;
+    }
+}

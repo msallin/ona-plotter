@@ -1834,6 +1834,11 @@
     private static Task SetIntAsync(ChangeEventArgs e, Func<int, Task> set)
         => TryInt(e, out int val) ? set(val) : Task.CompletedTask;
 
+    // The service maps an unknown value to a known one, so a dropdown
+    // passes its text through unchecked.
+    private static Task SetTextAsync(ChangeEventArgs e, Func<string, Task> set)
+        => set(e.Value?.ToString() ?? "");
+
     /// <summary>Deadman minutes: clamp to 0..120 here and toast the
     /// adjustment so the input does not show a value the setting never took.</summary>
     private async Task SetDeadmanMinutesAsync(ChangeEventArgs e, Func<double, Task> set)
@@ -1852,27 +1857,14 @@
     private async Task OnHeadingPrefChanged(bool magnetic)
         => await AppSettings.SetPreferMagneticHeadingAsync(magnetic);
 
-    private async Task OnCogReadoutSourceChanged(ChangeEventArgs e)
-    {
-        var raw = e.Value?.ToString() ?? string.Empty;
-        // Service-side parser canonicalises unknown values, so the
-        // dropdown can pass the raw string through unchecked.
-        await AppSettings.SetCogReadoutSourceAsync(raw);
-    }
+    private Task OnCogReadoutSourceChanged(ChangeEventArgs e)
+        => SetTextAsync(e, AppSettings.SetCogReadoutSourceAsync);
 
-    private async Task OnOwnCogVectorSourceChanged(ChangeEventArgs e)
-    {
-        var raw = e.Value?.ToString() ?? string.Empty;
-        await AppSettings.SetOwnCogVectorSourceAsync(raw);
-    }
+    private Task OnOwnCogVectorSourceChanged(ChangeEventArgs e)
+        => SetTextAsync(e, AppSettings.SetOwnCogVectorSourceAsync);
 
-    private async Task OnShipOrientationSourceChanged(ChangeEventArgs e)
-    {
-        var raw = e.Value?.ToString() ?? string.Empty;
-        // Service-side normaliser canonicalises unknown values, so
-        // the dropdown can pass the raw string through unchecked.
-        await AppSettings.SetShipOrientationSourceAsync(raw);
-    }
+    private Task OnShipOrientationSourceChanged(ChangeEventArgs e)
+        => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync);
 
     private Task OnAutoAdvanceChanged(ChangeEventArgs e)
         => AppSettings.SetAutoAdvanceWaypointsAsync(IsOn(e));
@@ -2065,11 +2057,8 @@
         ("race",   "Race",   "Performance emphasis: laylines, optimal TWA, target speed."),
     ];
 
-    private async Task OnNightModeChanged(ChangeEventArgs e)
-    {
-        bool val = (bool)(e.Value ?? false);
-        await AppSettings.SetNightModeAsync(val);
-    }
+    private Task OnNightModeChanged(ChangeEventArgs e)
+        => AppSettings.SetNightModeAsync(IsOn(e));
 
     private Task OnNightAutoChanged(ChangeEventArgs e)
         => AppSettings.SetNightModeAutoAsync(IsOn(e));
