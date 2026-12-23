@@ -35,6 +35,7 @@ public class MapResourceControllerTests
         /// <summary>Runs after every Add*Async: stands in for a store drain
         /// that lands in the interop await and mutates the caller's list.</summary>
         public Action? AfterAdd { get; set; }
+        public Action? AfterWaypointRemove { get; set; }
 
         public Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name,
             string? createdAtIso, bool isMob, bool isActive)
@@ -47,6 +48,7 @@ public class MapResourceControllerTests
         public Task RemoveWaypointMarkerAsync(string id)
         {
             WaypointRemoves.Add(id);
+            AfterWaypointRemove?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -351,6 +353,90 @@ public class MapResourceControllerTests
         await Assert.That(js.Regions.Select(r => r.id).ToArray()).IsEquivalentTo(new[] { "r0", "r1", "r2" });
     }
 
+    [Test]
+    public async Task What_Is_Dropped_While_A_Batch_Is_Drawn_Stays_Off_The_Chart()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+        js.AfterAdd = () =>
+        {
+            js.AfterAdd = null;
+            ctrl.DropWaypointAsync("w1");
+            ctrl.DropNoteAsync("n1");
+            ctrl.DropRegionAsync("r1");
+        };
+
+        await ctrl.DrawAllAsync(Waypoints(3), NoteList(3), RegionList(3));
+
+        await Assert.That(js.Waypoints.Select(w => w.id)).IsEquivalentTo(["w0", "w2"]);
+        await Assert.That(js.Notes.Select(n => n.id)).IsEquivalentTo(["n0", "n2"]);
+        await Assert.That(js.Regions.Select(r => r.id)).IsEquivalentTo(["r0", "r2"]);
+    }
+
+    [Test]
+    public async Task What_Changes_While_A_Batch_Is_Drawn_Is_Not_Drawn_As_It_Was()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+        js.AfterAdd = () =>
+        {
+            js.AfterAdd = null;
+            ctrl.RedrawNoteAsync(NoteList(2)[1]);
+            ctrl.RedrawRegionAsync(new() { Id = "r1" });
+        };
+
+        await ctrl.DrawAllAsync([], NoteList(3), RegionList(3));
+
+        await Assert.That(js.Notes.Select(n => n.id)).IsEquivalentTo(["n0", "n1", "n2"]);
+        await Assert.That(js.Regions.Select(r => r.id)).IsEquivalentTo(["r0", "r2"]);
+    }
+
+    [Test]
+    public async Task What_Was_Dropped_Before_A_Batch_Is_Drawn_With_It()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+        await ctrl.DropNoteAsync("n1");
+
+        await ctrl.SetNotesVisibleAsync(true, NoteList(3));
+
+        await Assert.That(js.Notes.Select(n => n.id)).IsEquivalentTo(["n0", "n1", "n2"]);
+    }
+
+    [Test]
+    public async Task A_Layer_Hidden_While_It_Is_Drawn_Gets_Nothing_More()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+        js.AfterAdd = () =>
+        {
+            js.AfterAdd = null;
+            ctrl.SetNotesVisibleAsync(false, []);
+            ctrl.SetRegionsVisibleAsync(false, []);
+        };
+
+        await ctrl.DrawAllAsync([], NoteList(3), RegionList(3));
+
+        await Assert.That(js.Notes.Select(n => n.id)).IsEquivalentTo(["n0"]);
+        await Assert.That(js.Regions).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Mob_Deleted_While_The_Chart_Is_Reset_Stays_Off_It()
+    {
+        var js = new FakeResourceJs();
+        var ctrl = NewController(js);
+        js.AfterWaypointRemove = () =>
+        {
+            js.AfterWaypointRemove = null;
+            ctrl.DropWaypointAsync("m1");
+        };
+
+        await ctrl.ResetActiveMobsAsync([ActiveMob("m1", Now), ActiveMob("m2", Now)]);
+
+        await Assert.That(js.Waypoints.Select(w => w.id)).IsEquivalentTo(["m2"]);
+    }
+
     // --- MOB raise time --------------------------------------------
     //
     // An active MOB pin's time is what waypointLayer.js's pin label and
@@ -527,7 +613,7 @@ public class MapResourceControllerTests
         var js = new RecordingJsRef();
         var ctrl = NewController(new MapResourceJs(js));
         SignalkNote[] notes = [new() { Id = "n1", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
-        SignalkRegion[] regions = [new() { Id = "r1", Name = "Rocks" }];
+        SignalkRegion[] regions = [Region("r1")];
         SignalkWaypoint[] waypoints = [new() { Id = "w1", Latitude = 47.0, Longitude = 8.0 }];
         await ctrl.SetNotesVisibleAsync(false, notes);
         await ctrl.SetRegionsVisibleAsync(false, regions);

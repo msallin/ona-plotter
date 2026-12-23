@@ -27,6 +27,18 @@ public class ToastCommandsTests
     }
 
     [Test]
+    public async Task A_Refused_Write_Tells_The_Servers_Reason()
+    {
+        var toasts = new FakeToastService();
+
+        bool done = await toasts.CommandAsync("Save note",
+            () => Task.FromResult(ResourceWriteResult<SignalkNote>.Refused("read only")), success: "Saved");
+
+        await Assert.That(done).IsFalse();
+        await Assert.That(toasts.Shown).IsEquivalentTo([(ToastLevel.Error, "Save note failed: read only")]);
+    }
+
+    [Test]
     public async Task A_Command_That_Throws_Is_One_Error()
     {
         var toasts = new FakeToastService();

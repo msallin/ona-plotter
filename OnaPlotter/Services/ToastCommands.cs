@@ -7,8 +7,9 @@ namespace OnaPlotter.Services;
 /// also has to say what state things are in now tells that itself.</summary>
 public static class ToastCommands
 {
-    /// <summary>Runs a server command; one that is refused, gets
-    /// no answer or throws becomes one error toast. Returns whether it succeeded.</summary>
+    /// <summary>Runs a server command; one that is refused, gets no answer,
+    /// is cancelled or throws becomes one error toast. Returns whether it
+    /// succeeded.</summary>
     /// <param name="toasts">Tells the helm.</param>
     /// <param name="what">The command as the helm knows it; the error toast
     /// starts with it.</param>
