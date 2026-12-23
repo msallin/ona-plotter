@@ -39,11 +39,10 @@ public sealed class SignalkVesselNamesSeeder
     /// <see cref="AisStore"/>. Best-effort: a failure (logged by
     /// <see cref="ResourceHttp"/>) leaves names to trickle in via live
     /// deltas instead. True when it named a target the store tracked
-    /// without a name.
+    /// without a name; null when the tree could not be read.
     /// </summary>
-    public async Task<bool> SeedAsync(CancellationToken ct)
+    public async Task<bool?> SeedAsync(CancellationToken ct)
     {
-        bool hasNamed = false;
         try
         {
             var url = _baseUrl.Combine("/signalk/v1/api/vessels");
@@ -51,13 +50,14 @@ public sealed class SignalkVesselNamesSeeder
             if (!result.Success)
             {
                 _logger.LogDebug("vessels endpoint {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
-                return false;
+                return null;
             }
 
             var root = result.Value;
-            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (root.ValueKind != JsonValueKind.Object) return null;
 
             int seeded = 0;
+            bool hasNamed = false;
             foreach (var vesselProp in root.EnumerateObject())
             {
                 if (ct.IsCancellationRequested) break;
@@ -73,9 +73,9 @@ public sealed class SignalkVesselNamesSeeder
             }
             if (seeded > 0)
                 _logger.LogInformation("Seeded static data for {Count} vessels from REST snapshot", seeded);
+            return hasNamed;
         }
-        catch (OperationCanceledException) { }
-        return hasNamed;
+        catch (OperationCanceledException) { return null; }
     }
 
     /// <summary>

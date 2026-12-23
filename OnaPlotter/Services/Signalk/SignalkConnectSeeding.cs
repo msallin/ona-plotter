@@ -113,8 +113,10 @@ internal sealed class SignalkConnectSeeding
             try
             {
                 await Task.Delay(wait, _time, ct);
-                bool isWorthReadingSoon = !_ais.HasUnnamedAisVessels() || await _vesselNames.SeedAsync(ct);
-                wait = isWorthReadingSoon ? VesselNamesFirstWait : Longer(wait);
+                bool? isWorthReadingSoon = !_ais.HasUnnamedAisVessels() ? true : await _vesselNames.SeedAsync(ct);
+                // A failed read (null) says nothing about the names the
+                // server has: the wait stays.
+                if (isWorthReadingSoon is { } soon) wait = soon ? VesselNamesFirstWait : Longer(wait);
             }
             catch (OperationCanceledException)
             {
@@ -125,7 +127,6 @@ internal sealed class SignalkConnectSeeding
             {
                 // A transient failure (network blip, REST 5xx) must not
                 // end the re-seed for the rest of the session.
-                wait = Longer(wait);
                 _logger.LogWarning(ex,
                     "Periodic AIS-name re-seed failed; will retry on next interval");
             }
