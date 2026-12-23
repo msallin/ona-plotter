@@ -53,8 +53,14 @@ public sealed class ResourceMirror<T>(
         if (gone.Count == 0) return gone;
 
         Items.RemoveAll(item => gone.Contains(getId(item)));
-        foreach (var id in gone)
+        foreach (var id in gone.ToArray())
         {
+            // Created again while an earlier one was taken off the chart.
+            if (lookup(id) is not null)
+            {
+                gone.Remove(id);
+                continue;
+            }
             try { await drop(id); }
             catch (Exception ex) { report(ex, $"Drop {what} {id}"); }
         }

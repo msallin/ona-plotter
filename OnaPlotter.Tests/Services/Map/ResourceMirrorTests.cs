@@ -18,11 +18,14 @@ public class ResourceMirrorTests
         drop: id => OnChart(id, $"drop {id}"),
         report: (_, action) => _reports.Add(action));
 
+    /// <summary>What happens while the chart is still at a call.</summary>
+    private readonly Dictionary<string, Func<Task>> _then = [];
+
     private Task OnChart(string id, string what)
     {
         if (_refused.Contains(id)) return Task.FromException(new InvalidOperationException("refused"));
         _chart.Add(what);
-        return Task.CompletedTask;
+        return _then.GetValueOrDefault(what)?.Invoke() ?? Task.CompletedTask;
     }
 
     private void Store(params Item[] items)
@@ -77,6 +80,24 @@ public class ResourceMirrorTests
         await Assert.That(Names).IsEqualTo("A2");
         await Assert.That(_chart).IsEquivalentTo(["draw a A2"]);
         await Assert.That(gone).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Id_Created_Again_While_Its_Removal_Batch_Runs_Stays()
+    {
+        Load(new("a", "A"), new("b", "B"));
+        _store.Clear();
+        _then["drop a"] = () =>
+        {
+            Store(new Item("b", "B2"));
+            return _mirror.ApplyChangedAsync(["b"], _store.GetValueOrDefault);
+        };
+
+        var gone = await _mirror.ApplyRemovedAsync(["a", "b"], _store.GetValueOrDefault);
+
+        await Assert.That(Names).IsEqualTo("B2");
+        await Assert.That(_chart).IsEquivalentTo(["drop a", "draw b B2"]);
+        await Assert.That(gone).IsEquivalentTo(["a"]);
     }
 
     [Test]
