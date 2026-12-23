@@ -100,6 +100,48 @@ public class AuthHandlerTests
         await Assert.That(kv.Get("auth.token.v1")).IsNull();
     }
 
+    // A login lands while a request is out, sent without a token (null) or
+    // with the one before: its 401 says nothing about the new login.
+    [Test]
+    [Arguments(null)]
+    [Arguments("jwt-old")]
+    public async Task A_Late_401_Keeps_A_Login_Made_Meanwhile(string? sentWith)
+    {
+        var kv = new InMemoryKv();
+        var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var expires = time.GetUtcNow().UtcDateTime.AddHours(1);
+        var store = new TokenStore(kv, time);
+        if (sentWith is not null) await store.SetAsync(sentWith, expires, persist: true);
+        var inner = new CapturingHandler(_ =>
+        {
+            store.SetAsync("jwt-new", expires, persist: true).GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        });
+
+        using var client = new HttpClient(new AuthHandler(store) { InnerHandler = inner });
+        await client.GetAsync("http://t.local/api");
+
+        await Assert.That(inner.LastRequest!.Headers.Authorization?.Parameter).IsEqualTo(sentWith);
+        await Assert.That(store.Token).IsEqualTo("jwt-new");
+        await Assert.That(kv.Get("auth.token.v1")).IsEqualTo("jwt-new");
+    }
+
+    // An expired token is not sent, so the 401 is an anonymous request's.
+    [Test]
+    public async Task A_401_Clears_An_Expired_Token()
+    {
+        var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var store = new TokenStore(new InMemoryKv(), time);
+        await store.SetAsync("jwt-old", time.GetUtcNow().UtcDateTime.AddHours(1), persist: true);
+        time.Advance(TimeSpan.FromHours(2));
+        var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        using var client = new HttpClient(new AuthHandler(store) { InnerHandler = inner });
+        await client.GetAsync("http://t.local/api");
+
+        await Assert.That(store.Token).IsNull();
+    }
+
     [Test]
     public async Task Non_401_Response_Leaves_Token_Intact()
     {
