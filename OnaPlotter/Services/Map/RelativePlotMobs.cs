@@ -14,15 +14,14 @@ namespace OnaPlotter.Services.Map;
 /// and <see cref="SignalkWaypoint.IsMobActive"/>), the pin the chart
 /// draws; MobService seeds it locally the moment the button is pressed,
 /// offline included;</description></item>
-/// <item><description>a showing <c>notifications.mob.*</c> entry, which is
+/// <item><description>a showing MOB notification (<see cref="MobPath"/>), which is
 /// how a MOB raised on another plotter can arrive before its waypoint
 /// does, with or without a position.</description></item>
 /// </list>
 /// <para><b>One entry per person.</b> A notification is the same MOB as a
 /// waypoint whose <see cref="SignalkWaypoint.MobAlarmId"/> names it (its
 /// id, or its path's last segment, <c>notifications.mob.&lt;id&gt;</c>).
-/// Only when the ids can't tell (the waypoint carries none, or the
-/// notification has neither) is a notification within
+/// Only when the waypoint names none is a notification within
 /// <see cref="SamePlaceMeters"/> of a waypoint taken for it, and each pin
 /// stands for one notification at most. Two people in the water close
 /// together each keep their own entry and elapsed time.
@@ -85,12 +84,11 @@ public static class RelativePlotMobs
     private static bool IsActiveMob(SignalkWaypoint wp) => wp.IsMob && wp.IsMobActive;
 
     /// <summary>True when an active MOB waypoint already stands for the
-    /// notification: by id, else (no id link possible) by place, a pin not
+    /// notification: by id, else by place, a pin without an id not
     /// <paramref name="taken"/> by another notification already; a place
     /// match takes the pin.</summary>
     private static bool IsPinned(ServerNotification n, IReadOnlyList<SignalkWaypoint> waypoints, Span<bool> taken)
     {
-        // "notifications.mob.abc" -> "abc".
         var pathId = MobPath.KeySpanOf(n.Path);
         for (int i = 0; i < waypoints.Count; i++)
         {
@@ -104,7 +102,7 @@ public static class RelativePlotMobs
             var wp = waypoints[i];
             if (!IsActiveMob(wp) || wp.Latitude is not double wLat || wp.Longitude is not double wLon) continue;
             // A waypoint linked to another alarm is another person.
-            if (wp.MobAlarmId is { Length: > 0 } && (n.Id is not null || pathId.Length > 0)) continue;
+            if (wp.MobAlarmId is { Length: > 0 }) continue;
             if (taken[i] || GeoMath.HaversineMeters(wLat, wLon, lat, lon) > SamePlaceMeters) continue;
             taken[i] = true;
             return true;

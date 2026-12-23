@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// Pins the Map page's MOB button state (<see cref="Map.AnyMobShowing"/>):
-/// a showing <c>notifications.mob.*</c> entry lights it, one hidden by an
+/// a showing MOB notification lights it, one hidden by an
 /// acknowledge does not, and other paths never do.
 /// </summary>
 public class MapMobActiveTests
@@ -19,10 +19,12 @@ public class MapMobActiveTests
     }
 
     [Test]
-    public async Task ShowingMob_IsActive()
+    [Arguments("notifications.mob.abc")]
+    [Arguments("notifications.mob")]
+    public async Task ShowingMob_IsActive(string path)
     {
         var s = new ServerNotificationStore();
-        s.Apply("notifications.mob.abc", "emergency", "MOB", status: Status(false));
+        s.Apply(path, "emergency", "MOB", status: Status(false));
         await Assert.That(Map.AnyMobShowing(s.Active)).IsTrue();
     }
 

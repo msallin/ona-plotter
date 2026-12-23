@@ -469,6 +469,7 @@ public class SignalkSelfDeltaRoutingTests
 
     [Test]
     [Arguments("notifications.mob.a", 54.5)]
+    [Arguments("notifications.mob", 54.5)]
     [Arguments("notifications.collision.a", 54.6)]
     public async Task Mob_IsWhereThePlotterThatRaisedItSays_NotWhereTheBoatWas(string path, double latitude)
     {

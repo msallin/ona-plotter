@@ -122,11 +122,13 @@ public class RelativePlotMobsTests
     }
 
     [Test]
-    public async Task A_Second_Alarm_Near_A_Pin_Linked_To_Another_Alarm_Is_Another_Person()
+    [Arguments("notifications.mob.b", "b")]
+    [Arguments("notifications.mob", null)]
+    public async Task A_Second_Alarm_Near_A_Pin_Linked_To_Another_Alarm_Is_Another_Person(string path, string? id)
     {
         var (nearLat, nearLon) = Offset(10);
         var plot = Collect([Waypoint("wp-a", Lat + 0.01, Lon, alarmId: "a")],
-            Store(("notifications.mob.b", "b", nearLat, nearLon, null)));
+            Store((path, id, nearLat, nearLon, null)));
 
         await Assert.That(plot.Mobs.Length).IsEqualTo(2);
     }

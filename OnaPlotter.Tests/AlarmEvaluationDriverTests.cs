@@ -118,7 +118,7 @@ public class AlarmEvaluationDriverTests
         // ServerNotificationStore.Reset (WS disconnect) raises no event.
         // The banner must still clear on the next timer tick.
         using var f = NewFixture();
-        f.Notifications.Apply("notifications.mob", "emergency", "MOB");
+        f.Notifications.Apply("notifications.fire", "emergency", "Fire");
         await Assert.That(f.Manager.AllActiveAlarms.Count).IsEqualTo(1);
 
         f.Notifications.Reset();
