@@ -2351,7 +2351,7 @@
             // snapshot.
             if (_anchorSync is not null) await _anchorSync.SyncAsync(Data);
 
-            await _anchor.FollowServerAsync(ShapeEditing);
+            await _anchor.FollowServerAsync();
 
             // Anchor state transitions narrow the CPA classifier on
             // the next AIS push tick (AisLayerController reads

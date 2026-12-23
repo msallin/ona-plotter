@@ -18,7 +18,8 @@ public partial class Map
 
     private void CreateAnchorFlow() => _anchor = new AnchorWatchFlow(
         AnchorAlarmApi, SignalkClient, AnchorDrop, StopFlow, Settings, Toasts,
-        notify: ShowAnchorNotice, render: () => InvokeAsync(StateHasChanged));
+        notify: ShowAnchorNotice, render: () => InvokeAsync(StateHasChanged),
+        isOtherEditOpen: () => ShapeEditing);
 
     private void AttachAnchor(IMapAnchorJs chart)
     {

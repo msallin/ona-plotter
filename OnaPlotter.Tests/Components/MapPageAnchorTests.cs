@@ -1,5 +1,6 @@
 using System.Net;
 using Bunit;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Js;
@@ -542,6 +543,21 @@ public class MapPageAnchorTests
     }
 
     [Test]
+    public async Task A_Set_That_Comes_After_Its_Panel_Closed_Sends_Nothing()
+    {
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Gl, []);
+        await using var _ = page;
+        var set = page.Cut.FindComponent<AnchorEditPanel>().Instance.OnSetRadius;
+        await page.ReceiveAsync(Self, ("navigation.anchor.position", "null"));
+        await page.Until(() => !HasPanel(page));
+
+        await page.Cut.InvokeAsync(() => set.InvokeAsync(new(75, FromAuto: false)));
+
+        await Assert.That(writes).IsEmpty();
+        await Assert.That(Messages(page)).Contains("Anchor was raised by another plotter or the server - panel closed");
+    }
+
+    [Test]
     public async Task A_Closed_Panel_Stays_Closed_For_Its_Pin_And_Returns_For_Another()
     {
         var (page, _) = await FirstArmAsync(MapEngineKind.Gl, []);
@@ -705,6 +721,61 @@ public class MapPageAnchorTests
 
         await Assert.That(writes.Single()).Contains(MaxRadius);
         await page.Until(() => page.LastLeafletCall(Handle) is [false]);
+    }
+
+    [Test]
+    public async Task A_Drag_To_No_Position_Is_No_Move_And_The_Radius_Is_Set()
+    {
+        var (page, writes) = await AdjustAsync(MapEngineKind.Leaflet, []);
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page, double.NaN);
+
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Move_Answered_After_The_Anchor_Was_Raised_Elsewhere_Sets_No_Radius()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await FirstArmAsync(MapEngineKind.Leaflet, new() { [Position] = () => answer.Task });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await DragAsync(page);
+        var setting = PressAsync(page, ".anchor-edit-set");
+        await page.ReceiveAsync(Self, ("navigation.anchor.position", "null"));
+        await page.Until(() => !HasPanel(page));
+
+        answer.SetResult(Done());
+        await setting;
+
+        await Assert.That(writes.Single()).Contains(Position);
+        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await Assert.That(Messages(page)).Contains("Anchor was raised by another plotter or the server - panel closed");
+        await page.Until(() => page.LastLeafletCall(Handle) is [false]);
+    }
+
+    [Test]
+    public async Task An_Edit_Started_While_A_Panel_Closes_Keeps_The_Strip()
+    {
+        var (page, _) = await AdjustAsync(MapEngineKind.Leaflet, []);
+        await using var __ = page;
+        await DragAsync(page);
+        var closing = page.HoldLeaflet(Handle);
+        await page.ReceiveAsync(Self, Radius("null"));
+        await page.Until(() => page.LastLeafletCall(Handle) is [false]);
+        await StartEditAsync(page);
+
+        await page.Cut.InvokeAsync(() => closing.SetVoidResult());
+        await ReceiveAndHandleAsync(page);
+
+        await Assert.That(HasPanel(page)).IsFalse();
+        await EndEditAsync(page);
+        await page.ReceiveAsync(Self, Boat);
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
     }
 
     [Test]
