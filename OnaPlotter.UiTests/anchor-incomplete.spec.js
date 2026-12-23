@@ -618,16 +618,7 @@ async function recordAnchorPuts(page) {
     return puts;
 }
 
-/** Makes the app take this browser for a fast client, so the chart
- * draws SVG paths a test can measure. A runner with 4 cores or fewer
- * reads as Pi-class and the chart draws on one canvas instead. */
-async function forceSvgChart(page) {
-    await page.addInitScript(() =>
-        Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => 8 }));
-}
-
-/** On-screen diameter (px) of the anchor's watch ring, 0 without one.
- * Needs forceSvgChart. */
+/** On-screen diameter (px) of the anchor's watch ring, 0 without one. */
 const ringDiameter = page => page.evaluate(ring =>
     document.querySelector(ring)?.getBBox().width ?? 0, feature(FEATURE.anchorRing));
 
@@ -751,7 +742,6 @@ test('a Set the server answers with its old radius leaves the server radius draw
     test.skip(EXPECTED_ENGINE !== ENGINE.leaflet, 'reads the SVG ring; anchor-gl.spec.js looks at the GL one');
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await forceSvgChart(page);
     await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
     const puts = await recordAnchorPuts(page);
 

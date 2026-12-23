@@ -1,8 +1,11 @@
 // Basic smoke test: walk every page, open every top-level panel, and
 // assert the Blazor error UI never shows and no page errors surface.
 
-import { test, expect } from './fixtures.js';
+import { test, expect, SLOW_CLIENT_CORES } from './fixtures.js';
 import { collectErrors, layoutWired, waitForMapReady, watchNetwork } from './helpers.js';
+
+// Leaflet as a Pi runs it, its lines on a canvas.
+test.use({ leafletCores: SLOW_CLIENT_CORES });
 
 // Relative paths so they compose with BASE_URL's subpath
 // (e.g. https://openplotter.local/signalk-onaplotter/). Mirrors every
