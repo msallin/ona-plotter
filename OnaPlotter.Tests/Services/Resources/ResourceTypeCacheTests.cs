@@ -163,7 +163,8 @@ public class ResourceTypeCacheTests
             "test",
             NullLogger<ResourceTypeCache<Entry>>.Instance,
             (a, b) => a.Name == b.Name);
-        cache.Apply("a", new Entry("a", "Alpha"));
+        var first = new Entry("a", "Alpha");
+        cache.Apply("a", first);
 
         var changed = new List<string>();
         cache.Changed += changed.Add;
@@ -172,7 +173,7 @@ public class ResourceTypeCacheTests
         cache.Apply("a", new Entry("a", "Alpha"));
 
         await Assert.That(changed).IsEmpty();
-        await Assert.That(cache.Get("a")?.Name).IsEqualTo("Alpha");
+        await Assert.That(cache.Get("a")).IsSameReferenceAs(first);
     }
 
     [Test]
