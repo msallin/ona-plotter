@@ -223,12 +223,7 @@ public sealed class SignalkChart
         _renderKind = ClassifyRenderKind(_type, _format, tileUrl);
         _isOverlay = ClassifyOverlay(_identifier, _type, tileUrl);
         _classified = true;
-        ClassificationCount++;
     }
-
-    /// <summary>How often this chart's descriptor has been classified, so
-    /// tests can pin "once per descriptor change, not once per read".</summary>
-    internal int ClassificationCount { get; private set; }
 
     private static ChartRenderKind ClassifyRenderKind(string? type, string? format, string? tileUrl)
     {
