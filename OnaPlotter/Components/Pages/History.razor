@@ -560,12 +560,25 @@
         State.ViewMode = viewMode;
     }
 
+    private EngineFallbackHold? _fallbackHold;
+
+    /// <summary>The map engine failed: <paramref name="reload"/> replaces it
+    /// by Leaflet, once no route is being named or saved (asked after every
+    /// render, and both end with one).</summary>
+    private void FallBackWhenNothingIsOpen(Action reload)
+    {
+        _fallbackHold ??= new EngineFallbackHold(() => _routeSaves.Count > 0 || Confirmations.IsPending, Toasts);
+        _fallbackHold.Set(reload);
+        _fallbackHold.Release()?.Invoke();
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        _fallbackHold?.Release()?.Invoke();
         if (!firstRender) return;
         try
         {
-            var map = await MapEngines.CreateHistoryMapAsync(Logger);
+            var map = await MapEngines.CreateHistoryMapAsync(Logger, FallBackWhenNothingIsOpen);
             // The helm left while the module imported: DisposeAsync found
             // no map to release, so release this one here and stop.
             if (_disposed)
@@ -1359,6 +1372,7 @@
         // Removes the map (a teardown error is logged, never thrown),
         // gates the wrapper and releases the module.
         _mapReady.Dispose();
+        _fallbackHold?.Dispose();
         if (_map is not null) await _map.DisposeAsync();
     }
 }

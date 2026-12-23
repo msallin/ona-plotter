@@ -139,6 +139,12 @@ public static class SignalKUrls
     public static string NotificationById(string id) =>
         $"{NotificationsPath}/{Uri.EscapeDataString(id)}";
 
+    /// <summary>GET the value of a notification of this vessel in the
+    /// data model. <paramref name="path"/> comes without
+    /// <c>notifications.</c>.</summary>
+    public static string SelfNotification(string path) =>
+        $"{SelfVesselPath}/notifications/{Uri.EscapeDataString(path).Replace('.', '/')}";
+
     /// <summary>POST /mob - raise a Man Overboard safety alarm. The
     /// server generates the UUID; clients cannot inject one. Body is
     /// <c>{}</c> or <c>{ "message": "..." }</c>; response carries

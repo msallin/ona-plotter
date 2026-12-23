@@ -1,8 +1,10 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Mob;
 
@@ -14,26 +16,29 @@ namespace OnaPlotter.Services.Mob;
 /// <para>Single source of truth for "what MOBs are active": the
 /// store. MobService keeps a small auxiliary map of pending raises
 /// (localId -> persisted PendingRaise + retry timer) so the
-/// reconciliation step knows which entries are local-only and which
-/// have a serverId. After REST success the local synthetic is
-/// removed; the server's path is the canonical entry.</para>
+/// reconciliation step knows which entries are local-only.</para>
 ///
-/// <para>Design alternative considered + rejected: rewrite the
-/// store path-key from notifications.mob.&lt;localId&gt; to
-/// notifications.mob.&lt;serverId&gt; in place on REST success, so
-/// the WS echo lands as an idempotent re-apply on an entry that's
-/// already there. Removes the dual-entry window but requires the
-/// store to grow a "rename path" primitive that doesn't fit the
-/// path-keyed dict shape and that the WS-driven Apply path doesn't
-/// need. The current dual-entry-with-reconciliation approach keeps
-/// the store API minimal at the cost of one extra Clear per
-/// successful raise - acceptable.</para>
+/// <para>The raise goes to the synthetic's own path,
+/// <c>notifications.mob.&lt;localId&gt;</c>: the server's entry replaces
+/// the synthetic in place, a repeated POST lands where the first one
+/// did, and a cancel finds whatever arrived there without knowing the
+/// alarm's id, which the server makes up per POST. A server that refuses
+/// that request gets the MOB through <c>/notifications/mob</c>, which
+/// names the path after the alarm id. That entry is a twin of the
+/// synthetic until <see cref="ReconcileMobPath"/> drops the latter.</para>
 ///
 /// <para>Persistence: the pending-raise queue is written to
 /// localStorage (key <c>mob.pendingRaise.v1</c>) so an offline
 /// emit survives a reload. On <see cref="InitializeAsync"/>, the
 /// queue is replayed and the server's active list is pulled to
 /// recover MOBs raised before this plotter was around.</para>
+///
+/// <para><b>Link loss</b>: every MOB stays up while the link is down.
+/// Only the server's explicit word that its state is normal ends one
+/// that was not cancelled here. A list without it proves nothing: the
+/// server forgets every alarm when it restarts. The other way round, a
+/// MOB cancelled here does not arm again, whatever the server still
+/// reports (<see cref="RefuseMob"/>).</para>
 ///
 /// <para><b>Offline-resilient paired waypoint</b>: the persistent
 /// MOB chart pin (the waypoint composed alongside the notification)
@@ -49,7 +54,8 @@ namespace OnaPlotter.Services.Mob;
 /// record carries <see cref="PendingRaise.WaypointPostPending"/> +
 /// <see cref="PendingRaise.WaypointId"/> so a reload mid-retry
 /// resumes the loop on the next session via
-/// <see cref="InitializeAsync"/>. Helm sees one toast on the first
+/// <see cref="InitializeAsync"/>; a <see cref="PendingPin"/> carries
+/// the pin until the MOB ends. Helm sees one toast on the first
 /// failure ("MOB chart pin queued (offline)...") and no further
 /// noise; the chart marker appears as soon as the PUT lands.</para>
 /// </summary>
@@ -57,6 +63,8 @@ public sealed class MobService : IMobService, IDisposable
 {
     private const string StorageKey = "mob.pendingRaise.v1";
     private const string ClearStorageKey = "mob.pendingClear.v1";
+    private const string PinStorageKey = "mob.pendingPin.v1";
+    private const string KnownStorageKey = "mob.active.v1";
     internal const string MobPathPrefix = "notifications.mob.";
 
     /// <summary>Default banner copy when the helm doesn't pass an
@@ -81,7 +89,7 @@ public sealed class MobService : IMobService, IDisposable
 
     private readonly INotificationsApi _api;
     private readonly ServerNotificationStore _store;
-    private readonly IKeyValueStore _kv;
+    private readonly RecordSaver _saver;
     private readonly ResolvedPositionStore _resolvedPositions;
     private readonly TimeProvider _time;
     private readonly ILogger<MobService> _logger;
@@ -150,13 +158,14 @@ public sealed class MobService : IMobService, IDisposable
     private readonly Dictionary<string, LiveWaypointCreate> _waypointCreates =
         new(StringComparer.Ordinal);
 
-    /// <summary>Makes "check the MOB has not ended, then send the
-    /// mobAlarmId rewrite" atomic against <see cref="CancelWaypointCreate"/>.
-    /// A clear therefore either stops the rewrite before it is sent, or
-    /// finds it sent and waits for it (see
-    /// <see cref="WaypointWritesSettledAsync"/>). Blazor WASM is
-    /// single-threaded; the lock keeps the guarantee on a thread pool too.</summary>
-    private readonly Lock _rewriteGate = new();
+    /// <summary>What happened at each MOB path of this session, by the
+    /// path's tail: one small entry per MOB.</summary>
+    private readonly Dictionary<string, PathState> _paths = new(StringComparer.Ordinal);
+    private int _changeCount;
+
+    /// <summary>How long after it was sent a POST may still land. Well
+    /// above the HTTP client timeout.</summary>
+    internal static readonly TimeSpan PostLandBound = TimeSpan.FromSeconds(30);
 
     /// <summary>How long a clear waits for an in-flight mobAlarmId
     /// rewrite before sending its deactivate anyway. Well above the
@@ -174,6 +183,22 @@ public sealed class MobService : IMobService, IDisposable
     /// this plotter's banner whichever page the helm is on).</summary>
     private readonly ISignalkClient _signalk;
     private bool _wasConnected;
+
+    /// <summary>Counts link edges, so an answer from before one is known
+    /// to be from before it.</summary>
+    private int _linkEpoch;
+
+    /// <summary>The <see cref="_linkEpoch"/> in which the server last gave
+    /// its list.</summary>
+    private int _listedEpoch = -1;
+
+    /// <summary>Completed, and replaced, to cut every backoff wait short.
+    /// See <see cref="BackoffAsync"/>.</summary>
+    private TaskCompletionSource _retryNow = new();
+
+    /// <summary>Set while <see cref="RetryListAsync"/> runs.</summary>
+    private bool _retryingList;
+    private readonly CancellationTokenSource _lifetime = new();
 
     /// <summary>Last reconcile-on-reconnect Task (or null if none has
     /// fired yet). Exposed internally so tests can <c>await</c> the
@@ -207,7 +232,8 @@ public sealed class MobService : IMobService, IDisposable
     {
         _api = api;
         _store = store;
-        _kv = kv;
+        _saver = new RecordSaver(kv, (key, ex) =>
+            logger.LogWarning(ex, "[mob] could not save {Key}; a reload will not resume it", key));
         _resolvedPositions = resolvedPositions;
         _time = time;
         _logger = logger;
@@ -218,14 +244,15 @@ public sealed class MobService : IMobService, IDisposable
 
         // Reconciliation: when any notifications.mob.* path mutates in
         // the store - WS echo from the server, our own synthetic, or
-        // a clear - ReconcileMobPath checks if a pending raise's
-        // recorded serverId matches the path and, if so, tears down
-        // the local synthetic so the helm sees one banner / one marker.
+        // a clear - ReconcileMobPath checks if it is the server's entry
+        // for a pending raise and, if so, retires the raise.
         // Also serves the alarm-pipeline wake-up: MainLayout
         // subscribes to the same OnPathChanged and re-evaluates, so
         // the synthetic path triggers banner + audio without a
         // dedicated callback.
         _store.OnPathChanged += ReconcileMobPath;
+        _store.RefuseMob = RefuseMob;
+        _store.MobOver = EndMob;
 
         // Connection-edge reconcile lives here rather than on a page so
         // MOB safety doesn't depend on page lifecycle: a reload on Wind /
@@ -245,9 +272,15 @@ public sealed class MobService : IMobService, IDisposable
     {
         if (_disposed) return;
         bool nowConnected = _signalk.IsConnected;
+        if (nowConnected != _wasConnected)
+        {
+            _linkEpoch++;
+            ForgetDismissals();
+        }
         bool transitionedToConnected = !_wasConnected && nowConnected;
         _wasConnected = nowConnected;
         if (!transitionedToConnected) return;
+        RetryNow();
         LastReconcileTask = ReconcileOnReconnectAsync();
     }
 
@@ -257,11 +290,33 @@ public sealed class MobService : IMobService, IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[mob] reconcile-on-reconnect failed");
+            _ = RetryListAsync();
         }
     }
 
+    /// <summary>Waits before the given attempt; the first goes out at
+    /// once. Returns the attempt to count from: 0 when
+    /// <see cref="RetryNow"/> ended the wait. <paramref name="retryNow"/>
+    /// is <see cref="_retryNow"/>'s task from before the previous attempt,
+    /// so a link that came up while that one was failing counts too.
+    /// Never throws; the caller checks <paramref name="ct"/>.</summary>
+    private async Task<int> BackoffAsync(int attempt, Task retryNow, CancellationToken ct)
+    {
+        if (attempt == 0) return 0;
+        await retryNow.WaitAsync(BackoffSchedule[Math.Min(attempt, BackoffSchedule.Length) - 1], _time, ct)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return retryNow.IsCompleted ? 0 : attempt;
+    }
+
+    private void RetryNow()
+    {
+        var waiting = _retryNow;
+        _retryNow = new TaskCompletionSource();
+        waiting.SetResult();
+    }
+
     /// <inheritdoc/>
-    public async Task<string> RaiseAsync(
+    public Task<string> RaiseAsync(
         string? message, double? latitude, double? longitude,
         CancellationToken ct = default)
     {
@@ -277,52 +332,47 @@ public sealed class MobService : IMobService, IDisposable
 
         // Inject the synthetic notification BEFORE the REST call so
         // the alarm banner + chart marker fire even when the
-        // network is down. The same store path is what the WS echo
-        // would land at; we drop it on REST success so the
-        // server's canonical entry can take over.
-        bool stored = _store.Apply(path, "emergency", msg, localId, status, latitude, longitude);
-        // OnPathChanged fires synchronously inside Apply; the alarm-
-        // pipeline subscriber wakes the banner + audio pipeline
-        // without a separate callback (the same way a WS-driven
-        // delta would).
-
-        // Track + persist the pending raise so a reload mid-retry
-        // resumes where it left off.
+        // network is down. The server's entry replaces it.
+        // The pending raise is in place first: it is what marks the path
+        // as ours rather than the server's.
         var raisedAtUtc = _time.GetUtcNow().UtcDateTime;
         var raise = new PendingRaise(
             LocalId: localId,
             Message: msg,
             Latitude: latitude,
             Longitude: longitude,
-            AttemptCount: 0,
             RaisedAtUtc: raisedAtUtc);
         var live = new LivePending(raise, new CancellationTokenSource());
         _pending[localId] = live;
-        await PersistPendingAsync(ct);
-        // Disposed during the write: Dispose has already cancelled and
-        // dropped everything it knew about, so work started now would
-        // run with nothing left to stop it.
-        if (_disposed) return localId;
+        // OnPathChanged fires synchronously inside Apply; the alarm-
+        // pipeline subscriber wakes the banner + audio pipeline
+        // without a separate callback (the same way a WS-driven
+        // delta would).
+        _store.Apply(path, "emergency", msg, localId, status, latitude, longitude);
+
+        // Persisted so a reload mid-retry goes on with it.
+        PersistPending();
 
         // Pair the alarm with a persistent MOB waypoint. Best-effort:
         // alarm path is independent of the waypoint - a waypoint POST
         // failure (offline, server reject, ...) does NOT abort the
         // notification side. Registered in _waypointCreates BEFORE
-        // Task.Run schedules the loop so the loop's success path always
-        // finds it for the mobAlarmId rewrite. Skipped when no position
-        // is available (the waypoint needs lat/lon).
+        // the loop starts so the loop's success path always
+        // finds it. Skipped when no position is available (the waypoint
+        // needs lat/lon).
         if (latitude is double mobLat && longitude is double mobLon)
         {
-            StartWaypointCreate(localId, mobLat, mobLon, raisedAtUtc);
+            StartWaypointCreate(new PendingPin(
+                localId, Guid.NewGuid().ToString(), PinName(raisedAtUtc), mobLat, mobLon, raisedAtUtc));
         }
 
         // Background retry. The CTS is the loop's exit signal
         // (echo arrival, explicit cancel, dispose). The Task is
         // captured so tests can await it - production callers
         // ignore the handle.
-        live.Loop = Task.Run(() => RunRaiseLoopAsync(raise, live.Cts.Token));
+        live.Loop = RunRaiseLoopAsync(live);
 
-        return localId;
+        return Task.FromResult(localId);
     }
 
     /// <summary>Create the MOB-paired waypoint. Self-retrying with
@@ -337,47 +387,20 @@ public sealed class MobService : IMobService, IDisposable
     /// resources-api accepts PUT-on-not-yet-existing as create, so a
     /// retry that lands after the server already received the first
     /// attempt just overwrites in place rather than minting a duplicate
-    /// pin. Persisted on <see cref="PendingRaise.WaypointId"/> +
-    /// <see cref="PendingRaise.WaypointPostPending"/> so a reload
-    /// mid-retry resumes the loop on the next session via
-    /// <see cref="InitializeAsync"/>.</para>
+    /// pin. Persisted, on the <see cref="PendingRaise"/> and as
+    /// <see cref="PendingPin"/>, so a reload mid-retry resumes the loop on
+    /// the next session via <see cref="InitializeAsync"/>.</para>
     ///
     /// <para>Returns the in-memory <see cref="SignalkWaypoint"/> once
     /// the PUT lands; null on cancellation. Records that waypoint on
     /// <paramref name="create"/> before the first PUT, so a clear can
     /// deactivate it even after the pending raise that also holds its id
-    /// was retired.</para></summary>
-    private async Task<SignalkWaypoint?> CreateMobWaypointAsync(string localId, double lat, double lon,
-        DateTime raisedAtUtc, LiveWaypointCreate create)
+    /// was retired. A pin an earlier session already created is not PUT
+    /// again.</para></summary>
+    private async Task<SignalkWaypoint?> CreateMobWaypointAsync(LiveWaypointCreate create)
     {
         var ct = create.Cts.Token;
-
-        // Resolve / persist the waypoint id + name up front so a
-        // cancel mid-retry leaves a replayable record. On the first
-        // call we generate a fresh Guid; on InitializeAsync replay
-        // the values are already populated and we re-use them.
-        string waypointId;
-        string name;
-        if (_pending.TryGetValue(localId, out var live0)
-            && live0.Raise.WaypointId is { Length: > 0 } existingId
-            && live0.Raise.WaypointName is { Length: > 0 } existingName)
-        {
-            // Replay path: keep the same id (idempotent PUT) and
-            // the same helm-time-of-drop name so the chart label
-            // matches what the helm originally saw.
-            waypointId = existingId;
-            name = existingName;
-        }
-        else
-        {
-            waypointId = Guid.NewGuid().ToString();
-            // Local time (helm clock) so the helm reads "MOB: 14:32:07"
-            // matching their watch, from the same instant as createdAt so
-            // the name and the chart label's "MOB HH:MM:SS" agree. The
-            // TimeProvider's zone lets unit tests pin a non-UTC offset.
-            var raisedLocal = TimeZoneInfo.ConvertTimeFromUtc(raisedAtUtc, _time.LocalTimeZone);
-            name = FormattableString.Invariant($"MOB: {raisedLocal:HH:mm:ss}");
-        }
+        var (localId, waypointId, name, lat, lon, raisedAtUtc, serverId, created, rewritten) = create.Pin;
 
         // Stamp the id + WaypointPostPending on the pending raise
         // BEFORE the first PUT attempt so a process crash between
@@ -390,15 +413,11 @@ public sealed class MobService : IMobService, IDisposable
             {
                 WaypointId = waypointId,
                 WaypointName = name,
-                WaypointPostPending = true,
+                WaypointPostPending = !created,
             };
-            await PersistPendingAsync(CancellationToken.None);
         }
-        // Cleared (or disposed) during that write: the clear found no
-        // waypoint to deactivate, so seeding an active pin now would
-        // leave one in the cache that nothing ever flips. Leaving
-        // create.Waypoint null also tells a remote clear no PUT was sent.
-        if (ct.IsCancellationRequested) return null;
+        PersistPending();
+        PersistPins();
 
         // Build the in-memory wp once - same instance returned on
         // success and stamped on live.CreatedWaypoint so ClearAsync's
@@ -415,9 +434,20 @@ public sealed class MobService : IMobService, IDisposable
             CreatedAt = raisedAtUtc,
             IsMob = true,
             IsMobActive = true,
-            MobAlarmId = localId,
+            MobAlarmId = rewritten ? serverId : localId,
         };
         create.Waypoint = wp;
+        if (created)
+        {
+            if (_resources.GetWaypoint(waypointId) is null)
+            {
+                // Shown until the server's pins are read. The server had
+                // it, so it goes if they do not hold it.
+                _resources.ApplyLocal(wp);
+                _resources.ConfirmLocal(waypointId);
+            }
+            return wp;
+        }
 
         // Local-first: seed the waypoint into the resource cache BEFORE
         // the first PUT attempt so the chart renders the MOB pin
@@ -431,37 +461,22 @@ public sealed class MobService : IMobService, IDisposable
         // dedups against this entry - one Changed event per genuine diff.
         _resources.ApplyLocal(wp);
 
-        // Backoff loop. Same schedule as RunRaiseLoopCoreAsync so the
+        // Backoff loop. Same schedule as RunRaiseLoopAsync so the
         // helm sees the alarm + chart pin land at consistent moments
         // when offline-raise reconnects (1s, 2s, 5s, 10s, 30s, then
         // 60s steady-state). First attempt is immediate.
-        int attempt = 0;
-        while (!ct.IsCancellationRequested)
+        bool toasted = false;
+        var retryNow = _retryNow.Task;
+        for (int attempt = 0; ; attempt++)
         {
-            // Honour helm-clear-while-still-creating: if ClearAsync
-            // marked ClearRequested, we don't need to bother the
-            // server with this PUT - the deferred-clear path will
-            // wipe both sides. Bailing here also keeps the server
-            // history clean for an offline-MOB the helm aborted
-            // before reconnect.
-            if (_pending.TryGetValue(localId, out var liveCheck)
-                && liveCheck.Raise.ClearRequested)
-            {
-                return null;
-            }
-
-            if (attempt > 0)
-            {
-                int idx = Math.Min(attempt - 1, BackoffSchedule.Length - 1);
-                try { await Task.Delay(BackoffSchedule[idx], _time, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return null; }
-            }
+            attempt = await BackoffAsync(attempt, retryNow, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return null;
+            retryNow = _retryNow.Task;
 
             ApiResult result;
             try
             {
-                // Not cancellable once sent, for the same reason as the
-                // mobAlarmId rewrite: aborting client-side does not stop
+                // Not cancellable once sent: aborting client-side does not stop
                 // the server applying this isActive=true PUT, so a clear
                 // waits for it to settle (WaypointWritesSettledAsync) and
                 // deactivates afterwards. The HTTP client timeout bounds it.
@@ -474,7 +489,6 @@ public sealed class MobService : IMobService, IDisposable
             {
                 _logger.LogWarning(ex,
                     "[mob] waypoint PUT threw for {WpId}; will retry", waypointId);
-                attempt++;
                 continue;
             }
 
@@ -489,63 +503,72 @@ public sealed class MobService : IMobService, IDisposable
                 _logger.LogInformation(
                     "[mob] waypoint pinned {WaypointId} for {LocalId} (attempt {Attempt})",
                     waypointId, localId, attempt);
+                create.Pin = create.Pin with { Created = true };
                 if (_pending.TryGetValue(localId, out var liveOk))
                 {
                     liveOk.Raise = liveOk.Raise with { WaypointPostPending = false };
                     liveOk.CreatedWaypoint = wp;
-                    await PersistPendingAsync(CancellationToken.None);
                 }
+                PersistPending();
+                PersistPins();
                 return wp;
             }
 
             // Failure: log every attempt at warning level, but only
-            // toast once (on the first attempt) so a long offline
+            // toast once (on the first failure) so a long offline
             // window doesn't spam the helm with "still trying" toasts.
             // The retry continues silently; on success the info-log
             // confirms the pin landed.
             _logger.LogWarning(
                 "[mob] waypoint PUT failed for {WpId} (attempt {Attempt}): {Error}",
                 waypointId, attempt, result.Error ?? "(no body)");
-            if (attempt == 0)
+            if (!toasted)
             {
-                _toasts.Warning(
+                toasted = true;
+                Warn(
                     $"MOB chart pin queued (offline): {result.Error ?? "server unreachable"} - alarm still active, will retry");
             }
-            attempt++;
         }
-        return null;
     }
 
-    /// <summary>Starts <see cref="CreateMobWaypointAsync"/> under its own
-    /// cancellation, tracked in <see cref="_waypointCreates"/>.
-    /// <paramref name="serverId"/> is the raise's server id when already
-    /// known (a reload replaying a raise whose POST landed), so a clear
-    /// by that id can find the create.</summary>
-    private void StartWaypointCreate(string localId, double lat, double lon, DateTime raisedAtUtc,
-        string? serverId = null)
+    /// <summary>Local time (helm clock) so the helm reads "MOB: 14:32:07"
+    /// matching their watch, from the same instant as createdAt so the
+    /// name and the chart label's "MOB HH:MM:SS" agree. The TimeProvider's
+    /// zone lets unit tests pin a non-UTC offset.</summary>
+    private string PinName(DateTime raisedAtUtc)
+    {
+        var raisedLocal = TimeZoneInfo.ConvertTimeFromUtc(raisedAtUtc, _time.LocalTimeZone);
+        return FormattableString.Invariant($"MOB: {raisedLocal:HH:mm:ss}");
+    }
+
+    /// <summary>Starts writing a MOB's pin under its own cancellation,
+    /// tracked in <see cref="_waypointCreates"/>: the create, unless an
+    /// earlier session finished it, and the alarm id rewrite when the
+    /// server id is known already but not on the pin. A pin with nothing
+    /// left to write still shows on the chart and is deactivated when the
+    /// MOB ends, though the server cannot be reached.</summary>
+    private void StartWaypointCreate(PendingPin pin)
     {
         // Callers check after their awaits; this is the backstop, since
         // a create registered after Dispose would never be cancelled.
         if (_disposed) return;
-        var create = new LiveWaypointCreate { ServerId = serverId };
-        _waypointCreates[localId] = create;
-        create.Task = CreateMobWaypointAsync(localId, lat, lon, raisedAtUtc, create);
+        var create = new LiveWaypointCreate { Pin = pin };
+        _waypointCreates[pin.LocalId] = create;
+        create.Task = CreateMobWaypointAsync(create);
+        if (pin is { ServerId: not null, Rewritten: false }) create.Rewrite = RewriteAlarmIdAsync(create, pin.ServerId);
     }
 
-    /// <summary>Ends the waypoint create of a MOB that is over: cancels a
-    /// PUT still in flight or retrying, and stops a mobAlarmId rewrite
-    /// that has not been sent yet (see
-    /// <see cref="UpdateMobAlarmIdWhenCreatedAsync"/>). Returns the
-    /// create so the caller can wait for a rewrite already sent. The CTS
-    /// is left undisposed: it carries no timer, and the rewrite may still
-    /// read its token after this runs.</summary>
+    /// <summary>Ends the waypoint writes of a MOB that is over: a PUT or
+    /// an alarm id rewrite that waits to be sent is given up. Returns the
+    /// create so the caller can wait for one already on the wire
+    /// (<see cref="WaypointWritesSettledAsync"/>). The CTS is left
+    /// undisposed: it carries no timer, and the writes may still read its
+    /// token after this runs.</summary>
     private LiveWaypointCreate? CancelWaypointCreate(string localId)
     {
         if (!_waypointCreates.Remove(localId, out var create)) return null;
-        lock (_rewriteGate)
-        {
-            try { create.Cts.Cancel(); } catch { /* best-effort: a callback threw */ }
-        }
+        try { create.Cts.Cancel(); } catch { /* best-effort: a callback threw */ }
+        PersistPins();
         return create;
     }
 
@@ -558,6 +581,8 @@ public sealed class MobService : IMobService, IDisposable
     /// one applied after the deactivate would leave the pin active.</summary>
     private async Task<string?> WaypointWritesSettledAsync(LiveWaypointCreate create)
     {
+        // The rewrite starts by waiting for the create.
+        if (create.Rewrite is { } rewrite) return await rewrite.ConfigureAwait(false);
         try
         {
             await create.Task.ConfigureAwait(false);
@@ -568,61 +593,62 @@ public sealed class MobService : IMobService, IDisposable
             // only waits for the write to be over.
             _logger.LogWarning(ex, "[mob] waypoint create failed before a clear");
         }
-        return await create.Rewrite.ConfigureAwait(false);
+        return null;
     }
 
     /// <summary>Queues a waypoint-only deactivate for a MOB cleared on
     /// another plotter after this plotter sent waypoint writes for it.
     /// The clear loop runs it once those writes have settled, checking
     /// the server's copy first (<see cref="PendingClear.WaypointCheckServerFirst"/>).
-    /// Fire-and-forget from the store's change event, so nothing may
-    /// escape.</summary>
-    private async Task DeactivateAfterWritesAsync(string serverId, LiveWaypointCreate create, SignalkWaypoint wp)
-    {
-        try
-        {
-            await QueuePendingClearAsync(serverId,
-                new PendingClear(
-                    NotificationId: serverId,
-                    NotificationDeletePending: false,
-                    WaypointId: wp.Id,
-                    WaypointDeactivatePending: true,
-                    WaypointName: wp.Name,
-                    WaypointLat: wp.Latitude,
-                    WaypointLon: wp.Longitude,
-                    WaypointMobAlarmId: wp.MobAlarmId,
-                    WaypointCreatedAt: wp.CreatedAt,
-                    AttemptCount: 0,
-                    WaypointCheckServerFirst: true),
-                CancellationToken.None,
-                settleBeforeDeactivate: WaypointWritesSettledAsync(create)).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[mob] queueing the post-rewrite waypoint deactivate failed for {Id}", serverId);
-        }
-    }
+    /// </summary>
+    private void DeactivateAfterWrites(string serverId, LiveWaypointCreate create, SignalkWaypoint wp) =>
+        QueuePendingClear(serverId,
+            new PendingClear(
+                NotificationId: serverId,
+                NotificationDeletePending: false,
+                WaypointId: wp.Id,
+                WaypointDeactivatePending: true,
+                WaypointName: wp.Name,
+                WaypointLat: wp.Latitude,
+                WaypointLon: wp.Longitude,
+                WaypointMobAlarmId: wp.MobAlarmId,
+                WaypointCreatedAt: wp.CreatedAt,
+                WaypointCheckServerFirst: true),
+            settleBeforeDeactivate: WaypointWritesSettledAsync(create));
 
-    /// <summary>The localId of the waypoint create paired with
-    /// <paramref name="id"/>, which may be the localId itself or the
-    /// server id the raise POST returned. Lets a clear by server id
-    /// reach the create after the WS echo retired the pending raise.</summary>
-    private string? FindWaypointCreate(string id)
+    /// <summary>The localId of the raise behind the MOB path that ends in
+    /// <paramref name="tail"/>, from the pending raise or, once the
+    /// echo retired that, from the waypoint create; null when the MOB was
+    /// not raised here or has ended.</summary>
+    private string? FindLocalId(string tail)
     {
+        if (_pending.ContainsKey(tail) || _waypointCreates.ContainsKey(tail)) return tail;
+        foreach (var (localId, live) in _pending)
+            if (string.Equals(live.Raise.ServerId, tail, StringComparison.Ordinal)) return localId;
         foreach (var (localId, create) in _waypointCreates)
-        {
-            if (string.Equals(localId, id, StringComparison.Ordinal)
-                || string.Equals(create.ServerId, id, StringComparison.Ordinal))
-            {
-                return localId;
-            }
-        }
+            if (string.Equals(create.Pin.ServerId, tail, StringComparison.Ordinal)) return localId;
         return null;
     }
 
+    /// <summary>The server holds the raise at the path that ends in
+    /// <paramref name="serverId"/>. A pin names its alarm by that tail, so
+    /// other plotters can tell which pin belongs to it: rewritten when it
+    /// is not the localId the pin was created with, in the background, as
+    /// the POST often returns before the waypoint PUT.</summary>
+    private void RecordServerId(string localId, string serverId)
+    {
+        if (_pending.TryGetValue(localId, out var live)) live.Raise = live.Raise with { ServerId = serverId };
+        if (!_waypointCreates.TryGetValue(localId, out var create) || create.Pin.ServerId == serverId) return;
+        bool named = serverId == localId;
+        create.Pin = create.Pin with { ServerId = serverId, Rewritten = named };
+        if (!named) create.Rewrite = RewriteAlarmIdAsync(create, serverId);
+        PersistPins();
+    }
+
     /// <summary>Waits for the waypoint create, then rewrites its
-    /// <c>mobAlarmId</c> via <see cref="UpdateMobAlarmIdAsync"/>. Resolves
-    /// to <paramref name="newAlarmId"/> when the rewrite was applied, else
+    /// <c>mobAlarmId</c> via <see cref="UpdateMobAlarmIdAsync"/> until the
+    /// server takes it or the MOB ends. Resolves to
+    /// <paramref name="serverId"/> when the rewrite was applied, else
     /// null; never throws.
     /// <para>Skipped when the create was abandoned (null result) or the
     /// MOB ended before the rewrite was sent: the clear's deactivate PUT
@@ -631,23 +657,33 @@ public sealed class MobService : IMobService, IDisposable
     /// it, and a rewrite (isActive=true) applied after the clear's
     /// deactivate would leave the pin active. The clear waits for it to
     /// settle instead (<see cref="WaypointWritesSettledAsync"/>).</para></summary>
-    private async Task<string?> UpdateMobAlarmIdWhenCreatedAsync(LiveWaypointCreate create, string newAlarmId)
+    private async Task<string?> RewriteAlarmIdAsync(LiveWaypointCreate create, string serverId)
     {
+        var ct = create.Cts.Token;
         try
         {
             if (await create.Task.ConfigureAwait(false) is not { } wp) return null;
-            lock (_rewriteGate)
+            bool toasted = false;
+            var retryNow = _retryNow.Task;
+            for (int attempt = 0; ; attempt++)
             {
-                if (create.Cts.IsCancellationRequested) return null;
-                create.RewriteSent = true;
+                attempt = await BackoffAsync(attempt, retryNow, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) return null;
+                retryNow = _retryNow.Task;
+                if (await UpdateMobAlarmIdAsync(wp, serverId, toast: !toasted).ConfigureAwait(false))
+                {
+                    create.Pin = create.Pin with { Rewritten = true };
+                    PersistPins();
+                    return serverId;
+                }
+                toasted = true;
             }
-            return await UpdateMobAlarmIdAsync(wp, newAlarmId).ConfigureAwait(false) ? newAlarmId : null;
         }
         catch (Exception ex)
         {
             // Fire-and-forget: anything escaping would surface only as
             // an unobserved task exception.
-            _logger.LogWarning(ex, "[mob] waypoint mobAlarmId rewrite to {ServerId} failed", newAlarmId);
+            _logger.LogWarning(ex, "[mob] waypoint mobAlarmId rewrite to {ServerId} failed", serverId);
             return null;
         }
     }
@@ -657,13 +693,17 @@ public sealed class MobService : IMobService, IDisposable
     /// the notification retry loop's success path so any plotter
     /// observing <c>notifications.mob.&lt;serverId&gt;</c> can
     /// correlate the waypoint by mobAlarmId. Takes the waypoint
-    /// instance returned by the create rather than looking it up via id - the WS echo
-    /// of the just-created waypoint may not have landed in the resource
-    /// cache yet, and a cache lookup race would silently no-op leaving
-    /// the wrong mobAlarmId on the wire. Returns whether the server
-    /// accepted it.</summary>
-    private async Task<bool> UpdateMobAlarmIdAsync(SignalkWaypoint wp, string newAlarmId)
+    /// instance returned by the create, as the WS echo of the
+    /// just-created waypoint may not have landed in the resource cache
+    /// yet. <paramref name="toast"/> tells the helm about a failure.
+    /// Returns whether nothing is left to rewrite.</summary>
+    private async Task<bool> UpdateMobAlarmIdAsync(SignalkWaypoint created, string newAlarmId, bool toast)
     {
+        // The pin as the server last sent it, if it has: the PUT replaces
+        // the whole resource, and other plotters may have added to it.
+        var wp = _resources.GetWaypoint(created.Id) is { Stored: not null } cached ? cached : created;
+        // Deactivated on another plotter: nothing left to correlate.
+        if (!wp.IsMobActive) return true;
         try
         {
             // Preserve all current fields; only mobAlarmId changes.
@@ -675,14 +715,15 @@ public sealed class MobService : IMobService, IDisposable
                 _logger.LogWarning(
                     "[mob] waypoint mobAlarmId update failed for {WpId}: {Error}",
                     wp.Id, result.Error ?? "(no body)");
-                _toasts.Warning($"MOB cross-plotter correlation failed - other plotters may not find this MOB by its server id");
+                if (toast) Warn($"MOB cross-plotter correlation failed - other plotters may not find this MOB by its server id");
                 return false;
             }
             // Mirror the new id on the in-memory copy so a subsequent
             // clear (helm clears immediately) snapshots the correct
             // mobAlarmId into its <see cref="PendingClear"/> record
             // and the PUT-deactivate retry carries the server-side id.
-            wp.MobAlarmId = newAlarmId;
+            created.MobAlarmId = newAlarmId;
+            _resources.ConfirmLocal(wp.Id);
             _logger.LogInformation(
                 "[mob] waypoint mobAlarmId updated {WpId} -> {ServerId}",
                 wp.Id, newAlarmId);
@@ -691,7 +732,7 @@ public sealed class MobService : IMobService, IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[mob] waypoint mobAlarmId update threw for {WpId}", wp.Id);
-            _toasts.Warning($"MOB cross-plotter correlation failed: {ex.Message}");
+            if (toast) Warn($"MOB cross-plotter correlation failed: {ex.Message}");
             return false;
         }
     }
@@ -742,94 +783,60 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <inheritdoc/>
-    public async Task<bool> ClearAsync(string id, CancellationToken ct = default)
+    public Task ClearAsync(string id, CancellationToken ct = default)
     {
-        // Resolve "is this a pending local id (no server twin yet)
-        // or an already-synced server id?" If a pending raise's
-        // localId matches OR its serverId matches, cancel the retry
-        // loop first - otherwise the loop completes a successful
-        // POST after the helm has cleared, and the WS echo of the
-        // server twin resurrects the MOB.
-        string? matchedLocalId = null;
-        bool hasServerSide = false;
-        foreach (var (localId, live) in _pending)
-        {
-            if (string.Equals(localId, id, StringComparison.Ordinal))
-            {
-                matchedLocalId = localId;
-                hasServerSide = live.Raise.ServerId is not null;
-                break;
-            }
-            if (live.Raise.ServerId is { } sid && string.Equals(sid, id, StringComparison.Ordinal))
-            {
-                matchedLocalId = localId;
-                hasServerSide = true;
-                break;
-            }
-        }
+        // The id is the tail of the MOB's path. The waypoint create
+        // outlives the pending raise (the WS echo retires the raise), so
+        // either may know the MOB: a clear after the echo still has to stop
+        // a PUT that is in flight or retrying.
+        string? localId = FindLocalId(id);
+        LivePending? live = localId is null ? null : _pending.GetValueOrDefault(localId);
+        string? serverId = live?.Raise.ServerId
+            ?? (localId is null ? null : _waypointCreates.GetValueOrDefault(localId)?.Pin.ServerId);
+        string tail = serverId ?? localId ?? id;
         // Resolve the paired MOB waypoint BEFORE CancelAndDropPending
         // tears the LivePending entry down. FindMobWaypoint's tier-1
         // fast path reads live.CreatedWaypoint off the pending entry;
         // dropping the entry first would force every clear into the
         // tier-3 scan, which misses a waypoint whose create is still in
         // flight.
-        // The waypoint create outlives the pending raise (the WS echo
-        // retires the raise), so resolve it separately: a clear by server
-        // id after the echo still has to stop a PUT that is in flight or
-        // retrying, and find a seeded waypoint that still carries the
-        // localId as its mobAlarmId.
-        string? createLocalId = matchedLocalId ?? FindWaypointCreate(id);
-        SignalkWaypoint? mobWp = FindMobWaypoint(id, matchedLocalId ?? createLocalId);
-        var endedCreate = createLocalId is null ? null : CancelWaypointCreate(createLocalId);
+        SignalkWaypoint? mobWp = FindMobWaypoint(id, localId);
+        var endedCreate = localId is null ? null : CancelWaypointCreate(localId);
+        mobWp ??= endedCreate?.Waypoint;
 
-        // PARA-003: race-window zombie. When the helm clears while
-        // the notification POST is still in flight, the loop hasn't
-        // recorded a serverId yet (hasServerSide=false). If we
-        // cancelled the loop now, the in-flight POST may still land
-        // server-side: the server creates the notification and the
-        // WS echo arrives at notifications.mob.<serverId> with no
-        // matching pending entry - ReconcileMobPath returns early
-        // and the server-twin sits in _store.Active forever (mobActive
-        // flips back to TRUE after the helm thought they cleared it).
-        // Mitigation: stamp ClearRequested on the pending raise + let
-        // the loop run. The loop's success branch sees the flag,
-        // upgrades the pending-clear entry with the assigned serverId,
-        // and exits; the clear-retry loop fires DELETE in the next
-        // tick. Local synthetic + chart waypoint are dropped / flipped
-        // NOW so the helm's UX is "clear was instantaneous".
-        bool deferredClear = matchedLocalId is not null && !hasServerSide;
-        if (deferredClear)
+        // The server may hold a raise it has not answered. Whatever landed
+        // or still lands at the raise's own path is deleted, and never
+        // arms again here.
+        var landUntil = StateOf(localId ?? id).MayLandUntil;
+        StateOf(localId ?? id).MayLandUntil = null;
+        bool mayLand = landUntil is not null;
+        bool unanswered = live is not null && serverId is null;
+        bool needDelete = !unanswered || mayLand;
+        // The id the server gave the alarm: the shown entry's, unless that
+        // is the synthetic. Null while it is not known.
+        string? alarmId = _store.TryGet(MobPathPrefix + tail, out var shown) ? shown.Id : null;
+        if (alarmId is null && NamesOneMob(tail)) alarmId = tail;
+        if (alarmId == localId) alarmId = null;
+        // Its path is not used again, whatever its tail looks like.
+        if (localId is not null) StateOf(localId).Cancelled = StateOf(tail).Cancelled = true;
+
+        if (unanswered && live!.PostOut)
         {
-            if (_pending.TryGetValue(matchedLocalId!, out var liveDeferred))
-            {
-                liveDeferred.Raise = liveDeferred.Raise with { ClearRequested = true };
-                await PersistPendingAsync(ct).ConfigureAwait(false);
-            }
+            // The answer to a raise through /notifications/mob is the only
+            // thing that tells where it went: the loop waits for it and
+            // then has it deleted.
+            live.Raise = live.Raise with { ClearRequested = true };
+            PersistPending();
         }
-        else if (matchedLocalId is not null)
+        else if (live is not null)
         {
-            CancelAndDropPending(matchedLocalId);
+            CancelAndDropPending(localId!);
         }
 
-        // Drop the local synthetic at notifications.mob.<localId>
-        // (if we matched one) AND the path the helm passed (could
-        // be the server twin path notifications.mob.<serverId>).
-        // Safe-no-ops on absent paths. Skip the second Clear when
-        // the helm-passed id resolved to the same localId we just
-        // cleared - one Clear, no rereading the dispatcher.
-        if (matchedLocalId is not null)
-        {
-            _store.Clear(MobPathPrefix + matchedLocalId);
-        }
-        if (matchedLocalId is null || !string.Equals(matchedLocalId, id, StringComparison.Ordinal))
-        {
-            _store.Clear(MobPathPrefix + id);
-        }
-
-        // Drop the resolved-position cache entry for this MOB so a
-        // future raise of an unrelated MOB doesn't pick up a stale
-        // fix from a long-resolved casualty.
-        _resolvedPositions.Forget(id);
+        // Drop the synthetic and the server's entry. Safe-no-ops on
+        // absent paths.
+        if (localId is not null) DropShown(localId);
+        DropShown(id);
 
         // Local-first waypoint deactivate: flip a clone of the cached
         // MOB waypoint to isActive=false and apply it back through the
@@ -845,35 +852,24 @@ public sealed class MobService : IMobService, IDisposable
         }
 
         // Compose the server-side work. The notification DELETE is
-        // skipped for two cases:
-        //   1. Pending local with no serverId yet (deferred-clear) -
-        //      the raise loop owns the DELETE handoff once it discovers
-        //      the serverId; we set NotificationDeletePending=false now
-        //      and the raise loop flips it true with the right id.
-        //   2. No serverSide work at all: the rare path where ClearAsync
-        //      is invoked on a id that never had a server twin AND no
-        //      matching pending - basically a no-op (the local synthetic
-        //      drop above is sufficient).
+        // skipped for a raise that never reached the server.
         // The waypoint deactivate is queued whenever there's a paired
         // MOB waypoint with a known id - PUT-with-id is idempotent so a
         // retry that lands after another plotter already deactivated is
         // a no-op.
-        bool needNotificationDelete = !deferredClear
-            && !(matchedLocalId is not null && !hasServerSide);
         bool needWaypointDeactivate = mobWp is not null
             && !string.IsNullOrEmpty(mobWp.Id);
 
-        if (needNotificationDelete || needWaypointDeactivate
-            || (deferredClear && needWaypointDeactivate))
+        if (needDelete || needWaypointDeactivate)
         {
-            // Use matchedLocalId as the key in the deferred-clear case
+            // Use the localId as the key for an unanswered raise
             // so the raise loop can locate this pending-clear when its
             // POST returns with the serverId; otherwise use the helm-
             // passed id (server twin path or cross-plotter clear).
-            var clearKey = deferredClear ? matchedLocalId! : id;
+            var clearKey = unanswered ? localId! : id;
             var pendingClear = new PendingClear(
-                NotificationId: id,
-                NotificationDeletePending: needNotificationDelete,
+                NotificationId: tail,
+                NotificationDeletePending: needDelete,
                 WaypointId: needWaypointDeactivate ? mobWp!.Id : null,
                 WaypointDeactivatePending: needWaypointDeactivate,
                 WaypointName: mobWp?.Name,
@@ -881,18 +877,17 @@ public sealed class MobService : IMobService, IDisposable
                 WaypointLon: mobWp?.Longitude,
                 WaypointMobAlarmId: mobWp?.MobAlarmId,
                 WaypointCreatedAt: mobWp?.CreatedAt,
-                AttemptCount: 0);
-            await QueuePendingClearAsync(clearKey, pendingClear, ct,
-                settleBeforeDeactivate: endedCreate is null ? null : WaypointWritesSettledAsync(endedCreate))
-                .ConfigureAwait(false);
+                AlarmId: needDelete ? alarmId : null,
+                LandUntil: landUntil,
+                AlarmMessage: shown?.Message,
+                AlarmCreatedAt: shown?.CreatedAt);
+            QueuePendingClear(clearKey, pendingClear,
+                settleBeforeDeactivate: endedCreate is null ? null : WaypointWritesSettledAsync(endedCreate));
         }
 
-        // ClearAsync's contract is "local clear succeeded"; the server-
-        // side convergence happens in the retry loop. Mirrors the raise
-        // side's "return localId once local state is in place" model -
-        // the helm sees an instant clear and the network catches up in
-        // the background.
-        return true;
+        // The local clear is done; the server follows in the clear loop,
+        // which nobody waits for.
+        return Task.CompletedTask;
     }
 
     /// <summary>Builds a snapshot of <paramref name="src"/> with
@@ -928,62 +923,143 @@ public sealed class MobService : IMobService, IDisposable
     /// existing entry's pending bits are OR-merged with the new ones
     /// so a second ClearAsync against the same MOB doesn't lose
     /// in-flight progress (e.g. waypoint deactivate already succeeded
-    /// from a previous attempt, only the notification DELETE is left).
-    /// Cancels and respawns the loop when the bits change so the new
-    /// state is read on the next iteration.</summary>
-    private async Task QueuePendingClearAsync(string clearKey, PendingClear pending, CancellationToken ct,
+    /// from a previous attempt, only the notification DELETE is left),
+    /// and a loop waiting to retry goes on at once with the new work.</summary>
+    private void QueuePendingClear(string clearKey, PendingClear pending,
         Task<string?>? settleBeforeDeactivate = null)
     {
-        if (_pendingClears.TryGetValue(clearKey, out var existing))
+        bool merged = _pendingClears.TryGetValue(clearKey, out var live);
+        if (merged)
         {
-            if (settleBeforeDeactivate is not null) existing.SettleBeforeDeactivate = settleBeforeDeactivate;
+            if (settleBeforeDeactivate is not null) live!.SettleBeforeDeactivate = settleBeforeDeactivate;
             // Merge: OR the pending bits; prefer the new NotificationId
             // (covers the deferred-clear upgrade where the raise loop
             // discovers the serverId and rewrites the placeholder id).
-            existing.Clear = existing.Clear with
+            var queued = live!.Clear;
+            bool samePath = queued.NotificationId == pending.NotificationId;
+            live.Clear = queued with
             {
                 NotificationId = pending.NotificationId,
-                NotificationDeletePending = existing.Clear.NotificationDeletePending || pending.NotificationDeletePending,
-                WaypointId = pending.WaypointId ?? existing.Clear.WaypointId,
-                WaypointDeactivatePending = existing.Clear.WaypointDeactivatePending || pending.WaypointDeactivatePending,
-                WaypointName = pending.WaypointName ?? existing.Clear.WaypointName,
-                WaypointLat = pending.WaypointLat ?? existing.Clear.WaypointLat,
-                WaypointLon = pending.WaypointLon ?? existing.Clear.WaypointLon,
-                WaypointMobAlarmId = pending.WaypointMobAlarmId ?? existing.Clear.WaypointMobAlarmId,
-                WaypointCreatedAt = pending.WaypointCreatedAt ?? existing.Clear.WaypointCreatedAt,
+                AlarmId = pending.AlarmId ?? (samePath ? queued.AlarmId : null),
+                LandUntil = pending.LandUntil ?? (samePath ? queued.LandUntil : null),
+                AlarmMessage = pending.NotificationDeletePending ? pending.AlarmMessage : queued.AlarmMessage,
+                AlarmCreatedAt = pending.NotificationDeletePending ? pending.AlarmCreatedAt : queued.AlarmCreatedAt,
+                NotificationDeletePending = queued.NotificationDeletePending || pending.NotificationDeletePending,
+                WaypointId = pending.WaypointId ?? queued.WaypointId,
+                WaypointDeactivatePending = queued.WaypointDeactivatePending || pending.WaypointDeactivatePending,
+                WaypointName = pending.WaypointName ?? queued.WaypointName,
+                WaypointLat = pending.WaypointLat ?? queued.WaypointLat,
+                WaypointLon = pending.WaypointLon ?? queued.WaypointLon,
+                WaypointMobAlarmId = pending.WaypointMobAlarmId ?? queued.WaypointMobAlarmId,
+                WaypointCreatedAt = pending.WaypointCreatedAt ?? queued.WaypointCreatedAt,
                 // A clear from this helm deactivates unconditionally;
                 // only a pure remote-clear follow-up checks first.
-                WaypointCheckServerFirst = existing.Clear.WaypointCheckServerFirst && pending.WaypointCheckServerFirst,
+                WaypointCheckServerFirst =
+                    (queued.WaypointCheckServerFirst || !queued.WaypointDeactivatePending)
+                    && (pending.WaypointCheckServerFirst || !pending.WaypointDeactivatePending),
             };
-            await PersistPendingClearsAsync(ct).ConfigureAwait(false);
-            return;
         }
-        var live = new LivePendingClear(pending, new CancellationTokenSource())
+        else
         {
-            SettleBeforeDeactivate = settleBeforeDeactivate,
-        };
-        _pendingClears[clearKey] = live;
-        await PersistPendingClearsAsync(ct).ConfigureAwait(false);
-        live.Loop = Task.Run(() => RunClearLoopAsync(clearKey, live.Cts.Token));
+            live = new LivePendingClear(pending, new CancellationTokenSource())
+            {
+                SettleBeforeDeactivate = settleBeforeDeactivate,
+            };
+            _pendingClears[clearKey] = live;
+        }
+        if (pending.NotificationDeletePending)
+        {
+            var state = StateOf(pending.NotificationId);
+            if (pending.LandUntil is not null || NamesOneMob(pending.NotificationId)) state.Cancelled = true;
+            else state.Dismiss(new MobAlarm(pending.AlarmId, pending.AlarmMessage, pending.AlarmCreatedAt));
+            // The server's echo may have shown it already.
+            _store.Drop(MobPathPrefix + pending.NotificationId);
+        }
+        PersistPendingClears();
+        if (merged) RetryNow();
+        else live.Loop = RunClearLoopAsync(clearKey, live.Cts.Token);
+    }
+
+    /// <summary>Takes a cancelled MOB off this plotter.</summary>
+    private void DropShown(string tail)
+    {
+        MarkChanged(tail, over: true);
+        // So the next raise of a different MOB doesn't pick up a stale fix.
+        _resolvedPositions.Forget(tail);
+        _store.Drop(MobPathPrefix + tail);
+    }
+
+    private PathState StateOf(string tail)
+    {
+        if (!_paths.TryGetValue(tail, out var state)) _paths[tail] = state = new();
+        return state;
+    }
+
+    private void MarkChanged(string tail, bool over)
+    {
+        var state = StateOf(tail);
+        state.ChangedAt = ++_changeCount;
+        state.Over = over;
+    }
+
+    private bool IsOver(string tail) => _paths.TryGetValue(tail, out var state) && state.Over;
+
+    /// <summary>Whether the one MOB at the path that ends in
+    /// <paramref name="tail"/> was cancelled here.</summary>
+    private bool IsCancelled(string tail) =>
+        _paths.TryGetValue(tail, out var state) && state.Cancelled || IsDeletePending(tail);
+
+    private bool IsDeletePending(string tail)
+    {
+        foreach (var live in _pendingClears.Values)
+            if (live.Clear.NotificationDeletePending && live.Clear.NotificationId == tail) return true;
+        return false;
+    }
+
+    /// <summary>Plotters name each MOB's path by a UUID of its own. Any
+    /// other tail is a plugin's, which raises all its MOBs there.</summary>
+    private static bool NamesOneMob(string tail) => Guid.TryParse(tail, out _);
+
+    /// <summary>Asked by the store before a MOB arms: whether this very one
+    /// was cancelled here. Its DELETE may be on the way, the server may
+    /// refuse it, or older deltas are still arriving. A raise that lands
+    /// after its cancel was thought finished is deleted as well.</summary>
+    private bool RefuseMob(string path, MobAlarm alarm)
+    {
+        var tail = path[MobPathPrefix.Length..];
+        if (!_paths.TryGetValue(tail, out var state)) return false;
+        if (!state.Cancelled) return state.IsDismissed(alarm);
+        var id = alarm.Id ?? tail;
+        if (!state.Settled.Contains(id) && !IsDeletePending(tail)) QueueDelete(tail, tail, id);
+        return true;
+    }
+
+    /// <summary>At a link edge: a plugin's next MOB may look like the one
+    /// cancelled before it, and its normal in between may have been missed.
+    /// One the server still has to be told about stays cancelled.</summary>
+    private void ForgetDismissals()
+    {
+        foreach (var (tail, state) in _paths)
+            if (!IsDeletePending(tail)) state.Dismissed.Clear();
     }
 
     /// <inheritdoc/>
-    public async Task ClearAllAsync(CancellationToken ct = default)
+    public Task ClearAllAsync(CancellationToken ct = default)
     {
-        // Snapshot the active set before mutating; iterating
-        // _store.Active while clearing would skip entries (the
-        // collection is built from a live dictionary). Each path's
-        // tail is the id (either localId or serverId, ClearAsync
-        // resolves which by checking the pending map).
-        var ids = _store.Active
-            .Select(n => n.Path)
-            .Where(p => p.StartsWith(MobPathPrefix, StringComparison.Ordinal))
-            .Select(p => p[MobPathPrefix.Length..])
-            .ToList();
-        foreach (var id in ids)
-        {
-            await ClearAsync(id, ct).ConfigureAwait(false);
-        }
+        // Raises from here first, whether or not the store shows them:
+        // their loops would still send them. Then whatever is left in
+        // the store; each path's tail is the server id. No clear waits
+        // for the one before it.
+        // Ids are copied before the first clear changes the collection.
+        var clears = _pending
+            .Where(p => !p.Value.Raise.ClearRequested)
+            .Select(p => p.Key).ToArray()
+            .Select(id => ClearAsync(id, ct)).ToList();
+        clears.AddRange(_store.Active
+            .Where(n => n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal))
+            .Select(n => n.Path[MobPathPrefix.Length..]).ToArray()
+            .Select(id => ClearAsync(id, ct)));
+        return Task.WhenAll(clears);
     }
 
     /// <inheritdoc/>
@@ -1003,16 +1079,17 @@ public sealed class MobService : IMobService, IDisposable
         // previous CancellationTokenSource (never disposed), and
         // double the retry-loop POST traffic - one orphaned loop +
         // one fresh loop both retrying the same MOB.
-        await LoadSessionStateAsync(ct).ConfigureAwait(false);
+        await LoadSessionStateAsync().ConfigureAwait(false);
         await ReconcileFromServerAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Session-init: load any persisted MOB raises from
     /// localStorage and (re-)start the retry-loop + waypoint-create
-    /// tasks for each. Idempotent - the <see cref="_sessionLoaded"/>
+    /// tasks for each, finish persisted clears, and show the MOBs that
+    /// were up when the page closed. Idempotent - the <see cref="_sessionLoaded"/>
     /// guard makes the second + N-th call a no-op. Called from
     /// <see cref="InitializeAsync"/>.</summary>
-    private async Task LoadSessionStateAsync(CancellationToken ct)
+    private async Task LoadSessionStateAsync()
     {
         // Set the gate synchronously BEFORE the first await so a
         // second concurrent caller (e.g. the connect-edge handler
@@ -1023,73 +1100,121 @@ public sealed class MobService : IMobService, IDisposable
         if (_sessionLoaded) return;
         _sessionLoaded = true;
 
-        // Recover persisted pending raises. The retry loop picks up
-        // from the saved attempt counter so a reload mid-retry
-        // doesn't restart the backoff at 1 s.
-        var persisted = await LoadPendingAsync(ct).ConfigureAwait(false);
+        // All reads go out together, ahead of any write a raise or clear
+        // may cause while they are on the way.
+        var json = OnaPlotter.Services.Json.OnaJsonContext.Default;
+        var clearsRead = LoadAsync(ClearStorageKey, json.PendingClearArray);
+        var raisesRead = LoadAsync(StorageKey, json.PendingRaiseArray);
+        var pinsRead = LoadAsync(PinStorageKey, json.PendingPinArray);
+        var knownRead = LoadAsync(KnownStorageKey, json.KnownMobArray);
         // Hydrate the resolved-position cache too. Reconcile drops
         // the pending entry on a successful raise; without the cache
         // a subsequent reload would land an emergency banner with no
         // marker, since the in-memory store is session-scoped.
-        await _resolvedPositions.LoadAsync(ct).ConfigureAwait(false);
+        await _resolvedPositions.LoadAsync().ConfigureAwait(false);
+        var clears = await clearsRead.ConfigureAwait(false);
+        var raises = await raisesRead.ConfigureAwait(false);
+        var pins = await pinsRead.ConfigureAwait(false);
+        var known = await knownRead.ConfigureAwait(false);
         // Disposed during the reads: nothing may be started now, as
         // Dispose can no longer reach it.
         if (_disposed) return;
-        foreach (var p in persisted)
+
+        // Clears first: a MOB cancelled in the last session must not arm.
+        // Keyed by NotificationId, which only has to be stable for the
+        // lifetime of the loop.
+        foreach (var pc in clears)
         {
-            // Re-seed the synthetic into the store. The store is
-            // session-scoped (in-memory dictionary) so a reload
-            // mid-retry needs us to reapply the persisted state.
-            _store.Apply(MobPathPrefix + p.LocalId, "emergency", p.Message,
-                p.LocalId,
-                new NotificationStatus(false, false, false, true, true),
-                p.Latitude, p.Longitude);
+            // Only a raise from here can have an alarm id that is not
+            // known. A record without either was written by an older build,
+            // whose path tail is the id.
+            QueuePendingClear(pc.NotificationId,
+                pc.LandUntil is null && NamesOneMob(pc.NotificationId)
+                    ? pc with { AlarmId = pc.AlarmId ?? pc.NotificationId } : pc);
+        }
+
+        foreach (var p in raises)
+        {
+            if (_pending.ContainsKey(p.LocalId)) continue;
+            // A POST of the last session may be on the server, or land yet.
+            var landUntil = _time.GetUtcNow().UtcDateTime + PostLandBound;
+            var tail = p.ServerId ?? p.LocalId;
+            // Cancelled while its POST was out. The pin's deactivate is
+            // among the clears above; the alarm needs a DELETE if the
+            // server took it.
+            if (p.ClearRequested)
+            {
+                QueueDelete(tail, tail, p.ServerId, p.ServerId is null ? landUntil : null);
+                continue;
+            }
+            if (IsCancelled(tail)) continue;
+            // The stream may have said so during the reads.
+            bool over = IsOver(tail);
+            if (p.ServerId is null) StateOf(p.LocalId).MayLandUntil = landUntil;
+
             var live = new LivePending(p, new CancellationTokenSource());
             _pending[p.LocalId] = live;
+            // Re-seed the synthetic into the store. The store is
+            // session-scoped (in-memory dictionary) so a reload
+            // mid-retry needs us to reapply the persisted state. The
+            // stream may have brought the server's entry already.
+            if (!_store.Contains(MobPathPrefix + p.LocalId))
+            {
+                _store.Apply(MobPathPrefix + p.LocalId, "emergency", p.Message,
+                    p.LocalId,
+                    new NotificationStatus(false, false, false, true, true),
+                    p.Latitude, p.Longitude);
+            }
 
-            // Resume the waypoint-create loop too if the previous
-            // session left WaypointPostPending set (offline raise
-            // didn't reach the server before the page closed). The
-            // PUT is idempotent on the persisted WaypointId, so a
-            // reload-after-network-restored converges to a single
-            // server resource without duplicating pins.
-            if (p.WaypointPostPending
-                && p.Latitude is double rLat && p.Longitude is double rLon)
+            // Resume the pin. The PUT is idempotent on the persisted
+            // WaypointId, so a reload-after-network-restored converges
+            // to a single server resource without duplicating pins.
+            if (p.Latitude is double rLat && p.Longitude is double rLon)
             {
                 // A record without RaisedAtUtc (written by an older
                 // build): the replay time is the best left.
-                StartWaypointCreate(p.LocalId, rLat, rLon,
-                    p.RaisedAtUtc ?? _time.GetUtcNow().UtcDateTime, p.ServerId);
+                var raisedAtUtc = p.RaisedAtUtc ?? _time.GetUtcNow().UtcDateTime;
+                StartWaypointCreate(new PendingPin(p.LocalId,
+                    p.WaypointId ?? Guid.NewGuid().ToString(), p.WaypointName ?? PinName(raisedAtUtc),
+                    rLat, rLon, raisedAtUtc, p.ServerId, Created: p.WaypointId is not null && !p.WaypointPostPending));
             }
-            live.Loop = Task.Run(() => RunRaiseLoopAsync(p, live.Cts.Token));
+            // The first attempt of this session goes out at once. A raise
+            // the server has taken only waits for its echo or the list.
+            if (over) EndMob(tail);
+            else if (_store.TryGet(MobPathPrefix + tail, out var entry) && entry.Id != p.LocalId) ReconcileMobPath(entry.Path);
+            else if (p.ServerId is null) live.Loop = RunRaiseLoopAsync(live);
+        }
+
+        // Pins of MOBs whose raise the echo retired. One without a server id
+        // belongs to a raise that is gone, so its MOB has ended.
+        foreach (var pin in pins)
+        {
+            if (pin.ServerId is not null && !_waypointCreates.ContainsKey(pin.LocalId)
+                && !IsCancelled(pin.ServerId))
+            {
+                StartWaypointCreate(pin);
+                if (IsOver(pin.ServerId)) EndMob(pin.ServerId);
+            }
+        }
+
+        // The server's MOBs as last seen, up until it says otherwise.
+        // The store refuses the cancelled ones.
+        foreach (var mob in known)
+        {
+            var path = MobPathPrefix + mob.Id;
+            if (_store.Contains(path) || IsOver(mob.Id)) continue;
+            _store.Apply(path, mob.State ?? "emergency", mob.Message,
+                mob.AlarmId ?? (NamesOneMob(mob.Id) ? mob.Id : null),
+                new NotificationStatus(false, false, false, true, true),
+                mob.Latitude, mob.Longitude, mob.CreatedAt);
         }
         // Each Apply above fires OnPathChanged; the alarm pipeline
         // subscriber wakes itself N times (cheap; coalesced at the
         // next render tick).
 
-        // Recover persisted pending clears. A reload mid-clear-retry
-        // (helm cleared MOB while offline, closed app, reopened later)
-        // continues the convergence loop from where it left off. The
-        // local-side cleanup (synthetic dropped, chart waypoint
-        // deactivated) was already persistent because the synthetic
-        // didn't get re-applied during this reload's raise replay -
-        // a cleared MOB has no PendingRaise entry by the time the
-        // helm sees the toast.
-        var persistedClears = await LoadPendingClearsAsync(ct).ConfigureAwait(false);
-        if (_disposed) return;
-        foreach (var pc in persistedClears)
-        {
-            // Keying: replay uses NotificationId as the key. For
-            // entries written before the raise loop's serverId-discovery
-            // upgrade ran, this is the localId; after the upgrade, it's
-            // the serverId. Either way the retry loop reads the latest
-            // bits + ids off the live entry, so the key just has to be
-            // stable for the lifetime of the loop.
-            var clearKey = pc.NotificationId;
-            var live = new LivePendingClear(pc, new CancellationTokenSource());
-            _pendingClears[clearKey] = live;
-            live.Loop = Task.Run(() => RunClearLoopAsync(clearKey, live.Cts.Token));
-        }
+        PersistPending();
+        PersistPins();
+        PersistKnownMobs();
     }
 
     /// <summary>Repeatable reconcile: pull the server's active
@@ -1097,51 +1222,63 @@ public sealed class MobService : IMobService, IDisposable
     /// store. Runs on every <see cref="InitializeAsync"/> call AND
     /// every WS reconnect edge so notifications raised pre-load or
     /// during a disconnect window land on the local banner without
-    /// requiring the helm to navigate to a specific page.</summary>
-    private async Task ReconcileFromServerAsync(CancellationToken ct)
+    /// requiring the helm to navigate to a specific page. An entry it
+    /// states as normal ends that MOB; one it does not hold stays up, as
+    /// the server forgets its alarms when it restarts. Without an answer
+    /// <see cref="RetryListAsync"/> keeps asking. Returns whether the
+    /// server answered on the current link.</summary>
+    private async Task<bool> ReconcileFromServerAsync(CancellationToken ct)
     {
-        // Pull the server's active list so any MOB raised pre-load
-        // (this plotter just booted; another plotter's emit) lands
-        // on the local store. Silently best-effort: a 4xx / network
-        // error here means "nothing to recover", not a hard failure.
+        int epoch = _linkEpoch;
+        int asked = _changeCount;
         // Each entry is a delta-style envelope { context, path,
         // value }; the notification payload sits under .Value, NOT
         // at the top level. Filter by env.Path so a non-MOB emergency
         // (depth, fire, etc.) doesn't leak into the MOB pipeline -
         // ListActiveAsync returns every active notification regardless
         // of category and this service only owns notifications.mob.*.
-        var active = await _api.ListActiveAsync(ct).ConfigureAwait(false);
-        if (active is null) return;
-        foreach (var (id, env) in active)
+        IReadOnlyDictionary<string, ServerNotificationEnvelope>? active = null;
+        try { active = await _api.ListActiveAsync(ct).ConfigureAwait(false); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "[mob] asking for the server's MOBs failed");
+        }
+        if (_disposed) return true;
+        // An answer from before the link changed counts, but does not tell
+        // what was raised since. Without a link, the connect edge is the
+        // next to ask.
+        bool answered = active is not null && epoch == _linkEpoch;
+        if (!answered && _wasConnected) _ = RetryListAsync();
+        if (active is null) return false;
+        HashSet<string>? armed = null;
+        // Several alarms may share a path; the MOB is over once all are.
+        foreach (var env in active.Values.OrderBy(e => ServerNotificationStore.MapSeverity(e?.Value?.State) is null))
         {
             if (env?.Path is null
                 || !env.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal))
                 continue;
             var dto = env.Value;
             if (dto?.State is null) continue;
-            if (string.IsNullOrEmpty(dto.Id) || string.IsNullOrEmpty(id)) continue;
-            if (!string.Equals(dto.State, "emergency", StringComparison.Ordinal))
+            // Changed while the list was on its way.
+            if (_paths.TryGetValue(env.Path[MobPathPrefix.Length..], out var path) && path.ChangedAt > asked
+                && armed?.Contains(env.Path) != true) continue;
+            if (ServerNotificationStore.MapSeverity(dto.State) is null)
+            {
+                if (armed?.Contains(env.Path) != true) _store.Clear(env.Path);
                 continue;
+            }
+            (armed ??= new(StringComparer.Ordinal)).Add(env.Path);
             var status = dto.Status is { } s
                 ? new NotificationStatus(s.Silenced, s.Acknowledged,
                     s.CanSilence, s.CanAcknowledge, s.CanClear)
                 : new NotificationStatus(false, false, false, true, true);
+            // The plotter that raised it says in `data` where the person
+            // is; `position` is where the boat was.
             double? lat = dto.Position?.Latitude;
             double? lon = dto.Position?.Longitude;
-            // signalk-server's /mob endpoint discards the POST body's
-            // position field so dto.Position is usually null. Fall
-            // back to the resolved-position cache so the chart marker
-            // recovers across a reload / restart - without it the
-            // helm sees an emergency banner with no fix on the chart.
-            if (lat is null && lon is null
-                && _resolvedPositions.TryGet(dto.Id, out var savedLat, out var savedLon))
-            {
-                lat = savedLat;
-                lon = savedLon;
-            }
-            // Defensive bounds check: a corrupted server response or a
-            // tampered resolved-position cache could carry a lat/lon
-            // outside the WGS-84 envelope. Letting that flow through
+            if (dto.Data is { } data && data.TryGetLatLon(out var mobLat, out var mobLon)) (lat, lon) = (mobLat, mobLon);
+            // Defensive bounds check: a corrupted server response could
+            // carry a lat/lon outside the WGS-84 envelope. Letting that flow through
             // to the chart layer would render off-projection at best,
             // throw deep in the JS interop at worst. Drop the coords
             // (alarm banner still fires; the casualty has no chart fix
@@ -1149,318 +1286,301 @@ public sealed class MobService : IMobService, IDisposable
             if (!IsValidLatLon(lat, lon))
             {
                 _logger.LogWarning(
-                    "[mob] reconcile recovered out-of-range coords for {Id}: lat={Lat} lon={Lon}; dropping",
-                    dto.Id, lat, lon);
+                    "[mob] reconcile recovered out-of-range coords for {Path}: lat={Lat} lon={Lon}; dropping",
+                    env.Path, lat, lon);
                 lat = null;
                 lon = null;
             }
-            _store.Apply(env.Path, dto.State, dto.Message, dto.Id, status,
+            _store.Apply(env.Path, dto.State, dto.Message, string.IsNullOrEmpty(dto.Id) ? null : dto.Id, status,
                 lat, lon, dto.CreatedAt);
+        }
+        if (answered) _listedEpoch = epoch;
+        return answered;
+    }
+
+    /// <summary>Asks for the server's list until it answers: a MOB
+    /// raised elsewhere before the link came up may be known from there
+    /// only. Goes on over a link edge until the server has answered on the
+    /// current link, and ends when there is none: the connect edge asks
+    /// itself.</summary>
+    private async Task RetryListAsync()
+    {
+        if (_retryingList) return;
+        _retryingList = true;
+        try
+        {
+            var retryNow = _retryNow.Task;
+            for (int attempt = 1; ; attempt++)
+            {
+                attempt = await BackoffAsync(attempt, retryNow, _lifetime.Token).ConfigureAwait(false);
+                if (_disposed || !_wasConnected || _listedEpoch == _linkEpoch) return;
+                retryNow = _retryNow.Task;
+                try
+                {
+                    if (await ReconcileFromServerAsync(_lifetime.Token).ConfigureAwait(false)) return;
+                }
+                catch (Exception ex)
+                {
+                    if (!_disposed) _logger.LogWarning(ex, "[mob] asking for the server's MOBs again failed");
+                }
+            }
+        }
+        finally
+        {
+            _retryingList = false;
+        }
+    }
+
+    /// <summary>The server states that the MOB whose path ends in
+    /// <paramref name="serverId"/> is over, whether or not it shows here.
+    /// Stops what is still being sent for it and drops its
+    /// synthetic.</summary>
+    private void EndMob(string serverId)
+    {
+        DropShown(serverId);
+        var state = StateOf(serverId);
+        state.Dismissed.Clear();
+        // The cancel of this one must not touch the next one there.
+        if (!NamesOneMob(serverId))
+        {
+            foreach (var clear in _pendingClears.Values)
+                if (clear.Clear.NotificationId == serverId) clear.Clear = clear.Clear with { NotificationDeletePending = false };
+            PersistPendingClears();
+        }
+        // A repeated POST that lands now would raise it once more.
+        if (state.MayLandUntil is { } landUntil)
+        {
+            state.MayLandUntil = null;
+            QueueDelete(serverId, serverId, null, landUntil);
+        }
+        if (FindLocalId(serverId) is not { } localId) return;
+        // Any create PUT or alarm-id rewrite we sent (both isActive=true)
+        // may have been applied after the other plotter's deactivate -
+        // even one that has completed here, e.g. a retry whose earlier
+        // attempt's response was lost, or a removal delta that arrived
+        // late. So once our writes have settled, check the pin and
+        // deactivate it if it is still active. No recorded waypoint means
+        // no PUT was ever sent.
+        if (CancelWaypointCreate(localId) is { Waypoint: { } wp } create)
+        {
+            DeactivateAfterWrites(serverId, create, wp);
+        }
+        if (_pending.ContainsKey(localId))
+        {
+            CancelAndDropPending(localId);
+            _store.Drop(MobPathPrefix + localId);
         }
     }
 
     /// <summary>Reconciliation: any notifications.mob.* path mutated
-    /// in the store. If a pending raise has a recorded serverId
-    /// matching this path, the WS echo of the server twin has
-    /// arrived and the local synthetic at
-    /// notifications.mob.&lt;localId&gt; should be torn down so the
-    /// helm sees one banner / one marker.
-    ///
-    /// Fires for local synthetics too (any Apply / Clear triggers
-    /// OnPathChanged) but the loop guard on p.ServerId means a
-    /// synthetic with no server twin yet is a no-op pass-through.</summary>
+    /// in the store. When an armed one is the server's entry for a pending
+    /// raise, the raise is retired, and with it the synthetic if that is
+    /// at another path (a raise through <c>/notifications/mob</c>), so the
+    /// helm sees one banner / one marker.</summary>
     private void ReconcileMobPath(string path)
     {
         if (!path.StartsWith(MobPathPrefix, StringComparison.Ordinal)) return;
         var serverId = path[MobPathPrefix.Length..];
         if (string.IsNullOrEmpty(serverId)) return;
-        // A server twin removed: the MOB was cleared on another plotter
-        // or on the server, so a waypoint PUT or alarm-id rewrite still
-        // pending here must not re-activate the pin after that clear's
-        // deactivate. Checked before the pending-raise match because the
-        // echo may already have retired the raise. Matched on the server
-        // id only - the local synthetic's own path (keyed by the
-        // localId) is removed by every reconcile and must not end it.
-        if (!_store.Contains(path))
+        bool shown = _store.TryGet(path, out var entry);
+        MarkChanged(serverId, over: !shown);
+        if (!shown)
         {
-            foreach (var (createLocalId, create) in _waypointCreates)
-            {
-                if (string.Equals(create.ServerId, serverId, StringComparison.Ordinal))
-                {
-                    CancelWaypointCreate(createLocalId);
-                    // Any create PUT or alarm-id rewrite we sent (both
-                    // isActive=true) may have been applied after that
-                    // plotter's deactivate - even one that has completed
-                    // here, e.g. a retry whose earlier attempt's response
-                    // was lost, or a removal delta that arrived late. So
-                    // once our writes have settled, check the pin and
-                    // deactivate it if it is still active. No recorded
-                    // waypoint means no PUT was ever sent.
-                    if (create.Waypoint is { } wp)
-                    {
-                        _ = DeactivateAfterWritesAsync(serverId, create, wp);
-                    }
-                    break;
-                }
-            }
-        }
-        string? matchedLocalId = null;
-        PendingRaise? matchedPending = null;
-        foreach (var (localId, live) in _pending)
-        {
-            if (live.Raise.ServerId is { } sid && string.Equals(sid, serverId, StringComparison.Ordinal))
-            {
-                matchedLocalId = localId;
-                matchedPending = live.Raise;
-                break;
-            }
-        }
-        if (matchedLocalId is null) return;
-        // Pre-cleanup: signalk-server's /mob endpoint discards the
-        // POST body's position field, so the server-twin store entry
-        // arrives with Latitude / Longitude == null even when the
-        // helm raised the MOB at a known fix. On reload the local
-        // synthetic is gone - the server twin is all that remains.
-        // Copy the pending raise's recorded position onto the
-        // server-twin entry before we drop the synthetic; the
-        // position survives reconcile, the alarm pipeline keeps the
-        // coords for downstream consumers.
-        // Return after the copy: Apply re-fires OnPathChanged, the
-        // recursive ReconcileMobPath sees a server-twin that now has
-        // coords, falls through to the cleanup branch, and clears
-        // the synthetic + pending in one pass. Returning here keeps
-        // us off the redundant double-cleanup path.
-        // Direct O(1) lookup against the path-keyed store dictionary
-        // instead of materialising a fresh snapshot of every active
-        // notification per ReconcileMobPath fire. The reconcile runs
-        // on every notifications.mob.* mutation - synthetic apply,
-        // server WS echo, clear, plus its own re-fire of OnPathChanged
-        // inside the Apply below - so the snapshot allocation was per-
-        // dispatcher-tick during the MOB-active window.
-        ServerNotification? serverEntry = _store.TryGet(path, out var found) ? found : null;
-        if (serverEntry is not null
-            && serverEntry.Latitude is null
-            && serverEntry.Longitude is null
-            && matchedPending is { Latitude: { } lat, Longitude: { } lon })
-        {
-            // Persist the resolved position keyed by serverId so a
-            // future reload (after we drop the pending entry below)
-            // can recover the coords for the chart marker. The store
-            // owns the persist; in-memory state is the source of
-            // truth between writes.
-            _resolvedPositions.Save(serverId, lat, lon);
-            _store.Apply(path, serverEntry.State, serverEntry.Message,
-                serverEntry.Id, serverEntry.Status, lat, lon,
-                serverEntry.CreatedAt);
+            PersistKnownMobs();
             return;
         }
-        // Server-twin path was just removed (clear delta) - drop the
-        // resolved-position cache entry too so the next raise of a
-        // different MOB doesn't pick up a stale fix.
-        if (serverEntry is null)
+        var raise = FindLocalId(serverId) is { } localId ? _pending.GetValueOrDefault(localId)?.Raise : null;
+        // The synthetic itself, not the server's entry.
+        if (raise is not null && raise.LocalId == serverId && entry.Id == serverId) return;
+        // The server's entry may come with the boat's position, or none.
+        // Here the person is where the helm raised the MOB: saved by path
+        // for the updates and sessions after the raise is retired.
+        // Return after correcting the entry: Apply re-fires OnPathChanged,
+        // and the recursive call does the cleanup.
+        if (raise is { Latitude: { } raisedLat, Longitude: { } raisedLon })
         {
-            _resolvedPositions.Forget(serverId);
+            _resolvedPositions.Save(serverId, raisedLat, raisedLon);
         }
-        // Tear down the local synthetic + the retry loop. The POST
-        // already succeeded so the loop is idle; cancelling is
-        // defensive against re-entry.
-        var localPath = MobPathPrefix + matchedLocalId;
-        _store.Clear(localPath);
-        CancelAndDropPending(matchedLocalId);
+        // It is read back from storage, so it is checked like any other
+        // input.
+        if (_resolvedPositions.TryGet(serverId, out double lat, out double lon) && IsValidLatLon(lat, lon)
+            && (entry.Latitude != lat || entry.Longitude != lon))
+        {
+            _store.Apply(path, entry.State, entry.Message,
+                entry.Id, entry.Status, lat, lon, entry.CreatedAt,
+                entry.MethodIncludesSound, entry.Collision, entry.TargetRef, entry.Source);
+            return;
+        }
+        // The server has it: a POST that still waits for its answer or its
+        // next attempt would only raise it once more.
+        if (raise is not null)
+        {
+            RecordServerId(raise.LocalId, serverId);
+            CancelAndDropPending(raise.LocalId);
+            if (raise.LocalId != serverId) _store.Drop(MobPathPrefix + raise.LocalId);
+        }
+        PersistKnownMobs();
     }
 
-    private async Task RunRaiseLoopAsync(PendingRaise pending, CancellationToken ct)
+    /// <summary>Sends a raise until the server has it or the MOB ends. The
+    /// first attempt goes out at once.</summary>
+    private async Task RunRaiseLoopAsync(LivePending live)
     {
-        // Top-level guard: any unexpected throw out of the body would
-        // otherwise fault the Task.Run-launched loop, kill the retry
-        // for a life-safety alarm, and surface only as
-        // UnobservedTaskException at the AppDomain level. Belt-and-
-        // braces - the inner per-attempt catches handle the well-known
-        // failure types; this catches the unknowns so the loop is
-        // never silently dead.
-        try
+        var ct = live.Cts.Token;
+        bool toasted = false;
+        var retryNow = _retryNow.Task;
+        for (int attempt = 0; ;)
         {
-            await RunRaiseLoopCoreAsync(pending, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Normal disposal / clear path - loop was asked to stop.
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "[mob] retry loop crashed for localId={LocalId} attempt={Attempt}; MOB stays as local synthetic until helm clears",
-                pending.LocalId, pending.AttemptCount);
-        }
-    }
-
-    private async Task RunRaiseLoopCoreAsync(PendingRaise pending, CancellationToken ct)
-    {
-        int attempt = pending.AttemptCount;
-        while (!ct.IsCancellationRequested)
-        {
-            // Honor a deferred clear that landed between iterations.
-            // If the helm cleared while the previous POST was failing,
-            // there's no point retrying - we have no serverId to
-            // DELETE and the local synthetic is already gone.
-            if (_pending.TryGetValue(pending.LocalId, out var liveTop)
-                && liveTop.Raise.ClearRequested
-                && liveTop.Raise.ServerId is null)
-            {
-                CancelAndDropPending(pending.LocalId);
-                return;
-            }
-
-            // Pace by the backoff table on retries. First attempt
-            // (attempt == 0) skips the wait so the helm sees the
-            // POST go out immediately - the visual / chime are
-            // already up; we just want the server to know.
-            if (attempt > 0)
-            {
-                int idx = Math.Min(attempt - 1, BackoffSchedule.Length - 1);
-                try { await Task.Delay(BackoffSchedule[idx], _time, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
-            }
-
-            ApiResult<string> result;
+            attempt = await BackoffAsync(attempt, retryNow, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return;
+            retryNow = _retryNow.Task;
+            attempt++;
             try
             {
-                result = await _api.RaiseMobAsync(pending.Message, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
+                if (await TryRaiseAsync(live, ct).ConfigureAwait(false) is not { } error) return;
+                _logger.LogWarning("[mob] raise of {LocalId} failed (attempt {Attempt}): {Error}",
+                    live.Raise.LocalId, attempt, error);
+                if (toasted) continue;
+                toasted = true;
+                Warn($"MOB not on the server yet: {error} - others on the boat's network do not see it, will retry");
             }
             catch (Exception ex)
             {
-                // Per-call timeout SHOULD now surface as ApiResult.Fail
-                // (NotificationsApi catches OperationCanceledException
-                // when it's a per-call timeout), but a future regression
-                // or a transport-level surprise (HttpClient disposed,
-                // server abruptly closed the socket) could still throw.
-                // Log + retry rather than killing the loop.
-                _logger.LogWarning(ex,
-                    "[mob] RaiseMobAsync threw on attempt={Attempt}; will retry",
-                    attempt);
-                attempt++;
-                continue;
-            }
-            attempt++;
-            if (result.Success && !string.IsNullOrEmpty(result.Value))
-            {
-                // POST went through. Record the serverId on the
-                // pending entry so the WS echo reconciliation knows
-                // which local synthetic to retire.
-                if (_pending.TryGetValue(pending.LocalId, out var live))
-                {
-                    live.Raise = live.Raise with { ServerId = result.Value, AttemptCount = attempt };
-
-                    // Update the paired MOB waypoint's mobAlarmId
-                    // from the localId to the server's id so OTHER
-                    // plotters seeing notifications.mob.<serverId>
-                    // can correlate it with this waypoint via its
-                    // mobAlarmId. Best-effort - a failed PUT just
-                    // means the correlation key falls back to the
-                    // localId (this-plotter-only). Skipped when the
-                    // serverId equals the localId (server respected
-                    // our id, no update needed) or when the waypoint
-                    // wasn't created (offline raise, optional dep).
-                    //
-                    // The rewrite waits for the waypoint create in the
-                    // background: the notification POST often returns
-                    // before the waypoint PUT (same SK server, similar
-                    // latency), and this loop's reconciliation below must
-                    // not be held up by an offline waypoint retry. The
-                    // create runs under its own cancellation, so the
-                    // reconcile dropping this pending raise (here or on
-                    // the WS echo) leaves it and the rewrite running;
-                    // only the MOB ending stops them. Recording the
-                    // server id lets a clear by that id find the create.
-                    // Done before the persist below: that write is
-                    // cancellable, and a WS echo arriving during it
-                    // cancels this loop, which must not leave the create
-                    // without its server id or the rewrite unscheduled.
-                    // After a clear the create is already gone, so the
-                    // ClearRequested branch below is unaffected.
-                    if (_waypointCreates.TryGetValue(pending.LocalId, out var create))
-                    {
-                        create.ServerId = result.Value;
-                        if (!string.Equals(result.Value, pending.LocalId, StringComparison.Ordinal))
-                        {
-                            create.Rewrite = UpdateMobAlarmIdWhenCreatedAsync(create, result.Value);
-                        }
-                    }
-
-                    await PersistPendingAsync(ct).ConfigureAwait(false);
-
-                    // PARA-003: helm cleared while this POST was in
-                    // flight. The server has now created a notification
-                    // we need to DELETE before its WS echo lands and
-                    // re-arms the alarm. Local synthetic + chart
-                    // waypoint were already deactivated by ClearAsync
-                    // (deferred-clear branch); the server-side cleanup
-                    // hands off to the clear-retry loop so a failed
-                    // DELETE survives reload + retries until it lands;
-                    // fire-and-forget here would let a failure vanish
-                    // into the WASM console while the server's WS echo
-                    // resurrects the alarm.
-                    if (live.Raise.ClearRequested)
-                    {
-                        await QueuePendingClearAsync(
-                            pending.LocalId,
-                            new PendingClear(
-                                NotificationId: result.Value,
-                                NotificationDeletePending: true,
-                                WaypointId: null,
-                                WaypointDeactivatePending: false,
-                                WaypointName: null,
-                                WaypointLat: null,
-                                WaypointLon: null,
-                                WaypointMobAlarmId: null,
-                                WaypointCreatedAt: null,
-                                AttemptCount: 0),
-                            CancellationToken.None).ConfigureAwait(false);
-                        CancelAndDropPending(pending.LocalId);
-                        return;
-                    }
-
-                    // Order race: the server's WS echo of
-                    // notifications.mob.<serverId> can land BEFORE
-                    // this HTTP response completes (WS push has fewer
-                    // hops than the REST round-trip). In that case
-                    // the OnPathChanged event for the WS frame already
-                    // fired with pending.ServerId still null, so
-                    // ReconcileMobPath couldn't match - and the
-                    // local synthetic + server twin would both stay
-                    // armed (two banners on the local plotter) until
-                    // the next store mutation re-triggered the event.
-                    // Probe the store now that ServerId is recorded:
-                    // if the server-twin path is already there, tear
-                    // down the local synthetic immediately. If it
-                    // isn't, the upcoming WS echo will trigger
-                    // ReconcileMobPath cleanly.
-                    var serverPath = MobPathPrefix + result.Value;
-                    // O(1) Contains against the store's path dictionary
-                    // instead of allocating an Active snapshot + linear
-                    // walk; same lookup result, no per-retry-success
-                    // allocation while a live MOB is in flight.
-                    if (_store.Contains(serverPath))
-                    {
-                        _store.Clear(MobPathPrefix + pending.LocalId);
-                        CancelAndDropPending(pending.LocalId);
-                    }
-                }
-                return;
-            }
-
-            // Failure path: persist the new attempt counter so a
-            // reload picks up at the right backoff step.
-            if (_pending.TryGetValue(pending.LocalId, out var liveNow))
-            {
-                liveNow.Raise = liveNow.Raise with { AttemptCount = attempt };
-                await PersistPendingAsync(ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) return;
+                _logger.LogError(ex, "[mob] raise of {LocalId} failed unexpectedly (attempt {Attempt})",
+                    live.Raise.LocalId, attempt);
+                // The server may have taken it before that.
+                StateOf(live.Raise.LocalId).MayLandUntil ??= _time.GetUtcNow().UtcDateTime + PostLandBound;
             }
         }
+    }
+
+    /// <summary>One attempt of <see cref="RunRaiseLoopAsync"/>. Returns why
+    /// the server does not have the MOB, null when there is nothing left to
+    /// send.</summary>
+    private async Task<string?> TryRaiseAsync(LivePending live, CancellationToken ct)
+    {
+        var raise = live.Raise;
+        var state = StateOf(raise.LocalId);
+        // The server may have it from an attempt whose answer was lost, and
+        // another plotter may have cleared it since. The list tells of the
+        // first and retires the raise; an alarm that was cleared is gone
+        // from it soon, but its path still reads normal. A server that
+        // restarted, or gives no answer, gets the MOB again.
+        bool mayHaveLanded = state.MayLandUntil is not null;
+        if (mayHaveLanded)
+        {
+            var stated = ReadStateAsync(raise.LocalId, ct);
+            await ReconcileFromServerAsync(ct).ConfigureAwait(false);
+            var last = await stated.ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return null;
+            if (last is not null && ServerNotificationStore.MapSeverity(last) is null)
+            {
+                EndMob(raise.LocalId);
+                return null;
+            }
+        }
+        state.MayLandUntil = _time.GetUtcNow().UtcDateTime + PostLandBound;
+        live.PostOut = true;
+        var (result, serverId) = await PostRaiseAsync(raise, ct).ConfigureAwait(false);
+        live.PostOut = false;
+        // Ended, or the server's entry was here before its answer.
+        if (ct.IsCancellationRequested) return null;
+        if (!mayHaveLanded && (result.Success || !ApiResult.IsNoAnswer(result.StatusCode))) state.MayLandUntil = null;
+
+        if (serverId is null)
+        {
+            if (!live.Raise.ClearRequested) return result.Error ?? "server unreachable";
+            // Cancelled meanwhile: not raised again. Its clear deletes what
+            // may have landed at its path.
+            CancelAndDropPending(raise.LocalId);
+            return null;
+        }
+
+        RecordServerId(raise.LocalId, serverId);
+        // Cancelled while this POST was out. The clear loop takes over, and
+        // the store refuses the echo.
+        if (live.Raise.ClearRequested)
+        {
+            QueueDelete(raise.LocalId, serverId, result.Value!);
+            CancelAndDropPending(raise.LocalId);
+            return null;
+        }
+
+        // The answer stands in for the echo, which retires the raise.
+        if (serverId == raise.LocalId)
+        {
+            _store.Apply(MobPathPrefix + serverId, "emergency", raise.Message, result.Value,
+                new NotificationStatus(false, false, false, true, true), raise.Latitude, raise.Longitude);
+            return null;
+        }
+
+        // The echo may land before this answer, when nothing here knew the
+        // id yet.
+        var serverPath = MobPathPrefix + serverId;
+        if (IsOver(serverId)) EndMob(serverId);
+        else if (_store.Contains(serverPath)) ReconcileMobPath(serverPath);
+        else PersistPending();
+        return null;
+    }
+
+    /// <summary>The state the server last stated at the path of a MOB, null
+    /// when it knows none or does not answer. Never throws.</summary>
+    private async Task<string?> ReadStateAsync(string tail, CancellationToken ct)
+    {
+        try
+        {
+            var result = await _api.ReadStateAsync("mob." + tail, ct).ConfigureAwait(false);
+            return result.Success ? result.Value : null;
+        }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested) _logger.LogWarning(ex, "[mob] reading the state of {Tail} failed", tail);
+            return null;
+        }
+    }
+
+    /// <summary>Raises a MOB at its own path, or through the MOB endpoint
+    /// on a server that refuses that. Returns the server's answer and the
+    /// tail of the path the MOB is at, null when it was not taken. Never
+    /// throws.</summary>
+    private async Task<(ApiResult<string> Result, string? ServerId)> PostRaiseAsync(PendingRaise raise, CancellationToken ct)
+    {
+        try
+        {
+            var result = await _api.RaiseAsync("mob." + raise.LocalId,
+                new NotificationPayload("emergency", ["visual", "sound"], raise.Message ?? DefaultRaiseMessage,
+                    raise is { Latitude: { } lat, Longitude: { } lon } ? new(lat, lon) : null), ct)
+                .ConfigureAwait(false);
+            if (result.Success) return (result, raise.LocalId);
+            if (result.StatusCode is not (400 or 404 or 501)) return (result, null);
+            result = await _api.RaiseMobAsync(raise.Message, ct).ConfigureAwait(false);
+            return (result, result.Success ? result.Value : null);
+        }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested) _logger.LogWarning(ex, "[mob] raising {LocalId} threw", raise.LocalId);
+            return (ApiResult<string>.Fail(ex.Message), null);
+        }
+    }
+
+    /// <summary>Queues the DELETE of the one MOB at a path that was
+    /// cancelled here and has no pin left to deactivate.</summary>
+    private void QueueDelete(string clearKey, string serverId, string? alarmId, DateTime? landUntil = null)
+    {
+        StateOf(serverId).Cancelled = true;
+        QueuePendingClear(clearKey, new PendingClear(
+            NotificationId: serverId,
+            NotificationDeletePending: true,
+            WaypointId: null,
+            WaypointDeactivatePending: false,
+            WaypointName: null,
+            WaypointLat: null,
+            WaypointLon: null,
+            WaypointMobAlarmId: null,
+            WaypointCreatedAt: null,
+            AlarmId: alarmId,
+            LandUntil: landUntil));
     }
 
     private void CancelAndDropPending(string localId)
@@ -1471,12 +1591,10 @@ public sealed class MobService : IMobService, IDisposable
             live.Cts.Dispose();
         }
         // Persist the trimmed queue so a reload doesn't replay a
-        // raise that already succeeded. Fire-and-forget: a transient
-        // KV write failure here is recoverable on the next persist
-        // (the in-memory map is the source of truth between writes);
-        // the worst case is one duplicate raise on reload, which the
-        // server-side dedup + ReconcileMobPath then collapses.
-        _ = PersistPendingAsync(CancellationToken.None);
+        // raise that already succeeded. Fire-and-forget: the in-memory
+        // map is the source of truth, and the next persist makes up for
+        // a failed one.
+        PersistPending();
     }
 
     private void CancelAndDropPendingClear(string clearKey)
@@ -1486,316 +1604,330 @@ public sealed class MobService : IMobService, IDisposable
             try { live.Cts.Cancel(); } catch { /* already cancelled */ }
             live.Cts.Dispose();
         }
-        _ = PersistPendingClearsAsync(CancellationToken.None);
+        PersistPendingClears();
     }
 
+    /// <summary>Sends a cancel until the server has all of it. The first
+    /// attempt goes out at once.</summary>
     private async Task RunClearLoopAsync(string clearKey, CancellationToken ct)
     {
-        // Top-level guard mirrors RunRaiseLoopAsync: any unexpected
-        // throw out of the body would fault the Task.Run loop and the
-        // pending clear would stay queued forever. Inner per-attempt
-        // catches handle known failure types; this catches the unknowns
-        // so a clear that's already been UX-confirmed to the helm still
-        // makes it to the server, eventually.
-        try
+        bool toasted = false;
+        var retryNow = _retryNow.Task;
+        for (int attempt = 0; ;)
         {
-            await RunClearLoopCoreAsync(clearKey, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Disposal or coalesced cancel - expected.
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "[mob] clear retry loop crashed for clearKey={ClearKey}; pending state stays in localStorage and will be replayed on the next session",
-                clearKey);
-        }
-    }
-
-    private async Task RunClearLoopCoreAsync(string clearKey, CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            // Snapshot the current state. The deferred-clear path
-            // (raise loop discovers serverId mid-retry) mutates this
-            // entry in place via QueuePendingClearAsync's upsert path,
-            // so each iteration reads the freshest pending bits.
-            if (!_pendingClears.TryGetValue(clearKey, out var liveTop))
-            {
-                return;
-            }
-            var pending = liveTop.Clear;
-            int attempt = pending.AttemptCount;
-
-            // Both flags false means everything landed - drop the
-            // entry and exit. (Reachable when an in-flight iteration
-            // cleared one bit and the next iteration finds the other
-            // already false because the deferred-clear path queued
-            // only the DELETE half.)
-            if (!pending.NotificationDeletePending && !pending.WaypointDeactivatePending)
-            {
-                CancelAndDropPendingClear(clearKey);
-                return;
-            }
-
-            // Backoff schedule mirror of the raise side. First attempt
-            // is immediate so the helm sees the request go out on a
-            // good network; retries are paced 1/2/5/10/30/60s.
-            if (attempt > 0)
-            {
-                int idx = Math.Min(attempt - 1, BackoffSchedule.Length - 1);
-                try { await Task.Delay(BackoffSchedule[idx], _time, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
-            }
-
-            bool notificationDone = !pending.NotificationDeletePending;
-            bool waypointDone = !pending.WaypointDeactivatePending;
-
-            // Notification DELETE. 404 means the server already
-            // forgot about this id (cross-plotter clear, or never
-            // existed) - treat as success so the loop doesn't spin
-            // forever on a phantom.
-            if (pending.NotificationDeletePending
-                && !string.IsNullOrEmpty(pending.NotificationId))
-            {
-                ApiResult result;
-                try
-                {
-                    result = await _api.ClearAsync(pending.NotificationId, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex,
-                        "[mob] clear DELETE threw on attempt={Attempt} for {Id}",
-                        attempt, pending.NotificationId);
-                    result = ApiResult.Fail(ex.Message);
-                }
-                if (result.Success || result.StatusCode == 404)
-                {
-                    notificationDone = true;
-                    _logger.LogInformation(
-                        "[mob] notification cleared on server for {Id} (attempt {Attempt}, status={Status})",
-                        pending.NotificationId, attempt, result.StatusCode);
-                }
-            }
-
-            // Waypoint deactivate PUT. PUT-with-id is idempotent on
-            // both create + update paths; a 404 is impossible here
-            // (PUT on a new id creates the resource) so no special
-            // status code handling is needed.
-            if (pending.WaypointDeactivatePending
-                && !string.IsNullOrEmpty(pending.WaypointId)
-                && pending.WaypointLat is double lat
-                && pending.WaypointLon is double lon)
-            {
-                // The deactivate must be the last write to the pin: wait
-                // for a create / mobAlarmId rewrite of the ended MOB that
-                // is still on the wire. If one outlasts the bound, send
-                // anyway and keep the bit set so a later iteration
-                // re-sends once it has settled.
-                bool writesSettled = true;
-                string? appliedAlarmId = null;
-                if (liveTop.SettleBeforeDeactivate is { } settle)
-                {
-                    try
-                    {
-                        appliedAlarmId = await settle.WaitAsync(RewriteSettleBound, _time, ct).ConfigureAwait(false);
-                    }
-                    catch (TimeoutException)
-                    {
-                        writesSettled = false;
-                        _logger.LogWarning(
-                            "[mob] waypoint write still in flight after {Bound} for {WpId}; deactivating now and again once it settles",
-                            RewriteSettleBound, pending.WaypointId);
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                }
-
-                // A remote-clear follow-up first reads the pin as the server
-                // holds it: already inactive (or gone) needs no write, and
-                // an active one is deactivated from the server's copy so
-                // the other plotter's edits survive. Without an answer it
-                // deactivates from our snapshot: an active pin is the
-                // failure to avoid.
-                SignalkWaypoint? serverCopy = null;
-                bool alreadyInactive = false;
-                if (pending.WaypointCheckServerFirst)
-                {
-                    try
-                    {
-                        var current = await _waypoints.GetAsync(pending.WaypointId, ct).ConfigureAwait(false);
-                        if (current.Success && current.Value is { } cur)
-                        {
-                            if (cur.IsMobActive) serverCopy = cur;
-                            else alreadyInactive = true;
-                        }
-                        else if (current.StatusCode == 404)
-                        {
-                            alreadyInactive = true;
-                        }
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex,
-                            "[mob] reading {WpId} before the deactivate failed; deactivating from the recorded copy",
-                            pending.WaypointId);
-                    }
-                }
-
-                ApiResult result;
-                try
-                {
-                    if (alreadyInactive)
-                    {
-                        result = ApiResult.Ok;
-                    }
-                    else if (serverCopy is not null)
-                    {
-                        result = await _waypoints.UpdateMobAsync(
-                            serverCopy, serverCopy.Name ?? "", serverCopy.Description,
-                            isActive: false,
-                            mobAlarmId: serverCopy.MobAlarmId,
-                            ct: ct).ConfigureAwait(false);
-                    }
-                    else if (_resources.GetWaypoint(pending.WaypointId) is
-                             { Stored: not null, Latitude: not null, Longitude: not null } cached)
-                    {
-                        // The pin as the server last sent it: the full-
-                        // replacement PUT keeps what other plotters added
-                        // to it (a description, their own fields).
-                        result = await _waypoints.UpdateMobAsync(
-                            cached, cached.Name ?? pending.WaypointName ?? "", cached.Description,
-                            isActive: false,
-                            mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
-                            ct: ct).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        // Never seen from the server: rebuild it from the
-                        // snapshot, which holds all it can carry.
-                        result = await _waypoints.PutWithIdAsync(
-                            pending.WaypointId, pending.WaypointName ?? "", lat, lon,
-                            description: null,
-                            isMob: true, isActive: false,
-                            // Keep the server id a settled rewrite just wrote
-                            // rather than reverting to the snapshot's localId.
-                            mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
-                            // The pin keeps its raise time as history.
-                            createdAt: pending.WaypointCreatedAt,
-                            ct: ct).ConfigureAwait(false);
-                    }
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex,
-                        "[mob] clear PUT-deactivate threw on attempt={Attempt} for {WpId}",
-                        attempt, pending.WaypointId);
-                    result = ApiResult.Fail(ex.Message);
-                }
-                if (result.Success) _resources.ConfirmLocal(pending.WaypointId);
-                if (result.Success && writesSettled)
-                {
-                    waypointDone = true;
-                    _logger.LogInformation(
-                        "[mob] waypoint deactivated on server for {WpId} (attempt {Attempt})",
-                        pending.WaypointId, attempt);
-                }
-            }
-            else if (pending.WaypointDeactivatePending)
-            {
-                // No PUT possible (no API DI, or no coords) - the
-                // local deactivate is the best we can offer. Clear
-                // the bit so the loop exits.
-                waypointDone = true;
-            }
-
+            attempt = await BackoffAsync(attempt, retryNow, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || !_pendingClears.TryGetValue(clearKey, out var live)) return;
+            retryNow = _retryNow.Task;
             attempt++;
-
-            // Update the pending state with progress + attempt
-            // counter and persist. If both bits are now cleared,
-            // drop the entry; otherwise keep iterating.
-            if (_pendingClears.TryGetValue(clearKey, out var liveNow))
+            try
             {
-                liveNow.Clear = liveNow.Clear with
-                {
-                    NotificationDeletePending = !notificationDone && liveNow.Clear.NotificationDeletePending,
-                    WaypointDeactivatePending = !waypointDone && liveNow.Clear.WaypointDeactivatePending,
-                    AttemptCount = attempt,
-                };
-                if (!liveNow.Clear.NotificationDeletePending && !liveNow.Clear.WaypointDeactivatePending)
+                var error = await TryClearAsync(live, attempt, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) return;
+                if (!live.Clear.NotificationDeletePending && !live.Clear.WaypointDeactivatePending)
                 {
                     CancelAndDropPendingClear(clearKey);
                     return;
                 }
-                await PersistPendingClearsAsync(ct).ConfigureAwait(false);
+                PersistPendingClears();
+                if (error is null || toasted) continue;
+                toasted = true;
+                Warn($"MOB cancel not on the server yet: {error} - others on the boat's network may still see the alarm, will retry");
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested) return;
+                _logger.LogError(ex, "[mob] clear of {ClearKey} failed unexpectedly (attempt {Attempt})", clearKey, attempt);
             }
         }
     }
 
-    private Task PersistPendingAsync(CancellationToken ct)
+    /// <summary>One attempt of <see cref="RunClearLoopAsync"/>: does what is
+    /// pending and takes it off the record. Returns why the alarm is not
+    /// cleared on the server, if that failed.</summary>
+    private async Task<string?> TryClearAsync(LivePendingClear live, int attempt, CancellationToken ct)
     {
-        // Empty queue -> remove the storage key so a stale entry
-        // doesn't haunt a future reload.
-        if (_pending.Count == 0)
+        // More may be merged into the entry while the requests are out
+        // (QueuePendingClear); the end therefore only takes off what this
+        // attempt did.
+        var pending = live.Clear;
+        var settle = live.SettleBeforeDeactivate;
+        bool notificationDone = string.IsNullOrEmpty(pending.NotificationId);
+        bool waypointDone = false;
+        string? error = null;
+
+        if (pending.NotificationDeletePending && !notificationDone)
         {
-            return _kv.RemoveAsync(StorageKey, ct);
+            (notificationDone, bool refused, error) = await DeleteAlarmsAsync(pending, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return null;
+            if (error is not null)
+            {
+                _logger.LogWarning("[mob] clear of {Id} failed (attempt {Attempt}): {Error}",
+                    pending.NotificationId, attempt, error);
+            }
+            // Not when the server stated it over meanwhile.
+            else if (notificationDone && live.Clear.NotificationDeletePending)
+            {
+                _logger.LogInformation("[mob] clear of {Id} finished on the server (attempt {Attempt}, refused: {Refused})",
+                    pending.NotificationId, attempt, refused);
+                if (refused) Warn("MOB cancelled on this plotter only - the alarm is still active on the server");
+            }
         }
-        var json = JsonSerializer.Serialize(
-            _pending.Values.Select(l => l.Raise).ToArray(),
-            OnaPlotter.Services.Json.OnaJsonContext.Default.PendingRaiseArray);
-        return _kv.SetAsync(StorageKey, json, ct);
+
+        // Waypoint deactivate PUT. PUT-with-id is idempotent on
+        // both create + update paths; a 404 is impossible here
+        // (PUT on a new id creates the resource) so no special
+        // status code handling is needed.
+        if (pending.WaypointDeactivatePending
+            && !string.IsNullOrEmpty(pending.WaypointId)
+            && pending.WaypointLat is double lat
+            && pending.WaypointLon is double lon)
+        {
+            // The deactivate must be the last write to the pin: wait
+            // for a create / mobAlarmId rewrite of the ended MOB that
+            // is still on the wire. If one outlasts the bound, send
+            // anyway and keep the bit set so a later iteration
+            // re-sends once it has settled.
+            bool writesSettled = true;
+            string? appliedAlarmId = null;
+            if (settle is not null)
+            {
+                try
+                {
+                    appliedAlarmId = await settle.WaitAsync(RewriteSettleBound, _time, ct).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    writesSettled = false;
+                    _logger.LogWarning(
+                        "[mob] waypoint write still in flight after {Bound} for {WpId}; deactivating now and again once it settles",
+                        RewriteSettleBound, pending.WaypointId);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return null; }
+            }
+
+            // A remote-clear follow-up first reads the pin as the server
+            // holds it: already inactive (or gone) needs no write, and
+            // an active one is deactivated from the server's copy so
+            // the other plotter's edits survive. Without an answer it
+            // deactivates from our snapshot: an active pin is the
+            // failure to avoid.
+            SignalkWaypoint? serverCopy = null;
+            bool alreadyInactive = false;
+            if (pending.WaypointCheckServerFirst)
+            {
+                try
+                {
+                    var current = await _waypoints.GetAsync(pending.WaypointId, ct).ConfigureAwait(false);
+                    if (current.Success && current.Value is { } cur)
+                    {
+                        if (cur.IsMobActive) serverCopy = cur;
+                        else alreadyInactive = true;
+                    }
+                    else if (current.StatusCode == 404)
+                    {
+                        alreadyInactive = true;
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return null; }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "[mob] reading {WpId} before the deactivate failed; deactivating from the recorded copy",
+                        pending.WaypointId);
+                }
+            }
+
+            ApiResult result;
+            try
+            {
+                if (alreadyInactive)
+                {
+                    result = ApiResult.Ok;
+                }
+                else if (serverCopy is not null)
+                {
+                    result = await _waypoints.UpdateMobAsync(
+                        serverCopy, serverCopy.Name ?? "", serverCopy.Description,
+                        isActive: false,
+                        mobAlarmId: serverCopy.MobAlarmId,
+                        ct: ct).ConfigureAwait(false);
+                }
+                else if (_resources.GetWaypoint(pending.WaypointId) is
+                         { Stored: not null, Latitude: not null, Longitude: not null } cached)
+                {
+                    // The pin as the server last sent it: the full-
+                    // replacement PUT keeps what other plotters added
+                    // to it (a description, their own fields).
+                    result = await _waypoints.UpdateMobAsync(
+                        cached, cached.Name ?? pending.WaypointName ?? "", cached.Description,
+                        isActive: false,
+                        mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
+                        ct: ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    // Never seen from the server: rebuild it from the
+                    // snapshot, which holds all it can carry.
+                    result = await _waypoints.PutWithIdAsync(
+                        pending.WaypointId, pending.WaypointName ?? "", lat, lon,
+                        description: null,
+                        isMob: true, isActive: false,
+                        // Keep the server id a settled rewrite just wrote
+                        // rather than reverting to the snapshot's localId.
+                        mobAlarmId: appliedAlarmId ?? pending.WaypointMobAlarmId,
+                        // The pin keeps its raise time as history.
+                        createdAt: pending.WaypointCreatedAt,
+                        ct: ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return null; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex,
+                    "[mob] clear PUT-deactivate threw on attempt={Attempt} for {WpId}",
+                    attempt, pending.WaypointId);
+                result = ApiResult.Fail(ex.Message);
+            }
+            if (result.Success) _resources.ConfirmLocal(pending.WaypointId);
+            if (result.Success && writesSettled)
+            {
+                waypointDone = true;
+                _logger.LogInformation(
+                    "[mob] waypoint deactivated on server for {WpId} (attempt {Attempt})",
+                    pending.WaypointId, attempt);
+            }
+        }
+        else if (pending.WaypointDeactivatePending)
+        {
+            // No PUT possible (no API DI, or no coords) - the
+            // local deactivate is the best we can offer. Clear
+            // the bit so the loop exits.
+            waypointDone = true;
+        }
+
+        var queued = live.Clear;
+        live.Clear = queued with
+        {
+            NotificationDeletePending = queued.NotificationDeletePending
+                && !(notificationDone && queued.NotificationId == pending.NotificationId
+                    && queued.AlarmId == pending.AlarmId && queued.LandUntil == pending.LandUntil
+                    && queued.AlarmMessage == pending.AlarmMessage && queued.AlarmCreatedAt == pending.AlarmCreatedAt),
+            WaypointDeactivatePending = queued.WaypointDeactivatePending
+                && !(waypointDone && queued.WaypointId == pending.WaypointId
+                    && ReferenceEquals(live.SettleBeforeDeactivate, settle)),
+        };
+        return error;
     }
 
-    private async Task<List<PendingRaise>> LoadPendingAsync(CancellationToken ct)
+    /// <summary>Deletes every alarm of a cancelled MOB: the one known here
+    /// and all the server lists at its path, as a repeated raise leaves one
+    /// more. Another MOB at the path of a plugin is left alone. Done when
+    /// none is left but those the server does not let be cleared
+    /// (<c>Refused</c>). Not done without an error means that a raise may
+    /// still land.</summary>
+    private async Task<(bool Done, bool Refused, string? Error)> DeleteAlarmsAsync(PendingClear clear, CancellationToken ct)
     {
-        var json = await _kv.GetAsync(StorageKey, ct).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(json)) return [];
         try
         {
-            var arr = JsonSerializer.Deserialize(json,
-                OnaPlotter.Services.Json.OnaJsonContext.Default.PendingRaiseArray);
-            return arr is null ? [] : [.. arr];
+            var path = MobPathPrefix + clear.NotificationId;
+            var state = StateOf(clear.NotificationId);
+            var list = await _api.ListActiveAsync(ct).ConfigureAwait(false);
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            bool knownIsAnother = false;
+            foreach (var (key, env) in list ?? new Dictionary<string, ServerNotificationEnvelope>())
+            {
+                if (env?.Path != path || env.Value is not { } listed
+                    || ServerNotificationStore.MapSeverity(listed.State) is null) continue;
+                var alarm = new MobAlarm(string.IsNullOrEmpty(listed.Id) ? null : listed.Id, listed.Message, listed.CreatedAt);
+                var id = alarm.Id ?? key;
+                if (state.Cancelled || state.IsDismissed(alarm)) ids.Add(id);
+                else knownIsAnother |= id == clear.AlarmId;
+            }
+            int listedCount = ids.Count;
+            // A plugin's id says nothing without the list: its next MOB has
+            // the same.
+            if (clear.AlarmId is { } known && !knownIsAnother && (state.Cancelled || list is not null)) ids.Add(known);
+
+            string? error = list is null ? "no answer from the server" : null;
+            bool refused = false, clearsNothing = false;
+            int sent = 0;
+            foreach (var id in ids)
+            {
+                bool isActive = sent++ < listedCount;
+                var result = await _api.ClearAsync(id, ct).ConfigureAwait(false);
+                // signalk-server answers 400 "Alarm not found!" for an id it
+                // does not hold, 400 "Alarm cannot be cleared!" for one that
+                // is not its own, and 501 when it does not manage alarms.
+                switch (result.StatusCode)
+                {
+                    case 501:
+                        clearsNothing = true;
+                        refused |= isActive || list is null;
+                        break;
+                    case 400:
+                        refused |= isActive && result.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) != true;
+                        break;
+                    case not 404 when !result.Success:
+                        error = result.Error ?? "server unreachable";
+                        continue;
+                }
+                state.Settled.Add(id);
+            }
+            if (clearsNothing) error = null;
+            return (error is null && !(_time.GetUtcNow().UtcDateTime < clear.LandUntil), refused, error);
         }
-        catch (JsonException)
+        catch (Exception ex)
         {
-            // localStorage corruption / schema skew -> treat as
-            // empty and overwrite next persist. Better than
-            // resurrecting half-parsed garbage.
-            return [];
+            return (false, false, ex.Message);
         }
     }
 
-    private Task PersistPendingClearsAsync(CancellationToken ct)
+    /// <summary>Tells the helm. Never throws.</summary>
+    private void Warn(string message)
     {
-        // Same shape + rationale as PersistPendingAsync; written under
-        // a sibling KV key so a corruption on one queue can't poison
-        // the other on the next reload.
-        if (_pendingClears.Count == 0)
-        {
-            return _kv.RemoveAsync(ClearStorageKey, ct);
-        }
-        var json = JsonSerializer.Serialize(
-            _pendingClears.Values.Select(l => l.Clear).ToArray(),
-            OnaPlotter.Services.Json.OnaJsonContext.Default.PendingClearArray);
-        return _kv.SetAsync(ClearStorageKey, json, ct);
+        try { _toasts.Warning(message); }
+        catch (Exception ex) { _logger.LogError(ex, "[mob] could not show \"{Message}\"", message); }
     }
 
-    private async Task<List<PendingClear>> LoadPendingClearsAsync(CancellationToken ct)
+    // One key per queue, so a corruption on one can't poison the others
+    // on the next reload.
+    private void PersistPending() =>
+        Save(StorageKey, _pending.Values.Select(l => l.Raise), OnaPlotter.Services.Json.OnaJsonContext.Default.PendingRaiseArray);
+
+    private void PersistPendingClears() =>
+        Save(ClearStorageKey, _pendingClears.Values.Select(l => l.Clear), OnaPlotter.Services.Json.OnaJsonContext.Default.PendingClearArray);
+
+    private void PersistPins() =>
+        Save(PinStorageKey, _waypointCreates.Values.Select(c => c.Pin), OnaPlotter.Services.Json.OnaJsonContext.Default.PendingPinArray);
+
+    /// <summary>Records the server's MOBs in the store, so a page opened
+    /// without a link still shows them. A synthetic has its own record,
+    /// the pending raise.</summary>
+    private void PersistKnownMobs() => Save(KnownStorageKey, _store.Active
+        .Where(n => n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal)
+            && !_pending.ContainsKey(n.Path[MobPathPrefix.Length..]))
+        .Select(n => new KnownMob(n.Path[MobPathPrefix.Length..], n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State)),
+        OnaPlotter.Services.Json.OnaJsonContext.Default.KnownMobArray);
+
+    private void Save<T>(string key, IEnumerable<T> records, JsonTypeInfo<T[]> type)
     {
-        var json = await _kv.GetAsync(ClearStorageKey, ct).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(json)) return [];
+        if (_disposed) return;
+        var array = records.ToArray();
+        _saver.Save(key, array.Length == 0 ? null : JsonSerializer.Serialize(array, type));
+    }
+
+    /// <summary>Reads a record. Missing, corrupted, from another version
+    /// or unreadable: empty, and overwritten by the next save.</summary>
+    private async Task<T[]> LoadAsync<T>(string key, JsonTypeInfo<T[]> type)
+    {
         try
         {
-            var arr = JsonSerializer.Deserialize(json,
-                OnaPlotter.Services.Json.OnaJsonContext.Default.PendingClearArray);
-            return arr is null ? [] : [.. arr];
+            var json = await _saver.ReadAsync(key).ConfigureAwait(false);
+            return string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize(json, type) ?? [];
         }
-        catch (JsonException)
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "[mob] could not read {Key}", key);
             return [];
         }
     }
@@ -1805,6 +1937,8 @@ public sealed class MobService : IMobService, IDisposable
         if (_disposed) return;
         _disposed = true;
         _store.OnPathChanged -= ReconcileMobPath;
+        _store.RefuseMob = null;
+        _store.MobOver = null;
         _signalk.OnConnectionChanged -= HandleConnectionChanged;
         foreach (var live in _pending.Values)
         {
@@ -1823,6 +1957,8 @@ public sealed class MobService : IMobService, IDisposable
             try { create.Cts.Cancel(); } catch { /* best-effort */ }
         }
         _waypointCreates.Clear();
+        _saver.Dispose();
+        _lifetime.Cancel();
     }
 
     /// <summary>Test seam: returns the running retry-loop Task for
@@ -1873,16 +2009,60 @@ public sealed class MobService : IMobService, IDisposable
         return la >= -90d && la <= 90d && lo >= -180d && lo <= 180d;
     }
 
+    /// <summary>What happened at one MOB path. A plotter's MOB has a path of
+    /// its own, so its cancel holds for the path. A plugin raises all its
+    /// MOBs at one path, so there a cancel holds for the alarm it was made
+    /// for (<see cref="MobAlarm"/>).</summary>
+    private sealed class PathState
+    {
+        /// <summary>The last change, as a count of changes. An answer that
+        /// was on its way at the time (the active list, a raise POST) must
+        /// not undo it.</summary>
+        public int ChangedAt { get; set; }
+
+        /// <summary>No MOB is up there since that change.</summary>
+        public bool Over { get; set; }
+
+        /// <summary>The server may hold a raise from here although it did
+        /// not say so: until when the last POST may still land.</summary>
+        public DateTime? MayLandUntil { get; set; }
+
+        /// <summary>The one MOB of this path was cancelled here: nothing
+        /// arms there again.</summary>
+        public bool Cancelled { get; set; }
+
+        /// <summary>Alarms cancelled here at a path that is used again,
+        /// until the server states it normal or the link changes.</summary>
+        public List<MobAlarm> Dismissed { get; } = [];
+
+        /// <summary>Ids of alarms the server deleted, does not hold or does
+        /// not let be cleared: no DELETE is left to send.</summary>
+        public HashSet<string> Settled { get; } = new(StringComparer.Ordinal);
+
+        public void Dismiss(MobAlarm alarm)
+        {
+            if (!Dismissed.Contains(alarm)) Dismissed.Add(alarm);
+        }
+
+        public bool IsDismissed(MobAlarm alarm)
+        {
+            foreach (var dismissed in Dismissed)
+                if (dismissed.Is(alarm)) return true;
+            return false;
+        }
+    }
+
     /// <summary>Bundles the pieces of a live retry loop - the
-    /// persistable raise record (replaced as ServerId / AttemptCount
-    /// change), the cancel handle, and the running task - into a
-    /// single dictionary entry so add/remove can never leave an
-    /// orphan CTS or task behind.</summary>
+    /// persistable raise record (replaced as it changes), the cancel
+    /// handle, and the running task - into a single dictionary entry so
+    /// add/remove can never leave an orphan CTS or task behind.</summary>
     private sealed class LivePending
     {
         public PendingRaise Raise { get; set; }
         public CancellationTokenSource Cts { get; }
         public Task Loop { get; set; } = Task.CompletedTask;
+        /// <summary>A POST waits for its answer.</summary>
+        public bool PostOut { get; set; }
         /// <summary>Reference to the freshly-created MOB waypoint
         /// instance, stamped right after <see cref="MobService.CreateMobWaypointAsync"/>'s
         /// POST returns. Used by <see cref="MobService.ClearAsync"/>
@@ -1918,15 +2098,11 @@ public sealed class MobService : IMobService, IDisposable
         /// create was cancelled or abandoned by a clear.</summary>
         public Task<OnaPlotter.Models.SignalkWaypoint?> Task { get; set; } =
             System.Threading.Tasks.Task.FromResult<OnaPlotter.Models.SignalkWaypoint?>(null);
-        /// <summary>Server id the raise POST returned, once it has.</summary>
-        public string? ServerId { get; set; }
-        /// <summary>The background mobAlarmId rewrite, once scheduled;
-        /// resolves to the alarm id it applied, or null.</summary>
-        public Task<string?> Rewrite { get; set; } =
-            System.Threading.Tasks.Task.FromResult<string?>(null);
-        /// <summary>Set (under <see cref="MobService._rewriteGate"/>) once
-        /// the rewrite is on the wire.</summary>
-        public bool RewriteSent { get; set; }
+        /// <summary>What to write, and how far it got.</summary>
+        public required PendingPin Pin { get; set; }
+        /// <summary>The background mobAlarmId rewrite, null until it is
+        /// started; resolves to the alarm id it applied, or null.</summary>
+        public Task<string?>? Rewrite { get; set; }
         /// <summary>The waypoint being created: id, name, position,
         /// created time and alarm id. Recorded before the first PUT; null
         /// until then. Same instance the rewrite updates.</summary>
@@ -1974,17 +2150,16 @@ public sealed class MobService : IMobService, IDisposable
 /// once the notification's server-assigned id arrives.</para>
 /// <para><see cref="ClearRequested"/> handles the race where the
 /// helm clears a MOB while the notification POST is in flight. The
-/// retry-loop's success branch checks this flag right after
-/// recording the server-assigned id and immediately fires DELETE
-/// against that id, preventing the server's WS echo of the just-
-/// created notification from re-arming the alarm. Persisted so a
-/// reload mid-race resumes the cleanup on the next session.</para></summary>
+/// retry loop then deletes what the answer names and does not send the
+/// raise again. Persisted so a reload mid-race does not raise the MOB
+/// again and deletes what landed.</para>
+/// <para><see cref="ServerId"/> is the tail of the server's path: a UUID
+/// of its own after a raise through <c>/notifications/mob</c>.</para></summary>
 public sealed record PendingRaise(
     string LocalId,
     string? Message,
     double? Latitude,
     double? Longitude,
-    int AttemptCount,
     string? ServerId = null,
     string? WaypointId = null,
     bool ClearRequested = false,
@@ -2012,7 +2187,14 @@ public sealed record PendingRaise(
 /// follow-up to a MOB cleared on another plotter: the loop reads the
 /// pin first, leaves it alone when it is already inactive or gone, and
 /// otherwise deactivates the server's copy so that plotter's edits
-/// survive.</para></summary>
+/// survive.</para>
+/// <para><see cref="NotificationId"/> is the tail of the MOB's path;
+/// <see cref="AlarmId"/> is the id the server gave the alarm there, null
+/// while it is not known. <see cref="LandUntil"/> marks the clear of a
+/// raise the server never answered: until then a POST may still land, so
+/// a list without the MOB does not finish the clear.
+/// <see cref="AlarmMessage"/> and <see cref="AlarmCreatedAt"/> tell the
+/// alarm from a later one at the path of a plugin.</para></summary>
 public sealed record PendingClear(
     string NotificationId,
     bool NotificationDeletePending,
@@ -2023,5 +2205,37 @@ public sealed record PendingClear(
     double? WaypointLon,
     string? WaypointMobAlarmId,
     DateTime? WaypointCreatedAt,
-    int AttemptCount,
-    bool WaypointCheckServerFirst = false);
+    bool WaypointCheckServerFirst = false,
+    string? AlarmId = null,
+    DateTime? LandUntil = null,
+    string? AlarmMessage = null,
+    DateTime? AlarmCreatedAt = null);
+
+/// <summary>Persistable record of the pin of a MOB raised here, kept
+/// until the MOB ends. <see cref="Created"/>: the server has it under
+/// <see cref="WaypointId"/>. <see cref="Rewritten"/>: it carries
+/// <see cref="ServerId"/> there. Outlives the <see cref="PendingRaise"/>,
+/// which the echo of the alarm retires while the pin may still be on its
+/// way.</summary>
+public sealed record PendingPin(
+    string LocalId,
+    string WaypointId,
+    string Name,
+    double Latitude,
+    double Longitude,
+    DateTime RaisedAtUtc,
+    string? ServerId = null,
+    bool Created = false,
+    bool Rewritten = false);
+
+/// <summary>Persistable record of a MOB the server holds, by the tail of
+/// its path. A page opened without a link shows it until the server
+/// answers.</summary>
+public sealed record KnownMob(
+    string Id,
+    string? Message,
+    double? Latitude,
+    double? Longitude,
+    DateTime? CreatedAt,
+    string? AlarmId = null,
+    string? State = null);

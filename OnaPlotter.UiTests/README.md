@@ -56,6 +56,9 @@ bigger stack. The main ones:
   show and after a reload, tiles load past the service worker's requests
   that hang in a dead link. Chromium only, as it counts on that browser's
   connection limit; CI runs it once, on Leaflet.
+- **reload-probe.spec.js** (neither engine, a server of its own):
+  `onaReloadWouldFail` says what a reload would do, with and without the
+  service worker, its cached page and the server. CI runs it on Leaflet.
 - **hazard-notice.spec.js** (both engines): a hazard area whose outline the
   server has wrong is not drawn and a notice names it; a valid one is drawn.
 - **charts-gl.spec.js** (`MAP_ENGINE=gl`): chart tiles land on their exact

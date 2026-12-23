@@ -128,12 +128,12 @@ SetManualAnchorRadiusMetersAsync(12.5) => manualAnchorRadiusMeters.v1=12.5;
 SetManualAnchorRadiusMetersAsync(-7.3) => manualAnchorRadiusMeters.v1=-7.3;
 SetManualAnchorRadiusMetersAsync(99999.9) => manualAnchorRadiusMeters.v1=99999.9;
 SetManualAnchorRadiusMetersAsync(NaN) => manualAnchorRadiusMeters.v1=NaN;
-SetMapEngineAsync(Leaflet) => mapEngine.v1=leaflet;
+SetMapEngineAsync(Leaflet) =>
 SetMapEngineAsync(Gl) => mapEngine.v1=gl;
 SetMapEngineBootAttemptsAsync(3) => mapEngine.bootAttempts.v1=3;
 SetMapEngineBootAttemptsAsync(-5) => mapEngine.bootAttempts.v1=0;
 SetMapEngineBootAttemptsAsync(99999) => mapEngine.bootAttempts.v1=99999;
-SetMapEngineQuietAsync(Leaflet) => mapEngine.v1=leaflet;
+SetMapEngineQuietAsync(Leaflet) =>
 SetMapEngineQuietAsync(Gl) => mapEngine.v1=gl;
 SetMapOrientationAsync(x) => mapOrientation.v1=x;
 SetMapOrientationAsync(headingMagnetic) => mapOrientation.v1=headingMagnetic;

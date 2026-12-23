@@ -188,6 +188,22 @@
             for (const type of ['online', 'pagehide']) window.addEventListener(type, dropTiles);
         }
 
+        // Whether a reload would end on an error page, which never comes
+        // back by itself. MapEngineFactory asks before it reloads on its own.
+        // The page is asked for the way a reload gets it: the service worker
+        // answers from its build cache, else from the server, else with a
+        // 504; without a worker (plain http) the server answers. A 5xx or
+        // no answer counts as failing, a redirect as an answer.
+        window.onaReloadWouldFail = async function () {
+            const giveUp = new AbortController();
+            const timer = setTimeout(() => giveUp.abort(), 5000);
+            try {
+                const answer = await fetch(document.baseURI,
+                    { cache: 'no-store', redirect: 'manual', signal: giveUp.signal });
+                return answer.status >= 500;
+            } catch (_) { return true; } finally { clearTimeout(timer); }
+        };
+
         // Settings page filter helper. Settings.razor calls this on every
         // keystroke in the "Find a setting" input: scroll the first
         // matching form-label into view and add a .settings-highlight

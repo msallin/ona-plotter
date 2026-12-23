@@ -37,11 +37,11 @@ public class MapEnginePickerTests
             return Task.CompletedTask;
         }
 
-        public Task SetMapEngineBootAttemptsAsync(int value)
+        public Task<bool> SetMapEngineBootAttemptsAsync(int value)
         {
             log.Add($"attempts:{value}");
             MapEngineBootAttempts = value;
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 

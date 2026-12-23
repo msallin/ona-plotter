@@ -24,6 +24,19 @@ public class ServerNotificationStoreTests
     }
 
     [Test]
+    public async Task Failing_Subscriber_Keeps_No_Change_From_The_Others()
+    {
+        var s = new ServerNotificationStore();
+        var told = new List<string>();
+        s.OnPathChanged += _ => throw new InvalidOperationException("subscriber");
+        s.OnPathChanged += told.Add;
+        s.Apply("notifications.a", "alarm", "msg");
+        s.Clear("notifications.a");
+
+        await Assert.That(told).IsEquivalentTo(["notifications.a", "notifications.a"]);
+    }
+
+    [Test]
     public async Task Apply_Normal_Clears()
     {
         var s = new ServerNotificationStore();

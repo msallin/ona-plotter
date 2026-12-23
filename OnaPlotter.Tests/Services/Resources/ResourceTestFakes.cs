@@ -73,12 +73,17 @@ internal sealed class FakeWaypointApi : IWaypointApi
             : ApiResult<SignalkWaypoint>.Fail("not found", 404));
     /// <summary>The server's answer to a create.</summary>
     public Func<NewWaypoint, ResourceWriteResult<SignalkWaypoint>>? CreateHook { get; set; }
-    public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
-        => Task.FromResult(CreateHook?.Invoke(waypoint) ?? ResourceWriteResult<SignalkWaypoint>.Stored(new SignalkWaypoint
+    /// <summary>Runs before a create is answered.</summary>
+    public Func<Task>? BeforeCreate { get; set; }
+    public async Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
+    {
+        if (BeforeCreate is { } hook) await hook();
+        return CreateHook?.Invoke(waypoint) ?? ResourceWriteResult<SignalkWaypoint>.Stored(new SignalkWaypoint
         {
             Id = waypoint.Id, Name = waypoint.Name, Description = waypoint.Description,
             Latitude = waypoint.Latitude, Longitude = waypoint.Longitude,
-        }));
+        });
+    }
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
     public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name, string? description,

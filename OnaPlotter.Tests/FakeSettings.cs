@@ -293,6 +293,16 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind v)
     { MapEngine = v; MapEngineWrites++; return Task.CompletedTask; }
     public Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind v) => SetMapEngineAsync(v);
-    public Task SetMapEngineBootAttemptsAsync(int v)
-    { MapEngineBootAttempts = Math.Max(0, v); MapEngineWrites++; return Task.CompletedTask; }
+    /// <summary>The storage is full: the boot counter is not stored.</summary>
+    public bool StorageFull { get; set; }
+    public Task<bool> SetMapEngineBootAttemptsAsync(int v)
+    {
+        if (StorageFull) return Task.FromResult(false);
+        MapEngineBootAttempts = Math.Max(0, v);
+        MapEngineWrites++;
+        return BootAttemptsAnswer;
+    }
+    /// <summary>What a write of the boot counter resolves to; one that is
+    /// pending keeps the writer waiting.</summary>
+    public Task<bool> BootAttemptsAnswer { get; set; } = Task.FromResult(true);
 }

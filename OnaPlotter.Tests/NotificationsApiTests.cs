@@ -110,6 +110,53 @@ public class NotificationsApiTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Raise_SendsThePositionInData(bool hasPosition)
+    {
+        // The server overwrites a top-level position with the boat's own.
+        string? capturedBody = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            capturedBody = req.Content?.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"id\"") };
+        });
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        await api.RaiseAsync("mob.a", new NotificationPayload("emergency", ["sound"], "MOB",
+            hasPosition ? new(54.5, 10.2) : null));
+
+        using var json = System.Text.Json.JsonDocument.Parse(capturedBody!);
+        await Assert.That(json.RootElement.TryGetProperty("position", out _)).IsFalse();
+        await Assert.That(json.RootElement.TryGetProperty("data", out var data)).IsEqualTo(hasPosition);
+        if (!hasPosition) return;
+        await Assert.That(data.GetProperty("position").GetProperty("latitude").GetDouble()).IsEqualTo(54.5);
+        await Assert.That(data.GetProperty("position").GetProperty("longitude").GetDouble()).IsEqualTo(10.2);
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK, """{"value":{"state":"normal","message":"MOB","id":"x"},"$source":"notificationsApi"}""", "normal")]
+    [Arguments(HttpStatusCode.OK, """{"value":null}""", null)]
+    [Arguments(HttpStatusCode.NotFound, "<html>Cannot GET</html>", null)]
+    public async Task ReadState_ReadsThePathOfThisVessel(HttpStatusCode status, string answer, string? state)
+    {
+        string? capturedUrl = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            capturedUrl = req.RequestUri?.AbsoluteUri;
+            return new HttpResponseMessage(status) { Content = new StringContent(answer) };
+        });
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        var r = await api.ReadStateAsync("mob.550e8400-e29b-41d4-a716-446655440000");
+
+        await Assert.That(capturedUrl).EndsWith(
+            "/signalk/v1/api/vessels/self/notifications/mob/550e8400-e29b-41d4-a716-446655440000");
+        await Assert.That(r.Success).IsEqualTo(state is not null);
+        await Assert.That(r.Value).IsEqualTo(state);
+    }
+
+    [Test]
     public async Task Clear_DeletesNotificationById()
     {
         // DELETE clears the notification on the server (state -> normal,

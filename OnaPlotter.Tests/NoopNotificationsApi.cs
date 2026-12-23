@@ -31,6 +31,9 @@ internal sealed class NoopNotificationsApi : INotificationsApi
     public Task<ApiResult<string>> RaiseMobAsync(string? message, CancellationToken ct = default) =>
         Task.FromResult(ApiResult<string>.Ok("noop-mob-id"));
 
+    public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
+        Task.FromResult(ApiResult<string>.Fail("not found", 404));
+
     public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>?>(
             new Dictionary<string, ServerNotificationEnvelope>());

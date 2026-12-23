@@ -1486,7 +1486,7 @@
             return;
         }
         _surfaces = surfaces;
-        surfaces.OnFallback = FallBackWhenEditAllows;
+        surfaces.OnFallback = FallBackWhenPageAllows;
         _mapReady.Attach(surfaces.Kind, surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
         MapEngines.Publish(surfaces);
         dotNetRef = DotNetObjectReference.Create(this);
@@ -3983,11 +3983,10 @@
             {
                 // Confirmed two-tap clear (MapControls pattern).
                 // ClearAllAsync routes each active MOB through the
-                // service: pending raises (no serverId yet) get
-                // their retry loop cancelled + the local synthetic
-                // dropped; raises with a serverId fire POST
-                // /{id}/clear. mobActive flips false automatically
-                // when the last MOB leaves the store.
+                // service, which takes it off this plotter at once and
+                // deletes it on the server in the background. mobActive
+                // flips false automatically when the last MOB leaves the
+                // store.
                 await MobService.ClearAllAsync();
             }
         }

@@ -159,16 +159,30 @@ public partial class Map : IMapResetPage
 
     private EngineFallbackHold? _fallbackHold;
 
-    /// <summary>What a reload would lose or cut off: an open edit, its save
-    /// under way, or its draft on the way out, which would be offered again.</summary>
-    private bool EditHoldsReload =>
-        ShapeEditing || RouteSaves.InFlight || RegionSaves.InFlight || _routeEditsEnding > 0;
+    /// <summary>What a reload would lose or cut off.</summary>
+    private bool HoldsReload => HasInputOpen || HasWriteUnderWay || AwaitsConfirmation;
+
+    /// <summary>The helm has something open that is not stored. A
+    /// measurement is drawn again in a moment, so it does not count.</summary>
+    private bool HasInputOpen => ShapeEditing || _pinDraft is not null || regionDialogVisible || anchorEditMode
+        || Confirmations.IsPending;
+
+    /// <summary>A request whose answer the helm has yet to hear, or an edit's
+    /// draft on its way out, which would be offered again.</summary>
+    private bool HasWriteUnderWay => RouteSaves.InFlight || RegionSaves.InFlight || PinSaves.InFlight
+        || _routeEditsEnding > 0 || anchorEditBusy || AnchorDrop.RequestInFlight || _anchorRaiseInFlight || _mobOpInFlight;
+
+    /// <summary>The server took a drop or a stop and the stream has yet to
+    /// show it: the warning when it never does would be lost. Only on a live
+    /// link, where both waits end within seconds; without one they last, and
+    /// the chart must not.</summary>
+    private bool AwaitsConfirmation => (AnchorDrop.Pending || StopFlow.StopInProgress) && SignalkClient.IsConnected;
 
     /// <summary>The engine failed: <paramref name="reload"/> replaces it by
-    /// Leaflet, once no edit holds it.</summary>
-    private void FallBackWhenEditAllows(Action reload)
+    /// Leaflet, once nothing on the page holds it.</summary>
+    private void FallBackWhenPageAllows(Action reload)
     {
-        _fallbackHold ??= new EngineFallbackHold(() => EditHoldsReload, Toasts);
+        _fallbackHold ??= new EngineFallbackHold(() => HoldsReload, Toasts);
         _fallbackHold.Set(reload);
         PollHeldFallback();
     }
@@ -182,7 +196,10 @@ public partial class Map : IMapResetPage
             // until then the browser asks before it reloads.
             StateHasChanged();
             await Task.Yield();
-            reload();
+            if (_disposing) return;
+            // The helm may have opened something meanwhile: that holds it too.
+            _fallbackHold!.Set(reload);
+            _fallbackHold.Release()?.Invoke();
         });
     }
 

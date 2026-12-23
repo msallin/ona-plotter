@@ -1,6 +1,8 @@
+using System.Net;
 using System.Text.Json;
 using Bunit;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 
@@ -88,7 +90,15 @@ public class MapPageEngineResetTests
             case "measure":
                 await page.ClickAsync("Measure distance + bearing (D)", ".map-controls");
                 break;
-            case "anchor":
+            case "waypoint dialog":
+                await page.OpenContextMenuAsync();
+                await page.ClickAsync("Create Waypoint");
+                break;
+            case "region dialog":
+                await page.OpenContextMenuAsync();
+                await page.ClickAsync("Add Region");
+                break;
+            case "anchor" or "anchor panel":
                 await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
                     ("navigation.anchor.position", """{"latitude":47,"longitude":8}"""), ("navigation.anchor.maxRadius", "30"));
                 await page.Until(() => page.Cut.FindAll(".anchor-panel-tappable").Count == 1);
@@ -102,6 +112,8 @@ public class MapPageEngineResetTests
     {
         "measure" => page.ClickAsync("Measure distance + bearing (D)", ".map-controls"),
         "anchor" => page.Cut.Find(".anchor-edit-move").ClickAsync(new()),
+        "waypoint dialog" or "region dialog" => page.ClickAsync("Cancel", ".waypoint-dialog"),
+        "anchor panel" => page.ClickAsync("Close", ".anchor-edit-bar"),
         _ => page.ClickAsync("Cancel", ".route-edit-bar"),
     };
 
@@ -127,9 +139,8 @@ public class MapPageEngineResetTests
         page.Cut.Render();
         await page.Cut.InvokeAsync(() => { });
         await Assert.That(page.Reloads).Count().IsEqualTo(1);
-        await Assert.That(page.Reloads[0]).EndsWith("mapEngine=leaflet");
+        await Assert.That(page.Reloads[0]).EndsWith("mapEngine=leaflet&engineFailed=1");
         await Assert.That(Messages(page)).DoesNotContain(EngineFallbackHold.HeldMessage);
-        await Assert.That(Messages(page)).Contains(MapEngineFactory.FellBackMessage);
     }
 
     [Test]
@@ -254,8 +265,31 @@ public class MapPageEngineResetTests
     }
 
     [Test]
+    public async Task What_Opens_Just_Before_The_Reload_Still_Holds_It()
+    {
+        await using var page = await GlPageAsync();
+
+        await page.Cut.InvokeAsync(() =>
+        {
+            page.Bridge.Events!.OnRendererFailed(page.Bridge.Clock);
+            // Runs once the server has answered and the page let the reload go.
+            SynchronizationContext.Current!.Post(_ => page.Confirmations.IsPending = true, null);
+        });
+
+        await page.Until(() => SaysTheChartStopped(page) || page.Reloads.Count > 0);
+        await Assert.That(page.Reloads).IsEmpty();
+
+        page.Confirmations.IsPending = false;
+        page.Cut.Render();
+        await ReloadsOnceAsync(page);
+    }
+
+    [Test]
     [Arguments("route")]
     [Arguments("region")]
+    [Arguments("waypoint dialog")]
+    [Arguments("region dialog")]
+    [Arguments("anchor panel")]
     public async Task A_Failed_Engine_Is_Replaced_Once_The_Edit_Is_Discarded(string edit)
     {
         await using var page = await GlPageAsync();
@@ -292,17 +326,49 @@ public class MapPageEngineResetTests
         await ReloadsOnceAsync(page);
     }
 
+    /// <summary>The position or the radius is written; raising writes an empty position.</summary>
+    private static bool IsAnchorWrite(HttpRequestMessage request) =>
+        request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.Contains("/navigation/anchor/");
+
+    private static HttpResponseMessage Done() =>
+        new(HttpStatusCode.OK) { Content = new StringContent("""{"state":"COMPLETED","statusCode":200}""") };
+
     [Test]
-    public async Task A_Region_Save_Under_Way_Is_Not_Cut_Off_By_The_Reload()
+    [Arguments("region")]
+    [Arguments("waypoint")]
+    [Arguments("anchor")]
+    public async Task A_Write_Under_Way_Is_Not_Cut_Off_By_The_Reload(string write)
     {
         await using var page = await GlPageAsync();
         var answer = new TaskCompletionSource();
         bool isSent = false;
-        page.Regions.CircleHook = () => { isSent = true; return answer.Task; };
-        await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
-        await page.ClickAsync("Circle");
-        var save = page.ClickAsync("Save", ".waypoint-dialog");
+        Task Answer() { isSent = true; return answer.Task; }
+        page.Regions.CircleHook = Answer;
+        page.Waypoints.BeforeCreate = Answer;
+        page.Answer = request => IsAnchorWrite(request) ? Raised() : null;
+        async Task<HttpResponseMessage> Raised() { await Answer(); return Done(); }
+        Task save;
+        switch (write)
+        {
+            case "region":
+                await page.OpenContextMenuAsync();
+                await page.ClickAsync("Add Region");
+                await page.ClickAsync("Circle");
+                save = page.ClickAsync("Save", ".waypoint-dialog");
+                break;
+            case "waypoint":
+                await page.OpenContextMenuAsync();
+                await page.ClickAsync("Create Waypoint");
+                save = page.ClickAsync("Save", ".waypoint-dialog");
+                break;
+            default:
+                await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+                    ("navigation.anchor.position", """{"latitude":47,"longitude":8}"""), ("navigation.anchor.maxRadius", "30"));
+                await page.Until(() => page.Cut.FindAll("button[title='Raise anchor (A)']").Count == 1);
+                await page.ClickAsync("Raise anchor (A)");
+                save = page.Cut.Find(".map-controls button[title='Tap again to raise anchor']").ClickAsync(new());
+                break;
+        }
         await page.Until(() => isSent);
 
         await FailEngineAsync(page);
@@ -311,6 +377,30 @@ public class MapPageEngineResetTests
 
         answer.SetResult();
         await save;
+        await ReloadsOnceAsync(page);
+    }
+
+    // The warning when the drop's position never comes would be lost.
+    [Test]
+    public async Task A_Drop_To_Be_Confirmed_Holds_The_Reload_Only_While_The_Link_Is_Up()
+    {
+        await using var page = await GlPageAsync();
+        page.Answer = request =>
+            IsAnchorWrite(request) ? Task.FromResult(Done())
+            : request.RequestUri!.AbsolutePath.EndsWith("dropAnchor")
+                ? Task.FromException<HttpResponseMessage>(new HttpRequestException("connection reset"))
+                : null;
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""));
+        await page.ClickAsync("Drop anchor (A)");
+        await page.ClickAsync("Drop", ".anchor-edit-bar");
+        await page.Until(() => page.Cut.FindAll(".anchor-edit-bar").Count == 0);
+
+        await FailEngineAsync(page);
+        await Assert.That(SaysTheChartStopped(page)).IsTrue();
+        await Assert.That(page.Reloads).IsEmpty();
+
+        page.Signalk.MarkConnectionClosed();
+        page.Cut.Render();
         await ReloadsOnceAsync(page);
     }
 

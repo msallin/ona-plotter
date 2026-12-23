@@ -34,10 +34,10 @@ public interface IMobService
 {
     /// <summary>Raise a MOB. Synthesises a local notification
     /// matching the SK v2 wire shape and queues a background POST
-    /// to <c>/signalk/v2/api/notifications/mob</c>. The server's
-    /// WS echo reconciles in place internally. Local-first: returns
-    /// immediately after the local entry is in place; the helm sees
-    /// the alarm + chart marker even when the network is down.</summary>
+    /// at its path, <c>notifications.mob.&lt;localId&gt;</c>. The
+    /// server's entry replaces it in place. Local-first: the helm sees
+    /// the alarm + chart marker even when the network is down, and is
+    /// told once when the server does not have the MOB yet.</summary>
     /// <param name="message">Helm-readable banner copy. Defaults
     /// to "Person Overboard!" when null.</param>
     /// <param name="latitude">Helm-side fix at trigger time. Null
@@ -47,12 +47,13 @@ public interface IMobService
     /// <returns>The local UUID. Used by tests + diagnostics.</returns>
     Task<string> RaiseAsync(string? message, double? latitude, double? longitude, CancellationToken ct = default);
 
-    /// <summary>Clear a MOB by id. Cancels any in-flight pending
-    /// retry whose serverId or localId matches, drops the local
-    /// synthetic from the store, and POSTs <c>/{id}/clear</c> to
-    /// the server when a serverId is known. Idempotent: a second
-    /// call on the same id is a no-op.</summary>
-    Task<bool> ClearAsync(string id, CancellationToken ct = default);
+    /// <summary>Clear the MOB whose path ends in <paramref name="id"/>.
+    /// Stops a raise that is still being sent, takes the MOB off this
+    /// plotter at once, and deletes every alarm at its path on the
+    /// server in the background until the server confirms. The helm is
+    /// told once when that fails, or when the server does not let the
+    /// alarm be cleared. Idempotent.</summary>
+    Task ClearAsync(string id, CancellationToken ct = default);
 
     /// <summary>Clear every active MOB. Used by the bar-button
     /// two-tap clear; the alarm-banner per-entry Clear path uses

@@ -1,0 +1,98 @@
+// index.html's onaReloadWouldFail tells whether a reload would end on an
+// error page: the chart engine's fallback asks it before it reloads on its
+// own. The repository's worker and index.html's script, on a server of this
+// spec's own (no app, no Signal K).
+
+import { test, expect } from './fixtures.js';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+
+const read = (name) => readFileSync(new URL(`../OnaPlotter/wwwroot/${name}`, import.meta.url), 'utf8');
+// Installed like a published build: its page comes from the worker's cache.
+const WORKER = read('service-worker.js').replace('const PUBLISHED_ASSETS = [];', "const PUBLISHED_ASSETS = ['app.js'];");
+const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0];
+
+let server;
+let isDown;
+let hasWorker;
+
+test.use({ storageState: undefined });
+
+test.beforeEach(async () => {
+    isDown = false;
+    server = http.createServer((request, response) => {
+        // A server that is gone: the connection breaks.
+        if (isDown) return void request.socket.destroy();
+        const isWorker = request.url === '/service-worker.js';
+        if (isWorker && !hasWorker) return void response.writeHead(404).end();
+        response.setHeader('content-type', isWorker ? 'text/javascript' : 'text/html');
+        response.end(isWorker ? WORKER : `<!doctype html><title>chart</title>${PAGE_SCRIPT}`);
+    });
+    await new Promise((listening) => { server.listen(0, listening); });
+});
+
+test.afterEach(() => {
+    server.closeAllConnections();
+    server.close();
+});
+
+const wouldFail = (page) => page.evaluate(() => window.onaReloadWouldFail());
+
+async function open(page, { worker }) {
+    hasWorker = worker;
+    const url = `http://localhost:${server.address().port}/`;
+    await page.goto(url);
+    if (!worker) return;
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+}
+
+/** Takes the page out of the worker's cache; `into` another build's. */
+const losePage = (page, into = null) => page.evaluate(async (other) => {
+    for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        const held = await cache.match(document.baseURI);
+        if (!held) continue;
+        if (other) await (await caches.open(other)).put(document.baseURI, held);
+        await cache.delete(document.baseURI);
+    }
+}, into);
+
+test('a page the worker holds reloads whether or not the server answers', async ({ page }) => {
+    await open(page, { worker: true });
+    expect(await wouldFail(page)).toBe(false);
+
+    isDown = true;
+    expect(await wouldFail(page)).toBe(false);
+    await page.reload();
+    await expect(page).toHaveTitle('chart');
+});
+
+test('a page the worker has lost waits for the server, and no longer', async ({ page }) => {
+    await open(page, { worker: true });
+    await losePage(page);
+    expect(await wouldFail(page)).toBe(false);
+
+    isDown = true;
+    expect(await wouldFail(page)).toBe(true);
+    isDown = false;
+    // Although the worker spares a host that just failed further requests.
+    expect(await wouldFail(page)).toBe(false);
+});
+
+test("another build's copy of the page does not count", async ({ page }) => {
+    await open(page, { worker: true });
+    await losePage(page, 'ona-plotter-another');
+    isDown = true;
+    expect(await wouldFail(page)).toBe(true);
+});
+
+test('without a worker the server alone decides', async ({ page }) => {
+    await open(page, { worker: false });
+    expect(await wouldFail(page)).toBe(false);
+    isDown = true;
+    expect(await wouldFail(page)).toBe(true);
+    isDown = false;
+    expect(await wouldFail(page)).toBe(false);
+});

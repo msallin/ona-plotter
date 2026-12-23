@@ -588,7 +588,7 @@ function mobWrite(request, blocked) {
     const method = request.method();
     if (method !== 'POST' && method !== 'PUT') return null;
     const url = new URL(request.url());
-    if (method === 'POST') return url.pathname.endsWith('/signalk/v2/api/notifications/mob') ? raisedMob(request, url, blocked) : null;
+    if (method === 'POST') return raisesMob(request, url) ? raisedMob(request, url, blocked) : null;
     if (!url.pathname.includes('/signalk/v2/api/resources/waypoints/')) return null;
     const { mobAlarmId, isActive } = request.postDataJSON()?.feature?.properties ?? {};
     if (!mobAlarmId) return null;
@@ -596,6 +596,13 @@ function mobWrite(request, blocked) {
     // removal. A lost reply counts as stored: the server may have it.
     const stored = () => isActive && !blocked.has(request) ? url.href : null;
     return request.response().then(stored, stored);
+}
+
+/** Whether a POST raises a MOB: at a path of its own, or through the MOB
+ *  endpoint on a server that refuses that. */
+function raisesMob(request, url) {
+    const [, tail] = url.pathname.split('/signalk/v2/api/notifications');
+    return tail === '/mob' || (tail === '' && String(request.postDataJSON()?.path).startsWith('mob.'));
 }
 
 /** The URL of the notification `request` raised; null when the server
@@ -608,7 +615,7 @@ async function raisedMob(request, url, blocked) {
             if (!response.ok()) return null;
             // Read at once: the body goes with the document.
             const id = (await response.json())?.id;
-            if (id) return new URL(id, url).href;
+            if (id) return new URL(`/signalk/v2/api/notifications/${id}`, url).href;
             why = 'got a reply without an id';
         }
     } catch (e) {

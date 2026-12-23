@@ -57,7 +57,7 @@ public class AppSettingsContractTests
         typeof(AppSettingsService).GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(m => (m.Name.StartsWith("Set") || m.Name.StartsWith("Mark") || m.Name.StartsWith("Clear"))
                 && m.Name.EndsWith("Async"))
-            .Where(m => m.GetParameters().Length <= 1 && m.ReturnType == typeof(Task));
+            .Where(m => m.GetParameters().Length <= 1 && typeof(Task).IsAssignableFrom(m.ReturnType));
 
     private static object Sample(Type t) =>
         t == typeof(bool) ? true

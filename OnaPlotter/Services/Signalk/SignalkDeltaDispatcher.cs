@@ -190,7 +190,7 @@ internal sealed class SignalkDeltaDispatcher
     }
 
     /// <summary>Clears state the server re-publishes on reconnect
-    /// (notifications, AtoNs, the Collision Alerts plugin's per-target
+    /// (notifications other than MOBs, AtoNs, the Collision Alerts plugin's per-target
     /// closest approach, status heartbeat and proof of presence, the tide
     /// station distance, the radars the stream covers) so
     /// nothing stale shows,

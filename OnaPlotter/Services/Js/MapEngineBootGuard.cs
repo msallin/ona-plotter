@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
 
@@ -10,10 +11,10 @@ namespace OnaPlotter.Services.Js;
 /// <param name="Requested">The engine to start.</param>
 /// <param name="FromOverride">Picked by <c>?mapEngine=</c>, not the
 /// persisted setting.</param>
-/// <param name="CountsAttempt">This boot incremented
-/// <see cref="IMapEngineSettings.MapEngineBootAttempts"/> and clears it
-/// once the engine has settled.</param>
-public sealed record MapEngineBootDecision(MapEngineKind Requested, bool FromOverride, bool CountsAttempt);
+/// <param name="Attempt">The boot as counted in
+/// <see cref="IMapEngineSettings.MapEngineBootAttempts"/>, which clears once
+/// the engine has settled; null for a boot that is not counted.</param>
+public sealed record MapEngineBootDecision(MapEngineKind Requested, bool FromOverride, MapEngineBootAttempt? Attempt = null);
 
 /// <summary>
 /// The rollback rule for an iPad PWA with no URL bar: a persisted
@@ -21,8 +22,12 @@ public sealed record MapEngineBootDecision(MapEngineKind Requested, bool FromOve
 /// count once the engine has settled (<see cref="IMapEngineHealth.Settled"/>:
 /// it drew and went on drawing); after <see cref="MaxFailedBoots"/> boots
 /// that never did, the next boot reverts the setting to Leaflet and
-/// says so in a pinned toast. The chart and the History page share the one
-/// count: a good boot of either clears what the other's failed ones left. The error bar's "Chart: use Leaflet" link
+/// says so in a pinned toast. A hidden page, and one left or reloaded right
+/// after it was shown, is no failed boot (<see cref="MapEngineBootAttempt"/>).
+/// A boot that cannot be counted (a full storage) is Leaflet and says so:
+/// one that kills the page would repeat for good. The chart and the History
+/// page share the one count: a good boot of either clears what the other's
+/// failed ones left. The error bar's "Chart: use Leaflet" link
 /// (<c>?mapEngine=leaflet&amp;rollback=1</c>) makes Leaflet the persisted
 /// choice and clears the count before the engine starts, so the rollback
 /// holds even when the page dies again before Leaflet draws. A plain
@@ -39,24 +44,41 @@ public sealed class MapEngineBootGuard
 
     public const string RevertedMessage = "Chart engine failed twice: back on Leaflet";
 
+    public const string NotCountedMessage =
+        "The browser's storage is full: using Leaflet, as the chosen chart engine can't start safely";
+
     private readonly IMapEngineSettings _settings;
     private readonly IToastService _toasts;
     private readonly ILogger _logger;
+    private readonly IPageVisibility? _visibility;
+    private readonly TimeProvider _time;
+    // The last counted boot: the page's visibility is its business until the
+    // next boot.
+    private MapEngineBootAttempt? _last;
 
-    public MapEngineBootGuard(IMapEngineSettings settings, IToastService toasts, ILogger logger)
+    /// <param name="visibility">Whether the page is hidden; null (outside a
+    /// browser) counts it as shown.</param>
+    public MapEngineBootGuard(IMapEngineSettings settings, IToastService toasts, ILogger logger,
+        IPageVisibility? visibility, TimeProvider time)
     {
         _settings = settings;
         _toasts = toasts;
         _logger = logger;
+        _visibility = visibility;
+        _time = time;
     }
 
     /// <summary>Decide the engine for this boot. A rollback override
     /// persists Leaflet and clears the counter (writing only what
     /// differs). Any other override is used as is and touches neither
     /// setting, so neither a failing override nor browser Back to an
-    /// override URL can change the helm's setting.</summary>
+    /// override URL can change the helm's setting. A boot whose engine is
+    /// still loading was left for this one: it is taken back first, as its
+    /// page can only do so once the load is over.</summary>
     public async Task<MapEngineBootDecision> BeginAsync(MapEngineOverride? requested)
     {
+        if (_last is { IsLoading: true } left) await AbandonAsync(left);
+        _last?.End();
         if (requested is { } over)
         {
             if (over.Rollback && over.Kind == MapEngine.Fallback)
@@ -66,12 +88,12 @@ public sealed class MapEngineBootGuard
                 if (_settings.MapEngineBootAttempts != 0)
                     await _settings.SetMapEngineBootAttemptsAsync(0);
             }
-            return new MapEngineBootDecision(over.Kind, FromOverride: true, CountsAttempt: false);
+            return new MapEngineBootDecision(over.Kind, FromOverride: true);
         }
 
         var persisted = _settings.MapEngine;
         if (persisted == MapEngine.Fallback)
-            return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false, CountsAttempt: false);
+            return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false);
 
         int attempts = _settings.MapEngineBootAttempts;
         if (attempts >= MaxFailedBoots)
@@ -81,13 +103,18 @@ public sealed class MapEngineBootGuard
             _logger.LogHandledError(
                 $"[mapEngine] {MapEngine.DisplayName(persisted)} did not keep drawing in {attempts} boots in a row; reverted to Leaflet");
             _toasts.Pinned(RevertedMessage, ToastLevel.Warning);
-            return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false, CountsAttempt: false);
+            return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false);
         }
 
         // Persisted before the engine starts: a boot that crashes the
         // page never gets to write anything afterwards.
-        await _settings.SetMapEngineBootAttemptsAsync(attempts + 1);
-        return new MapEngineBootDecision(persisted, FromOverride: false, CountsAttempt: true);
+        var attempt = _last = new MapEngineBootAttempt(_settings, _time, _logger);
+        if (await attempt.StartAsync(_visibility))
+            return new MapEngineBootDecision(persisted, FromOverride: false, attempt);
+        _logger.LogHandledError(
+            $"[mapEngine] the boot of {MapEngine.DisplayName(persisted)} could not be stored; using Leaflet");
+        _toasts.Pinned(NotCountedMessage, ToastLevel.Warning);
+        return new MapEngineBootDecision(MapEngine.Fallback, FromOverride: false);
     }
 
     /// <summary>The engine this boot started has settled: the count
@@ -98,8 +125,9 @@ public sealed class MapEngineBootGuard
         // failure here must not go unobserved, and must not reach the page.
         try
         {
-            if (decision.CountsAttempt)
-                await _settings.SetMapEngineBootAttemptsAsync(0);
+            if (decision.Attempt is not { } attempt) return;
+            attempt.End();
+            await _settings.SetMapEngineBootAttemptsAsync(0);
         }
         catch (Exception ex)
         {
@@ -113,10 +141,18 @@ public sealed class MapEngineBootGuard
     /// A null decision is a no-op.</summary>
     public async Task AbandonAsync(MapEngineBootDecision? decision)
     {
-        if (decision is not { CountsAttempt: true }) return;
-        int attempts = _settings.MapEngineBootAttempts;
-        if (attempts > 0) await _settings.SetMapEngineBootAttemptsAsync(attempts - 1);
+        if (decision?.Attempt is { } attempt) await AbandonAsync(attempt);
     }
+
+    private static async Task AbandonAsync(MapEngineBootAttempt attempt)
+    {
+        attempt.End();
+        await attempt.TakeBackAsync();
+    }
+
+    /// <summary>The engine failed to start and Leaflet stands in for it: the
+    /// attempt stays as it is, however soon the page is hidden.</summary>
+    public void KeepAttempt(MapEngineBootDecision decision) => decision.Attempt?.End();
 
     /// <summary>A fire-and-forget <see cref="AbandonAsync"/> (a page's
     /// dispose): a failure is logged, never thrown or left unobserved.</summary>
@@ -140,6 +176,7 @@ public sealed class MapEngineBootGuard
         try
         {
             if (decision.FromOverride || decision.Requested == MapEngine.Fallback) return;
+            decision.Attempt?.End();
             if (_settings.MapEngineBootAttempts != 0) await _settings.SetMapEngineBootAttemptsAsync(0);
             if (_settings.MapEngine != MapEngine.Fallback) await _settings.SetMapEngineQuietAsync(MapEngine.Fallback);
             _logger.LogHandledError(

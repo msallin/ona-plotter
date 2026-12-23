@@ -18,6 +18,9 @@ internal sealed class FakeToastService : IToastService
 
     public event Action? OnChanged;
 
+    /// <summary>The pinned messages nothing dismissed yet, by id.</summary>
+    public Dictionary<Guid, string> StillPinned { get; } = [];
+
     /// <summary>Messages shown at <see cref="ToastLevel.Warning"/>.</summary>
     public List<string> Warnings
     {
@@ -39,8 +42,10 @@ internal sealed class FakeToastService : IToastService
 
     public Guid Pinned(string message, ToastLevel level = ToastLevel.Info)
     {
+        var id = Guid.NewGuid();
+        lock (_lock) StillPinned.Add(id, message);
         Record(message, level);
-        return Guid.NewGuid();
+        return id;
     }
 
     public Guid PinnedAction(string message, string actionLabel, Func<Task> action,
@@ -52,7 +57,10 @@ internal sealed class FakeToastService : IToastService
 
     public void LogException(Exception ex, string action) => Record($"{action} failed", ToastLevel.Error);
 
-    public void Dismiss(Guid id) { }
+    public void Dismiss(Guid id)
+    {
+        lock (_lock) StillPinned.Remove(id);
+    }
 
     private void Record(string message, ToastLevel level)
     {

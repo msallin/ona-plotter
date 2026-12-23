@@ -64,6 +64,8 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(SnoozedTarget[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingRaise[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingClear[]))]
+[JsonSerializable(typeof(OnaPlotter.Services.Mob.PendingPin[]))]
+[JsonSerializable(typeof(OnaPlotter.Services.Mob.KnownMob[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Mob.ResolvedMobPosition[]))]
 [JsonSerializable(typeof(OnaPlotter.Services.Alarms.AnchorIncompleteRecord))]
 [JsonSerializable(typeof(SignalkSubscribeRequest))]

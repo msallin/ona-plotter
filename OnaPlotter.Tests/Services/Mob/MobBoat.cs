@@ -1,0 +1,579 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Mob;
+using OnaPlotter.Services.Resources;
+using OnaPlotter.Services.ServerNotifications;
+
+namespace OnaPlotter.Tests.Services.Mob;
+
+/// <summary>
+/// One plotter page against a small SignalK server: MOB alarms, waypoints,
+/// the notification stream and browser storage. Nothing here waits or
+/// changes thread, so a test drives every ordering itself: requests can be
+/// held and answered one by one, stream deltas are delivered on demand, and
+/// the clock moves only when told to.
+/// </summary>
+internal sealed class MobBoat : IDisposable
+{
+    public enum Outcome
+    {
+        /// <summary>Applied and answered.</summary>
+        Ok,
+        /// <summary>Never reached the server.</summary>
+        Fail,
+        /// <summary>Applied, but the answer was lost.</summary>
+        AnswerLost,
+    }
+
+    /// <summary><c>Land</c> lets the server act on the request;
+    /// <c>Complete</c> answers it, acting first if it has not.</summary>
+    public sealed record Request(string Verb, string Id, DateTimeOffset SentAt, Action Land, Action<Outcome> Complete);
+
+    /// <param name="Tail">The alarm is at notifications.mob.&lt;Tail&gt;.</param>
+    /// <param name="RaisedAt">Null for a plugin's: the server only dates
+    /// those raised through its API, and adds its own fix to them.</param>
+    /// <param name="Data">Where the plotter that raised it says it
+    /// is.</param>
+    private sealed record Alarm(string Id, string Tail, string Message, DateTimeOffset? RaisedAt,
+        NotificationPositionDto? Data, DateTimeOffset? ClearedAt)
+    {
+        public string State => ClearedAt is null ? "emergency" : "normal";
+        public NotificationPositionDto? Position => RaisedAt is null ? null : new(BoatLat, BoatLon);
+    }
+
+    /// <summary>The boat's own fix on the server.</summary>
+    public const double BoatLat = 54.6, BoatLon = 10.3;
+
+    private readonly Dictionary<string, Alarm> _alarms = [];
+    /// <summary>What each path last said, by tail. Unlike the list it keeps
+    /// a cleared alarm.</summary>
+    private readonly Dictionary<string, Alarm> _stated = [];
+    private readonly Dictionary<string, string> _raisedAt = [];
+    private readonly HashSet<string> _raisedAfterClear = [];
+    private readonly HashSet<string> _unread = [];
+    private readonly Dictionary<string, SignalkWaypoint> _pins = [];
+    private readonly Queue<Action> _stream = new();
+    private int _nextServerId;
+    private readonly int _thread = Environment.CurrentManagedThreadId;
+
+    public MobBoat()
+    {
+        Clock.SetUtcNow(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        OpenPage();
+    }
+
+    public FakeTimeProvider Clock { get; } = new();
+    public Storage Disk { get; } = new();
+
+    // The page. Replaced as a whole by a reload.
+    public MobService Service { get; private set; } = null!;
+    public ServerNotificationStore Store { get; private set; } = null!;
+    public WaypointCache Chart { get; private set; } = null!;
+    public FakeToastService Toasts { get; } = new();
+    public ResolvedPositionStore Positions { get; private set; } = null!;
+    private FakeSignalkClient _signalk = null!;
+    /// <summary>The page's own background work: startup and reconnects.</summary>
+    public Task Startup { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Requests that have not been answered.</summary>
+    public List<Request> InFlight { get; } = [];
+    /// <summary>Every request sent, as "VERB id".</summary>
+    public List<string> Sent { get; } = [];
+    /// <summary>Park requests in <see cref="InFlight"/> rather than
+    /// answering at once.</summary>
+    public bool HoldRequests { get; set; }
+    /// <summary>Verbs that fail although the link is up.</summary>
+    public HashSet<string> FailingVerbs { get; } = [];
+    /// <summary>How they fail: the status the server answers with, null for
+    /// no answer.</summary>
+    public int? FailureStatus { get; set; }
+    /// <summary>Requests throw instead of failing.</summary>
+    public bool RequestsThrow { get; set; }
+    /// <summary>The server takes raises but answers 501 to a clear, as with
+    /// <c>manageNotifications</c> off.</summary>
+    public bool ClearsNothing { get; init; }
+    /// <summary>A part of the page fails at every change of an
+    /// alarm.</summary>
+    public bool SubscriberThrows { get; init; }
+    /// <summary>The server refuses a raise at a path of the caller's
+    /// choice, and names the path after the alarm.</summary>
+    public bool MobEndpointOnly { get; init; }
+    /// <summary>The stream is up.</summary>
+    public bool LinkUp { get; private set; }
+    /// <summary>Requests reach the server.</summary>
+    public bool HttpUp { get; private set; }
+    /// <summary>A request left on another thread than the test's: .NET
+    /// runs the extra continuations of a task several callers await on the
+    /// thread pool, and the outcome then depends on timing.</summary>
+    public bool RanOffThread { get; private set; }
+
+    public int SentCount(string verb) => Sent.Count(s => s.StartsWith(verb + " ", StringComparison.Ordinal));
+
+    // ---- What the helm sees ----------------------------------------
+
+    public IEnumerable<string> ShownMobs => Store.Active
+        .Where(n => n.Path.StartsWith(MobService.MobPathPrefix, StringComparison.Ordinal))
+        .Select(n => n.Message ?? "");
+
+    public ServerNotification? ShownAt(string id) =>
+        Store.TryGet(MobService.MobPathPrefix + id, out var entry) ? entry : null;
+
+    // ---- What the boat's server holds -------------------------------
+
+    /// <summary>The MOBs armed on the server, by the tail of their path. A
+    /// raise the server took twice is one MOB with two alarms.</summary>
+    public IEnumerable<(string Tail, string Message)> ServerMobs =>
+        _alarms.Values.Where(a => a.ClearedAt is null).Select(a => (a.Tail, a.Message)).Distinct();
+
+    public int ServerAlarmCount => _alarms.Values.Count(a => a.ClearedAt is null);
+
+    public IEnumerable<SignalkWaypoint> ServerPins => _pins.Values;
+
+    /// <summary>The MOB last raised at a path, whatever became of
+    /// it.</summary>
+    public string? RaisedAt(string? tail) => tail is null ? null : _raisedAt.GetValueOrDefault(tail);
+
+    /// <summary>Whether a repeated raise reached the server after the MOB
+    /// was cleared there.</summary>
+    public bool WasRaisedAfterClear(string message) => _raisedAfterClear.Contains(message);
+
+    /// <summary>Whether the page once asked for the last word on a MOB
+    /// raised here and got no answer.</summary>
+    public bool WasLeftInTheDark(string message) => _unread.Any(tail => RaisedAt(tail) == message);
+
+    /// <summary>Another plotter raises a MOB. Returns the tail of its
+    /// path.</summary>
+    public string RaiseElsewhere(string message)
+    {
+        var id = NextId();
+        return ServerRaise(message, id, MobEndpointOnly ? id : NextId(), Clock.GetUtcNow());
+    }
+
+    /// <summary>The tail of the path the plugin raises its MOBs on.</summary>
+    public const string PluginTail = "beacon";
+    private string? _pluginAlarmId;
+
+    /// <summary>A plugin raises a MOB: always at the same path, with the
+    /// same alarm id until the server restarts, without a date, and nobody
+    /// but the plugin can clear it. Its last one need not have
+    /// ended.</summary>
+    public string RaiseFromPlugin(string message) => ServerRaise(message, _pluginAlarmId ??= NextId(), PluginTail, null);
+
+    /// <summary>Another plotter clears a MOB and deactivates its pin, or the
+    /// plugin ends its own.</summary>
+    public void ClearElsewhere(string tail)
+    {
+        foreach (var alarm in _alarms.Values.Where(a => a.Tail == tail && a.ClearedAt is null).ToArray()) End(alarm);
+        foreach (var pin in _pins.Values)
+            if (pin.MobAlarmId == tail) pin.IsMobActive = false;
+    }
+
+    /// <summary>The server forgets every alarm; waypoints are on its
+    /// disk.</summary>
+    public void RestartServer()
+    {
+        Drop();
+        _alarms.Clear();
+        _stated.Clear();
+        _pluginAlarmId = null;
+    }
+
+    private string NextId() => $"00000000-0000-4000-8000-{++_nextServerId:D12}";
+
+    private string ServerRaise(string message, string id, string tail, DateTimeOffset? raisedAt,
+        NotificationPositionDto? data = null)
+    {
+        _raisedAt[tail] = message;
+        if (_stated.TryGetValue(tail, out var last) && last.ClearedAt is not null && last.Message == message) _raisedAfterClear.Add(message);
+        State(new Alarm(id, tail, message, raisedAt, data, null));
+        return tail;
+    }
+
+    private ApiResult ServerClear(string id)
+    {
+        if (ClearsNothing) return ApiResult.Fail("Core notification management is disabled on this server.", 501);
+        ForgetOldAlarms();
+        // The server's answer to an id it does not hold.
+        if (!_alarms.TryGetValue(id, out var alarm)) return ApiResult.Fail("Alarm not found!", 400);
+        if (id == _pluginAlarmId) return ApiResult.Fail("Alarm cannot be cleared!", 400);
+        End(alarm);
+        return ApiResult.Ok;
+    }
+
+    private void End(Alarm alarm) => State(alarm with { ClearedAt = alarm.ClearedAt ?? Clock.GetUtcNow() });
+
+    private void State(Alarm alarm)
+    {
+        _alarms[alarm.Id] = _stated[alarm.Tail] = alarm;
+        Publish(alarm);
+    }
+
+    /// <summary>A cleared alarm stays listed as normal for two minutes.</summary>
+    private void ForgetOldAlarms()
+    {
+        foreach (var (id, alarm) in _alarms.ToArray())
+            if (alarm.ClearedAt is { } at && Clock.GetUtcNow() - at > TimeSpan.FromMinutes(2)) _alarms.Remove(id);
+    }
+
+    private void Publish(Alarm alarm)
+    {
+        if (!LinkUp) return;
+        var store = Store;
+        _stream.Enqueue(() => store.Apply(MobService.MobPathPrefix + alarm.Tail, alarm.State, alarm.Message, alarm.Id,
+            new NotificationStatus(false, false, false, true, alarm.Id != _pluginAlarmId),
+            (alarm.Data ?? alarm.Position)?.Latitude, (alarm.Data ?? alarm.Position)?.Longitude,
+            alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true));
+    }
+
+    /// <summary>The server sends the last word on every path once more, as
+    /// it does to a new subscriber.</summary>
+    public void RepeatStream()
+    {
+        foreach (var alarm in _stated.Values) Publish(alarm);
+    }
+
+    public int StreamBacklog => _stream.Count;
+
+    public void LoseStream() => _stream.Clear();
+
+    public void DeliverNext()
+    {
+        if (_stream.TryDequeue(out var delta)) delta();
+    }
+
+    public void DeliverStream()
+    {
+        while (_stream.Count > 0) DeliverNext();
+    }
+
+    // ---- Link and page ----------------------------------------------
+
+    public void Connect()
+    {
+        HttpUp = true;
+        if (LinkUp) return;
+        LinkUp = true;
+        JoinServer();
+    }
+
+    private void JoinServer()
+    {
+        Chart.Load(ServerPins);
+        RepeatStream();
+        _signalk.Connect();
+    }
+
+    /// <summary>Drops the link like the SignalK client does: the store is
+    /// reset, then the edge is announced. Repeats while already down, as
+    /// every failed reconnect does.</summary>
+    public void Drop(Func<Request, Outcome>? inFlight = null)
+    {
+        // Down first: what the page then sends does not get through.
+        LinkUp = false;
+        DropHttp(inFlight);
+        DropStream();
+    }
+
+    /// <summary>Requests stop getting through; the stream stays.</summary>
+    public void DropHttp(Func<Request, Outcome>? inFlight = null)
+    {
+        HttpUp = false;
+        foreach (var request in InFlight.ToArray()) request.Complete(inFlight?.Invoke(request) ?? Outcome.Fail);
+    }
+
+    public void RestoreHttp() => HttpUp = true;
+
+    /// <summary>Drops the stream alone; requests still get through.</summary>
+    public void DropStream()
+    {
+        LinkUp = false;
+        _stream.Clear();
+        Store.Reset();
+        _signalk.Disconnect();
+    }
+
+    /// <summary>Closes the page and opens it again. Requests on the wire
+    /// are abandoned; those <paramref name="applied"/> picks still reach
+    /// the server.</summary>
+    public void Reload(Func<Request, bool>? applied = null)
+    {
+        // Copied first: the page takes them with it.
+        var onTheWire = InFlight.ToArray();
+        Service.Dispose();
+        foreach (var request in onTheWire)
+            if (applied?.Invoke(request) == true) request.Land();
+        InFlight.Clear();
+        _stream.Clear();
+        OpenPage();
+    }
+
+    private void OpenPage()
+    {
+        Store = new ServerNotificationStore(Clock);
+        if (SubscriberThrows) Store.OnPathChanged += _ => throw new InvalidOperationException("subscriber");
+        Chart = new WaypointCache();
+        _signalk = new FakeSignalkClient();
+        Positions = new ResolvedPositionStore(Disk);
+        Service = new MobService(new Notifications(this), Store, Disk, Positions, Clock,
+            NullLogger<MobService>.Instance, new Waypoints(this), Chart, Toasts, _signalk);
+        Startup = Service.InitializeAsync();
+        if (LinkUp) JoinServer();
+    }
+
+    /// <summary>Lets everything finish on a working link.</summary>
+    public void Settle()
+    {
+        HoldRequests = false;
+        FailingVerbs.Clear();
+        RequestsThrow = false;
+        Disk.Failing = false;
+        Disk.ReleaseAll();
+        foreach (var request in InFlight.ToArray()) request.Complete(Outcome.Ok);
+        Connect();
+        for (int i = 0; i < 5; i++)
+        {
+            DeliverStream();
+            Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+        DeliverStream();
+    }
+
+    public void Dispose() => Service.Dispose();
+
+    // ---- Requests ---------------------------------------------------
+
+    private Task<T> Send<T>(string verb, string id, Func<T> apply, Func<int?, T> fail, CancellationToken ct)
+    {
+        RanOffThread |= Environment.CurrentManagedThreadId != _thread;
+        Sent.Add($"{verb} {id}");
+        if (RequestsThrow)
+        {
+            if (verb == "STATE") _unread.Add(id);
+            throw new InvalidOperationException("request");
+        }
+        var failed = fail(null);
+        if (!HttpUp || FailingVerbs.Contains(verb))
+        {
+            if (verb == "STATE") _unread.Add(id);
+            return Task.FromResult(HttpUp ? fail(FailureStatus) : failed);
+        }
+        if (!HoldRequests) return Task.FromResult(apply());
+
+        // Continuations run inside Complete, so the caller's next steps
+        // have happened when it returns.
+        var answer = new TaskCompletionSource<T>();
+        Request? request = null;
+        var result = failed;
+        bool landed = false;
+        void Land()
+        {
+            if (landed) return;
+            landed = true;
+            result = apply();
+        }
+        request = new Request(verb, id, Clock.GetUtcNow(), Land, outcome =>
+        {
+            if (!InFlight.Remove(request!)) return;
+            if (outcome != Outcome.Fail) Land();
+            if (outcome != Outcome.Ok && verb == "STATE") _unread.Add(id);
+            answer.TrySetResult(outcome == Outcome.Ok ? result : failed);
+        });
+        InFlight.Add(request);
+        ct.Register(() =>
+        {
+            if (InFlight.Remove(request)) answer.TrySetCanceled(ct);
+        });
+        return answer.Task;
+    }
+
+    private sealed class Notifications(MobBoat boat) : INotificationsApi
+    {
+        private static ApiResult<string> FailedValue(int? status) => ApiResult<string>.Fail("network", status);
+        private static ApiResult Failed(int? status) => ApiResult.Fail("network", status);
+
+        public Task<ApiResult<string>> RaiseMobAsync(string? message, CancellationToken ct = default) =>
+            boat.Send("POST", message ?? "", () =>
+                {
+                    var id = boat.NextId();
+                    return ApiResult<string>.Ok(boat.ServerRaise(message ?? "", id, id, boat.Clock.GetUtcNow()));
+                },
+                FailedValue, ct);
+
+        public Task<ApiResult> ClearAsync(string notificationId, CancellationToken ct = default) =>
+            boat.Send("DELETE", notificationId, () => boat.ServerClear(notificationId), Failed, ct);
+
+        public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default) =>
+            boat.Send<IReadOnlyDictionary<string, ServerNotificationEnvelope>?>("LIST", "", boat.List, _ => null, ct);
+
+        public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
+            boat.Send("STATE", path["mob.".Length..], () => boat._stated.TryGetValue(path["mob.".Length..], out var last)
+                    ? ApiResult<string>.Ok(last.State)
+                    : ApiResult<string>.Fail("not found", 404),
+                FailedValue, ct);
+
+        public Task<ApiResult> AcknowledgeAsync(string notificationId, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult.Ok);
+        public Task<ApiResult> SilenceAsync(string notificationId, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult.Ok);
+        public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default) =>
+            boat.MobEndpointOnly
+                ? Task.FromResult(ApiResult<string>.Fail("Cannot POST", 404))
+                : boat.Send("POST", body.Message, () =>
+                {
+                    var id = boat.NextId();
+                    boat.ServerRaise(body.Message, id, path["mob.".Length..], boat.Clock.GetUtcNow(), body.Position);
+                    return ApiResult<string>.Ok(id);
+                }, FailedValue, ct);
+    }
+
+    private Dictionary<string, ServerNotificationEnvelope> List()
+    {
+        ForgetOldAlarms();
+        return _alarms.ToDictionary(a => a.Key, a => new ServerNotificationEnvelope(
+            "vessels.self", MobService.MobPathPrefix + a.Value.Tail,
+            new ServerNotificationDto(a.Key, a.Value.State, a.Value.Message, ["visual", "sound"],
+                new NotificationStatusDto(false, false, false, true, a.Key != _pluginAlarmId),
+                a.Value.Position, a.Value.RaisedAt?.UtcDateTime,
+                a.Value.Data is { } at ? JsonSerializer.SerializeToElement(
+                    new { position = new { latitude = at.Latitude, longitude = at.Longitude } }) : null)));
+    }
+
+    private sealed class Waypoints(MobBoat boat) : IWaypointApi
+    {
+        private static ApiResult Failed(int? status) => ApiResult.Fail("network", status);
+
+        public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
+            string? description, bool? isMob, bool? isActive, string? mobAlarmId,
+            DateTime? createdAt, CancellationToken ct = default) =>
+            boat.Send(isActive == true ? "PIN" : "UNPIN", id, () => boat.Put(new SignalkWaypoint
+            {
+                Id = id, Name = name, Latitude = lat, Longitude = lon, CreatedAt = createdAt,
+                IsMob = isMob == true, IsMobActive = isActive == true, MobAlarmId = mobAlarmId,
+            }), Failed, ct);
+
+        public Task<ApiResult> UpdateMobAsync(SignalkWaypoint waypoint, string name, string? description,
+            bool isActive, string? mobAlarmId, CancellationToken ct = default) =>
+            boat.Send(isActive ? "REPIN" : "UNPIN", waypoint.Id, () => boat.Put(new SignalkWaypoint
+            {
+                Id = waypoint.Id, Name = name, Latitude = waypoint.Latitude, Longitude = waypoint.Longitude,
+                CreatedAt = waypoint.CreatedAt, IsMob = true, IsMobActive = isActive,
+                MobAlarmId = mobAlarmId,
+            }), Failed, ct);
+
+        public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default) =>
+            boat.Send("GETPIN", id, () => boat._pins.TryGetValue(id, out var pin)
+                    ? ApiResult<SignalkWaypoint>.Ok(Copy(pin))
+                    : ApiResult<SignalkWaypoint>.Fail("not found", 404),
+                status => ApiResult<SignalkWaypoint>.Fail("network", status), ct);
+
+        public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint,
+            CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name,
+            string? description, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private ApiResult Put(SignalkWaypoint waypoint)
+    {
+        _pins[waypoint.Id] = waypoint;
+        return ApiResult.Ok;
+    }
+
+    private static SignalkWaypoint Copy(SignalkWaypoint w) => new()
+    {
+        Id = w.Id, Name = w.Name, Latitude = w.Latitude, Longitude = w.Longitude, CreatedAt = w.CreatedAt,
+        IsMob = w.IsMob, IsMobActive = w.IsMobActive, MobAlarmId = w.MobAlarmId,
+    };
+
+    /// <summary>The page's waypoint cache.</summary>
+    internal sealed class WaypointCache : IWaypointReader
+    {
+        private readonly List<SignalkWaypoint> _items = [];
+        public IReadOnlyList<SignalkWaypoint> Waypoints => _items;
+        public SignalkWaypoint? GetWaypoint(string id) => _items.Find(w => w.Id == id);
+
+        /// <summary>Pins shown on the page's word alone, which stay until
+        /// the server has confirmed them once.</summary>
+        public HashSet<string> Unconfirmed { get; } = [];
+
+        public void ApplyLocal(SignalkWaypoint wp)
+        {
+            if (GetWaypoint(wp.Id) is null) Unconfirmed.Add(wp.Id);
+            _items.RemoveAll(w => w.Id == wp.Id);
+            _items.Add(wp);
+        }
+
+        public void ConfirmLocal(string id) => Unconfirmed.Remove(id);
+
+        public void Load(IEnumerable<SignalkWaypoint> pins)
+        {
+            foreach (var pin in pins)
+            {
+                ApplyLocal(Copy(pin));
+                ConfirmLocal(pin.Id);
+            }
+        }
+    }
+
+    /// <summary>Browser storage, shared by every page of the test.</summary>
+    internal sealed class Storage : IKeyValueStore
+    {
+        private readonly Dictionary<string, string> _items = [];
+        private readonly HashSet<string> _outdated = [];
+        private readonly List<TaskCompletionSource> _parked = [];
+
+        /// <summary>Writes throw, as a full or blocked localStorage does.</summary>
+        public bool Failing { get; set; }
+        /// <summary>Reads throw.</summary>
+        public bool Unreadable { get; set; }
+        /// <summary>Writes store their value but complete only on release.</summary>
+        public bool Slow { get; set; }
+        /// <summary>Writes neither store their value nor complete.</summary>
+        public bool Hanging { get; set; }
+        /// <summary>False while a key holds an older value than the page
+        /// last tried to write.</summary>
+        public bool UpToDate => _outdated.Count == 0;
+
+        public void ReleaseAll()
+        {
+            Slow = false;
+            foreach (var write in _parked.ToArray()) write.TrySetResult();
+            _parked.Clear();
+        }
+
+        public Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            Unreadable ? throw new InvalidOperationException("storage blocked")
+                : Task.FromResult(_items.GetValueOrDefault(key));
+
+        public Task SetAsync(string key, string value, CancellationToken ct = default) =>
+            Write(key, () => _items[key] = value);
+
+        public Task RemoveAsync(string key, CancellationToken ct = default) =>
+            Write(key, () => _items.Remove(key));
+
+        private Task Write(string key, Action apply)
+        {
+            if (Failing)
+            {
+                _outdated.Add(key);
+                throw new InvalidOperationException("storage full");
+            }
+            if (Hanging)
+            {
+                _outdated.Add(key);
+                return new TaskCompletionSource().Task;
+            }
+            apply();
+            _outdated.Remove(key);
+            if (!Slow) return Task.CompletedTask;
+            var parked = new TaskCompletionSource();
+            _parked.Add(parked);
+            return parked.Task;
+        }
+    }
+}

@@ -36,8 +36,12 @@ public class MapEngineFactoryTests
         /// <summary>The navigations that reload the app (forceLoad).</summary>
         public List<string> Reloads { get; } = [];
 
+        /// <summary>Failure injection: a reload throws.</summary>
+        public bool ThrowOnReload { get; set; }
+
         protected override void NavigateToCore(string uri, NavigationOptions options)
         {
+            if (options.ForceLoad && ThrowOnReload) throw new InvalidOperationException("no reload");
             Navigations.Add((uri, options.ReplaceHistoryEntry));
             if (options.ForceLoad) Reloads.Add(uri);
             Uri = ToAbsoluteUri(uri).AbsoluteUri;
@@ -172,7 +176,7 @@ public class MapEngineFactoryTests
     {
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl, loadGl: FailingGl());
 
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
 
         await Assert.That(map).IsTypeOf<HistoryMapJs>();
         await Assert.That(rig.Js.Imports).IsEquivalentTo(new[] { HistoryMapJs.ModulePath });
@@ -190,7 +194,7 @@ public class MapEngineFactoryTests
         // missing GPU and the page still gets a map.
         var rig = Make(uri: "https://boat.local/history?mapEngine=gl");
 
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
 
         await Assert.That(map).IsTypeOf<HistoryMapJs>();
         await Assert.That(rig.Toasts.Shown.Single().Level).IsEqualTo(ToastLevel.Error);
@@ -204,7 +208,7 @@ public class MapEngineFactoryTests
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge), time: time);
 
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await Assert.That(map).IsTypeOf<GlHistoryMap>();
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
 
@@ -226,7 +230,7 @@ public class MapEngineFactoryTests
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge));
 
-        var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await map.DisposeAsync();
 
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
@@ -242,7 +246,7 @@ public class MapEngineFactoryTests
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge));
 
-        var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
         await Assert.That(() => bridge.Frame()).Throws<InvalidOperationException>();
         await map.DisposeAsync();
@@ -258,7 +262,7 @@ public class MapEngineFactoryTests
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge));
 
-        var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
         bridge.Settle();
         await map.DisposeAsync();
@@ -272,7 +276,7 @@ public class MapEngineFactoryTests
         var bridge = new FakeGlBridge();
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge));
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
         bridge.Frame();
 
@@ -280,10 +284,13 @@ public class MapEngineFactoryTests
 
         await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
-        await Assert.That(rig.Toasts.Shown.Single().Message).Contains("reload to use Leaflet");
-        // The toast's promise holds: the next History boot is Leaflet.
-        var next = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await Assert.That(rig.Nav.Reloads)
+            .IsEquivalentTo(new[] { "https://boat.local/history?mapEngine=leaflet&rollback=1&engineFailed=1" });
+        // Not before the reload, which would take it away.
+        await Assert.That(rig.Toasts.Shown).IsEmpty();
+        var next = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await Assert.That(next).IsTypeOf<HistoryMapJs>();
+        await Assert.That(rig.Toasts.Shown.Single().Message).IsEqualTo(MapEngineFactory.FellBackMessage);
     }
 
     [Test]
@@ -292,13 +299,13 @@ public class MapEngineFactoryTests
         var bridge = new FakeGlBridge { ThrowOnMount = true };
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge));
-        var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
 
         await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
         await map.DisposeAsync();
 
         await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
-        await Assert.That(await rig.Factory.CreateHistoryMapAsync(MapLog)).IsTypeOf<HistoryMapJs>();
+        await Assert.That(await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload())).IsTypeOf<HistoryMapJs>();
     }
 
     [Test]
@@ -307,13 +314,14 @@ public class MapEngineFactoryTests
         var bridge = new FakeGlBridge();
         var rig = Make(uri: "https://boat.local/history?mapEngine=gl", persisted: MapEngineKind.Gl,
             loadGl: _ => Task.FromResult<IGlBridge>(bridge));
-        var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
 
         ((GlHistoryMap)map).Host!.OnRendererFailed(bridge.Clock);
 
         await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Gl);
-        await Assert.That(rig.Toasts.Shown.Single().Message).DoesNotContain("reload");
+        await Assert.That(rig.Nav.Reloads)
+            .IsEquivalentTo(new[] { "https://boat.local/history?mapEngine=leaflet&engineFailed=1" });
     }
 
     [Test]
@@ -341,9 +349,9 @@ public class MapEngineFactoryTests
             });
         var bound = TimeSpan.FromSeconds(10);
 
-        var leaving = rig.Factory.CreateHistoryMapAsync(MapLog);
+        var leaving = rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await Assert.That(await requested.WaitAsync(bound)).IsTrue();
-        var coming = rig.Factory.CreateHistoryMapAsync(MapLog);
+        var coming = rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         await Assert.That(await requested.WaitAsync(bound)).IsTrue();
         IHistoryMapJs stale, map;
         if (leavingLoadsFirst)
@@ -385,12 +393,36 @@ public class MapEngineFactoryTests
     }
 
     [Test]
+    public async Task Quick_Page_Switches_During_A_Slow_Load_Keep_The_Chosen_Engine()
+    {
+        var loads = new List<TaskCompletionSource<IGlBridge>>();
+        var rig = Make(uri: "https://boat.local/map", persisted: MapEngineKind.Gl, loadGl: _ =>
+        {
+            loads.Add(new());
+            return loads[^1].Task;
+        });
+
+        var first = rig.Factory.CreateAsync(MapLog);
+        var history = rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
+        var last = rig.Factory.CreateAsync(MapLog);
+        foreach (var load in loads) load.SetResult(new FakeGlBridge());
+        await rig.Factory.AbandonAsync(await first);
+        await (await history).DisposeAsync();
+        await using var shown = await last;
+
+        await Assert.That(shown.Kind).IsEqualTo(MapEngineKind.Gl);
+        await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Gl);
+        await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(1);
+        await Assert.That(rig.Toasts.Shown).IsEmpty();
+    }
+
+    [Test]
     public async Task Override_Picks_Gl_On_History_Without_Persisting()
     {
         var bridge = new FakeGlBridge();
         var rig = Make(uri: "https://boat.local/history?mapEngine=gl", loadGl: _ => Task.FromResult<IGlBridge>(bridge));
 
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
 
         await Assert.That(map).IsTypeOf<GlHistoryMap>();
         await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
@@ -502,7 +534,7 @@ public class MapEngineFactoryTests
         await Assert.That(async () =>
         {
             if (uri.EndsWith("map")) await rig.Factory.CreateAsync(MapLog);
-            else await rig.Factory.CreateHistoryMapAsync(MapLog);
+            else await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         }).Throws<JSDisconnectedException>();
 
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
@@ -526,7 +558,7 @@ public class MapEngineFactoryTests
         await Assert.That((await surfaces.Edit.GetPolygonEditCoordsAsync())!.Length).IsEqualTo(3);
         held!();
         held();
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet&engineFailed=1");
     }
 
     [Test]
@@ -560,11 +592,92 @@ public class MapEngineFactoryTests
         bridge.Events!.OnRendererFailed(bridge.Clock);
 
         await Assert.That(rig.Nav.Reloads)
-            .IsEquivalentTo(new[] { "https://boat.local/map?focus=route%3a1&mapEngine=leaflet&rollback=1" });
+            .IsEquivalentTo(new[] { "https://boat.local/map?focus=route%3a1&mapEngine=leaflet&rollback=1&engineFailed=1" });
         await using var next = await rig.Factory.CreateAsync(MapLog);
         await Assert.That(next.Kind).IsEqualTo(MapEngineKind.Leaflet);
         await Assert.That(rig.Settings.MapEngine).IsEqualTo(MapEngineKind.Leaflet);
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(0);
+        await Assert.That(rig.Toasts.Shown.Single().Message).IsEqualTo(MapEngineFactory.FellBackMessage);
+    }
+
+    // The helm opens an edit while the server is asked, and closes it later.
+    [Test]
+    public async Task The_Page_Can_Hold_The_Reload_After_The_Server_Answered()
+    {
+        var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
+        var bridge = new FakeGlBridge();
+        var rig = Make(uri: "https://boat.local/map?mapEngine=gl", loadGl: Gl(bridge), time: time);
+        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await surfaces.InitAsync(Init());
+        var offers = new List<Action>();
+        surfaces.OnFallback = offers.Add;
+        bridge.Events!.OnRendererFailed(bridge.Clock);
+
+        offers[0]();
+        await Assert.That(offers).Count().IsEqualTo(2);
+        await Assert.That(rig.Nav.Reloads).IsEmpty();
+
+        // The answer is old by then: the server is asked again.
+        time.Advance(MapEngineFactory.ServerAnswerHolds + TimeSpan.FromSeconds(1));
+        rig.Js.ReloadWouldFail = true;
+        offers[1]();
+        await Assert.That(rig.Nav.Reloads).IsEmpty();
+        await Assert.That(rig.Toasts.StillPinned).Count().IsEqualTo(1);
+
+        rig.Js.ReloadWouldFail = false;
+        await time.WaitForTimerAsync(MapEngineFactory.ServerRetryInterval, 1);
+        time.Advance(MapEngineFactory.ServerRetryInterval);
+        await Assert.That(offers).Count().IsEqualTo(3);
+        offers[2]();
+        await Assert.That(rig.Nav.Reloads).Count().IsEqualTo(1);
+    }
+
+    // A page over plain http while the server or the Wi-Fi is down.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Reload_Waits_For_The_Server_And_Then_Asks_The_Page_Again(bool hasLeft)
+    {
+        var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
+        var bridge = new FakeGlBridge();
+        var rig = Make(uri: "https://boat.local/map?mapEngine=gl", loadGl: Gl(bridge), time: time);
+        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        await surfaces.InitAsync(Init());
+        var offers = new List<Action>();
+        surfaces.OnFallback = offers.Add;
+        rig.Js.ReloadWouldFail = true;
+        bridge.Events!.OnRendererFailed(bridge.Clock);
+
+        offers.Single()();
+        await Assert.That(rig.Toasts.Shown.Single())
+            .IsEqualTo((ToastLevel.Error, MapEngineFactory.ServerSilentMessage));
+        await AskAgainAsync(1);
+        await AskAgainAsync(2);
+        await time.WaitForTimerAsync(MapEngineFactory.ServerRetryInterval, 3);
+        await Assert.That(rig.Toasts.StillPinned).Count().IsEqualTo(1);
+        await Assert.That(rig.Nav.Reloads).IsEmpty();
+        await Assert.That(offers).Count().IsEqualTo(1);
+
+        if (hasLeft) surfaces.MarkDisposed();
+        rig.Js.ReloadWouldFail = false;
+        await AskAgainAsync(3);
+        await Assert.That(rig.Toasts.StillPinned).IsEmpty();
+        if (hasLeft)
+        {
+            await Assert.That(offers).Count().IsEqualTo(1);
+            return;
+        }
+        // An edit opened in the wait holds it again.
+        await Assert.That(rig.Nav.Reloads).IsEmpty();
+        offers[1]();
+        await Assert.That(rig.Nav.Reloads).Count().IsEqualTo(1);
+        await Assert.That(rig.Toasts.Shown).Count().IsEqualTo(1);
+
+        async Task AskAgainAsync(int wait)
+        {
+            await time.WaitForTimerAsync(MapEngineFactory.ServerRetryInterval, wait);
+            time.Advance(MapEngineFactory.ServerRetryInterval);
+        }
     }
 
     [Test]
@@ -615,10 +728,15 @@ public class MapEngineFactoryTests
     private static async Task AssertReloadedIntoLeaflet(Rig rig, string expectedUri)
     {
         await Assert.That(rig.Nav.Reloads).IsEquivalentTo(new[] { expectedUri });
-        await Assert.That(rig.Toasts.Shown.Single().Message).IsEqualTo(MapEngineFactory.FellBackMessage);
+        // Told by the start after the reload, once: neither before it, which
+        // would lose it, nor on Back or a bookmark.
+        await Assert.That(rig.Toasts.Shown).IsEmpty();
         await Assert.That(rig.Settings.MapEngineWrites).IsEqualTo(0);
-        await using var next = await rig.Factory.CreateAsync(MapLog);
-        await Assert.That(next.Kind).IsEqualTo(MapEngineKind.Leaflet);
+        await using (var next = await rig.Factory.CreateAsync(MapLog))
+            await Assert.That(next.Kind).IsEqualTo(MapEngineKind.Leaflet);
+        await using (await rig.Factory.CreateAsync(MapLog)) { }
+        await Assert.That(rig.Toasts.Shown)
+            .IsEquivalentTo(new[] { (ToastLevel.Warning, MapEngineFactory.FellBackMessage) });
     }
 
     [Test]
@@ -632,7 +750,7 @@ public class MapEngineFactoryTests
         await surfaces.InitAsync(Init());
 
         await Assert.That(surfaces.Health.HasFailed).IsTrue();
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?focus=route%3a1&mapEngine=leaflet");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?focus=route%3a1&mapEngine=leaflet&engineFailed=1");
     }
 
     [Test]
@@ -647,7 +765,7 @@ public class MapEngineFactoryTests
 
         bridge.Events!.OnRendererFailed(bridge.Clock);
 
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet&engineFailed=1");
     }
 
     [Test]
@@ -666,7 +784,7 @@ public class MapEngineFactoryTests
             await Assert.That(() => bridge.StrayFrame()).Throws<InvalidOperationException>();
         }
 
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet&engineFailed=1");
     }
 
     [Test]
@@ -683,7 +801,34 @@ public class MapEngineFactoryTests
         await Assert.That(rig.Nav.Reloads).IsEmpty();
         bridge.FireWake();
 
-        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet");
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet&engineFailed=1");
+    }
+
+    [Test]
+    public async Task A_Reload_That_Throws_Is_Logged_And_The_Next_Failure_Reloads()
+    {
+        var bridge = new FakeGlBridge();
+        var next = new FakeGlBridge();
+        var bridges = new Queue<FakeGlBridge>([bridge, next]);
+        var rig = Make(uri: "https://boat.local/map?mapEngine=gl",
+            loadGl: _ => Task.FromResult<IGlBridge>(bridges.Dequeue()));
+        await using var a = await rig.Factory.CreateAsync(MapLog);
+        await a.InitAsync(Init());
+        // The page makes the reload itself: nothing around it catches.
+        Action? reload = null;
+        a.OnFallback = r => reload = r;
+        bridge.Events!.OnRendererFailed(bridge.Clock);
+        reload!();
+        rig.Nav.ThrowOnReload = true;
+
+        reload!();
+
+        await Assert.That(rig.Log.Entries.Any(e => e.Message.Contains("the reload into Leaflet failed"))).IsTrue();
+        rig.Nav.ThrowOnReload = false;
+        await using var b = await rig.Factory.CreateAsync(MapLog);
+        await b.InitAsync(Init());
+        next.Events!.OnRendererFailed(next.Clock);
+        await AssertReloadedIntoLeaflet(rig, "https://boat.local/map?mapEngine=leaflet&engineFailed=1");
     }
 
     [Test]
@@ -728,7 +873,7 @@ public class MapEngineFactoryTests
         bool history = uri.Contains("history", StringComparison.Ordinal);
 
         Task<MapEngineKind> boot = history
-            ? rig.Factory.CreateHistoryMapAsync(MapLog).ContinueWith(t => t.Result.Kind, TaskScheduler.Default)
+            ? rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload()).ContinueWith(t => t.Result.Kind, TaskScheduler.Default)
             : rig.Factory.CreateAsync(MapLog).ContinueWith(t => t.Result.Kind, TaskScheduler.Default);
         time.Advance(MapEngineFactory.GlLoadTimeout - TimeSpan.FromMilliseconds(1));
         await Assert.That(boot.IsCompleted).IsFalse();
@@ -772,20 +917,6 @@ public class MapEngineFactoryTests
             await Assert.That(p.GetValue(onGl.ControlState)).IsNotNull().Because(p.Name);
             await Assert.That(p.GetValue(onGl.ControlState)).IsEqualTo(p.GetValue(onLeaflet.ControlState)).Because(p.Name);
         }
-    }
-
-    [Test]
-    public async Task Gl_History_That_Never_Drew_Says_It_Failed_To_Start()
-    {
-        var bridge = new FakeGlBridge { ThrowOnMount = true };
-        var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl, loadGl: Gl(bridge));
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
-
-        await map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryMapJs.DefaultBaseLayers, new NoCallbacks());
-
-        await Assert.That(rig.Toasts.Shown.Single().Message)
-            .IsEqualTo("Chart engine WebGL (Ona engine) failed to start: reload to use Leaflet");
-        await Assert.That(rig.Nav.Reloads).IsEmpty();
     }
 
     [Test]
@@ -867,11 +998,11 @@ public class MapEngineFactoryTests
         var rig = Make(uri: "https://boat.local/history", persisted: MapEngineKind.Gl, loadGl: FailingGl(loads));
         for (int boot = 0; boot < 2; boot++)
         {
-            await using var failed = await rig.Factory.CreateHistoryMapAsync(MapLog);
+            await using var failed = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
         }
         await Assert.That(rig.Settings.MapEngineBootAttempts).IsEqualTo(2);
 
-        await using var third = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var third = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
 
         await Assert.That(third).IsTypeOf<HistoryMapJs>();
         await Assert.That(loads.Count).IsEqualTo(2);
@@ -1039,7 +1170,7 @@ public class MapEngineFactoryTests
     {
         var rig = Make();
 
-        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+        await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog, reload => reload());
 
         await Assert.That(rig.Js.Imports).IsEquivalentTo(new[] { HistoryMapJs.ModulePath });
         await Assert.That(map).IsTypeOf<HistoryMapJs>();

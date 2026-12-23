@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Components.Shared;
+using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -16,6 +17,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.State;
+using OnaPlotter.Tests.Engine;
 using OnaPlotter.Tests.Services.Resources;
 
 namespace OnaPlotter.Tests.Components;
@@ -23,7 +25,8 @@ namespace OnaPlotter.Tests.Components;
 /// <summary>
 /// Pins the History page's ownership of its map module: a page left
 /// while the module is still importing releases the module when the
-/// import lands and starts nothing on it.
+/// import lands and starts nothing on it, and a failed engine is not
+/// replaced under an open dialog.
 /// </summary>
 public class HistoryMapLifecycleTests
 {
@@ -68,19 +71,21 @@ public class HistoryMapLifecycleTests
         public async Task<TValue> Await<TValue>() => (TValue)await Import.Task;
     }
 
-    /// <summary>An import that lands only when the test opens the gate.</summary>
+    /// <summary>An import that lands only when the test opens the
+    /// gate; any other call is answered at once.</summary>
     private sealed class PendingImportRuntime(ImportGate gate) : IJSRuntime
     {
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
-            => new(gate.Await<TValue>());
+            => identifier == "import" ? new(gate.Await<TValue>()) : new(default(TValue)!);
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
-            => new(gate.Await<TValue>());
+            => identifier == "import" ? new(gate.Await<TValue>()) : new(default(TValue)!);
     }
 
     /// <summary>A History page rig whose map module comes from
-    /// <paramref name="gate"/>.</summary>
-    private static BunitContext NewContext(ImportGate gate, ITrackApi trackApi, IChartApi chartApi)
+    /// <paramref name="gate"/>, or that draws on <paramref name="gl"/> when
+    /// the address asks for it.</summary>
+    private static BunitContext NewContext(ImportGate gate, ITrackApi trackApi, IChartApi chartApi, FakeGlBridge? gl = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -103,14 +108,28 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IToastService>(toasts);
-        ctx.Services.AddSingleton(UnusedService<IConfirmationService>());
+        ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
         ctx.Services.AddSingleton(new HistoryPageState(time));
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);
         ctx.Services.AddSingleton(sp => new MapEngineFactory(mapJs, settings, toasts,
             NullLogger<MapEngineFactory>.Instance, sp.GetRequiredService<NavigationManager>(),
-            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost(), new MapSurfacesHolder()));
+            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost(), new MapSurfacesHolder(),
+            loadGl: gl is null ? null : _ => Task.FromResult<IGlBridge>(gl)));
         return ctx;
+    }
+
+    /// <summary>An hour under way.</summary>
+    private sealed class OneTripApi : ITrackApi
+    {
+        public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
+            => Task.FromResult<double[][]?>(null);
+
+        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
+            string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+            CancellationToken ct = default)
+            => Task.FromResult<TrackPoint[]?>([.. Enumerable.Range(0, 60).Select(i =>
+                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), 47 + i * 0.002, 8, 4, null, null, null, null, null, null))]);
     }
 
     /// <summary>A server without track history.</summary>
@@ -167,6 +186,31 @@ public class HistoryMapLifecycleTests
         await Assert.That(module.Disposals).IsEqualTo(1);
         // Teardown only: the map was never created on the dead page.
         await Assert.That(module.Calls).IsEquivalentTo(["disposeHistoryMap"]);
+    }
+
+    [Test]
+    public async Task A_Failed_Engine_Is_Replaced_Once_The_Trip_Is_Named()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(new ImportGate(), new OneTripApi(), new OnaPlotter.Tests.Bench.FakeChartApi(), gl);
+        var nav = ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>();
+        nav.NavigateTo("history?view=table&mapEngine=gl");
+        var cut = ctx.Render<History>();
+        const string SaveTrip = "button[title='Save this trip as a route on the SignalK server']";
+        await WaitUntilAsync(() => gl.Events is not null && cut.FindAll(SaveTrip).Count == 1);
+        var save = cut.Find(SaveTrip).ClickAsync(new());
+        var naming = ctx.Services.GetRequiredService<IConfirmationService>();
+        await WaitUntilAsync(() => naming.IsPending);
+
+        gl.Events!.OnRendererFailed(gl.Clock);
+        cut.Render();
+        await Assert.That(nav.History.Any(h => h.Options.ForceLoad)).IsFalse();
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+        await Assert.That(toasts.StillPinned.Values).Contains(EngineFallbackHold.HeldMessage);
+
+        naming.Resolve(false);
+        await save;
+        await Assert.That(nav.History.Count(h => h.Options.ForceLoad)).IsEqualTo(1);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
