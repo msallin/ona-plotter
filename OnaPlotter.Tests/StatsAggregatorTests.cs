@@ -192,18 +192,14 @@ public class StatsAggregatorTests
     }
 
     [Test]
-    public async Task AvgSogMs_NullWhenNoMovingTime()
+    public async Task WithoutMovingTime_AverageAndBestDay_AreNull()
     {
-        // No moving segments -> avg-of-zero is undefined, not 0.
-        // Rendering "0.0 kn" would mislead.
-        var segs = new[]
-        {
-            Seg(From, From.AddHours(2), stationary: true, distanceM: 5),
-        };
-
-        var t = StatsAggregator.Aggregate(From, To, segs);
+        // Undefined, not 0: "0.0 kn" would mislead.
+        var t = StatsAggregator.Aggregate(From, To,
+            [Seg(From, From.AddHours(5), stationary: true, distanceM: 5)]);
 
         await Assert.That(t.AvgSogMs).IsNull();
+        await Assert.That(t.Best24hMetres).IsNull();
     }
 
     [Test]
@@ -290,19 +286,6 @@ public class StatsAggregatorTests
         var t = StatsAggregator.Aggregate(From, To, segs);
 
         await Assert.That(t.Best24hMetres).IsEqualTo(30000);
-    }
-
-    [Test]
-    public async Task Best24hMetres_NullWhenNoMovingSegments()
-    {
-        var segs = new[]
-        {
-            Seg(From, From.AddHours(5), stationary: true, distanceM: 5),
-        };
-
-        var t = StatsAggregator.Aggregate(From, To, segs);
-
-        await Assert.That(t.Best24hMetres).IsNull();
     }
 
     // ---------------- AggregateDaily --------------------------------

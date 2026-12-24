@@ -33,24 +33,17 @@ public class StartupBootstrapTests
     }
 
     [Test]
-    public async Task BackgroundKick_Logs_Warning_When_Work_Is_Cancelled_Or_Times_Out()
+    [Arguments(false)] // a cancellation or a time-out
+    [Arguments(true)] // before there is a task
+    public async Task BackgroundKick_Logs_Warning_When_Work_Fails(bool synchronously)
     {
         var logger = new CapturingLogger();
 
-        BackgroundKick.Run(() => Task.FromException(new TaskCanceledException("8s timeout")), logger, "x");
+        BackgroundKick.Run(() => synchronously
+            ? throw new InvalidOperationException("boom")
+            : Task.FromException(new TaskCanceledException("8s timeout")), logger, "x");
+
         await WaitForWarning(logger, 1);
-
-        await Assert.That(logger.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task BackgroundKick_Logs_Warning_When_Work_Throws_Synchronously()
-    {
-        var logger = new CapturingLogger();
-
-        BackgroundKick.Run(() => throw new InvalidOperationException("boom"), logger, "x");
-        await WaitForWarning(logger, 1);
-
         await Assert.That(logger.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1);
     }
 

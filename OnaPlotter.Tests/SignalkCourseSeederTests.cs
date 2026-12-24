@@ -130,14 +130,17 @@ public class SignalkCourseSeederTests
     }
 
     [Test]
-    [Arguments("{}")] // no active route: nothing to redraw
-    [Arguments("[]")] // a misbehaving server
-    public async Task SeedAsync_NothingUsable_DoesNotFireOnDataChanged(string body)
+    [Arguments("{}", HttpStatusCode.OK)] // no active route: nothing to redraw
+    [Arguments("[]", HttpStatusCode.OK)] // a misbehaving server
+    [Arguments("", HttpStatusCode.NotFound)] // no v2 Course API or course provider
+    // A next point without a position must not put NaN on the chart.
+    [Arguments("{\"nextPoint\":{\"type\":\"RoutePoint\",\"position\":{\"latitude\":\"bad\"}}}", HttpStatusCode.OK)]
+    public async Task SeedAsync_NothingUsable_DoesNotFireOnDataChanged(string body, HttpStatusCode status)
     {
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            ApiTestHelpers.JsonClient(_ => body),
+            ApiTestHelpers.JsonClient(_ => body, status),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -145,46 +148,6 @@ public class SignalkCourseSeederTests
         await seeder.SeedAsync(CancellationToken.None);
 
         await Assert.That(data.HasActiveCourse).IsFalse();
-        await Assert.That(calls).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SeedAsync_404_DoesNotFireOnDataChanged()
-    {
-        // SignalK servers without the v2 Course API or course-provider
-        // plugin return 404 - silent no-op at Debug level.
-        var data = new NavigationData();
-        int calls = 0;
-        var seeder = new SignalkCourseSeeder(
-            ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.NotFound),
-            new FakeBaseUrl(), data,
-            NullLogger<SignalkCourseSeeder>.Instance,
-            onDataChanged: () => calls++);
-
-        await seeder.SeedAsync(CancellationToken.None);
-
-        await Assert.That(data.HasActiveCourse).IsFalse();
-        await Assert.That(calls).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SeedAsync_NextPointMissingPosition_DoesNotFireOnDataChanged()
-    {
-        // Defensive: a nextPoint object without latitude/longitude
-        // shouldn't NaN out the map. Skip and stay silent.
-        const string body = """
-        {"nextPoint":{"type":"RoutePoint","position":{"latitude":"bad"}}}
-        """;
-        var data = new NavigationData();
-        int calls = 0;
-        var seeder = new SignalkCourseSeeder(
-            ApiTestHelpers.JsonClient(_ => body),
-            new FakeBaseUrl(), data,
-            NullLogger<SignalkCourseSeeder>.Instance,
-            onDataChanged: () => calls++);
-
-        await seeder.SeedAsync(CancellationToken.None);
-
         await Assert.That(data.CourseNextPointLatitude).IsNull();
         await Assert.That(calls).IsEqualTo(0);
     }

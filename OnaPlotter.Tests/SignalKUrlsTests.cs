@@ -135,58 +135,20 @@ public class SignalKUrlsTests
     }
 
     [Test]
-    public async Task IsSpokeUrlOnSameOrigin_Matching()
+    // The browser opens whatever URL the server hands out: this guard alone
+    // keeps a hostile plugin from sending the client elsewhere.
+    [Arguments("ws://h.local:3000/signalk/v2/api/vessels/self/radars/r/spokes", "http://h.local:3000", true)]
+    [Arguments("wss://h.local:443/signalk/v2/api/vessels/self/radars/r/spokes", "https://h.local:443", true)]
+    [Arguments("wss://attacker.example.com/signalk/v2/api/vessels/self/radars/r/spokes", "https://h.local:443", false)]
+    [Arguments("ws://h.local:8080/signalk/v2/api/vessels/self/radars/r/spokes", "http://h.local:3000", false)]
+    [Arguments("ws://h.local:443/signalk/v2/api/vessels/self/radars/r/spokes", "https://h.local:443", false)] // no TLS
+    // Not a web socket at all.
+    [Arguments("http://h.local:3000/signalk/v2/api/vessels/self/radars/r/spokes", "http://h.local:3000", false)]
+    [Arguments("javascript:alert(1)", "http://h.local:3000", false)]
+    [Arguments("file:///etc/passwd", "http://h.local:3000", false)]
+    public async Task IsSpokeUrlOnSameOrigin_IsTheSameHostPortAndSecurity(string url, string origin, bool expected)
     {
-        // The browser would happily open whatever URL the server
-        // hands us; a same-origin guard is the only thing standing
-        // between a hostile plugin and SSRF / exfil. Pin the
-        // expected matrix.
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "ws://h.local:3000/signalk/v2/api/vessels/self/radars/r/spokes",
-            "http://h.local:3000")).IsTrue();
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "wss://h.local:443/signalk/v2/api/vessels/self/radars/r/spokes",
-            "https://h.local:443")).IsTrue();
-    }
-
-    [Test]
-    public async Task IsSpokeUrlOnSameOrigin_RejectsCrossOrigin()
-    {
-        // Different host - exfiltration vector.
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "wss://attacker.example.com/signalk/v2/api/vessels/self/radars/r/spokes",
-            "https://h.local:443")).IsFalse();
-        // Different port - LAN pivot vector.
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "ws://h.local:8080/signalk/v2/api/vessels/self/radars/r/spokes",
-            "http://h.local:3000")).IsFalse();
-    }
-
-    [Test]
-    public async Task IsSpokeUrlOnSameOrigin_RejectsNonWsScheme()
-    {
-        // http(s):// might be a way to coerce the browser into
-        // dispatching cookies on a non-WebSocket request. ws / wss
-        // only.
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "http://h.local:3000/signalk/v2/api/vessels/self/radars/r/spokes",
-            "http://h.local:3000")).IsFalse();
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "javascript:alert(1)",
-            "http://h.local:3000")).IsFalse();
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "file:///etc/passwd",
-            "http://h.local:3000")).IsFalse();
-    }
-
-    [Test]
-    public async Task IsSpokeUrlOnSameOrigin_RejectsSchemeMismatch()
-    {
-        // ws against an https origin should be rejected - the
-        // helm's TLS posture must transit to wss.
-        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(
-            "ws://h.local:443/signalk/v2/api/vessels/self/radars/r/spokes",
-            "https://h.local:443")).IsFalse();
+        await Assert.That(SignalKUrls.IsSpokeUrlOnSameOrigin(url, origin)).IsEqualTo(expected);
     }
 
     [Test]

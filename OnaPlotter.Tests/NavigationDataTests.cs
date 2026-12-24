@@ -20,11 +20,13 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task Apply_UnknownPath_ReturnsFalse()
+    [Arguments("some.unknown.path")]
+    // Neither the Course API nor the course provider plugin publishes it.
+    [Arguments("navigation.course.calcValues.velocityMadeGoodToCourse")]
+    public async Task Apply_UnknownPath_ReturnsFalse(string path)
     {
         var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(1.0);
-        await Assert.That(nav.Apply("some.unknown.path", je)).IsFalse();
+        await Assert.That(nav.Apply(path, JsonSerializer.SerializeToElement(1.0))).IsFalse();
     }
 
     [Test]
@@ -287,29 +289,15 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task AnchorIncomplete_FalseWithoutPin()
+    [Arguments(false, true, false)]
+    [Arguments(true, false, true)] // step 1 of the plugin's two steps: dropped, no radius
+    [Arguments(true, true, false)]
+    public async Task AnchorIncomplete_IsAPinWithoutARadius(bool pin, bool radius, bool expected)
     {
         var nav = new NavigationData();
-        nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
-        await Assert.That(nav.AnchorIncomplete).IsFalse();
-    }
-
-    [Test]
-    public async Task AnchorIncomplete_TrueWhenPinWithoutRadius()
-    {
-        // Step 1 of the plugin's two-step flow: pin dropped, no radius.
-        var nav = new NavigationData();
-        nav.ApplyAnchorPosition(47.39, 8.54);
-        await Assert.That(nav.AnchorIncomplete).IsTrue();
-    }
-
-    [Test]
-    public async Task AnchorIncomplete_FalseOnceRadiusSet()
-    {
-        var nav = new NavigationData();
-        nav.ApplyAnchorPosition(47.39, 8.54);
-        nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
-        await Assert.That(nav.AnchorIncomplete).IsFalse();
+        if (pin) nav.ApplyAnchorPosition(47.39, 8.54);
+        if (radius) nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
+        await Assert.That(nav.AnchorIncomplete).IsEqualTo(expected);
     }
 
     [Test]
@@ -424,26 +412,18 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task Apply_AnchorCurrentRadius_PeakBumpsOnHigherValue()
+    [Arguments(12.5, 18.0)]
+    // The boat swings back towards the anchor: the helm still sees how far
+    // it had drifted at the worst.
+    [Arguments(25.0, 25.0)]
+    public async Task Apply_AnchorCurrentRadius_ThePeakKeepsTheLargest(double first, double peak)
     {
         var nav = new NavigationData();
-        nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(12.5));
+        nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(first));
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(18.0));
-        await Assert.That(nav.AnchorCurrentRadius).IsEqualTo(18.0);
-        await Assert.That(nav.AnchorPeakRadius).IsEqualTo(18.0);
-    }
 
-    [Test]
-    public async Task Apply_AnchorCurrentRadius_PeakHoldsOnLowerValue()
-    {
-        // Boat swings closer to the anchor: live value drops, but the
-        // peak must hold so the helm can still see "we drifted to N m
-        // at the worst" once the boat is back inside the alarm circle.
-        var nav = new NavigationData();
-        nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(25.0));
-        nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(18.0));
         await Assert.That(nav.AnchorCurrentRadius).IsEqualTo(18.0);
-        await Assert.That(nav.AnchorPeakRadius).IsEqualTo(25.0);
+        await Assert.That(nav.AnchorPeakRadius).IsEqualTo(peak);
     }
 
     [Test]
@@ -593,18 +573,6 @@ public class NavigationDataTests
         var je = JsonSerializer.SerializeToElement(3.45);
         await Assert.That(nav.Apply("navigation.course.calcValues.velocityMadeGood", je)).IsTrue();
         await Assert.That(nav.CourseNextPointVmg).IsEqualTo(3.45);
-    }
-
-    [Test]
-    public async Task Apply_VelocityMadeGoodToCourse_NotRecognized()
-    {
-        // Pin the absence: nothing in the SignalK Course API spec or
-        // the course-provider plugin emits velocityMadeGoodToCourse.
-        // Apply must return false so a future re-add to NavigationData
-        // shows up here before it ships.
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(3.45);
-        await Assert.That(nav.Apply("navigation.course.calcValues.velocityMadeGoodToCourse", je)).IsFalse();
     }
 
     [Test]
@@ -927,31 +895,20 @@ public class NavigationDataTests
     // --- ApplyBool: arrival circle / perpendicular passed flags ---
 
     [Test]
-    [Arguments("notifications.navigation.course.perpendicularPassed")]
-    [Arguments("navigation.course.perpendicularPassed")]
-    [Arguments("navigation.course.calcValues.perpendicularPassed")]
-    public async Task ApplyBool_PerpendicularPassed_AcceptsAllThreePaths(string path)
+    // The course provider publishes them under a different path from version
+    // to version, and the auto-advance needs both.
+    [Arguments("notifications.navigation.course.perpendicularPassed", true)]
+    [Arguments("navigation.course.perpendicularPassed", true)]
+    [Arguments("navigation.course.calcValues.perpendicularPassed", true)]
+    [Arguments("notifications.navigation.course.arrivalCircleEntered", false)]
+    [Arguments("navigation.course.arrivalCircleEntered", false)]
+    [Arguments("navigation.course.calcValues.arrivalCircleEntered", false)]
+    public async Task ApplyBool_CourseFlags_AcceptAllThreePaths(string path, bool perpendicular)
     {
-        // Three flavours seen in the wild across plugin versions. All
-        // three must land on PerpendicularPassed so an upstream plugin
-        // upgrade that switches paths doesn't silently break the
-        // auto-advance trigger.
         var nav = new NavigationData();
         await Assert.That(nav.ApplyBool(path, true)).IsTrue();
-        await Assert.That(nav.PerpendicularPassed).IsTrue();
-    }
-
-    [Test]
-    [Arguments("notifications.navigation.course.arrivalCircleEntered")]
-    [Arguments("navigation.course.arrivalCircleEntered")]
-    [Arguments("navigation.course.calcValues.arrivalCircleEntered")]
-    public async Task ApplyBool_ArrivalCircleEntered_AcceptsAllThreePaths(string path)
-    {
-        // Same three-way path acceptance as perpendicularPassed; same
-        // rationale (compatibility with course-provider plugin variants).
-        var nav = new NavigationData();
-        await Assert.That(nav.ApplyBool(path, true)).IsTrue();
-        await Assert.That(nav.ArrivalCircleEntered).IsTrue();
+        await Assert.That(nav.PerpendicularPassed == true).IsEqualTo(perpendicular);
+        await Assert.That(nav.ArrivalCircleEntered == true).IsEqualTo(!perpendicular);
     }
 
     [Test]

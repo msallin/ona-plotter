@@ -806,13 +806,14 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task KeepScreenAwake_DefaultsTrue()
+    public async Task Safety_Switches_Are_On_By_Default()
     {
-        // Default ON: a plotter going to sleep mid-watch is a safety
-        // regression. Opt-out, not opt-in.
+        // A plotter that goes to sleep in the middle of a watch, or an approach
+        // nobody watches: both are switched off by choice only.
         var svc = new AppSettingsService(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.KeepScreenAwake).IsTrue();
+        await Assert.That(svc.ServerSideApproachAlarms).IsTrue();
     }
 
     [Test]
@@ -1472,17 +1473,6 @@ public class AppSettingsServiceTests
     // back into server-side mode mid-passage.
 
     [Test]
-    public async Task ServerSideApproachAlarms_DefaultsTrue()
-    {
-        // Pin the prod default. FakeSettings mirrors this default;
-        // changing one without the other invites a silent test/prod
-        // divergence.
-        var svc = new AppSettingsService(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.ServerSideApproachAlarms).IsTrue();
-    }
-
-    [Test]
     public async Task ServerSideApproachAlarms_RoundTrips_OffAndBackOn()
     {
         // Both directions of the toggle persist. The off->on round
@@ -1846,6 +1836,12 @@ public class AppSettingsServiceTests
     [Arguments("-1e308", 0)]
     [Arguments("9999999999999", 5)] // long > int.MaxValue, cast then clamp
     [Arguments("-9999999999999", 0)]
+    [Arguments("NaN", 0)]           // parses, and (int)NaN is 0
+    // Not a number at all: the default, not 0, which would switch the
+    // overzoom off for a helm who has it on.
+    [Arguments("banana", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
+    [Arguments("", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
+    [Arguments("2,5", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     public async Task ChartUpscaleLevels_StoredValue_LoadsClamped(
         string stored, int expected)
     {
@@ -1863,42 +1859,6 @@ public class AppSettingsServiceTests
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments("NaN")]              // double.TryParse accepts; (int)NaN = 0; clamp -> 0
-    public async Task ChartUpscaleLevels_NaNStored_LoadsAsZero(string stored)
-    {
-        // Carved out from the parametrized test above because NaN's
-        // expected value (0 on .NET) is technically "implementation-
-        // defined" by the C# spec and worth its own narrative comment.
-        // .NET 5+ fixed (int)NaN -> 0 to match ECMA-335; older runtimes
-        // could differ. Pin so a runtime upgrade that flipped this
-        // would be a visible test change rather than a silent default
-        // shift.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("chartUpscaleLevels.v1", stored);
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(0);
-    }
-
-    [Test]
-    [Arguments("banana")]
-    [Arguments("")]
-    [Arguments("2,5")]              // comma locale - LoadDouble rejects
-    public async Task ChartUpscaleLevels_GarbageStored_FallsBackToDefault(string stored)
-    {
-        // Parse failure -> LoadDouble returns its fallback (DefaultLevels),
-        // ClampLevels passes it through untouched. The helm sees the
-        // recommended "2" rather than 0 (which would silently disable
-        // overzoom for someone whose master flag is on).
-        var kv = new InMemoryKv();
-        await kv.SetAsync("chartUpscaleLevels.v1", stored);
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.ChartUpscaleLevels)
-            .IsEqualTo(OnaPlotter.Utilities.ChartUpscale.DefaultLevels);
     }
 
     [Test]
@@ -1921,20 +1881,7 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task ChartUpscaleEnabled_ExplicitFalse_StaysFalse()
-    {
-        // Helms who explicitly opted out keep their choice on next
-        // load, even though the default is true. Pin so a future
-        // refactor can't silently re-enable overzoom for someone who
-        // turned it off.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("chartUpscaleEnabled.v1", "false");
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.ChartUpscaleEnabled).IsFalse();
-    }
-
-    [Test]
+    [Arguments("false")]        // the helm opted out
     [Arguments("yes please")]   // free-form garbage
     [Arguments("True")]         // wrong case
     [Arguments("TRUE")]         // shouting case

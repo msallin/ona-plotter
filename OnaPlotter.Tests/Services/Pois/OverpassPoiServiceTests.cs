@@ -41,31 +41,21 @@ public class OverpassPoiServiceTests
     }
 
     [Test]
-    public async Task TransportError_ReturnsNull()
+    [Arguments("network")]
+    [Arguments("status")] // 429 is the usual failure of the public instance
+    [Arguments("malformed")]
+    public async Task AFailedRequest_ReturnsNull(string failure)
     {
-        // Network down / dropped TLS -> null, no throw. The
-        // controller falls back to the cache.
-        var svc = NewService(new ThrowingHandler());
-        var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
-        await Assert.That(pois).IsNull();
-    }
+        // Null, not an exception: the controller falls back to the cache.
+        HttpMessageHandler handler = failure switch
+        {
+            "network" => new ThrowingHandler(),
+            "status" => new StatusHandler(HttpStatusCode.TooManyRequests, "rate limited"),
+            _ => new StatusHandler(HttpStatusCode.OK, "not json {{{"),
+        };
 
-    [Test]
-    public async Task NonSuccessStatus_ReturnsNull()
-    {
-        // 429 from the public Overpass instance is the most common
-        // failure mode; the service must not surface it as an
-        // exception into the controller.
-        var svc = NewService(new StatusHandler(HttpStatusCode.TooManyRequests, "rate limited"));
-        var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
-        await Assert.That(pois).IsNull();
-    }
+        var pois = await NewService(handler).FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
 
-    [Test]
-    public async Task MalformedJson_ReturnsNull()
-    {
-        var svc = NewService(new StatusHandler(HttpStatusCode.OK, "not json {{{"));
-        var pois = await svc.FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
         await Assert.That(pois).IsNull();
     }
 

@@ -197,25 +197,13 @@ public class ShipOrientationResolverTests
     }
 
     [Test]
-    public async Task ResolveTrue_OnlyMagneticFieldsWithoutVariation_IsNull()
+    public async Task ResolveTrue_NothingResolvesToTrueNorth_IsNull()
     {
-        // Nothing resolves to true north: no angle, rather than one off
-        // by the variation.
-        var d = NewNav(hdgMag: 1.5, cogMag: 2.5);
-        foreach (var s in Enum.GetValues<ShipOrientationSource>())
-        {
-            await Assert.That(ShipOrientationResolver.ResolveTrue(s, d)).IsNull();
-        }
-    }
-
-    [Test]
-    public async Task ResolveTrue_NoneOfTheFieldsPublished_ReturnsNull()
-    {
-        var d = NewNav(variation: 0.1);
-        foreach (var s in Enum.GetValues<ShipOrientationSource>())
-        {
-            await Assert.That(ShipOrientationResolver.ResolveTrue(s, d)).IsNull();
-        }
+        // Magnetic fields without a variation: no angle, rather than one off
+        // by the variation. And a variation with no direction to apply it to.
+        foreach (var d in new[] { NewNav(hdgMag: 1.5, cogMag: 2.5), NewNav(variation: 0.1) })
+            foreach (var s in Enum.GetValues<ShipOrientationSource>())
+                await Assert.That(ShipOrientationResolver.ResolveTrue(s, d)).IsNull();
     }
 
     [Test]
