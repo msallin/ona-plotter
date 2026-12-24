@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -99,6 +100,26 @@ public class HazardousRegionAlarmRuleTests
         await Assert.That(alarms[0].TargetKey).IsEqualTo("r1");
         await Assert.That(alarms[0].TargetLabel).IsEqualTo("Reefs");
         await Assert.That(alarms[0].Message).Contains("Reefs");
+    }
+
+    [Test]
+    public async Task PositionFixLost_StaysSilent()
+    {
+        // The last known position still lies in the hazard, but says nothing
+        // about where the boat is now; POSITION LOST covers it.
+        var store = new StubRegionStore();
+        store.SetRegions(new[] { SquareRegion("r1", "Reefs", isHazard: true) });
+        var rule = new HazardousRegionAlarmRule(store);
+        var clock = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(5.0, 5.0);
+        await Assert.That(rule.CheckMany(Ctx(nav)).Count()).IsEqualTo(1);
+
+        clock.Advance(TimeSpan.FromSeconds(31));
+
+        await Assert.That(nav.IsPositionFixLost).IsTrue();
+        await Assert.That(nav.Latitude).IsEqualTo(5.0);
+        await Assert.That(rule.CheckMany(Ctx(nav)).Count()).IsEqualTo(0);
     }
 
     [Test]
