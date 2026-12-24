@@ -44,7 +44,7 @@
     // "Failed to load resource: 400/404" on every error - which
     // happens in dev / CI where OnaPlotter runs standalone (no
     // SignalK plugin mount, so /log doesn't exist) and would
-    // otherwise cascade into the smoke-test error collector. In
+    // otherwise fail the browser tests, which collect errors. In
     // production (PWA mounted under /signalk-onaplotter/) /log is
     // wired up by deploy/index.js and this stays false.
     var relayDisabled = false;

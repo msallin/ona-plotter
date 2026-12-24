@@ -92,10 +92,10 @@ builder.Services.AddSingleton<IConfirmationService, ConfirmationService>();
 builder.Services.AddSingleton<IPolarService, PolarService>();
 builder.Services.AddSingleton<UpdateChecker>();
 builder.Services.AddSingleton<AppUpdateService>();
-// Page-state caches so History / Stats keep their range and data across navigation.
 // Whether the tab is hidden. The chart engine takes its own the same way.
 builder.Services.AddSingleton<IPageVisibility>(
     sp => BrowserPage.Visibility(sp.GetRequiredService<ILogger<IPageVisibility>>())!);
+// Page-state caches so History / Stats keep their range and data across navigation.
 builder.Services.AddSingleton<StatsPageState>();
 builder.Services.AddSingleton<HistoryPageState>();
 builder.Services.AddSingleton<MapChromeState>();
