@@ -227,7 +227,7 @@ public sealed class NavigationData
     /// when the stale or lost set changed, so the caller can tell the
     /// views (and the alarms, at the 30 s lost edge).
     /// </summary>
-    public bool RefreshFreshness() => RefreshFreshness(ClockMoment.Now(_time));
+    internal bool RefreshFreshness() => RefreshFreshness(ClockMoment.Now(_time));
 
     /// <inheritdoc cref="RefreshFreshness()"/>
     /// <param name="at">The time it is.</param>
