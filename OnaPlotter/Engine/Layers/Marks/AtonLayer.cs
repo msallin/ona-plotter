@@ -87,9 +87,9 @@ public sealed class AtonLayer : IAtonLayer, IDisposable
         _set.TryGetShown(key, out aton, out world);
 
     /// <summary>The symbol of an AtoN kind and side
-    /// (<see cref="AtonPayload.Symbol"/>, <see cref="AtonPayload.Side"/>):
-    /// <c>buildAtonSvg</c>'s branches; a cardinal without its side, or a kind
-    /// not in the catalog, is the unknown diamond.</summary>
+    /// (<see cref="AtonPayload.Symbol"/>, <see cref="AtonPayload.Side"/>). A
+    /// cardinal without its side, or a kind not in the catalog, is the
+    /// unknown diamond.</summary>
     public static SpriteShape ShapeOf(string? symbol, string? side) => symbol switch
     {
         nameof(AtonSymbol.Cardinal) => side switch
@@ -100,7 +100,7 @@ public sealed class AtonLayer : IAtonLayer, IDisposable
             nameof(AtonSide.West) => SpriteShape.AtonWest,
             _ => SpriteShape.AtonUnknown,
         },
-        // buildAtonSvg: Port is the red can, anything else the green cone.
+        // Port is the red can, anything else the green cone.
         nameof(AtonSymbol.Lateral) => side == nameof(AtonSide.Port) ? SpriteShape.AtonPort : SpriteShape.AtonStarboard,
         nameof(AtonSymbol.IsolatedDanger) => SpriteShape.AtonIsolatedDanger,
         nameof(AtonSymbol.SafeWater) => SpriteShape.AtonSafeWater,
@@ -115,7 +115,7 @@ public sealed class AtonLayer : IAtonLayer, IDisposable
         shape is SpriteShape.AtonIsolatedDanger or (>= SpriteShape.AtonNorth and <= SpriteShape.AtonWest);
 
     /// <summary>Whether a symbol has a dashed virtual look: every one but the
-    /// base station, which <c>buildAtonSvg</c> never dashes.</summary>
+    /// base station.</summary>
     public static bool CanBeVirtual(SpriteShape shape) => shape != SpriteShape.AtonBaseStation;
 
     /// <summary>Takes the AtoNs off the engine. Idempotent.</summary>
