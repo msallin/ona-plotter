@@ -172,18 +172,6 @@ public class RollingDirectionSeriesTests
     }
 
     [Test]
-    public async Task SnapshotIn_IncludeZeroWeight_OptIn()
-    {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
-        s.Add(Pi / 2, weight: 1);
-        s.Add(0, weight: 0);
-        s.Add(Pi / 4, weight: 1);
-
-        var snap = s.SnapshotIn(TimeSpan.FromSeconds(30), includeZeroWeight: true);
-        await Assert.That(snap.Count).IsEqualTo(3);
-    }
-
-    [Test]
     public async Task SnapshotIn_DropsSamplesOutsideWindow()
     {
         var clock = NewClock();
@@ -299,23 +287,6 @@ public class RollingDirectionSeriesTests
         await Assert.That(c.Min).IsEqualTo(0.0);
         await Assert.That(c.Max).IsEqualTo(180.0);
         await Assert.That(c.Mean).IsEqualTo(90.0);
-    }
-
-    [Test]
-    public async Task ChartIn_MatchesSnapshotInContent()
-    {
-        var clock = NewClock();
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(5), clock);
-        for (int i = 0; i < 40; i++)
-        {
-            s.Add(i * 0.05, weight: i % 7 == 0 ? 0 : 1);
-            clock.Advance(TimeSpan.FromSeconds(1));
-        }
-
-        var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
-        var c = s.ChartIn(TimeSpan.FromSeconds(30), 600);
-
-        await Assert.That(c.Vertices).IsEquivalentTo(snap);
     }
 
     [Test]

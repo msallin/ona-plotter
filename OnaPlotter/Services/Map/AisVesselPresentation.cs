@@ -116,14 +116,6 @@ public static class AisVesselPresentation
     public static double? RotationRad(bool sart, double? cogRad, double? headingRad) =>
         sart ? null : cogRad ?? headingRad;
 
-    /// <summary>Radians to whole degrees in [0, 360), null-propagating.</summary>
-    public static double? WholeDegrees(double? rad)
-    {
-        if (rad is not double r || !double.IsFinite(r)) return null;
-        double deg = Math.Round(r * 180.0 / Math.PI, MidpointRounding.AwayFromZero) % 360.0;
-        return deg < 0 ? deg + 360.0 : deg;
-    }
-
     /// <summary>Rounds for display precision, null-propagating.</summary>
     public static double? Round(double? v, int decimals) =>
         v is double d && double.IsFinite(d)

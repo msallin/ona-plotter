@@ -34,38 +34,6 @@ public class AisPaletteTests
     public async Task ShipTypeColor_UnknownOrEmpty_ReturnsDefault(string? shipType)
         => await Assert.That(AisPalette.ShipTypeColor(shipType)).IsEqualTo(AisPalette.Default);
 
-    // --- Color priority (buddy > danger > ship-type > default) ---
-
-    [Test]
-    public async Task Color_Buddy_AlwaysWins()
-    {
-        // Even with danger flag on a known ship-type, buddy takes priority.
-        // Mirror of the rule in aisColor(): buddies don't get red tint.
-        await Assert.That(AisPalette.Color("Cargo", isDanger: true, isBuddy: true))
-            .IsEqualTo(AisPalette.Buddy);
-    }
-
-    [Test]
-    public async Task Color_Danger_BeatsShipType()
-    {
-        await Assert.That(AisPalette.Color("Cargo", isDanger: true, isBuddy: false))
-            .IsEqualTo(AisPalette.Danger);
-    }
-
-    [Test]
-    public async Task Color_NoOverride_UsesShipType()
-    {
-        await Assert.That(AisPalette.Color("Tanker", isDanger: false, isBuddy: false))
-            .IsEqualTo(AisPalette.Tanker);
-    }
-
-    [Test]
-    public async Task Color_UnknownShipType_UsesDefault()
-    {
-        await Assert.That(AisPalette.Color(null, isDanger: false, isBuddy: false))
-            .IsEqualTo(AisPalette.Default);
-    }
-
     // --- ShipTypeCategory (glyph bucket) ---
 
     [Test]

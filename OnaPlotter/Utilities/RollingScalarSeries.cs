@@ -76,31 +76,6 @@ public sealed class RollingScalarSeries
     public int Count => _buffer.Count;
 
     /// <summary>
-    /// Snapshot of every sample within the trailing
-    /// <paramref name="window"/>, oldest to newest. Empty when no
-    /// samples land in the window or <paramref name="window"/>
-    /// exceeds <see cref="MaxRetention"/>. Materialised so callers
-    /// (e.g. chart renderers that walk the list multiple times for
-    /// y-axis scaling and polyline emission) iterate without
-    /// re-evaluating the queue.
-    /// </summary>
-    public IReadOnlyList<TimeSeriesSample> SnapshotIn(TimeSpan window)
-    {
-        if (window <= TimeSpan.Zero || window > MaxRetention) return [];
-        var now = _buffer.Now;
-        _buffer.EvictOlderThan(now - MaxRetention);
-        int firstIdx = _buffer.FirstIndexSince(now - window);
-        if (firstIdx == _buffer.End) return [];
-        var result = new List<TimeSeriesSample>(_buffer.End - firstIdx);
-        for (int i = firstIdx; i < _buffer.End; i++)
-        {
-            var s = _buffer[i];
-            result.Add(new TimeSeriesSample(s.Ts, s.Value));
-        }
-        return result;
-    }
-
-    /// <summary>
     /// Chart view of the trailing <paramref name="window"/>: at most
     /// about <paramref name="maxVertices"/> stride-sampled vertices plus
     /// min / max / mean over every in-window sample, read straight from

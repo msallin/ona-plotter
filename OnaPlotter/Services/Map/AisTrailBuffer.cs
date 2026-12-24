@@ -171,10 +171,6 @@ public sealed class AisTrailBuffer
         return delta;
     }
 
-    /// <summary>Drop a vessel's trail entirely. Re-acquiring the same
-    /// context later starts a fresh trail.</summary>
-    public void Forget(string context) => _trails.Remove(context);
-
     /// <summary>
     /// End-of-tick stale sweep: drops every context that wasn't
     /// <see cref="Push"/>ed since the previous <see cref="EndSweep"/>.
@@ -197,13 +193,5 @@ public sealed class AisTrailBuffer
         _sweepGen++;
         if (toRemove is null) return;
         foreach (var ctx in toRemove) _trails.Remove(ctx);
-    }
-
-    /// <summary>Drop every tracked trail. After this call the buffer
-    /// behaves like a freshly-constructed instance.</summary>
-    public void Clear()
-    {
-        _trails.Clear();
-        _sweepGen = 0;
     }
 }
