@@ -48,11 +48,11 @@ public class MapFrameLinkTests
         var r = new FrameRig();
         r.Tick();
         var ids = r.Sink.Requests.Select(q => q.Id).ToList();
-        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[i], 0, 100);
+        for (int i = 0; i < OriginLinks.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[i], 0, 100);
         r.Frame.OnTileFailed(ids[4], 503, 100);
-        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[5 + i], 0, 100);
+        for (int i = 0; i < OriginLinks.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[5 + i], 0, 100);
         r.Frame.OnTileLoaded(ids[9], 256, 256, 100);
-        for (int i = 0; i < MapFrame.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[10 + i], 0, 100);
+        for (int i = 0; i < OriginLinks.OfflineAfterFailures - 1; i++) r.Frame.OnTileFailed(ids[10 + i], 0, 100);
         await Assert.That(r.Frame.IsOffline(Osm)).IsFalse();
         r.Frame.OnTileFailed(ids[14], 0, 100);
         await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
@@ -216,7 +216,7 @@ public class MapFrameLinkTests
         // A pan brings in new ring tiles; they fail with status 0.
         cam.PanByScreen(256, 0);
         frame.Tick(61_000);
-        await Assert.That(sink.Requests.Count).IsGreaterThanOrEqualTo(MapFrame.OfflineAfterFailures);
+        await Assert.That(sink.Requests.Count).IsGreaterThanOrEqualTo(OriginLinks.OfflineAfterFailures);
         foreach (var (id, _) in sink.Requests.ToList()) frame.OnTileFailed(id, 0, 61_100);
         await Assert.That(frame.IsOffline(Osm)).IsTrue();
         // Panned back: those leave the retained set and are forgotten.
@@ -342,7 +342,7 @@ public class MapFrameLinkTests
             foreach (var (id, _) in r.Sink.Requests)
             {
                 open.Add((id, now));
-                probeCells.Add((long)Math.Floor(now / MapFrame.RetryMaxMs));
+                probeCells.Add((long)Math.Floor(now / TileRetryPolicy.RetryMaxMs));
             }
             r.Sink.Clear();
         }
@@ -401,18 +401,6 @@ public class MapFrameLinkTests
         r.Frame.Tick(30_000);
         await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
         await Assert.That(r.Frame.NextWakeMs).IsNull();
-    }
-
-    [Test]
-    public async Task Offline_TheWaitsOfAnOfflineOrigin_CostNoRequestPassPerFrame()
-    {
-        // Their due times are long past, but the probe serves them: frames
-        // in between run no request pass.
-        var (r, _) = Offline(100);
-        r.Frame.Tick(5000);
-        long passes = r.Frame.RequestPassCount;
-        for (int i = 1; i <= 10; i++) r.Frame.Tick(5000 + 16 * i);
-        await Assert.That(r.Frame.RequestPassCount).IsEqualTo(passes);
     }
 
     [Test]

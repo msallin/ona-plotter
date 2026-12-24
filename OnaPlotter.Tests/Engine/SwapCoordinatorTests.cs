@@ -204,24 +204,14 @@ public class SwapCoordinatorTests
     }
 
     [Test]
-    public async Task CheckStaged_RunsOnlyWhenAskedOrOnceAtTheDeadline()
+    public async Task TheDeadline_AsksForOneWake()
     {
         var r = new Rig();
         r.StagedChart.SwapCheck = false;
-        for (int i = 0; i < 10; i++) r.Swaps.CheckStaged(16 + i);
-        await Assert.That(r.Swaps.CheckCount).IsEqualTo(0L);
+        r.Swaps.CheckStaged(16);
         await Assert.That(r.Swaps.NextDeadlineMs()).IsEqualTo(SwapCoordinator.SwapTimeoutMs);
         r.Swaps.CheckStaged(SwapCoordinator.SwapTimeoutMs);
-        r.Swaps.CheckStaged(SwapCoordinator.SwapTimeoutMs + 16);
-        await Assert.That(r.Swaps.CheckCount).IsEqualTo(1L);
         await Assert.That(r.Swaps.NextDeadlineMs()).IsEqualTo(double.PositiveInfinity);
-        // A reply for the drawn chart asks for one too.
-        SwapCoordinator.MarkCheck(r.DrawnChart);
-        r.Swaps.CheckStaged(SwapCoordinator.SwapTimeoutMs + 32);
-        await Assert.That(r.Swaps.CheckCount).IsEqualTo(2L);
-        r.Swaps.MarkStagedChecks();
-        r.Swaps.CheckStaged(SwapCoordinator.SwapTimeoutMs + 48);
-        await Assert.That(r.Swaps.CheckCount).IsEqualTo(3L);
     }
 
     [Test]

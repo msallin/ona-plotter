@@ -55,7 +55,7 @@ public class MapFrameProbeTests
         var missing = notFound?.Invoke(r);
         MapFrameFixture.Drain(r.Sink, r.Frame, 32, (id, key) => r.Frame.OnTileFailed(id, key == missing ? 404 : 503, 32));
         r.Sink.Clear();
-        r.Frame.Tick(MapFrame.RetryBaseMs + 100);
+        r.Frame.Tick(TileRetryPolicy.RetryBaseMs + 100);
         foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 0, 1200);
         r.Sink.Clear();
         return r;
@@ -365,9 +365,9 @@ public class MapFrameProbeTests
             if (n > 1) throw new InvalidOperationException($"{n} probes at {now}");
             if (n == 1)
             {
-                if (now - last < MapFrame.RetryMaxMs) throw new InvalidOperationException($"probes {now - last} ms apart at {now}");
+                if (now - last < TileRetryPolicy.RetryMaxMs) throw new InvalidOperationException($"probes {now - last} ms apart at {now}");
                 last = now;
-                cells.Add((long)Math.Floor(now / MapFrame.RetryMaxMs));
+                cells.Add((long)Math.Floor(now / TileRetryPolicy.RetryMaxMs));
                 r.Frame.OnTileFailed(r.Sink.Requests[0].Id, 0, now + 1);
             }
             r.Sink.Clear();

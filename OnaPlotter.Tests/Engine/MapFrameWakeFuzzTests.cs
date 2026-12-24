@@ -41,7 +41,7 @@ public class MapFrameWakeFuzzTests
             double y = rng.Next(3) switch { 0 => rng.NextDouble() * 0.001, 1 => 1 - rng.NextDouble() * 0.001, _ => 0.4 + rng.NextDouble() * 0.01 };
             cam.JumpTo(new WorldPoint(x, y), 10 + rng.Next(5), turns ? rng.Next(360) : 0);
             var sink = new RecordingSink();
-            double phase = rng.NextDouble() * MapFrame.RefreshMaxMs;
+            double phase = rng.NextDouble() * TileRetryPolicy.RefreshMaxMs;
             var frame = new MapFrame(cam, new TileBudget(200 * TileBudget.StandardTileBytes, 1.0, 3), sink, phase);
             // Per origin, the grid cell of its last probe in this offline
             // spell (null: online, or none yet).
@@ -156,12 +156,12 @@ public class MapFrameWakeFuzzTests
                     if (sent == 0) continue;
                     // A probe sent at its grid point may round just below
                     // it: the tolerance keeps it in its own interval.
-                    long cell = (long)Math.Floor((now - phase) / MapFrame.RetryMaxMs + 1e-9);
+                    long cell = (long)Math.Floor((now - phase) / TileRetryPolicy.RetryMaxMs + 1e-9);
                     if (sent > 1 || cell <= lastProbeCell[o])
                         throw new InvalidOperationException($"run {run} op {op}: origin {o} offline sent {sent} at {now}, cell {cell} after {lastProbeCell[o]} ({policy})");
                     // And at least 30 s after the previous probe was sent
                     // (grid points differ by rounding only).
-                    if (now - lastProbeAt[o] < MapFrame.RetryMaxMs - 1e-6)
+                    if (now - lastProbeAt[o] < TileRetryPolicy.RetryMaxMs - 1e-6)
                         throw new InvalidOperationException($"run {run} op {op}: origin {o} probes {now - lastProbeAt[o]} ms apart ({policy})");
                     lastProbeCell[o] = cell;
                     lastProbeAt[o] = now;
@@ -190,9 +190,9 @@ public class MapFrameWakeFuzzTests
                     waitingViews++;
                     // The wake itself: a held view always has one, within a
                     // longest backoff on the grid and the spacing.
-                    if (frame.NextWakeMs is not { } probeWake || probeWake > now + MapFrame.OfflineProbeMaxMs + MapFrame.RetryMaxMs)
+                    if (frame.NextWakeMs is not { } probeWake || probeWake > now + OriginLinks.OfflineProbeMaxMs + TileRetryPolicy.RetryMaxMs)
                         throw new InvalidOperationException($"run {run} op {op}: origin {o} offline with a pending view, wake {frame.NextWakeMs} (now {now}, {policy})");
-                    if (now - since > MapFrame.OfflineProbeMaxMs + MapFrame.RetryMaxMs)
+                    if (now - since > OriginLinks.OfflineProbeMaxMs + TileRetryPolicy.RetryMaxMs)
                         throw new InvalidOperationException($"run {run} op {op}: origin {o} offline with a pending view, no probe since {since} (now {now}, {policy})");
                 }
                 if (frame.NextWakeMs is { } next && next <= now)
