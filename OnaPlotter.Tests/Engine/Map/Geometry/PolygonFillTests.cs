@@ -482,6 +482,22 @@ public class PolygonFillTests
     }
 
     [Test]
+    public async Task A_Ring_Of_More_Ear_Work_Than_Given_Is_Cut_Into_Trapezoids_And_Filled()
+    {
+        var ring = Star(new Random(Seed), 0.5, 0.5, 0.4, 500);
+        var unbounded = new PolygonFill();
+        Fill(unbounded, ring);
+        await Assert.That(unbounded.UsedTrapezoids).IsFalse();
+
+        var fill = new PolygonFill(maxEarWork: 500);
+        await Assert.That(Area(Fill(fill, ring))).IsEqualTo(RingArea(ring)).Within(1e-9);
+        await Assert.That(fill.UsedTrapezoids).IsTrue();
+        // One that needs less has ears.
+        await Assert.That(Area(Fill(fill, Star(new Random(Seed), 0.5, 0.5, 0.4, 20)))).IsGreaterThan(0);
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+    }
+
+    [Test]
     public async Task A_Comb_Of_Too_Many_Teeth_Is_Given_Up_On_And_A_Smaller_One_Filled()
     {
         // Every horizontal line crosses every tooth.

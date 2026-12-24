@@ -11,8 +11,9 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// point), or whose rings are not outer and holes, is cut into trapezoids
 /// (<see cref="EvenOddTrapezoids"/>), which take any input. So is a
 /// polygon whose earcut does not add up to its area, the check earcut's own
-/// tests use, or takes more than <see cref="MaxEarWork"/>: what is slow for
-/// ears, a spiral, is not for trapezoids.</para>
+/// tests use, or takes more ear work than it may (<see cref="MaxEarWork"/>,
+/// unless told otherwise): what is slow for ears, a spiral, is not for
+/// trapezoids.</para>
 ///
 /// <para><b>Cost.</b> Finding where the rings meet and cutting trapezoids
 /// both sweep down the polygon and look, at every corner, at the edges
@@ -39,6 +40,7 @@ public sealed class PolygonFill
     /// trapezoids instead.</summary>
     public const int MaxEarWork = 1_000_000;
 
+    private readonly int _maxEarWork;
     private readonly Earcut _earcut = new();
     private readonly EvenOddTrapezoids _trapezoids = new();
     private readonly RingContacts _contacts = new();
@@ -52,6 +54,11 @@ public sealed class PolygonFill
     private enum Step : byte { Contacts, Holes, Trapezoids }
     private Step _step;
     private int _hole, _ring;
+
+    /// <param name="maxEarWork">The vertices earcut may look at per polygon.
+    /// It is not broken off between steps, so this bounds how long the one
+    /// that cuts ears takes.</param>
+    public PolygonFill(int maxEarWork = MaxEarWork) => _maxEarWork = maxEarWork;
 
     /// <summary>What every polygon so far took together, for a caller that
     /// spreads many over several frames.</summary>
@@ -103,8 +110,8 @@ public sealed class PolygonFill
     /// <summary>
     /// Goes on with the polygon started until it is filled or given up on
     /// (true), or about <paramref name="maxWork"/> edges were looked at
-    /// (false). Ears are cut in one go, at most <see cref="MaxEarWork"/> on
-    /// top. The triangles are the same however the work is divided.
+    /// (false). Ears are cut in one go, the ear work given to the constructor
+    /// at most on top. The triangles are the same however the work is divided.
     /// </summary>
     /// <param name="points">The points given to <see cref="Start"/>.</param>
     /// <param name="ringStarts">The ring starts given to it.</param>
@@ -147,8 +154,8 @@ public sealed class PolygonFill
     // the polygon's area.
     private bool CutEars(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
-        var corners = _earcut.Triangulate(points, ringStarts, MaxEarWork);
-        Work += MaxEarWork - _earcut.WorkLeft;
+        var corners = _earcut.Triangulate(points, ringStarts, _maxEarWork);
+        Work += _maxEarWork - _earcut.WorkLeft;
         Buffers.EnsureCapacityDiscarding(ref _triangles, corners.Length);
         for (int i = 0; i < corners.Length; i++) _triangles[i] = points[corners[i]];
         _triangleCount = corners.Length;
