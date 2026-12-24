@@ -680,12 +680,8 @@
         // know whether anything is actually published. For the rest we
         // rely on NavigationData's null-vs-not-null state.
         liveState.Clear();
-        try
-        {
-            var paths = await PathApi.GetAvailablePathsAsync();
-            foreach (var p in paths) liveState.Add(p);
-        }
-        catch { /* server unreachable; leave set empty so everything shows as missing */ }
+        // Empty when the server cannot be reached: everything shows as missing.
+        foreach (var p in await PathApi.GetAvailablePathsAsync()) liveState.Add(p);
 
         // Best-effort plugin detection: these are derived flags, not
         // path names, but using the set as a tag bag avoids a second
