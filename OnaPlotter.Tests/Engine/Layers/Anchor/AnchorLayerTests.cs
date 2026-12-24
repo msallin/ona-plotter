@@ -1086,7 +1086,7 @@ public class AnchorLayerTests
         // Through the session: the own boat on the anchor and a MOB on it.
         var bridge = new FakeGlBridge();
         bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<AnchorLayerTests>(), new SwitchableRadarOverlayHost(),
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<AnchorLayerTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
         await session.InitAsync(TestMapInit.At(Lat, Lon, 17));
         var layer = (AnchorLayer)session.Layers.Anchor;

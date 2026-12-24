@@ -667,7 +667,7 @@ public class WaypointLayerTests
         // MapResourceController.ResetAsync: active MOBs remove-then-add
         // first, the rest added again, through the session's facades.
         var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<WaypointLayerTests>(), new SwitchableRadarOverlayHost(),
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<WaypointLayerTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
         await session.InitAsync(TestMapInit.At(Lat, Lon, 14));
         var layer = (WaypointLayer)session.Layers.Waypoints;

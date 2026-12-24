@@ -35,7 +35,7 @@ public class GlMapEngineSessionTests
 
         public FakeGlBridge Bridge { get; }
         public RecordingLogger<GlMapEngineSessionTests> Log { get; } = new();
-        public SwitchableRadarOverlayHost Radar { get; } = new();
+        public RadarOverlayHost Radar { get; } = new();
         public GlMapEngineSession Session { get; }
         public GlEngineHost Host => Session.Host!;
     }
@@ -310,7 +310,7 @@ public class GlMapEngineSessionTests
         var edits = new FakeEditSession();
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<GlMapEngineSessionTests>();
-        var session = new GlMapEngineSession(bridge, log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+        var session = new GlMapEngineSession(bridge, log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
         await session.InitAsync(Request() with { Callbacks = page, Edits = edits });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -347,7 +347,7 @@ public class GlMapEngineSessionTests
         var page = new FakeMapPageCallbacks();
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(),
-            new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
         await session.InitAsync(Request() with { Callbacks = page });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -446,6 +446,7 @@ public class GlMapEngineSessionTests
         foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
 
         await Assert.That(rig.Session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
+        await Assert.That(rig.Radar.Inner).IsNull();
     }
 
     [Test]
@@ -453,7 +454,7 @@ public class GlMapEngineSessionTests
     {
         // The renderer did not load; its loader has logged why.
         var log = new RecordingLogger<GlMapEngineSessionTests>();
-        var session = new GlMapEngineSession(null, log, new SwitchableRadarOverlayHost(), _ => { });
+        var session = new GlMapEngineSession(null, log, new RadarOverlayHost(), _ => { });
 
         await session.InitAsync(Request());
         foreach (var (_, call) in EverySurfaceCall(session)) await call();
@@ -499,7 +500,7 @@ public class GlMapEngineSessionTests
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<GlMapEngineSessionTests>();
         GlMapLayerContext? seen = null;
-        var session = new GlMapEngineSession(bridge, log, new SwitchableRadarOverlayHost(), context =>
+        var session = new GlMapEngineSession(bridge, log, new RadarOverlayHost(), context =>
         {
             seen = context;
             var notYet = NoOpLayers.Silent;
@@ -536,61 +537,20 @@ public class GlMapEngineSessionTests
         var rig = new Rig(init: false);
         var cfg = new RadarOverlayStartConfig("nav1", "wss://boat.local/spokes", 2048, 1024, 1852, null, 0.5);
 
-        // Attached before the engine starts (as the page does): a start is
-        // "map not ready".
-        rig.Session.AttachRadarHost();
-        await Assert.That(rig.Radar.Inner).IsTypeOf<GlRadarHost>();
+        // Before the engine starts: "map not ready".
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
 
         // Started: the radar layer's own host (GlRadarLayerTests drives its
         // overlays over a fake transport; this one would open a real socket).
         await rig.Session.InitAsync(Request());
         await Assert.That(rig.Session.Layers.Radar.Overlays).IsTypeOf<OnaPlotter.Engine.Layers.Radar.GlRadarLayer>();
-        await Assert.That(((GlRadarHost)rig.Radar.Inner!).Current).IsSameReferenceAs(rig.Session.Layers.Radar.Overlays);
+        await Assert.That(rig.Radar.Inner).IsSameReferenceAs(rig.Session.Layers.Radar.Overlays);
         await Assert.That(await rig.Radar.UpdateRangeAsync("nav1", 3704)).IsTrue();
 
         // Gone with the page: quiet again, and the host holds nothing of the engine.
         await rig.Session.TeardownAsync();
-        await Assert.That(((GlRadarHost)rig.Radar.Inner!).Current).IsSameReferenceAs(NoRadarHost.NotStarted);
+        await Assert.That(rig.Radar.Inner).IsNull();
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
-    }
-
-    [Test]
-    public async Task The_Radar_Host_Forwards_Only_The_States_Of_The_Host_It_Follows()
-    {
-        var host = new GlRadarHost();
-        var states = new List<string>();
-        host.SpokeStreamStateChanged += (id, state) => states.Add($"{id} {state}");
-        var first = new FakeOverlays();
-        var second = new FakeOverlays();
-
-        host.Follow(first);
-        first.Raise("a", RadarStreamState.Live);
-        host.Follow(second);
-        first.Raise("a", RadarStreamState.Stale);
-        second.Raise("b", RadarStreamState.Live);
-        host.Release();
-        second.Raise("b", RadarStreamState.Closed);
-
-        await Assert.That(states).IsEquivalentTo(new[] { "a Live", "b Live" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(first.Subscribers + second.Subscribers).IsEqualTo(0);
-    }
-
-    private sealed class FakeOverlays : IRadarOverlayHost
-    {
-        private Action<string, RadarStreamState>? _changed;
-        public int Subscribers => _changed?.GetInvocationList().Length ?? 0;
-
-        public event Action<string, RadarStreamState>? SpokeStreamStateChanged
-        {
-            add => _changed += value;
-            remove => _changed -= value;
-        }
-
-        public void Raise(string id, RadarStreamState state) => _changed?.Invoke(id, state);
-        public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default) => Task.FromResult(true);
-        public Task StopOverlayAsync(string radarId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) => Task.FromResult(true);
     }
 
     // --- Test hooks ---------------------------------------------------------------------
@@ -669,7 +629,7 @@ public class GlMapEngineSessionTests
         var first = new OwnedLayer();
         var second = new OwnedLayer();
         var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(), new SwitchableRadarOverlayHost(), context =>
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(), new RadarOverlayHost(), context =>
         {
             context.Own(first);
             context.Own(second);

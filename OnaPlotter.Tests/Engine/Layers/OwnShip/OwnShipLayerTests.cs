@@ -46,7 +46,7 @@ public class OwnShipLayerTests
             Bridge.Colors[OwnShipColors.StarboardToken] = Starboard.Packed;
             Bridge.Colors[OwnShipColors.PortToken] = Port.Packed;
             Bridge.Colors[OwnShipColors.RingToken] = Ring.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(lat, lon, zoom))
                 .GetAwaiter().GetResult();
             Bridge.Frame();

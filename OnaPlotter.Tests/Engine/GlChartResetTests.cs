@@ -37,7 +37,7 @@ public class GlChartResetTests
     public async Task The_Controllers_Reset_After_A_Lost_Context_Draws_Every_Chart_Again()
     {
         var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new SwitchableRadarOverlayHost(),
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
         await session.InitAsync(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
@@ -89,7 +89,7 @@ public class GlChartResetTests
     public async Task Charts_Toggled_Through_The_Controller_Stack_In_Order()
     {
         var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new SwitchableRadarOverlayHost(),
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
         await session.InitAsync(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();

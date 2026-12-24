@@ -72,7 +72,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton(new HistoryPageState(time));
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);
         ctx.Services.AddSingleton(sp => new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance,
-            sp.GetRequiredService<NavigationManager>(), new SwitchableRadarOverlayHost(), new MapSurfacesHolder(),
+            sp.GetRequiredService<NavigationManager>(), new RadarOverlayHost(), new MapSurfacesHolder(),
             loadGl: _ => loadGl()));
         return ctx;
     }

@@ -158,13 +158,13 @@ internal sealed class MapPageFixture : IAsyncDisposable
             sp.GetRequiredService<ISignalkClient>(), () => null, Time,
             sp.GetRequiredService<ILogger<RouteForecastService>>()));
 
-        s.AddSingleton<SwitchableRadarOverlayHost>();
-        s.AddSingleton<IRadarOverlayHost>(sp => sp.GetRequiredService<SwitchableRadarOverlayHost>());
+        s.AddSingleton<RadarOverlayHost>();
+        s.AddSingleton<IRadarOverlayHost>(sp => sp.GetRequiredService<RadarOverlayHost>());
         s.AddSingleton<RadarOverlayManager>();
         s.AddSingleton<MapSurfacesHolder>();
         s.AddSingleton(sp => new MapEngineFactory(Toasts,
             sp.GetRequiredService<ILogger<MapEngineFactory>>(), sp.GetRequiredService<NavigationManager>(),
-            sp.GetRequiredService<SwitchableRadarOverlayHost>(),
+            sp.GetRequiredService<RadarOverlayHost>(),
             sp.GetRequiredService<MapSurfacesHolder>(), sp.GetRequiredService<IClientCapabilities>(),
             loadGl: async _ => { await EngineGate; return Bridge; }, Time)
         {

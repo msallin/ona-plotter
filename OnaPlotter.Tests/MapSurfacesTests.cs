@@ -18,7 +18,7 @@ public class MapSurfacesTests
     {
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<MapSurfacesTests>(),
-            new SwitchableRadarOverlayHost(), _ => { });
+            new RadarOverlayHost(), _ => { });
         var holder = new MapSurfacesHolder();
         var surfaces = new MapSurfaces(session, new MapControlState(), holder.Withdraw);
         holder.Publish(surfaces);
