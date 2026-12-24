@@ -16,6 +16,9 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public bool AutoConfirm { get; set; } = true;
     public string? LastMessage { get; private set; }
     public int CallCount { get; private set; }
+    /// <summary>What happens while <see cref="ConfirmAsync"/>'s question is
+    /// open.</summary>
+    public Action? WhileAsked { get; set; }
 
     // Interface members added to support the Blazor-modal host. Tests
     // that don't exercise the modal just ignore these.
@@ -45,6 +48,7 @@ internal sealed class FakeConfirmationService : IConfirmationService
         ConfirmLabel = confirmLabel;
         CancelLabel = cancelLabel;
         IsTextPrompt = false;
+        WhileAsked?.Invoke();
         return Task.FromResult(AutoConfirm);
     }
 

@@ -171,6 +171,8 @@ internal class FakeResourceServer(string type) : HttpMessageHandler
 {
     public Dictionary<string, JsonNode> Server { get; } = [];
     public int Writes { get; private set; }
+    /// <summary>What each write but a delete sent, in order.</summary>
+    public List<(string Id, JsonNode Body)> Sent { get; } = [];
     /// <summary>The answer to a write; null keeps it and answers OK.</summary>
     public HttpStatusCode? Refuse { get; set; }
     /// <summary>The answer to a read of one resource; null answers what is
@@ -180,6 +182,9 @@ internal class FakeResourceServer(string type) : HttpMessageHandler
     public Action? BeforeDelete { get; set; }
     /// <summary>Runs once a write is stored, before it is answered.</summary>
     public Action? BeforeAnswer { get; set; }
+    /// <summary>Holds the answers to the writes made from here on back until
+    /// it is done.</summary>
+    public Task Gate { get; set; } = Task.CompletedTask;
     /// <summary>Runs before a list the server has already read is answered.</summary>
     public Func<Task>? BeforeList { get; set; }
     /// <summary>Runs before a resource the server has already read is answered.</summary>
@@ -190,7 +195,13 @@ internal class FakeResourceServer(string type) : HttpMessageHandler
     public void DuringTheNextRead(Action change) =>
         BeforeRead = () => { BeforeRead = null; change(); };
 
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    /// <summary>Whether the request is for these resources.</summary>
+    public bool Has(HttpRequestMessage request) => request.RequestUri!.AbsolutePath.Contains($"/resources/{type}");
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        AnswerAsync(request, ct);
+
+    public async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken ct)
     {
         string id = request.RequestUri!.Segments[^1];
         if (request.Method == HttpMethod.Get)
@@ -210,16 +221,13 @@ internal class FakeResourceServer(string type) : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(list) };
         }
         Writes++;
-        if (request.Method == HttpMethod.Delete) BeforeDelete?.Invoke();
+        var sent = request.Method == HttpMethod.Delete ? null : JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
+        if (sent is null) BeforeDelete?.Invoke();
+        else Sent.Add((id, sent));
         if (Refuse is { } status) return new HttpResponseMessage(status);
-        if (request.Method == HttpMethod.Delete)
-        {
-            if (!Server.Remove(id)) return new HttpResponseMessage(HttpStatusCode.NotFound);
-        }
-        else
-        {
-            Server[id] = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!;
-        }
+        if (sent is not null) Server[id] = sent;
+        else if (!Server.Remove(id)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        await Gate.WaitAsync(ct);
         BeforeAnswer?.Invoke();
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"\"{id}\"") };
     }
