@@ -59,9 +59,9 @@ public class BenchRunnerTests
             return await run.WaitAsync(Wait);
         }
 
-        // One second at a time; after each, wait until the runner has
-        // pushed the tick's icons (or finished) before the next.
-        private async Task PumpTicksAsync(Task run)
+        /// <summary>One second at a time until the run ends; after each, waits
+        /// until the runner has pushed the tick's icons before the next.</summary>
+        public async Task PumpTicksAsync(Task run)
         {
             await Time.WaitForTimersCreatedAsync(1);
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
@@ -209,11 +209,7 @@ public class BenchRunnerTests
         await rig.Time.WaitForTimersCreatedAsync(1);
         rig.Radar.Report("radar0", SpokeStreamState.Live);
         rig.Radar.Report("radar0", SpokeStreamState.Stale);
-        for (int i = 0; i < 70 && !run.IsCompleted; i++)
-        {
-            rig.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5);
-        }
+        await rig.PumpTicksAsync(run);
         var r = await run.WaitAsync(Wait);
 
         await Assert.That(r.RadarOverlaysLive).IsTrue();
@@ -329,12 +325,7 @@ public class BenchRunnerTests
         var rig = new Rig();
         rig.Bench.FailOnPush = 3;
         var run = rig.Runner.RunAsync(new BenchRequest(BenchRunMode.Loop, "d", 1), rig.Target(), default);
-        await rig.Time.WaitForTimersCreatedAsync(1);
-        for (int i = 0; i < 5 && !run.IsCompleted; i++)
-        {
-            rig.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5);
-        }
+        await rig.PumpTicksAsync(run);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => run.WaitAsync(Wait));
         await Assert.That(rig.Js.CameraLoopRunning).IsFalse();
