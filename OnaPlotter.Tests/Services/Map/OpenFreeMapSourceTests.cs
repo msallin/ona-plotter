@@ -200,6 +200,21 @@ public class OpenFreeMapSourceTests
     }
 
     [Test]
+    public async Task Refreshes_Go_On_After_An_Error_Nobody_Expected()
+    {
+        var rig = new Rig().Answer(TileJson(Build1));
+        await rig.Source.StartAsync(CancellationToken.None);
+
+        rig.Answer(() => throw new InvalidOperationException("a bug")).Answer(TileJson(Build2));
+        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        await Assert.That(rig.Source.Template).IsEqualTo(Build1);
+        await Assert.That(rig.Log.Entries.Select(e => e.Level)).IsEquivalentTo([LogLevel.Error]);
+        await rig.PassWaitAsync(ChartCatalog.RetrySchedule[0]);
+        await Assert.That(rig.Source.Template).IsEqualTo(Build2);
+        rig.Source.Dispose();
+    }
+
+    [Test]
     public async Task Asked_To_Refresh_It_Does_So_At_Once_And_Waits_From_There()
     {
         var rig = new Rig().Answer(TileJson(Build1)).Answer(TileJson(Build2)).Answer(TileJson(Build2));
