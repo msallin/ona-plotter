@@ -69,6 +69,28 @@ public class ChartListMergeTests
     }
 
     [Test]
+    public async Task Apply_Changed_Built_Ins_Leave_The_Server_Charts_In_Place()
+    {
+        // The vector base map is switched on while the server is down, gets
+        // its address, and is switched off again.
+        IReadOnlyList<SignalkChart> held = WithServer("sk-a", "sk-b");
+
+        foreach (string? url in new[] { null, "https://tiles.example/{z}/{x}/{y}.pbf" })
+        {
+            held = ChartListMerge.Apply(held, [.. BuiltInCharts.All, BuiltInCharts.VectorBase(url)]);
+            await Assert.That(string.Join(",", held.Select(c => c.Identifier))).IsEqualTo("osm,openseamap,osm-vector,sk-a,sk-b");
+            await Assert.That(held[2].GetTileUrl()).IsEqualTo(url);
+        }
+        held = ChartListMerge.Apply(held, BuiltIns());
+
+        await Assert.That(string.Join(",", held.Select(c => c.Identifier))).IsEqualTo("osm,openseamap,sk-a,sk-b");
+    }
+
+    [Test]
+    public async Task HoldsServerCharts_A_Server_Chart_Named_Like_The_Vector_Base_Map_Counts() =>
+        await Assert.That(ChartListMerge.HoldsServerCharts([Chart(BuiltInCharts.OsmVectorIdentifier)])).IsTrue();
+
+    [Test]
     public async Task Apply_Same_Built_Ins_Keep_The_Current_List()
     {
         // A retry that answers built-ins again changes nothing, so the
@@ -140,20 +162,27 @@ public class ChartListMergeTests
     }
 
     [Test]
-    [MethodDataSource(nameof(ChartPropertyNames))]
-    public async Task Apply_A_Changed_Field_Replaces_The_List(string property)
+    public async Task Apply_A_Changed_Field_Replaces_The_List()
     {
         // A server chart whose metadata changed (new tiles URL after a
         // plugin update, rescanned bounds) must reach the page.
-        var current = WithServerFull();
         var fetched = WithServerFull();
-        var prop = ChartProperties.Single(p => p.Name == property);
-        var chart = fetched[^1];
-        prop.SetValue(chart, Changed(prop, prop.GetValue(chart)));
+        fetched[^1].TilemapUrl += "?v=2";
 
-        var held = ChartListMerge.Apply(current, fetched);
+        var held = ChartListMerge.Apply(WithServerFull(), fetched);
 
         await Assert.That(held).IsSameReferenceAs(fetched);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ChartPropertyNames))]
+    public async Task SameChart_Sees_Every_Field(string property)
+    {
+        var chart = FullChart();
+        var prop = ChartProperties.Single(p => p.Name == property);
+        prop.SetValue(chart, Changed(prop, prop.GetValue(chart)));
+
+        await Assert.That(ChartListMerge.SameChart(FullChart(), chart)).IsFalse();
     }
 
     [Test]

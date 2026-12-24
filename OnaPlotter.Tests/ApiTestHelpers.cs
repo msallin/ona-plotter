@@ -18,6 +18,24 @@ internal static class ApiTestHelpers
             return new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         });
 
+    /// <summary>The chart API with the vector base map switched off, or as
+    /// <paramref name="vectorBase"/> has it.</summary>
+    public static ChartApi ChartApi(HttpClient http, OnaPlotter.Services.Map.VectorBaseMap? vectorBase = null) =>
+        new(http, FixedBaseUrl(), vectorBase ?? VectorBase(new FakeSettings()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ChartApi>.Instance);
+
+    /// <summary>The vector base map as <paramref name="settings"/> has it,
+    /// without internet unless <paramref name="http"/> gives it.</summary>
+    public static OnaPlotter.Services.Map.VectorBaseMap VectorBase(FakeSettings settings, HttpClient? http = null)
+    {
+        var map = new OnaPlotter.Services.Map.VectorBaseMap(settings, new OnaPlotter.Services.Map.OpenFreeMapSource(
+            http ?? MockClient(_ => throw new HttpRequestException("no internet")), settings, new FakeSignalkClient(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Map.OpenFreeMapSource>.Instance,
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow)));
+        _ = map.StartAsync(CancellationToken.None);
+        return map;
+    }
+
     public static ISignalKBaseUrl FixedBaseUrl(string baseUrl = TestBase) => new FakeBaseUrl(baseUrl);
 
     private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler

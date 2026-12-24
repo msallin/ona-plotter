@@ -213,12 +213,21 @@ public class SignalkChartRenderKindTests
     }
 
     [Test]
-    public async Task Refusal_OnlyForNonRaster()
+    [Arguments("png", false, null)]
+    [Arguments("pbf", false, "vector charts are not supported yet")]
+    [Arguments("pbf", true, null)]
+    // The style is for vector tiles; it makes nothing else drawable.
+    [Arguments("tiff", true, "this chart format is not supported")]
+    public async Task Only_Raster_Charts_And_Vector_Ones_With_A_Style_Are_Drawn(string format, bool styled, string? refusal)
     {
-        await Assert.That(ChartRenderKindText.Refusal(ChartRenderKind.RasterXyz)).IsNull();
-        await Assert.That(ChartRenderKindText.Refusal(ChartRenderKind.VectorPbf))
-            .IsEqualTo("vector charts are not supported yet");
-        await Assert.That(ChartRenderKindText.Refusal(ChartRenderKind.StyleJson)).IsNotNull();
-        await Assert.That(ChartRenderKindText.Refusal(ChartRenderKind.Unsupported)).IsNotNull();
+        var chart = new SignalkChart { Url = Plain, Format = format, HasVectorStyle = styled };
+
+        await Assert.That(ChartRenderKindText.Refusal(chart)).IsEqualTo(refusal);
+        await Assert.That(chart.IsRenderable).IsEqualTo(refusal is null);
     }
+
+    [Test]
+    public async Task A_Style_Document_Is_Refused() =>
+        await Assert.That(ChartRenderKindText.Refusal(new SignalkChart { Url = Plain, Type = "mapstyleJSON" }))
+            .IsEqualTo("style charts are not supported yet");
 }

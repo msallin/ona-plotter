@@ -391,6 +391,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
     {
         public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default) =>
             page.ChartsHook?.Invoke() ?? Task.FromResult(page.Charts.ToList());
+        public IReadOnlyList<SignalkChart> BuiltIns => OnaPlotter.Utilities.BuiltInCharts.All;
+        public event Action? BuiltInsChanged { add { } remove { } }
     }
 
     /// <summary>The server's position history: <see cref="Points"/>, whatever

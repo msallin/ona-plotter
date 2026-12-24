@@ -20,7 +20,7 @@ namespace OnaPlotter.Tests.Components;
 public class ChartsSectionTests
 {
     private static SignalkChart Chart(string id, string name) =>
-        new() { Identifier = id, Name = name };
+        new() { Identifier = id, Name = name, Url = $"https://tile.example/{id}/{{z}}/{{x}}/{{y}}" };
 
     private static IRenderedComponent<ChartsSection> RenderExpanded(
         Bunit.BunitContext ctx,
@@ -233,5 +233,20 @@ public class ChartsSectionTests
 
         await Assert.That(cut.FindAll(".chart-item").Count).IsEqualTo(2);
         await Assert.That(cut.FindAll(".chart-saved-item").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("https://tiles.example/{z}/{x}/{y}.pbf", false)]
+    [Arguments(null, true)]
+    public async Task The_Vector_Base_Map_Can_Be_Ticked_And_Says_When_It_Waits(string? tileUrl, bool waits)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [OnaPlotter.Utilities.BuiltInCharts.VectorBase(tileUrl)], []);
+
+        var row = cut.Find(".chart-item");
+        await Assert.That(row.QuerySelector("input")!.HasAttribute("disabled")).IsFalse();
+        await Assert.That(row.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("Vector");
+        await Assert.That(row.TextContent).Contains("Not a nautical chart");
+        await Assert.That(row.TextContent.Contains("waiting for the internet")).IsEqualTo(waits);
     }
 }

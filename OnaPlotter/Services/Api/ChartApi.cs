@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
@@ -14,19 +15,31 @@ public sealed class ChartApi : IChartApi
 {
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
+    private readonly VectorBaseMap _vectorBase;
     private readonly ILogger<ChartApi> _logger;
 
-    public ChartApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<ChartApi> logger)
+    public ChartApi(HttpClient http, ISignalKBaseUrl baseUrl, VectorBaseMap vectorBase, ILogger<ChartApi> logger)
     {
         _http = http;
         _baseUrl = baseUrl;
+        _vectorBase = vectorBase;
         _logger = logger;
+    }
+
+    public IReadOnlyList<SignalkChart> BuiltIns =>
+        _vectorBase.Chart is { } vector ? [.. BuiltInCharts.All, vector] : BuiltInCharts.All;
+
+    public event Action? BuiltInsChanged
+    {
+        add => _vectorBase.Changed += value;
+        remove => _vectorBase.Changed -= value;
     }
 
     /// <summary>
     /// Returns the helm-visible chart list: the built-in
     /// OSM + OpenSeaMap entries first (synthesised from
-    /// <see cref="BuiltInCharts.All"/> with internet tile URLs), then
+    /// <see cref="BuiltInCharts.All"/> with internet tile URLs), the vector
+    /// base map while its setting is on, then
     /// every chart published by the SignalK server's charts API. The
     /// built-ins always appear regardless of SK-server reachability so
     /// the helm has a basemap available even on a failed first boot.
@@ -36,17 +49,19 @@ public sealed class ChartApi : IChartApi
     /// </summary>
     public async Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
     {
+        var url = _baseUrl.Combine(SignalKUrls.ChartsPath);
+        var result = await ResourceHttp.GetJsonAsync<Dictionary<string, SignalkChart>>(
+            _http, url, _logger, ct, JsonSerializerOptions.Web);
+
         // Built-ins go first so they show up at the top of the Layers
         // panel and the quick-bar, matching the visual convention of
         // "basemap stays under everything" (chart order is render
         // order, with the first-listed chart drawn lowest in the
         // z-stack - ChartLayerController.ApplyOrder controls this).
-        var charts = new List<SignalkChart>(BuiltInCharts.All.Count + 8);
-        charts.AddRange(BuiltInCharts.All);
-
-        var url = _baseUrl.Combine(SignalKUrls.ChartsPath);
-        var result = await ResourceHttp.GetJsonAsync<Dictionary<string, SignalkChart>>(
-            _http, url, _logger, ct, JsonSerializerOptions.Web);
+        // Read after the answer: they may have changed during the wait.
+        var builtIns = BuiltIns;
+        var charts = new List<SignalkChart>(builtIns.Count + 8);
+        charts.AddRange(builtIns);
         if (!result.Success)
         {
             // SK server unreachable / non-2xx / malformed: the helm
@@ -65,10 +80,10 @@ public sealed class ChartApi : IChartApi
         {
             if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
 
-            // "osm" and "openseamap" name the built-ins: a server chart
-            // under one of those ids would be listed twice and could pass
-            // for the basemap the helm switched on.
-            if (BuiltInCharts.IsBuiltIn(chart.Identifier))
+            // A listed built-in owns its id: a server chart under it would
+            // be listed twice and could pass for the basemap the helm
+            // switched on.
+            if (builtIns.Any(b => b.Identifier == chart.Identifier))
             {
                 _logger.LogWarning("Chart list: ignoring server chart {Id}, the id of a built-in chart", chart.Identifier);
                 continue;

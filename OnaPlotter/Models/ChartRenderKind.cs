@@ -2,8 +2,9 @@ namespace OnaPlotter.Models;
 
 /// <summary>
 /// How a chart's tiles would have to be drawn, as derived by
-/// <see cref="SignalkChart.RenderKind"/>. Only <see cref="RasterXyz"/>
-/// reaches a map engine; every other kind is listed in the Layers panel
+/// <see cref="SignalkChart.RenderKind"/>. Only <see cref="RasterXyz"/> and
+/// Ona's own vector base map (<see cref="SignalkChart.IsRenderable"/>)
+/// reach a map engine; every other chart is listed in the Layers panel
 /// and refused when the helm tries to enable it, because the raster tile
 /// layer would draw it blank without raising an error.
 /// <para>When adding a kind:
@@ -16,10 +17,11 @@ namespace OnaPlotter.Models;
 public enum ChartRenderKind
 {
     /// <summary>Raster XYZ tiles (png / jpg / webp / gif, or any tile URL
-    /// not known to be something else): the only kind Ona draws.</summary>
+    /// not known to be something else): drawn from any source.</summary>
     RasterXyz,
 
-    /// <summary>Mapbox vector tiles (pbf / mvt) that need a style to draw.</summary>
+    /// <summary>Mapbox vector tiles (pbf / mvt), drawn only with a style of
+    /// Ona's (<see cref="SignalkChart.HasVectorStyle"/>).</summary>
     VectorPbf,
 
     /// <summary>A MapLibre / Mapbox style document (SignalK type "mapstyleJSON").</summary>
@@ -31,13 +33,14 @@ public enum ChartRenderKind
 }
 
 /// <summary>
-/// Helm-facing text for a chart that cannot be drawn: the short badge on
-/// its Layers row and the toast shown when enabling it is refused.
+/// Helm-facing text for a chart that is not raster or cannot be drawn: the
+/// short badge on its Layers row, the toast shown when enabling it is
+/// refused, and why a chart Ona could draw has no tiles.
 /// </summary>
 public static class ChartRenderKindText
 {
     /// <summary>
-    /// Badge for a non-renderable chart row, or null for a raster chart.
+    /// Badge for the row of a chart that is not raster, or null.
     /// Unsupported charts show what the server called them, so the helm
     /// can tell an S-57 chart from a WMS layer.
     /// <para>Example: format "pbf" -> "Vector"; type "mapstyleJSON" -> "Style";
@@ -54,18 +57,29 @@ public static class ChartRenderKindText
     };
 
     /// <summary>
-    /// Toast message (shown after the chart name) when enabling a chart of
-    /// <paramref name="kind"/> is refused. Null for <see cref="ChartRenderKind.RasterXyz"/>,
-    /// which is never refused.
+    /// Toast message (shown after the chart name) when enabling
+    /// <paramref name="chart"/> is refused. Null for one Ona can draw
+    /// (<see cref="SignalkChart.IsRenderable"/>), which is never refused.
     /// </summary>
-    public static string? Refusal(ChartRenderKind kind) => kind switch
+    public static string? Refusal(SignalkChart chart) => chart.RenderKind switch
     {
-        ChartRenderKind.RasterXyz => null,
+        _ when chart.IsRenderable => null,
         ChartRenderKind.VectorPbf => "vector charts are not supported yet",
         ChartRenderKind.StyleJson => "style charts are not supported yet",
         ChartRenderKind.Unsupported => "this chart format is not supported",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        var kind => throw new ArgumentOutOfRangeException(nameof(chart), kind, null),
     };
+
+    /// <summary>
+    /// Why <paramref name="chart"/> has no tile address, shown on its Layers
+    /// row and in the toast when it is switched on; null when it has one. The
+    /// vector base map gets its address from the internet and keeps it
+    /// (<c>OpenFreeMapSource</c>), so it lacks one only until the first time.
+    /// </summary>
+    public static string? MissingTiles(SignalkChart chart) =>
+        chart.GetTileUrl() is not null ? null
+        : chart.HasVectorStyle ? "waiting for the internet; it appears once there is a connection"
+        : "the server gives no tile address for it";
 
     private static string UnsupportedLabel(SignalkChart chart)
     {

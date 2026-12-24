@@ -7,29 +7,30 @@ namespace OnaPlotter.Services.Map;
 /// Pure rules for the chart list <see cref="ChartCatalog"/> holds.
 /// <c>ChartApi</c> answers every failed or early fetch (server down,
 /// charts plugin still scanning its MBTiles) with the built-in OSM and
-/// OpenSeaMap only, so a built-ins-only answer says nothing about the
-/// server's charts and must never take them off the page.
+/// OpenSeaMap (and the vector base map while it is on) only, so a
+/// built-ins-only answer says nothing about the server's charts and must
+/// never take them off the page.
 /// </summary>
 public static class ChartListMerge
 {
     /// <summary>True when <paramref name="charts"/> holds a chart the
     /// Signal K server published, i.e. anything but the built-ins.</summary>
     public static bool HoldsServerCharts(IEnumerable<SignalkChart> charts) =>
-        charts.Any(c => !BuiltInCharts.IsBuiltIn(c.Identifier));
+        charts.Any(c => !BuiltInCharts.IsBuiltIn(c));
 
     /// <summary>
     /// The list to hold once a fetch answered <paramref name="fetched"/>.
-    /// Returns <paramref name="current"/> itself when nothing changes: a
-    /// built-ins-only answer never replaces a list holding the server's
-    /// charts, and an answer carrying the same charts in the same order
-    /// (every field equal, see <see cref="SameChart"/>) adds nothing.
-    /// Otherwise returns <paramref name="fetched"/>, so a changed name,
+    /// A built-ins-only answer never takes the server's charts away: they
+    /// stay, after the answer's built-ins. Returns <paramref name="current"/>
+    /// itself when nothing changes: the same charts in the same order (every
+    /// field equal, see <see cref="SameChart"/>). Otherwise a changed name,
     /// tile URL, zoom range or bounds is never dropped.
     /// </summary>
     public static IReadOnlyList<SignalkChart> Apply(
         IReadOnlyList<SignalkChart> current, IReadOnlyList<SignalkChart> fetched)
     {
-        if (HoldsServerCharts(current) && !HoldsServerCharts(fetched)) return current;
+        if (!HoldsServerCharts(fetched) && HoldsServerCharts(current))
+            fetched = [.. fetched, .. current.Where(c => !BuiltInCharts.IsBuiltIn(c))];
         return current.SequenceEqual(fetched, ChartComparer.Instance) ? current : fetched;
     }
 
@@ -53,6 +54,7 @@ public static class ChartListMerge
         && a.AllowUpscale == b.AllowUpscale
         && a.Attribution == b.Attribution
         && a.IsTrustedAttribution == b.IsTrustedAttribution
+        && a.HasVectorStyle == b.HasVectorStyle
         && a.Opacity.Equals(b.Opacity);
 
     private sealed class ChartComparer : IEqualityComparer<SignalkChart>

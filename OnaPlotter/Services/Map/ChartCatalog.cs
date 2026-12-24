@@ -13,7 +13,8 @@ namespace OnaPlotter.Services.Map;
 /// WebSocket accepts before the charts plugin has registered its routes
 /// or finished scanning its MBTiles, and the chart list reads empty
 /// until then, so one fetch on the connect edge can still miss every
-/// chart.
+/// chart. A change of the built-ins alone
+/// (<see cref="IChartApi.BuiltInsChanged"/>) is taken without a fetch.
 ///
 /// <para>Raises <see cref="Changed"/> when <see cref="Charts"/> changes;
 /// <see cref="ChartListMerge.Apply"/> decides which answer is kept.
@@ -122,6 +123,7 @@ public sealed class ChartCatalog : IDisposable
         if (_disposed || _started) return _firstLoad.Task;
         _started = true;
         _client.OnConnectionChanged += HandleConnectionChanged;
+        _api.BuiltInsChanged += HandleBuiltInsChanged;
         BeginSession();
         return _firstLoad.Task;
     }
@@ -137,6 +139,12 @@ public sealed class ChartCatalog : IDisposable
         else if (!ChartListMerge.HoldsServerCharts(Charts)
             || MissesSavedServerCharts(Charts, _settings.EnabledChartIds, _settings.QuickBarChartIds))
             BeginSession();
+    }
+
+    // The first list, while it is still out, brings them itself.
+    private void HandleBuiltInsChanged()
+    {
+        if (Charts.Count > 0) Take(_api.BuiltIns);
     }
 
     /// <summary>Replaces the session. The old source is cancelled before
@@ -217,14 +225,17 @@ public sealed class ChartCatalog : IDisposable
         if (!serverAnswer || seq > _heldServerSeq)
         {
             if (serverAnswer) _heldServerSeq = seq;
-            var next = ChartListMerge.Apply(Charts, fetched);
-            if (!ReferenceEquals(next, Charts))
-            {
-                Charts = next;
-                Changed?.Invoke();
-            }
+            Take(fetched);
         }
         _firstLoad.TrySetResult();
+    }
+
+    private void Take(IReadOnlyList<SignalkChart> answer)
+    {
+        var next = ChartListMerge.Apply(Charts, answer);
+        if (ReferenceEquals(next, Charts)) return;
+        Charts = next;
+        Changed?.Invoke();
     }
 
     public void Dispose()
@@ -232,6 +243,7 @@ public sealed class ChartCatalog : IDisposable
         if (_disposed) return;
         _disposed = true;
         _client.OnConnectionChanged -= HandleConnectionChanged;
+        _api.BuiltInsChanged -= HandleBuiltInsChanged;
         EndSession();
         // Same cancel-then-dispose order: a fetch in flight was sent with
         // this token and only reads its cancelled state afterwards.

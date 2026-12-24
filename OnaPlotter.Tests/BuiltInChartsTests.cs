@@ -60,14 +60,32 @@ public class BuiltInChartsTests
     }
 
     [Test]
-    public async Task IsBuiltIn_RecognisesBothAndRejectsOthers()
+    public async Task IsBuiltIn_RecognisesThemAndRejectsOthers()
     {
         await Assert.That(BuiltInCharts.IsBuiltIn(BuiltInCharts.OsmIdentifier)).IsTrue();
         await Assert.That(BuiltInCharts.IsBuiltIn(BuiltInCharts.OpenSeaMapIdentifier)).IsTrue();
+        await Assert.That(BuiltInCharts.IsBuiltIn(BuiltInCharts.OsmVectorIdentifier)).IsTrue();
         await Assert.That(BuiltInCharts.IsBuiltIn("noaa-rnc")).IsFalse();
         await Assert.That(BuiltInCharts.IsBuiltIn("")).IsFalse();
         await Assert.That(BuiltInCharts.IsBuiltIn("OSM")).IsFalse()
             .Because("identifier compare is case-sensitive (matches StringComparer.Ordinal in EnabledChartIds)");
+    }
+
+    [Test]
+    [Arguments("https://tiles.example/{z}/{x}/{y}.pbf")]
+    [Arguments(null)]
+    public async Task The_Vector_Base_Map_Is_A_Drawable_Base_Chart_With_Its_Three_Credits(string? tileUrl)
+    {
+        var chart = BuiltInCharts.VectorBase(tileUrl);
+
+        await Assert.That(chart.Identifier).IsEqualTo("osm-vector");
+        await Assert.That(chart.GetTileUrl()).IsEqualTo(tileUrl);
+        await Assert.That(OnaPlotter.Models.ChartRenderKindText.Badge(chart, chart.RenderKind)).IsEqualTo("Vector");
+        await Assert.That(chart.IsRenderable).IsTrue();
+        await Assert.That(chart.IsOverlay).IsFalse();
+        await Assert.That(chart.Description).Contains("Not a nautical chart");
+        foreach (var source in new[] { "openfreemap.org", "openmaptiles.org", "openstreetmap.org/copyright" })
+            await Assert.That(chart.Attribution).Contains(source);
     }
 
     [Test]

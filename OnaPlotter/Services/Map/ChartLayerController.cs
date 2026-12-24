@@ -39,8 +39,8 @@ namespace OnaPlotter.Services.Map;
 /// (chip, Layers untick, the "saved, not drawn" row's remove) removes
 /// the wanted id.</para>
 ///
-/// <para>Charts Ona cannot draw (vector, style, S-57, WMS, ...): switching
-/// one on is refused with a toast and changes no desired state, so it
+/// <para>Charts Ona cannot draw (the server's vector ones, style, S-57,
+/// WMS, ...): switching one on is refused with a toast and changes no desired state, so it
 /// never gets a chip, an order slot or a saved id; a raster tile layer
 /// would draw it blank without an error. A saved id whose chart the list
 /// describes as one is skipped quietly and stays saved, so a later
@@ -276,7 +276,7 @@ public sealed class ChartLayerController
                     _logger.LogInformation("Chart {Id} is no longer in the server's chart list; hiding it until it is back", id);
                     Report(error: false, shown.Name, "no longer offered by the server; hidden until it is back");
                 }
-                else if (ChartRenderKindText.Refusal(listedNow.RenderKind) is { } refusal)
+                else if (ChartRenderKindText.Refusal(listedNow) is { } refusal)
                 {
                     _logger.LogInformation("Chart {Id} is now listed as {Kind}; hiding it", id, listedNow.RenderKind);
                     Report(error: false, shown.Name, $"{refusal}; hidden");
@@ -314,10 +314,15 @@ public sealed class ChartLayerController
                 // The list's descriptor, not the one a render that predates
                 // it passed in: it says what would be drawn.
                 var current = _haveList && _listed.TryGetValue(chart.Identifier, out var listed) ? listed : Owned(chart);
-                if (ChartRenderKindText.Refusal(current.RenderKind) is { } refusal)
+                if (ChartRenderKindText.Refusal(current) is { } refusal)
                     Report(error: true, current.Name, refusal);
                 else
+                {
+                    // Wanted all the same: it is drawn once it has tiles.
+                    if (ChartRenderKindText.MissingTiles(current) is { } missing)
+                        Report(error: false, current.Name, missing);
                     drawable.Add(chart);
+                }
             }
             touched = Want(drawable);
             Kick(touched);
@@ -385,10 +390,11 @@ public sealed class ChartLayerController
     /// <summary>The built-ins (matched by id: a server could also publish
     /// a chart named "OpenStreetMap") and any chart named like a sea
     /// map, if Ona can draw it: a vector "seamap" would only be refused on
-    /// the helm's first visit.</summary>
+    /// the helm's first visit. The vector base map is the helm's to switch
+    /// on.</summary>
     public static bool IsSeedDefault(SignalkChart chart) =>
         chart.IsRenderable
-        && (BuiltInCharts.IsBuiltIn(chart.Identifier)
+        && (BuiltInCharts.All.Any(b => b.Identifier == chart.Identifier)
             || chart.Name.Contains("seamap", StringComparison.OrdinalIgnoreCase)
             || chart.Name.Contains("sea map", StringComparison.OrdinalIgnoreCase));
 
@@ -474,9 +480,7 @@ public sealed class ChartLayerController
     /// <summary>A reserved id always means the built-in: a server chart
     /// that claims one doesn't take over its layer.</summary>
     private static SignalkChart Owned(SignalkChart chart) =>
-        BuiltInCharts.IsBuiltIn(chart.Identifier)
-            ? BuiltInCharts.All.First(b => b.Identifier == chart.Identifier)
-            : chart;
+        BuiltInCharts.All.FirstOrDefault(b => b.Identifier == chart.Identifier) ?? chart;
 
     private void Adopt(string id)
     {
@@ -534,7 +538,11 @@ public sealed class ChartLayerController
             .Where(id => !_settings.ChartOrder.Contains(id))
             .ToList();
         _needOrderSlot.Clear();
-        if (appended.Count > 0) await SaveOrderAsync([.. _settings.ChartOrder, .. appended]);
+        if (appended.Count == 0) return;
+        // The vector base map covers whole land areas: it starts below every
+        // chart, never over a nautical one drawn already.
+        var below = appended.Where(id => _listed.TryGetValue(id, out var chart) && chart.HasVectorStyle).ToList();
+        await SaveOrderAsync([.. below, .. _settings.ChartOrder, .. appended.Except(below)]);
     }
 
     // --- The reconciler ---
@@ -591,14 +599,17 @@ public sealed class ChartLayerController
         {
             if (!_wanted.Contains(id)) continue;
             var chart = _listed[id];
-            if (ChartRenderKindText.Refusal(chart.RenderKind) is { } refusal)
+            if (ChartRenderKindText.Refusal(chart) is { } refusal)
                 rows.Add(new SavedChart(id, chart.Name, refusal));
-            else if (chart.GetTileUrl() is null)
-                rows.Add(new SavedChart(id, chart.Name, "the server gives no tile address for it"));
+            else if (ChartRenderKindText.MissingTiles(chart) is { } missing)
+                rows.Add(new SavedChart(id, chart.Name, missing));
         }
         int listedRows = rows.Count;
+        // A built-in the list lacks is one the helm switched off in Settings:
+        // its choice waits there, with nothing to say here.
         foreach (var id in _wanted)
-            if (!_listed.ContainsKey(id)) rows.Add(new SavedChart(id, id, "not offered by the server right now"));
+            if (!_listed.ContainsKey(id) && !BuiltInCharts.IsBuiltIn(id))
+                rows.Add(new SavedChart(id, id, "not offered by the server right now"));
         rows.Sort(listedRows, rows.Count - listedRows, SavedById.Instance);
         return rows;
     }

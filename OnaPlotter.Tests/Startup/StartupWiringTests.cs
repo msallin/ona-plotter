@@ -97,6 +97,7 @@ public class StartupWiringTests
             Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
         services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new FakeBaseUrl());
+        services.AddSingleton(ApiTestHelpers.VectorBase(new FakeSettings()));
         return services.BuildServiceProvider();
     }
 
