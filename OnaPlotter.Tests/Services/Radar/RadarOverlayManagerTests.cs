@@ -2161,7 +2161,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Host.Ranges).IsEquivalentTo([("nav1", 3704), ("nav1", 3704)]);
     }
 
-    // --- stream health, clutter filter, dropped overlays -------------------
+    // --- stream health, clutter filter -------------------
 
     [Test]
     public async Task Reconnect_After_A_Dead_Stream_Keeps_No_Data_Until_Spokes_Flow()
@@ -2255,72 +2255,6 @@ public class RadarOverlayManagerTests
         await mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
 
         await Assert.That(host.Started.Single().ClutterFilter).IsEqualTo(hide);
-    }
-
-    [Test]
-    public async Task Dropped_Overlay_Of_A_Transmitting_Radar_Reopens()
-    {
-        // The host dropped the overlay. The radar still transmits: the
-        // picture comes back without the helm re-ticking.
-        var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
-        using var page = new CancellationTokenSource();
-        r.Mgr.Start(page.Token);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
-        int changes = 0;
-        r.Mgr.OnChanged += () => changes++;
-
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Dropped);
-        await WaitUntil(() => changes > 0);
-
-        await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
-        await Assert.That(r.Host.Started.Count).IsEqualTo(2);
-        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
-        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav1")).IsFalse();
-        page.Cancel();
-    }
-
-    [Test]
-    public async Task Dropped_Overlay_Ticked_On_A_Standby_Radar_Shows_Unticked()
-    {
-        // The helm ticked a standby radar by hand; its overlay is gone, so
-        // the box must not keep claiming a picture. Not a sticky-off: the
-        // next transmit opens it as usual.
-        var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
-        await r.Mgr.OnUserToggleAsync(Radar("nav1", "standby"), enabled: true);
-        using var page = new CancellationTokenSource();
-        r.Mgr.Start(page.Token);
-        int changes = 0;
-        r.Mgr.OnChanged += () => changes++;
-
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Dropped);
-        await WaitUntil(() => changes > 0);
-
-        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
-        await Assert.That(r.Mgr.IsUserDisabled("nav1")).IsFalse();
-        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
-
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "transmit")));
-        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
-        page.Cancel();
-    }
-
-    [Test]
-    public async Task Dropped_Report_For_An_Overlay_That_Is_Off_Changes_Nothing()
-    {
-        var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
-        using var page = new CancellationTokenSource();
-        r.Mgr.Start(page.Token);
-
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Dropped);
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
-
-        await Assert.That(r.Host.Stopped).IsEmpty();
-        await Assert.That(r.Host.Started).IsEmpty();
-        await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
-        page.Cancel();
     }
 
     // --- control writes ----------------------------------------------

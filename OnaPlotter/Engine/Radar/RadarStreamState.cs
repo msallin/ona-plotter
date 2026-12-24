@@ -32,9 +32,6 @@ public enum RadarStreamState
     /// draw the picture (the GPU made no room for its textures); nothing of
     /// it is on the chart.</summary>
     NoGpu,
-    /// <summary>The overlay dropped itself (its map failed); the manager
-    /// forgets it and reopens it.</summary>
-    Dropped,
 }
 
 /// <summary>Wire strings of <see cref="RadarStreamState"/>.</summary>
@@ -49,7 +46,6 @@ public static class RadarStreamStates
         RadarStreamState.NoHeading => SpokeStreamState.NoHeading,
         RadarStreamState.NoFix => SpokeStreamState.NoFix,
         RadarStreamState.NoGpu => SpokeStreamState.NoGpu,
-        RadarStreamState.Dropped => SpokeStreamState.Dropped,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
     };
 }
@@ -81,8 +77,4 @@ public static class SpokeStreamState
     /// <summary>Spokes arriving but the chart's engine cannot draw the
     /// picture (no GPU room for it).</summary>
     public const string NoGpu = "noGpu";
-    /// <summary>The layer dropped the overlay on its own (its map failed).
-    /// Never recorded as a state: the manager forgets the overlay and reopens
-    /// it on an immediate auto pass.</summary>
-    public const string Dropped = "dropped";
 }

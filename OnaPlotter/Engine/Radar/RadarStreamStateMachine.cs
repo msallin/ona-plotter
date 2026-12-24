@@ -261,14 +261,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
         RaiseState(state);
     }
 
-    /// <summary>The overlay failed on its own (its map went away): report
-    /// <see cref="RadarStreamState.Dropped"/>, then close for good.</summary>
-    public void Drop()
-    {
-        SetState(RadarStreamState.Dropped);
-        Dispose();
-    }
-
     /// <summary>Closes for good: no reconnect, no further reports. Idempotent.</summary>
     public void Dispose()
     {

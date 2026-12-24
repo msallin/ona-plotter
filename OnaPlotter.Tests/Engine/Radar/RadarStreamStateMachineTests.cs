@@ -1041,18 +1041,6 @@ public class RadarStreamStateMachineTests
     }
 
     [Test]
-    public async Task Drop_ReportsDropped_ThenClosesForGood()
-    {
-        var rig = new Rig();
-        rig.Machine.Connect();
-        rig.Machine.Drop();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "dropped" }, CollectionOrdering.Matching);
-        await Assert.That(rig.Socket.Closed).IsTrue();
-        rig.Ms(120_000);
-        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task Dispose_ClosesForGood_NoReconnectNoReports()
     {
         var rig = new Rig();
@@ -1184,7 +1172,7 @@ public class RadarStreamStateMachineTests
         // One stream through every state, logged with the fake clock:
         // connecting -> live -> stale -> live -> noHeading -> stale ->
         // connecting (replaced) -> closed -> connecting -> live -> closed
-        // (paused) -> connecting (resumed) -> dropped.
+        // (paused) -> connecting (resumed).
         // FakeTimeProvider runs a timer with the clock already at the end
         // of the advance, so each advance below ends on a deadline.
         var rig = new Rig();
@@ -1209,12 +1197,11 @@ public class RadarStreamStateMachineTests
         rig.Machine.Pause();                                               // 40500 closed
         rig.Ms(500);
         rig.Machine.Resume();                                              // 41000 connecting
-        rig.Machine.Drop();                                                // 41000 dropped
         await Assert.That(timeline).IsEquivalentTo(new[]
         {
             "0:connecting", "1000:live", "6000:stale", "7000:live", "7000:noHeading", "12000:stale",
             "37000:connecting", "37000:closed", "40000:connecting", "40000:live", "40500:closed",
-            "41000:connecting", "41000:dropped",
+            "41000:connecting",
         }, CollectionOrdering.Matching);
     }
 
@@ -1228,8 +1215,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(RadarStreamState.NoHeading.ToWire()).IsEqualTo(SpokeStreamState.NoHeading);
         await Assert.That(RadarStreamState.NoFix.ToWire()).IsEqualTo(SpokeStreamState.NoFix);
         await Assert.That(RadarStreamState.NoGpu.ToWire()).IsEqualTo(SpokeStreamState.NoGpu);
-        await Assert.That(RadarStreamState.Dropped.ToWire()).IsEqualTo(SpokeStreamState.Dropped);
-        await Assert.That(Enum.GetValues<RadarStreamState>().Length).IsEqualTo(8);
+        await Assert.That(Enum.GetValues<RadarStreamState>().Length).IsEqualTo(7);
         await Assert.That(() => ((RadarStreamState)99).ToWire()).Throws<ArgumentOutOfRangeException>();
     }
 }
