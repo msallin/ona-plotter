@@ -172,42 +172,19 @@ public class HudRadarCardTests
     }
 
     [Test]
-    public async Task StandbyButton_FiresStandby()
+    [Arguments("transmit", RadarPower.Standby)] // the safe direction: no hold
+    [Arguments("standby", RadarPower.Transmit)] // no hold either: the radar plugin owns the warm-up
+    public async Task PowerButton_AsksForTheOtherState(string status, RadarPower expected)
     {
-        // Stby is the safety direction; instant tap (no hold). Clicking
-        // it must report RadarPower.Standby for the radar whose card
-        // is showing, not whatever was first in the list. The power
-        // row collapsed to a single state-dependent toggle, so a
-        // transmitting radar shows exactly one button - "Stby".
         using var ctx = new Bunit.BunitContext();
         (string Id, RadarPower P)? captured = null;
-        var cut = Render(ctx, [Radar("r1")], onPower: t => captured = t);
+        var cut = Render(ctx, [Radar("r1", status: status)], onPower: t => captured = t);
 
-        // Single button in .ap-modes when transmitting - Stby.
         var btns = cut.FindAll(".radar-hud-power .ap-mode-btn");
         await Assert.That(btns.Count).IsEqualTo(1);
         btns[0].Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Value.Id).IsEqualTo("r1");
-        await Assert.That(captured!.Value.P).IsEqualTo(RadarPower.Standby);
-    }
 
-    [Test]
-    public async Task TransmitButton_FiresTransmit_OnPlainClick()
-    {
-        // No hold-to-engage gate: the SK radar plugin owns the warmup
-        // state machine, so a gate would be redundant safety theatre.
-        // Both Standby and Transmit are plain clicks; a tap on the
-        // button fires the corresponding RadarPower value.
-        using var ctx = new Bunit.BunitContext();
-        (string Id, RadarPower P)? captured = null;
-        var cut = Render(ctx, [Radar("r1", status: "standby")], onPower: t => captured = t);
-        var btns = cut.FindAll(".radar-hud-power .ap-mode-btn");
-        await Assert.That(btns.Count).IsEqualTo(1);
-        btns[0].Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Value.Id).IsEqualTo("r1");
-        await Assert.That(captured!.Value.P).IsEqualTo(RadarPower.Transmit);
+        await Assert.That(captured).IsEqualTo(("r1", expected));
     }
 
     [Test]

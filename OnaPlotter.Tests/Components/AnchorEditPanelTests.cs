@@ -229,18 +229,21 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    public async Task SetRadiusMode_Unseeded_AutoIsActiveByDefault()
+    [Arguments(AnchorEditPanel.UnseededInitialRadius, null, false)]
+    // Set through Auto at 47 m, adjusted later: not snapped to the 50 m chip,
+    // which would read as a changed choice.
+    [Arguments(47, 47, true)]
+    public async Task SetRadiusMode_AutoIsTheOnlyActiveChip(int initial, int? autoPreview, bool initialPickIsAuto)
     {
-        // UnseededInitialRadius -> _pickedNumeric stays null, Auto
-        // chip is the implicit active. No numeric chip lights up.
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: AnchorEditPanel.UnseededInitialRadius);
+        var cut = RenderSetRadius(ctx, initial: initial,
+            autoPreview: autoPreview, initialPickIsAuto: initialPickIsAuto);
 
+        await Assert.That(cut.Find(".anchor-edit-auto").ClassList.Contains("active")).IsTrue();
         var numericActives = cut.FindAll(".anchor-edit-chips .map-btn.active")
             .Where(b => !b.ClassList.Contains("anchor-edit-auto"))
             .ToList();
         await Assert.That(numericActives.Count).IsEqualTo(0);
-        await Assert.That(cut.Find(".anchor-edit-auto").ClassList.Contains("active")).IsTrue();
     }
 
     // ---- SetRadius mode: chip taps fire preview, NOT commit ----
@@ -681,28 +684,6 @@ public class AnchorEditPanelTests
     }
 
     // ---- Auto-intent carry-forward (Adjust reopen) ----
-
-    [Test]
-    public async Task SetRadiusMode_InitialPickIsAuto_KeepsAutoActive_OverNumericSeed()
-    {
-        // Field-study: helm Sets via Auto = 47 m, then taps Adjust later.
-        // Without intent carry-forward the panel would snap 47 to the
-        // 50 m chip and the helm reads it as "the panel changed my
-        // choice". With InitialPickIsAuto=true the Auto chip stays
-        // active despite the numeric InitialRadiusMeters.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx,
-            initial: 47,
-            autoPreview: 47,
-            initialPickIsAuto: true);
-
-        await Assert.That(cut.Find(".anchor-edit-auto").ClassList.Contains("active")).IsTrue();
-
-        var numericActives = cut.FindAll(".anchor-edit-chips .map-btn.active")
-            .Where(b => !b.ClassList.Contains("anchor-edit-auto"))
-            .ToList();
-        await Assert.That(numericActives.Count).IsEqualTo(0);
-    }
 
     [Test]
     public async Task SetRadiusMode_InitialPickIsAutoFalse_SnapsToPreset()

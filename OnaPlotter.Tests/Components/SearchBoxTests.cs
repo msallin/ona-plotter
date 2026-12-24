@@ -404,15 +404,19 @@ public class SearchBoxTests
     }
 
     [Test]
-    public async Task FocusOut_Of_Empty_Expanded_Input_Collapses()
+    [Arguments(false)] // a tap on the chart takes the focus
+    [Arguments(true)]
+    public async Task An_Empty_Expanded_Input_Collapses(bool escape)
     {
-        // Helm opened the search, changed their mind and tapped the
-        // chart: nothing typed, so the magnifier comes back.
+        // Nothing typed, so the magnifier comes back.
         using var ctx = new Bunit.BunitContext();
         var log = new List<bool>();
         var cut = await RenderExpanded(ctx, new StubSearch(), log);
 
-        await cut.Find(".topbar-search").FocusOutAsync(new());
+        if (escape)
+            await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        else
+            await cut.Find(".topbar-search").FocusOutAsync(new());
 
         await Assert.That(IsExpanded(cut)).IsFalse();
         await Assert.That(string.Join(",", log)).IsEqualTo("True,False");
@@ -452,19 +456,6 @@ public class SearchBoxTests
         await Assert.That(string.Join(",", log)).IsEqualTo("True,False");
         await Assert.That(logCountAtPick).IsEqualTo(2);
         await Assert.That(IsExpanded(cut)).IsFalse();
-    }
-
-    [Test]
-    public async Task Escape_On_Empty_Expanded_Input_Collapses()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var log = new List<bool>();
-        var cut = await RenderExpanded(ctx, new StubSearch(), log);
-
-        await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
-
-        await Assert.That(IsExpanded(cut)).IsFalse();
-        await Assert.That(string.Join(",", log)).IsEqualTo("True,False");
     }
 
     [Test]

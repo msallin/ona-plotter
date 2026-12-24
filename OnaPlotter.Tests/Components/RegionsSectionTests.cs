@@ -100,66 +100,22 @@ public class RegionsSectionTests
     }
 
     [Test]
-    public async Task DeleteButton_PromptsWithName_WhenSet()
+    [Arguments("r1", "Anchorage", "Anchorage")]
+    [Arguments("r-without-name", "", "r-without-name")] // the id is shown in the server's admin page
+    [Arguments("", "", "(untitled)")]
+    public async Task DeleteButton_Prompt_NamesTheRegion(string id, string name, string shown)
     {
-        // The Delete button should route through the confirmation
-        // service with a label that helps the user identify what's
-        // about to vanish. Name is preferred over Id.
-        var (ctx, confirm) = Context();
-        confirm.AutoConfirm = false; // don't fire OnDelete for this test
-        using (ctx)
-        {
-            var cut = ctx.Render<RegionsSection>(p => p
-                .Add(x => x.Regions, new[] { Region("r1", "Anchorage") }));
-            Expand(cut);
-
-            // Third action button per row (Focus / Edit / Delete).
-            cut.FindAll("button.route-action-btn")[2].Click();
-
-            await Assert.That(confirm.LastMessage).IsEqualTo("Delete region 'Anchorage'?");
-        }
-    }
-
-    [Test]
-    public async Task DeleteButton_PromptsWithId_WhenNameEmpty()
-    {
-        // No name -> fall through to the id, since ids are at least
-        // user-recognisable on the SignalK Admin UI.
         var (ctx, confirm) = Context();
         confirm.AutoConfirm = false;
-        using (ctx)
-        {
-            var cut = ctx.Render<RegionsSection>(p => p
-                .Add(x => x.Regions, new[] { Region("r-without-name", name: "") }));
-            Expand(cut);
+        using var _ctx = ctx;
+        var cut = ctx.Render<RegionsSection>(p => p
+            .Add(x => x.Regions, new[] { Region(id, name) }));
+        Expand(cut);
 
-            cut.FindAll("button.route-action-btn")[2].Click();
+        // Focus, Edit, Delete.
+        cut.FindAll("button.route-action-btn")[2].Click();
 
-            await Assert.That(confirm.LastMessage).IsEqualTo("Delete region 'r-without-name'?");
-        }
-    }
-
-    [Test]
-    public async Task DeleteButton_PromptsWithUntitled_WhenBothEmpty()
-    {
-        // Defence-in-depth: malformed payload with neither Name nor
-        // Id set should still produce a grammatical confirmation
-        // dialog instead of "Delete region ''?".
-        var (ctx, confirm) = Context();
-        confirm.AutoConfirm = false;
-        using (ctx)
-        {
-            var region = new SignalkRegion { Id = "", Name = "" };
-            region.OuterRings = new[] { new[] { new[] { 47.4, 8.5 }, new[] { 47.5, 8.5 }, new[] { 47.5, 8.6 } } };
-
-            var cut = ctx.Render<RegionsSection>(p => p
-                .Add(x => x.Regions, new[] { region }));
-            Expand(cut);
-
-            cut.FindAll("button.route-action-btn")[2].Click();
-
-            await Assert.That(confirm.LastMessage).IsEqualTo("Delete region '(untitled)'?");
-        }
+        await Assert.That(confirm.LastMessage).IsEqualTo($"Delete region '{shown}'?");
     }
 
     [Test]

@@ -12,35 +12,18 @@ namespace OnaPlotter.Tests.Components;
 public class PolygonEditPanelTests
 {
     [Test]
-    public async Task Save_Button_Disabled_Below_Three_Vertices()
+    [Arguments(2, false)]
+    [Arguments(3, true)]
+    public async Task Save_Needs_Three_Vertices(int vertices, bool enabled)
     {
+        double[][] corners = [[47.4, 8.5], [47.5, 8.5], [47.5, 8.6]];
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<PolygonEditPanel>(p => p
-            .Add(x => x.Coords, new double[][]
-            {
-                new[] { 47.4, 8.5 },
-                new[] { 47.5, 8.5 },
-            }));
+            .Add(x => x.Coords, corners[..vertices]));
 
         // Save is the .active button in the bar.
         var save = cut.Find("button.map-btn.active");
-        await Assert.That(save.HasAttribute("disabled")).IsTrue();
-    }
-
-    [Test]
-    public async Task Save_Button_Enabled_At_Three_Vertices()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<PolygonEditPanel>(p => p
-            .Add(x => x.Coords, new double[][]
-            {
-                new[] { 47.4, 8.5 },
-                new[] { 47.5, 8.5 },
-                new[] { 47.5, 8.6 },
-            }));
-
-        var save = cut.Find("button.map-btn.active");
-        await Assert.That(save.HasAttribute("disabled")).IsFalse();
+        await Assert.That(save.HasAttribute("disabled")).IsEqualTo(!enabled);
     }
 
     [Test]

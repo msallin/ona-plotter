@@ -62,45 +62,24 @@ public class WaypointsSectionTests
     }
 
     [Test]
-    public async Task GoButton_Fires_OnNavigate_WithSameWaypoint()
+    [Arguments("Navigate to this waypoint", "navigate w1 Harbor")]
+    [Arguments("Edit name + description", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
+    [Arguments("Center the map on this waypoint", "focus w1 Harbor")]
+    public async Task ActionButtons_FireWithTheSameWaypoint(string title, string expected)
     {
         var (ctx, _) = Context();
         using var _ctx = ctx;
-        SignalkWaypoint? captured = null;
+        var fired = new List<string>();
         var cut = ctx.Render<WaypointsSection>(p => p
             .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
-            .Add(x => x.OnNavigate, EventCallback.Factory.Create<SignalkWaypoint>(
-                this, w => captured = w)));
+            .Add(x => x.OnNavigate, w => fired.Add($"navigate {w.Id} {w.Name}"))
+            .Add(x => x.OnEdit, w => fired.Add($"edit {w.Id} {w.Name}"))
+            .Add(x => x.OnFocus, w => fired.Add($"focus {w.Id} {w.Name}")));
+
         cut.Find(".section-toggle").Click();
+        cut.Find($"button[title='{title}']").Click();
 
-        // Pin the Go button by its title attribute rather than slot
-        // index so a future button-order tweak (e.g. Focus moves
-        // ahead of Go) doesn't false-fail this test.
-        cut.Find("button[title='Navigate to this waypoint']").Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("w1");
-    }
-
-    [Test]
-    public async Task EditButton_Click_Fires_OnEdit_WithWaypoint()
-    {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        // The layers-panel Edit button surfaces no JS prompt; it
-        // raises OnEdit which the parent wires to open the
-        // create-dialog pre-filled. This test pins that contract so
-        // a drift to a prompt-based flow surfaces here first.
-        SignalkWaypoint? captured = null;
-        var cut = ctx.Render<WaypointsSection>(p => p
-            .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
-            .Add(x => x.OnEdit, EventCallback.Factory.Create<SignalkWaypoint>(
-                this, w => captured = w)));
-        cut.Find(".section-toggle").Click();
-
-        cut.Find("button[title='Edit name + description']").Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("w1");
-        await Assert.That(captured.Name).IsEqualTo("Harbor");
+        await Assert.That(fired).IsEquivalentTo(new[] { expected });
     }
 
     [Test]
@@ -136,26 +115,5 @@ public class WaypointsSectionTests
 
         cut.Find("button[title='Delete waypoint']").Click();
         await Assert.That(fired).IsFalse();
-    }
-
-    [Test]
-    public async Task FocusButton_FiresOnFocus_WithSameWaypoint()
-    {
-        // The new Focus button (slot 0) feeds the Map page's
-        // FocusWaypoint, which centres the chart on the wp's
-        // lat/lon. Pin the wiring; the pan-to-position itself is
-        // a Map-page concern.
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        SignalkWaypoint? captured = null;
-        var cut = ctx.Render<WaypointsSection>(p => p
-            .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
-            .Add(x => x.OnFocus, EventCallback.Factory.Create<SignalkWaypoint>(
-                this, w => captured = w)));
-        cut.Find(".section-toggle").Click();
-
-        cut.Find("button[title='Center the map on this waypoint']").Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("w1");
     }
 }
