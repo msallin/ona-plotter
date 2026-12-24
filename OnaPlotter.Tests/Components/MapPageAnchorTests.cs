@@ -285,7 +285,7 @@ public class MapPageAnchorTests
         await Assert.That(Messages(page)).DoesNotContain(m => m.StartsWith("Raise failed"));
         await Assert.That(page.LastLeafletCall("setAnchorRaising")!).IsEquivalentTo(new object?[] { true });
         // The wait's own warning from above is off the screen by the next one.
-        page.Time.Advance(TimeSpan.FromSeconds(6));
+        if (!isGone) page.Time.Advance(TimeSpan.FromSeconds(6));
         await page.ReceiveAsync(Self, isGone ? ("navigation.anchor.position", "null") : Boat);
         await page.Until(() => Says(page, isGone ? "Anchor raised" : "Anchor raise not confirmed by server - still anchored"));
         if (!isGone) await page.Until(() => page.LastLeafletCall("setAnchorRaising") is [false]);
@@ -908,6 +908,26 @@ public class MapPageAnchorTests
         await ReceiveAndHandleAsync(page, Radius("75"));
         await page.ReceiveAsync(Self, Radius("50"));
         await page.Until(() => Says(page, "Alarm radius changed elsewhere to 50 m"));
+        await page.ReceiveAsync(Self, Radius("75"));
+
+        await page.Until(() => Says(page, "Alarm radius changed elsewhere to 75 m"));
+    }
+
+    [Test]
+    public async Task A_Radius_Answered_After_Its_Anchor_Is_Gone_Is_Not_Ours_On_The_Next_One()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, _) = await AdjustAsync(MapEngineKind.Gl, new() { [MaxRadius] = () => answer.Task });
+        await using var __ = page;
+        await PickAsync(page, 75);
+        var setting = PressAsync(page, ".anchor-edit-set");
+        await ReceiveAndHandleAsync(page, ("navigation.anchor.position", "null"), Radius("null"));
+        answer.SetResult(Done());
+        await setting;
+
+        await page.ReceiveAsync(Self, Pin, Radius("50"));
+        await page.Until(() => page.Cut.FindAll(".anchor-panel-tappable").Count == 1);
+        await OpenAdjustAsync(page);
         await page.ReceiveAsync(Self, Radius("75"));
 
         await page.Until(() => Says(page, "Alarm radius changed elsewhere to 75 m"));

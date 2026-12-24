@@ -1738,7 +1738,7 @@
         // The timer and the subscription below outlive a page left
         // during the yield (DisposeAsync has already run).
         if (_disposing) return;
-        aisTimer = new AisPushTimer(Time, hidden: !_pageIsVisible, () => _ = PushAisTargets());
+        aisTimer = new AisPushTimer(Time, hidden: !_pageIsVisible, HandleAisTick);
         // AtoNs push once after init, then on the AIS tick whenever the
         // store changed. Their visibility went out with the display
         // settings above.
@@ -2638,6 +2638,15 @@
     {
         await Settings.SetServerTrackWithinBoundsAsync(enabled);
         if (_serverTrack is not null) await _serverTrack.SetWithinBoundsAsync(enabled);
+    }
+
+    // Also ends the wait for a raise, and the reload it holds, when no message
+    // comes.
+    private void HandleAisTick()
+    {
+        _ = _anchor.FollowMessageAsync();
+        PollHeldFallback();
+        _ = PushAisTargets();
     }
 
     // The AIS push at once: at the next 3 s tick the moored vessels would

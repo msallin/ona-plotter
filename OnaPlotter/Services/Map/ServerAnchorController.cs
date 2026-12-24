@@ -144,6 +144,8 @@ public sealed class ServerAnchorController
     {
         CancelRaisePending();
         _isDrawnAnchorGone = _serverAnchorDrawn;
+        // A preview belongs to the pin it was picked for.
+        _previewRadius = null;
     }
 
     /// <summary>
@@ -201,12 +203,12 @@ public sealed class ServerAnchorController
 
         if (_serverAnchorDrawn && (_isDrawnAnchorGone || !data.AnchorActive))
         {
+            // One picked since FollowAnchorGone is for the new anchor.
+            if (!_isDrawnAnchorGone) _previewRadius = null;
             await _anchorJs.ClearAnchorAsync();
             _serverAnchorDrawn = false;
             _isDrawnAnchorGone = false;
             _incompletePushed = false;
-            // A preview belongs to the pin it was picked for.
-            _previewRadius = null;
         }
 
         if (data.AnchorActive)
@@ -296,7 +298,7 @@ public sealed class ServerAnchorController
     /// <summary>
     /// The raise is through once the anchor is gone. True when it was waited for
     /// too long, which the helm is told: the anchor is still there, and is not to
-    /// look raised. Called on every message.
+    /// look raised. Called on every message and on a timer.
     /// </summary>
     public bool SettleRaise(NavigationData data)
     {
