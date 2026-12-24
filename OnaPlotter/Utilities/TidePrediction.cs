@@ -3,11 +3,8 @@ using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
 
-/// <summary>A predicted low water in the look-ahead window.
-/// <see cref="FromForecast"/> is false when it is the plugin's single next
-/// low (<c>environment.tide.heightLow</c> / <c>timeLow</c>) because no
-/// usable forecast was available.</summary>
-public readonly record struct LowWater(double Level, DateTime TimeUtc, bool FromForecast);
+/// <summary>A predicted low water in the look-ahead window.</summary>
+public readonly record struct LowWater(double Level, DateTime TimeUtc);
 
 /// <summary>How far ahead the lows are known, for the Settings status.</summary>
 public enum TideCoverage
@@ -90,7 +87,7 @@ public static class TidePrediction
 
         var lows = new List<LowWater>();
         if (busTime > nowUtc && busTime <= end)
-            lows.Add(new LowWater(busLevel, busTime, FromForecast: false));
+            lows.Add(new LowWater(busLevel, busTime));
 
         if (forecast is not null && ForecastUsable(busLevel, busTime, forecast, nowUtc))
         {
@@ -99,7 +96,7 @@ public static class TidePrediction
                 // The published low stands for its forecast copy, which
                 // may sit up to the tolerances higher or later.
                 if (!e.IsLow || e.TimeUtc <= nowUtc || e.TimeUtc > end || Matches(e, busLevel, busTime)) continue;
-                lows.Add(new LowWater(e.Level, e.TimeUtc, FromForecast: true));
+                lows.Add(new LowWater(e.Level, e.TimeUtc));
             }
             lows.Sort(static (a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
         }

@@ -59,8 +59,7 @@ public class TrackSegmenterStressTests
                 Longitude: 8.5 + rng.NextDouble() * 0.0001,
                 SpeedOverGround: sog,
                 CourseOverGround: null, Heading: null,
-                WindAngleApparent: null, WindSpeedApparent: null,
-                WindAngleTrue: null, WindSpeedTrue: null));
+                WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null));
         }
         var segs = TrackSegmenter.Segment(points);
         // Should be exactly one (or maybe two if the merge boundary
@@ -88,8 +87,7 @@ public class TrackSegmenterStressTests
                 Latitude: lat, Longitude: lon,
                 SpeedOverGround: 5.0,
                 CourseOverGround: null, Heading: null,
-                WindAngleApparent: null, WindSpeedApparent: null,
-                WindAngleTrue: null, WindSpeedTrue: null));
+                WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null));
         }
         var segs = TrackSegmenter.Segment(points);
         await Assert.That(segs.Length).IsLessThanOrEqualTo(2);
@@ -134,8 +132,7 @@ public class TrackSegmenterStressTests
                 t, lat, lon,
                 SpeedOverGround: sog,
                 CourseOverGround: null, Heading: null,
-                WindAngleApparent: null, WindSpeedApparent: null,
-                WindAngleTrue: null, WindSpeedTrue: null));
+                WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null));
 
             phaseCount++;
             if (phaseCount >= phaseSamples)

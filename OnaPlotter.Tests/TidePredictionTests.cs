@@ -35,8 +35,8 @@ public class TidePredictionTests
         await Assert.That(lows[0].TimeUtc).IsEqualTo(Now.AddHours(3));
         await Assert.That(lows[1].TimeUtc).IsEqualTo(Now.AddHours(15.4));
         // The next low is the published one; the forecast adds the rest.
-        await Assert.That(lows[0].FromForecast).IsFalse();
-        await Assert.That(lows[1].FromForecast).IsTrue();
+        await Assert.That(lows[0].Level).IsEqualTo(0.3);
+        await Assert.That(lows[1].Level).IsEqualTo(0.0);
     }
 
     [Test]
@@ -49,7 +49,7 @@ public class TidePredictionTests
         var lows = TidePrediction.LowWatersAhead(0.3, Now.AddHours(3), f, Now, 24);
 
         await Assert.That(lows.Count).IsEqualTo(2);
-        await Assert.That(lows[0]).IsEqualTo(new LowWater(0.3, Now.AddHours(3), FromForecast: false));
+        await Assert.That(lows[0]).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
     }
 
     [Test]
@@ -58,7 +58,7 @@ public class TidePredictionTests
         // Published low in 5 min, its forecast copy 10 min earlier (past).
         var f = Forecast(Low(-5.0 / 60, 0.3));
         var lows = TidePrediction.LowWatersAhead(0.3, Now.AddMinutes(5), f, Now, 24);
-        await Assert.That(lows.Single()).IsEqualTo(new LowWater(0.3, Now.AddMinutes(5), FromForecast: false));
+        await Assert.That(lows.Single()).IsEqualTo(new LowWater(0.3, Now.AddMinutes(5)));
     }
 
     [Test]
@@ -139,7 +139,7 @@ public class TidePredictionTests
     {
         var lowest = TidePrediction.LowestLowWater(0.3, Now.AddHours(3), null, Now, 24);
 
-        await Assert.That(lowest).IsEqualTo(new LowWater(0.3, Now.AddHours(3), FromForecast: false));
+        await Assert.That(lowest).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
     }
 
     [Test]
@@ -163,7 +163,7 @@ public class TidePredictionTests
         var lows = TidePrediction.LowWatersAhead(0.3, Now.AddHours(3), shifted, Now, 24);
 
         await Assert.That(lows.Count).IsEqualTo(1);
-        await Assert.That(lows[0]).IsEqualTo(new LowWater(0.3, Now.AddHours(3), FromForecast: false));
+        await Assert.That(lows[0]).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
     }
 
     [Test]
@@ -173,7 +173,7 @@ public class TidePredictionTests
         // has no low near the published one.
         var other = Forecast(Low(5, 0.3), Low(17.4, 0.0));
         var lowest = TidePrediction.LowestLowWater(0.3, Now.AddHours(3), other, Now, 24);
-        await Assert.That(lowest!.Value.FromForecast).IsFalse();
+        await Assert.That(lowest).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
     }
 
     [Test]

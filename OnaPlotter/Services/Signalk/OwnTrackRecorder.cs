@@ -59,7 +59,6 @@ internal sealed class OwnTrackRecorder
             OnaPlotter.Utilities.ChartRotation.HeadUpTrueRad(_data),
             _data.WindAngleApparent,
             _data.WindSpeedApparent,
-            _data.WindAngleTrue,
             _data.WindSpeedTrue,
             _data.Depth,
             _data.WindDirectionTrue));
