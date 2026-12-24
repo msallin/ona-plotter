@@ -184,7 +184,7 @@ public class AlarmManagerTests
         var clock = new MutableClock();
         var settings = new FakeSettings();
         IAlarmRule[] rules = [new OnaPlotter.Services.Alarms.ServerNotificationsAlarmRule(
-            store, NoopNotificationsApi.Instance, OnaPlotter.Services.Alarms.NoopPublishedAlarmTracker.Instance,
+            store, NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance,
             TestNotificationMonitor.Create())];
         var mgr = AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), settings);
 
