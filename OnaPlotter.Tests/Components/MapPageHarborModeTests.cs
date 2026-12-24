@@ -8,8 +8,8 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>The Harbor switch of the chart's menu: the setting that mutes the
-/// CPA alarm, the chart and the server's collision alarms change together, or
-/// not at all.</summary>
+/// CPA alarm, the chart and the server's collision alarms change together. A
+/// switch the chart refuses ends with Harbor mode off.</summary>
 public class MapPageHarborModeTests
 {
     private const string Self = "vessels.self";
@@ -90,6 +90,6 @@ public class MapPageHarborModeTests
         await Assert.That(paused).IsEquivalentTo(["""{"value":1}""", """{"value":0}"""],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level)))
-            .IsEquivalentTo([("Harbor mode could not be applied; alarms remain active.", ToastLevel.Error)]);
+            .IsEquivalentTo([("The chart did not follow the Harbor switch. Harbor mode is off.", ToastLevel.Error)]);
     }
 }

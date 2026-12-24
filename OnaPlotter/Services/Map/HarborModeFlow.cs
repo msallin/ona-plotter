@@ -8,14 +8,16 @@ namespace OnaPlotter.Services.Map;
 /// Switches Harbor mode, the helm's "entering or leaving a busy port", in
 /// all its places: the setting (mutes the CPA alarm, hides moored vessels),
 /// the chart (name labels) and the server's Collision Alerts plugin.
-/// <para>Safety: a chart that refuses must not leave the alarms muted, whichever
-/// way the switch went. Harbor mode is then off and the helm told.</para>
+/// <para>Safety: a switch the chart refuses must not leave the alarms muted,
+/// whichever way it went. Harbor mode is then off and the helm told. A chart
+/// that refuses the setting when its page starts is only logged there;
+/// Harbor mode stays on.</para>
 /// </summary>
 public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseService pause,
     IToastService toasts, ILogger<HarborModeFlow> logger)
 {
     internal const string ChartRefusedMessage =
-        "Harbor mode could not be applied; alarms remain active.";
+        "The chart did not follow the Harbor switch. Harbor mode is off.";
 
     /// <summary>Switches Harbor mode on or off.</summary>
     /// <param name="on">Whether Harbor mode is wanted.</param>
@@ -26,7 +28,8 @@ public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseSe
     public async Task SetAsync(bool on, IMapAisJs? chart, Action onApplied)
     {
         await settings.SetHarborModeAsync(on);
-        if (await ChartTakesAsync(chart))
+        bool taken = await ChartTakesAsync(chart);
+        if (taken)
         {
             onApplied();
         }
@@ -37,6 +40,9 @@ public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseSe
         }
         // Also after a refusal: the plugin may have been paused meanwhile.
         await pause.HarborModeChangedAsync(settings.HarborMode);
+        // A refused switch may still have marked the chart (and the state
+        // replayed into a new one). Best effort: a second refusal is only logged.
+        if (!taken) await ChartTakesAsync(chart);
     }
 
     // A chart whose page is closing doesn't refuse; the wrapper absorbs that.

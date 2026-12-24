@@ -43,8 +43,12 @@ public class HarborModeFlowTests
     [Test]
     public async Task A_Refused_Switch_Is_Not_Reported_As_Applied()
     {
-        await SetAsync(true, new RefusingChart());
+        var chart = new Chart(refuses: 1);
 
+        await SetAsync(true, chart);
+
+        await Assert.That(_settings.HarborMode).IsFalse();
+        await Assert.That(chart.Told).IsEquivalentTo([true, false], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(_applied).IsEqualTo(0);
         await Assert.That(_plugin.Paused).IsEmpty();
     }
@@ -54,12 +58,29 @@ public class HarborModeFlowTests
     {
         await SetAsync(true, chart: null);
 
-        await SetAsync(false, new RefusingChart());
+        await SetAsync(false, new Chart(refuses: 2));
 
         await Assert.That(_settings.HarborMode).IsFalse();
         await Assert.That(_plugin.Paused).IsEquivalentTo([true, false],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(_toasts.Shown.Select(t => t.Message)).IsEquivalentTo([HarborModeFlow.ChartRefusedMessage]);
+    }
+
+    [Test]
+    public async Task A_Late_Refusal_Of_An_Older_Switch_Does_Not_Leave_The_Alarms_Muted()
+    {
+        var chart = new Chart();
+        await SetAsync(true, chart);
+        var answer = chart.HoldNext();
+        var off = SetAsync(false, chart);
+        await SetAsync(true, chart);
+
+        answer.SetException(new JSException("chart broken"));
+        await off;
+
+        await Assert.That(_settings.HarborMode).IsFalse();
+        await Assert.That(_plugin.Paused.Last()).IsFalse();
+        await Assert.That(chart.Told.Last()).IsFalse();
     }
 
     private sealed class PauseApi : ICollisionAlertsApi
@@ -73,9 +94,26 @@ public class HarborModeFlowTests
         }
     }
 
-    private sealed class RefusingChart : IMapAisJs
+    /// <summary>A chart that refuses its first <paramref name="refuses"/>
+    /// Harbor switches.</summary>
+    private sealed class Chart(int refuses = 0) : IMapAisJs
     {
-        public Task SetHarborModeAsync(bool enabled) => throw new JSException("chart broken");
+        private TaskCompletionSource? _held;
+
+        public List<bool> Told { get; } = [];
+
+        /// <summary>The next switch waits for the returned answer.</summary>
+        public TaskCompletionSource HoldNext() => _held = new();
+
+        public Task SetHarborModeAsync(bool enabled)
+        {
+            Told.Add(enabled);
+            if (refuses-- > 0) return Task.FromException(new JSException("chart broken"));
+            var held = _held;
+            _held = null;
+            return held?.Task ?? Task.CompletedTask;
+        }
+
         public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => Task.FromResult(true);
         public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
         public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
