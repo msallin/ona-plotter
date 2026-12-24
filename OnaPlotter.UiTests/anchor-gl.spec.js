@@ -13,10 +13,9 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test anchor-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, controllableStream, waitForMapReady } from './helpers.js';
+import { collectErrors, controllableStream, waitForMapReady, blockBaseTiles, centreOn, drawnCamera } from './helpers.js';
 import {
-    CANVAS_ONLY, NO_ALARM_BANNERS, centreOn, destination, drawnAround, drawnCamera, pageAt, startAt, withoutRadar,
-    withoutServerWaypoints,
+    NO_ALARM_BANNERS, destination, drawnAround, pageAt, startAt, withoutChrome, withoutRadar, withoutServerWaypoints,
 } from './glPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
@@ -30,14 +29,8 @@ const OK = '#22c55e';
 const DRAG = '#ef4444';
 
 /** Pixels round each point, read with the page's chrome hidden. */
-async function look(page, canvas, points, box) {
-    const hidden = await page.addStyleTag({ content: CANVAS_ONLY });
-    try {
-        return await drawnAround(page, canvas, null, points, ZOOM, box, 16);
-    } finally {
-        await hidden.evaluate(el => el.remove());
-    }
-}
+const look = (page, canvas, points, box) =>
+    withoutChrome(page, () => drawnAround(page, canvas, null, points, ZOOM, box, 16));
 
 /** The point `metres` from `p` at `bearingDeg`. */
 const offset = (p, metres, bearingDeg) => destination(p, bearingDeg * Math.PI / 180, metres);
@@ -48,7 +41,7 @@ test.describe('The anchor watch on the chart', () => {
         test.setTimeout(90_000);
         const errors = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, route => route.abort());
+        await blockBaseTiles(page);
         await withoutRadar(page);
         // An active MOB another spec raised draws its red line over the
         // anchor's circle.

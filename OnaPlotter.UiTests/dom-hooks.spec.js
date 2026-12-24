@@ -5,17 +5,8 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test dom-hooks.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { collectErrors, waitForMapReady, screenPointOf, SK_URL, tapUntilOpen } from './helpers.js';
+import { collectErrors, drawnCamera, screenPointOf, stopFollowing, tapUntilOpen, waitForMapReady } from './helpers.js';
 import { freshTargets, serverAtons, serverVessels } from './glPixels.js';
-
-/** The map's camera through the test handle (mapTestHandle.js). */
-function camera(page) {
-    return page.evaluate(() => {
-        const out = new Float64Array(4);
-        window.__onaMap.cameraInto(out);
-        return Array.from(out);
-    });
-}
 
 /** Centre of the page's own map element, in client px. */
 async function mapCentre(page, selector) {
@@ -39,12 +30,6 @@ async function openMap(page, route) {
     return checks;
 }
 
-/** Takes the chart off the boat, so the next fix does not pull it back. */
-async function stopFollowing(page) {
-    await page.locator('.map-controls .ctrl-btn', { hasText: 'Follow' }).first().click();
-    await expect(page.locator('.map-controls .ctrl-btn', { hasText: 'Free' }).first()).toBeVisible();
-}
-
 // Close enough to tell the scene's vessels apart.
 const TARGET_ZOOM = 13;
 
@@ -52,10 +37,10 @@ const TARGET_ZOOM = 13;
  * mark: nothing is drawn over it, and in the middle of the view no alarm
  * banner or HUD card covers it either. */
 async function clearestTarget(request) {
-    const { self, targets } = await serverVessels(request, SK_URL);
+    const { self, targets } = await serverVessels(request);
     const shown = freshTargets(targets);
     expect(shown.length, 'AIS targets in the scene').toBeGreaterThan(0);
-    const marks = [self, ...shown, ...await serverAtons(request, SK_URL)].filter(m => m !== null);
+    const marks = [self, ...shown, ...await serverAtons(request)].filter(m => m !== null);
     const room = t => Math.min(...marks.filter(m => m !== t).map(m => Math.hypot(
         m.latitude - t.latitude, (m.longitude - t.longitude) * Math.cos(t.latitude * Math.PI / 180))));
     return [...shown].sort((a, b) => room(b) - room(a))[0];
@@ -88,9 +73,9 @@ test.describe('DOM hooks on the chart page', () => {
         await expect(zoomIn).toHaveCount(1);
         await expect(page.locator('.top-row [data-ona-zoom-out]')).toHaveCount(1);
 
-        const [, , zoomBefore] = await camera(page);
+        const { zoom: zoomBefore } = await drawnCamera(page);
         await zoomIn.click();
-        await expect.poll(async () => (await camera(page))[2]).toBeGreaterThan(zoomBefore);
+        await expect.poll(async () => (await drawnCamera(page)).zoom).toBeGreaterThan(zoomBefore);
     });
 
     test('screenPointOf puts the camera centre at the middle of the map', async ({ page }) => {
@@ -111,8 +96,8 @@ test.describe('DOM hooks on the chart page', () => {
         const [lat, lon, zoom] = [43.21, -7.61, 13];
         await page.evaluate(([la, lo, z]) => window.__onaMap.setView(la, lo, z), [lat, lon, zoom]);
         await expect.poll(async () => {
-            const [cLat, cLon, cZoom] = await camera(page);
-            return Math.abs(cLat - lat) < 1e-6 && Math.abs(cLon - lon) < 1e-6 && cZoom === zoom;
+            const c = await drawnCamera(page);
+            return Math.abs(c.latitude - lat) < 1e-6 && Math.abs(c.longitude - lon) < 1e-6 && c.zoom === zoom;
         }, { message: 'camera at the view set' }).toBe(true);
         const c = await mapCentre(page, '#mapDiv');
         const p = await screenPointOf(page, { latitude: lat, longitude: lon });
@@ -126,7 +111,7 @@ test.describe('DOM hooks on the chart page', () => {
             const q = await screenPointOf(page, { latitude: lat, longitude: lon });
             return Math.abs(q.x - (c.x - 120)) < 1 && Math.abs(q.y - (c.y - 80)) < 1;
         }, { message: 'old centre drawn up and left after panBy' }).toBe(true);
-        expect((await camera(page))[2]).toBe(zoom);
+        expect((await drawnCamera(page)).zoom).toBe(zoom);
     });
 
     test('the chart marks its container and the attribution', async ({ page }) => {
@@ -142,7 +127,7 @@ test.describe('DOM hooks on the chart page', () => {
     // A feature has no element of its own: a tap where the chart draws it
     // (screenPointOf) opens its popup (popups-gl.spec.js covers more).
     test('a tap on the own boat opens the own-boat popup', async ({ page, request }) => {
-        await tapUntilOpen(page, POPUP.ownBoat, async () => (await serverVessels(request, SK_URL)).self);
+        await tapUntilOpen(page, POPUP.ownBoat, async () => (await serverVessels(request)).self);
         await expect(page.locator(popup(POPUP.ownBoat))).toContainText('Own boat');
     });
 
@@ -150,7 +135,7 @@ test.describe('DOM hooks on the chart page', () => {
         await stopFollowing(page);
         const { id, name } = await clearestTarget(request);
         await tapUntilOpen(page, POPUP.ais,
-            async () => (await serverVessels(request, SK_URL)).targets.find(t => t.id === id), { zoom: TARGET_ZOOM });
+            async () => (await serverVessels(request)).targets.find(t => t.id === id), { zoom: TARGET_ZOOM });
         await expect(page.locator(`${popup(POPUP.ais)} .ais-popup-title`)).toHaveText(name);
     });
 });
@@ -168,9 +153,9 @@ test.describe('DOM hooks on the History page', () => {
         await expect(zoomIn).toHaveCount(1);
         await expect(page.locator('[data-ona-map] [data-ona-zoom-out]')).toHaveCount(1);
 
-        const [, , zoomBefore] = await camera(page);
+        const { zoom: zoomBefore } = await drawnCamera(page);
         await zoomIn.click();
-        await expect.poll(async () => (await camera(page))[2]).toBeGreaterThan(zoomBefore);
+        await expect.poll(async () => (await drawnCamera(page)).zoom).toBeGreaterThan(zoomBefore);
         await expectNoErrors(checks);
     });
 });

@@ -13,12 +13,9 @@
 //     npx playwright test aton-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { collectErrors } from './helpers.js';
-import {
-    CANVAS_ONLY, centreOn, drawnAround, onlyServerAtons, serverAtons, startAt, withoutRadar,
-} from './glPixels.js';
+import { collectErrors, blockBaseTiles, centreOn } from './helpers.js';
+import { drawnAround, onlyServerAtons, serverAtons, startAt, withoutChrome, withoutRadar } from './glPixels.js';
 
-const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 const ZOOM = 13;
 const EDGE = 16;
 // Half the box looked at round a mark: its 28 px symbol and the antialiased
@@ -54,12 +51,12 @@ test.describe('AtoNs on the chart', () => {
         const errors = collectErrors(page);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
-        await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
+        await blockBaseTiles(page);
         await withoutRadar(page);
         await onlyServerAtons(page);
         // The setting of the vessels' names is the AtoNs' too.
         await page.addInitScript(() => localStorage.setItem('ona.aisLabelsVisible.v1', 'false'));
-        const marks = await serverAtons(request, SK_URL);
+        const marks = await serverAtons(request);
         expect(marks.map((m) => String(m.type))).toEqual(expect.arrayContaining(Object.keys(SYMBOL)));
         // North up on the marks' centre, at a zoom that shows them all, not
         // following the boat.
@@ -98,14 +95,8 @@ test.describe('AtoNs on the chart', () => {
                 ...(elsewhere === 0 ? [] : [{ elsewhere }]),
             ];
         };
-        // Runs `look` with the chrome hidden: over the canvas it would read
-        // as drawn, and the Layers panel needs it back.
-        const canvasOnly = async (look) => {
-            const style = await page.addStyleTag({ content: CANVAS_ONLY });
-            await look();
-            await style.evaluate((el) => el.remove());
-        };
-        await canvasOnly(() => expect.poll(wrong, { timeout: 100_000, message: 'every AtoN mark drawn, and nothing else' }).toEqual([]));
+        // The Layers panel needs the chrome back between two looks.
+        await withoutChrome(page, () => expect.poll(wrong, { timeout: 100_000, message: 'every AtoN mark drawn, and nothing else' }).toEqual([]));
 
         await page.locator('.ctrl-btn:has-text("Layers")').click();
         const misc = page.locator('.section-toggle:has-text("Misc")');
@@ -113,10 +104,10 @@ test.describe('AtoNs on the chart', () => {
         const toggle = page.locator('.chart-item:has-text("AtoNs (AIS)") input[type=checkbox]');
         await expect(toggle).toBeChecked();
         await toggle.uncheck();
-        await canvasOnly(() => expect.poll(async () => (await drawnAround(page, canvas, null, [center], ZOOM, WHOLE, EDGE))[0].drawn,
+        await withoutChrome(page, () => expect.poll(async () => (await drawnAround(page, canvas, null, [center], ZOOM, WHOLE, EDGE))[0].drawn,
             { timeout: 10_000, message: 'pixels drawn with the AtoNs hidden' }).toBe(0));
         await toggle.check();
-        await canvasOnly(() => expect.poll(wrong, { timeout: 10_000, message: 'every AtoN mark back' }).toEqual([]));
+        await withoutChrome(page, () => expect.poll(wrong, { timeout: 10_000, message: 'every AtoN mark back' }).toEqual([]));
 
         await errors.assertBlazorErrorNotVisible();
         expect(errors.errors).toEqual([]);

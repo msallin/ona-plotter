@@ -4,8 +4,8 @@
 // its pixels are read where the chart projects the points (north up).
 
 import { expect } from './fixtures.js';
-import { CORS_HEADERS, screenPointOf, twoFrames } from './helpers.js';
-import { CANVAS_ONLY, drawnAround, drawnCamera, solidPng } from './glPixels.js';
+import { CORS_HEADERS, screenPointOf, twoFrames, drawnCamera } from './helpers.js';
+import { drawnAround, solidPng, withoutChrome } from './glPixels.js';
 
 /** --map-measure, the colour of the ruler's points and lines. */
 const RULER_COLOR = '#e2e8f0';
@@ -73,16 +73,11 @@ export const between = (a, b) => ({
  * of `places` (in the world nearest the view's centre: the date line), with
  * the page's chrome hidden. The chart must be north up. */
 export async function pixelsAt(page, places, color, half, tolerance = POINT_TOLERANCE) {
-    const hidden = await page.addStyleTag({ content: CANVAS_ONLY });
-    try {
-        const { longitude: centre } = await drawnCamera(page);
-        const inView = longitude => longitude - 360 * Math.round((longitude - centre) / 360);
-        const found = await drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null,
-            places.map(({ latitude, longitude }) => ({ latitude, longitude: inView(longitude), color, tolerance })), null, half, 0);
-        return found.map(f => f.colored);
-    } finally {
-        await hidden.evaluate(el => el.remove());
-    }
+    const { longitude: centre } = await drawnCamera(page);
+    const inView = longitude => longitude - 360 * Math.round((longitude - centre) / 360);
+    const found = await withoutChrome(page, () => drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null,
+        places.map(({ latitude, longitude }) => ({ latitude, longitude: inView(longitude), color, tolerance })), null, half, 0));
+    return found.map(f => f.colored);
 }
 
 /**
@@ -150,9 +145,5 @@ export async function turnTo(page, centre, zoom, bearing) {
         window.__onaMap.setCamera(lat, lon, z, b);
         window.__onaMap.endCamera();
     }, [centre.latitude, centre.longitude, zoom, bearing]);
-    await expect.poll(() => page.evaluate(() => {
-        const out = new Float64Array(4);
-        window.__onaMap.cameraInto(out);
-        return ((out[3] % 360) + 360) % 360;
-    }), { message: 'the chart turned' }).toBeCloseTo(bearing, 3);
+    await expect.poll(async () => (((await drawnCamera(page)).bearing % 360) + 360) % 360, { message: 'the chart turned' }).toBeCloseTo(bearing, 3);
 }

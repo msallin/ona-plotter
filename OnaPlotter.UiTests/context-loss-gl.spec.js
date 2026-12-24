@@ -24,14 +24,13 @@
 //     npx playwright test context-loss-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { CORS_HEADERS, collectErrors, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, collectErrors, waitForMapReady, centreOn, drawnCamera } from './helpers.js';
 import {
-    CANVAS_ONLY, STREAM, centreOn, drawnAround, drawnCamera, freshTargets, loseAndRestoreContext, relayStream, serverAtons, serverVessels, solidPng,
-    startAt, withoutRadar, withoutServerCourse,
+    CANVAS_ONLY, STREAM, drawnAround, freshTargets, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
+    solidPng, startAt, withoutRadar, withoutServerCourse,
 } from './glPixels.js';
 import { expectActiveRoute, mockRoute, openChart } from './routeScene.js';
 
-const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 const ZOOM = 14;
 const EDGE = 16;
 const BOX = 10;
@@ -60,11 +59,11 @@ test.describe('context loss on the chart', () => {
         const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
 
-        const marks = await serverAtons(request, SK_URL);
+        const marks = await serverAtons(request);
         expect(marks.length).toBeGreaterThanOrEqual(4);
         // The scene's targets are looked at too, those still in view: on a
         // stack that has run for long none is, and the spec's own stands in.
-        expect(freshTargets((await serverVessels(request, SK_URL)).targets).length).toBeGreaterThanOrEqual(5);
+        expect(freshTargets((await serverVessels(request)).targets).length).toBeGreaterThanOrEqual(5);
         const centre = {
             latitude: marks.reduce((s, m) => s + m.latitude, 0) / marks.length,
             longitude: marks.reduce((s, m) => s + m.longitude, 0) / marks.length,
@@ -232,7 +231,7 @@ test.describe('context loss on the chart', () => {
             };
 
             const everyLayerDrawn = (message, timeout) => expect.poll(
-                async () => missing(await serverVessels(request, SK_URL), await capture()),
+                async () => missing(await serverVessels(request), await capture()),
                 { timeout, message }).toEqual([]);
 
             // Everything is there before the first loss (the AtoNs arrive
