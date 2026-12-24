@@ -4,7 +4,8 @@
  * The full bootstrap.min.css is ~230 KB and the app touches a few
  * percent of its classes. The output, OnaPlotter/wwwroot/css/
  * bootstrap/bootstrap.min.css, is committed and loaded by index.html in
- * place of the vendor file, so the .NET build needs no Node step.
+ * place of the full one (scripts/vendor/bootstrap, not published), so the
+ * .NET build needs no Node step.
  *
  * Regenerate after adding a Bootstrap class to any .razor / .cs / .js
  * file, or after updating the vendor Bootstrap (from the repo root):
@@ -15,7 +16,7 @@
  * introduce one.
  */
 export default {
-    css: ['OnaPlotter/wwwroot/lib/bootstrap/dist/css/bootstrap.min.css'],
+    css: ['scripts/vendor/bootstrap/bootstrap.min.css'],
     content: [
         'OnaPlotter/**/*.razor',
         'OnaPlotter/**/*.cs',
