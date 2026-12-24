@@ -22,22 +22,24 @@ const VIEWPORTS = [
     { name: 'ipad-landscape',            width: 1194, height: 834 },
     { name: 'notebook',                  width: 1440, height: 900 },
     { name: 'helm-console',              width: 1920, height: 1200 },
-    { name: 'helm-console-big',          width: 1920, height: 1200, density: 'density-helm-console' },
-    { name: 'helm-console-big-details',  width: 1920, height: 1200, density: 'density-helm-console', expandAll: true },
+    { name: 'helm-console-big',          width: 1920, height: 1200, bigType: true },
+    { name: 'helm-console-big-details',  width: 1920, height: 1200, bigType: true, expandAll: true },
 ];
 
 test.describe('HUD layout (real data)', () => {
     for (const vp of VIEWPORTS) {
         test(`${vp.name} (${vp.width}x${vp.height})`, async ({ page }) => {
             // Same first-run dismissals as the regression spec; sidebar
-            // collapsed so the map gets the full content area; expandAll
-            // wired for the *-details variant. No mocks: data flows
+            // collapsed so the map gets the full content area; the
+            // helm-console variants' settings on. No mocks: data flows
             // straight from the real SignalK server.
-            await page.addInitScript(() => {
+            await page.addInitScript(({ bigType, expandAll }) => {
                 localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
                 localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
                 localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
-            });
+                if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
+                if (expandAll) localStorage.setItem('ona.expandAllHud.v1', 'true');
+            }, vp);
 
             await page.setViewportSize({ width: vp.width, height: vp.height });
             await page.goto('map');
@@ -53,25 +55,7 @@ test.describe('HUD layout (real data)', () => {
                 return v && !v.textContent.trim().startsWith('-');
             }, null, { timeout: 10000 }).catch(() => { /* fall through */ });
 
-            if (vp.density) {
-                await page.evaluate((cls) => {
-                    document.querySelector('.map-container')?.classList.add(cls);
-                }, vp.density);
-            }
-            if (vp.expandAll) {
-                await page.evaluate(() => {
-                    localStorage.setItem('ona.expandAllHud.v1', 'true');
-                });
-                await page.reload();
-                await page.waitForSelector('.hud-stack-tl .hud-card',
-                    { state: 'attached', timeout: 30000 });
-                if (vp.density) {
-                    await page.evaluate((cls) => {
-                        document.querySelector('.map-container')?.classList.add(cls);
-                    }, vp.density);
-                }
-                await page.waitForTimeout(800);
-            }
+            if (vp.bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
 
             // Settle map tiles + Blazor render.
             await page.waitForTimeout(1500);
