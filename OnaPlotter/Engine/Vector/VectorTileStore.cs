@@ -10,7 +10,8 @@ public enum VectorTileState : byte
     Queued,
     /// <summary>The tile in work.</summary>
     Decoding,
-    /// <summary>Put aside at a large polygon until the camera rests.</summary>
+    /// <summary>The tile in work, stopped at a large polygon until the camera
+    /// rests.</summary>
     Parked,
     /// <summary>Its records are with the scene.</summary>
     Ready,
@@ -31,8 +32,9 @@ public sealed class VectorTileEntry
 
     public TileKey Key { get; }
 
-    /// <summary>The frame's request id.</summary>
-    public int Id { get; }
+    /// <summary>The frame's request id; <see cref="VectorTileStore.NoId"/>
+    /// after <see cref="VectorTileStore.ForgetIds"/>.</summary>
+    public int Id { get; internal set; }
 
     public VectorTileState State { get; internal set; }
 
@@ -54,12 +56,24 @@ public sealed class VectorTileEntry
 /// It decides which tile is decoded next. The records are not here: the scene
 /// has them.
 ///
+/// <para>When the GPU context is lost the map frame forgets its request ids
+/// and asks for its tiles again under new ones, while the store's bytes and
+/// the scene's records are still good: <see cref="ForgetIds"/>, then
+/// <see cref="Rekey"/> for each tile asked for, which spares its fetch, and
+/// <see cref="FreeUnclaimed"/> for those it did not ask for any more. A
+/// replaced source needs none of this: its tiles are asked for under their
+/// own key from the start.</para>
+///
 /// <para>The map frame may drop a tile at any time
 /// (<see cref="Cancel"/>, <see cref="Free"/>), also the one in work; what is
 /// reported about it afterwards is ignored. Not thread safe.</para>
 /// </summary>
 public sealed class VectorTileStore
 {
+    /// <summary>The id of a tile the frame has not asked for again; its own
+    /// start at 1.</summary>
+    public const int NoId = 0;
+
     private readonly Func<TileKey, bool> _isVisible;
     private readonly ArrayPool<byte> _pool;
     private readonly Dictionary<TileKey, VectorTileEntry> _byKey = [];
@@ -98,6 +112,7 @@ public sealed class VectorTileStore
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(length, bytes.Length);
+        ArgumentOutOfRangeException.ThrowIfEqual(id, NoId);
         if (_byKey.ContainsKey(key) || _byId.ContainsKey(id))
         {
             _pool.Return(bytes);
@@ -111,25 +126,28 @@ public sealed class VectorTileStore
         return true;
     }
 
-    /// <summary>The tile to work on now: the one in work, which is not
-    /// broken off for another; else one on screen before one near it, and
-    /// the first come of those. While the camera is busy, parked tiles wait.
-    /// Null when there is none.</summary>
+    /// <summary>The tile to work on now: the one in work, which is never
+    /// broken off for another, as the builder would have to start it over;
+    /// else one on screen before one near it, and the first come of those.
+    /// While the camera is busy a parked tile holds up the others too: tiles
+    /// have such polygons rarely, and gestures are short. A tile without an id has nobody to report to and waits for one. Null
+    /// when there is none.</summary>
     public VectorTileEntry? PickNext(bool cameraBusy)
     {
         VectorTileEntry? visible = null, first = null;
         foreach (var entry in _undecoded)
         {
             if (entry.State == VectorTileState.Decoding) return entry;
-            if (visible is not null || cameraBusy && entry.State == VectorTileState.Parked) continue;
+            if (entry.State == VectorTileState.Parked) return cameraBusy ? null : entry;
+            if (visible is not null || entry.Id == NoId) continue;
             first ??= entry;
             if (_isVisible(entry.Key)) visible = entry;
         }
         return visible ?? first;
     }
 
-    /// <summary>Work on the tile starts, or goes on after it was
-    /// parked.</summary>
+    /// <summary>Work on the tile starts, or goes on after it was parked
+    /// (with what the builder has of it).</summary>
     /// <exception cref="InvalidOperationException">Another tile is in
     /// work.</exception>
     public void MarkDecoding(TileKey key)
@@ -137,17 +155,17 @@ public sealed class VectorTileStore
         if (!TryGetUndecoded(key, out var entry)) return;
         foreach (var other in _undecoded)
         {
-            if (other != entry && other.State == VectorTileState.Decoding)
+            if (other != entry && other.State != VectorTileState.Queued)
                 throw new InvalidOperationException($"{other.Key} is still in work");
         }
         entry.State = VectorTileState.Decoding;
     }
 
-    /// <summary>The tile is put aside at a large polygon. A builder that
-    /// takes another in the meantime starts this one over later.</summary>
+    /// <summary>The builder stopped the tile in work at a large polygon
+    /// (<see cref="TileGeometryBuilder.IsParked"/>).</summary>
     public void MarkParked(TileKey key)
     {
-        if (TryGetUndecoded(key, out var entry)) entry.State = VectorTileState.Parked;
+        if (TryGetUndecoded(key, out var entry) && entry.State == VectorTileState.Decoding) entry.State = VectorTileState.Parked;
     }
 
     /// <summary>The scene has the tile's records; its buffer goes
@@ -175,6 +193,42 @@ public sealed class VectorTileStore
 
     /// <summary>Forgets a tile; false for one it does not have.</summary>
     public bool Free(TileKey key) => _byKey.TryGetValue(key, out var entry) && Forget(entry);
+
+    /// <summary>The frame forgot its ids: every tile stays, with
+    /// <see cref="NoId"/>. The one in work goes back to the queue, so the
+    /// builder may take another.</summary>
+    public void ForgetIds()
+    {
+        _byId.Clear();
+        foreach (var entry in _byKey.Values) entry.Id = NoId;
+        foreach (var entry in _undecoded)
+        {
+            entry.State = VectorTileState.Queued;
+        }
+    }
+
+    /// <summary>The frame asked for a tile under a new id. False for one it
+    /// does not have, which must be fetched, and for an id another tile
+    /// has.</summary>
+    public bool Rekey(TileKey key, int id)
+    {
+        if (id == NoId || !_byKey.TryGetValue(key, out var entry)) return false;
+        if (_byId.TryGetValue(id, out var holder)) return holder == entry;
+        if (entry.Id != NoId) _byId.Remove(entry.Id);
+        entry.Id = id;
+        _byId.Add(id, entry);
+        return true;
+    }
+
+    /// <summary>Forgets the tiles still without an id and adds their keys to
+    /// <paramref name="freed"/>, for their records to go too.</summary>
+    public void FreeUnclaimed(List<TileKey> freed)
+    {
+        ArgumentNullException.ThrowIfNull(freed);
+        int from = freed.Count;
+        foreach (var entry in _byKey.Values) if (entry.Id == NoId) freed.Add(entry.Key);
+        for (int i = from; i < freed.Count; i++) Free(freed[i]);
+    }
 
     public bool TryGet(TileKey key, [MaybeNullWhen(false)] out VectorTileEntry entry) => _byKey.TryGetValue(key, out entry);
 
