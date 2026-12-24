@@ -878,7 +878,7 @@ spoke). Heading: north-up needs a true heading
 COG or 0); per spoke the opt-in wire bearing, else angle + heading, else the
 wire bearing, else the spoke is not painted. The stream reports its
 `SpokeStreamState` (`connecting`, `live`, `stale`, `closed`, `noHeading`,
-`noFix`, `dropped`, and `noGpu`, a picture the GPU made no room for, shown as
+`noFix`, and `noGpu`, a picture the GPU made no room for, shown as
 NO OVERLAY); 5 s without spokes or a socket close clears the picture. A socket
 that stays silent for 30 s (accepted, or stuck in its handshake) is replaced
 at once, never backed off; a socket the server closes backs off, except a 1008
