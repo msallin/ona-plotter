@@ -124,6 +124,30 @@ public class MapPageResourcesTests
     }
 
     [Test]
+    public async Task A_Change_To_The_Active_Route_Draws_It_Once()
+    {
+        await using var page = new MapPageFixture();
+        page.Routes.Routes.AddRange([Route("r1", "Harbour", 8.0), Route("r2", "Bay", 8.1)]);
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1", "r2" };
+        await page.RenderAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+            ("navigation.course.activeRoute", """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        await page.Until(() => page.CallsFor("r1") is [.., "RemoveRoute"] && page.Calls.ContainsKey("SetActiveRoute"));
+        var before = await page.Cut.InvokeAsync(() =>
+            (Active: page.Calls["SetActiveRoute"], Saved: page.CallsFor("r1").Count, Other: page.CallsFor("r2").Count));
+
+        // r2, which is not active, tells when both changes went through.
+        await page.Cut.InvokeAsync(() =>
+        {
+            page.Resources.HandleResourceDelta("routes", "r1", RouteJson("Marina", 8.05));
+            page.Resources.HandleResourceDelta("routes", "r2", RouteJson("Atoll", 8.15));
+        });
+        await page.Until(() => page.CallsFor("r2").Count > before.Other && page.Calls["SetActiveRoute"] > before.Active);
+
+        await Assert.That(await page.Cut.InvokeAsync(() => page.CallsFor("r1").Skip(before.Saved).Contains("UpdateRoute"))).IsFalse();
+    }
+
+    [Test]
     public async Task A_Waypoint_Deleted_While_The_Page_Draws_Its_First_Snapshot_Is_Taken_Off_After_It()
     {
         await using var page = new MapPageFixture();
