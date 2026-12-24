@@ -613,7 +613,7 @@ set 1 active again before the next batch.
   `IsLightTheme()` (§5.3). `PrefersReducedMotion()` reads the system's
   `prefers-reduced-motion` (§10.1).
 - The texture calls (§5.4): `MaxTextureSize()`,
-  `CreateTexture(texture, width, height, format, filter)` (bool),
+  `CreateTexture(texture, width, height, format)` (bool),
   `UpdateTextureRows(texture, firstRow, rowCount, pixels)` and
   `FreeTexture(texture)`.
 - `SetSlotColorMatrix(slot, chain)` (§5.5), which owners reach through
@@ -626,7 +626,7 @@ set 1 active again before the next batch.
 - `GlInteropParityTests` matches the `[JSImport]` names and arities against
   the JS exports, and the `[JSExport]`s against the renderer's `net.` calls,
   both ways; and the numbers both sides share: `TextureFormat`,
-  `TextureFilter`, the `SceneSlot` count, the colour matrix length, its
+  the `SceneSlot` count, the colour matrix length, its
   stage count and
   identity, the texture units and the quad texture values.
 
@@ -884,10 +884,10 @@ set 1 active again before the next batch.
   external-picture layer. It is generic: the bridge knows sizes, formats
   and rows, never what they mean. The tile pool and the atlases are
   separate and keep their units (§4.5).
-- **Formats and filters.** `TextureFormat.Rgba8` (4 bytes a texel,
+- **Formats.** `TextureFormat.Rgba8` (4 bytes a texel,
   premultiplied alpha, as the renderer composites) or `R8` (1 byte, read
-  as red: an index or a level a shader looks up); `TextureFilter.Nearest`
-  or `Linear`. Both clamp at the edges, with no mipmaps. Storage is
+  as red: an index or a level a shader looks up). Both are
+  sampled at the nearest texel and clamp at the edges, with no mipmaps. Storage is
   immutable (`texStorage2D`) and starts at 0.
 - **Ids.** `GpuTexture.Id`, from 1, chosen in C# and never reused in the
   app, so a stale id never names another owner's texture.
@@ -916,8 +916,8 @@ set 1 active again before the next batch.
   format follows the storage (RED for R8, RGBA for RGBA8). Rows outside
   the texture or a length that does not match throw on both sides; a
   texture the renderer does not hold is a no-op.
-- **Owners** use `GpuTexture(bridge, health, width, height, format,
-  filter)`, made after the host's `Mount` (before it, and after the
+- **Owners** use `GpuTexture(bridge, health, width, height,
+  format)`, made after the host's `Mount` (before it, and after the
   renderer is gone, `MaxTextureSize()` answers 0 and the constructor
   throws `InvalidOperationException`). Each frame, before uploading:
   `EnsureCreated()` true means the texture is new and clear, so upload

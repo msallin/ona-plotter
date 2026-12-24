@@ -14,16 +14,6 @@ public enum TextureFormat
     R8 = 1,
 }
 
-/// <summary>How a <see cref="GpuTexture"/> is sampled between texels; both
-/// clamp at the edges and have no mipmaps.</summary>
-public enum TextureFilter
-{
-    /// <summary>The nearest texel: indices, lookup tables, cells.</summary>
-    Nearest = 0,
-    /// <summary>Bilinear: pictures.</summary>
-    Linear = 1,
-}
-
 /// <summary>
 /// One GPU texture an engine layer owns and fills itself, row by row: the
 /// generic primitive under the radar picture and any later data or
@@ -63,16 +53,14 @@ public sealed class GpuTexture : IDisposable
 
     /// <exception cref="ArgumentOutOfRangeException">A side under 1 or over
     /// the GPU's <see cref="IGlBridge.MaxTextureSize"/>, or an unknown
-    /// format or filter.</exception>
+    /// format.</exception>
     /// <exception cref="InvalidOperationException">No renderer answers a
     /// texture size (before the mount, or after it is gone).</exception>
-    public GpuTexture(IGlBridge bridge, IMapEngineHealth health, int width, int height, TextureFormat format,
-        TextureFilter filter)
+    public GpuTexture(IGlBridge bridge, IMapEngineHealth health, int width, int height, TextureFormat format)
     {
         ArgumentNullException.ThrowIfNull(bridge);
         ArgumentNullException.ThrowIfNull(health);
         if (!Enum.IsDefined(format)) throw new ArgumentOutOfRangeException(nameof(format), format, "no such texture format");
-        if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter), filter, "no such texture filter");
         int max = bridge.MaxTextureSize();
         if (max < 1) throw new InvalidOperationException("no renderer answers a texture size: make the texture after the mount");
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
@@ -84,7 +72,6 @@ public sealed class GpuTexture : IDisposable
         Width = width;
         Height = height;
         Format = format;
-        Filter = filter;
         Id = Interlocked.Increment(ref s_lastId);
         _onContextLost = OnContextLost;
         health.ContextLost += _onContextLost;
@@ -98,8 +85,6 @@ public sealed class GpuTexture : IDisposable
     public int Height { get; }
 
     public TextureFormat Format { get; }
-
-    public TextureFilter Filter { get; }
 
     /// <summary>Bytes per texel of <see cref="Format"/>.</summary>
     public int BytesPerTexel => BytesPer(Format);
@@ -131,7 +116,7 @@ public sealed class GpuTexture : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (IsResident) return false;
-        if (!_bridge.CreateTexture(Id, Width, Height, Format, Filter)) return false;
+        if (!_bridge.CreateTexture(Id, Width, Height, Format)) return false;
         IsResident = true;
         return true;
     }

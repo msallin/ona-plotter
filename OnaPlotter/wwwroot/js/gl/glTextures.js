@@ -28,9 +28,6 @@ import { UNIT_TEXTURES } from './glPrograms.js';
 /** TextureFormat (Engine/Render/GpuTexture.cs). */
 export const FORMAT_RGBA8 = 0;
 export const FORMAT_R8 = 1;
-/** TextureFilter. */
-export const FILTER_NEAREST = 0;
-export const FILTER_LINEAR = 1;
 
 /** Bytes per texel of a format, or 0 for none. */
 export function bytesPerTexel(format) {
@@ -67,21 +64,20 @@ export function createTextureStore(gl, maxSize) {
         /**
          * Makes texture `id` (replacing one it holds), clear, with immutable
          * storage. False, and nothing made, for a side outside 1..maxSize,
-         * an unknown format or filter, a lost context, or storage the GPU
+         * an unknown format, a lost context, or storage the GPU
          * has no memory for.
          */
-        create(id, width, height, format, filter) {
+        create(id, width, height, format) {
             const bpp = bytesPerTexel(format);
-            if (gl.isContextLost() || bpp === 0 || (filter !== FILTER_NEAREST && filter !== FILTER_LINEAR)
+            if (gl.isContextLost() || bpp === 0
                 || !(width >= 1 && width <= maxSize && height >= 1 && height <= maxSize)
                 || !Number.isInteger(width) || !Number.isInteger(height)) return false;
             const old = textures.get(id);
             if (old) drop(id, old);
             const entry = { texture: gl.createTexture(), width, height, format, bpp };
             bind(entry);
-            const sample = filter === FILTER_LINEAR ? gl.LINEAR : gl.NEAREST;
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, sample);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, sample);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
             // WebGL clears immutable storage to 0 before first use. A large

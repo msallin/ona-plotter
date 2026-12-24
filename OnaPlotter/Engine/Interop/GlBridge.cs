@@ -151,8 +151,8 @@ internal sealed partial class GlBridge : IGlBridge
 
     public int MaxTextureSize() => MaxTextureSizeJs(_renderer);
 
-    public bool CreateTexture(int texture, int width, int height, TextureFormat format, TextureFilter filter) =>
-        CreateTextureJs(_renderer, texture, width, height, (int)format, (int)filter);
+    public bool CreateTexture(int texture, int width, int height, TextureFormat format) =>
+        CreateTextureJs(_renderer, texture, width, height, (int)format);
 
     public void UpdateTextureRows(int texture, int firstRow, int rowCount, ReadOnlySpan<byte> pixels) =>
         UpdateTextureRowsJs(_renderer, texture, firstRow, rowCount, Writable(pixels));
@@ -275,7 +275,7 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial int MaxTextureSizeJs(int renderer);
 
     [JSImport("createTexture", ModuleName)]
-    private static partial bool CreateTextureJs(int renderer, int texture, int width, int height, int format, int filter);
+    private static partial bool CreateTextureJs(int renderer, int texture, int width, int height, int format);
 
     [JSImport("updateTextureRows", ModuleName)]
     private static partial void UpdateTextureRowsJs(int renderer, int texture, int firstRow, int rowCount,
