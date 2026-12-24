@@ -64,77 +64,45 @@ public class ColregsFuzzTests
     }
 
     [Test]
-    public async Task Classify_NaNInputs_AlwaysIndeterminate()
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    [Arguments(double.NegativeInfinity)]
+    public async Task Classify_ANonFiniteInput_IsIndeterminate(double bad)
     {
         var rng = new Random(Seed ^ 1);
-        for (int i = 0; i < 500; i++)
+        for (int i = 0; i < 400; i++)
         {
-            int pick = rng.Next(8);
             double[] args = [
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
                 rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
                 rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
             ];
-            args[pick] = double.NaN;
+            args[i % args.Length] = bad;
             var r = Colregs.Classify(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
-            await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
-            await Assert.That(r.Role).IsEqualTo(Colregs.Role.None);
+            if (r.Category != Colregs.Category.Indeterminate || r.Role != Colregs.Role.None)
+                Assert.Fail($"{r.Category}, {r.Role} with input {i % args.Length} = {bad}");
         }
+        await Task.CompletedTask;
     }
 
     [Test]
-    public async Task Classify_InfiniteInputs_AlwaysIndeterminate()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Classify_AStationaryVessel_IsIndeterminate(bool own)
     {
-        var rng = new Random(Seed ^ 2);
-        for (int i = 0; i < 500; i++)
-        {
-            int pick = rng.Next(8);
-            double sign = rng.Next(2) == 0 ? -1.0 : 1.0;
-            double[] args = [
-                rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
-                rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
-            ];
-            args[pick] = sign * double.PositiveInfinity;
-            var r = Colregs.Classify(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
-            await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
-        }
-    }
-
-    [Test]
-    public async Task Classify_OwnStationary_AlwaysIndeterminate()
-    {
-        // The COLREGS rules assume both vessels are under way with
-        // steerage. A drifting own-boat must NOT be labelled "Stand-on"
-        // by being-overtaken logic, and a stationary target must NOT
-        // pin its own duty as "Give-way". Pin the Indeterminate exit.
+        // The rules assume that both vessels are under way: a drifting boat
+        // must not be named stand-on because it is being overtaken, and a
+        // stationary target must not pin a duty.
         var rng = new Random(Seed ^ 3);
         for (int i = 0; i < 500; i++)
         {
-            // Make own stationary; target moving fast.
+            double moving = 5.0 + rng.NextDouble() * MaxSogMs;
             var r = Colregs.Classify(
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, 0.05,    // < 0.1
+                rng.NextDouble() * Math.PI * 2.0, own ? 0.05 : moving,
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, 5.0 + rng.NextDouble() * MaxSogMs);
-            await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
-        }
-    }
-
-    [Test]
-    public async Task Classify_TargetStationary_AlwaysIndeterminate()
-    {
-        // Symmetric to the previous test.
-        var rng = new Random(Seed ^ 4);
-        for (int i = 0; i < 500; i++)
-        {
-            var r = Colregs.Classify(
-                rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, 5.0 + rng.NextDouble() * MaxSogMs,
-                rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, 0.05);
+                rng.NextDouble() * Math.PI * 2.0, own ? moving : 0.05);
             await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
         }
     }

@@ -760,32 +760,19 @@ public class AlarmPublisherTests
     }
 
     [Test]
-    public async Task SilencedNotificationWithOtherId_Ignored()
-    {
-        // A stale silenced notification (an id from before an escalation,
-        // or another plotter's own alarm on the same path) must not mute
-        // the alarm this plotter currently owns.
-        var mgr = new StubAlarmManager();
-        var store = new ServerNotificationStore();
-        await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
-
-        mgr.Set(Shallow());
-        store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
-            id: "someone-else", status: SilencedStatus());
-
-        await Assert.That(mgr.Muted).IsEmpty();
-    }
-
-    [Test]
-    public async Task UnsilencedEchoOfOwnNotification_Ignored()
+    // A stale silenced one (an id from before an escalation, or another
+    // plotter's alarm on the same path) must not mute the alarm owned now.
+    [Arguments("someone-else", true)]
+    [Arguments("id-1", false)] // the echo of the own alarm
+    public async Task ANotification_ThatDoesNotSilenceTheOwnAlarm_IsIgnored(string id, bool silenced)
     {
         var mgr = new StubAlarmManager();
         var store = new ServerNotificationStore();
         await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
-
         mgr.Set(Shallow());
+
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
-            id: "id-1", status: SilencedStatus() with { Silenced = false });
+            id: id, status: SilencedStatus() with { Silenced = silenced });
 
         await Assert.That(mgr.Muted).IsEmpty();
     }

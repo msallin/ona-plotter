@@ -67,32 +67,15 @@ public class WaypointApproachAlarmRuleTests
     }
 
     [Test]
-    public async Task Outside_Radius_No_Alarm()
+    [Arguments(200.0, 50.0, false)]
+    [Arguments(75.0, 100.0, true)]
+    [Arguments(75.0, 40.0, false)] // the same distance, a smaller circle: no cap or floor of ours
+    public async Task TheServersArrivalCircle_IsTheThreshold(double distanceMeters, double radiusMeters, bool alarms)
     {
         var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
-        var nav = BuildNav(47.4, 8.5, distMeters: 200);
-        await Assert.That(rule.Check(Ctx(nav))).IsNull();
-    }
+        var nav = BuildNav(47.4, 8.5, distanceMeters, radiusMeters);
 
-    [Test]
-    public async Task Server_Arrival_Circle_Drives_Threshold()
-    {
-        // Server publishes 100m arrival circle. Boat is 75m out -
-        // inside the circle. Rule fires.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
-        var nav = BuildNav(47.4, 8.5, distMeters: 75, radiusMeters: 100);
-        await Assert.That(rule.Check(Ctx(nav))).IsNotNull();
-    }
-
-    [Test]
-    public async Task Outside_Server_Arrival_Circle_No_Alarm()
-    {
-        // Same boat, smaller server circle (40m): boat is now OUTSIDE,
-        // alarm does not fire. The threshold tracks the server's value
-        // exactly - no client cap, no client floor.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
-        var nav = BuildNav(47.4, 8.5, distMeters: 75, radiusMeters: 40);
-        await Assert.That(rule.Check(Ctx(nav))).IsNull();
+        await Assert.That(rule.Check(Ctx(nav)) is not null).IsEqualTo(alarms);
     }
 
     [Test]

@@ -104,7 +104,11 @@ public class ServerNotificationStoreTests
     [Arguments("alarm", AlarmSeverity.Danger)]
     [Arguments("warn", AlarmSeverity.Warn)]
     [Arguments("alert", AlarmSeverity.Warn)]
-    public async Task SeverityMapping_ActiveSignalKStates(string state, AlarmSeverity expected)
+    [Arguments("Alarm", AlarmSeverity.Danger)]
+    [Arguments("WARN", AlarmSeverity.Warn)]
+    [Arguments("NOMINAL", null)]
+    [Arguments("Normal", null)]
+    public async Task SeverityMapping_ActiveStates_InAnyCase(string state, AlarmSeverity? expected)
     {
         await Assert.That(ServerNotificationStore.MapSeverity(state)).IsEqualTo(expected);
     }
@@ -120,16 +124,6 @@ public class ServerNotificationStoreTests
         // SignalK's "nominal" and "normal" both mean "no alarm". Mapping
         // nominal to Danger raised a klaxon for a healthy sensor.
         await Assert.That(ServerNotificationStore.MapSeverity(state)).IsNull();
-    }
-
-    [Test]
-    [Arguments("NOMINAL", null)]
-    [Arguments("Normal", null)]
-    [Arguments("Alarm", AlarmSeverity.Danger)]
-    [Arguments("WARN", AlarmSeverity.Warn)]
-    public async Task SeverityMapping_IsCaseInsensitive(string state, AlarmSeverity? expected)
-    {
-        await Assert.That(ServerNotificationStore.MapSeverity(state)).IsEqualTo(expected);
     }
 
     [Test]

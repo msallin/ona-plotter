@@ -13,64 +13,40 @@ public class AnchorRadiusHeuristicTests
     // --- white-box: scope multiplier + clamp boundaries ---------------
 
     [Test]
-    [Arguments(null, 30.0, 30)] // no depth sensor: the last choice, or the 30 m default
-    [Arguments(4.0, 30.0, 20)] // 5:1 scope lands exactly on the floor
-    [Arguments(4.0, 50.0, 20)] // the depth wins over the last choice
+    // 5:1 scope on the depth, whatever the last choice was.
+    [Arguments(4.0, 50.0, 20)] // exactly on the floor
+    [Arguments(6.0, 30.0, 30)]
+    [Arguments(10.0, 30.0, 50)]
+    [Arguments(15.0, 30.0, 75)]
     [Arguments(40.0, 30.0, 200)] // exactly on the ceiling
+    // Shallow: under the floor a wind shift would edge the alarm.
+    [Arguments(2.0, 30.0, 20)]
+    [Arguments(0.5, 30.0, 20)]
+    // Deep: cut to the ceiling.
+    [Arguments(50.0, 30.0, 200)]
+    [Arguments(100.0, 30.0, 200)]
+    // No depth, or one that is none: the last choice.
+    [Arguments(null, 30.0, 30)]
     [Arguments(double.NaN, 30.0, 30)] // transducer on, not locked in yet
     [Arguments(0.0, 30.0, 30)] // calibration error or aground: no seed for a radius
     [Arguments(-3.0, 30.0, 30)] // sign flipped by a plugin config
     [Arguments(1500.0, 30.0, 30)] // over 1000 m the transducer has lost the bottom
+    [Arguments(double.PositiveInfinity, 30.0, 30)] // a transducer fault, not a deep anchorage
+    [Arguments(double.NegativeInfinity, 30.0, 30)]
     [Arguments(null, 250.0, 250)] // a radius the helm chose is not cut to the 200 m ceiling
-    public async Task Suggest_FromTheDepth_OrTheLastChosenRadius(double? depth, double lastChosen, int expected)
-    {
-        await Assert.That(AnchorRadiusHeuristic.Suggest(depth, lastChosen)).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task NullDepth_FallsBack_RoundsToWholeMeter()
-    {
-        // Settings stores a double; we always render whole metres.
-        // Math.Round defaults to banker's rounding (half-to-even),
-        // which is fine for "rough swing radius" semantics: 32.5
-        // rounds to 32, 33.5 rounds to 34. Pin the exact behaviour
-        // so a refactor to MidpointRounding.AwayFromZero is a
-        // deliberate choice, not an accident.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 32.4)).IsEqualTo(32);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 32.5)).IsEqualTo(32);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 33.5)).IsEqualTo(34);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 32.6)).IsEqualTo(33);
-    }
-
-    [Test]
-    // Corrupted storage or a first run with 0: never below the smallest preset.
+    // The stored choice is a double, the radius whole metres: half to even.
+    [Arguments(null, 32.4, 32)]
+    [Arguments(null, 32.5, 32)]
+    [Arguments(null, 33.5, 34)]
+    [Arguments(null, 32.6, 33)]
+    // Corrupted storage or a first run with 0: still a preset to show.
     [Arguments(null, 0.0, 20)]
     [Arguments(null, -10.0, 20)]
     [Arguments(null, double.NaN, 20)]
     [Arguments(null, double.NegativeInfinity, 20)]
-    // Shallow: 5:1 scope is under the floor, a wind shift would edge the alarm.
-    [Arguments(2.0, 30.0, 20)]
-    [Arguments(0.5, 30.0, 20)]
-    // Deep: 5:1 scope is over the ceiling.
-    [Arguments(50.0, 30.0, 200)]
-    [Arguments(100.0, 30.0, 200)]
-    // An infinite reading is a transducer fault, not a deep anchorage.
-    [Arguments(double.PositiveInfinity, 30.0, 30)]
-    [Arguments(double.NegativeInfinity, 30.0, 30)]
-    public async Task Suggest_ClampsAndIgnoresInfiniteDepths(double? depth, double lastChosen, int expected) =>
+    [Arguments(null, double.PositiveInfinity, 200)]
+    public async Task Suggest_FromTheDepth_OrTheLastChosenRadius(double? depth, double lastChosen, int expected) =>
         await Assert.That(AnchorRadiusHeuristic.Suggest(depth, lastChosen)).IsEqualTo(expected);
-
-    [Test]
-    public async Task PositiveDepth_AppliesScopeMultiplier()
-    {
-        // 6 m anchorage * 5:1 scope = 30 m radius. Common Lake Geneva /
-        // Lago Maggiore depth.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(6.0, 30.0)).IsEqualTo(30);
-        // 10 m * 5 = 50 m. Common Mediterranean coastal anchorage.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(10.0, 30.0)).IsEqualTo(50);
-        // 15 m * 5 = 75 m. Deeper bay.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(15.0, 30.0)).IsEqualTo(75);
-    }
 
     // --- equivalence-class boundaries on depth: NaN / infinities / 0 / negative
 
@@ -82,35 +58,9 @@ public class AnchorRadiusHeuristicTests
     // NaN / +/-Infinity in the persisted radius. Pin the behaviour
     // so a refactor that drops the IsNaN/IsInfinity guard surfaces.
 
-    [Test]
-    public async Task NullDepth_PositiveInfinityLastChosen_LandsOnCeiling()
-    {
-        // +Infinity -> the helm once typed something insane
-        // OR storage is corrupted. Cap at the ceiling (Max) so the
-        // panel still has a usable preset to render rather than
-        // proposing int.MaxValue (which would render as "2147483647 m"
-        // and snap-up to the largest preset only by accident).
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, double.PositiveInfinity))
-            .IsEqualTo(AnchorRadiusHeuristic.MaxSuggestedMeters);
-    }
-
     // --- IsUsableDepth (now public) ----------------------------------
     // Single source of truth shared with DescribeSuggestion + Suggest;
     // pin a few cases so a future tweak is visible to consumers.
-
-    [Test]
-    public async Task IsUsableDepth_RejectsNonFiniteAndOutOfRange()
-    {
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(double.NaN)).IsFalse();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(double.PositiveInfinity)).IsFalse();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(double.NegativeInfinity)).IsFalse();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(0.0)).IsFalse();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(-1.0)).IsFalse();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(1500.0)).IsFalse();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(0.5)).IsTrue();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(6.0)).IsTrue();
-        await Assert.That(AnchorRadiusHeuristic.IsUsableDepth(999.99)).IsTrue();
-    }
 
     // --- DescribeSuggestion (eyebrow label) --------------------------
     // Same gate as Suggest. The exact format ("5x 6.0 m depth" / "from

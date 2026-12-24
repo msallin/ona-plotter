@@ -162,15 +162,18 @@ public class WindShiftAlarmRuleTests
     }
 
     [Test]
-    public async Task Missing_Tws_Path_Bypasses_Gate()
+    [Arguments(false)] // the server does not publish environment.wind.speedTrue
+    [Arguments(true)] // or publishes only null: never live, so not "becalmed" either
+    public async Task Without_Any_Tws_The_Gate_Is_Bypassed(bool publishesNull)
     {
-        // Server doesn't publish environment.wind.speedTrue - the gate
-        // must not silently suppress every shift on those installs. The
-        // rule falls back to its un-gated behaviour.
         var rule = new WindShiftAlarmRule();
         var t0 = DateTime.UtcNow;
         rule.Check(Ctx(NavWithTwd(90), t0, minTws: 3));
-        var alarm = rule.Check(Ctx(NavWithTwd(120), t0.AddMinutes(5), minTws: 3));
+        var nav = NavWithTwd(120);
+        if (publishesNull) nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
+
+        var alarm = rule.Check(Ctx(nav, t0.AddMinutes(5), minTws: 3));
+
         await Assert.That(alarm).IsNotNull();
     }
 
@@ -201,24 +204,6 @@ public class WindShiftAlarmRuleTests
         // sample - no alarm against the pre-null anchor.
         var rearmed = rule.Check(Ctx(NavWithTwd(140, twsKn: 8.0), t0.AddMinutes(10), minTws: 3));
         await Assert.That(rearmed).IsNull();
-    }
-
-    [Test]
-    public async Task Null_Tws_Without_Prior_Live_Bypasses_Gate()
-    {
-        // Same scenario as Missing_Tws_Path_Bypasses_Gate but with
-        // an explicit null on the second tick instead of just absent.
-        // The rule has never seen TWS go live, so the null reads as
-        // "this server doesn't publish TWS" rather than "becalmed";
-        // the bypass keeps installs without TWS publishing from
-        // losing every wind-shift alarm under a >0 minTws setting.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90), t0, minTws: 3));
-        var nav = NavWithTwd(120);
-        nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
-        var alarm = rule.Check(Ctx(nav, t0.AddMinutes(5), minTws: 3));
-        await Assert.That(alarm).IsNotNull();
     }
 
     [Test]
