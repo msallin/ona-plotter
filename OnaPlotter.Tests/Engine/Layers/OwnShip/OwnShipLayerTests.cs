@@ -37,7 +37,7 @@ public class OwnShipLayerTests
     private static readonly Rgba Port = new(239, 68, 68, 255);
     private static readonly Rgba Ring = new(136, 136, 136, 255);
 
-    internal sealed class Rig
+    internal sealed class Rig : ChartRig
     {
         public Rig(double lat = Lat, double lon = Lon, int zoom = 14)
         {
@@ -53,12 +53,10 @@ public class OwnShipLayerTests
             Bridge.Frame();
         }
 
-        public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<OwnShipLayerTests> Log { get; } = new();
         public GlMapEngineSession Session { get; }
         public OwnShipLayer Layer => (OwnShipLayer)((OnaPlotter.Engine.Layers.Radar.RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
-        public GlEngineHost Host => Session.Host!;
-        public MapCamera Camera => Host.Camera;
+        public override GlEngineHost Host => Session.Host!;
 
         public void Apply(FramePayload frame) => Session.Controls.ApplyFrameAsync(frame).GetAwaiter().GetResult();
 
@@ -69,36 +67,11 @@ public class OwnShipLayerTests
             for (int i = 0; i < frames; i++) Bridge.StrayFrame(stepMs);
         }
 
-        public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
-        public float[] Records(BatchHandle batch) => Bridge.Batches.TryGetValue(batch.Value, out var b) ? b.Records : [];
-        public int Lines(BatchHandle batch) => Records(batch).Length / LineRecord.Floats;
-
-        public float[] Line(BatchHandle batch, int i) => Records(batch).AsSpan(i * LineRecord.Floats, LineRecord.Floats).ToArray();
-        public float[] Quad(BatchHandle batch, int i) => Records(batch).AsSpan(i * QuadRecord.Floats, QuadRecord.Floats).ToArray();
-
-        /// <summary>Where a record's point lands on screen.</summary>
-        public ScreenPoint On(BatchHandle batch, int i, int floats, int x, int y)
-        {
-            var b = Bridge.Batches[batch.Value];
-            var r = b.Records.AsSpan(i * floats);
-            return Camera.WorldToScreen(new WorldPoint(b.Origin.X + r[x], b.Origin.Y + r[y]));
-        }
-
-        public ScreenPoint LineStart(BatchHandle batch, int i) => On(batch, i, LineRecord.Floats, LineRecord.X0, LineRecord.Y0);
-        public ScreenPoint LineEnd(BatchHandle batch, int i) => On(batch, i, LineRecord.Floats, LineRecord.X1, LineRecord.Y1);
-        public ScreenPoint QuadAt(BatchHandle batch, int i) => On(batch, i, QuadRecord.Floats, QuadRecord.X, QuadRecord.Y);
-
         public ScreenPoint ScreenOf(double lat, double lon) => Camera.WorldToScreen(WorldWrap.NearView(Projection.ToWorld(lat, lon), Camera));
 
-        /// <summary>The sprite a quad draws, read back from the fake atlas's
-        /// layout (sprite i at ((i % 32) * 32, (i / 32) * 32) in 1024).</summary>
-        public SpriteShape SpriteOf(ReadOnlySpan<float> quad)
-        {
-            int i = (int)Math.Round(quad[QuadRecord.V0] * 32) * 32 + (int)Math.Round(quad[QuadRecord.U0] * 32);
-            return (SpriteShape)(int)Bridge.AtlasSprites[i * SpriteSpec.Stride];
-        }
+        public SpriteShape SpriteOf(ReadOnlySpan<float> quad) => (SpriteShape)(int)SpriteSpecOf(quad)[0];
 
-        public PlacedLabel[] Placed => Host.Labels!.Placed.ToArray().Where(p => ReferenceEquals(p.Source, Layer)).ToArray();
+        public PlacedLabel[] Placed => PlacedFor(Layer);
 
         public ILabelSource Source => Layer;
     }

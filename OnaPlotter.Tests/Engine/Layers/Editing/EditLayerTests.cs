@@ -31,7 +31,7 @@ public class EditLayerTests
     private const double Lat = 60.15, Lon = 24.95;
 
     // The edit layer alone on a chart; W x H is the fake's 1024 x 768.
-    private sealed class Rig
+    private sealed class Rig : ChartRig
     {
         public Rig(double lat = Lat, double lon = Lon, double zoom = 14, double bearing = 0)
         {
@@ -45,12 +45,11 @@ public class EditLayerTests
             Run();
         }
 
-        public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<EditLayerTests> Log { get; } = new();
         public List<string> Notices { get; } = [];
         public List<bool> Crosshairs { get; } = [];
         public GlyphAtlas Glyphs { get; }
-        public GlEngineHost Host { get; }
+        public override GlEngineHost Host { get; }
         public EditLayer Edit { get; }
         public RouteEditSession Route => Edit.Route;
         public PolygonEditSession Polygon => Edit.Polygon;
@@ -135,21 +134,9 @@ public class EditLayerTests
             Up(x, y, PointerKind.Touch);
         }
 
-        public float[] Records(BatchHandle batch) => Bridge.Batches.TryGetValue(batch.Value, out var b) ? b.Records : [];
-        public int Lines(EditTool tool) => Records(tool.LineBatch).Length / LineRecord.Floats;
-        public float[] Line(BatchHandle batch, int i = 0) => Records(batch).AsSpan(i * LineRecord.Floats, LineRecord.Floats).ToArray();
+        public int Lines(EditTool tool) => Lines(tool.LineBatch);
         public static string[] Texts(EditTool tool, LabelLook look) =>
             [.. ((ILabelSource)tool).LabelCandidates.ToArray().Where(l => l.Look == look).Select(l => l.Text)];
-
-        /// <summary>Where a batch's first record starts on the screen.</summary>
-        public ScreenPoint Start(BatchHandle batch, int i = 0, int floats = LineRecord.Floats, int x = LineRecord.X0)
-        {
-            var b = Bridge.Batches[batch.Value];
-            var r = b.Records.AsSpan(i * floats);
-            return Host.Camera.WorldToScreen(new WorldPoint(b.Origin.X + r[x], b.Origin.Y + r[x + 1]));
-        }
-
-        public ScreenPoint End(BatchHandle batch, int i = 0) => Start(batch, i, x: LineRecord.X1);
     }
 
     private static ScreenPoint OnRoute(Rig rig, int i) => rig.On(rig.Route.Vertices[i].Lat, rig.Route.Vertices[i].Lon);
@@ -174,8 +161,8 @@ public class EditLayerTests
         await Assert.That(rig.Route.Count).IsEqualTo(4);
         for (int i = 0; i < 4; i++) await IsAt(OnRoute(rig, i), expected[i].Item1, expected[i].Item2);
         await Assert.That(rig.Lines(rig.Edit.RouteTool)).IsEqualTo(3);
-        await IsAt(rig.Start(rig.Edit.RouteTool.LineBatch, 1), 400, 310);
-        await IsAt(rig.End(rig.Edit.RouteTool.LineBatch, 1), 600, 300);
+        await IsAt(rig.LineStart(rig.Edit.RouteTool.LineBatch, 1), 400, 310);
+        await IsAt(rig.LineEnd(rig.Edit.RouteTool.LineBatch, 1), 600, 300);
         await Assert.That(Rig.Texts(rig.Edit.RouteTool, LabelLook.EditNumber)).IsEquivalentTo(["1", "2", "3", "4"], CollectionOrdering.Matching);
         await Assert.That(Rig.Texts(rig.Edit.RouteTool, LabelLook.RouteLeg).Length).IsEqualTo(3);
     }
@@ -196,8 +183,8 @@ public class EditLayerTests
         rig.Move(606, 443, kind);
 
         // Its ghost is where it was, and says how far it went.
-        await IsAt(rig.Start(rig.Edit.RouteTool.GuideBatch), 500, 300);
-        await IsAt(rig.End(rig.Edit.RouteTool.GuideBatch), 600, 440);
+        await IsAt(rig.LineStart(rig.Edit.RouteTool.GuideBatch), 500, 300);
+        await IsAt(rig.LineEnd(rig.Edit.RouteTool.GuideBatch), 600, 440);
         await Assert.That(Rig.Texts(rig.Edit.RouteTool, LabelLook.Measure).Single()).StartsWith("Δ ");
         rig.Up(606, 443, kind);
 
@@ -248,7 +235,7 @@ public class EditLayerTests
         await Assert.That(rig.Host.Camera.Center).IsNotEqualTo(centre);
         await Assert.That(EditTestRoutes.Flat(rig.Route.ToEditState().Coords)).IsEquivalentTo(EditTestRoutes.Flat(path), CollectionOrdering.Matching);
         // The line went with the chart.
-        await IsAt(rig.Start(rig.Edit.RouteTool.LineBatch), OnRoute(rig, 0).X, OnRoute(rig, 0).Y);
+        await IsAt(rig.LineStart(rig.Edit.RouteTool.LineBatch), OnRoute(rig, 0).X, OnRoute(rig, 0).Y);
     }
 
     [Test]
@@ -366,7 +353,7 @@ public class EditLayerTests
     {
         var rig = new Rig(lat: -17, lon: 179.99, zoom: 12);
         rig.Do(e => e.LoadRouteForEditAsync([[-17, 179.95], [-17, -179.95]]));
-        var (from, to) = (rig.Start(rig.Edit.RouteTool.LineBatch), rig.End(rig.Edit.RouteTool.LineBatch));
+        var (from, to) = (rig.LineStart(rig.Edit.RouteTool.LineBatch), rig.LineEnd(rig.Edit.RouteTool.LineBatch));
         await Assert.That(to.X - from.X).IsGreaterThan(0).And.IsLessThan(400);
 
         // In the middle and east of the line; then dragged back over it.
@@ -399,7 +386,7 @@ public class EditLayerTests
 
         rig.Do(e => e.ReverseEditRouteAsync());
 
-        await IsAt(rig.Start(rig.Edit.RouteTool.LineBatch), 500, 500);
+        await IsAt(rig.LineStart(rig.Edit.RouteTool.LineBatch), 500, 500);
         await Assert.That((await rig.Edit.GetEditRouteStateAsync())!.Origins).IsEquivalentTo([2, 1, 0], CollectionOrdering.Matching);
     }
 
@@ -486,7 +473,7 @@ public class EditLayerTests
                 .Where(q => BitConverter.SingleToInt32Bits(records[q * QuadRecord.Floats + QuadRecord.Texture]) == QuadRecord.GlyphTexture)
                 .ElementAt(k);
             var r = records.AsSpan(i * QuadRecord.Floats, QuadRecord.Floats);
-            return (rig.Start(tool.MarkBatch, i, QuadRecord.Floats, QuadRecord.X),
+            return (rig.QuadAt(tool.MarkBatch, i),
                 r[QuadRecord.OffsetX], r[QuadRecord.OffsetY], r[QuadRecord.OffsetW], r[QuadRecord.OffsetH]);
         }
     }
@@ -527,7 +514,7 @@ public class EditLayerTests
         rig.Tap(500, 600, PointerKind.Touch);
 
         await Assert.That(rig.Lines(tool)).IsEqualTo(3);
-        await IsAt(rig.End(tool.LineBatch, 2), 200, 300);
+        await IsAt(rig.LineEnd(tool.LineBatch, 2), 200, 300);
         await Assert.That(rig.Records(tool.FillBatch).Length).IsEqualTo(3 * TriangleVertex.Floats);
         rig.Drag((500, 600), (400, 650), PointerKind.Touch);
         var last = rig.Polygon.Vertices[2];
@@ -695,10 +682,10 @@ public class EditLayerTests
         rig.Do(e => e.MeasureFromVesselToAsync(mark[0], mark[1]));
         var tool = rig.Edit.RulerTool;
         float opacity = rig.Line(tool.LineBatch)[LineRecord.Color];
-        await IsAt(rig.Start(tool.LineBatch), 512, 384);
+        await IsAt(rig.LineStart(tool.LineBatch), 512, 384);
         rig.Edit.SetBoatPosition(moved[0], moved[1]);
         rig.Run();
-        await IsAt(rig.Start(tool.LineBatch), 400, 500);
+        await IsAt(rig.LineStart(tool.LineBatch), 400, 500);
         // The boat's end is not for dragging.
         rig.Drag((400, 500), (300, 300));
         await Assert.That(rig.Measure.Points[0].Lat).IsEqualTo(moved[0]);

@@ -35,7 +35,7 @@ public class RouteLayerTests
     private static readonly Rgba Bearing = Rgba.FromPacked(unchecked((int)0xffd4b606));
     private static readonly Rgba Slate = Rgba.FromPacked(unchecked((int)0xff8b7464));
 
-    private sealed class Rig
+    private sealed class Rig : ChartRig
     {
         public Rig(double lat = Lat, double lon = Lon, int zoom = 14, double width = 1024, double height = 768)
         {
@@ -49,15 +49,13 @@ public class RouteLayerTests
             Run();
         }
 
-        public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<RouteLayerTests> Log { get; } = new();
         public List<string> Notices { get; } = [];
         public FakeMapPageCallbacks PageCalls { get; } = new();
         public FakePopupHost Page { get; } = new();
         public FakeEditSession EditState { get; } = new();
         public GlMapEngineSession Session { get; }
-        public GlEngineHost Host => Session.Host!;
-        public MapCamera Camera => Host.Camera;
+        public override GlEngineHost Host => Session.Host!;
         public RouteLayer Layer => (RouteLayer)Session.Layers.Routes;
         public SavedRoutes Saved => Layer.Saved;
         public ActiveRoute Active => Layer.Active;
@@ -115,32 +113,10 @@ public class RouteLayerTests
 
         public string[] Jumps => [.. PageCalls.Calls.Where(c => c.StartsWith("Jump", StringComparison.Ordinal))];
 
-        public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
-        public float[] Records(BatchHandle batch) => Bridge.Batches.TryGetValue(batch.Value, out var b) ? b.Records : [];
-        public int Lines(BatchHandle batch) => Records(batch).Length / LineRecord.Floats;
-        public int Quads(BatchHandle batch) => Records(batch).Length / QuadRecord.Floats;
-        public float[] Line(BatchHandle batch, int i = 0) => Records(batch).AsSpan(i * LineRecord.Floats, LineRecord.Floats).ToArray();
-        public float[] Quad(BatchHandle batch, int i = 0) => Records(batch).AsSpan(i * QuadRecord.Floats, QuadRecord.Floats).ToArray();
-
-        public ScreenPoint On(BatchHandle batch, int i, int floats, int x, int y)
-        {
-            var b = Bridge.Batches[batch.Value];
-            var r = b.Records.AsSpan(i * floats);
-            return Camera.WorldToScreen(new WorldPoint(b.Origin.X + r[x], b.Origin.Y + r[y]));
-        }
-
-        public ScreenPoint LineStart(BatchHandle batch, int i = 0) => On(batch, i, LineRecord.Floats, LineRecord.X0, LineRecord.Y0);
-        public ScreenPoint LineEnd(BatchHandle batch, int i = 0) => On(batch, i, LineRecord.Floats, LineRecord.X1, LineRecord.Y1);
-        public ScreenPoint QuadAt(BatchHandle batch, int i = 0) => On(batch, i, QuadRecord.Floats, QuadRecord.X, QuadRecord.Y);
-
         /// <summary>The CSS px diameter the sprite of a quad was asked at.</summary>
-        public double SpriteDiameter(float[] quad)
-        {
-            int i = (int)Math.Round(quad[QuadRecord.V0] * 32) * 32 + (int)Math.Round(quad[QuadRecord.U0] * 32);
-            return Bridge.AtlasSprites[i * SpriteSpec.Stride + 1];
-        }
+        public double SpriteDiameter(float[] quad) => SpriteSpecOf(quad)[1];
 
-        public PlacedLabel[] Placed => Host.Labels!.Placed.ToArray().Where(p => ReferenceEquals(p.Source, Layer)).ToArray();
+        public PlacedLabel[] Placed => PlacedFor(Layer);
         /// <summary>The label is on the chart: drawn, and not see-through.</summary>
         public bool ShowsLabel => Records(Layer.Label.Labels) is { Length: > 0 } r && ColorOf(r, QuadRecord.Color).A > 0;
 

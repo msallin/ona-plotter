@@ -17,7 +17,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Regions;
 /// A chart with the notes, regions, circle preview and search pin on it
 /// (<see cref="NotesRegionsLayer"/>), through <see cref="FakeGlBridge"/>.
 /// </summary>
-internal sealed class AnnotationRig
+internal sealed class AnnotationRig : ChartRig
 {
     public const double Lat = 54.3233, Lon = 10.1394;
     public static readonly Rgba RegionColor = new(212, 168, 80, 255);
@@ -44,12 +44,11 @@ internal sealed class AnnotationRig
         Bridge.Settle();
     }
 
-    public FakeGlBridge Bridge { get; } = new();
     public RecordingLogger<AnnotationRig> Log { get; } = new();
     /// <summary>What the helm was told.</summary>
     public List<string> Notices { get; } = [];
     public GlyphAtlas Glyphs { get; }
-    public GlEngineHost Host { get; }
+    public override GlEngineHost Host { get; }
     public ViewLayer View { get; }
     public NotesRegionsLayer Layer { get; }
     public RegionLayer Regions => Layer.Regions;
@@ -73,27 +72,7 @@ internal sealed class AnnotationRig
     public void Add(string id, double[][] ring, bool hazard = false, string? title = "Area", string? description = null) =>
         Regions.Add(id, [ring], title, description, hazard, 1000, null, null, null, null);
 
-    public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
-
-    public float[] Records(BatchHandle batch) => Bridge.Batches[batch.Value].Records;
-
-    /// <summary>The screen points of a batch's vertices, floats
-    /// <paramref name="x"/> and x + 1 of every <paramref name="stride"/>.</summary>
-    public ScreenPoint[] Points(BatchHandle batch, int stride, int x)
-    {
-        var b = Bridge.Batches[batch.Value];
-        var points = new ScreenPoint[b.Records.Length / stride];
-        for (int i = 0; i < points.Length; i++)
-        {
-            points[i] = Host.Camera.WorldToScreen(new WorldPoint(b.Origin.X + b.Records[i * stride + x],
-                b.Origin.Y + b.Records[i * stride + x + 1]));
-        }
-        return points;
-    }
-
     public ScreenPoint[] Corners(BatchHandle edge) => Points(edge, LineRecord.Floats, LineRecord.X0);
-
-    public ScreenPoint[] Quads(BatchHandle batch) => Points(batch, QuadRecord.Floats, QuadRecord.X);
 
     /// <summary>How many of a fill batch's triangles cover a screen
     /// point.</summary>
@@ -117,13 +96,9 @@ internal sealed class AnnotationRig
 
     public Rgba EdgeColor(string id, int ring = 0) => Color(Regions.Batches(id, ring).Edge, LineRecord.Color);
 
-    /// <summary>Quad <paramref name="q"/>'s sprite as the atlas was asked for
-    /// it (<see cref="Marks.MarkRig.Sprites"/>'s packing).</summary>
     public (SpriteShape Shape, Rgba Fill, Rgba Stroke) Sprite(BatchHandle batch, int q = 0)
     {
-        var r = Records(batch).AsSpan(q * QuadRecord.Floats);
-        int index = (int)Math.Round(r[QuadRecord.U0] * 1024 / 32) + 32 * (int)Math.Round(r[QuadRecord.V0] * 1024 / 32);
-        var s = Bridge.AtlasSprites.AsSpan(index * SpriteSpec.Stride, SpriteSpec.Stride);
+        var s = SpriteSpecOf(Quad(batch, q));
         return ((SpriteShape)s[0], Rgba.FromPacked((int)s[3]), Rgba.FromPacked((int)s[4]));
     }
 
@@ -132,8 +107,6 @@ internal sealed class AnnotationRig
     /// <summary>The id of the region under a screen point.</summary>
     public string? RegionAt(double x, double y) =>
         Regions.TryResolveHit(Hit(x, y), out long key) && Regions.TryGetShown(key, out var popup) ? popup.Id : null;
-
-    public void Pan(double dx, double dy) => Host.MoveCamera(static (cam, d) => cam.PanByScreen(d.dx, d.dy), (dx, dy));
 
     public void Jump(double lat, double lon, double zoom)
     {
