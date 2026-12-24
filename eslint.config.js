@@ -75,13 +75,9 @@ export default [
             sourceType: 'module',
             globals: {
                 ...globals.browser,
-                // Blazor JS interop entry point. Razor-side calls land
-                // through DotNet.invokeMethod / invokeMethodAsync.
-                DotNet: 'readonly',
             },
         },
         rules: runtimeRules,
-
     },
     {
         // Test files get the same rules but Node-runner globals.
@@ -107,7 +103,7 @@ export default [
     },
     {
         // Build helpers invoked by MSBuild targets in
-        // OnaPlotter.csproj (interop bundle, CACHE_NAME stamp,
+        // OnaPlotter.PublishAssets.targets (interop bundle, CACHE_NAME stamp,
         // precompression) plus their node:test suites. Node ESM.
         files: ['scripts/**/*.mjs'],
         languageOptions: {

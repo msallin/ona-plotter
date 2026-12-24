@@ -99,7 +99,7 @@ const CARDINAL = {
     [SHAPE_ATON_WEST]: { top: ATON_CARDINAL_Y, bottom: ATON_CARDINAL_Y, letter: 'W' },
 };
 
-// buildAtonSvg, branch by branch, in its 28 x 28 viewBox.
+// One AtoN shape, in a 28 x 28 box.
 function drawAton(ctx, shape, dash) {
     const cardinal = CARDINAL[shape];
     if (cardinal) {
@@ -129,7 +129,7 @@ function drawAton(ctx, shape, dash) {
             paint(ctx, 'M9,9 L19,19 M19,9 L9,19', null, '#000', 2, SOLID);
             return;
         case SHAPE_ATON_BASE_STATION:
-            // The SVG gives the base station no dash: it is never virtual.
+            // No dash: a base station is never virtual.
             paint(ctx, rect(6, 14, 16, 10), ATON_BASE, '#000', ATON_OUTLINE, SOLID);
             paint(ctx, 'M14,14 L14,4 M10,7 L18,7 M11,4 L17,4', null, ATON_BASE, 2, SOLID);
             return;
