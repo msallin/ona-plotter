@@ -131,13 +131,13 @@ test.describe('Notes and regions on the chart', () => {
         await loseAndRestoreContext(page);
         await expectRegionsAndNote(page);
         await tapUntilOpen(page, POPUP.region, () => IN_CABLES);
-        await expect(page.locator(popup(POPUP.region)).locator('.region-popup-title')).toHaveText('Cables');
+        await expect(page.locator(popup(POPUP.region)).locator('.resource-popup-title')).toHaveText('Cables');
     });
 
     test('a tap opens a region\'s and a note\'s popup, a hover the note\'s tooltip', async ({ page }) => {
         await tapUntilOpen(page, POPUP.region, () => IN_CABLES);
         const cables = page.locator(popup(POPUP.region));
-        await expect(cables.locator('.region-popup-title')).toHaveText('Cables');
+        await expect(cables.locator('.resource-popup-title')).toHaveText('Cables');
         await expect(cables.locator('.region-popup-hazard')).toContainText('Hazard area');
         await page.keyboard.press('Escape');
         await expect(cables).toBeHidden();
@@ -151,8 +151,8 @@ test.describe('Notes and regions on the chart', () => {
         await expect(tooltip).toBeHidden();
 
         await tapUntilOpen(page, POPUP.note, () => NOTE_PIN);
-        await expect(page.locator(popup(POPUP.note)).locator('.note-popup-title')).toHaveText(NOTE.title);
-        await expect(page.locator(popup(POPUP.note)).locator('.note-popup-body')).toHaveText('Below LAT');
+        await expect(page.locator(popup(POPUP.note)).locator('.resource-popup-title')).toHaveText(NOTE.title);
+        await expect(page.locator(popup(POPUP.note)).locator('.resource-popup-body')).toHaveText('Below LAT');
     });
 
     test('Focus in the Layers panel shows the note and the region with their popups', async ({ page }) => {
@@ -164,7 +164,7 @@ test.describe('Notes and regions on the chart', () => {
         };
         await focus('Regions', 'Harbour limits');
         const harbour = page.locator(`${popup(POPUP.region)}[data-ona-placed]`);
-        await expect(harbour.locator('.region-popup-title')).toHaveText('Harbour limits');
+        await expect(harbour.locator('.resource-popup-title')).toHaveText('Harbour limits');
         // The view eases there.
         const box = await canvas.boundingBox();
         await expect.poll(async () =>
@@ -172,7 +172,7 @@ test.describe('Notes and regions on the chart', () => {
         { message: 'the region in the middle' }).toBeLessThan(20);
 
         await focus('Notes', 'Rock');
-        await expect(page.locator(`${popup(POPUP.note)}[data-ona-placed]`).locator('.note-popup-title')).toHaveText(NOTE.title);
+        await expect(page.locator(`${popup(POPUP.note)}[data-ona-placed]`).locator('.resource-popup-title')).toHaveText(NOTE.title);
         await expect(harbour).toBeHidden();
     });
 

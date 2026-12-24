@@ -5,8 +5,8 @@
 @using OnaPlotter.Utilities
 @inject TimeProvider Time
 
-<div class="note-popup-inner waypoint-popup-inner">
-    <div class="note-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? PopupText.Prefix(Popup.Id, 8) : Popup.Name)</div>
+<div class="resource-popup-inner">
+    <div class="resource-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? PopupText.Prefix(Popup.Id, 8) : Popup.Name)</div>
     <div class="note-popup-meta">
         <div><span class="note-popup-meta-label">Coords:</span> <code>@Coords</code></div>
         <div><span class="note-popup-meta-label">Created:</span> @PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone)</div>
@@ -27,7 +27,7 @@
                 @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
         @if (!Popup.ClearedMob)
         {
-            <PopupConfirmButton CssClass="waypoint-delete-btn note-delete-btn"
+            <PopupConfirmButton CssClass="resource-delete-btn"
                                 OnConfirm="() => Host.Call(p => p.DeleteWaypoint(Popup.Id), WhatDelete)" />
         }
     </div>
