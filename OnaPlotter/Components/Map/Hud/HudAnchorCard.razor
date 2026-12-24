@@ -44,9 +44,7 @@ else if (Snapshot.Visible)
             <div class="hud-card-title">
                 <span class="hud-card-name">Anchor Watch</span>
                 @* Small compass needle pointing back at the anchor, north-up.
-                   Only shown when the plugin publishes navigation.anchor.bearingTrue
-                   (server-side anchor; the JS-only manual flow has no
-                   bearing source). The helm uses it to sight the anchor
+                   Only shown while the boat's position is live. The helm uses it to sight the anchor
                    when it's out of sight at night ("which way is it from
                    here?"). Sits inline with the title so it doesn't add
                    another row when bearing data is absent. *@
