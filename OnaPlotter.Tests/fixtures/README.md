@@ -10,7 +10,7 @@ real-world data without standing up a fake server.
 ```bash
 node capture-sk.mjs \
     wss://openplotter.local/signalk/v1/stream \
-    ./openplotter-{whatever}.jsonl 120
+    ./capture-{whatever}.jsonl 120
 ```
 
 Args:
@@ -26,10 +26,6 @@ self-signed cert.
 ## What's here
 
 - `capture-sk.mjs` — the capture utility above
-- `openplotter-2min.jsonl` — 2-minute capture from the helm's boat,
-  ~12 k envelopes, ~3.5 MB. Used as the seed corpus for replay-based
-  tests; safe to regenerate (the SK paths the test code reads from
-  are stable across captures).
 - `sk2.31-collision-alerts-and-derived-data.jsonl`,
   `sk2.31-derived-data-only.jsonl` — 25 s from signalk-server 2.31.0 with
   notification management on, SK Derived Data 1.48.0 (CPA calculation and
