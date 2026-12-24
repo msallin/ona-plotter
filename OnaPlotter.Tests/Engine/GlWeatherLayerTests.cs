@@ -56,7 +56,7 @@ public class GlWeatherLayerTests
 
         await Assert.That(rig.Bridge.Batches[rig.Weather.Batch.Value].Slot).IsEqualTo(SceneSlot.WeatherTiles);
         var tiles = rig.Host.Tiles.Find(rig.Weather.Batch)!;
-        await Assert.That(tiles.Policy).IsEqualTo(SwapPolicy.Freshness);
+        await Assert.That(tiles.Tiles.Policy).IsEqualTo(SwapPolicy.Freshness);
         await Assert.That(tiles.Tiles.Chart.MaxNativeZoom).IsEqualTo(GlWeatherLayer.MaxNativeZoom);
         await Assert.That(tiles.Tiles.Chart.MaxZoom).IsEqualTo(GlWeatherLayer.MaxZoom);
         // Zoom 15 is drawn from zoom 12 tiles, stretched.

@@ -69,7 +69,6 @@ public class RadarPaletteTests
         int version = p.Version;
         p.Set(p.Legend, clutterFilter: false);
         await Assert.That(p.Rgba[1]).IsEqualTo(Blue);
-        await Assert.That(p.ClutterFilter).IsFalse();
         await Assert.That(p.Version).IsEqualTo(version + 1);
     }
 

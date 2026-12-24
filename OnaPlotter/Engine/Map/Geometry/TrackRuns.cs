@@ -73,14 +73,6 @@ public sealed class TrackRuns
     /// <summary>One past the number of the newest live segment.</summary>
     public long End => First + Count;
 
-    /// <summary>The oldest live segments, in order; <see cref="Tail"/>
-    /// follows. Valid until the next change.</summary>
-    public ReadOnlySpan<TrackSegment> Head => _ring.AsSpan(_head, Math.Min(Count, _ring.Length - _head));
-
-    /// <summary>The newest live segments that wrapped round to the start
-    /// of the buffer, in order after <see cref="Head"/>.</summary>
-    public ReadOnlySpan<TrackSegment> Tail => _ring.AsSpan(0, Count - Head.Length);
-
     /// <summary>The live segment numbered <paramref name="number"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The number is below
     /// <see cref="First"/> or at or past <see cref="End"/>.</exception>

@@ -21,8 +21,6 @@ public sealed class FailureLog(ILogger logger)
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private LogGate _gate = LogGate.EveryNth(LoggedInFull, SummaryEvery);
 
-    public long Count => _gate.Count;
-
     public void Log(string entry, Exception exception)
     {
         if (!_gate.ShouldLog()) return;

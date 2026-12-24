@@ -86,8 +86,8 @@ internal sealed class FrameRig
         Cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, 0);
         Frame = new MapFrame(Cam, new TileBudget(cacheTiles * TileBudget.StandardTileBytes, 1.0, 3), Sink, gridPhaseMs);
         Exporter = new CameraExporter(Cam);
-        Frame.AddChart(Osm, new ChartTileSource("osm", 1, 18, 0), 1, "osm/{z}/{x}/{y}.png");
-        Frame.AddChart(Seamark, new ChartTileSource("seamark", 1, 18, 0), 1, "seamark/{z}/{x}/{y}.png");
+        Frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "osm/{z}/{x}/{y}.png");
+        Frame.AddChart(Seamark, new ChartTileSource(1, 18, 0), 1, "seamark/{z}/{x}/{y}.png");
     }
 
     public MapCamera Cam { get; }
@@ -152,7 +152,7 @@ internal static class MapFrameFixture
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), zoom, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var chart = frame.AddChart(Osm, new ChartTileSource("layer", 1, maxNativeZoom, 0), 1, "layer", policy);
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, maxNativeZoom, 0), 1, "layer", policy);
         return (cam, sink, frame, chart);
     }
 
@@ -192,8 +192,8 @@ internal static class MapFrameFixture
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        frame.AddChart(Osm, new ChartTileSource("chart", 1, 18, 0), 1, LocalCharts);
-        frame.AddChart(Seamark, new ChartTileSource("weather", 1, 18, 0), 1, InternetWeather, SwapPolicy.Freshness);
+        frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, LocalCharts);
+        frame.AddChart(Seamark, new ChartTileSource(1, 18, 0), 1, InternetWeather, SwapPolicy.Freshness);
         frame.Tick(16);
         return (cam, sink, frame);
     }
