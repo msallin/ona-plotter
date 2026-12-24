@@ -926,8 +926,10 @@ replaces the status chip (one pill per radar). Weak returns
 show unless the helm sets "Hide weak radar returns"
 (`radarClutterFilter.v1`). A heading silent for 10 s reads null
 (instrument freshness below), so a dead compass shows NO HDG; a stale
-own fix sends the radar no position, so it shows NO FIX unless the
-spokes carry their own antenna position.
+own fix sends the radar no position, so it shows NO FIX. The picture is
+centred on own boat only: the `lat` / `lon` on the spokes is not used,
+since mayara fills it with a copy of the vessel's position that can lag
+or come from another source than the boat on the chart.
 
 **Instrument readings go stale per path.** Position, SOG, COG (true /
 magnetic), heading (true / magnetic), the five wind paths, current set /
@@ -1019,10 +1021,9 @@ in C#: `RadarSpokeStream` (`ClientWebSocket`, behind the one-socket
 `IRadarSpokeTransport`), `RadarStreamStateMachine` (the
 `radarSpokeSocket.js` policy, reporting the `SpokeStreamState` strings),
 `RadarFrameProcessor` (`_onFrame`; the one owner of the spoke checks),
-`RadarSpokeDecoder`, `RadarPolarImage` (spokes x cells, dirty rows and
+`RadarSpokeDecoder` and `RadarPolarImage` (spokes x cells, dirty rows and
 zero-copy `RowRun`s, the `radarPaint.js` reduction and stamp rule;
-`TryCreate` refuses an unsupported geometry) and `RadarAntennaAnchor`
-(the antenna plausibility and 100 m rule). Unlike the JS, a hidden page
+`TryCreate` refuses an unsupported geometry). Unlike the JS, a hidden page
 keeps the picture: shown again it stays until its last spoke is 5 s old,
 never reported live before a new one. In the browser `ClientWebSocket` returns a
 1000 / 1005 close as a Close message but throws `WebSocketException`

@@ -1,6 +1,6 @@
 // Tests for the radar overlay's spoke painting: per-spoke range
 // scaling, cell reduction, sweep stamps, sub-rays, sparse fill, range
-// changes, centre, angle validation, palette, antenna anchor, the
+// changes, centre, angle validation, palette, the
 // heading policy and the stream states reported to C#.
 // Spokes go through the real protobuf decoder over a fake socket and
 // land in a real ImageData-shaped buffer; a fake map host stands in for
@@ -113,7 +113,7 @@ class FakeSocket {
 globalThis.WebSocket = FakeSocket;
 
 const radar = await import('./radarLayer.js');
-const { overlayFor, ANTENNA_REPOSITION_MIN_MS } = radar._internal;
+const { overlayFor } = radar._internal;
 const { pixelPriority } = await import('./radarPaint.js');
 const { STALE_MS, DEAD_SOCKET_MS, THROUGHPUT_REOPEN_MS } = await import('./radarSpokeSocket.js');
 
@@ -572,77 +572,6 @@ test('the canvas goes on the chart once, with the radar-overlay class and the ov
     assert.equal(mapRecords.canvases.at(-1).el.style.opacity, '0.75');
 });
 
-test('antenna position from the spokes anchors canvas and rings', () => {
-    radar.setBoatState(10, 20, 0);
-    const o = start();
-    // ~40 m from the boat's reported position.
-    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }), lat: 10.0002, lon: 20.0003 });
-    assert.deepEqual(o.rec.antenna, { lat: 10.0002, lon: 20.0003 });
-    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10.0002, lon: 20.0003 });
-    const ring = mapRecords.ringSets.at(-1);
-    assert.deepEqual(ring.latlng, [10.0002, 20.0003]);
-
-    // Sub-metre jitter does not move anything.
-    const anchors = mapRecords.anchors.length;
-    send({ angle: 17, range: 1000, data: cells(16), lat: 10.000201, lon: 20.0003 });
-    assert.equal(mapRecords.anchors.length, anchors);
-    assert.deepEqual(o.rec.antenna, { lat: 10.000201, lon: 20.0003 }, 'recorded for the next reposition');
-});
-
-test('under way the antenna moves the canvas once per screen pixel, at most four times a second', (t) => {
-    // 20 kn is ~10 m/s; spokes report the antenna at radar rate. At
-    // zoom 15 one screen pixel is ~4.7 m here.
-    let clock = 1000;
-    t.mock.method(performance, 'now', () => clock);
-    radar.setBoatState(10, 20, 0);
-    start();
-    send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
-    const anchors = mapRecords.anchors.length;
-    const ring = mapRecords.ringSets.at(-1);
-    const north = (metres) => 10 + metres / 111_320;
-
-    // 2 m: under a pixel, nothing moves.
-    clock += 300;
-    send({ angle: 17, range: 1000, data: cells(16), lat: north(2), lon: 20 });
-    assert.equal(mapRecords.anchors.length, anchors);
-
-    // 6 m: a pixel and more, canvas and rings follow.
-    clock += 300;
-    send({ angle: 18, range: 1000, data: cells(16), lat: north(6), lon: 20 });
-    assert.equal(mapRecords.anchors.length, anchors + 1);
-    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
-    assert.deepEqual(ring.latlng, [north(6), 20]);
-
-    // Another 6 m inside the window waits for the next frame after it.
-    clock += ANTENNA_REPOSITION_MIN_MS - 1;
-    send({ angle: 19, range: 1000, data: cells(16), lat: north(12), lon: 20 });
-    assert.equal(mapRecords.anchors.length, anchors + 1);
-    clock += 1;
-    send({ angle: 20, range: 1000, data: cells(16), lat: north(13), lon: 20 });
-    assert.equal(mapRecords.anchors.length, anchors + 2);
-    assert.equal(mapRecords.anchors.at(-1).lat, north(13));
-});
-
-test('a boat fix places the canvas at the latest antenna position', (t) => {
-    let clock = 1000;
-    t.mock.method(performance, 'now', () => clock);
-    radar.setBoatState(10, 20, 0);
-    start();
-    send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
-    const north = (metres) => 10 + metres / 111_320;
-    clock += 300;
-    send({ angle: 17, range: 1000, data: cells(16), lat: north(6), lon: 20 });
-    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
-    // Another six metres inside the antenna's rate window: recorded,
-    // not placed.
-    clock += 100;
-    send({ angle: 18, range: 1000, data: cells(16), lat: north(12), lon: 20 });
-    assert.equal(mapRecords.anchors.at(-1).lat, north(6));
-
-    radar.setBoatState(north(1), 20, 0);
-    assert.equal(mapRecords.anchors.at(-1).lat, north(12));
-});
-
 test('a fix under a screen pixel moves neither the canvas nor the rings', () => {
     // Own boat at anchor: fixes jitter by a metre or two at radar rate;
     // at zoom 15 a pixel is ~4.7 m, so nothing may touch the chart.
@@ -723,20 +652,6 @@ test('rings rebuilt between placements centre on the canvas, not the sub-pixel f
     assert.ok(o.rec.canvasAttached);
 });
 
-test('the antenna position object keeps its identity across frames', () => {
-    radar.setBoatState(10, 20, 0);
-    const o = start();
-    const antenna = o.rec.antenna;
-    assert.deepEqual(antenna, { lat: NaN, lon: NaN }, 'none yet');
-    send({ angle: 16, range: 1000, data: cells(16), lat: 10.0002, lon: 20.0003 });
-    send({ angle: 17, range: 1000, data: cells(16), lat: 10.0003, lon: 20.0003 });
-    assert.equal(o.rec.antenna, antenna);
-    assert.deepEqual(antenna, { lat: 10.0003, lon: 20.0003 });
-    send({ angle: 18, range: 1000, data: cells(16) });
-    assert.equal(o.rec.antenna, antenna);
-    assert.deepEqual(antenna, { lat: NaN, lon: NaN }, 'dropped back to none');
-});
-
 test('every animation frame is requested with the one callback bound at construction', () => {
     // A closure per scheduled frame is garbage at radar rate.
     const requested = [];
@@ -759,62 +674,6 @@ test('every animation frame is requested with the one callback bound at construc
     } finally {
         globalThis.requestAnimationFrame = realRaf;
     }
-});
-
-test('spokes that stop carrying a position hand the anchor back to own boat', () => {
-    radar.setBoatState(10, 20, 0);
-    const o = start();
-    send({ angle: 16, range: 1000, data: cells(16), lat: 10.0002, lon: 20.0003 });
-    send({ angle: 17, range: 1000, data: cells(16) });
-    assert.deepEqual(o.rec.antenna, { lat: NaN, lon: NaN });
-    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
-    const ring = mapRecords.ringSets.at(-1);
-    assert.deepEqual(ring.latlng, [10, 20]);
-});
-
-test('an antenna position far from own boat is not believed', () => {
-    // A stale or simulated radar position ~1 km off.
-    radar.setBoatState(10, 20, 0);
-    start();
-    send({ angle: 16, range: 1000, data: cells(16), lat: 10.009, lon: 20 });
-    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
-});
-
-test('without a boat fix the antenna position alone places the canvas', () => {
-    start();
-    send({ angle: 16, range: 1000, data: cells(16), lat: 10, lon: 20 });
-    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
-});
-
-test('without a boat fix, an antenna position that drops out takes canvas and rings off the chart', () => {
-    // Only the spokes' antenna position places the picture. When it
-    // stops coming nothing says where the picture belongs, so it must
-    // not stay pinned where the antenna last was; it comes back with
-    // the next position.
-    const o = start();
-    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }), lat: 10, lon: 20 });
-    const layer = mapRecords.canvases.at(-1);
-    const rings = mapRecords.ringSets.at(-1);
-    send({ angle: 17, range: 1000, data: cells(16, { 15: 4 }) });
-    assert.equal(layer.removed, true, 'canvas off the chart');
-    assert.equal(rings.removed, true, 'rings off the chart');
-    assert.equal(o.rec.canvasAttached, false);
-    assert.equal(o.litCount(), 0, 'the unplaced picture is gone');
-
-    send({ angle: 18, range: 1000, data: cells(16, { 15: 4 }), lat: 10.0001, lon: 20 });
-    assert.notEqual(mapRecords.canvases.at(-1), layer, 'a fresh canvas layer');
-    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10.0001, lon: 20 });
-    assert.notEqual(mapRecords.ringSets.at(-1), rings, 'rings rebuilt');
-    assert.equal(o.litCount(), 1);
-});
-
-test('a (0, 0) or out-of-range antenna position is ignored', () => {
-    radar.setBoatState(10, 20, 0);
-    const o = start();
-    send({ angle: 16, range: 1000, data: cells(16), lat: 0, lon: 0 });
-    send({ angle: 17, range: 1000, data: cells(16), lat: 91, lon: 20 });
-    assert.deepEqual(o.rec.antenna, { lat: NaN, lon: NaN });
-    assert.deepEqual({ lat: mapRecords.anchors.at(-1).lat, lon: mapRecords.anchors.at(-1).lon }, { lat: 10, lon: 20 });
 });
 
 test('an odd maxSpokeLength still paints the outermost cells', () => {
@@ -907,7 +766,7 @@ test('an undefined heading counts as no heading', () => {
 
 // --- Position policy -----------------------------------------------------
 
-test('without a live own fix or an antenna position the overlay reports noFix, and recovers', () => {
+test('without a live own fix the overlay reports noFix, and recovers', () => {
     // C# sends no position while the own fix is stale: a picture placed
     // where the boat was would put the echoes in the wrong water.
     radar.setBoatState(null, null, 0);
@@ -921,12 +780,44 @@ test('without a live own fix or an antenna position the overlay reports noFix, a
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'noFix', 'live']);
 });
 
-test('the spokes\' own antenna position places the picture without an own fix', () => {
+test('a fix that goes stale takes canvas and rings off the chart, and the next one brings them back', () => {
+    const o = start();
+    radar.setBoatState(10, 20, 0);
+    send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const layer = mapRecords.canvases.at(-1);
+    const rings = mapRecords.ringSets.at(-1);
     radar.setBoatState(null, null, 0);
+    assert.equal(layer.removed, true, 'canvas off the chart');
+    assert.equal(rings.removed, true, 'rings off the chart');
+    assert.equal(o.litCount(), 0, 'the picture placed at the old fix is gone');
+
+    send({ angle: 18, range: 1000, data: cells(16, { 15: 4 }) });
+    radar.setBoatState(10.0001, 20, 0);
+    assert.notEqual(mapRecords.canvases.at(-1), layer, 'a fresh canvas layer');
+    assert.equal(mapRecords.anchors.at(-1).lat, 10.0001);
+    assert.notEqual(mapRecords.ringSets.at(-1), rings, 'rings rebuilt');
+    assert.equal(o.litCount(), 1, 'with what was painted meanwhile');
+});
+
+test('the picture is on own boat whatever position the spokes carry', () => {
+    // The server's copy of the position hangs some 40 m behind the fix.
+    const behind = { range: 1000, data: cells(16, { 15: 4 }), lat: 9.9998, lon: 19.9997 };
     const host = fakeHost();
     const o = start({ host });
-    send({ angle: 16, range: 1000, lat: 10, lon: 20, data: cells(16, { 15: 4 }) });
+    for (const lat of [10, 10.0002]) {
+        radar.setBoatState(lat, 20, 0);
+        send({ angle: 16, ...behind });
+        const { lat: atLat, lon: atLon } = mapRecords.anchors.at(-1);
+        assert.deepEqual([atLat, atLon], [lat, 20]);
+        assert.deepEqual(mapRecords.ringSets.at(-1).latlng, [lat, 20]);
+    }
     assert.equal(host.states.at(-1), `${o.radarId}:live`);
+
+    // Nor does it stand in for a missing fix.
+    radar.setBoatState(null, null, 0);
+    send({ angle: 17, ...behind });
+    assert.equal(host.states.at(-1), `${o.radarId}:noFix`);
+    assert.equal(o.rec.canvasAttached, false);
 });
 
 test('without own heading the wire bearing places the spoke', () => {

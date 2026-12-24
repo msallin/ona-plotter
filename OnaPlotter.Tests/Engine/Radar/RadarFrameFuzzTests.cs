@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -25,7 +24,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <item>Through <see cref="RadarFrameProcessor"/> into a
 /// <see cref="RadarPolarImage"/>, against a naive model written from the
 /// wire format and the paint rules: the same frames decode, the same spokes
-/// are taken and refused, range and antenna agree, every picture cell holds
+/// are taken and refused, the range agrees, every picture cell holds
 /// the model's byte, and the rows reported as changed bring a copy up to the
 /// picture.</item>
 /// <item>Through <see cref="GlRadarLayer"/> and its socket, with the boat,
@@ -48,7 +47,7 @@ public class RadarFrameFuzzTests
             await Assert.That(new PictureFuzz(0x4AD0_0000 + run, reached).Run()).IsNull();
         await Assert.That(Missing(reached, Runs / 4,
             "painted", "bad frame", "refused", "unplaced", "value past 32 bits", "empty data", "bad angle",
-            "range changed", "antenna", "aged out", "filled", "wire bearing", "old kept", "old cleared", "reset")).IsEqualTo("");
+            "range changed", "aged out", "filled", "wire bearing", "old kept", "old cleared", "reset")).IsEqualTo("");
     }
 
     [Test]
@@ -199,8 +198,7 @@ public class RadarFrameFuzzTests
     /// shortcuts; throws <see cref="FormatException"/> on a damaged frame.</summary>
     private static class Reference
     {
-        public sealed record Spoke(UInt128 Angle, UInt128? Bearing, UInt128 Range, byte[] Data, double? Lat, double? Lon,
-            bool TooBig);
+        public sealed record Spoke(UInt128 Angle, UInt128? Bearing, UInt128 Range, byte[] Data, bool TooBig);
 
         public static List<Spoke>? Read(byte[] frame)
         {
@@ -217,10 +215,8 @@ public class RadarFrameFuzzTests
         private static Spoke Read(List<Field> fields)
         {
             UInt128? Value(uint number) => fields.LastOrDefault(f => f.Number == number && f.Wire == 0)?.Value;
-            byte[]? Payload(uint number, int wire) => fields.LastOrDefault(f => f.Number == number && f.Wire == wire)?.Bytes;
-            return new Spoke(Value(1) ?? 0, Value(2), Value(3) ?? 0, Payload(5, 2) ?? [],
-                Payload(6, 1) is { } lat ? BinaryPrimitives.ReadDoubleLittleEndian(lat) : null,
-                Payload(7, 1) is { } lon ? BinaryPrimitives.ReadDoubleLittleEndian(lon) : null,
+            return new Spoke(Value(1) ?? 0, Value(2), Value(3) ?? 0,
+                fields.LastOrDefault(f => f.Number == 5 && f.Wire == 2)?.Bytes ?? [],
                 fields.Any(f => f.Number >= 1 && f.Number <= 3 && f.Wire == 0 && f.Value > uint.MaxValue));
         }
 
@@ -298,7 +294,6 @@ public class RadarFrameFuzzTests
         private long _sweep = 10, _lastAngle = -1;
         private int _lastRow = -1;
         private long _range, _wireRange;
-        private double _lat = double.NaN, _lon = double.NaN;
         private int _accepted, _rejected;
         private bool _badAngle, _filter;
         // Of each byte value, under the filter as it is now.
@@ -448,7 +443,6 @@ public class RadarFrameFuzzTests
                 ? (int)(((long)Math.Floor(h * _n / Math.Tau + 0.5) % _n + _n) % _n)
                 : null;
             bool any = false, painted = false;
-            double lat = double.NaN, lon = double.NaN;
             foreach (var s in spokes)
             {
                 bool byBearing = s.Bearing is not null && (_processor.UseWireBearing || turned is null);
@@ -470,7 +464,6 @@ public class RadarFrameFuzzTests
                     _wireRange = _range = (long)s.Range;
                     Clear();
                     painted = false;
-                    lat = lon = double.NaN;
                     Reached("range changed");
                 }
                 int angle = (int)s.Angle;
@@ -498,17 +491,9 @@ public class RadarFrameFuzzTests
                 }
                 _lastRow = row;
                 painted = true;
-                if (s.Lat is double la && s.Lon is double lo)
-                {
-                    lat = la;
-                    lon = lo;
-                }
             }
             if (!any) return Reached("refused", RadarFrameOutcome.Refused);
             if (!painted) return Reached("unplaced", RadarFrameOutcome.Unplaced);
-            _lat = lat;
-            _lon = lon;
-            if (!double.IsNaN(lat)) Reached("antenna");
             return Reached("painted", RadarFrameOutcome.Painted);
         }
 
@@ -554,9 +539,6 @@ public class RadarFrameFuzzTests
         {
             if (_processor.Range != _range || _processor.WireRange != _wireRange)
                 Fail($"range {_processor.Range} (wire {_processor.WireRange}), expected {_range} ({_wireRange})");
-            if (!_processor.AntennaLatitude.Equals(_lat) || !_processor.AntennaLongitude.Equals(_lon))
-                Fail(string.Create(CultureInfo.InvariantCulture,
-                    $"antenna {_processor.AntennaLatitude} {_processor.AntennaLongitude}, expected {_lat} {_lon}"));
             if (_stats.SpokesAccepted != _accepted || _stats.SpokesRejected != _rejected)
                 Fail($"{_stats.SpokesAccepted} spokes taken, {_stats.SpokesRejected} refused, expected {_accepted}, {_rejected}");
             if (_log.Entries.Count != (_badAngle ? 1 : 0)) Fail($"logged {string.Join("; ", _log.Entries)}");

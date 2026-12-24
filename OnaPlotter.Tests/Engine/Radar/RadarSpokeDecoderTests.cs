@@ -38,21 +38,17 @@ public class RadarSpokeDecoderTests
         await Assert.That(s.Angle).IsEqualTo(42u);
         await Assert.That(s.Range).IsEqualTo(2000u);
         await Assert.That(s.Bearing).IsNull();
-        await Assert.That(s.Latitude).IsNull();
-        await Assert.That(s.Longitude).IsNull();
         await Assert.That(s.Data(frame).ToArray()).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task SpokeWithBearingAndPosition()
+    public async Task SpokeWithBearing_AndAPositionThatIsSkipped()
     {
         byte[] frame = Encode(new TestSpoke(500, 3000, [0, 0, 5, 15], Bearing: 1024, Latitude: 47.4, Longitude: -122.5));
         var s = Single(frame);
         await Assert.That(s.Angle).IsEqualTo(500u);
         await Assert.That(s.Bearing).IsEqualTo(1024u);
         await Assert.That(s.Range).IsEqualTo(3000u);
-        await Assert.That(s.Latitude).IsEqualTo(47.4);
-        await Assert.That(s.Longitude).IsEqualTo(-122.5);
         await Assert.That(s.Data(frame).ToArray()).IsEquivalentTo(new byte[] { 0, 0, 5, 15 }, CollectionOrdering.Matching);
     }
 
@@ -85,13 +81,6 @@ public class RadarSpokeDecoderTests
     public async Task RangePast28Bits_DecodesWithoutSignFlip(uint range)
     {
         await Assert.That(Single(Encode(new TestSpoke(0, range, [0]))).Range).IsEqualTo(range);
-    }
-
-    [Test]
-    public async Task Doubles_AreLittleEndian()
-    {
-        await Assert.That(Single(Encode(new TestSpoke(0, 100, [0], Latitude: 52.37019512))).Latitude)
-            .IsEqualTo(52.37019512);
     }
 
     [Test]
@@ -153,13 +142,6 @@ public class RadarSpokeDecoderTests
     }
 
     [Test]
-    public async Task TruncatedDouble_Fails()
-    {
-        byte[] frame = WrapSpokeBody([(1 << 3) | 0, 5, (6 << 3) | 1, 1, 2, 3]);
-        await Assert.That(new RadarSpokeDecoder().Decode(frame)).IsEqualTo(RadarDecodeError.DoubleRanOffEnd);
-    }
-
-    [Test]
     public async Task RepeatDecodes_DoNotLeakState()
     {
         var d = new RadarSpokeDecoder();
@@ -194,7 +176,7 @@ public class RadarSpokeDecoderTests
         byte[] good = Encode(new TestSpoke(1, 10, [1]));
         byte[] frame = [.. good, .. WrapSpokeBody([(6 << 3) | 1, 1, 2])];
         var d = new RadarSpokeDecoder();
-        await Assert.That(d.Decode(frame)).IsEqualTo(RadarDecodeError.DoubleRanOffEnd);
+        await Assert.That(d.Decode(frame)).IsEqualTo(RadarDecodeError.Fixed64RanOffEnd);
         await Assert.That(d.Spokes.Length).IsEqualTo(0);
     }
 

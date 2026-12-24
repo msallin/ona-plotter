@@ -30,7 +30,7 @@ public enum RadarFrameOutcome
     /// (no true heading, no wire bearing): noHeading.</summary>
     Unplaced,
     /// <summary>Spokes painted, but the owner has nowhere to put the
-    /// picture (no antenna position, no live own fix): noFix. The stream
+    /// picture (no live own fix): noFix. The stream
     /// is alive and the picture keeps painting off the chart, as
     /// <c>radarLayer.js</c> does.</summary>
     Unanchored,

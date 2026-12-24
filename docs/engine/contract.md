@@ -1804,9 +1804,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   (`MobPulse`, frame time) is one quad rewritten per frame, with its
   next step asked for (`RequestPulseFrame`, §2.1), only while it reaches
   the viewport; otherwise, and on a device set to reduced motion (read when
-  a MOB is added), the loop rests. The elapsed time on its label is the age of data: a
-  `TimeProvider` timer due at the next shown step updates it and asks
-  for a frame, so no frame stage reads a clock. Pins are the layer's
+  a MOB is added), the loop rests. The elapsed time on its label is the
+  age of data: a `TimeProvider` timer due at the next shown step updates
+  it and asks for a frame, so no frame stage reads a clock. Pins are the layer's
   state: a context restore, and a pin added while the context is lost,
   are drawn in the first frame after it. The own boat's fix reaches it
   through `WaypointLayer.SetBoatPosition` (`IOwnPositionListener`), which
@@ -2218,9 +2218,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   is unchanged.
 - **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
   pictures), each with its `RadarStreamStateMachine` over the layer's
-  transport (`RadarSpokeStream`, `ClientWebSocket`; no JS socket), its
-  `RadarFrameProcessor` into a `RadarPolarImage`, and a
-  `RadarAntennaAnchor`. A start throws `RadarOverlayException` (the
+  transport (`RadarSpokeStream`, `ClientWebSocket`; no JS socket) and its
+  `RadarFrameProcessor` into a `RadarPolarImage`. A start throws `RadarOverlayException` (the
   manager's start failure, toasted once per episode) for a URL that is not
   ws/wss, a geometry `RadarPolarImage` refuses, or a picture this GPU's
   `MaxTextureSize()` cannot hold even split (below WebGL2's 2048); a
@@ -2231,16 +2230,15 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   for a frame; nothing crosses to JS there. The picture is painted
   untrimmed (alignment 0); the heading reaches every picture when the
   frame's changes.
-- **Placement.** The anchor is the spokes' antenna position while it is
-  believable, else the boat (§11). A painted frame with no anchor is
+- **Placement.** The picture is centred on the own boat's fix; the position
+  the spokes carry is not used (§11). A painted frame with no live fix is
   `RadarFrameOutcome.Unanchored`: the stream reports `noFix`
   (`RadarStreamState.NoFix`, the NO FIX chip, ahead of noGpu: an unplaced
   picture is not drawn whatever the GPU), the picture keeps painting off
-  the chart. A placed picture whose anchor goes (the fix goes stale and
-  the spokes carry no position) leaves the chart and is cleared, as the
-  Leaflet host's detach; it comes back with the next fix. Unlike Leaflet,
-  every anchor move re-places it in the next frame (one record), with no
-  250 ms or sub-pixel throttle.
+  the chart. A placed picture whose fix goes stale leaves the chart and
+  is cleared, as the Leaflet host's detach; it comes back with the next
+  fix. Unlike Leaflet, every move of the boat re-places it in the next
+  frame (one record), with no sub-pixel gate.
 - **No GPU room.** While a texture of the picture is not held outside a
   context loss (the GPU made no room for it), nothing of the picture is on
   the chart (no picture, rings or labels) and its painted frames are
@@ -2891,6 +2889,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - `RadarFrameProcessor` is the one owner of the spoke checks. It decodes
   (`RadarSpokeDecoder`) into `RadarPolarImage`: spokes × cells, dirty rows,
   zero-copy `RowRun`s.
+- The picture is centred on own boat, in both engines. The decoder skips
+  the `lat` / `lon` on the spokes: mayara fills them with a copy of the
+  vessel's position, not the antenna's, and it can lag or come from another
+  source than the boat on the chart.
 - Repeated warnings and failures go through instance-owned `LogGate`s
   (`Utilities/LogGate.cs`; an interval gate needs the event's time):
   - a bad frame, once per socket;

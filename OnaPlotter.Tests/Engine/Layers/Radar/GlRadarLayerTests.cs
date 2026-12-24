@@ -20,8 +20,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Radar;
 /// spoke transport on fake time: a radar overlay opens its socket, its
 /// spokes reach the GPU as R8 rows (straight from the picture, each frame
 /// only the rows that changed) under a premultiplied colour table, the
-/// picture sits on Leaflet's square about the antenna or the boat and turns
-/// with the chart, NO FIX takes it off the chart, the stream's closes keep
+/// picture sits on Leaflet's square about the boat and turns with the chart, NO FIX takes it off the chart, the stream's closes keep
 /// or clear it as <c>radarSpokeSocket.js</c> does, a GPU under 8192 px
 /// splits an 8192-spoke picture, a context restore brings it back, and two
 /// radars draw side by side.
@@ -187,7 +186,7 @@ public class GlRadarLayerTests
     // --- Where it sits ----------------------------------------------------------------------
 
     [Test]
-    public async Task Without_A_Fix_Or_An_Antenna_It_Reports_No_Fix_And_Leaves_The_Chart_And_Comes_Back_With_The_Fix()
+    public async Task Without_A_Fix_It_Reports_No_Fix_And_Leaves_The_Chart_And_Comes_Back_With_The_Fix()
     {
         var rig = new Rig();
         var p = await rig.Start();
@@ -220,24 +219,29 @@ public class GlRadarLayerTests
     }
 
     [Test]
-    public async Task An_Antenna_Position_On_The_Spokes_Places_It_Even_Without_A_Fix()
+    public async Task The_Picture_Is_On_The_Boat_Whatever_Position_The_Spokes_Carry()
     {
+        // The server's copy of the position hangs some 40 m behind the fix.
         var rig = new Rig();
-        var p = await rig.Start(fix: false);
-        rig.Layer.SetBoat(null, null, 0);
-        double antLat = Lat + 0.0003, antLon = Lon + 0.0004;
-        rig.Socket.Frame(Spoke(0, lat: antLat, lon: antLon));
-        rig.Bridge.Settle();
+        var p = await rig.Start();
+        byte[] behind = Spoke(0, lat: Lat - 0.0003, lon: Lon - 0.0004);
+        foreach (double lat in new[] { Lat, Lat + 0.0002 })
+        {
+            rig.Layer.SetBoat(lat, Lon, 0);
+            rig.Socket.Frame(behind);
+            rig.Bridge.Settle();
+            var boat = Projection.ToWorld(lat, Lon);
+            var origin = rig.Bridge.Batches[p.Picture.Value].Origin;
+            await Assert.That(origin.X).IsEqualTo(boat.X).Within(1e-12);
+            await Assert.That(origin.Y).IsEqualTo(boat.Y).Within(1e-12);
+        }
 
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
-        var b = rig.Bridge.Batches[p.Picture.Value];
-        var centre = Projection.ToWorld(antLat, antLon);
-        await Assert.That(b.Origin.X).IsEqualTo(centre.X).Within(1e-12);
-        await Assert.That(b.Origin.Y).IsEqualTo(centre.Y).Within(1e-12);
-        // An antenna 100 m+ from a known boat is not believed: on the boat.
-        rig.Layer.SetBoat(Lat - 0.01, Lon, 0);
+        // Nor does it stand in for a missing fix.
+        rig.Layer.SetBoat(null, null, 0);
+        rig.Socket.Frame(behind);
         rig.Bridge.Settle();
-        await Assert.That(rig.Bridge.Batches[p.Picture.Value].Origin.Y).IsEqualTo(Projection.ToWorld(Lat - 0.01, Lon).Y).Within(1e-12);
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
     }
 
     // --- The stream's closes ----------------------------------------------------------------
