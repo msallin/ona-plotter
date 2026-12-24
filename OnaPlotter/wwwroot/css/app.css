@@ -2632,14 +2632,25 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     will-change: transform;
 }
 .ona-popup-host [data-ona-anchor]:not([data-ona-placed]) { visibility: hidden; }
+/* The box takes the panel tokens, so it flips with the theme; the note,
+   region and route popups set their own warm accent on it. No
+   backdrop-filter: the opaque token and the shadow already make a readable
+   surface, and a blur would sample the chart behind it on every frame. */
 .ona-popup-content-wrapper {
     padding: 1px;
     text-align: left;
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border-radius: 10px;
+    box-shadow: var(--panel-shadow);
 }
 .ona-popup-content {
     min-height: 1px;
     min-width: 50px;
     width: max-content;
+    margin: 12px 16px;
+    font-size: 12px;
+    line-height: 1.5;
 }
 /* The tip hangs under the box (over it, flipped, when the popup opens
    below its anchor), at the x the engine sets; its point is 13 px off
@@ -2668,6 +2679,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     margin: -10px auto 0;
     pointer-events: auto;
     transform: rotate(45deg);
+    background: var(--panel-bg-strong);
     box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);
 }
 .ona-popup-host a.ona-popup-close-button {
@@ -2685,7 +2697,10 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 }
 .ona-popup-host a.ona-popup-close-button:hover,
 .ona-popup-host a.ona-popup-close-button:focus { color: #585858; }
-.ona-tooltip {
+/* .ona-tooltip is the popup host's, .ona-map-tooltip the hover tooltip
+   the engine draws beside its canvas. */
+.ona-tooltip,
+.ona-map-tooltip {
     padding: 6px;
     background-color: #fff;
     border: 1px solid #fff;
@@ -2697,32 +2712,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .map-container.chart-engine-lost .ona-popup-host { visibility: hidden; }
-
-/* Popup surfaces. The note / region / route
-   popups override these per-popup-class to carry their own warm
-   accent (preserved further down in the file). The base popup
-   (vessel + waypoint) routes through panel tokens so it flips on
-   light theme; the warm-accent ones get their own flips below. */
-.ona-popup-content-wrapper {
-    background: var(--panel-bg-strong);
-    color: var(--panel-text);
-    border-radius: 10px;
-    box-shadow: var(--panel-shadow);
-    /* No backdrop-filter - the panel-bg-strong token + the panel
-       drop shadow already define a readable surface, and popups
-       open on every vessel / waypoint tap. A blur would sample the
-       chart pixels behind every frame while the popup is visible,
-       and the glassy effect doesn't carry its weight on iPad in
-       sun. */
-}
-.ona-popup-tip {
-    background: var(--panel-bg-strong);
-}
-.ona-popup-content {
-    margin: 12px 16px;
-    font-size: 12px;
-    line-height: 1.5;
-}
 
 /* AIS popup structure. Compact one-font layout: every row uses
    the same 12 px size + 1.5 line-height so the popup stays
@@ -2888,16 +2877,15 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 /* Bearing/distance tooltip */
 .bearing-tooltip {
-    background: rgba(30, 34, 44, 0.9) !important;
-    border: 1px solid rgba(255,255,255,0.1) !important;
-    color: #e2e8f0 !important;
-    font-size: 12px !important;
-    font-weight: 500 !important;
-    padding: 4px 10px !important;
-    border-radius: 6px !important;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3) !important;
+    background: rgba(30, 34, 44, 0.9);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
 }
-.bearing-tooltip::before { display: none !important; }
 
 /* Two-line waypoint hover content (name + coords). The name line
    reads as the primary title; the coord line is dimmer and slightly
@@ -7787,14 +7775,6 @@ html:fullscreen .chart-panel {
     top: 0;
     z-index: 650;
     margin-top: -6px;
-    padding: 6px;
-    background-color: #fff;
-    border: 1px solid #fff;
-    border-radius: 3px;
-    color: #222;
-    white-space: nowrap;
-    pointer-events: none;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .ona-map-tooltip::before {
     content: "";
@@ -10145,16 +10125,15 @@ div.rotation-fallback-chip { cursor: default; }
    (routes in the Layers panel) but fights with the cyan route LINE
    we actually draw for an active course. */
 .route-wp-tooltip {
-    background: rgba(var(--map-bearing-rgb), 0.92) !important;
-    border: none !important;
-    color: #fff !important;
-    font-size: 11px !important;
-    font-weight: 600 !important;
-    padding: 2px 6px !important;
-    border-radius: 4px !important;
-    box-shadow: none !important;
+    background: rgba(var(--map-bearing-rgb), 0.92);
+    border: none;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 4px;
+    box-shadow: none;
 }
-.route-wp-tooltip::before { display: none !important; }
 
 /* Route waypoint tooltips can carry a point's description (a decoded
    PredictWind name runs to ~70 characters): wrap at a width a phone
@@ -10164,7 +10143,7 @@ div.rotation-fallback-chip { cursor: default; }
 .route-vertex-tooltip {
     width: max-content;
     max-width: min(18rem, 70vw);
-    white-space: normal !important;
+    white-space: normal;
 }
 /* XTE severity colors in HUD. --sev-* tokens auto-flip per theme so
    the route XTE label keeps AA contrast on both dark and light cards
