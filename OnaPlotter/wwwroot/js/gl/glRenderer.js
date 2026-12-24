@@ -392,8 +392,11 @@ export function createGlRenderer(env, net) {
         restoreContext,
     };
 
-    function ensureInts(length) {
-        if (ints.length < length) ints = new Int32Array(Math.max(length, ints.length * 2, 64));
+    // C#'s ids, copied into one array that is kept: valid until the next call,
+    // its first view.length entries.
+    function readIds(view) {
+        if (ints.length < view.length) ints = new Int32Array(Math.max(view.length, ints.length * 2, 64));
+        view.copyTo(ints);
         return ints;
     }
 
@@ -505,21 +508,10 @@ export function createGlRenderer(env, net) {
         addSource(source, template) { loader.addSource(source, template); },
         removeSource(source) { loader.removeSource(source); },
         requestTiles(view) {
-            if (lost) return;
-            const buffer = ensureInts(view.length);
-            view.copyTo(buffer);
-            loader.request(buffer, view.length);
+            if (!lost) loader.request(readIds(view), view.length);
         },
-        cancelTiles(view) {
-            const buffer = ensureInts(view.length);
-            view.copyTo(buffer);
-            loader.cancel(buffer, view.length);
-        },
-        freeTiles(view) {
-            const buffer = ensureInts(view.length);
-            view.copyTo(buffer);
-            loader.free(buffer, view.length);
-        },
+        cancelTiles(view) { loader.cancel(readIds(view), view.length); },
+        freeTiles(view) { loader.free(readIds(view), view.length); },
 
         /**
          * Sprites into the sprite atlas, their rects into outView (see
