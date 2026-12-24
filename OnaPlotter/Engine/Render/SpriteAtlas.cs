@@ -11,8 +11,6 @@ public enum SpriteShape
     /// <summary>A disc of diameter <see cref="SpriteSpec.SizePx"/> with a
     /// stroke centred on its edge (<see cref="SpriteSpec.StrokePx"/>).</summary>
     Circle = 0,
-    /// <summary>A vessel outline pointing up, <see cref="SpriteSpec.SizePx"/> long.</summary>
-    Vessel = 1,
     /// <summary>The vessel chevron, pointing up in a
     /// <see cref="SpriteSpec.SizePx"/> square: the polygon <c>0,-(h-2)
     /// h-6,h-4 0,h-8 -(h-6),h-4</c> (h = size / 2) over a dark halo, filled
