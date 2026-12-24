@@ -9,7 +9,7 @@
 // feeds it with emitData('radars/{id}', frame), as mayara's plugin does.
 //
 // Off unless FAKE_RADAR=1 on the server container, so the plain dev
-// stack and CI's Leaflet leg keep a server without radars. The radar itself
+// stack and CI's WebKit leg keep a server without radars. The radar itself
 // lives in radarProvider.mjs (ESM, loaded on start); this file is the CommonJS
 // shim signalk-server requires.
 

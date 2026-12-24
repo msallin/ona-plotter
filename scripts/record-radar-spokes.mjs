@@ -20,14 +20,14 @@
 // (Radar API 3.4) plus the own position into the capture header, then
 // opens /signalk/v2/api/vessels/self/radars/{id}/spokes and appends every
 // binary frame verbatim with its arrival time. Each frame is also
-// decoded with Ona's radarProtobuf.js, so a feed Ona cannot read fails
+// decoded (docker/fake-radar/spokeDecoder.mjs), so a damaged feed fails
 // here rather than in a replay. Ctrl-C stops early and keeps what was
 // recorded, if anything. Needs Node 22+ (built-in WebSocket).
 
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { encodeCaptureHeader, encodeCaptureRecord, CAPTURE_VERSION } from '../docker/fake-radar/captureFile.mjs';
-import { decodeRadarMessage } from '../OnaPlotter/wwwroot/js/radarProtobuf.js';
+import { decodeRadarMessage } from '../docker/fake-radar/spokeDecoder.mjs';
 
 const RADARS_PATH = '/signalk/v2/api/vessels/self/radars';
 const USAGE = 'usage: [SIGNALK_PASSWORD=P] record-radar-spokes.mjs --server URL [--radar ID] [--seconds N] [--out FILE] [--user U | --token T]';

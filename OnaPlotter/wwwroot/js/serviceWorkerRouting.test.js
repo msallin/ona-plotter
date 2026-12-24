@@ -17,7 +17,7 @@ const ROOT = 'http://localhost:5282/';
 const PUBLISHED = [
     '_framework/blazor.webassembly.js', '_framework/dotnet.js',
     '_framework/dotnet.native.l9w6gmu0b1.wasm', '_framework/OnaPlotter.fs8ygj2sr2.wasm',
-    'js/errorRelayBoot.js', 'js/historyMapLayer.js', 'js/leafletInterop.js', 'js/leafletInterop.5QWJ3KXR.js',
+    'js/errorRelayBoot.js', 'js/hudLayout.js', 'js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js',
 ];
 
 /** The worker's own CACHE_NAME for a published build. */
@@ -39,11 +39,11 @@ describe('routeFor under the SignalK webapp subpath', () => {
     const r = (p, mode) => w.routeFor(p, w.scopePath, mode);
 
     it('sends every file of the webapp to the build cache', () => {
-        for (const p of ['js/leafletInterop.js', 'js/leafletInterop.5QWJ3KXR.js', 'css/app.css',
+        for (const p of ['js/visibility.js', 'css/app.css',
                          '_framework/dotnet.js', '_framework/blazor.webassembly.js',
                          '_framework/dotnet.native.l9w6gmu0b1.wasm', 'OnaPlotter.styles.css',
                          'js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js', 'js/gl/glRenderer.js',
-                         'index.html', '', 'favicon.svg', 'lib/leaflet/dist/leaflet.css']) {
+                         'index.html', '', 'favicon.svg']) {
             assert.equal(r(`/signalk-onaplotter/${p}`), 'build', p);
         }
     });
@@ -126,7 +126,7 @@ describe('routeFor at the root scope', () => {
 
     it('matches the standalone layout', () => {
         assert.equal(r('/'), 'build');
-        assert.equal(r('/js/leafletInterop.js'), 'build');
+        assert.equal(r('/js/gl/glInterop.js'), 'build');
         assert.equal(r('/appsettings.json'), 'config');
         assert.equal(r('/map', 'navigate'), 'navigate');
     });
@@ -148,7 +148,7 @@ describe('install', () => {
         const w = await installed();
         const name = cacheNameOf(w);
         for (const p of ['', 'css/app.css', 'css/bootstrap/bootstrap.min.css', 'fonts/InterVariable.woff2',
-                         'lib/leaflet/dist/leaflet.js', 'OnaPlotter.styles.css', ...PUBLISHED]) {
+                         'OnaPlotter.styles.css', ...PUBLISHED]) {
             assert.equal(await w.caches.text(name, `${SUB}${p}`), `N:/signalk-onaplotter/${p}`, p);
         }
     });
@@ -180,7 +180,7 @@ describe('install', () => {
         await w.caches.seed('ona-plotter-older', {
             [`${SUB}_framework/dotnet.native.l9w6gmu0b1.wasm`]: 'old runtime',
             [`${SUB}_framework/dotnet.js`]: 'old loader',
-            [`${SUB}js/leafletInterop.js`]: 'old re-export',
+            [`${SUB}js/gl/glInterop.js`]: 'old re-export',
         });
         await dispatch(w, 'install');
         const name = cacheNameOf(w);
@@ -188,7 +188,7 @@ describe('install', () => {
         assert.ok(!w.fetchCalls.some((c) => c.url.endsWith('dotnet.native.l9w6gmu0b1.wasm')));
         // Stable names may hold other bytes now: always fetched.
         assert.equal(await w.caches.text(name, `${SUB}_framework/dotnet.js`), 'N1:/signalk-onaplotter/_framework/dotnet.js');
-        assert.equal(await w.caches.text(name, `${SUB}js/leafletInterop.js`), 'N1:/signalk-onaplotter/js/leafletInterop.js');
+        assert.equal(await w.caches.text(name, `${SUB}js/gl/glInterop.js`), 'N1:/signalk-onaplotter/js/gl/glInterop.js');
     });
 
     it('deletes the partial cache and fails when a file cannot be fetched', async () => {
@@ -258,7 +258,7 @@ describe('serving a published build', () => {
         const w = await installed('N');
         w.fetchImpl = host('N+1');
         w.fetchCalls.length = 0;
-        for (const p of ['_framework/dotnet.js', '_framework/blazor.webassembly.js', 'js/leafletInterop.js']) {
+        for (const p of ['_framework/dotnet.js', '_framework/blazor.webassembly.js', 'js/gl/glInterop.js']) {
             const res = await fetchEvent(w, p);
             assert.equal(await res.text(), `N:/signalk-onaplotter/${p}`, p);
         }
@@ -350,19 +350,6 @@ describe('serving a published build', () => {
         w.fetchImpl = () => Promise.reject(new TypeError('offline'));
         assert.equal(await (await fetchEvent(w, url)).text(), `N:${url}`);
         assert.equal(await w.caches.text('ona-plotter-tiles-v1', `http://boat.local:3000${url}`), `N:${url}`);
-    });
-
-    it('caches a tile asked for again under the URL of the tile', async () => {
-        const w = await installed('N');
-        const tile = '/signalk/chart-tiles/noaa/12/1/2.png';
-        const url = `${tile}?style=a%20b`;
-        await fetchEvent(w, `${url}&ona-retry=3`);
-        await new Promise((resolve) => setImmediate(resolve));
-        assert.equal(await w.caches.text('ona-plotter-tiles-v1', `http://boat.local:3000${url}`), `N:${tile}`);
-        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
-        for (const again of [url, `${url}&ona-retry=4`]) {
-            assert.equal(await (await fetchEvent(w, again)).text(), `N:${tile}`);
-        }
     });
 
     it('leaves the Signal K server\'s paths and other webapps to the browser', async () => {
@@ -507,11 +494,11 @@ describe('updates', () => {
         await dispatch(n1, 'message', { data: { type: 'SKIP_WAITING' } });
         await dispatch(n1, 'activate');
         assert.equal(await has(n1, 'n'), true, 'kept while old-tab runs it');
-        const old = await fetchEvent(n1, 'js/leafletInterop.js', { clientId: 'old-tab' });
-        assert.equal(await old.text(), 'n:/signalk-onaplotter/js/leafletInterop.js');
+        const old = await fetchEvent(n1, 'js/gl/glInterop.js', { clientId: 'old-tab' });
+        assert.equal(await old.text(), 'n:/signalk-onaplotter/js/gl/glInterop.js');
         assert.equal(await openWindow(n1, 'new-tab'), 'n1:/signalk-onaplotter/');
-        const fresh = await fetchEvent(n1, 'js/leafletInterop.js', { clientId: 'new-tab' });
-        assert.equal(await fresh.text(), 'n1:/signalk-onaplotter/js/leafletInterop.js');
+        const fresh = await fetchEvent(n1, 'js/gl/glInterop.js', { clientId: 'new-tab' });
+        assert.equal(await fresh.text(), 'n1:/signalk-onaplotter/js/gl/glInterop.js');
         assert.deepEqual((await meta(n1)).windows.map(([id, rec]) => [id, rec.build]),
             [['old-tab', 'ona-plotter-n'], ['new-tab', 'ona-plotter-n1']]);
     });
@@ -736,7 +723,7 @@ describe('responses the worker stores and passes on', () => {
 describe('serving a Debug build', () => {
     it('leaves the app\'s files to the network and still caches chart tiles', async () => {
         const w = loadWorker(SUB, { fetch: host('dev') });
-        assert.equal(await fetchEvent(w, 'js/leafletInterop.js'), null);
+        assert.equal(await fetchEvent(w, 'js/gl/glInterop.js'), null);
         assert.equal(await fetchEvent(w, 'map', { mode: 'navigate' }), null);
         assert.equal(await fetchEvent(w, 'appsettings.json'), null);
         const tile = await fetchEvent(w, '/signalk/chart-tiles/noaa/12/1/2.png');
@@ -903,7 +890,7 @@ describe('tile cache trim', () => {
 
 describe('synthetic offline responses', () => {
     // Every response the worker makes up when the network fails is a 504
-    // (Leaflet's error tile) carrying X-Ona-Offline: 1, so Engine A counts
+    // carrying X-Ona-Offline: 1, so the chart counts
     // the origin as unreachable (status 0) rather than as answering.
     function assertOffline(response, statusText) {
         assert.equal(response.status, 504);

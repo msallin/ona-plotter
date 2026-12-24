@@ -1,11 +1,5 @@
-// Tiny shared module for "let the helm save / open a file from
-// in-app code". Used by Settings (GPX import / export) so the
-// Settings page doesn't have to pull in the whole leafletInterop
-// module for one download helper.
-//
-// leafletInterop.js keeps its own copy because the Map page
-// uses it from a context where the leaflet module is already
-// loaded; deduping the two copies is a future refactor.
+// Lets the helm save or open a file from in-app code (GPX import and
+// export).
 
 /**
  * Triggers a browser download of `content` (string or Blob) under the

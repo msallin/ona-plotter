@@ -33,8 +33,8 @@ function appSources(dir = join(ROOT, 'OnaPlotter')) {
 
 /**
  * The js/ modules C# imports, from their string literals.
- * Input:  ModulePath = "./js/historyMapLayer.js";   "import", "./js/platform/viewport.js"
- * Yields: "historyMapLayer.js", "platform/viewport.js"
+ * Input:  ModulePath = "./js/hudLayout.js";   "import", "./js/platform/viewport.js"
+ * Yields: "hudLayout.js", "platform/viewport.js"
  */
 function moduleImportsInCSharp() {
     const found = new Set();
@@ -112,8 +112,8 @@ describe('Release bundle and separately loaded modules', () => {
         // Every Release bundle against them.
         const bundled = await graphOf(ENTRIES);
         const loose = await graphOf(separate);
+        assert.ok(bundled.has('gl/glRenderer.js') && loose.has('hudLayout.js'), 'both graphs were read');
         const shared = [...bundled].filter(m => loose.has(m)).sort();
-        assert.ok(shared.length > 0, 'the graphs share a module (mapTestHandle.js at least)');
         for (const module of shared) {
             const state = stateDeclarations(readFileSync(join(JS, module), 'utf8'));
             assert.deepEqual(state, [],

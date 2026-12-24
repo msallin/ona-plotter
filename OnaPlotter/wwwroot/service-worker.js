@@ -1454,7 +1454,11 @@
 //               tile's.
 //               Follow reports the bounds as the chart moves
 //               (js/leafletInterop.js).
-const CACHE_NAME = 'ona-plotter-v176';
+// v176 -> v177: one chart engine: Leaflet (js/leafletInterop.js, its layer
+//               modules, js/historyMapLayer.js, lib/leaflet), the engine
+//               setting and the bench pages are gone; the chart's own
+//               chrome has its own classes (.ona-map-*).
+const CACHE_NAME = 'ona-plotter-v177';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
 // Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
 // is comfortable on iPad / desktop and fits one or two full route-
@@ -1508,11 +1512,10 @@ const APP_SHELL = [...new Set([
     // the GPU context is lost, which can be offline: it must be in the
     // shell, not left to the opportunistic cache.
     new URL('js/relativePlot.js', SCOPE).toString(),
-    // Engine A's renderer entry, so the History map can start on it
-    // offline; a Release build also lists it and its hashed bundle in
+    // The chart's renderer entry, so the maps can start offline; a Release build also lists it and its hashed bundle in
     // PUBLISHED_ASSETS.
     new URL('js/gl/glInterop.js', SCOPE).toString(),
-    // Engine A's keyboard listener, overlay probe, range-scale chip,
+    // The chart's keyboard listener, overlay probe, range-scale chip,
     // popup frame and page visibility listener, which C# imports on their
     // own (outside the bundle), and the key filters they import at their
     // own URL.
@@ -1535,16 +1538,6 @@ const APP_SHELL = [...new Set([
     new URL('apple-touch-icon-180.png', SCOPE).toString(),
     new URL('icon-192.png', SCOPE).toString(),
     new URL('icon-512.png', SCOPE).toString(),
-    // Vendored Leaflet 1.9.4 (a synchronous unpkg.com load in
-    // index.html would block WASM start on slow links AND break
-    // PWA offline mode), with the images its CSS references.
-    new URL('lib/leaflet/dist/leaflet.js', SCOPE).toString(),
-    new URL('lib/leaflet/dist/leaflet.css', SCOPE).toString(),
-    new URL('lib/leaflet/dist/images/layers.png', SCOPE).toString(),
-    new URL('lib/leaflet/dist/images/layers-2x.png', SCOPE).toString(),
-    new URL('lib/leaflet/dist/images/marker-icon.png', SCOPE).toString(),
-    new URL('lib/leaflet/dist/images/marker-icon-2x.png', SCOPE).toString(),
-    new URL('lib/leaflet/dist/images/marker-shadow.png', SCOPE).toString(),
     // The Set guards against an entry listed twice, which cache.addAll
     // would reject.
     ...PUBLISHED_ASSETS.map((rel) => new URL(rel, SCOPE).toString())
@@ -1778,11 +1771,10 @@ async function pruneBuildCaches({ dropUnrecorded = false } = {}) {
 }
 
 // The header on every response this worker makes up because the network
-// (or the cache layer) failed. Such a response keeps status 504, which
-// Leaflet needs to show its error tile, but no server sent it: Engine A's
-// tile loader (js/gl/glTiles.js OFFLINE_HEADER) reads the header and
+// (or the cache layer) failed. Such a response has status 504, but no
+// server sent it: the chart's tile loader (js/gl/glTiles.js OFFLINE_HEADER) reads the header and
 // reports the tile as status 0, so the engine counts the origin as
-// unreachable rather than as a server that answers (plan Appendix E 8).
+// unreachable rather than as a server that answers .
 const OFFLINE_HEADER = 'X-Ona-Offline';
 
 /** A synthetic 504 for a request the network did not answer. */
@@ -1794,8 +1786,7 @@ function offlineResponse(statusText) {
 // in a top-level try/catch that always returns *some* Response, so
 // the respondWith() promise never rejects. A bare rejection is what
 // Firefox surfaces as "ServiceWorker intercepted the request and
-// encountered an unexpected error" and renders as a broken tile in
-// Leaflet - the cause is hard to pin (Cache-API quota, transient
+// encountered an unexpected error" - the cause is hard to pin (Cache-API quota, transient
 // IndexedDB corruption, body-clone on a partial 206, ...) but the
 // effect is uniform and so is the mitigation: any exception path,
 // however unlikely, falls back to a 504 placeholder.
@@ -1807,10 +1798,8 @@ async function tileCacheFirst(request, clientId) {
     try {
         return await tileCacheFirstInner(request, asked);
     } catch (_) {
-        // Last-resort fallback: a 504 placeholder so Leaflet can
-        // render its errorTileUrl rather than the helm seeing the
-        // generic Firefox SW-intercept error in the console plus a
-        // missing tile. This branch should be unreachable - the
+        // Last-resort fallback: a 504 placeholder rather than the
+        // generic Firefox SW-intercept error in the console. This branch should be unreachable - the
         // inner function has its own per-step guards - but the
         // outer net is what guarantees respondWith() never rejects.
         endTileRequest(asked);
@@ -1844,15 +1833,14 @@ const TILE_TRIM_BATCH = 250;
 let tileCount = null;
 let trimInFlight = false;
 
-// A page that drops a tile request (js/tileRetry.js, js/gl/glTiles.js)
+// A page that drops a tile request (js/gl/glTiles.js)
 // doesn't end the worker's: Chromium tells the worker nothing. In a dead link
 // the worker's hangs on, makes the next one for the same URL wait, and six of
 // them take every connection to the server, a reload's too. So the worker
 // ends its own on DROP_TILES (index.html), and after TILE_TIMEOUT_MS when no
 // event told that the link is back. A tile that is only slow gets longer than
 // a page waits for it at first, so that the page finds it in the cache when it
-// asks again: GL gives up after 15 s (js/gl/glTiles.js), Leaflet after 75 s
-// and later after longer (js/tileRetry.js). Not in a browser that tells the
+// asks again (js/gl/glTiles.js FETCH_TIMEOUT_MS). Not in a browser that tells the
 // worker: there the request ends with the page's. A second request for a URL
 // doesn't tell that the first was given up: two charts can share tiles.
 const TILE_TIMEOUT_MS = 90_000;
@@ -1877,22 +1865,11 @@ function dropTileRequests(clientId, before) {
     }
 }
 
-/** What js/tileRetry.js adds to a tile's URL to ask again after a request
- *  hung (its RETRY_PARAM). */
-const TILE_RETRY = /[?&]ona-retry=\d+$/;
-
-/** What the tile is cached under. */
-function tileKeyOf(request) {
-    const url = request.url.replace(TILE_RETRY, '');
-    return url === request.url ? request : new Request(url, { headers: request.headers });
-}
-
 async function tileCacheFirstInner(request, asked) {
-    const key = tileKeyOf(request);
     let cache = null;
     try {
         cache = await getTileCache();
-        const cached = await cache.match(key);
+        const cached = await cache.match(request);
         if (cached) {
             endTileRequest(asked);
             // Just serve the cached response. No LRU promotion via
@@ -1922,8 +1899,8 @@ async function tileCacheFirstInner(request, asked) {
         response = await fetch(request, { signal: asked.controller.signal, referrer: request.referrer });
     } catch (_) {
         endTileRequest(asked);
-        // Offline + no cache entry. Return a harmless 504 so Leaflet
-        // shows its errorTileUrl placeholder rather than hanging.
+        // Offline + no cache entry. Answer a harmless 504 rather than
+        // hang.
         return offlineResponse('Offline');
     }
 
@@ -1940,7 +1917,7 @@ async function tileCacheFirstInner(request, asked) {
             // rejection; the try/catch traps the sync throw so the
             // outer respondWith path stays clean.
             try {
-                cache.put(key, clone)
+                cache.put(request, clone)
                     .then(() => {
                         endTileRequest(asked);
                         return maybeTrimTileCache(cache);
@@ -1985,8 +1962,7 @@ async function maybeTrimTileCache(cache) {
 // Unfingerprinted loaders ("blazor.webassembly.js") do not match.
 const FINGERPRINTED_ASSET = /\.[a-z0-9]{10}\.[a-z]+$/;
 // Release interop bundles (scripts/bundle-interop.mjs), flat in js/ and
-// named by their content hash: "js/leafletInterop.5QWJ3KXR.js",
-// "js/glInterop.7HD2KQ1M.js". Debug never has one.
+// named by their content hash: "js/glInterop.7HD2KQ1M.js". Debug never has one.
 const JS_BUNDLE = /^js\/[\w-]+\.[A-Z0-9]{8}\.js$/;
 
 /** True for a file (path relative to the scope) whose name fixes its
@@ -2106,9 +2082,7 @@ const CONFIG_TIMEOUT_MS = 2500;
 const MISS_TIMEOUT_MS = 30000;
 // After a fetch to the host fails or times out, later requests skip the
 // network for this long and answer from the caches at once, so a boot on
-// a dead host does not wait out one timeout after another. A request with
-// cache 'no-store' (index.html's onaReloadWouldFail) asks the host anyway:
-// it wants to know whether the host is back.
+// a dead host does not wait out one timeout after another.
 const HOST_RETRY_MS = 30000;
 let hostUnreachableUntil = 0;
 
@@ -2117,7 +2091,7 @@ let hostUnreachableUntil = 0;
 // that sends no Cache-Control (the Docker image's Kestrel sends only
 // Last-Modified and an ETag) leaves the HTTP cache free to call a copy
 // fresh for a tenth of its age, so an install could otherwise store the
-// previous build's leafletInterop.js, which re-exports a bundle the new
+// previous build's gl/glInterop.js, which re-exports a bundle the new
 // build no longer has. 'no-cache' still revalidates (a 304 costs a header).
 const REVALIDATE = 'no-cache';
 const revalidating = (url) => new Request(url, { cache: REVALIDATE });
@@ -2128,10 +2102,9 @@ const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 /** Fetches request from the host within ms, body included: the timer
  *  runs until the last byte, so a host that sends headers and then
  *  stalls cannot hang the page. Throws on a network error, a timeout,
- *  or, unless the request is a 'no-store' one, while the host counts as
- *  unreachable (HOST_RETRY_MS). */
+ *  or while the host counts as unreachable (HOST_RETRY_MS). */
 async function fetchFromHost(request, ms) {
-    if (request.cache !== 'no-store' && Date.now() < hostUnreachableUntil) throw new Error('host unreachable');
+    if (Date.now() < hostUnreachableUntil) throw new Error('host unreachable');
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), ms);
     try {

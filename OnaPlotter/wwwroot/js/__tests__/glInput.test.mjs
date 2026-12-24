@@ -1,7 +1,7 @@
 // Tests for gl/glInput.js: pointer capture (and a refused capture) and the
 // 9-field records (contract §3.1), positions from clientX/Y and the cached
-// canvas box, the rAF start on pointerdown, wheel scaling as Leaflet
-// 1.9.4's getWheelDelta and wheelPxFactor, preventDefault on wheel /
+// canvas box, the rAF start on pointerdown, wheel scaling
+// (wheelDelta, wheelPxFactor), preventDefault on wheel /
 // touchmove / contextmenu, Cancel on lostpointercapture, CancelAll on blur
 // and a hidden page, mouse leave, and detach.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glInput.test.mjs
@@ -167,7 +167,7 @@ test('a press on an alarm banner cancels every pointer; one elsewhere does not',
     assert.equal(r.doc.listeners.has('pointerdown'), false);
 });
 
-test('wheel: prevented, non-passive, dy is minus Leaflet\'s wheel delta', () => {
+test('wheel: prevented, non-passive, dy is minus the wheel delta', () => {
     // Linux Chrome at ratio 2: the factor is 2.
     const r = rig({ userAgent: CHROME, platform: 'Linux x86_64' });
     assert.equal(r.canvas.options.get('wheel').passive, false);
@@ -179,14 +179,14 @@ test('wheel: prevented, non-passive, dy is minus Leaflet\'s wheel delta', () => 
     assert.deepEqual(r.sent[0], [TYPE_WHEEL, 0, 5, 6, 0, 50, 2000, 0, KIND_MOUSE]);
 });
 
-test('Leaflet\'s wheel scaling: pixels / factor, lines x 20, pages x 60, horizontal 0', () => {
+test('wheel scaling: pixels / factor, lines x 20, pages x 60, horizontal 0', () => {
     assert.equal(wheelDelta({ deltaY: 100, deltaMode: 0 }, 2), -50);
     assert.equal(wheelDelta({ deltaY: -3, deltaMode: 1 }, 1), 60);
     assert.equal(wheelDelta({ deltaY: 1, deltaMode: 2 }, 1), -60);
     assert.equal(wheelDelta({ deltaY: 0, deltaX: 40, deltaMode: 0 }, 1), 0);
 });
 
-test('Leaflet 1.9.4\'s wheelPxFactor: Linux Chrome dpr, Mac 3 dpr, everything else 2 dpr', () => {
+test('wheelPxFactor: Linux Chrome dpr, Mac 3 dpr, everything else 2 dpr', () => {
     assert.equal(wheelPxFactor('Linux x86_64', CHROME, 1.5), 1.5);
     assert.equal(wheelPxFactor('Linux aarch64', CHROME, 1), 1);
     assert.equal(wheelPxFactor('MacIntel', SAFARI, 2), 6);

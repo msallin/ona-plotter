@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeRadarMessage } from '../../OnaPlotter/wwwroot/js/radarProtobuf.js';
+import { decodeRadarMessage } from './spokeDecoder.mjs';
 import { encodeRadarMessage } from './spokeEncoder.mjs';
 import { encodeCaptureHeader, encodeCaptureRecord } from './captureFile.mjs';
 import {

@@ -1,12 +1,12 @@
-// Round-trip tests: spokeEncoder.mjs against Ona's own decoder
-// (OnaPlotter/wwwroot/js/radarProtobuf.js), in both directions, so the
-// fake radar can never send a frame Ona reads differently.
+// Round-trip tests: spokeEncoder.mjs against spokeDecoder.mjs, in both
+// directions, and what the decoder does with fields it does not know and
+// with damaged frames.
 //   node --test docker/fake-radar/spokeEncoder.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeRadarMessage, relocateSpokes, varintLength } from './spokeEncoder.mjs';
-import { decodeRadarMessage } from '../../OnaPlotter/wwwroot/js/radarProtobuf.js';
+import { decodeRadarMessage } from './spokeDecoder.mjs';
 
 // Seeded PRNG (mulberry32) so a fuzz failure reproduces.
 function mulberry32(a) {
@@ -18,7 +18,6 @@ function mulberry32(a) {
     };
 }
 
-// The decoder reuses pooled objects; copy them out before the next decode.
 function decoded(bytes) {
     return decodeRadarMessage(bytes).spokes.map(s => ({
         angle: s.angle, bearing: s.bearing, range: s.range, data: [...s.data], lat: s.lat, lon: s.lon,
@@ -147,6 +146,23 @@ test('a realistic 32-spoke frame round-trips', () => {
         spokes.push({ angle: a, bearing: (a + 300) % 2048, range: 3704, time: 1_766_000_000_123, data, lat: 43.2, lon: -7.6 });
     }
     assert.deepEqual(decoded(encodeRadarMessage({ spokes })), spokes.map(expected));
+});
+
+test('the decoder skips fields it does not know, at the top and in a spoke', () => {
+    const spoke = encodeRadarMessage({ spokes: [{ angle: 1, range: 300, data: [7] }] }).subarray(2);
+    // A varint field (9), a 32-bit field (10), a bytes field (11) and a 64-bit field (12).
+    const unknown = [9 << 3, 0x96, 0x01, (10 << 3) | 5, 1, 2, 3, 4, (11 << 3) | 2, 1, 9, (12 << 3) | 1, 1, 2, 3, 4, 5, 6, 7, 8];
+    const frame = Uint8Array.from([...unknown, (2 << 3) | 2, unknown.length + spoke.length, ...unknown, ...spoke]);
+    assert.deepEqual(decoded(frame), [expected({ angle: 1, range: 300, data: [7] })]);
+});
+
+test('the decoder throws on a damaged frame', () => {
+    const frame = encodeRadarMessage({ spokes: [{ angle: 1, range: 300, data: [7, 8, 9], lat: 1, lon: 2 }] });
+    for (let length = 1; length < frame.length; length++) {
+        assert.throws(() => decodeRadarMessage(frame.subarray(0, length)), /ran off end/, `cut to ${length}`);
+    }
+    assert.throws(() => decodeRadarMessage(new Uint8Array(11).fill(0xFF)), /varint > 10 bytes/);
+    assert.throws(() => decodeRadarMessage(Uint8Array.of((3 << 3) | 3)), /unknown wire type 3/);
 });
 
 test('relocateSpokes rewrites only lat and lon, in place', () => {

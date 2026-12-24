@@ -1,17 +1,14 @@
 #!/usr/bin/env node
-// End-to-end check of a running fake radar through Ona's own radar
-// code: reads the radar list, /capabilities and /state the way
-// RadarApi does, opens the spoke socket, decodes every frame with
-// radarProtobuf.js and paints the spokes with radarPaint.js's
-// RadarPainter (on a stub canvas), then reports what was painted.
+// End-to-end check of a running fake radar: reads the radar list,
+// /capabilities and /state the way RadarApi does, opens the spoke
+// socket, decodes every frame and reports the echoes by strength.
 //
 // Usage (dev stack up with FAKE_RADAR=1):
 //   node docker/fake-radar/smoke.mjs [--server http://localhost:3000] [--seconds 4]
 // Exits non-zero unless frames arrived, decoded, covered a full
-// revolution and painted strong echoes.
+// revolution and carried strong echoes.
 
-import { decodeRadarMessage } from '../../OnaPlotter/wwwroot/js/radarProtobuf.js';
-import { RadarPainter } from '../../OnaPlotter/wwwroot/js/radarPaint.js';
+import { decodeRadarMessage } from './spokeDecoder.mjs';
 
 const RADARS_PATH = '/signalk/v2/api/vessels/self/radars';
 
@@ -19,20 +16,6 @@ function arg(name, fallback) {
     const i = process.argv.indexOf(name);
     return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
-
-// The painter draws through a 2D canvas; Node has none. ImageData is
-// a plain buffer, which is all the paint loop writes to.
-globalThis.document = {
-    createElement: () => ({
-        getContext: () => ({
-            imageSmoothingEnabled: true,
-            createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
-            putImageData: () => {},
-        }),
-    }),
-};
-globalThis.requestAnimationFrame ??= (fn) => setTimeout(() => fn(performance.now()), 16);
-globalThis.cancelAnimationFrame ??= (h) => clearTimeout(h);
 
 async function getJson(url) {
     const res = await fetch(url);
@@ -47,20 +30,11 @@ const radarId = Object.keys(list.radars ?? {})[0];
 if (!radarId) throw new Error(`no radar listed at ${server}${RADARS_PATH}`);
 const caps = await getJson(`${server}${RADARS_PATH}/${radarId}/capabilities`);
 const state = await getJson(`${server}${RADARS_PATH}/${radarId}/state`);
-const heading = await fetch(`${server}/signalk/v1/api/vessels/self/navigation/headingTrue/value`)
-    .then(r => (r.ok ? r.json() : null));
-
-const painter = new RadarPainter({
-    spokesPerRevolution: caps.spokesPerRevolution,
-    maxSpokeLength: caps.maxSpokeLength,
-    legend: caps.legend,
-    clutterFilter: false,
-    hasSparseSpokes: caps.hasSparseSpokes,
-});
 
 let frames = 0;
 let spokes = 0;
-let painted = 0;
+// Echo cells by legend byte band.
+const echoes = { weak: 0, medium: 0, strong: 0 };
 const angles = new Set();
 const ranges = new Set();
 const url = `${server.replace(/^http/, 'ws')}${RADARS_PATH}/${encodeURIComponent(radarId)}/spokes`;
@@ -73,7 +47,11 @@ await new Promise((resolve, reject) => {
             spokes++;
             angles.add(s.angle);
             ranges.add(s.range);
-            if (painter.paintSpoke(s, typeof heading === 'number' ? heading : null, false, 0)) painted++;
+            for (const b of s.data) {
+                if (b >= caps.legend.strongReturn) echoes.strong++;
+                else if (b >= caps.legend.mediumReturn) echoes.medium++;
+                else if (b > 0) echoes.weak++;
+            }
         }
     });
     ws.addEventListener('error', () => reject(new Error(`spoke socket ${url} failed`)));
@@ -82,28 +60,15 @@ await new Promise((resolve, reject) => {
 });
 ws.close();
 
-// Count painted pixels by legend byte band (weak / medium / strong).
-const legendRgba = new Map(caps.legend.pixels.map((p, i) => [p.color.toLowerCase(), i]));
-const px = painter.imageData.data;
-const bands = { weak: 0, medium: 0, strong: 0 };
-for (let i = 0; i < px.length; i += 4) {
-    if (px[i + 3] === 0) continue;
-    const hex = '#' + [px[i], px[i + 1], px[i + 2], px[i + 3]].map(v => v.toString(16).padStart(2, '0')).join('');
-    const b = legendRgba.get(hex) ?? 0;
-    if (b >= caps.legend.strongReturn) bands.strong++;
-    else if (b >= caps.legend.mediumReturn) bands.medium++;
-    else bands.weak++;
-}
-
 const report = {
-    radarId, status: state.status, range: state.controls?.range?.value, heading,
-    frames, spokes, painted, distinctAngles: angles.size, spokesPerRevolution: caps.spokesPerRevolution,
-    ranges: [...ranges], paintedPixels: bands,
+    radarId, status: state.status, range: state.controls?.range?.value,
+    frames, spokes, distinctAngles: angles.size, spokesPerRevolution: caps.spokesPerRevolution,
+    ranges: [...ranges], echoes,
 };
 console.log(JSON.stringify(report, null, 2));
-const ok = frames > 0 && painted > 0 && angles.size === caps.spokesPerRevolution && bands.strong > 0;
+const ok = frames > 0 && angles.size === caps.spokesPerRevolution && echoes.strong > 0;
 if (!ok) {
-    console.error('FAIL: expected frames that decode, paint, cover a full revolution and show strong echoes');
+    console.error('FAIL: expected frames that decode, cover a full revolution and carry strong echoes');
     process.exit(1);
 }
 console.log('OK');

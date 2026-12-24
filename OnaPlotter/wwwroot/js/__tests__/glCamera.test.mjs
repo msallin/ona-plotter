@@ -60,6 +60,12 @@ test('the test handle reads latitude, wrapped longitude, 256-px zoom and bearing
     assert.equal(out[2], 1);
     assert.equal(out[3], 270);
 
+    // Exactly a world west is the same meridian, a plain 0; 180 E is 180 W.
+    cameraToHandle(Float64Array.of(-0.5, 0.5, 256, 0, 1, 100, 100), out);
+    assert.ok(Object.is(out[1], 0));
+    cameraToHandle(Float64Array.of(1, 0.5, 256, 0, 1, 100, 100), out);
+    assert.equal(out[1], -180);
+
     // North of the equator; bearing exactly north-up.
     cameraToHandle(Float64Array.of(0.25, 0.25, 256, 0, 1, 100, 100), out);
     assert.ok(Math.abs(out[0] - 66.51326044311186) < 1e-9);

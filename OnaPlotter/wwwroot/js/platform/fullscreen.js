@@ -1,5 +1,5 @@
 // Document-level fullscreen toggle. The topbar button drives this; the
-// map has no Leaflet control of its own, so a single app-level toggle
+// map has no control of its own, so a single app-level toggle
 // covers every page consistently.
 //
 // iPad Safari caveat: the Fullscreen API only works for <video> (and

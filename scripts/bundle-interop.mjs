@@ -1,42 +1,36 @@
 #!/usr/bin/env node
 //
-// Bundles each interop entry module and every module it statically
-// imports into one minified, content-hashed ES module for the Release
-// publish, and replaces the published entry with a re-export of its
-// bundle. A cold boot then loads two scripts per entry instead of
-// dozens, each of which would otherwise go through the service worker's
-// network-first race.
+// Bundles the interop entry module and every module it statically imports
+// into one minified, content-hashed ES module for the Release publish, and
+// replaces the published entry with a re-export of its bundle. A cold boot
+// then loads two scripts instead of dozens, each of which would otherwise
+// go through the service worker's network-first race.
 //
 //   node bundle-interop.mjs <source-js-dir> <published-js-dir>
 //
 // Example output in <published-js-dir>:
-//   leafletInterop.5QWJ3KXR.js   the chart's bundle (immutable: the hash names it)
-//   leafletInterop.js            export * from './leafletInterop.5QWJ3KXR.js';
-//   glInterop.7HD2KQ1M.js        Engine A's bundle, flat in js/ like the other
+//   glInterop.7HD2KQ1M.js        the renderer's bundle (immutable: the hash names it)
 //   gl/glInterop.js              const bundle = await import('../glInterop.7HD2KQ1M.js' + <hash of its own URL>);
 //                                export const { connect, draw, ... } = bundle;
 //
-// The app falls back to Leaflet when gl/glInterop.js fails to load, and the
-// next GL map imports it as glInterop.js#1 (ModuleImport.cs). A browser
-// keeps a failed import failed for its URL, so the fragment is handed on to
-// the bundle: a plain re-export would get the bundle's failure again.
+// After a failed import the next map imports the entry again as
+// glInterop.js#1 (ModuleImport.cs). A browser keeps a failed import failed
+// for its URL, so the entry hands its fragment on to the bundle: a plain
+// re-export would get the bundle's failure again.
 //
 // Bundles are emitted flat in js/ ("<name>.<HASH>.js") so the service
 // worker's JS_BUNDLE route serves every one of them as immutable. C#
-// keeps importing the entry paths in Debug (unbundled sources) and
-// Release (the re-exports), so both get one module instance per entry.
-// The bundles are built from the SOURCE tree: a published copy may
+// keeps importing the entry path in Debug (unbundled sources) and
+// Release (the re-export), so both get one module instance.
+// The bundle is built from the SOURCE tree: a published copy may
 // already be a re-export from a previous publish into the same folder.
-// Modules C# imports on their own (historyMapLayer.js,
-// platform/*, visibility.js, deadman.js, searchBoxJs.js,
-// alarmBannerLayout.js, hudLayout.js, keyValueStore.js, Engine A's
+// Modules C# imports on their own (platform/*, visibility.js, deadman.js,
+// searchBoxJs.js, alarmBannerLayout.js, hudLayout.js, keyValueStore.js,
 // gl/glKeyboard.js, gl/glPageOverlay.js, gl/glPopup.js,
 // gl/glRangeScale.js, gl/glVisibility.js and gl/glEditCursor.js) stay
 // separate files, so a module both sides import runs as two copies: one
 // inlined here, one at its js/ URL. Such a module must keep no state of
-// its own (mapTestHandle.js: the handle lives on window;
-// domHooks.leaflet.js: its install guard on L), and a module with
-// state stays on one side.
+// its own, and a module with state stays on one side.
 // scripts/__tests__/bundleInterop.test.mjs fails when a shared module
 // holds state.
 
@@ -46,10 +40,7 @@ import { basename, join, posix } from 'node:path';
 import { isEntryPoint } from './cliEntry.mjs';
 
 // Entry paths relative to the js/ directory.
-export const ENTRIES = ['leafletInterop.js', 'gl/glInterop.js'];
-
-// The entries that C# asks for again after a failure, under another fragment.
-const RETRIED = new Set(['gl/glInterop.js']);
+export const ENTRIES = ['gl/glInterop.js'];
 
 // Earlier bundles in the publish folder: "<name>.<HASH>.js", flat.
 export const HASHED_BUNDLE = /^[\w-]+\.[A-Z0-9]{8}\.js$/;
@@ -85,10 +76,9 @@ export async function bundleInterop(srcJsDir, outJsDir, entries = ENTRIES) {
         const { file: bundle, exports } = bundles[entry] ?? {};
         if (!bundle || !HASHED_BUNDLE.test(bundle)) throw new Error(`bundle-interop: esbuild produced no hashed bundle for ${entry}`);
         const up = posix.relative(posix.dirname(entry), '.') || '.';
-        writeFileSync(join(outJsDir, entry), RETRIED.has(entry)
-            ? `const bundle = await import('${up}/${bundle}' + new URL(import.meta.url).hash);\n`
-                + `export const { ${exports.join(', ')} } = bundle;\n`
-            : `export * from '${up}/${bundle}';\n`);
+        writeFileSync(join(outJsDir, entry),
+            `const bundle = await import('${up}/${bundle}' + new URL(import.meta.url).hash);\n`
+            + `export const { ${exports.join(', ')} } = bundle;\n`);
     }
     return Object.fromEntries(entries.map((e) => [e, bundles[e].file]));
 }

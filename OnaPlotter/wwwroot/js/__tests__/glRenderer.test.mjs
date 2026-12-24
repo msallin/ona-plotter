@@ -197,7 +197,7 @@ test('mount builds its own element in the page\'s, and installs the test handle'
     assert.equal(r.parent.children.length, 1);
     assert.equal(r.parent.children[0], r.host);
     assert.equal(r.host.children[0], r.canvas);
-    assert.ok(r.host.className.includes('leaflet-container'));
+    assert.ok(r.host.className.includes('ona-gl-map'));
     assert.equal(r.parent.classes.size, 0, 'the page\'s element keeps its own classes');
     // The map container's DOM hook, set once input and chrome are attached.
     assert.equal(r.host.attributes['data-ona-map'], 'gl');
@@ -731,7 +731,7 @@ test('the tooltip is placed where C# says', () => {
 
     r.renderer.placeTooltip(100, 50);
 
-    const tooltip = r.created.find((e) => e.className === 'leaflet-tooltip leaflet-tooltip-top');
+    const tooltip = r.created.find((e) => e.className === 'ona-map-tooltip');
     assert.equal(tooltip.style.transform, 'translate3d(40px, 10px, 0)');
 });
 

@@ -1,7 +1,6 @@
 // Engine A's keyboard listener (C# GlKeyboard, KeyboardLayer): one
-// document keydown listener per chart that hands C# the arrow keys and the bound
-// shortcut keys, as the Leaflet chart's enableKeyboardShortcuts does. JS
-// decides nothing about what a key does: C# pans the camera for an arrow
+// document keydown listener per chart that hands C# the arrow keys and the
+// bound shortcut keys. JS decides nothing about what a key does: C# pans the camera for an arrow
 // and forwards a shortcut to the page.
 //
 //   - nothing while the helm types in a field, or with Ctrl, Cmd or Alt

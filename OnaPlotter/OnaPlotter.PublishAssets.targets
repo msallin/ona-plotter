@@ -39,12 +39,12 @@
 
   <!-- Minify the hand-written JS interop layer on Release publish.
        Blazor's _framework JS is already minified by Microsoft; this
-       covers wwwroot/js where the Leaflet glue, AIS layer, error
-       relay etc. live (~25 files, mostly hand-formatted for
-       readability). esbuild produces identical-but-compact output
-       in one invocation: no source-map by default, no path changes
-       (the interop graph is bundled separately below) - the same files Blazor expects to import live
-       at the same paths, just smaller. ~30 to 40 percent size cut,
+       covers wwwroot/js where the chart's renderer, the error relay etc.
+       live, hand-formatted for readability. esbuild produces
+       identical-but-compact output in one invocation: no source-map by
+       default, no path changes (the interop graph is bundled separately
+       below) - the same files Blazor expects to import live at the same
+       paths, just smaller. ~30 to 40 percent size cut,
        brotli stacks on top.
 
        Requires `node_modules/esbuild` to exist - run `npm ci`
@@ -71,13 +71,11 @@
           Condition="'@(_JsToMinify)' != ''" />
   </Target>
 
-  <!-- Bundle each interop entry (leafletInterop.js, gl/glInterop.js)
-       and its static imports into one hashed module, flat in js/
-       (js/leafletInterop.<HASH>.js, js/glInterop.<HASH>.js), and turn
-       each published entry into a short re-export of its bundle, so a
-       cold boot loads two scripts per entry instead of dozens. A
-       bundle's name changes with its content. Built from the source
-       tree; C# keeps importing the entry paths in both configurations
+  <!-- Bundle the interop entry (gl/glInterop.js) and its static imports
+       into one hashed module, flat in js/ (js/glInterop.<HASH>.js), and
+       turn the published entry into a short re-export of its bundle, so
+       a cold boot loads two scripts instead of dozens. The bundle's name changes with its content. Built from the source
+       tree; C# keeps importing the entry path in both configurations
        (Debug serves the unbundled modules). -->
   <Target Name="BundleInteropModules"
           AfterTargets="MinifyPublishedJs"
@@ -140,13 +138,13 @@
     <Delete Files="@(_StaleCompressed)" />
   </Target>
 
-  <!-- Regenerate .br / .gz siblings for js/, css/ and lib/ from the final
+  <!-- Regenerate .br / .gz siblings for js/ and css/ from the final
        (minified, bundled) bytes. deploy/index.js serves them to clients
        that accept the encoding; _framework/ keeps the SDK's siblings. -->
   <Target Name="PrecompressPublishedAssets"
           AfterTargets="DropStalePrecompressedSiblings"
           Condition="'$(Configuration)' == 'Release'">
-    <Exec Command="node &quot;$(MSBuildThisFileDirectory)../scripts/precompress.mjs&quot; &quot;$(PublishDir)wwwroot/js&quot; &quot;$(PublishDir)wwwroot/css&quot; &quot;$(PublishDir)wwwroot/lib&quot;" />
+    <Exec Command="node &quot;$(MSBuildThisFileDirectory)../scripts/precompress.mjs&quot; &quot;$(PublishDir)wwwroot/js&quot; &quot;$(PublishDir)wwwroot/css&quot;" />
   </Target>
 
 </Project>

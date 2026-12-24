@@ -419,7 +419,7 @@ export function createGlRenderer(env, net) {
             if (host) throw new Error('gl: already mounted');
             parent = target;
             host = env.document.createElement('div');
-            host.className = 'ona-gl-map leaflet-container leaflet-touch';
+            host.className = 'ona-gl-map';
             canvas.className = 'ona-gl-canvas';
             host.append(canvas);
             hideCanvas();

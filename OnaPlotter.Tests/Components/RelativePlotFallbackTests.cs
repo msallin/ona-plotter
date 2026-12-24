@@ -609,8 +609,7 @@ public class RelativePlotFallbackTests
         await Assert.That(z.Success).IsTrue();
         int zIndex = Token(z.Groups["token"].Value) + (z.Groups["sign"].Value == "-" ? -1 : 1) * int.Parse(z.Groups["n"].Value);
 
-        // Over the chart's panes (Leaflet's tile and marker panes reach 400
-        // within the map) ...
+        // Over the map, whose own drawing stays under 400 ...
         await Assert.That(zIndex).IsGreaterThan(400);
         // ... and under everything the helm acts on.
         foreach (var tier in new[] { "--z-hud", "--z-quick-bar", "--z-controls", "--z-popup", "--z-topbar", "--z-alarm", "--z-toast", "--z-modal" })
@@ -622,11 +621,11 @@ public class RelativePlotFallbackTests
     [Test]
     public async Task The_Charts_Own_Chrome_Hides_While_The_Fallback_Stands_In()
     {
-        // The hook the Map page sets: Leaflet's control corners (z 1000) and
+        // The hook the Map page sets: the chart's own controls (z 1000) and
         // the range chip would float over the plot.
         string css = Css();
         var rule = Regex.Match(css,
-            @"\.map-container\.chart-engine-lost \.leaflet-control-container,\s*\.map-container\.chart-engine-lost \.ona-range-scale\s*\{\s*visibility:\s*hidden;\s*\}");
+            @"\.map-container\.chart-engine-lost \.ona-map-controls,\s*\.map-container\.chart-engine-lost \.ona-range-scale\s*\{\s*visibility:\s*hidden;\s*\}");
 
         await Assert.That(rule.Success).IsTrue();
     }

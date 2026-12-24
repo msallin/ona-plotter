@@ -28,17 +28,9 @@ const runtimeRules = {
     //   functions:false - function declarations hoist, so
     //     forward refs to `function foo()` are legitimate at
     //     runtime. Only `let`/`const`/`class` are in TDZ.
-    //   classes:false - L.Layer.extend({...}) and similar
-    //     class-style declarations are referenced inside
-    //     deferred callbacks (Leaflet draws, mode handlers)
-    //     that fire only after module init completes, so TDZ
-    //     can't trip in the patterns this codebase uses;
-    //     `true` reports false positives for them: an
-    //     exported factory or function that constructs a
-    //     class declared further down its module
-    //     (createLeafletRadarHost -> LeafletRadarHost,
-    //     enableRadarOverlay -> RadarOverlay,
-    //     decodeRadarMessage -> Reader).
+    //   classes:false - an exported factory may construct a
+    //     class declared further down its module: it is called
+    //     only after module init completes, so TDZ can't trip.
     //   variables:true - the actual signal.
     'no-use-before-define': ['error', {
         functions: false,
@@ -86,11 +78,6 @@ export default [
                 // Blazor JS interop entry point. Razor-side calls land
                 // through DotNet.invokeMethod / invokeMethodAsync.
                 DotNet: 'readonly',
-                // Leaflet is loaded as a global script tag in
-                // index.html (not an npm import) so Blazor can rely on
-                // window.L being live before the WASM runtime starts
-                // calling JS interop.
-                L: 'readonly',
             },
         },
         rules: runtimeRules,
@@ -169,7 +156,7 @@ export default [
         // The Playwright specs and their helpers (OnaPlotter.UiTests):
         // Node ESM, plus browser globals for the functions they hand to
         // page.evaluate / waitForFunction, which run in the page (window,
-        // document, the global Leaflet L).
+        // document).
         files: ['OnaPlotter.UiTests/**/*.js', 'OnaPlotter.UiTests/**/*.mjs'],
         languageOptions: {
             ecmaVersion: 2022,
@@ -177,7 +164,6 @@ export default [
             globals: {
                 ...globals.node,
                 ...globals.browser,
-                L: 'readonly',
             },
         },
         rules: runtimeRules,

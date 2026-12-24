@@ -20,12 +20,6 @@ class El {
         this.attributes = {};
         this.offsetWidth = 120;
         this.offsetHeight = 40;
-        const classes = new Set();
-        this.classList = {
-            add: (c) => classes.add(c),
-            toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
-            contains: (c) => classes.has(c),
-        };
     }
     append(...e) { this.children.push(...e); }
     remove() {}
@@ -54,7 +48,7 @@ function typedOm() {
 }
 
 function tooltipOf(container) {
-    return container.children[0].children[0];
+    return container.children[0];
 }
 
 test('with Typed OM the tooltip moves by rewriting one translate in place', () => {
@@ -111,13 +105,18 @@ test('the zoom buttons and their hooks come with their first state, once', () =>
     assert.equal(hooked(container, ATTR.zoomOut).length, 0);
 
     chrome.setZoomButtons(true, false);
-    chrome.setZoomButtons(true, true);
-
     const [zoomIn] = hooked(container, ATTR.zoomIn);
     const [zoomOut] = hooked(container, ATTR.zoomOut);
+    const click = { preventDefault() {}, stopPropagation() {} };
+    assert.equal(zoomOut.attributes['aria-disabled'], 'true');
+    zoomOut.listeners.get('click')(click);
+    assert.deepEqual(zooms, [], 'a button at its limit does nothing');
+
+    chrome.setZoomButtons(true, true);
+
     assert.equal(hooked(container, ATTR.zoomIn).length, 1);
     assert.equal(hooked(container, ATTR.zoomOut).length, 1);
-    const click = { preventDefault() {}, stopPropagation() {} };
+    assert.equal(zoomOut.attributes['aria-disabled'], 'false');
     zoomIn.listeners.get('click')(click);
     zoomOut.listeners.get('click')(click);
     assert.deepEqual(zooms, [1, -1]);

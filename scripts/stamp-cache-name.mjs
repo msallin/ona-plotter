@@ -80,7 +80,7 @@ const NOT_LOADED = /\.(br|gz|map)$/;
 // A content-fingerprinted file name and the asset it is a version of:
 // the SDK's 10-char base36 fingerprint or a bundle's 8-char esbuild hash.
 //   "_framework/OnaPlotter.fs8ygj2sr2.wasm" -> "_framework/OnaPlotter.wasm"
-//   "js/leafletInterop.5QWJ3KXR.js"         -> "js/leafletInterop.js"
+//   "js/glInterop.7HD2KQ1M.js"              -> "js/glInterop.js"
 //   "_framework/blazor.webassembly.js"      -> (not fingerprinted)
 const FINGERPRINTED = /^(.+)\.(?:[a-z0-9]{10}|[A-Z0-9]{8})(\.[a-z]+)$/;
 
@@ -102,7 +102,7 @@ function* walk(dir) {
  * fingerprint (BuildInfo carries the build minute), so the files of any
  * two builds collide at least on _framework/OnaPlotter.<fp>.wasm.
  *   wwwroot/_framework/dotnet.js             -> "_framework/dotnet.js"
- *   wwwroot/js/leafletInterop.5QWJ3KXR.js    -> "js/leafletInterop.5QWJ3KXR.js"
+ *   wwwroot/js/glInterop.7HD2KQ1M.js         -> "js/glInterop.7HD2KQ1M.js"
  *   wwwroot/js/platform/viewport.js          -> "js/platform/viewport.js"
  *   wwwroot/js/deadman.js.br                 -> (skipped)
  */

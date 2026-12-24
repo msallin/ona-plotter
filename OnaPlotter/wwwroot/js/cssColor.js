@@ -1,7 +1,7 @@
 // Theme colour specs as C# sends them: a plain CSS colour ("#a78bfa") or a
 // theme token with a fallback ("var(--map-own, #ec4899)"), resolved
 // against the live :root custom properties so a theme flip recolours on
-// the next render. Shared by the Leaflet History map and the GL renderer.
+// the next render.
 
 // Matches "var(--map-own, #ec4899)" -> name "--map-own", fallback "#ec4899".
 // Matches "var(--map-own)"          -> name "--map-own", fallback undefined.

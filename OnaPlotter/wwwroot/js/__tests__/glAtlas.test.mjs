@@ -1,7 +1,7 @@
 // Tests for gl/glAtlas.js: shelf packing of the sprites (tallest first,
 // padding, entries that do not fit), the colour helper, rasterising sprites
 // at the device pixel ratio, and measuring and drawing labels in their looks
-// (the Leaflet pill and CPA chip) on a fake 2D canvas.
+// (the name pill and the CPA chip) on a fake 2D canvas.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glAtlas.test.mjs
 
 import { test } from 'node:test';
@@ -237,7 +237,7 @@ test('a chip\'s first line is its bold 11.5 px title, the rest the 11 px body', 
     assert.equal(lineFont(LOOKS, DANGER, 1, 'Helvetica', 2), '500 22px Helvetica');
     assert.equal(lineFont(LOOKS, NAME, 0, 'Helvetica', 1), '400 11px Helvetica');
     // Line heights: the title line at 1.25 of 11.5, the body at 1.25 of 11;
-    // the pill at Leaflet's 1.5.
+    // the pill at 1.5.
     assert.equal(lineHeight(LOOKS, DANGER, 0), 14.375);
     assert.equal(lineHeight(LOOKS, DANGER, 1), 13.75);
     assert.equal(lineHeight(LOOKS, NAME, 0), 16.5);
