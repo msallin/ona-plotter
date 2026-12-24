@@ -210,8 +210,8 @@ public class GlChartLayersTests
         await Assert.That(rig.PositionInDrawOrder(b)).IsLessThan(rig.PositionInDrawOrder(w));
         await Assert.That(rig.PositionInDrawOrder(w)).IsLessThan(rig.PositionInDrawOrder(o));
         // Every chart layer takes the downshift, overlays too.
-        await Assert.That(rig.Host.Tiles.Find(o)!.Policy).IsEqualTo(SwapPolicy.Coverage);
-        await Assert.That(rig.Host.Tiles.Find(b)!.Policy).IsEqualTo(SwapPolicy.Coverage);
+        await Assert.That(rig.Host.Tiles.Find(o)!.Tiles.Policy).IsEqualTo(SwapPolicy.Coverage);
+        await Assert.That(rig.Host.Tiles.Find(b)!.Tiles.Policy).IsEqualTo(SwapPolicy.Coverage);
     }
 
     [Test]

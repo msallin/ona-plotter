@@ -70,7 +70,7 @@ public class MapFrameWakeFuzzTests
             void Add()
             {
                 int h = nextHandle++;
-                frame.AddChart(h, new ChartTileSource("c" + h, 1, 8 + rng.Next(8), rng.Next(3)), rng.Next(3), Template(h), policy);
+                frame.AddChart(h, new ChartTileSource(1, 8 + rng.Next(8), rng.Next(3)), rng.Next(3), Template(h), policy);
                 drawn.Add(h);
                 handles.Add(h);
             }

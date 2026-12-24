@@ -524,7 +524,7 @@ public class GlHistoryMapTests
         await Assert.That(rig.Bridge.Sources.Values.Count(v => v.StartsWith("https://sk/", StringComparison.Ordinal))).IsEqualTo(1);
         await Assert.That(rig.Bridge.Sources.Count).IsEqualTo(3);
         var chart = rig.Host.Frame.Charts.Last().Chart;
-        await Assert.That(chart.Bounds).IsEqualTo(new GeoBounds(54, 10, 55, 11));
+        await Assert.That(chart.WorldBounds).IsEqualTo(new ChartTileSource(3, 16, 0, new GeoBounds(South: 54, West: 10, North: 55, East: 11)).WorldBounds);
         await Assert.That(chart.MinZoom).IsEqualTo(3);
         await Assert.That(chart.MaxZoom).IsEqualTo(16);
 

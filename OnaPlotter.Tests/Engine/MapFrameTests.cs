@@ -151,8 +151,8 @@ public class MapFrameTests
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
         var exporter = new CameraExporter(cam);
         int exports = 0;
-        frame.AddChart(Osm, new ChartTileSource("osm", 1, 18, 0), 1, "osm");
-        frame.AddChart(Seamark, new ChartTileSource("seamark", 1, 18, 0), 1, "seamark");
+        frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "osm");
+        frame.AddChart(Seamark, new ChartTileSource(1, 18, 0), 1, "seamark");
         void Frame()
         {
             frame.Tick(0);
@@ -328,11 +328,11 @@ public class MapFrameTests
         var r = new FrameRig();
         r.Tick();
         long retains = r.Frame.RetainCount;
-        r.Frame.AddChart(3, new ChartTileSource("grid", 1, 18, 0), 1, "grid");
+        r.Frame.AddChart(3, new ChartTileSource(1, 18, 0), 1, "grid");
         r.Tick();
         r.Tick();
         await Assert.That(r.Frame.RetainCount).IsEqualTo(retains + 1);
-        await Assert.That(() => r.Frame.AddChart(Osm, new ChartTileSource("x", 1, 18, 0), 0, "x")).Throws<ArgumentException>();
+        await Assert.That(() => r.Frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 0, "x")).Throws<ArgumentException>();
     }
 
     [Test]
@@ -492,7 +492,7 @@ public class MapFrameTests
     {
         var cam = new MapCamera(800, 600);
         cam.JumpTo(new WorldPoint(0.5, 0.5), 10, 0);
-        var sel = TilePyramid.Select(cam, new ChartTileSource("osm", 1, 18, 0), 1, _ => TileState.Pending, new TileSelection());
+        var sel = TilePyramid.Select(cam, new ChartTileSource(1, 18, 0), 1, _ => TileState.Pending, new TileSelection());
         void Next(Action<List<PlacedTile>, List<PlacedTile>>? change = null)
         {
             sel.NextVisible.Clear();
@@ -561,7 +561,7 @@ public class MapFrameTests
     {
         var cam = new MapCamera(800, 600);
         cam.JumpTo(new WorldPoint(0.5, 0.5), 10, 0);
-        var chart = new ChartTiles(Osm, new ChartTileSource("osm", 1, 18, 0), 0);
+        var chart = new ChartTiles(Osm, new ChartTileSource(1, 18, 0), 0);
         int reads = 0;
         Func<TileId, TileState> stateOf = _ => { reads++; return TileState.Pending; };
         await Assert.That(chart.ComputedForVersion).IsEqualTo(-1L);
@@ -582,7 +582,7 @@ public class MapFrameTests
     {
         var cam = new MapCamera(800, 600);
         cam.JumpTo(new WorldPoint(0.5, 0.5), 10, 0);
-        var sel = TilePyramid.Select(cam, new ChartTileSource("osm", 1, 18, 0), 1, _ => TileState.Pending, new TileSelection());
+        var sel = TilePyramid.Select(cam, new ChartTileSource(1, 18, 0), 1, _ => TileState.Pending, new TileSelection());
         var visible = sel.Visible[0].Id;
         var ring = sel.Ring[0].Id;
         await Assert.That(sel.IsVisible(visible)).IsTrue();
@@ -602,7 +602,7 @@ public class MapFrameTests
         await Assert.That(sel.DependsOn(new TileId(9, 0, 0))).IsFalse();
         // A hidden chart depends on nothing.
         cam.SetViewport(0, 0, 1);
-        TilePyramid.Select(cam, new ChartTileSource("osm", 1, 18, 0), 1, _ => TileState.Pending, sel);
+        TilePyramid.Select(cam, new ChartTileSource(1, 18, 0), 1, _ => TileState.Pending, sel);
         await Assert.That(sel.DependsOn(visible)).IsFalse();
     }
 }

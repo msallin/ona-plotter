@@ -17,7 +17,7 @@ public class TilePyramidTests
     private const int Seed = 0x711E_5EED;
     private const double IpadW = 1366, IpadH = 1024;
 
-    private static readonly ChartTileSource World = new("osm", 0, 24, 0);
+    private static readonly ChartTileSource World = new(0, 24, 0);
 
     private static TileSelection Sel(MapCamera cam, ChartTileSource src, int rings, Func<TileId, bool> loaded) =>
         TilePyramid.Select(cam, src, rings, id => loaded(id) ? TileState.Loaded : TileState.Pending, new TileSelection());
@@ -45,7 +45,7 @@ public class TilePyramidTests
     public async Task TileZoomFor_RoundsHalvesUp_ClampsToNative(double zoom, int expected)
     {
         // Native 18 + ChartUpscale.Effective 2: z18 tiles up to rounded zoom 20.
-        var chart = new ChartTileSource("c", 3, 18, 2);
+        var chart = new ChartTileSource(3, 18, 2);
         await Assert.That(TilePyramid.TileZoomFor(zoom, chart)).IsEqualTo(expected);
     }
 
@@ -58,14 +58,14 @@ public class TilePyramidTests
     [Arguments(double.PositiveInfinity)]
     public async Task TileZoomFor_OutsideRange_HidesChart(double zoom)
     {
-        var chart = new ChartTileSource("c", 3, 18, 2);
+        var chart = new ChartTileSource(3, 18, 2);
         await Assert.That(TilePyramid.TileZoomFor(zoom, chart)).IsNull();
     }
 
     [Test]
     public async Task TileZoomFor_NoUpscale_HidesPastNative()
     {
-        var chart = new ChartTileSource("c", 0, 18, 0);
+        var chart = new ChartTileSource(0, 18, 0);
         await Assert.That(TilePyramid.TileZoomFor(18.49, chart)).IsEqualTo(18);
         await Assert.That(TilePyramid.TileZoomFor(18.5, chart)).IsNull();
     }
@@ -76,7 +76,7 @@ public class TilePyramidTests
         // The top zoom (native + upscale) is fixed when the layer is built
         // and missing tiles lower only the native zoom: after a downshift the
         // chart still draws up to rounded zoom 20, from z17 tiles.
-        var chart = new ChartTileSource("c", 3, 18, 2);
+        var chart = new ChartTileSource(3, 18, 2);
         var cal = new ChartNativeZoomCalibrator(chart.MinZoom, chart.MaxNativeZoom);
         cal.OnTileFailed(18, 404, wasVisible: true);
         cal.OnTileFailed(18, 404, wasVisible: true);
@@ -203,7 +203,7 @@ public class TilePyramidTests
     public async Task Select_Overzoom_FewLargeNativeTiles()
     {
         // Native 18 at camera zoom 20: each z18 tile spans 1024 px.
-        var chart = new ChartTileSource("c", 3, 18, 2);
+        var chart = new ChartTileSource(3, 18, 2);
         var sel = Sel(Camera(1024, 768, new WorldPoint(0.5, 0.5), 20, 0), chart, 0, _ => true);
         await Assert.That(sel.TileZoom).IsEqualTo(18);
         await Assert.That(sel.Visible.Length).IsEqualTo(4); // corner of four tiles at the centre
@@ -212,7 +212,7 @@ public class TilePyramidTests
     [Test]
     public async Task Select_HiddenZoom_SelectsNothing()
     {
-        var chart = new ChartTileSource("c", 8, 18, 0);
+        var chart = new ChartTileSource(8, 18, 0);
         var sel = Sel(Camera(800, 600, new WorldPoint(0.5, 0.5), 5, 0), chart, 2, _ => true);
         await Assert.That(sel.TileZoom).IsNull();
         await Assert.That(sel.Visible.Length + sel.Ring.Length + sel.Draw.Length).IsEqualTo(0);
@@ -235,16 +235,17 @@ public class TilePyramidTests
         // across the antimeridian): counting must find exactly the tiles
         // Covering lists.
         var rng = new Random(Seed + 20);
-        var charts = new[]
+        var bounds = new GeoBounds?[]
         {
-            (ChartTileSource?)null,
-            new ChartTileSource("kiel", 0, 18, 0, new GeoBounds(South: 54.30, West: 10.10, North: 54.35, East: 10.15)),
-            new ChartTileSource("fiji", 0, 18, 0, new GeoBounds(South: -20, West: 177, North: -15, East: -178)),
+            null,
+            new(South: 54.30, West: 10.10, North: 54.35, East: 10.15),
+            new(South: -20, West: 177, North: -15, East: -178),
         };
+        var charts = Array.ConvertAll(bounds, b => b is null ? null : new ChartTileSource(0, 18, 0, b));
         for (int i = 0; i < 300; i++)
         {
             var chart = charts[i % charts.Length];
-            var center = chart?.Bounds is { } b
+            var center = bounds[i % bounds.Length] is { } b
                 ? Projection.ToWorld(b.South + rng.NextDouble() * (b.North - b.South), b.West + rng.NextDouble() * 2)
                 : new WorldPoint(rng.NextDouble(), 0.1 + 0.8 * rng.NextDouble());
             double zoom = 4 + rng.NextDouble() * 12;
@@ -315,7 +316,7 @@ public class TilePyramidTests
     {
         // A harbour chart covering a 0.05 degree box inside a wider view.
         var bounds = new GeoBounds(South: 54.30, West: 10.10, North: 54.35, East: 10.15);
-        var chart = new ChartTileSource("kiel", 0, 18, 0, bounds);
+        var chart = new ChartTileSource(0, 18, 0, bounds);
         var cam = Camera(IpadW, IpadH, Projection.ToWorld(54.325, 10.125), 12.5, 33);
         var all = TilePyramid.Covering(cam, 13, 0);
         var inChart = TilePyramid.Covering(cam, 13, 0, chart);
@@ -335,7 +336,7 @@ public class TilePyramidTests
     public async Task Covering_AntimeridianChartBounds_KeepsBothSidesOnly()
     {
         // Fiji chart: West 177, East -178 spans the date line.
-        var chart = new ChartTileSource("fiji", 0, 18, 0, new GeoBounds(South: -20, West: 177, North: -15, East: -178));
+        var chart = new ChartTileSource(0, 18, 0, new GeoBounds(South: -20, West: 177, North: -15, East: -178));
         var cam = Camera(2048, 1024, Projection.ToWorld(-17.5, 180), 6, 0);
         var tiles = TilePyramid.Covering(cam, 6, 0, chart);
         var lons = tiles.Select(t => Projection.ToLatLon(new WorldPoint(t.Origin.X + t.Size / 2, 0.5)).Lon).ToList();
@@ -352,7 +353,7 @@ public class TilePyramidTests
     [Arguments(0.0, -600.0, 10.0, 10.0)]          // longitude out of range
     public async Task Covering_MalformedBounds_AreIgnored(double south, double west, double north, double east)
     {
-        var chart = new ChartTileSource("c", 0, 18, 0, new GeoBounds(south, west, north, east));
+        var chart = new ChartTileSource(0, 18, 0, new GeoBounds(south, west, north, east));
         var cam = Camera(800, 600, new WorldPoint(0.5, 0.5), 8, 0);
         await Assert.That(TilePyramid.Covering(cam, 8, 0, chart).Count).IsEqualTo(TilePyramid.Covering(cam, 8, 0).Count);
     }
@@ -386,7 +387,7 @@ public class TilePyramidTests
         var tooDeep = Sel(cam, World, 0, id => id.Z == 5);
         await Assert.That(tooDeep.Draw.Length).IsEqualTo(0);
         // Ancestor at z9 is below the chart's MinZoom 10: not used.
-        var chart = new ChartTileSource("c", 10, 18, 0);
+        var chart = new ChartTileSource(10, 18, 0);
         var belowMin = Sel(cam, chart, 0, id => id.Z == 9);
         await Assert.That(belowMin.Draw.Length).IsEqualTo(0);
         var atLimit = Sel(cam, World, 0, id => id.Z == 12 - TilePyramid.MaxFallbackLevels);
@@ -410,7 +411,7 @@ public class TilePyramidTests
     [Test]
     public async Task Select_Overzoomed_NeverAsksForChildrenPastNative()
     {
-        var chart = new ChartTileSource("c", 3, 18, 2);
+        var chart = new ChartTileSource(3, 18, 2);
         var cam = Camera(1024, 768, new WorldPoint(0.5, 0.5), 20, 0);
         var asked = new List<TileId>();
         Sel(cam, chart, 0, id => { asked.Add(id); return false; });
@@ -427,7 +428,7 @@ public class TilePyramidTests
     [Arguments(99.0, TilePyramid.MaxTileZoom)]
     public async Task ChartTileSource_MaxZoom_CoercedLikeAddChartLayer(double maxZoom, int expected)
     {
-        var c = new ChartTileSource("c", 3, maxZoom, 2);
+        var c = new ChartTileSource(3, maxZoom, 2);
         await Assert.That(c.MaxNativeZoom).IsEqualTo(expected);
         await Assert.That(c.MaxZoom).IsEqualTo(expected + 2);
     }
@@ -440,7 +441,7 @@ public class TilePyramidTests
     [Arguments(20.0, 12.0, 12)] // minZoom above native clamps to native
     public async Task ChartTileSource_MinZoom_CoercedAndClampedToNative(double minZoom, double maxZoom, int expected)
     {
-        var c = new ChartTileSource("c", minZoom, maxZoom, 0);
+        var c = new ChartTileSource(minZoom, maxZoom, 0);
         await Assert.That(c.MinZoom).IsEqualTo(expected);
         await Assert.That(c.MinZoom).IsLessThanOrEqualTo(c.MaxNativeZoom);
         await Assert.That(TilePyramid.TileZoomFor(c.MaxNativeZoom, c)).IsEqualTo(c.MaxNativeZoom);
@@ -449,10 +450,10 @@ public class TilePyramidTests
     [Test]
     public async Task ChartTileSource_TileSize_256Or512AndDrivesBytes()
     {
-        await Assert.That(new ChartTileSource("c", 1, 18, 0).TileBytes).IsEqualTo(TileBudget.StandardTileBytes);
-        await Assert.That(new ChartTileSource("c", 1, 18, 0, tileSizePx: 512).TileBytes).IsEqualTo(4 * TileBudget.StandardTileBytes);
-        await Assert.That(new ChartTileSource("c", 1, 18, 0, tileSizePx: 300).TileSizePx).IsEqualTo(256);
-        await Assert.That(new ChartTileSource("c", 1, 18, -4).UpscaleLevels).IsEqualTo(0);
+        await Assert.That(new ChartTileSource(1, 18, 0).TileBytes).IsEqualTo(TileBudget.StandardTileBytes);
+        await Assert.That(new ChartTileSource(1, 18, 0, tileSizePx: 512).TileBytes).IsEqualTo(4 * TileBudget.StandardTileBytes);
+        await Assert.That(new ChartTileSource(1, 18, 0, tileSizePx: 300).TileSizePx).IsEqualTo(256);
+        await Assert.That(new ChartTileSource(1, 18, -4).UpscaleLevels).IsEqualTo(0);
     }
 
     // --- Failed tiles ---------------------------------------------------------
@@ -584,7 +585,7 @@ public class TilePyramidTests
         var bounds = antimeridian
             ? new GeoBounds(South: -18.5, West: 179.2, North: -17.0, East: -179.4)
             : new GeoBounds(South: 54.30, West: 10.05, North: 54.40, East: 10.25);
-        var chart = new ChartTileSource("c", 1, 18, 0, bounds);
+        var chart = new ChartTileSource(1, 18, 0, bounds);
         double east = bounds.West <= bounds.East ? bounds.East : bounds.East + 360;
         var nw = Projection.ToWorld(bounds.North, bounds.West);
         var se = Projection.ToWorld(bounds.South, east);
@@ -651,7 +652,7 @@ public class TilePyramidTests
     [Test]
     public async Task Select_CentreFarOffTheIntRange_IsEmptyNotAnOverflow()
     {
-        var chart = new ChartTileSource("c", 1, 30, 0);
+        var chart = new ChartTileSource(1, 30, 0);
         var cam = new MapCamera(800, 600, maxZoom: 30);
         // X 2.0 at z30 is tile column 2^31: past int, where a saturating cast
         // would silently cut the selection short.

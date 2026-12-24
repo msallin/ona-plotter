@@ -349,7 +349,7 @@ public class MapFrameRetryTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, phase);
-        var chart = frame.AddChart(Osm, new ChartTileSource("layer", 1, 18, 0), 1, "layer", SwapPolicy.Freshness);
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "layer", SwapPolicy.Freshness);
         frame.Tick(16);
         var key = new TileKey(Osm, chart.Selection.Visible[0].Id);
         double onPoint = phase + MapFrame.RefreshBaseMs;
@@ -403,7 +403,7 @@ public class MapFrameRetryTests
         var sink = new RecordingSink();
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var frame = new MapFrame(cam, budget, sink, 7000);
-        var chart = frame.AddChart(Osm, new ChartTileSource("layer", 1, 18, 0), 1, "layer", SwapPolicy.Freshness);
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "layer", SwapPolicy.Freshness);
         frame.Tick(16);
         frame.OnTileFailed(sink.IdOf(new TileKey(Osm, chart.Selection.Visible[0].Id)), 404, 100);
         await Assert.That(frame.NextWakeMs).IsEqualTo(7000.0);
@@ -565,7 +565,7 @@ public class MapFrameRetryTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var chart = frame.AddChart(Osm, new ChartTileSource("survey", 1, 12, 2), 1, "survey");
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 12, 2), 1, "survey");
         frame.Tick(16);
         var sel = chart.Selection;
         foreach (var (id, _) in sink.Requests.ToList()) frame.OnTileFailed(id, 503, 16);   // server: does not count
@@ -600,7 +600,7 @@ public class MapFrameRetryTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var chart = frame.AddChart(Osm, new ChartTileSource("survey", 1, 12, 2), 1, "survey");
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 12, 2), 1, "survey");
         frame.Tick(16);
         var visible = chart.Selection.Visible.ToArray();
         frame.OnTileFailed(sink.IdOf(new TileKey(Osm, visible[0].Id)), 404, 16);

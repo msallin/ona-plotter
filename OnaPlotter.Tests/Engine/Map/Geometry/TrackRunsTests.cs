@@ -16,7 +16,8 @@ public class TrackRunsTests
 
     private static WorldPoint W(double lat, double lon) => Projection.ToWorld(lat, lon);
 
-    private static TrackSegment[] Segments(TrackRuns t) => [.. t.Head, .. t.Tail];
+    private static TrackSegment[] Segments(TrackRuns t) =>
+        [.. Enumerable.Range(0, t.Count).Select(i => t[t.First + i])];
 
     private static TrackPolylineRun Run(int bucket, params double[][] coords) => new() { Bucket = bucket, Coords = coords };
 
@@ -173,14 +174,13 @@ public class TrackRunsTests
     }
 
     [Test]
-    public async Task HeadAndTail_AreTheRingBufferHalves_OldestFirst()
+    public async Task A_Buffer_That_Wrapped_Gives_The_Live_Segments_Oldest_First()
     {
         var t = new TrackRuns(4);
         for (int i = 1; i <= 6; i++) t.Append(i, 0, 0, i - 1, 0);
         // Segments 2..5 live; the buffer wrapped twice.
-        await Assert.That(t.Head.Length + t.Tail.Length).IsEqualTo(4);
-        await Assert.That(t.Head.Length).IsEqualTo(2);
         var all = Segments(t);
+        await Assert.That(all.Length).IsEqualTo(4);
         for (int i = 0; i < 4; i++) await Assert.That(all[i].End).IsEqualTo(W(i + 3, 0));
     }
 

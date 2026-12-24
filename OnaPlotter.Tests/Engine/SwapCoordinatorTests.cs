@@ -41,7 +41,7 @@ public class SwapCoordinatorTests
 
         private ChartTiles Add(int source, SwapPolicy policy)
         {
-            var chart = new ChartTiles(source, new ChartTileSource("c", 1, 18, 0), 1, "http://charts.local/{z}/{x}/{y}", policy)
+            var chart = new ChartTiles(source, new ChartTileSource(1, 18, 0), 1, "http://charts.local/{z}/{x}/{y}", policy)
             {
                 Origin = Links.IdOf("http://charts.local/{z}/{x}/{y}"),
             };

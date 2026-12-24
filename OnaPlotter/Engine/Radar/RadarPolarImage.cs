@@ -175,9 +175,6 @@ public sealed class RadarPolarImage
     /// <c>max(1, maxSpokeLength / 4)</c>.</summary>
     public static int CellsFor(int maxSpokeLength) => Math.Max(1, maxSpokeLength >> 2);
 
-    /// <summary>One row of <see cref="Cells"/>.</summary>
-    public ReadOnlySpan<byte> Row(int spoke) => _cells.AsSpan(spoke * CellsPerSpoke, CellsPerSpoke);
-
     /// <summary>
     /// The cells of rows <paramref name="firstRow"/> to
     /// <paramref name="firstRow"/> + <paramref name="rowCount"/> - 1 as a

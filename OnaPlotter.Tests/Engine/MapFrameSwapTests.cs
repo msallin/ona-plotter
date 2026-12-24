@@ -453,7 +453,7 @@ public class MapFrameSwapTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var drawn = frame.AddChart(Osm, new ChartTileSource("layer", 1, 18, 0), 1, "layer", policy);
+        var drawn = frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "layer", policy);
         frame.Tick(16);
         foreach (var t in drawn.Selection.Visible.ToArray()) frame.OnTileLoaded(sink.IdOf(new TileKey(Osm, t.Id)), 256, 256, 16);
         frame.Tick(32);
@@ -481,7 +481,7 @@ public class MapFrameSwapTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var drawn = frame.AddChart(Osm, new ChartTileSource("layer", 1, 18, 0), 1, "layer", policy);
+        var drawn = frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "layer", policy);
         frame.Tick(16);
         foreach (var t in drawn.Selection.Visible.ToArray()) frame.OnTileFailed(sink.IdOf(new TileKey(Osm, t.Id)), 0, 16);
         // The replacement is on another server, which answers.
@@ -503,7 +503,7 @@ public class MapFrameSwapTests
         frame.Tick(16);
         foreach (var t in chart.Selection.Visible.ToArray()) frame.OnTileLoaded(sink.IdOf(new TileKey(Osm, t.Id)), 256, 256, 16);
         frame.Tick(32);
-        frame.ReplaceSource(Osm, OsmV2, "deep", 32, new ChartTileSource("layer", 14, 18, 0));
+        frame.ReplaceSource(Osm, OsmV2, "deep", 32, new ChartTileSource(14, 18, 0));
         frame.Tick(48);
         await Assert.That(sink.Swaps).IsEquivalentTo([(Osm, OsmV2)], CollectionOrdering.Matching);
     }
@@ -621,7 +621,7 @@ public class MapFrameSwapTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var chart = frame.AddChart(Osm, new ChartTileSource("survey", 1, 12, 2), 1, "survey");
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 12, 2), 1, "survey");
         frame.Tick(16);
         frame.OnTileFailed(sink.IdOf(new TileKey(Osm, chart.Selection.Visible[0].Id)), 404, 16);
         frame.OnTileFailed(sink.IdOf(new TileKey(Osm, chart.Selection.Visible[1].Id)), 404, 16);
@@ -630,7 +630,7 @@ public class MapFrameSwapTests
         var drawn = chart.Selection.Visible.ToArray();
         for (int i = 0; i < drawn.Length / 2; i++) frame.OnTileLoaded(sink.IdOf(new TileKey(Osm, drawn[i].Id)), 256, 256, 32);
         // A new edition that does reach z12 (explicit metadata).
-        var next = frame.ReplaceSource(Osm, OsmV2, "survey-v2", 48, new ChartTileSource("survey", 1, 12, 2));
+        var next = frame.ReplaceSource(Osm, OsmV2, "survey-v2", 48, new ChartTileSource(1, 12, 2));
         frame.Tick(48);
         await Assert.That(next.Selection.TileZoom).IsEqualTo(12);
         var staged = next.Selection.Visible.ToArray();
@@ -647,7 +647,7 @@ public class MapFrameSwapTests
     public async Task CoverageOf_AChartShowingNothingHere_IsOne()
     {
         var r = new FrameRig();
-        r.Frame.AddChart(3, new ChartTileSource("deep", 14, 18, 0), 1, "deep");
+        r.Frame.AddChart(3, new ChartTileSource(14, 18, 0), 1, "deep");
         r.Tick();
         await Assert.That(r.Chart(3).Selection.Visible.Length).IsEqualTo(0);
         await Assert.That(r.Frame.CoverageOf(3)).IsEqualTo(1.0);
@@ -725,14 +725,14 @@ public class MapFrameSwapTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var chart = frame.AddChart(Osm, new ChartTileSource("survey", 1, 12, 2), 1, "survey");
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 12, 2), 1, "survey");
         frame.Tick(16);
         frame.OnTileFailed(sink.IdOf(new TileKey(Osm, chart.Selection.Visible[0].Id)), 404, 16);
         frame.OnTileFailed(sink.IdOf(new TileKey(Osm, chart.Selection.Visible[1].Id)), 404, 16);
         await Assert.That(chart.Chart.MaxNativeZoom).IsEqualTo(11);
         var next = frame.ReplaceSource(Osm, OsmV2, "survey-v2", 16);
         await Assert.That(next.Chart.MaxNativeZoom).IsEqualTo(11);
-        var edition = frame.ReplaceSource(Osm, OsmV3, "survey-2027", 16, new ChartTileSource("survey", 1, 14, 2));
+        var edition = frame.ReplaceSource(Osm, OsmV3, "survey-2027", 16, new ChartTileSource(1, 14, 2));
         await Assert.That(edition.Chart.MaxNativeZoom).IsEqualTo(14);
         await Assert.That(next.Rings).IsEqualTo(1);
         // Rings set while staged are kept for the swap.
@@ -754,7 +754,7 @@ public class MapFrameSwapTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 18, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        var chart = frame.AddChart(Osm, new ChartTileSource("harbour", 1, 18, 3), 1, "harbour");
+        var chart = frame.AddChart(Osm, new ChartTileSource(1, 18, 3), 1, "harbour");
         double now = 16;
         frame.Tick(now);
         for (int guard = 0; chart.Selection.TileZoom > 15; guard++)
@@ -786,7 +786,7 @@ public class MapFrameSwapTests
         r.Tick();
         r.Sink.Clear();
         // The replacement only shows from z14: nothing to wait for here.
-        r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now, new ChartTileSource("osm", 14, 18, 0));
+        r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now, new ChartTileSource(14, 18, 0));
         r.Tick();
         await Assert.That(r.Sink.Swaps).IsEquivalentTo([(Osm, OsmV2)], CollectionOrdering.Matching);
         await Assert.That(r.Sink.Draws).IsEquivalentTo([OsmV2], CollectionOrdering.Matching);
@@ -893,7 +893,7 @@ public class MapFrameSwapTests
         cam.JumpTo(new WorldPoint((2000 + 0.37) / 4096, (1500 + 0.41) / 4096), 12, 0);
         var sink = new RecordingSink();
         var frame = new MapFrame(cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), sink, gridPhaseMs: 0);
-        frame.AddChart(Osm, new ChartTileSource("chart", 1, 18, 0), 1, "https://a.example/{z}/{x}/{y}.png");
+        frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "https://a.example/{z}/{x}/{y}.png");
         frame.Tick(16);
         foreach (var (id, _) in sink.Requests.ToList()) frame.OnTileFailed(id, 0, 20);
         sink.Clear();
