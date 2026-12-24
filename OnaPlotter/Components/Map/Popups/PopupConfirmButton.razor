@@ -6,7 +6,7 @@
 @implements IDisposable
 @inject TimeProvider Time
 
-<button class="@(_confirming ? CssClass + " confirming" : CssClass)" type="button" @onclick="OnClick">@(_confirming ? "Really?" : Label)</button>
+<button class="@(_confirming ? CssClass + " confirming" : CssClass)" type="button" @onclick="OnClick">@(_confirming ? "Really?" : "Delete")</button>
 
 @code {
     /// <summary>How long the button waits for the second tap.</summary>
@@ -14,8 +14,6 @@
 
     /// <summary>The button's classes.</summary>
     [Parameter, EditorRequired] public string CssClass { get; set; } = "";
-
-    [Parameter] public string Label { get; set; } = "Delete";
 
     /// <summary>The action, on the second tap.</summary>
     [Parameter, EditorRequired] public EventCallback OnConfirm { get; set; }

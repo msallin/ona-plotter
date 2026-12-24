@@ -35,9 +35,6 @@
    - expanded = false, controlled internally via the SectionHeader
      toggle. If a parent ever needs to start expanded or react to
      the change, expose @bind-Expanded as a follow-up.
-   - RowStyle defaults to the existing flex layout used by every
-     section today; an override slot is here so future variants
-     (table rows, grid items) don't have to fork the component.
 
    Pass-through behaviour: when LayerFilter is non-empty AND the
    filter empties the list, the section hides itself entirely. This
@@ -65,7 +62,7 @@
 {
     @foreach (var item in filtered)
     {
-        <div @key="ItemKey(item)" class="chart-item" style="@RowStyle">
+        <div @key="ItemKey(item)" class="chart-item" style="display:flex; justify-content:space-between; align-items:center;">
             @RowTemplate(item)
         </div>
     }
@@ -96,12 +93,6 @@
     /// affordances that shouldn't trigger the collapse toggle (the
     /// "Show on map" master toggle for Notes / Regions, etc).</summary>
     [Parameter] public RenderFragment? HeaderExtras { get; set; }
-
-    /// <summary>Default row layout matches every existing section's
-    /// inline style; override for table-style or grid-style
-    /// variants without forking this component.</summary>
-    [Parameter] public string RowStyle { get; set; } =
-        "display:flex; justify-content:space-between; align-items:center;";
 
     private bool expanded = false;
 
