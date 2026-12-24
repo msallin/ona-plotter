@@ -316,7 +316,8 @@ void main() {
     // boat; each round looks from the last row's origin, until it stays. Two
     // rows sent from within a cell of each other may take turns for ever:
     // either will do. Further apart, at the seam between the newest spoke and
-    // the oldest, no spoke saw p: an echo there would be a false one.
+    // the oldest, hardly ever did a spoke see p: an echo there could be a
+    // false one.
     int row = 0;
     vec2 origin = vec2(0.0);
     float moved = 0.0;

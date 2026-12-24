@@ -58,8 +58,9 @@ namespace OnaPlotter.Engine.Radar;
 public sealed class RadarPolarImage
 {
     // Largest gap between two received spokes, as a fraction of a
-    // revolution, that the sparse fill bridges.
-    private const double MaxSparseFillFraction = 1.0 / 32;
+    // revolution, whose rows go with the spoke after it: filled for a sparse
+    // radar, only placed for another.
+    private const double MaxShortGapFraction = 1.0 / 32;
 
     private readonly byte[] _cells;
     private readonly uint[] _stamp;
@@ -245,13 +246,17 @@ public sealed class RadarPolarImage
         int first = index;
         int count = 1;
         int last = _lastDisplayIndex;
-        if (_hasSparseSpokes && last >= 0)
+        int gap = last < 0 ? 0 : (index - last + n) % n;
+        if (gap > 1 && gap < n * MaxShortGapFraction)
         {
-            int gap = (index - last + n) % n;
-            if (gap > 1 && gap < n * MaxSparseFillFraction)
+            if (_hasSparseSpokes)
             {
                 first = last + 1;
                 count = gap;
+            }
+            else
+            {
+                PlaceSkipped(last + 1, gap - 1);
             }
         }
         _lastDisplayIndex = index;
@@ -264,6 +269,18 @@ public sealed class RadarPolarImage
             Origins.Place(row, HasEchoes(row));
         }
         return true;
+    }
+
+    // Rows a radar sends no spoke for come along with their neighbours: left
+    // behind, their origins would lead the shader's search astray from the
+    // echoes beside them. One with echoes keeps its own.
+    private void PlaceSkipped(int first, int count)
+    {
+        for (int k = 0; k < count; k++)
+        {
+            int row = (first + k) % Spokes;
+            if (!HasEchoes(row)) Origins.Place(row, hasEchoes: false);
+        }
     }
 
     /// <summary>The boat moved by so many cells east and south since the
