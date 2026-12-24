@@ -307,8 +307,8 @@ test('lists every published _framework file and js module, sorted', () => {
     // browser loads from _framework/ and js/, nested modules and
     // hashed bundles included, and nothing it never asks for
     // (precompressed siblings are negotiated under the original URL,
-    // source maps load only in devtools, lib/ holds unused vendor
-    // copies).
+    // source maps load only in devtools, APP_SHELL lists what is
+    // used of lib/).
     const dir = setupTempWwwroot();
     try {
         for (const rel of [
@@ -324,7 +324,7 @@ test('lists every published _framework file and js module, sorted', () => {
             'js/platform/viewport.js',
             'js/version.g.js',
             'css/bootstrap/bootstrap.min.css',
-            'lib/bootstrap/dist/js/bootstrap.js',
+            'lib/leaflet/dist/leaflet.js',
         ]) put(dir, rel, `/* ${rel} */`);
         const swPath = join(dir, 'service-worker.js');
         runStamp(swPath);
