@@ -840,6 +840,12 @@ public class GlEngineHostTests
         var rig = new Rig();
         rig.Host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 10, 1, Rgba.White, Rgba.Black));
         rig.Host.Scene.Set(rig.Host.Scene.Create(SceneSlot.Tracks, BatchKind.Lines), default, new float[LineRecord.Floats]);
+        // Indices as well as vertices.
+        var fill = rig.Host.Scene.Create(SceneSlot.Regions, BatchKind.IndexedTriangles);
+        float[] triangle = new float[IndexedTriangles.Floats(3, 3)];
+        IndexedTriangles.WriteCounts(triangle, 3, 3);
+        IndexedTriangles.Indices(triangle)[2] = 2;
+        rig.Host.Scene.Set(fill, default, triangle);
         rig.Settle();
         var handles = rig.Bridge.Batches.Keys.Order().ToArray();
         int atlasBuilds = rig.Bridge.AtlasBuilds;
@@ -860,6 +866,7 @@ public class GlEngineHostTests
         // Both come back under their handles; the tile layer's batch is
         // empty until its tiles load again.
         await Assert.That(rig.Bridge.Batches.Keys.Order()).IsEquivalentTo(handles, CollectionOrdering.Matching);
+        await Assert.That(rig.Bridge.Batches[fill.Value].Records.SequenceEqual(triangle)).IsTrue();
         await Assert.That(rig.Bridge.Batches.Values.Single(b => b.Kind == BatchKind.TexturedQuads).Records).IsEmpty();
         await Assert.That(rig.Bridge.Pending.Count).IsGreaterThan(0);
         await Assert.That(IndexOf(rig.Bridge.Log, "camera")).IsGreaterThanOrEqualTo(0);

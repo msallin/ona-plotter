@@ -38,7 +38,7 @@
 // V8 may still box a double).
 
 import {
-    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, UNIT_ATLAS, UNIT_GLYPHS, UNIT_TILES, UNIT_TEXTURES,
+    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, UNIT_ATLAS, UNIT_GLYPHS, UNIT_TILES, UNIT_TEXTURES,
     RADAR_MAX_PARTS, programFor,
 } from './glPrograms.js';
 import { RUN_ATLAS, RUN_MISSING } from './glBuffers.js';
@@ -214,6 +214,8 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 gl.uniform1f(u.u_radarOpacity, batch.radar.opacity);
                 gl.uniform1f(u.u_radarExtent, batch.radar.extent);
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
+            } else if (batch.kind === BATCH_INDEXED_TRIANGLES) {
+                gl.drawElements(gl.TRIANGLES, batch.count, gl.UNSIGNED_SHORT, 0);
             } else {
                 gl.drawArrays(gl.TRIANGLES, 0, batch.count);
             }

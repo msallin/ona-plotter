@@ -213,6 +213,63 @@ public static class TriangleVertex
 }
 
 /// <summary>
+/// Layout of a <see cref="BatchKind.IndexedTriangles"/> batch, one block of
+/// floats for all of it (<c>glBuffers.js</c> reads it):
+/// <code>
+/// [VertexCount, IndexCount]     two ints, written through an int view
+/// TriangleVertex x VertexCount  each vertex once
+/// ushort x IndexCount           three per triangle, padded to a whole float
+/// </code>
+/// </summary>
+public static class IndexedTriangles
+{
+    public const int VertexCount = 0;
+    public const int IndexCount = 1;
+    public const int HeaderFloats = 2;
+
+    /// <summary>The most vertices of one batch: WebGL2 takes the 16-bit index
+    /// 65 535 for the end of a strip, whatever is drawn.</summary>
+    public const int MaxVertices = 65_535;
+
+    /// <summary>The size of a batch.</summary>
+    public static int Floats(int vertices, int indices) =>
+        HeaderFloats + vertices * TriangleVertex.Floats + (indices + 1) / 2;
+
+    /// <summary>The indices of a batch, to read or to write.</summary>
+    /// <param name="batch">A batch whose counts are written.</param>
+    public static Span<ushort> Indices(Span<float> batch)
+    {
+        var counts = MemoryMarshal.Cast<float, int>(batch);
+        int start = HeaderFloats + counts[VertexCount] * TriangleVertex.Floats;
+        return MemoryMarshal.Cast<float, ushort>(batch[start..])[..counts[IndexCount]];
+    }
+
+    /// <summary>Writes the counts, which say where the indices are.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">More than
+    /// <see cref="MaxVertices"/>.</exception>
+    public static void WriteCounts(Span<float> batch, int vertices, int indices)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(vertices, MaxVertices);
+        var counts = MemoryMarshal.Cast<float, int>(batch);
+        counts[VertexCount] = vertices;
+        counts[IndexCount] = indices;
+    }
+
+    /// <summary>Throws unless the block has the size its counts give and no
+    /// more vertices than an index can name.</summary>
+    internal static void ThrowIfNotWhole(ReadOnlySpan<float> batch)
+    {
+        if (batch.Length >= HeaderFloats)
+        {
+            var counts = MemoryMarshal.Cast<float, int>(batch);
+            int vertices = counts[VertexCount], indices = counts[IndexCount];
+            if (vertices is >= 0 and <= MaxVertices && indices >= 0 && batch.Length == Floats(vertices, indices)) return;
+        }
+        throw new ArgumentException("not a whole batch of indexed triangles", nameof(batch));
+    }
+}
+
+/// <summary>
 /// Record layout of a <see cref="BatchKind.RadarPolar"/> batch: exactly one
 /// record, one radar picture (<c>glPrograms.js</c> mirrors the offsets). The
 /// picture is the square from (<see cref="X0"/>, <see cref="Y0"/>), its

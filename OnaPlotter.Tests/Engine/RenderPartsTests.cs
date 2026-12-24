@@ -100,6 +100,10 @@ public class RenderPartsTests
         await Assert.That(Const("BATCH_LINES")).IsEqualTo((int)BatchKind.Lines);
         await Assert.That(Const("BATCH_TRIANGLES")).IsEqualTo((int)BatchKind.Triangles);
         await Assert.That(Const("BATCH_RADAR")).IsEqualTo((int)BatchKind.RadarPolar);
+        await Assert.That(Const("BATCH_INDEXED_TRIANGLES")).IsEqualTo((int)BatchKind.IndexedTriangles);
+        await Assert.That(Const("INDEXED_VERTEX_COUNT")).IsEqualTo(IndexedTriangles.VertexCount);
+        await Assert.That(Const("INDEXED_INDEX_COUNT")).IsEqualTo(IndexedTriangles.IndexCount);
+        await Assert.That(Const("INDEXED_HEADER_FLOATS")).IsEqualTo(IndexedTriangles.HeaderFloats);
         await Assert.That(Enum.GetValues<BatchKind>().Length).IsEqualTo(Regex.Matches(js, @"export const BATCH_\w+ =").Count);
         await Assert.That(Const("RADAR_FLOATS")).IsEqualTo(RadarRecord.Floats);
         await Assert.That(Const("RADAR_LUT")).IsEqualTo(RadarRecord.Lut);

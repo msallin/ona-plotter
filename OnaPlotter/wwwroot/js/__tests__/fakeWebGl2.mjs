@@ -11,6 +11,10 @@
 //     the program's shaders do not declare;
 //   - a draw that would read an enabled attribute past the end of its
 //     buffer throws (the instanced over-read a driver may let through);
+//   - a drawElements reads its indices from the buffer the bound VAO holds,
+//     throws when there is none or it is too short, when an index names a
+//     vertex past the attributes' buffer, and for the index 65535, where
+//     WebGL2 ends a primitive;
 //   - clear(DEPTH_BUFFER_BIT) with the depth mask off clears no depth;
 //   - a texSubImage3D outside the bound array texture's storage throws, and
 //     so does a texSubImage2D of raw rows outside the texture or past the
@@ -27,7 +31,7 @@
 let nextId = 1;
 
 const CONSTANTS = {
-    ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, DYNAMIC_DRAW: 0x88e8, FLOAT: 0x1406, UNSIGNED_BYTE: 0x1401,
+    ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893, UNSIGNED_SHORT: 0x1403, STATIC_DRAW: 0x88e4, DYNAMIC_DRAW: 0x88e8, FLOAT: 0x1406, UNSIGNED_BYTE: 0x1401,
     TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30,
     COMPILE_STATUS: 0x8b81, LINK_STATUS: 0x8b82, COLOR_BUFFER_BIT: 0x4000, DEPTH_BUFFER_BIT: 0x0100,
     BLEND: 0x0be2, DEPTH_TEST: 0x0b71, ONE: 1, ONE_MINUS_SRC_ALPHA: 0x0303, LESS: 0x0201,
@@ -55,7 +59,7 @@ export function createFakeGl({
         program: null, unit: 0, units: Array.from({ length: 8 }, () => new Map()), vao: null,
         vaos: new Map(), depthTest: false, depthMask: true, blend: false, premultiply: false, alignment: 4,
         error: 0, outOfMemory: false,
-        buffers: new Map(), boundBuffer: null, lost: false, programs: new Map(), depthClears: 0,
+        buffers: new Map(), boundBuffer: null, indexBuffers: new Map(), lost: false, programs: new Map(), depthClears: 0,
     };
     const attributes = () => {
         const key = state.vao?.id ?? 0;
@@ -67,6 +71,8 @@ export function createFakeGl({
         if (!map.has(loc)) map.set(loc, { enabled: false, divisor: 0, buffer: null, size: 0, stride: 0, offset: 0 });
         return map.get(loc);
     };
+    const bufferAt = (target) => (target === CONSTANTS.ELEMENT_ARRAY_BUFFER
+        ? state.indexBuffers.get(state.vao?.id ?? 0) : state.boundBuffer);
     const setUniform = (loc, value) => {
         if (loc === null) return;
         if (state.program?.id !== loc.program) {
@@ -144,12 +150,16 @@ export function createFakeGl({
         },
         createBuffer: () => ({ kind: 'buffer', id: nextId++ }),
         deleteBuffer: (b) => calls.push(['deleteBuffer', b.id]),
-        bindBuffer: (target, b) => { state.boundBuffer = b; },
+        bindBuffer: (target, b) => {
+            if (target === CONSTANTS.ELEMENT_ARRAY_BUFFER) state.indexBuffers.set(state.vao?.id ?? 0, b);
+            else state.boundBuffer = b;
+        },
         bufferData: (target, data, usage, srcOffset, length) => {
             const n = length ?? data.byteLength;
             const bytes = data instanceof Uint8Array ? data : new Uint8Array(data.buffer ?? data);
-            state.buffers.set(state.boundBuffer?.id, bytes.slice(srcOffset ?? 0, (srcOffset ?? 0) + n));
-            calls.push(['bufferData', state.boundBuffer?.id, n, data]);
+            const id = bufferAt(target)?.id;
+            state.buffers.set(id, bytes.slice(srcOffset ?? 0, (srcOffset ?? 0) + n));
+            calls.push(['bufferData', id, n, data]);
         },
         createVertexArray: () => ({ kind: 'vao', id: nextId++ }),
         deleteVertexArray: (v) => calls.push(['deleteVertexArray', v.id]),
@@ -255,6 +265,17 @@ export function createFakeGl({
         },
         drawArraysInstanced: (mode, first, count, instances) => record('instanced', mode, first, count, instances),
         drawArrays: (mode, first, count) => record('arrays', mode, first, count, 1),
+        drawElements: (mode, count, type, offset) => {
+            const bytes = state.buffers.get(bufferAt(CONSTANTS.ELEMENT_ARRAY_BUFFER)?.id);
+            if (!bytes || type !== CONSTANTS.UNSIGNED_SHORT || offset + count * 2 > bytes.byteLength) {
+                throw new Error(`gl: drawElements of ${count} indices without them in the VAO's buffer`);
+            }
+            const indices = new Uint16Array(bytes.slice(offset, offset + count * 2).buffer);
+            const last = indices.reduce((a, b) => Math.max(a, b), -1);
+            if (last === 0xffff) throw new Error('gl: the index 65535 restarts the primitive');
+            record('elements', mode, 0, last + 1, 1);
+            Object.assign(draws.at(-1), { count, indices: Array.from(indices) });
+        },
         // As in browsers, a lost context has no extensions to give out.
         getExtension: (name) => (name === 'WEBGL_lose_context' && !state.lost ? extension : null),
     };
