@@ -63,14 +63,20 @@
         return relayUrl;
     }
 
-    function sendOnce(payload) {
+    function sendOnce(message, stack) {
         if (relayDisabled) return;
         try {
             fetch(resolveRelayUrl(), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',
-                body: JSON.stringify(payload),
+                body: JSON.stringify({
+                    message: message,
+                    stack: stack,
+                    url: window.location.href,
+                    userAgent: navigator.userAgent || '',
+                    ts: new Date().toISOString(),
+                }),
                 // keepalive lets the request finish even if the page
                 // is unloading mid-crash; otherwise an onerror during
                 // tab close would silently drop. Firefox needs >= 116.
@@ -115,26 +121,18 @@
     window.addEventListener('error', function (e) {
         if (!throttleOk()) return;
         var err = (e && e.error) || e;
-        sendOnce({
-            message: (err && err.message) || String((e && e.message) || e || 'unknown'),
-            stack: (err && err.stack) || '',
-            url: window.location.href,
-            userAgent: navigator.userAgent || '',
-            ts: new Date().toISOString(),
-        });
+        sendOnce(
+            (err && err.message) || String((e && e.message) || e || 'unknown'),
+            (err && err.stack) || '');
     });
 
     // 'unhandledrejection': orphaned Promise rejections.
     window.addEventListener('unhandledrejection', function (e) {
         if (!throttleOk()) return;
         var r = e && e.reason;
-        sendOnce({
-            message: (r && (r.message || String(r))) || 'unhandledrejection',
-            stack: (r && r.stack) || '',
-            url: window.location.href,
-            userAgent: navigator.userAgent || '',
-            ts: new Date().toISOString(),
-        });
+        sendOnce(
+            (r && (r.message || String(r))) || 'unhandledrejection',
+            (r && r.stack) || '');
     });
 
     // console.error wrapper: Blazor WASM catches component
@@ -145,52 +143,37 @@
     // payload-building only happens when we're actually going to send.
     // NEVER call console.error from inside the wrapper (would
     // recurse infinitely; the inWrapper guard catches that).
-    // The outer `if (window.__onaErrorRelay) return;` at the top of
-    // the IIFE already prevents this script from running twice in the
-    // same page, so a __onaWrapped marker check on the original here
-    // would be dead code; we just install the wrapper unconditionally.
     var originalConsoleError = console.error.bind(console);
-    {
-        var wrapped = function () {
-            // Always pass through to the original first so devtools
-            // see the entry even if our throttle gate drops it.
-            var args = arguments;
-            var passthrough = function () {
-                return originalConsoleError.apply(console, args);
-            };
-            if (inWrapper || !throttleOk()) return passthrough();
-            inWrapper = true;
-            try {
-                var argsArr = Array.prototype.slice.call(args);
-                var err = null;
-                for (var i = 0; i < argsArr.length; i++) {
-                    if (argsArr[i] instanceof Error) { err = argsArr[i]; break; }
-                }
-                var message = err
-                    ? (err.message || err.name || 'Error')
-                    : argsArr.map(formatErrorLike).join(' ').slice(0, MAX_MESSAGE_CHARS);
-                var stack = err
-                    ? (err.stack || '')
-                    : argsArr.map(formatErrorLike).join('\n').slice(0, MAX_STACK_CHARS);
-                sendOnce({
-                    message: 'console.error: ' + message,
-                    stack: stack,
-                    url: window.location.href,
-                    userAgent: navigator.userAgent || '',
-                    ts: new Date().toISOString(),
-                });
-            } catch (_) { /* never let the relay take the app down */ }
-            finally { inWrapper = false; }
-            return passthrough();
+    var wrapped = function () {
+        // Always pass through to the original first so devtools
+        // see the entry even if our throttle gate drops it.
+        var args = arguments;
+        var passthrough = function () {
+            return originalConsoleError.apply(console, args);
         };
-        // displayName helps Firefox devtools show this as the wrapped
-        // console.error rather than as an opaque closure - click-
-        // through to source still lands here, but at least the
-        // function name in the stack reads sensibly.
-        try { Object.defineProperty(wrapped, 'name', { value: 'console.error' }); } catch (_) { }
-        wrapped.displayName = 'console.error';
-        console.error = wrapped;
-    }
+        if (inWrapper || !throttleOk()) return passthrough();
+        inWrapper = true;
+        try {
+            var argsArr = Array.prototype.slice.call(args);
+            var err = null;
+            for (var i = 0; i < argsArr.length; i++) {
+                if (argsArr[i] instanceof Error) { err = argsArr[i]; break; }
+            }
+            var message = err
+                ? (err.message || err.name || 'Error')
+                : argsArr.map(formatErrorLike).join(' ').slice(0, MAX_MESSAGE_CHARS);
+            var stack = err
+                ? (err.stack || '')
+                : argsArr.map(formatErrorLike).join('\n').slice(0, MAX_STACK_CHARS);
+            sendOnce('console.error: ' + message, stack);
+        } catch (_) { /* never let the relay take the app down */ }
+        finally { inWrapper = false; }
+        return passthrough();
+    };
+    // The devtools show it as console.error in a stack, not as an
+    // opaque closure.
+    try { Object.defineProperty(wrapped, 'name', { value: 'console.error' }); } catch (_) { }
+    console.error = wrapped;
 
     // MutationObserver on the banner: belt-and-braces fallback.
     // If a future Blazor release changes the console.error shape so
@@ -218,13 +201,9 @@
         var check = function () {
             var visible = isVisible();
             if (visible && !lastVisible && throttleOk()) {
-                sendOnce({
-                    message: 'blazor-error-ui banner shown (see console.error entries for stack)',
-                    stack: (el.innerText || '').slice(0, MAX_BANNER_CHARS),
-                    url: window.location.href,
-                    userAgent: navigator.userAgent || '',
-                    ts: new Date().toISOString(),
-                });
+                sendOnce(
+                    'blazor-error-ui banner shown (see console.error entries for stack)',
+                    (el.innerText || '').slice(0, MAX_BANNER_CHARS));
             }
             lastVisible = visible;
         };
@@ -246,13 +225,9 @@
     window.__onaErrorRelay = {
         report: function (payload) {
             if (!throttleOk()) return;
-            sendOnce({
-                message: (payload && payload.message) || 'manual report',
-                stack: (payload && payload.stack) || '',
-                url: window.location.href,
-                userAgent: navigator.userAgent || '',
-                ts: new Date().toISOString(),
-            });
+            sendOnce(
+                (payload && payload.message) || 'manual report',
+                (payload && payload.stack) || '');
         }
     };
 })();
