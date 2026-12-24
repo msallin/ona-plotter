@@ -346,7 +346,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         /// until it is done.</summary>
         public Task Gate { get; set; } = Task.CompletedTask;
         public async Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
             var points = Answer is null ? Points : Answer(timespan, resolution);
