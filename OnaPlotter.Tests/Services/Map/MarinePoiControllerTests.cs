@@ -347,7 +347,7 @@ public class MarinePoiControllerTests
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         var service = new RecordingService();
         var js = new RecordingJs();
-        var settings = new MutableSettings();
+        var settings = new FakeSettings();
         var clock = new FakeTimeProvider();
         var controller = new MarinePoiController(
             service, cache, js, settings,
@@ -360,7 +360,7 @@ public class MarinePoiControllerTests
         MarinePoiCache Cache,
         RecordingService Service,
         RecordingJs Js,
-        MutableSettings Settings,
+        FakeSettings Settings,
         FakeTimeProvider Clock)
     {
         /// <summary>A viewport of a degree each way at zoom 12, left alone
@@ -408,28 +408,6 @@ public class MarinePoiControllerTests
         }
     }
 
-    private sealed class MutableSettings : IMarinePoiSettings
-    {
-        public bool MarinePoiFuelEnabled { get; set; }
-        public bool MarinePoiMarinaEnabled { get; set; }
-        public bool MarinePoiHarbourEnabled { get; set; }
-        public bool MarinePoiMooringEnabled { get; set; }
-        public bool MarinePoiSlipwayEnabled { get; set; }
-        public bool MarinePoiPierEnabled { get; set; }
-        public bool MarinePoiChandleryEnabled { get; set; }
-        public bool MarinePoiDrinkingWaterEnabled { get; set; }
-        public bool MarinePoiPumpOutEnabled { get; set; }
-        public Task SetMarinePoiFuelEnabledAsync(bool v) { MarinePoiFuelEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiMarinaEnabledAsync(bool v) { MarinePoiMarinaEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiHarbourEnabledAsync(bool v) { MarinePoiHarbourEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiMooringEnabledAsync(bool v) { MarinePoiMooringEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiSlipwayEnabledAsync(bool v) { MarinePoiSlipwayEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiPierEnabledAsync(bool v) { MarinePoiPierEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiChandleryEnabledAsync(bool v) { MarinePoiChandleryEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiDrinkingWaterEnabledAsync(bool v) { MarinePoiDrinkingWaterEnabled = v; return Task.CompletedTask; }
-        public Task SetMarinePoiPumpOutEnabledAsync(bool v) { MarinePoiPumpOutEnabled = v; return Task.CompletedTask; }
-    }
-
     [Test]
     public async Task Reset_Re_Pushes_The_Drawn_Markers_And_Visibility_As_Last_Handed_Over()
     {
@@ -439,7 +417,7 @@ public class MarinePoiControllerTests
         var kv = new InMemoryKv();
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         var service = new RecordingService();
-        var settings = new MutableSettings { MarinePoiMarinaEnabled = true };
+        var settings = new FakeSettings { MarinePoiMarinaEnabled = true };
         var js = new ChartCallRecorder();
         var controller = new MarinePoiController(service, cache, js.Surface<IMapMarinePoiJs>(), settings,
             NullLogger<MarinePoiController>.Instance, new FakeTimeProvider());
