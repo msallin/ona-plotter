@@ -23,9 +23,8 @@
 //     first one out.
 //   - The nodes are in one reused array and linked by index.
 //   - It stops after a given number of vertices looked at.
-//   - Rings that meet are not its input: it neither cuts off the loops of crossing
-//     edges nor orders holes that share their leftmost point, nor looks for a hole's point
-//     on the outer ring or a diagonal of no length.
+//   - Rings that cross are not its input: it neither cuts off the loops of crossing
+//     edges nor looks for a diagonal of no length.
 
 using OnaPlotter.Engine.Render;
 
@@ -41,10 +40,11 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// a caller may bound the vertices looked at.
 ///
 /// <para>Rings may run either way round, may repeat their first point and
-/// may hold duplicate or collinear points. Rings that cross or touch
-/// (themselves or each other) give some triangles, not the right ones:
-/// <see cref="PolygonFill"/> sends those elsewhere. Every triangle's
-/// corners are input points. Not thread safe.</para>
+/// may hold duplicate or collinear points. They may touch, themselves or
+/// each other, at a corner both have. Rings that cross or overlap give some
+/// triangles, not the right ones: <see cref="PolygonFill"/> sends those
+/// elsewhere. Every triangle's corners are input points. Not thread
+/// safe.</para>
 /// </summary>
 public sealed class Earcut
 {
@@ -292,26 +292,37 @@ public sealed class Earcut
         return outer;
     }
 
-    // By leftmost point.
+    // By leftmost point; holes that share it by the direction they leave it
+    // in, so that each is joined at that point and not across the next.
     private int CompareLeftmost(int a, int b)
     {
         ref readonly var p = ref _nodes[a];
         ref readonly var q = ref _nodes[b];
         int order = p.X.CompareTo(q.X);
-        return order != 0 ? order : p.Y.CompareTo(q.Y);
+        if (order == 0) order = p.Y.CompareTo(q.Y);
+        return order != 0 ? order : Slope(p).CompareTo(Slope(q));
     }
 
-    // David Eberly's bridge: the outer vertex the hole's leftmost point sees.
+    private double Slope(in Node node)
+    {
+        ref readonly var next = ref _nodes[node.Next];
+        return (next.Y - node.Y) / (next.X - node.X);
+    }
+
+    // David Eberly's bridge: the outer vertex the hole's leftmost point sees,
+    // or the one it lies on.
     private int HoleBridge(int hole, int outer)
     {
         double hx = _nodes[hole].X, hy = _nodes[hole].Y;
         double qx = double.NegativeInfinity;
         int m = None;
+        if (Same(hole, outer)) return outer;
         // The nearest edge a ray to the left hits.
         int p = outer;
         do
         {
             ref readonly var from = ref _nodes[p];
+            if (Same(hole, from.Next)) return from.Next;
             ref readonly var to = ref _nodes[from.Next];
             if (hy <= from.Y && hy >= to.Y && to.Y != from.Y)
             {

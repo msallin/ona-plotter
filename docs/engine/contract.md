@@ -2527,17 +2527,19 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   person overboard, stays where it was; `UnusableResourceNotices` tells the
   helm which.
 - **Filling** (`PolygonFill`), by the even-odd rule, which is what a tap
-  is tested with. `Earcut` (after mapbox/earcut) for a ring that does not
-  touch itself, `EvenOddTrapezoids` for one that does (`RingContacts`
-  decides), because ear clipping fills those wrongly, and for one that is
-  slow by ears (`PolygonFill.MaxEarWork`). A ring that crosses itself too
-  often, or needs more than `PolygonFill.MaxWork`, is too tangled to fill:
-  it keeps its edge, and is logged once until every ring of the region is
-  filled again. `PolygonFillTests` holds the property test: over seeded
-  random rings (concave, with holes, repeated and collinear corners,
-  self-touching and self-crossing, both windings, and the size and place of
-  a harbour) every sampled point is covered once if it is inside and never
-  if not.
+  is tested with. `Earcut` (after mapbox/earcut) for rings that at most
+  touch, at a corner both have, `EvenOddTrapezoids` for those that cross
+  or overlap (`RingContacts` decides), because ear clipping fills them
+  wrongly, for what is slow by ears (`PolygonFill.MaxEarWork`, or less
+  if the caller says so), and where the ears do not add up to the
+  polygon's area. The triangles do not depend on how the work is divided
+  over frames. A ring that crosses itself too often, or needs more than
+  `PolygonFill.MaxWork`, is too tangled to fill: it keeps its edge, and
+  is logged once until every ring of the region is filled again.
+  `PolygonFillTests` holds the property test: over seeded random rings
+  (concave, with holes, repeated and collinear corners, self-touching
+  and self-crossing, both windings, and the size and place of a harbour)
+  every sampled point is covered once if it is inside and never if not.
 - **Re-pushes.** The page redraws by removing and adding. `Remove` and
   `Clear` unlist, and the batches go in the next frame; an equal shape
   added before then takes everything back: no fill, no upload, its popup

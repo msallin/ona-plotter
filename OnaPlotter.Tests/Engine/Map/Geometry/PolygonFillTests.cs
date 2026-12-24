@@ -220,24 +220,130 @@ public class PolygonFillTests
     public async Task Rings_That_Touch_At_A_Point_Or_Along_An_Edge_Fill_By_The_Even_Odd_Rule()
     {
         // A ring pinched at a point, a hole in the outer ring's corner, a
-        // hole along its edge, two squares side by side, two that overlap,
-        // and an island in a hole.
+        // hole along its edge and one with a whole edge of it, two squares
+        // side by side, two that overlap, and an island in a hole.
         WorldPoint[][][] cases =
         [
             [[P(0, 0), P(0.5, 0.5), P(1, 0), P(1, 1), P(0.5, 0.5), P(0, 1)]],
             [Square(0, 0, 1), Square(0, 0, 0.5)],
             [Square(0, 0, 1), Square(0.25, 0, 0.5)],
+            [Square(0, 0, 1), [P(0, 0), P(1, 0), P(0.5, 0.5)]],
             [Square(0, 0, 0.5), Square(0.5, 0, 0.5)],
             [Square(0, 0, 0.6), Square(0.3, 0.3, 0.6)],
             [Square(0, 0, 1), Square(0.1, 0.1, 0.8), Square(0.3, 0.3, 0.4)],
         ];
-        double[] areas = [0.5, 0.75, 0.75, 0.5, 0.54, 0.52];
+        double[] areas = [0.5, 0.75, 0.75, 0.75, 0.5, 0.54, 0.52];
         for (int i = 0; i < cases.Length; i++)
         {
             var triangles = Fill(new PolygonFill(), cases[i]);
             await Assert.That(Area(triangles)).IsEqualTo(areas[i]).Within(1e-12);
             await Assert.That(Mismatch(new Random(Seed + i), cases[i], triangles)).IsNull();
         }
+    }
+
+    [Test]
+    public async Task Rings_That_Pass_Through_A_Shared_Corner_To_The_Other_Side_Are_Not_Left_To_Ears()
+    {
+        // A loop in a square's middle run the square's own way, so its
+        // signed area counts twice where the even-odd rule counts none; a
+        // figure eight; and a hole half out of the square, through its corners.
+        WorldPoint[][][] cases =
+        [
+            [[P(0, 0), P(0.6, 0.2), P(0.6, 0.6), P(0.2, 0.6), P(0, 0), P(1, 0), P(1, 1), P(0, 1)]],
+            [[P(0, 0), P(0.5, 0.5), P(1, 1), P(1, 0), P(0.5, 0.5), P(0, 1)]],
+            [[P(0, 0), P(0.5, 0), P(0.5, 0.5), P(0, 0.5)], [P(0.5, 0), P(1, 0.25), P(0.5, 0.5), P(0.25, 0.25)]],
+        ];
+        double[] areas = [1 - 0.24, 0.5, 0.25 - 0.0625 + 0.125];
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var fill = new PolygonFill();
+            var triangles = Fill(fill, cases[i]);
+            await Assert.That(fill.UsedTrapezoids).IsTrue();
+            await Assert.That(Area(triangles)).IsEqualTo(areas[i]).Within(1e-12);
+            await Assert.That(Mismatch(new Random(Seed + i), cases[i], triangles)).IsNull();
+        }
+    }
+
+    // A coast with something at six of its corners: a loop out to sea or in
+    // from it, by way of the corner, or one or two lakes that reach it. As
+    // charts have them, but for the loops that cross the coast there.
+    [Test]
+    public async Task Rings_That_Touch_At_Corners_Are_Filled_By_Ears_And_Those_That_Cross_There_By_Trapezoids()
+    {
+        var fill = new PolygonFill();
+        int crossed = 0, byEars = 0;
+        for (int run = 0; run < Runs; run++)
+        {
+            string seen = $"seed {Seed + 0x4000000 + run}";
+            var rng = new Random(Seed + 0x4000000 + run);
+            var coast = Coast(rng.Next(30, 400));
+            double area = RingArea(coast);
+            bool crosses = false;
+            var outer = new List<WorldPoint>();
+            var rings = new List<WorldPoint[]>();
+            int next = 0;
+            for (int slot = 0; slot < 6; slot++)
+            {
+                int corner = (int)((slot + 0.3 * rng.NextDouble()) * coast.Length / 6);
+                outer.AddRange(coast[next..(corner + 1)]);
+                next = corner + 1;
+                var at = coast[corner];
+                double angle = corner * Math.Tau / coast.Length;
+                // From the corner so far out to sea, and across.
+                WorldPoint Out(double along, double across) => P(
+                    at.X + along * Math.Cos(angle) - across * Math.Sin(angle), at.Y + along * Math.Sin(angle) + across * Math.Cos(angle));
+                double length = 0.05 + 0.1 * rng.NextDouble();
+                switch (rng.Next(4))
+                {
+                    case 0:
+                        WorldPoint[] headland = [Out(length, -0.01), Out(length, 0.01)];
+                        if (rng.Next(8) == 0) (headland, crosses) = ([.. headland.Reverse()], true);
+                        outer.AddRange([.. headland, at]);
+                        area += RingArea([at, .. headland]);
+                        break;
+                    case 1:
+                        WorldPoint[] bay = [Out(-length, -0.01), Out(-length, 0.01)];
+                        if (rng.Next(8) == 0) (bay, crosses) = ([.. bay.Reverse()], true);
+                        outer.AddRange([.. bay, at]);
+                        area -= RingArea([at, .. bay]);
+                        break;
+                    case 2:
+                        rings.Add([at, Out(-length, -0.01), Out(-length, 0.01)]);
+                        area -= RingArea(rings[^1]);
+                        break;
+                    default:
+                        rings.Add([Out(-length, -0.01), at, Out(-length, -0.005)]);
+                        rings.Add([Out(-length, 0.005), at, Out(-length, 0.01)]);
+                        area -= RingArea(rings[^1]) + RingArea(rings[^2]);
+                        break;
+                }
+            }
+            outer.AddRange(coast[next..]);
+            rings.Insert(0, [.. outer]);
+            WorldPoint[][] polygon = [.. rings.Select(ring =>
+            {
+                // From any corner, either way.
+                int first = rng.Next(ring.Length);
+                WorldPoint[] turned = [.. ring[first..], .. ring[..first]];
+                return rng.Next(2) == 0 ? turned : [.. turned.Reverse()];
+            })];
+            if (crosses) crossed++;
+
+            var triangles = Fill(fill, polygon);
+
+            if (crosses) await Assert.That(fill.UsedTrapezoids).IsTrue().Because(seen);
+            else if (!fill.UsedTrapezoids) byEars++;
+            await Assert.That(Area(triangles)).IsEqualTo(area).Within(1e-9).Because(seen);
+            await Assert.That(Mismatch(rng, polygon, triangles, 60)).IsNull().Because(seen);
+            var (points, starts) = Join(polygon);
+            int step = rng.Next(1, 1000);
+            fill.Start(points, starts);
+            while (!fill.Continue(points, starts, step)) { }
+            await Assert.That(fill.Triangles.SequenceEqual(triangles)).IsTrue().Because($"{seen}, steps of {step}");
+        }
+        await Assert.That(crossed).IsBetween(Runs / 10, Runs / 2);
+        // Earcut gets one in a hundred wrong; the area tells.
+        await Assert.That(byEars).IsGreaterThan((Runs - crossed) * 19 / 20);
     }
 
     [Test]
@@ -572,12 +678,12 @@ public class PolygonFillTests
         await Assert.That(Area(Fill(fill, Square(0, 0, 1)))).IsEqualTo(1).Within(1e-12);
     }
 
-    // A coast of 90 corners, bays and headlands, around islands on a grid:
-    // their corners line up exactly, on edges and through one another's
+    // A coast of so many corners, bays and headlands, around islands on a grid:
+    // whose corners line up exactly, on edges and through one another's
     // vertices, which is where an ear cutter has to split the rest.
-    private static WorldPoint[] Coast()
+    private static WorldPoint[] Coast(int corners = 90)
     {
-        var ring = new WorldPoint[90];
+        var ring = new WorldPoint[corners];
         for (int i = 0; i < ring.Length; i++)
         {
             double a = i * Math.Tau / ring.Length;

@@ -5,15 +5,15 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// do: what <see cref="HitTester.TestPolygon"/> hits, so a region is filled
 /// exactly where a tap on it lands.
 ///
-/// <para>A polygon whose rings never meet, with every hole inside the first
-/// ring, goes to <see cref="Earcut"/>, which makes the fewest triangles. One
-/// that crosses or touches itself (a figure eight, a ring pinched at a
-/// point), or whose rings are not outer and holes, is cut into trapezoids
-/// (<see cref="EvenOddTrapezoids"/>), which take any input. So is a
-/// polygon whose earcut does not add up to its area, the check earcut's own
-/// tests use, or takes more ear work than it may (<see cref="MaxEarWork"/>,
-/// unless told otherwise): what is slow for ears, a spiral, is not for
-/// trapezoids.</para>
+/// <para>A polygon whose rings at most touch at corners they share, with
+/// every hole inside the first ring, goes to <see cref="Earcut"/>, which
+/// makes the fewest triangles. One that crosses itself (a figure eight) or
+/// has edges that overlap, or whose rings are not outer and holes, is cut
+/// into trapezoids (<see cref="EvenOddTrapezoids"/>), which take any input.
+/// So is a polygon whose earcut does not add up to its area, the check
+/// earcut's own tests use, or takes more ear work than it may
+/// (<see cref="MaxEarWork"/>, unless told otherwise): what is slow for ears, a
+/// spiral, is not for trapezoids.</para>
 ///
 /// <para><b>Cost.</b> Finding where the rings meet and cutting trapezoids
 /// both sweep down the polygon and look, at every corner, at the edges
@@ -134,7 +134,7 @@ public sealed class PolygonFill
         {
             if (!_contacts.Find(ref work)) return false;
             if (_contacts.TooMany) return TooTangled = true;
-            if (_contacts.Any) StartTrapezoids();
+            if (_contacts.AnyCross) StartTrapezoids();
             else _step = Step.Holes;
         }
         if (_step == Step.Holes)
@@ -165,25 +165,38 @@ public sealed class PolygonFill
         return Math.Abs(TrianglesArea(_triangles.AsSpan(0, _triangleCount)) - area) <= AreaTolerance * area;
     }
 
-    // Whether every ring after the first is in the first and in no other; the
-    // rings do not meet, so one point of each tells. Null when the work is
-    // used up first: the next call goes on.
+    // Whether every ring after the first is in the first and in no other: one
+    // point of each tells, as the rings do not cross. They may touch at their
+    // corners, so it is the middle of an edge, which is on no other ring.
+    // Null when the work is used up first: the next call goes on.
     private bool? AreHolesInside(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
     {
         for (; _hole <= ringStarts.Length; _hole++, _ring = 0)
         {
             var hole = Ring(points, ringStarts, _hole);
             if (hole.IsEmpty) continue;
+            var point = MiddleOfAnEdge(hole);
             for (; _ring <= ringStarts.Length; _ring++)
             {
                 if (_ring == _hole) continue;
                 if (work <= 0) return null;
                 var ring = Ring(points, ringStarts, _ring);
                 work -= ring.Length;
-                if (EvenOdd.Contains(ring, hole[0]) != (_ring == 0)) return false;
+                if (EvenOdd.Contains(ring, point) != (_ring == 0)) return false;
             }
         }
         return true;
+    }
+
+    // Of the first edge of some length; the ring's point if it has none.
+    private static WorldPoint MiddleOfAnEdge(ReadOnlySpan<WorldPoint> ring)
+    {
+        var from = ring[0];
+        foreach (var to in ring)
+        {
+            if (to != from) return new((from.X + to.X) / 2, (from.Y + to.Y) / 2);
+        }
+        return from;
     }
 
     /// <summary>Ring <paramref name="ring"/> of the polygon, 0 the first.</summary>
