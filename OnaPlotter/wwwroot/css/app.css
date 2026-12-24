@@ -426,10 +426,54 @@
    in light theme. themeApply.js::setTheme keeps the class in sync on
    <html>; .page still carries a duplicate class for any
    css-isolation rules that reference it. */
+
+/* What the light and the high-contrast theme share: opaque white
+   surfaces and the severity inks that hold on white. */
+:root.theme-effective-light {
+    --sk-surface:      #ffffff;
+    --panel-bg:        #ffffff;
+    --panel-bg-strong: #ffffff;
+    --hud-card-bg:     #ffffff;
+
+    /* Severity palette retuned for white surfaces. The defaults
+       (#22c55e / #f59e0b / #ef4444) are calibrated for dark and read
+       as "highlighter" against #ffffff - legible but washed-out, and
+       below 4:1 contrast for the amber especially. The *-700 shades
+       clear 6:1 across the triad and stay clearly distinct from
+       data text. Background tints at 0.14 so chip fills are
+       visible without competing with the foreground colour. */
+    --sev-warn:      #b45309;         /* amber-700  ~6.0:1 */
+    --sev-danger:    #b91c1c;         /* red-700    ~7.5:1 */
+    --sev-warn-bg:   rgba(180, 83, 9, 0.14);
+    --sev-danger-bg: rgba(185, 28, 28, 0.14);
+    --sev-warn-rgb:   180, 83, 9;
+    --sev-danger-rgb: 185, 28, 28;
+    /* amber-700 needs light ink: #1a1a1a on it is ~3.4:1. */
+    --alarm-warn-fg:  #ffffff;
+    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
+
+    /* History stationary segments: dark slate against light basemap
+       tiles so the dashed dwell line stays legible. The dark-theme
+       default (#94a3b8) on slate-blue water reads cleanly; under the
+       light basemap the same value disappears. */
+    --map-stationary:      #1e293b;     /* slate-800 */
+
+    /* Route popup is a plain white card in both themes: cream + amber
+       trim that the dark theme uses pulls the eye away from the route
+       polyline (which is itself amber on the chart) and the helm read
+       it as a low-contrast secondary surface. Neutral white card with
+       slate text reads as "this is the route's metadata panel" without
+       a second accent fighting the polyline. Tokens consumed by
+       .route-popup .ona-popup-* below. */
+    --route-popup-bg:     #ffffff;
+    --route-popup-fg:     #0f172a;
+    --route-popup-border: #94a3b8;
+    --route-popup-title:  #0f172a;
+}
+
 :root.theme-light,
 :root.theme-system.theme-effective-light {
     --sk-bg: #f8fafc;                 /* slate-50 */
-    --sk-surface: #ffffff;
     --sk-surface-hover: #e2e8f0;      /* slate-200 - visible hover delta from slate-50 bg */
     --sk-border: #94a3b8;             /* slate-400 - holds up under polarised sunglasses */
     --sk-text: #0f172a;               /* slate-900 - ~18:1 against #ffffff */
@@ -441,24 +485,8 @@
     --sk-accent-dim: #0c4a6e;         /* sky-900 */
     --sk-accent-rgb: 7, 89, 133;      /* keep alpha-blends in lockstep */
 
-    /* Severity palette retuned for white surfaces. The defaults
-       (#22c55e / #f59e0b / #ef4444) are calibrated for dark and read
-       as "highlighter" against #ffffff - legible but washed-out, and
-       below 4:1 contrast for the amber especially. The *-700 shades
-       below clear 6:1 across the triad and stay clearly distinct from
-       data text. Background tints raised to 0.18 so chip fills are
-       visible without competing with the foreground colour. */
     --sev-ok:        #15803d;         /* green-700  ~6.5:1 */
-    --sev-warn:      #b45309;         /* amber-700  ~6.0:1 */
-    --sev-danger:    #b91c1c;         /* red-700    ~7.5:1 */
     --sev-ok-bg:     rgba(21, 128, 61, 0.14);
-    --sev-warn-bg:   rgba(180, 83, 9, 0.14);
-    --sev-danger-bg: rgba(185, 28, 28, 0.14);
-    --sev-warn-rgb:   180, 83, 9;
-    --sev-danger-rgb: 185, 28, 28;
-    /* amber-700 needs light ink: #1a1a1a on it is ~3.4:1. */
-    --alarm-warn-fg:  #ffffff;
-    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
 
     /* Chrome palette for light mode. Solid dark slate sidebar (was a
        slate-300 -> slate-400 gradient, which banded on iPad LCDs in
@@ -483,8 +511,6 @@
        white cards. Opaque so the chart underneath
        can't bleed into the panel edge under sun. Stronger border
        and shadow so the card silhouette survives polarised glare. */
-    --panel-bg:         #ffffff;
-    --panel-bg-strong:  #ffffff;
     --panel-text:       #0f172a;
     --panel-text-muted: #475569;       /* slate-600 - AAA */
     --panel-border:     rgba(15, 23, 42, 0.22);
@@ -501,7 +527,6 @@
        stroke flips from black-50%
        to slate-900-40% so the silhouette holds against both white
        land and blue water. */
-    --hud-card-bg:         #ffffff;
     --hud-card-stroke-in:  rgba(15, 23, 42, 0.06);
     --hud-card-stroke-out: rgba(15, 23, 42, 0.40);
     --hud-card-halo:       0 0 16px rgba(15, 23, 42, 0.18);
@@ -518,28 +543,11 @@
     /* Slightly darker green for sun: green-500 (#22c55e) washes into
        the pastel water on the light basemap; green-600 holds. */
     --map-anchor-ok:       #16a34a;
-    /* History stationary segments: dark slate against light basemap
-       tiles so the dashed dwell line stays legible. The dark-theme
-       default (#94a3b8) on slate-blue water reads cleanly; under the
-       light basemap the same value disappears. */
-    --map-stationary:      #1e293b;     /* slate-800 */
     /* Soft drop-shadow into the chart for the always-dark sidebar +
        bottom action bar in light theme. Without this the dark chrome
        reads as "didn't flip"; with it, it reads as a deliberate frame
        floating above the bright chart. */
     --sidebar-shadow:      4px 0 16px rgba(15, 23, 42, 0.10);
-
-    /* Route popup is a plain white card in light theme: cream + amber
-       trim that the dark theme uses pulls the eye away from the route
-       polyline (which is itself amber on the chart) and the helm read
-       it as a low-contrast secondary surface. Neutral white card with
-       slate text reads as "this is the route's metadata panel" without
-       a second accent fighting the polyline. Tokens consumed by
-       .route-popup .ona-popup-* below. */
-    --route-popup-bg:     #ffffff;
-    --route-popup-fg:     #0f172a;
-    --route-popup-border: #94a3b8;
-    --route-popup-title:  #0f172a;
 }
 
 /* System mode resolves through .theme-effective-light, which
@@ -559,7 +567,6 @@
    tuned for tile contrast). */
 :root.theme-high-contrast {
     --sk-bg: #ffffff;
-    --sk-surface: #ffffff;
     --sk-surface-hover: #e5e7eb;           /* zinc-200 */
     --sk-border: #111827;                  /* zinc-900 - strong, visible */
     --sk-text: #000000;
@@ -568,21 +575,9 @@
     --sk-accent-dim: #082f70;
     --sk-accent-rgb: 11, 61, 145;
 
-    /* Severity tokens get saturated overrides so warning amber and danger
-       red stay legible on pure white (the default greens / oranges / reds
-       drop below 7:1 against #fff). The -rgb / -bg companions follow so
-       alpha-blended chips and fills stay in the same hue. */
+    /* One green darker than light: the default drops below 7:1 on #fff. */
     --sev-ok:     #166534;                 /* green-800 */
-    --sev-warn:   #b45309;                 /* amber-700 */
-    --sev-danger: #b91c1c;                 /* red-700 */
-    --sev-warn-rgb:   180, 83, 9;
-    --sev-danger-rgb: 185, 28, 28;
-    --sev-ok-bg:      rgba(22, 101, 52, 0.14);
-    --sev-warn-bg:    rgba(180, 83, 9, 0.14);
-    --sev-danger-bg:  rgba(185, 28, 28, 0.14);
-    --alarm-warn-fg:  #ffffff;
-    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
-    --map-stationary: #1e293b;
+    --sev-ok-bg:  rgba(22, 101, 52, 0.14);
 
     --sk-sidebar-bg: linear-gradient(180deg, #1f2937 0%, #0b1120 100%);
     --sk-sidebar-border: #000000;
@@ -593,8 +588,6 @@
     --sk-top-row-text: #000000;
     --sk-top-row-border: #000000;
 
-    --panel-bg:         #ffffff;
-    --panel-bg-strong:  #ffffff;
     --panel-text:       #000000;
     --panel-text-muted: #1f2937;
     --panel-border:     #000000;
@@ -604,7 +597,6 @@
        black outer stroke (the high-contrast theme uses #000 borders
        throughout for sun-glare resilience). Same shape as the light-
        theme HUD flip above but with the contrast cranked to AAA. */
-    --hud-card-bg:         #ffffff;
     --hud-card-stroke-in:  rgba(0, 0, 0, 0.06);
     --hud-card-stroke-out: rgba(0, 0, 0, 0.65);
     --hud-card-halo:       0 0 16px rgba(0, 0, 0, 0.30);
@@ -619,17 +611,6 @@
     /* High-contrast: deeper shadow for sun-glare visibility. */
     --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
     --hud-ink-stale:       rgba(0, 0, 0, 0.45);
-
-    /* High-contrast route popup: plain white card with slate text +
-       border, matching the light-theme treatment. An amber cream +
-       dark-amber trim would fight the amber route polyline on the
-       chart and read as a low-contrast secondary surface; a
-       neutral panel reads as "the route's metadata" without a second
-       accent competing with the polyline. */
-    --route-popup-bg:     #ffffff;
-    --route-popup-fg:     #0f172a;
-    --route-popup-border: #94a3b8;
-    --route-popup-title:  #0f172a;
 }
 
 html, body {

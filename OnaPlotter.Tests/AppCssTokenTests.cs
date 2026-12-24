@@ -89,11 +89,13 @@ public class AppCssTokenTests
         string css = ReadCss();
 
         string? light = RuleBody(css, ":root.theme-light", out _);
+        string? lightShared = RuleBody(css, ":root.theme-effective-light {", out _);
         string? night = RuleBody(css, ".night-mode-global {", out _);
         await Assert.That(light).IsNotNull();
+        await Assert.That(lightShared).IsNotNull();
         await Assert.That(night).IsNotNull();
 
-        var lightTokens = TokenDeclaration.Matches(light!).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var lightTokens = TokenDeclaration.Matches(light! + lightShared).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
         var nightTokens = TokenDeclaration.Matches(night!).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
         // A token the light theme has to retune is colour-bearing; if
